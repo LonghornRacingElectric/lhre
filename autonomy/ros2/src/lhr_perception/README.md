@@ -483,6 +483,11 @@ Node cleanup tolerates an already-stopped ROS context after launch shutdown.
 
 ## Camera color classification
 
+Gazebo runs the C++ port of this node
+([lhr_camera_color_classifier](../lhr_camera_color_classifier/README.md)) by
+default. Set `color_classifier_impl:=python` to run the Python node in this
+package. Both behave as this section describes.
+
 `camera_color_classifier` reads `/lhr/sensor/zed2i/left/image_rect` and
 publishes `/lhr/perception/cone_colors/debug_image` (`sensor_msgs/msg/Image`).
 The output is an RGB copy with blue, yellow, and orange region boxes and text

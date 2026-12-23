@@ -48,7 +48,7 @@ def test_color_classifier_launch(perception, estimator, enabled, override, monke
         context.launch_configurations['enable_stereo_camera'] = 'true'
     actions = module._launch_setup(context)
     nodes = [n for n in actions if isinstance(n, Node)
-             and n.node_executable == 'camera_color_classifier']
+             and n._Node__node_name == 'camera_color_classifier']
     assert len(nodes) == int(enabled)
     if not enabled:
         return
@@ -117,7 +117,7 @@ OVERRIDES = {'cone_color_min_region_area': '40',
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
 @pytest.mark.parametrize('override', [False, True])
 @pytest.mark.parametrize('impl, package, executable', [
-    (None, 'lhr_perception', 'camera_color_classifier'),
+    (None, 'lhr_camera_color_classifier', 'camera_color_classifier_cpp'),
     ('python', 'lhr_perception', 'camera_color_classifier'),
     ('cpp', 'lhr_camera_color_classifier', 'camera_color_classifier_cpp')])
 def test_color_classifier_switch_preserves_contract(

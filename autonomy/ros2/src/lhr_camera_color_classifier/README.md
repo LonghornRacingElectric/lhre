@@ -27,13 +27,14 @@ Bad parameters stop the node at startup with the Python node's messages.
 
 ## The launch switch
 
-`gazebo_demo.launch.py` takes `color_classifier_impl:=python` (the default) or
-`color_classifier_impl:=cpp`. The switch changes only the package and the
-executable. The node name and the parameters stay the same:
+`gazebo_demo.launch.py` takes `color_classifier_impl:=cpp` (the default) or
+`color_classifier_impl:=python`. The switch changes only the package and the
+executable. The node name and the parameters stay the same. To run the Python
+node:
 
 ```bash
 ./scripts/run_gazebo_demo.sh enable_stereo_camera:=true \
-  enable_camera_color_classifier:=true color_classifier_impl:=cpp
+  enable_camera_color_classifier:=true color_classifier_impl:=python
 ```
 
 Gazebo starts the classifier from one place for both perception branches
@@ -69,7 +70,8 @@ images (header, size, encoding, step and every byte) and the warnings.
 
 `parity_tolerances.yaml` has no tolerances. Every byte must match exactly.
 The dev Docker image runs pip's OpenCV 4.14 in Python and Ubuntu's OpenCV 4.6
-in C++. The two round saturation differently for some colors
+in C++. jet-sone runs 4.6 in Python and JetPack's 4.8 in C++. These pairs round
+saturation differently for some colors
 ([details](../lhr_perception_common/README.md)). The default thresholds give
 the same masks for every color. A custom saturation bound at some values can
 change a region. With the two versions, the seeded test frames matched byte
@@ -88,7 +90,7 @@ ros2 run lhr_cpp timing core --adapter lhr_camera_color_classifier.parity:Classi
   --sim-time --bag <gate bag with stereo on>
 ros2 run lhr_cpp timing node --python lhr_perception/camera_color_classifier \
   --cpp lhr_camera_color_classifier/camera_color_classifier_cpp \
-  --bag <gate bag with stereo on> --input /lhr/sensor/zed2i/left/image_rect \
+  --sim-time --bag <gate bag with stereo on> --input /lhr/sensor/zed2i/left/image_rect \
   --output /lhr/perception/cone_colors/debug_image
 ```
 
@@ -97,7 +99,52 @@ Run both on jet-sone at stock clocks
 includes the Python adapter, which builds an `Image` message for each output.
 The node publishes once for each image, so the answered count applies.
 
-Numbers pending: jet-sone (MAXN, stock clocks), before and after.
+Results on 2026-12-23 on jet-sone, in MAXN at stock clocks, on three recorded
+Gazebo runs (1026 images of 1280 x 720):
+
+| Per image | Python | C++ |
+| --- | --- | --- |
+| Node, CPU | 84.8 ms | 81.9 ms |
+| Node, peak memory | 221 MiB | 91 MiB |
+| Core, time p50 / p99 | 9.3 / 10.3 ms | 9.6 / 10.2 ms |
+| Core, mean CPU | 33.6 ms | 42.3 ms |
+
+**The port saves memory, but almost no CPU.** OpenCV does most of the work in
+both nodes. The C++ core alone uses more CPU than the Python core. We did not
+find the cause. OpenCV also divides each frame over all 12 CPU cores, and that
+division costs CPU. With the process on one CPU core, `classify_regions` in C++
+used 16.5 ms of CPU for each frame, not 38.7 ms, but it took 16.5 ms, not
+7.2 ms. The port
+keeps OpenCV's default threads, because `cv::setNumThreads` changes the whole
+process and the node can share a container.
+
+These node numbers use a Fast DDS shared memory segment of 32 MB, so that every
+image arrives. The default segment (0.5 MB) cannot hold one image of 2.76 MB.
+The images then go over UDP, and best effort loses some of them: the Python
+node answered 68% of the images and the C++ node 79%. To get the larger
+segment, write this profile to a file, and set `FASTRTPS_DEFAULT_PROFILES_FILE`
+to its path for every process:
+
+```xml
+<?xml version="1.0" encoding="UTF-8" ?>
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <transport_descriptors>
+    <transport_descriptor>
+      <transport_id>shm</transport_id>
+      <type>SHM</type>
+      <segment_size>33554432</segment_size>
+      <port_queue_capacity>8192</port_queue_capacity>
+    </transport_descriptor>
+    <transport_descriptor><transport_id>udp</transport_id><type>UDPv4</type></transport_descriptor>
+  </transport_descriptors>
+  <participant profile_name="default" is_default_profile="true">
+    <rtps>
+      <userTransports><transport_id>shm</transport_id><transport_id>udp</transport_id></userTransports>
+      <useBuiltinTransports>false</useBuiltinTransports>
+    </rtps>
+  </participant>
+</profiles>
+```
 
 ## Tests
 
@@ -115,12 +162,15 @@ Numbers pending: jet-sone (MAXN, stock clocks), before and after.
   bag has all four encodings, padded rows, an unsupported encoding and a short
   frame. A drifted C++ core must fail.
 
-## Acceptance still required
+## Acceptance
 
-Python remains the default. Do not make C++ the default before these pass:
+C++ became the default after these passed:
 
-1. Parity on Gazebo stereo bags, with `--sim-time`.
-2. A Gazebo run with `enable_camera_color_classifier:=true` that publishes at
-   the camera rate.
-3. Core and node timing on jet-sone (MAXN, stock clocks), before and after,
-   recorded in this README.
+1. Parity on Gazebo stereo bags: 0 of 1026 debug images differ on three bags,
+   on hil (amd64) and on jet-sone (arm64).
+2. A Gazebo run on hil with `enable_camera_color_classifier:=true`. The camera
+   sent 1544 images in 51 s (30.3 Hz in sim time) and the C++ node published
+   1544 debug images. The Python node published 1522 of 1524. Both runs used
+   the 32 MB segment. With the default segment, the recorder received only 88
+   (C++) and 87 (Python) debug images, because the transport lost the rest.
+3. Core and node timing on jet-sone. See [Timing](#timing).

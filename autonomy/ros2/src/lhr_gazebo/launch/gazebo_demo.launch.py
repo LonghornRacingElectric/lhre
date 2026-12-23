@@ -291,7 +291,7 @@ def _launch_setup(context: LaunchContext):
         if enable_color:
             # lhr_cpp's switch (#374), picked here like mission_manager's.
             color_cpp = context.launch_configurations.get(
-                'color_classifier_impl', 'python') == 'cpp'
+                'color_classifier_impl', 'cpp') == 'cpp'
             camera_nodes.append(Node(
                 package='lhr_camera_color_classifier' if color_cpp else 'lhr_perception',
                 executable=('camera_color_classifier_cpp' if color_cpp
@@ -1140,7 +1140,7 @@ def generate_launch_description():
         impl_argument('track_builder', default='cpp'),
         impl_argument('detector', default='cpp'),
         impl_argument('fusion'),
-        impl_argument('color_classifier'),
+        impl_argument('color_classifier', default='cpp'),
         # Joint adapter: stop the wheels when commands stop (0 disables)
         DeclareLaunchArgument('adapter_cmd_timeout_s', default_value='0.3'),
         DeclareLaunchArgument(
