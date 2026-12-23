@@ -1,5 +1,6 @@
 """Recorded messages exercise both fusion versions and expose deliberate drift."""
 
+from copy import deepcopy
 import math
 from pathlib import Path
 from types import SimpleNamespace
@@ -117,7 +118,7 @@ def bag(tmp_path):
             snapshot = _map(stamp, {cone_id: (math.nan, 0., 'cones') for cone_id in cones})
         if frame == 6:
             # Duplicate IDs that disagree: the whole snapshot is rejected.
-            snapshot.markers.append(snapshot.markers[0])
+            snapshot.markers.append(deepcopy(snapshot.markers[0]))
             snapshot.markers[-1].pose.position.x = 6.
         if frame == 15:
             snapshot = MarkerArray(markers=[Marker(action=Marker.DELETEALL)])
