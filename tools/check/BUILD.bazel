@@ -1,0 +1,11 @@
+load("@rules_python//python:defs.bzl", "py_test")
+
+# Runs the script with bash, so it is Linux only. Windows builds are
+# shell-free (docs/build-system.md).
+py_test(
+    name = "check_test",
+    size = "small",
+    srcs = ["check_test.py"],
+    data = ["check.sh"],
+    target_compatible_with = ["@platforms//os:linux"],
+)

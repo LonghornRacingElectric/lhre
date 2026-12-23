@@ -87,7 +87,7 @@ def cmd_plan(args):
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     # A cad variant's groups come from `python -m beamng.mesh.cad` after the Blender build, and the props GLBs from props.py.
-    groups = {o["group"] for o in plan["objects"].values()} | set(props.stems())
+    groups = R.plan_groups(plan) | set(props.stems())
     groups = sorted(groups | {g for c in plan["cad"].values() for g in c["groups"]})
     spec = R.write_spec(template, groups, (out / "parts").resolve(), REPO / template["source_dir"])
     cockpit_spec = R.write_spec(cockpit, groups, (out / "parts").resolve())
@@ -184,6 +184,27 @@ def check_parts(parts):
                          "conflicting edges on culled materials")
 
 
+# The tongue of a half with "halves" reaches 4 mm past y = 0 (extract.py). Past 5 mm, a group holds the other side.
+CENTRE_TOL_M = 0.005
+
+
+def check_halves(plan, parts):
+    bad = []
+    print(f"\n{'half group':24} {'side':>5} {'mm past the centre line':>24}")
+    for group, side in R.sides(plan).items():
+        path = Path(parts) / f"{group}.glb"
+        if not path.exists():
+            continue
+        y = np.concatenate([b.positions[:, 1] for b in gltf.read_glb(path).blocks])
+        past = float(-y.min() if side == "left" else y.max())
+        print(f"{group:24} {side:>5} {past * 1000:24.1f}")
+        if past > CENTRE_TOL_M:
+            bad.append(f"{group} reaches {past * 1000:.1f} mm past the centre line")
+    if bad:
+        raise SystemExit("a piece of one side is in the group of the other side, so it would break off with the wrong "
+                         f"half. Give its rule \"halves\": true in part_rules.json: {bad}")
+
+
 def check_floating(report, allowed):
     # The build lists the groups of kept parts that stand apart from the car (extract.py floating_groups). Each must
     # match an entry of "floating" in part_rules.json, which gives the reason.
@@ -217,6 +238,7 @@ def cmd_run(args):
     cad_parts(plan, args.cad_dir, out / "parts")
     print(f"{props.OUT}: {props.write(out / 'parts')} triangles from mesh/props.json")
     check_parts(out / "parts")
+    check_halves(plan, out / "parts")
     check_floating(json.loads((out / "build_report.json").read_text(encoding="utf-8")), plan["floating"])
     if args.mod:
         converter = SIMULATION / "beamng" / "mesh" / "__main__.py"

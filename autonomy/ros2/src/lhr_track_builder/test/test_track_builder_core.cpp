@@ -431,29 +431,81 @@ TEST(Boundary, DegenerateInputsGiveNoPath)
   }
 }
 
-TEST(Boundary, NanConeStopsTheNodeAsScipyDoes)
+// #555: these cones threw from tick() on every call, and the exception
+// escaped the timer. Each strategy now builds the track from the others.
+TEST(NonFiniteCones, AreDroppedAndTheOthersGiveTheTrack)
 {
-  auto builder = make_builder();
-  set_cones(
-    builder, {}, {},
-    unknown_in_order({{0.0, 0.0}, {1.0, std::numeric_limits<double>::quiet_NaN()}, {2.0, 1.0}}));
-  // Every tick, as SciPy raises again on every call.
-  EXPECT_THROW(builder.tick(), std::invalid_argument);
-  EXPECT_THROW(builder.tick(), std::invalid_argument);
-  EXPECT_THROW(builder.boundary_candidates(), std::invalid_argument);
+  constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
+  constexpr double kInf = std::numeric_limits<double>::infinity();
+  ConeMap left;
+  ConeMap right;
+  std::vector<ConeObservation> good;
+  for (std::int32_t i = 0; i < 6; ++i) {
+    left[i] = {3.0 * i, 1.75};
+    right[i] = {3.0 * i, -1.75};
+    good.push_back({ConeSide::kLeft, i, 3.0 * i, 1.75});
+  }
+  for (std::int32_t i = 0; i < 6; ++i) {
+    good.push_back({ConeSide::kRight, i, 3.0 * i, -1.75});
+  }
+  // NaN, NaN in x only, +inf in y and -inf in x, among the good cones.
+  const std::vector<ConeObservation> bad{
+    {ConeSide::kLeft, 90, kNan, kNan},
+    {ConeSide::kRight, 91, kNan, -1.75},
+    {ConeSide::kUnknown, 92, 3.0, kInf},
+    {ConeSide::kLeft, 93, -kInf, 1.75}};
+  auto mixed = good;
+  mixed.insert(mixed.begin() + 4, bad.begin(), bad.end());
+  for (const char * strategy : {"boundary", "boundary_graph", "nearest", "classified"}) {
+    Options setup;
+    setup.config.pairing_strategy = strategy;
+    auto clean = make_builder(setup);
+    set_cones(clean, left, right);
+    const auto want = clean.tick();
+    EXPECT_GT(want.size(), 3U) << strategy;
+    auto builder = make_builder(setup);
+    builder.cones(mixed);
+    EXPECT_EQ(builder.dropped_cones(), bad.size()) << strategy;
+    EXPECT_EQ(builder.left_cones().size(), 6U) << strategy;
+    EXPECT_EQ(builder.right_cones().size(), 6U) << strategy;
+    EXPECT_TRUE(builder.unknown_cones().empty()) << strategy;
+    EXPECT_EQ(builder.tick(), want) << strategy;
+    EXPECT_EQ(builder.tick(), want) << strategy;
+    builder.cones(good);
+    EXPECT_EQ(builder.dropped_cones(), 0U) << strategy;
+    EXPECT_EQ(builder.tick(), want) << strategy;
+  }
 }
 
-TEST(BoundaryGraph, NanConeThrowsOnEveryTick)
+TEST(NonFiniteCones, ARepeatOfAnIdKeepsItsFinitePosition)
 {
-  Options setup;
-  setup.config.pairing_strategy = "boundary_graph";
-  auto builder = make_builder(setup);
-  set_cones(
-    builder, {}, {},
-    unknown_in_order(
-      {{0.0, 0.0}, {1.0, std::numeric_limits<double>::quiet_NaN()}, {2.0, 1.0}, {3.0, 0.0}}));
-  EXPECT_THROW(builder.tick(), std::invalid_argument);
-  EXPECT_THROW(builder.tick(), std::invalid_argument);
+  auto builder = make_builder();
+  const std::vector<ConeObservation> observations{
+    {ConeSide::kLeft, 4, 2.0, 0.0},
+    {ConeSide::kLeft, 4, std::numeric_limits<double>::quiet_NaN(), 0.0},
+    {ConeSide::kRight, 5, std::numeric_limits<double>::infinity(), 1.0},
+    {ConeSide::kRight, 5, 3.0, 0.0}};
+  builder.cones(observations);
+  ASSERT_EQ(builder.left_cones().size(), 1U);
+  EXPECT_EQ(builder.left_cones()[0].position, (Point{2.0, 0.0}));
+  ASSERT_EQ(builder.right_cones().size(), 1U);
+  EXPECT_EQ(builder.right_cones()[0].position, (Point{3.0, 0.0}));
+  EXPECT_EQ(builder.dropped_cones(), 2U);
+}
+
+TEST(NonFiniteCones, ABadSideStillThrowsAndKeepsTheCount)
+{
+  auto builder = make_builder();
+  const std::vector<ConeObservation> one_bad{
+    {ConeSide::kLeft, 1, std::numeric_limits<double>::quiet_NaN(), 0.0}};
+  builder.cones(one_bad);
+  ASSERT_EQ(builder.dropped_cones(), 1U);
+  const std::vector<ConeObservation> bad_side{
+    {ConeSide::kLeft, 2, std::numeric_limits<double>::quiet_NaN(), 0.0},
+    {ConeSide::kLeft, 3, std::numeric_limits<double>::quiet_NaN(), 0.0},
+    {static_cast<ConeSide>(3), 0, 0.0, 0.0}};
+  EXPECT_THROW(builder.cones(bad_side), std::invalid_argument);
+  EXPECT_EQ(builder.dropped_cones(), 1U);
 }
 
 TEST(Boundary, PairColorsGiveTheTravelDirection)

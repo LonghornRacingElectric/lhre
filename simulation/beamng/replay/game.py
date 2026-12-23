@@ -104,17 +104,23 @@ def throttle_floor(constants):
     return round(0.5 * float(constants["deadzone"][0]), 4)
 
 
-def check_warmup(warmup_s):
+def check_warmup(warmup_s, follow=False):
     """Raises ValueError unless the warm-up is finite and 0 s or more. maneuver.lua starts the window warmup_s after
-    it applies the start state, so a negative warm-up starts the window first and the start state never applies."""
+    it applies the start state, so a negative warm-up starts the window first and the start state never applies.
+
+    With follow, the warm-up must be at least one reference step. A shorter one gives a lead-in reference CSV of
+    one row, and maneuver.lua's loadColumns rejects a file with fewer than 2 rows."""
     if not math.isfinite(warmup_s) or warmup_s < 0:
         raise ValueError(f"the warm-up must be 0 s or more, not {warmup_s:g} s")
+    if follow and warmup_s < REFERENCE_DT_S:
+        raise ValueError(f"--follow needs a warm-up of {REFERENCE_DT_S:g} s or more for the lead-in reference, "
+                         f"not {warmup_s:g} s")
 
 
 def lead_in_run(window, warmup_s, state, follow=False, **gains):
     """The playback run of one window with a start state and a warm-up. Its CSV rows start at window time
     -warmup_s - prime_s. follow adds a reference CSV and the correction toward it."""
-    check_warmup(warmup_s)
+    check_warmup(warmup_s, follow)
     run = maneuvers.playback(window["name"], window["start"], window["end"], state["speed_mps"])
     p = run.params
     p["lead_in"] = {"duration_s": float(warmup_s), **LEAD_IN_DEFAULTS, **gains}

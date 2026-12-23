@@ -8,6 +8,10 @@ tests, the node and the parity adapter use either one the same way.
 Units are SI: metres, radians, seconds and m/s. Angles follow REP-103: yaw
 and steering are positive counterclockwise, so positive curvature and a
 positive steering angle turn left.
+
+A NaN or an infinity in the pose, the path or the speed state gives no
+command (#554). The min() and max() clamps turn a NaN steering angle into
+full left lock, so the tick must stop before the geometry.
 """
 
 from dataclasses import dataclass
@@ -66,6 +70,10 @@ class PursuitCommand:
     speed: float
     steering_angle: float
     target: Optional[PursuitTarget] = None
+
+
+def _all_finite(values) -> bool:
+    return all(math.isfinite(value) for value in values)
 
 
 def yaw_from_quaternion(x: float, y: float, z: float, w: float) -> float:
@@ -171,14 +179,17 @@ class PursuitCore:
         self._dt = 1.0 / config.control_hz
         self._path = []
         self._path_stamp_ns = 0
+        self._path_finite = True
         self._x = 0.0
         self._y = 0.0
         self._yaw = 0.0
+        self._pose_finite = True
         self._have_odom = False
         self._ld = config.lookahead_dist
         self._v_prev = 0.0
         self._mission_status = ''  # empty means no manager: run freely
         self._mission_complete = False
+        self._non_finite_input = ''
 
     @property
     def config(self) -> PursuitConfig:
@@ -199,9 +210,20 @@ class PursuitCore:
     def previous_speed(self, speed: float) -> None:
         self._v_prev = speed
 
+    @property
+    def non_finite_input(self) -> str:
+        """
+        Return the input that stopped the last tick, or '' if there was none.
+
+        The value is 'odom', 'centerline' or 'previous_speed': that input
+        had a NaN or an infinity, so the tick returned None.
+        """
+        return self._non_finite_input
+
     def centerline(self, points: Sequence[Point], stamp_ns: int) -> None:
         """Replace the path with (x, y) points received at ``stamp_ns``."""
         self._path = list(points)
+        self._path_finite = all(_all_finite(point) for point in self._path)
         self._path_stamp_ns = stamp_ns
 
     def odom(self, x: float, y: float, qx: float, qy: float, qz: float, qw: float) -> None:
@@ -209,6 +231,8 @@ class PursuitCore:
         self._x = x
         self._y = y
         self._yaw = yaw_from_quaternion(qx, qy, qz, qw)
+        # Check the quaternion too: an infinite component can give a finite yaw.
+        self._pose_finite = _all_finite((x, y, qx, qy, qz, qw, self._yaw))
         self._have_odom = True
 
     def mission_status(self, status: str) -> None:
@@ -222,6 +246,7 @@ class PursuitCore:
     def tick(self, stamp_ns: int) -> Optional[PursuitCommand]:
         """Return the command for one control period, or None to publish nothing."""
         c = self._config
+        self._non_finite_input = ''
         # Drive only while DRIVING, or freely with no manager.
         gated = self._mission_status or c.wait_for_mission
         if gated and self._mission_status != 'DRIVING':
@@ -237,6 +262,12 @@ class PursuitCore:
             age = (stamp_ns - self._path_stamp_ns) * 1e-9
             if age > c.path_timeout_sec:
                 return self._stop()
+        # The stops above do not read the pose, the path points or the speed.
+        # From here every step does. With a bad value, send nothing, not a
+        # stop, so that the command timeout in safety_node stops the car.
+        self._non_finite_input = self._first_non_finite_input()
+        if self._non_finite_input:
+            return None
 
         # Shorten the lookahead on tight turns, to cut corners less.
         closest_idx = closest_index(self._path, self._x, self._y)
@@ -290,6 +321,15 @@ class PursuitCore:
             v_cmd = max(floor, min(c.v_max, self._v_prev + dv))
         self._v_prev = v_cmd
         return PursuitCommand(v_cmd, steer, PursuitTarget(gx, gy, kappa))
+
+    def _first_non_finite_input(self) -> str:
+        if not self._pose_finite:
+            return 'odom'
+        if not self._path_finite:
+            return 'centerline'
+        if not math.isfinite(self._v_prev):
+            return 'previous_speed'
+        return ''
 
     def _stop(self) -> PursuitCommand:
         self._v_prev = 0.0

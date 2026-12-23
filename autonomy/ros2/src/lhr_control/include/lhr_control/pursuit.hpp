@@ -99,7 +99,9 @@ public:
   void odom(double x, double y, double qx, double qy, double qz, double qw) noexcept;
   void mission_status(std::string_view status) noexcept;
   void mission_complete(bool complete) noexcept;
-  // The command for one control period, or nullopt to publish nothing.
+  // The command for one control period, or nullopt to publish nothing. A
+  // NaN or an infinity in the pose, the path or previous_speed gives nullopt
+  // (#554), except for the stops that do not read them.
   [[nodiscard]] std::optional<PursuitCommand> tick(std::int64_t stamp_ns);
 
   [[nodiscard]] const PursuitConfig & config() const noexcept { return config_; }
@@ -107,18 +109,24 @@ public:
   // The last commanded speed, which the rate limits start from.
   [[nodiscard]] double previous_speed() const noexcept { return previous_speed_; }
   void set_previous_speed(double speed) noexcept { previous_speed_ = speed; }
+  // The input that stopped the last tick, "odom", "centerline" or
+  // "previous_speed", or empty if there was none.
+  [[nodiscard]] std::string_view non_finite_input() const noexcept { return non_finite_input_; }
 
 private:
   PursuitCommand stop() noexcept;
   [[nodiscard]] double remaining_distance(std::size_t closest) const;
+  [[nodiscard]] std::string_view first_non_finite_input() const noexcept;
 
   PursuitConfig config_;
   double dt_;
   std::vector<Point> path_;
+  bool path_finite_ = true;
   std::int64_t path_stamp_ns_ = 0;
   double x_ = 0.0;
   double y_ = 0.0;
   double yaw_ = 0.0;
+  bool pose_finite_ = true;
   bool have_odom_ = false;
   double lookahead_;
   double previous_speed_ = 0.0;
@@ -126,6 +134,7 @@ private:
   bool have_status_ = false;
   bool driving_ = false;
   bool complete_ = false;
+  std::string_view non_finite_input_;
 };
 
 }  // namespace lhr_control

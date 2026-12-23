@@ -10,6 +10,7 @@
       Mass: ${chassis_mass} kg chassis + 2x ${front_wheel_mass} kg front wheels + 2x ${rear_wheel_mass} kg rear wheels
       Reference point: rear axle center at ground level.
       Chassis link is ${chassis_x} m forward (half wheelbase), ${chassis_z} m up.
+      Chassis centre of mass (vehicle.yml): ${chassis_cg_x} m forward, ${chassis_cg_z} m up.
       Steering joints: ±${joint_steer_limit} rad = the inner wheel at ${max_steer} rad center lock.
     -->
 
@@ -17,6 +18,8 @@
     <link name="chassis">
       <pose>${chassis_x} 0 ${chassis_z} 0 0 0</pose>
       <inertial>
+        <!-- BobSim's sprung centre of mass, not the link origin -->
+        <pose>${chassis_cg_dx} ${chassis_cg_dy} ${chassis_cg_dz} 0 0 0</pose>
         <mass>${chassis_mass}</mass>
         <!-- BobSim's sprung inertia from vehicle.yml, principal moments only -->
         <inertia>

@@ -142,6 +142,7 @@ def render(veh, *, enable_stereo_camera=False, external_plant=False, parts=None)
     mf, mr = veh.front_wheel_mass_kg, veh.rear_wheel_mass_kg
     r, w = veh.wheel_radius_m, veh.wheel_width_m
     cx, cz = veh.chassis_center_x_m, veh.chassis_z_m
+    gx, gy, gz = veh.chassis_cg_m
     ixx, iyy, izz = veh.chassis_inertia_kg_m2
     bottom, top = collision_span_z(veh)
     lx, ly, lz = veh.lidar_position_m
@@ -155,6 +156,11 @@ def render(veh, *, enable_stereo_camera=False, external_plant=False, parts=None)
         'chassis_x': cx,
         'chassis_z': cz,
         'chassis_mass': m,
+        'chassis_cg_x': gx,
+        'chassis_cg_z': gz,
+        'chassis_cg_dx': gx - cx,
+        'chassis_cg_dy': gy,
+        'chassis_cg_dz': gz - cz,
         'chassis_ixx': ixx,
         'chassis_iyy': iyy,
         'chassis_izz': izz,

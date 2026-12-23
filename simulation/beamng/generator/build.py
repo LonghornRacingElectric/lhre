@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from beamng.generator import aero, frame, tire
+from beamng.generator import aero, crash, frame, tire
 from beamng.generator.kinematics import Corner, dihedral, unit
 from beamng.generator.model import CORNERS, GRAVITY, TIRE_DIR, corner_point, load_car, mirror, to_beamng
 from beamng.paths import BEAMNG, SIMULATION, VEHICLE
@@ -268,9 +268,9 @@ CFD_DAMPER_SCALE_AIR = 1.35
 # Half-pedal steps give the same peak on grip 0.5 as on the raw grip, so the Drive day 12/08 config's grip does not move
 # the trim. That config sets it through the tuning menu's damper scale. See pitch_1208.json, cfd25_air.
 CFD25_DAMPER_SCALE_AIR = 1.13
-# The driver's eye: the face of the 25-BDY-1200-07 head in computa's GLB is at x = -0.817 m and its crown at
-# z = 0.916 m, so the eye is 1.5 cm behind the face and 12 cm below the crown.
-CAMERA_POSITION = (-0.83, 0.0, 0.80)
+# The driver's eye in pose B of the driver model (mesh/driver_meshes.json, pose eye_m). The game puts the driver
+# camera on a node of its own, so the eye can only move with that node.
+CAMERA_POSITION = (-0.795, 0.0, 0.80)
 CAMERA_FOV = 65
 REF_SPACING = 0.25
 
@@ -293,6 +293,7 @@ class Beam:
     spring: float = 0.0
     damp: float = 0.0
     options: dict = field(default_factory=dict)
+    crash: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -570,7 +571,7 @@ def _structure(nodes, beams, frame_names, frame_info, chassis):
     skip = set(carrier) | {"cam"}
     for n in sorted(nodes):
         node = nodes[n]
-        if node.role != "chassis" or n in skip or n.startswith(SHELL_PREFIX):
+        if node.role != "chassis" or n in skip or n.startswith(SHELL_PREFIX) or crash.is_ia(n):
             continue
         if chassis == "core" and n in frame_names:
             # The frame hangs on the core and carries only meshes and mounts.
@@ -892,7 +893,8 @@ def _shell_nodes(nodes):
         lo, hi = np.array(box["min"], float), np.array(box["max"], float)
         for i in range(8):
             corner = np.where([(i >> 2) & 1, (i >> 1) & 1, i & 1], hi, lo)
-            _add(nodes, f"{SHELL_PREFIX}{name}_{i}", corner, SHELL_NODE_WEIGHT, [], collision=False)
+            _add(nodes, f"{SHELL_PREFIX}{name}_{i}", corner, crash.shell_node_weight(name, SHELL_NODE_WEIGHT),
+                 [crash.PANEL_GROUP.format(name)], collision=crash.shell_collides(name, corner, lo, hi))
 
 
 def shell_nodes(nodes, name):
@@ -904,14 +906,15 @@ def _shell_beams(nodes, beams, carriers):
 
     Each corner has 7 box beams and SHELL_MOUNTS mounts. Their rates sum to m * SHELL_OMEGA^2 at the corner.
     """
-    k = SHELL_NODE_WEIGHT * SHELL_OMEGA ** 2 / (7 + SHELL_MOUNTS)
     for name in sorted(shell_boxes()):
+        m = crash.shell_node_weight(name, SHELL_NODE_WEIGHT)
+        k = m * SHELL_OMEGA ** 2 / (7 + SHELL_MOUNTS)
         corners = shell_nodes(nodes, name)
         for i, a in enumerate(corners):
             for b in corners[i + 1:]:
-                _beam(beams, a, b, "shell", k, 2 * SHELL_ZETA * math.sqrt(k * SHELL_NODE_WEIGHT / 2))
+                _beam(beams, a, b, "shell", k, 2 * SHELL_ZETA * math.sqrt(k * m / 2))
             for f in _nearest(nodes, a, carriers, SHELL_MOUNTS):
-                _beam(beams, a, f, "shell", k, 2 * SHELL_ZETA * math.sqrt(k * SHELL_NODE_WEIGHT))
+                _beam(beams, a, f, "shell", k, 2 * SHELL_ZETA * math.sqrt(k * m))
 
 
 def shell_triangles(nodes):
@@ -985,9 +988,11 @@ def _hydro_spring(nodes, beams):
             b.damp = 2 * STRUCT_ZETA * math.sqrt(b.spring * m / 2)
 
 
-def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC, chassis=None, skin=False):
+def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC, chassis=None, skin=False,
+          driver_model=False):
     """The model and its mod files. skin makes the competition livery skin the default paint: give it only when the
-    mod folder has the skin (jbeam_doc.skin_in_mod)."""
+    mod folder has the skin (jbeam_doc.skin_in_mod). driver_model makes the driver model the default driver: give it
+    only when the mod folder has its meshes (driver.in_mod)."""
     chassis = chassis or CHASSIS
     mu_scale = GRIP_SCALE if mu_scale is None else mu_scale
     variant = CHASSIS_VARIANTS[chassis]
@@ -1011,6 +1016,8 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
                                            body + ([CHASSIS_GROUP] if chassis == "frame" else []))
     if chassis in SHELL_CHASSIS:
         _shell_nodes(nodes)
+    if chassis in crash.CRASH_CHASSIS:
+        crash.ia_nodes(nodes, frame_names)
     payload, payload_info = _solve_payload(car, nodes, wheel_points, variant["pickup_weight"],
                                            body + ([CHASSIS_GROUP] if chassis == "core" else []))
     frame_info.update(payload_info, payload_nodes=payload)
@@ -1018,6 +1025,7 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
     _structure(nodes, beams, frame_names, frame_info, chassis)
     if chassis in SHELL_CHASSIS:
         _shell_beams(nodes, beams, payload)
+    ia_yield = crash.ia_beams(nodes, beams, payload) if chassis in crash.CRASH_CHASSIS else None
     _suspension_beams(car, susp, nodes, beams, steer)
     _hydro_spring(nodes, beams)
     _apply_budget(nodes, beams, variant["budget_passes"])
@@ -1028,6 +1036,8 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
     _set_damping(nodes, beams)
     # The stops carry load only past the lock, so they take no share of the budget at rest.
     _steer_stops(nodes, beams, steer)
+    if chassis in crash.CRASH_CHASSIS:
+        crash.mark(nodes, beams, frame_names, SHELL_PREFIX)
     tir = {}
     for axle_name, axle in car.axles.items():
         tir[axle_name] = tire.read_tir(TIRE_DIR / f"{axle.tire_template}.tir")
@@ -1061,14 +1071,19 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
         "omega_max": OMEGA_MAX,
         "kingpin_dampers": kingpin_dampers(nodes),
         "shell_triangles": shell_triangles(nodes),
+        "crash": chassis in crash.CRASH_CHASSIS,
+        "ia_yield": ia_yield,
         "drive_reaction": ({c: drive_reaction_nodes(nodes, payload, c) for c in ("rl", "rr")}
                            if REAR_DRIVE_REACTION == "chassis" else {}),
     }
     from beamng.generator import jbeam_doc
     doc = jbeam_doc.assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin)
+    from beamng.generator import driver
+    mannequin = driver.take_mannequin(doc)
     files = jbeam_doc.files(car, doc, derived)
     from beamng.generator import cockpit
-    files.update(cockpit.files(car, nodes, beams, derived, with_meshes))
+    files.update(cockpit.files(car, nodes, beams, derived, with_meshes, driver.default_part(driver_model)))
+    files.update(driver.files(derived, mannequin, with_meshes))
     from beamng.generator import sound
     files.update(sound.files())
     return Model(car, nodes, beams, derived, doc, files)

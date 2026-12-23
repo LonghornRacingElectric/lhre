@@ -428,6 +428,8 @@ def _launch_setup(context: LaunchContext):
         parameters=[{
             'cmd_timeout_s': ParameterValue(
                 LaunchConfiguration('adapter_cmd_timeout_s'), value_type=float),
+            'heartbeat_timeout_s': ParameterValue(
+                LaunchConfiguration('adapter_heartbeat_timeout_s'), value_type=float),
             'use_sim_time': True,
         }],
         remappings=fault_remaps.get('joint_cmd_adapter', []),
@@ -1125,6 +1127,10 @@ def generate_launch_description():
         impl_argument('fusion'),
         # Joint adapter: stop the wheels when commands stop (0 disables)
         DeclareLaunchArgument('adapter_cmd_timeout_s', default_value='0.3'),
+        DeclareLaunchArgument(
+            'adapter_heartbeat_timeout_s', default_value='0.25',
+            description=('Safety heartbeat gap, once armed, that brakes the Gazebo plant '
+                         'like the spring brake (0 disables)')),
         # Fault injection for safety testing (#117). Empty = no injector.
         DeclareLaunchArgument(
             'fault', default_value='',

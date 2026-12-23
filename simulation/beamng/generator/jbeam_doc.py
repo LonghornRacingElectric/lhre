@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from beamng.generator import build as b
-from beamng.generator import cockpit, sound
+from beamng.generator import cockpit, crash, sound
 from beamng.generator.model import CORNERS, to_beamng
 from beamng.paths import BEAMNG, REPO, VEHICLE
 
@@ -59,9 +59,9 @@ def _nodes_section(nodes):
 
 
 def _beam_row(beam):
-    common = {"beamDeform": FLT_MAX, "beamStrength": FLT_MAX}
+    common = {"beamDeform": FLT_MAX, "beamStrength": FLT_MAX, **beam.crash}
     k = beam.kind
-    if k in b.DESIRED_SPRING or k in ("spring", "shell"):
+    if k in b.DESIRED_SPRING or k in ("spring", "shell", "ia_face", "ia_crush"):
         opts = {"beamSpring": beam.spring, "beamDamp": beam.damp, **common}
         if k == "spring":
             opts.update(beam.options)
@@ -149,7 +149,7 @@ def _hydros_section(beams):
     for x in beams:
         if x.kind == "hydro":
             rows.append([x.a, x.b, clean({"beamSpring": x.spring, "beamDamp": x.damp, "beamDeform": FLT_MAX,
-                                          "beamStrength": FLT_MAX, **x.options})])
+                                          "beamStrength": FLT_MAX, **x.crash, **x.options})])
     return rows
 
 
@@ -159,12 +159,17 @@ def _torsionbars(derived):
         k = derived["suspension"][axle]["arb_spring"]
         # The tuning menu scales the front bar's spring. Its damping stays at the 1x value (see FRONT_ARB_VARIABLE).
         spring = f"$={float(clean(k))!r}*{FRONT_ARB_VARIABLE}" if axle == "front" else k
+        breaks = crash.torsion_options("arb", k) if derived.get("crash") else {}
+        if breaks and axle == "front":
+            # The bar breaks at the same twist at every scale of the tuning menu.
+            breaks["strength"] = f"$={float(clean(breaks['strength']))!r}*{FRONT_ARB_VARIABLE}"
         rows.append([f"lo_{left}", f"arb_{left}", f"arb_{right}", f"lo_{right}",
-                     clean({"spring": spring, "damp": 0.02 * k, "deform": FLT_MAX, "strength": FLT_MAX,
+                     clean({"spring": spring, "damp": 0.02 * k, "deform": FLT_MAX, "strength": FLT_MAX, **breaks,
                             "name": f"arb_{axle}"})])
     for d in derived["kingpin_dampers"]:
+        breaks = crash.torsion_options("kingpin", d["spring"], d["corner"]) if derived.get("crash") else {}
         rows.append([*d["ids"], clean({"spring": d["spring"], "damp": d["damp"], "deform": FLT_MAX, "strength": FLT_MAX,
-                                       "name": f"kingpin_{d['ids'][3]}"})])
+                                       **breaks, "name": f"kingpin_{d['ids'][3]}"})])
     return rows
 
 
@@ -296,6 +301,8 @@ def _wheels_section(car, derived):
                             "brakeTorque": brakes[axle], "parkingTorque": b.PARKING_TORQUE if axle == "rear" else 0,
                             "brakeSpring": b.AIR_BRAKE_SPRING,
                             "steerAxisUp:": f"uo_{c}", "steerAxisDown:": f"lo_{c}",
+                            # A broken axle beam frees the wheel from the powertrain and the brakes.
+                            **({"axleBeams": [f"spring_{c}"]} if derived.get("crash") else {}),
                             **(_drive_reaction(derived, c) if axle == "rear" else {})})])
     return rows
 
@@ -333,6 +340,8 @@ def _torque_curve(car):
 # The drive logger: a key press writes the last LOGGER_SECTION["preSeconds"] and what follows to a CSV in the user
 # folder. See lua/vehicle/controller/lhr_orion/logger.lua.
 LOGGER_CONTROLLER = "lhr_orion/logger"
+CRASH_CONTROLLER = "lhr_orion/crash"
+CRASH_NAME = "lhr_orion_crash"
 LOGGER_NAME = "lhr_orion_logger"
 LOGGER_SECTION = {"logHz": 250, "preSeconds": 20, "maxSeconds": 120, "folder": "lhr_orion/logs"}
 # Ctrl+F5 sits next to the cockpit keys (Ctrl+F6 to Ctrl+F10). Ctrl+F11 opens the world editor in safe mode.
@@ -495,13 +504,21 @@ def meshes_without_flexbody(mod_dir, spec_path):
     return [name for name in skipped if any(f'<node id="{name}" '.encode() in d for d in daes)]
 
 
-def _flexbodies(spec_path, meshes=None):
+def _flexbodies(spec_path, meshes=None, panels=True):
     """Flexbody rows for the meshes of the spec. meshes picks some by name. None takes all but the side wings."""
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
     rows = [["mesh", "[group]:", "nonFlexMaterials"]]
-    rows += [[m["mesh"], m["groups"]] for m in spec["meshes"]
+    rows += [[m["mesh"], _mesh_groups(m["groups"], panels)] for m in spec["meshes"]
              if (m["mesh"] != SIDE_WINGS_MESH if meshes is None else m["mesh"] in meshes) and _mesh_present(spec, m)]
     return rows
+
+
+def _mesh_groups(groups, panels):
+    # A model without the bodywork shell, the frame variant, carries the panel meshes on the chassis.
+    if panels:
+        return groups
+    prefix = crash.PANEL_GROUP.format("")
+    return list(dict.fromkeys(b.CHASSIS_GROUP if g.startswith(prefix) else g for g in groups))
 
 
 def _slots(skin=False):
@@ -601,7 +618,9 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin=False):
         # The aero controller comes from the aero balance part.
         "controller": [["fileName"], ["vehicleController", {}],
                        *([["lhr_orion/vcu_pedal", {"name": "lhr_orion_vcu"}]] if b.USE_VCU_PEDAL else []),
-                       [LOGGER_CONTROLLER, {"name": LOGGER_NAME}]],
+                       [LOGGER_CONTROLLER, {"name": LOGGER_NAME}],
+                       *([[CRASH_CONTROLLER, {"name": CRASH_NAME}]] if derived.get("crash") else [])],
+        **({CRASH_NAME: {"barGroups": crash.bar_groups(derived)}} if derived.get("crash") else {}),
         "lhr_orion_vcu": vcu_pedal_section(),
         LOGGER_NAME: LOGGER_SECTION,
         "lhr_orion_chassis": {"chassisNodes:": list(derived["chassis_nodes"])},
@@ -613,7 +632,7 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin=False):
         "triangles": _triangles(nodes, derived["frame_nodes"], derived["shell_triangles"]),
     }
     if with_meshes:
-        part["flexbodies"] = _flexbodies(mesh_spec)
+        part["flexbodies"] = _flexbodies(mesh_spec, panels=any(n.startswith(b.SHELL_PREFIX) for n in nodes))
     return {VEHICLE: part, SIDE_WINGS_SLOT: _side_wings_part(with_meshes, mesh_spec),
             GOPRO_PART: _gopro_part(with_meshes),
             TIRE_PART: _tire_part(car, derived, beams),

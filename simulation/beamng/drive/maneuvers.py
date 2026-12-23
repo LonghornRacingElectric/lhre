@@ -5,7 +5,7 @@ from pathlib import Path
 
 import yaml
 
-from beamng.drive.backend import MANEUVER_DIR
+from beamng.drive.backend import MANEUVER_DIR, VEHICLE_CONE, VEHICLE_CONE_CONFIG_DIR
 
 CONFIGS = {
     "steady-state": "simulations/response/mbd/steady_state/steady_state_eval_config.yml",
@@ -103,7 +103,7 @@ def steady_state(cfg, speeds=(), radius=None, log_hz=100.0, settle_s=3.0, steer_
         "ay_tolerance_mps2": float(init["steadyStateAyTolerance"]),
         "speed_tolerance_mps": float(init["steadyStateSpeedTolerance"]),
         "yaw_acc_tolerance_radps2": float(init["steadyStateYawRateDerivativeTolerance"]),
-        "hold_s": float(init["steadyHoldDuration"]),
+        "hold_s": float(init["steadyStateHoldDuration"]),
         "timeout_s": float(init["steadyStateSettleTimeout"]),
         "max_handwheel_deg": math.degrees(float(init["steadyStateMaxHandwheel"])),
         **CURVATURE_DEFAULTS,
@@ -113,7 +113,7 @@ def steady_state(cfg, speeds=(), radius=None, log_hz=100.0, settle_s=3.0, steer_
         "bobsim_file": CONFIGS["steady-state"],
         "keys": ["sweep.testVels", "sweep.targetAys", "sweep.maxAyByVelocity", "simulation.init_parameters.steadyStateAyRampRate",
                  "simulation.init_parameters.steadyStateAyTolerance", "simulation.init_parameters.steadyStateSpeedTolerance",
-                 "simulation.init_parameters.steadyStateYawRateDerivativeTolerance", "simulation.init_parameters.steadyHoldDuration",
+                 "simulation.init_parameters.steadyStateYawRateDerivativeTolerance", "simulation.init_parameters.steadyStateHoldDuration",
                  "simulation.init_parameters.steadyStateSettleTimeout", "simulation.init_parameters.steadyStateMaxHandwheel"],
         "fit": {"ay_min_magnitude": float(cfg["fit"]["ay_min_magnitude"]), "ay_linear_max": float(cfg["fit"]["ay_linear_max"])},
     }
@@ -338,6 +338,174 @@ def abuse(log_hz=100.0, settle_s=1.0, only=()):
             raise ValueError(f"no abuse run named {unknown}")
         runs = [r for r in runs if r.id in only]
     return runs
+
+
+# Crash runs. See the README.
+CRASH_LOG_HZ = 1000.0
+CRASH_SETTLE_S = 1.0
+CRASH_LEAD_S = 2.0
+CRASH_COAST_S = 0.25
+CRASH_AFTER_S = 3.0
+CRASH_MARGIN_M = 10.0
+CRASH_WALL_SPEEDS_MPS = (10.0, 20.0, 30.0)
+CRASH_IA_SPEED_MPS = 7.0
+CRASH_OBLIQUE_SPEED_MPS = 20.0
+CRASH_OBLIQUE_DEG = 45.0
+CRASH_SIDE_SPEED_MPS = 15.0
+# A wall whose inner edge stands this far left of the centre line takes the left half of the front wing and the left
+# front wheel, and misses the nose.
+CRASH_OFFSET_SPEED_MPS = 15.0
+CRASH_OFFSET_EDGE_M = 0.3
+# Cone strikes, to see what they do to the panels: a small and a large cone on the centre line, and a line of cones at
+# the centre, the middle of each wing half and each endplate. With no steering, the hits turn the car off a longer line.
+CRASH_CONE_STRIKES = (("small", 15.0), ("large", 20.0))
+CRASH_CONE_LINE_SPEED_MPS = 20.0
+CRASH_CONE_LINE_GAP_M = 15.0
+CRASH_CONE_LINE_LEFT_M = (0.0, 0.35, -0.35, 0.66, -0.66)
+CRASH_PARKED_SPEED_MPS = 20.0
+CRASH_RAMP_SPEED_MPS = 20.0
+WALL = {"kind": "wall", "depth_m": 1.0, "width_m": 8.0, "height_m": 1.5}
+RAMP = {"kind": "ramp", "width_m": 0.8, "length_m": 3.0, "height_m": 0.8}
+# The stock car's vehicle position is about CRASH_CAR_REACH_M from each bumper.
+CRASH_CAR = "covet"
+CRASH_CAR_REACH_M = 2.0
+
+
+def crash_geometry():
+    from beamng.drive.abuse import nose_reach_m
+    from beamng.generator.model import corner_point, load_car
+    car = load_car()
+    front = corner_point(car, "fl", "wc")
+    return {"nose_m": nose_reach_m(), "front_axle_m": float(front[0] - car.sprung.cg[0]),
+            "half_track_m": abs(float(front[1]))}
+
+
+def crash_distance(speed, settle_s=CRASH_SETTLE_S):
+    return speed ** 2 / (2 * SPEED_DEFAULTS["accel_limit_mps2"]) + speed * (settle_s + CRASH_LEAD_S) + CRASH_MARGIN_M
+
+
+def _crash_run(run_id, speed, targets, reach_m, settle_s, log_hz):
+    params = _base(run_id, "crash", log_hz, settle_s)
+    params["speed"]["target_mps"] = speed
+    params["steer"] = {"mode": "none"}
+    params["duration_s"] = 90.0
+    params["wheel_log"] = True
+    ahead = targets[0]["ahead_m"]
+    params["coast_at_m"] = round(ahead - reach_m - speed * CRASH_COAST_S, 3)
+    params["after_coast_s"] = CRASH_AFTER_S
+    params["crash"] = {"targets": targets}
+    params["crash_log"] = {"path": f"{MANEUVER_DIR}/{run_id}.crashlog.json", "ring_positions": True}
+    return Run(run_id, params, {"bobsim_file": None, "note": "lhre crash run. BobSim has no such case."})
+
+
+def crash(log_hz=CRASH_LOG_HZ, settle_s=CRASH_SETTLE_S, only=()):
+    g = crash_geometry()
+    runs = []
+    for speed in (CRASH_IA_SPEED_MPS, *CRASH_WALL_SPEEDS_MPS):
+        d = round(crash_distance(speed, settle_s), 1)
+        rid = "crash-ia-7mps" if speed == CRASH_IA_SPEED_MPS else f"crash-wall-{speed:g}mps"
+        runs.append(_crash_run(rid, speed, [dict(WALL, ahead_m=d)], g["nose_m"], settle_s, log_hz))
+    v = CRASH_OBLIQUE_SPEED_MPS
+    d = round(crash_distance(v, settle_s), 1)
+    runs.append(_crash_run(f"crash-wall{CRASH_OBLIQUE_DEG:g}-{v:g}mps", v,
+                           [dict(WALL, ahead_m=d, yaw_deg=CRASH_OBLIQUE_DEG)], g["nose_m"], settle_s, log_hz))
+    v = CRASH_OFFSET_SPEED_MPS
+    d = round(crash_distance(v, settle_s), 1)
+    offset = dict(WALL, ahead_m=d, left_m=round(WALL["width_m"] / 2 + CRASH_OFFSET_EDGE_M, 3))
+    runs.append(_crash_run(f"crash-offset-left-{v:g}mps", v, [offset], g["nose_m"], settle_s, log_hz))
+    v = CRASH_PARKED_SPEED_MPS
+    d = round(crash_distance(v, settle_s), 1)
+    car = {"kind": "vehicle", "model": CRASH_CAR, "ahead_m": d + CRASH_CAR_REACH_M, "parked": True}
+    run = _crash_run(f"crash-parked-{v:g}mps", v, [car], g["nose_m"], settle_s, log_hz)
+    run.params["coast_at_m"] = round(d - g["nose_m"] - v * CRASH_COAST_S, 3)
+    runs.append(run)
+    v = CRASH_RAMP_SPEED_MPS
+    d = round(crash_distance(v, settle_s), 1)
+    ramp = dict(RAMP, ahead_m=d, left_m=round(g["half_track_m"], 3))
+    run = _crash_run(f"crash-ramp-{v:g}mps", v, [ramp], g["front_axle_m"], settle_s, log_hz)
+    run.params["after_coast_s"] = CRASH_AFTER_S + 1.0
+    runs.append(run)
+    runs.append(_side_run(g, settle_s, log_hz))
+    runs += _cone_runs(g, settle_s, log_hz)
+    runs += _steer_runs(settle_s, log_hz)
+    if only:
+        unknown = sorted(set(only) - {r.id for r in runs})
+        if unknown:
+            raise ValueError(f"no crash run named {unknown}")
+        runs = [r for r in runs if r.id in only]
+    return runs
+
+
+STEER_SWEEP_HZ = 1.0
+STEER_SWEEP_CYCLES = 3
+STEER_SWEEP_START_S = 0.5
+# (id suffix, held speed in m/s, pedals). A pedal event at 0 s takes over from the speed hold.
+STEER_CASES = (("0mps", 0.0, [{"t_s": 0.0, "throttle": 0.0, "brake": 0.0}]),
+               ("0mps-thr50", 0.0, [{"t_s": 0.0, "throttle": 0.5, "brake": 0.0}]),
+               ("1mps", 1.0, []),
+               ("2mps", 2.0, []),
+               ("2mps-coast", 2.0, [{"t_s": 0.0, "throttle": 0.0, "brake": 0.0}]))
+
+
+def _steer_runs(settle_s, log_hz):
+    runs = []
+    for suffix, speed, pedals in STEER_CASES:
+        rid = f"crash-steer-{suffix}"
+        params = _base(rid, "crash", log_hz, settle_s)
+        params["speed"]["target_mps"] = speed
+        params["pedals"] = [dict(p) for p in pedals]
+        params["steer"] = {"mode": "sine", "lock_fraction": 1.0, "start_s": STEER_SWEEP_START_S,
+                           "freq_hz": STEER_SWEEP_HZ, "cycles": STEER_SWEEP_CYCLES}
+        params["duration_s"] = STEER_SWEEP_START_S + STEER_SWEEP_CYCLES / STEER_SWEEP_HZ + 1.0
+        params["wheel_log"] = True
+        params["crash_log"] = {"path": f"{MANEUVER_DIR}/{rid}.crashlog.json", "ring_positions": True}
+        runs.append(Run(rid, params, {"bobsim_file": None, "note": "lhre lock-to-lock run at walking pace."}))
+    return runs
+
+
+def _cone(size, ahead_m, left_m=0.0):
+    return {"kind": "vehicle", "model": VEHICLE_CONE, "config": f"{VEHICLE_CONE_CONFIG_DIR}orange_{size}.pc",
+            "ahead_m": ahead_m, "left_m": left_m}
+
+
+def _cone_runs(g, settle_s, log_hz):
+    runs = []
+    for size, v in CRASH_CONE_STRIKES:
+        d = round(crash_distance(v, settle_s), 1)
+        runs.append(_crash_run(f"crash-cone-{size}-{v:g}mps", v, [_cone(size, d)], g["nose_m"], settle_s, log_hz))
+    v = CRASH_CONE_LINE_SPEED_MPS
+    d = round(crash_distance(v, settle_s), 1)
+    # Every third cone is a large one, as at the gates.
+    cones = [_cone("large" if i % 3 == 0 else "small", round(d + i * CRASH_CONE_LINE_GAP_M, 1), left)
+             for i, left in enumerate(CRASH_CONE_LINE_LEFT_M)]
+    run = _crash_run(f"crash-cones-{v:g}mps", v, cones, g["nose_m"], settle_s, log_hz)
+    # The car holds its speed through the line and coasts past the last cone.
+    run.params["coast_at_m"] = round(cones[-1]["ahead_m"] + 5.0, 1)
+    runs.append(run)
+    return runs
+
+
+def _side_run(g, settle_s, log_hz):
+    v = CRASH_SIDE_SPEED_MPS
+    rid = f"crash-side-{v:g}mps"
+    d = round(crash_distance(v, settle_s), 1)
+    params = _base(rid, "crash", log_hz, settle_s)
+    params["speed"]["target_mps"] = 0.0
+    params["steer"] = {"mode": "none"}
+    params["pedals"] = [{"t_s": 0.0, "throttle": 0.0, "brake": 0.0}]
+    params["parking_brake"] = True
+    params["wheel_log"] = True
+    params["duration_s"] = round(v / SPEED_DEFAULTS["accel_limit_mps2"] + CRASH_LEAD_S + CRASH_AFTER_S + 4.0, 1)
+    striker = _base(f"{rid}-striker", "crash", 100.0, settle_s)
+    striker["speed"]["target_mps"] = v
+    striker["steer"] = {"mode": "none"}
+    striker["duration_s"] = 90.0
+    striker["coast_at_m"] = round(d - g["half_track_m"] - CRASH_CAR_REACH_M - v * CRASH_COAST_S, 3)
+    striker["after_coast_s"] = CRASH_AFTER_S
+    car = {"kind": "vehicle", "model": CRASH_CAR, "ahead_m": 0.0, "left_m": d, "yaw_deg": -90.0}
+    params["crash"] = {"targets": [car], "striker": {"target": 0, "params": striker}}
+    params["crash_log"] = {"path": f"{MANEUVER_DIR}/{rid}.crashlog.json", "ring_positions": True}
+    return Run(rid, params, {"bobsim_file": None, "note": "lhre crash run. BobSim has no such case."})
 
 
 # The columns of a drive log that a playback needs.

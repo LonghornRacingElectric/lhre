@@ -361,6 +361,7 @@ def test_cli_luts_defaults_to_the_repo_out_folder():
     (["luts", "lhr_day"], "unknown LUT lhr_day"),
     (["luts", "--size", "1"], "--size must be 2 or more"),
     (["apply", "course", "a.png", "b.png", "--size", "1080p"], "give WxH"),
+    (["apply", "course", "a.mp4", "b.mp4", "--prep", "--src-size", "4k"], "--src-size '4k': give WxH"),
     (["apply", "golden", "a.png", "b.png"], "invalid choice"),
 ])
 def test_cli_rejects_bad_input(argv, message, capsys):
@@ -387,3 +388,12 @@ def test_cli_apply_encodes_a_clip_with_grain_tuning_and_optional_motion_blur(tmp
     assert g.endswith(":interp=tetrahedral[out]")
     assert cmd[-1] == "out.mp4" and ["-crf", "14"] == cmd[cmd.index("-crf"):cmd.index("-crf") + 2]
     assert "grain" in cmd
+
+
+def test_cli_apply_prep_downscales_a_larger_source_before_the_motion_blur(tmp_path):
+    args = cli.parse_args(["apply", "course", "in.mp4", "out.mp4", "--lut-dir", str(tmp_path), "--prep",
+                           "--src-size", "3840x2160"])
+    cmd = cli.apply_command(args)
+    g = cmd[cmd.index("-filter_complex") + 1]
+    assert g.startswith("[0:v]zscale=tin=iec61966-2-1:t=linear") and "zscale=w=1920:h=1080" in g
+    assert g.index("zscale=w=1920:h=1080") < g.index("minterpolate=fps=400") < g.index("tmix")

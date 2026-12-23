@@ -22,3 +22,9 @@ _3_StandardSim/*
 # Known stale. The CAN source moved from drivers/longhorn-lib/ to lib/spec/.
 # Fix the telemetry design docs, then delete this entry.
 drivers/longhorn-lib/*
+
+# Files that BeamNG READMEs name on purpose: a design file kept outside the
+# repo, and a run output under --out. The check finds them only when
+# simulation/bobsim is checked out.
+gains/s1.json
+seq/manifest.json

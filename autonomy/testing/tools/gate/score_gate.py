@@ -20,7 +20,9 @@ Lap time is scored against the reference lap lhr_metrics computes from the
 course and the run's own speed limits (#232); a campaign recorded before
 metrics logged those limits falls back to its truth-stack baselines.
 end.txt (from watch_run.py) says how the run ended; a hung sim fails
-health. FMU pose lag comes from fmu_pose's per-frame records on
+health. watch_run.py ends a run soon after metrics invalidates its lap, so
+such a run has no stop to score: stops is n/a, and the run fails on the
+invalidation. FMU pose lag comes from fmu_pose's per-frame records on
 /lhr/sim/fmu_pose_lag in the bag, or from its once-a-second log lines when
 an older bag lacks them; a run on another plant has none to score. Events
 listed in <out>/waived.txt are named in the summary, not scored.
@@ -395,8 +397,11 @@ def judge(row, baselines):
         # FINISHED comes from the EKF; the car has to have crossed the line on truth.
         'completes': row['outcome'] == COMPLETE[event] and (
             event == 'autocross' or number(row.get('truth_finish_s')) is not None),
-        'stops': (stop is not None and stop <= STOP_LIMIT_M[event] and bool(row.get('finished'))
-                  and v_after is not None and v_after <= MOVED),
+        # None is n/a: watch_run.py ends the run after an invalid lap, so
+        # there is no stop to score. It fails completes, never passes here.
+        'stops': None if row['outcome'] == 'invalid_lap' else (
+            stop is not None and stop <= STOP_LIMIT_M[event] and bool(row.get('finished'))
+            and v_after is not None and v_after <= MOVED),
         'off_course': row.get('off_track_count') == '0',
         'cones': row.get('cones_hit') == '0',
         'cte': cte is not None and cte <= MAX_CTE_M,
@@ -428,7 +433,8 @@ def judge(row, baselines):
         checks['lap_time'] = lap is not None and bool(ref) and lap <= LAP_TIME_RATIO * ref
     else:
         checks['lap_time'] = True  # no lap to compare on a straight
-    row.update({k: 'pass' if v else 'FAIL' for k, v in checks.items()})
+    row.update({k: 'n/a' if v is None else 'pass' if v else 'FAIL' for k, v in checks.items()})
+    # An n/a check is falsy here: a run passes only when every check passes.
     row['passed'] = all(checks.values())
 
 
@@ -470,7 +476,8 @@ def main(out):
              'Max EKF error | Lap / reference | Health | Max pose lag | Stuck tilt | Pass |',
              '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
     for r in gate:
-        stop = f'{r["stop_dist_m"]} m' if r.get('stop_dist_m') else 'never stopped'
+        stop = ('n/a' if r['stops'] == 'n/a' else f'{r["stop_dist_m"]} m'
+                if r.get('stop_dist_m') else 'never stopped')
         ratio = r.get('lap_ratio') or (
             'n/a' if r['event'] != 'autocross'
             else 'no lap' if number(r.get('lap_time_s')) is None else 'no reference')
@@ -534,8 +541,12 @@ def main(out):
         lines += ['', '## Failures', '']
         for r in failed:
             why = [c for c in CHECKS if r[c] == 'FAIL']
+            # The invalidation is the failure; the checks it fails follow from it.
+            invalid = r['outcome'] == 'invalid_lap'
+            lead = (f'invalid lap ({r.get("invalid_reason") or "no reason recorded"}), fails '
+                    if invalid else '')
             extra = '; '.join(x for x in (
-                r.get('invalid_reason'),
+                not invalid and r.get('invalid_reason'),
                 r['event'] != 'autocross' and not r.get('truth_finish_s')
                 and 'truth never crossed the finish line',
                 r['early_exits'] and f'early exits: {r["early_exits"]}',
@@ -550,7 +561,7 @@ def main(out):
                     f'{r["stuck_tilt_max_deg"]:.2f} deg at standstill'),
                 r['stuck_tilt'] == 'FAIL' and r.get('stuck_tilt_source') == ''
                 and 'no stuck-tilt record or body joints') if x)
-            lines.append(f'- {r["id"]}: {", ".join(why)}' + (f' ({extra})' if extra else ''))
+            lines.append(f'- {r["id"]}: {lead}{", ".join(why)}' + (f' ({extra})' if extra else ''))
     summary = '\n'.join(lines) + '\n'
     with open(os.path.join(out, 'summary.md'), 'w') as f:
         f.write(summary)

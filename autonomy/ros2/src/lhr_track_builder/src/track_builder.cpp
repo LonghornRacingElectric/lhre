@@ -130,16 +130,6 @@ void check_pairs(std::span<const Point> points, const std::optional<Pairs> & pai
   }
 }
 
-void check_no_nan(std::span<const Point> points)
-{
-  for (const auto & point : points) {
-    if (std::isnan(point.x) || std::isnan(point.y)) {
-      // As scipy.spatial.Delaunay, so the node stops as the Python node does.
-      throw std::invalid_argument("Points cannot contain NaN");
-    }
-  }
-}
-
 }  // namespace
 
 double python_hypot(double x, double y) { return vector_norm(std::fabs(x), std::fabs(y)); }
@@ -317,7 +307,14 @@ void TrackBuilderCore::cones(std::span<const ConeObservation> observations)
   for (auto & side : sides_) {
     side.clear();
   }
+  // Drop a NaN or infinite cone (#555). Qhull refuses a NaN, and an
+  // exception from the timer would stop the whole component container.
+  dropped_cones_ = 0;
   for (const auto & observation : observations) {
+    if (!std::isfinite(observation.x) || !std::isfinite(observation.y)) {
+      ++dropped_cones_;
+      continue;
+    }
     sides_[static_cast<std::size_t>(observation.side)].push_back(
       {observation.id, {observation.x, observation.y}});
   }
@@ -393,9 +390,8 @@ const std::vector<Point> & TrackBuilderCore::cone_points()
 bool TrackBuilderCore::triangulate()
 {
   if (!triangulated_) {
-    const auto & points = cone_points();
-    check_no_nan(points);
-    triangulated_ = delaunay_->triangulate(points, triangles_);
+    // cones() dropped every NaN and infinite cone, so Qhull gets finite points.
+    triangulated_ = delaunay_->triangulate(cone_points(), triangles_);
   }
   return *triangulated_;
 }
@@ -482,7 +478,7 @@ std::vector<Point> TrackBuilderCore::pair_boundary()
 
 const BoundaryCandidates & TrackBuilderCore::boundary_candidates()
 {
-  // Assigned only after a successful compute, so a NaN cone throws on every call.
+  // Assigned only after a successful compute.
   if (!candidates_) {
     candidates_ = collect_boundary_candidates();
   }
