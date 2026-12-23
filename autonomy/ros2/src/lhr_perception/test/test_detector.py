@@ -135,6 +135,21 @@ def test_a_non_finite_pose_puts_no_cone_on_the_map(detector, field, value):
     assert len(published) == 1
 
 
+def test_each_map_names_its_scan_by_receive_time(detector):
+    published = []
+    detector._scan_pub.publish = published.append
+    detector._cloud_cb(cloud_in_sensor([[7., 2., 0.25]], mount_transform()))
+    received_at = detector._pending[0][1]
+    detector._process()  # no pose yet, so no map and no tag
+    assert published == []
+    detector._tf_buffer.set_transform(mount_transform(), 'test')
+    detector._odom_cb(odometry())
+    detector._process()
+    assert [header.stamp for header in published] == [received_at.to_msg()]
+    assert detector._scan_pub.topic_name == '/lhr/sensor/cones_detected/scan_received'
+    assert detector._scan_pub.qos_profile == detector._det_pub.qos_profile
+
+
 def test_scan_waiting_for_its_pose_is_not_replaced_by_the_next_scan(detector):
     # Every tick lands after its scan but before that scan's pose (#402).
     # One pending slot let each new scan replace the one whose pose had just

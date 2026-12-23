@@ -624,6 +624,7 @@ struct Dynamics {
   double wheel_radius_m = 0.0;
   double chassis_mass_kg = 0.0;
   Vec3 chassis_inertia_kg_m2{};
+  Vec3 chassis_cg_m{};
   double front_wheel_mass_kg = 0.0;
   double rear_wheel_mass_kg = 0.0;
 };
@@ -741,6 +742,7 @@ Dynamics load_dynamics(const std::filesystem::path& path) {
   dynamics.chassis_mass_kg = dynamics_number(sprung, "sprung_mass.mass_kg");
   dynamics.chassis_inertia_kg_m2 =
       dynamics_principal_inertia(sprung, "sprung_mass.inertia_kg_m2");
+  const Vec3 cg = dynamics_point(sprung, "sprung_mass.cg_m");
   std::array<Vec3, 2> centers{};
   std::array<double, 2> radii{};
   std::array<double, 2> wheel_masses{};
@@ -775,6 +777,21 @@ Dynamics load_dynamics(const std::filesystem::path& path) {
   if (!(std::abs(radii[0] - radii[1]) <= kSameAxleToleranceM)) {
     dynamics_fail("rear.wheel.radius_m",
                   "require the front radius within 1 mm");
+  }
+  // From the rear axle on the ground, as autonomy measures (z = 0 is the
+  // ground in vehicle.yml too).
+  dynamics.chassis_cg_m = Vec3{cg[0] - centers[1][0], cg[1], cg[2]};
+  if (!(dynamics.chassis_cg_m[0] > 0)) {
+    dynamics_fail("sprung_mass.cg_m",
+                  "require the centre of mass between the axles");
+  }
+  if (!(dynamics.chassis_cg_m[0] < dynamics.wheelbase_m)) {
+    dynamics_fail("sprung_mass.cg_m",
+                  "require the centre of mass between the axles");
+  }
+  if (!(dynamics.chassis_cg_m[2] > 0)) {
+    dynamics_fail("sprung_mass.cg_m",
+                  "require the centre of mass above the ground");
   }
   dynamics.track_m = 2.0 * centers[0][1];
   dynamics.wheel_radius_m = radii[0];
@@ -851,6 +868,7 @@ Vehicle load_vehicle(const std::filesystem::path& path) {
   vehicle.chassis_z_m = finite_field(geometry, "geometry", "chassis_z_m");
   vehicle.chassis_mass_kg = dynamics.chassis_mass_kg;
   vehicle.chassis_inertia_kg_m2 = dynamics.chassis_inertia_kg_m2;
+  vehicle.chassis_cg_m = dynamics.chassis_cg_m;
   vehicle.front_wheel_mass_kg = dynamics.front_wheel_mass_kg;
   vehicle.rear_wheel_mass_kg = dynamics.rear_wheel_mass_kg;
   vehicle.max_steer_rad = finite_field(steering, "steering", "max_angle_rad");
