@@ -1,5 +1,6 @@
 """Tests for scan counts and command age from both detector implementations."""
 
+from contextlib import contextmanager
 import csv
 import importlib.util
 import json
@@ -9,7 +10,7 @@ import sys
 from types import ModuleType, SimpleNamespace
 
 from report import (
-    age, cpp_path_and_command_links, cpp_scans, IDLE_TICK_NS, run, scans_processed,
+    age, cpp_path_and_command_links, cpp_scans, IDLE_TICK_NS, load_cb, run, scans_processed,
 )
 
 
@@ -217,9 +218,31 @@ def test_python_stop_without_a_target_has_no_age():
     assert age(cb, probe) == [44.0]
 
 
-def test_cbtime_records_the_messages_that_name_a_stage_input(tmp_path, monkeypatch):
-    """Record lineage publishes with their stamps, and still publish every message."""
-    sent, exits = [], []
+def test_scan_received_with_an_earlier_map_does_not_name_a_later_scan():
+    """A tick that published no map keeps the newest scan, not the last map's scan."""
+    row, cb, _ = python_chain()
+    detector = cb['lidar_cone_detector']
+    detector['pub:/lhr/sensor/cones_detected/scan_received'] = [row(26, 10, 0)]
+    detector['timer:100:_process'] += [row(32)]
+    assert scans_processed(cb) == 2
+
+
+def test_cbtime_marks_a_python_run_that_never_follows_a_path(tmp_path, monkeypatch):
+    """Tell a new recording with no target from an old one, so that a stop has no age."""
+    _, cb, probe = python_chain()
+    with recorded_node(tmp_path, monkeypatch) as node:
+        node.create_publisher(object, '/lhr/control/lookahead', 1)
+        node.create_publisher(object, '/lhr/vehicle/cmd', 1).publish(object())
+    assert age(cb, probe) == [44.0]
+    cb['pure_pursuit'].update(load_cb(tmp_path / 'node.csv', 0, 1))
+    assert age(cb, probe) == []
+
+
+@contextmanager
+def recorded_node(tmp_path, monkeypatch, sent=None):
+    """Give a fake rclpy node that cbtime wraps, and write its node.csv at the end."""
+    sent = [] if sent is None else sent
+    exits = []
 
     class Node:
         def create_publisher(self, _type, topic, _qos):
@@ -237,32 +260,39 @@ def test_cbtime_records_the_messages_that_name_a_stage_input(tmp_path, monkeypat
     monkeypatch.setitem(sys.modules, 'rclpy.node', fake)
     sys.modules['rclpy'].node = fake
     monkeypatch.setattr('atexit.register', exits.append)
-    monkeypatch.setattr(sys, 'argv', ['node', '--ros-args', '-r', '__node:=detector'])
+    monkeypatch.setattr(sys, 'argv', ['node', '--ros-args', '-r', '__node:=node'])
     monkeypatch.setenv('LHR_CBTIME_DIR', str(tmp_path))
     path = Path(__file__).parent / 'cbtime' / 'sitecustomize.py'
     spec = importlib.util.spec_from_file_location('cbtime_sitecustomize', path)
     spec.loader.exec_module(importlib.util.module_from_spec(spec))
+    yield Node()
+    (dump,) = exits
+    dump()
 
+
+def test_cbtime_records_the_messages_that_name_a_stage_input(tmp_path, monkeypatch):
+    """Record lineage publishes with their stamps, and still publish every message."""
+    sent = []
     stamp = SimpleNamespace(sec=2, nanosec=3)
     header = SimpleNamespace(stamp=stamp)
     marker = SimpleNamespace(header=header)
-    node = Node()
     received = '/lhr/sensor/cones_detected/scan_received'
     published = [
         (received, header), ('/lhr/control/lookahead', marker),
         ('/lhr/sensor/cones_detected', SimpleNamespace(markers=[marker])),
     ]
-    for topic, msg in published:
-        node.create_publisher(object, topic, 1).publish(msg)
-    node.create_subscription(object, '/map', lambda msg: None, 1)(published[2][1])
-    node.create_subscription(object, '/text', lambda msg: None, 1)(SimpleNamespace(data='x'))
+    with recorded_node(tmp_path, monkeypatch, sent) as node:
+        for topic, msg in published:
+            node.create_publisher(object, topic, 1).publish(msg)
+        node.create_subscription(object, '/map', lambda msg: None, 1)(published[2][1])
+        node.create_subscription(object, '/text', lambda msg: None, 1)(SimpleNamespace(data='x'))
     assert sent == published
-    (dump,) = exits
-    dump()
-    with (tmp_path / 'detector.csv').open() as file:
+    with (tmp_path / 'node.csv').open() as file:
         rows = [(r['key'], r['stamp_ns']) for r in csv.DictReader(file)]
     assert rows == [
-        (f'pub:{received}', '2000000003'), ('pub:/lhr/control/lookahead', '2000000003'),
+        # The first row of each topic marks the creation of its publisher.
+        (f'pub:{received}', '0'), (f'pub:{received}', '2000000003'),
+        ('pub:/lhr/control/lookahead', '0'), ('pub:/lhr/control/lookahead', '2000000003'),
         ('sub:/map', '2000000003'), ('sub:/text', '0'),
     ]
 
