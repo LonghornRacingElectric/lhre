@@ -38,7 +38,8 @@ function baseSettings(): Settings {
   return {
     car: "orion",
     telemetrySource,
-    dbHost: process.env.ORION_DB_HOST || "192.168.1.109",
+    // Postgres binds only to loopback on the server. 127.0.0.1, not localhost, because it is not on ::1.
+    dbHost: process.env.ORION_DB_HOST || "127.0.0.1",
     dbPort: envNum("ORION_DB_PORT", 5432),
     dbName: process.env.ORION_DB_NAME || "orion",
     dbUser: process.env.ORION_DB_USER || "analysis",

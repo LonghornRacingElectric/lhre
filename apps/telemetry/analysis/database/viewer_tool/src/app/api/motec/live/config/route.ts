@@ -39,7 +39,8 @@ export async function GET(req: NextRequest) {
     source,
     topic,
     transport,
-    bootstrap_servers: process.env.KAFKA_BOOTSTRAP_SERVERS || "192.168.1.109:29092",
+    // The address that Kafka advertises on its loopback-only host port (stack/kafka/docker-compose.yml).
+    bootstrap_servers: process.env.KAFKA_BOOTSTRAP_SERVERS || "localhost:29092",
     mqtt_host: process.env.LIVE_MQTT_HOST || "localhost",
     mqtt_port: Number(process.env.LIVE_MQTT_PORT) || 1883,
   });
