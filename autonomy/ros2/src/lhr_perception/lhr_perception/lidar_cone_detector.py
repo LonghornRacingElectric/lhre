@@ -382,7 +382,9 @@ class LidarConeDetector(Node):
                         'map', 'base_link', Time(nanoseconds=first_ns)), last_ns,
                         self._tf_buffer.lookup_transform(
                             'map', 'base_link', Time(nanoseconds=last_ns)))
-                except TransformException as caught:
+                    for transform in (motion[1], motion[3]):
+                        rigid_transform_matrix(transform.transform)  # as above
+                except (TransformException, ValueError) as caught:
                     error = caught
                     continue
             for _ in range(index + 1):
