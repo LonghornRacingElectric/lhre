@@ -122,7 +122,8 @@ TEST_F(DetectorShellTest, DeclaresAllPythonDefaultsAndTypes)
     {"side_confirmations", 2},
     {"boundary_link_distance", 3.0},
     {"boundary_gap_distance", 3.3},
-    {"boundary_gap_angle_deg", 40.0}};
+    {"boundary_gap_angle_deg", 40.0},
+    {"trace_replay_lineage", false}};
   for (const auto & parameter : expected) {
     EXPECT_EQ(shell.get_parameter(parameter.get_name()), parameter);
   }
@@ -477,6 +478,90 @@ TEST_F(DetectorShellTest, PublishesTheReceiveTimeOfTheScanBehindEachMap)
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   EXPECT_EQ(received, std::vector<std::int64_t>{1100000000LL});
+}
+
+// Two scans whose poses arrive one at a time, then a tick with no scan. Returns the log.
+std::string replay_two_scans(bool trace, std::vector<visualization_msgs::msg::MarkerArray> & maps)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"use_sim_time", true}, {"trace_replay_lineage", trace}});
+  DetectorShell shell(options);
+  EXPECT_EQ(rcl_enable_ros_time_override(shell.get_clock()->get_clock_handle()), RCL_RET_OK);
+  const auto subscription = shell.create_subscription<visualization_msgs::msg::MarkerArray>(
+    "/lhr/sensor/cones_detected", rclcpp::QoS(1).reliable().transient_local(),
+    [&maps](const visualization_msgs::msg::MarkerArray & map) { maps.push_back(map); });
+  for (int attempt = 0; attempt < 500 && shell.detected_publisher().get_subscription_count() == 0;
+       ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_EQ(shell.detected_publisher().get_subscription_count(), 1U);
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(shell.get_node_base_interface());
+  mount(shell);
+  set_time(shell, 2'000'000'000LL);
+  shell.on_cloud(cloud(1));
+  shell.on_cloud(cloud(2));
+  ::testing::internal::CaptureStderr();
+  for (int tick = 1; tick <= 3; ++tick) {
+    if (tick < 3) {
+      shell.on_odom(odom(tick));
+    }
+    set_time(shell, (20 + tick) * 100'000'000LL);
+    shell.process();
+    const auto expected = static_cast<std::size_t>(std::min(tick, 2));
+    for (int attempt = 0; attempt < 500 && maps.size() < expected; ++attempt) {
+      executor.spin_some();
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+  }
+  return ::testing::internal::GetCapturedStderr();
+}
+
+std::size_t count(const std::string & text, const std::string & word)
+{
+  std::size_t found = 0;
+  for (auto at = text.find(word); at != std::string::npos; at = text.find(word, at + 1)) {
+    ++found;
+  }
+  return found;
+}
+
+TEST_F(DetectorShellTest, TracesTheProcessedScanAndChangesNoOutput)
+{
+  std::vector<visualization_msgs::msg::MarkerArray> maps;
+  const auto log = replay_two_scans(true, maps);
+  // The first tick processes the older scan, because the newer one has no pose yet.
+  EXPECT_NE(log.find("LHR_HEADROOM_SCAN scan_ns=1000000000 map_ns=2100000000"), std::string::npos)
+    << log;
+  EXPECT_NE(log.find("LHR_HEADROOM_SCAN scan_ns=2000000000 map_ns=2200000000"), std::string::npos)
+    << log;
+  EXPECT_EQ(count(log, "LHR_HEADROOM_SCAN"), 2U) << log;
+  ASSERT_EQ(maps.size(), 2U);
+  // The report joins on the stamp of the published map.
+  EXPECT_EQ(rclcpp::Time(maps[0].markers.at(0).header.stamp).nanoseconds(), 2100000000LL);
+
+  std::vector<visualization_msgs::msg::MarkerArray> untraced;
+  EXPECT_EQ(count(replay_two_scans(false, untraced), "LHR_HEADROOM"), 0U);
+  EXPECT_EQ(untraced, maps);
+}
+
+TEST_F(DetectorShellTest, TracesAScanThatPublishedNoMap)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"trace_replay_lineage", true}});
+  DetectorShell shell(options);
+  mount(shell);
+  auto empty = cloud(1);
+  empty->width = 0;
+  empty->row_step = 0;
+  empty->data.clear();
+  shell.on_cloud(empty);
+  shell.on_odom(odom(1));
+  ::testing::internal::CaptureStderr();
+  shell.process();
+  const auto log = ::testing::internal::GetCapturedStderr();
+  ASSERT_TRUE(shell.core().last_scan_ns.has_value());
+  EXPECT_NE(log.find("LHR_HEADROOM_SCAN scan_ns=1000000000 map_ns=0"), std::string::npos) << log;
 }
 
 TEST_F(DetectorShellTest, UsesFullScanTimeOdometryPose)

@@ -97,6 +97,27 @@ def test_planner_parameters_reach_the_node_typed(monkeypatch, branch, override, 
 
 
 @pytest.mark.parametrize('branch', sorted(BRANCHES))
+@pytest.mark.parametrize('enabled', [False, True])
+@pytest.mark.parametrize('implementation', ['python', 'cpp'])
+def test_replay_tracing_reaches_only_cpp_nodes(monkeypatch, branch, enabled, implementation):
+    configs = dict(BRANCHES[branch], track_style='skidpad', mission='skidpad',
+                   detector_impl=implementation, skidpad_planner_impl=implementation)
+    if enabled:
+        configs['trace_replay_lineage'] = 'true'
+    context, nodes = _launch(monkeypatch, **configs)
+    suffix = '_cpp' if implementation == 'cpp' else ''
+    executables = ['skidpad_planner' + suffix]
+    if branch == 'gate':
+        executables.append('lidar_cone_detector' + suffix)
+    for executable in executables:
+        params = _params(context, nodes, executable)
+        if implementation == 'cpp':
+            assert params['trace_replay_lineage'] is enabled
+        else:
+            assert 'trace_replay_lineage' not in params
+
+
+@pytest.mark.parametrize('branch', sorted(BRANCHES))
 @pytest.mark.parametrize('configs', [{'track_style': 'skidpad'},
                                      {'track_style': 'skidpad', 'mission': 'skidpad'}])
 def test_the_skidpad_track_runs_the_skidpad_mission(monkeypatch, branch, configs):

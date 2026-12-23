@@ -300,6 +300,10 @@ ros2 launch lhr_gazebo gazebo_demo.launch.py perception:=lidar detector_impl:=py
 C++ became the default after it passed the gate and the Jetson AGX Orin checks
 ([acceptance](../lhr_lidar_cone_detector/README.md#acceptance)).
 
+Set `trace_replay_lineage:=true` to log source stamps from the C++ detector,
+track builder, skidpad planner, and pursuit during a replay. The default
+leaves tracing disabled.
+
 ## LiDAR coordinates
 
 The LiDAR sits where vehicle YAML puts it: the 11/8 study's design mount,

@@ -14,6 +14,10 @@ cpu_ns is the calling thread's CPU time. stamp_ns is the message's header
 stamp (a MarkerArray's first marker), or 0. Two clock reads per call, so the
 overhead is a few microseconds against callbacks of milliseconds.
 
+A `pub:<topic>` row records one publish on a LINEAGE topic, with zero times.
+These messages say which input a callback used, and report.py traces the
+scan-to-command age with them.
+
 Python has one sitecustomize; this one shadows Ubuntu's, which only installs
 apport's crash hook.
 """
@@ -24,16 +28,23 @@ import time
 
 _DIR = os.environ.get('LHR_CBTIME_DIR')
 _NAME = next((a[len('__node:='):] for a in sys.argv if a.startswith('__node:=')), None)
+LINEAGE = (
+    # The receive time of the scan behind each cone map.
+    '/lhr/sensor/cones_detected/scan_received',
+    # Only a map that moved the skidpad layout publishes one.
+    '/lhr/skidpad/layout',
+    # Only a command that follows the path publishes one.
+    '/lhr/control/lookahead',
+)
 
 
 def _stamp(msg):
     header = getattr(msg, 'header', None)
     if header is None:
         markers = getattr(msg, 'markers', None)
-        if not markers:
-            return 0
-        header = markers[0].header
-    return header.stamp.sec * 1_000_000_000 + header.stamp.nanosec
+        header = markers[0].header if markers else msg  # or a bare Header
+    stamp = getattr(header, 'stamp', None)
+    return 0 if stamp is None else stamp.sec * 1_000_000_000 + stamp.nanosec
 
 
 def _install():
@@ -59,8 +70,20 @@ def _install():
                 rows.append((key, w0, w1 - w0, c1 - c0, stamp))
         return call
 
+    create_publisher = rclpy.node.Node.create_publisher
     create_subscription = rclpy.node.Node.create_subscription
     create_timer = rclpy.node.Node.create_timer
+
+    def publisher(self, msg_type, topic, *args, **kwargs):
+        made = create_publisher(self, msg_type, topic, *args, **kwargs)
+        if topic in LINEAGE:
+            publish = made.publish
+
+            def recorded(msg):
+                rows.append((f'pub:{topic}', time.time_ns(), 0, 0, _stamp(msg)))
+                publish(msg)
+            made.publish = recorded
+        return made
 
     def subscription(self, msg_type, topic, callback, *args, **kwargs):
         return create_subscription(
@@ -71,6 +94,7 @@ def _install():
         return create_timer(
             self, period, timed(f'timer:{period * 1000:g}:{name}', callback), *args, **kwargs)
 
+    rclpy.node.Node.create_publisher = publisher
     rclpy.node.Node.create_subscription = subscription
     rclpy.node.Node.create_timer = timer
 
