@@ -24,7 +24,7 @@ receive time from the recording, all on one machine. Things to know:
   map by its receive time, and then latency is one number, not a range. Pairing with the newest scan alone would cap the
   reading near 100 ms, so the 300 ms line could never fail.
 - Latency is scan stamp to map stamp (the pass line's definition) when the
-  scan stamps are on the host clock, which needs PTP to the Mid-360;
+  scan stamps are on the host clock, as livox_ros_driver2 gives them;
   otherwise receive to receive, which leaves out the driver's delay.
 - "Ticks" are cone maps: the detector publishes one per scan it processes.
 - Taped cones the detector cannot count are excluded and listed: outside
@@ -254,7 +254,7 @@ def lidar_lines(bag, cones, rep, args):
         print(f'driver delay (receive - scan stamp) p50 {q(delay, .5) / 1e6:.1f} ms, '
               f'p95 {q(delay, .95) / 1e6:.1f} ms')
     else:
-        print('scan stamps are not on the host clock (no PTP): latency leaves out the '
+        print('scan stamps are not on the host clock: latency leaves out the '
               'driver delay')
     bounds = {name: (q(low, f), q(high, f)) for name, f in (('p50', .5), ('p95', .95))}
     bounds['max'] = (max(low), max(high))

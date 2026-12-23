@@ -3,6 +3,7 @@
 #include <pybind11/stl.h>
 
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -59,6 +60,16 @@ std::vector<detector::DetectorCore::Point> double_points(const py::buffer & poin
     out.push_back({data[offset], data[offset + 1], info.shape[1] == 3 ? data[offset + 2] : 0.0});
   }
   return out;
+}
+
+std::span<const double> times_view(const py::buffer & times)
+{
+  const auto info = times.request();
+  if (
+    info.format != py::format_descriptor<double>::format() || info.ndim != 1 || !row_major(info)) {
+    throw std::invalid_argument("times must be contiguous float64 with shape (N,)");
+  }
+  return {static_cast<const double *>(info.ptr), static_cast<std::size_t>(info.size)};
 }
 
 Eigen::Isometry3d transform_from(const py::object & matrix)
@@ -213,12 +224,26 @@ PYBIND11_MODULE(lhr_lidar_cone_detector_core, module)
       "process",
       [](
         detector::DetectorCore & core, const py::buffer & xyz, std::int64_t stamp_ns,
-        const py::object & sensor_to_base, const py::object & base_to_map) {
+        const py::object & sensor_to_base, const py::object & base_to_map,
+        const std::optional<py::buffer> & times,
+        const std::optional<std::tuple<std::int64_t, py::object, std::int64_t, py::object>> &
+          motion) {
+        if (times.has_value() != motion.has_value()) {
+          throw std::invalid_argument("times and motion go together");
+        }
+        std::optional<detector::Deskew> deskew;
+        if (motion) {
+          const auto & [first_ns, first, last_ns, last] = *motion;
+          deskew = detector::Deskew{
+            times_view(*times), first_ns, transform_from(first), last_ns, transform_from(last)};
+        }
         return core.process(
-          points_view(xyz), stamp_ns, transform_from(sensor_to_base), transform_from(base_to_map));
+          points_view(xyz), stamp_ns, transform_from(sensor_to_base), transform_from(base_to_map),
+          deskew);
       },
       py::arg("xyz"), py::arg("stamp_ns"), py::arg("sensor_to_base") = py::none(),
-      py::arg("base_to_map") = py::none())
+      py::arg("base_to_map") = py::none(), py::arg("times") = py::none(),
+      py::arg("motion") = py::none())
     .def(
       "stack_scan",
       [](detector::DetectorCore & core, std::int64_t stamp_ns, const py::buffer & points) {

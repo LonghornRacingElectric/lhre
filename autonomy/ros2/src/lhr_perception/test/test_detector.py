@@ -9,6 +9,7 @@ import pytest
 import rclpy
 from rclpy.parameter import Parameter
 from scipy.spatial.transform import Rotation
+from sensor_msgs.msg import PointField
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header
 
@@ -270,6 +271,86 @@ def test_last_scan_holds_the_scans_detections_before_the_map_merges_them(detecto
         np.array([[7.1, 2.]]), abs=1e-5)
     assert len(detector._cone_map) == 1
     assert detector._cone_map[0][:2] == pytest.approx([7.05, 2.], abs=1e-5)
+
+
+def timed_cloud(sensor_points, times_ns, stamp_ns):
+    """Return a cloud with the Mid-360 driver's float64 per-point time in ns."""
+    fields = [PointField(name=name, offset=4 * index, datatype=PointField.FLOAT32, count=1)
+              for index, name in enumerate('xyz')]
+    fields.append(PointField(name='timestamp', offset=12, datatype=PointField.FLOAT64, count=1))
+    header = Header(frame_id='lidar')
+    set_stamp(header, stamp_ns)
+    return point_cloud2.create_cloud(
+        header, fields, [(*point, time) for point, time in zip(sensor_points, times_ns)])
+
+
+def arc_pose(time_s, speed=10., yaw_rate=1.):
+    """Return (x, y, yaw) of a car that drives a circle at gate speed."""
+    yaw = yaw_rate * time_s
+    radius = speed / yaw_rate
+    return radius * np.sin(yaw), radius * (1. - np.cos(yaw)), yaw
+
+
+@pytest.mark.parametrize('stamp_ns', [
+    99 * 10**8, 10 * 10**9], ids=['stamped at first point', 'stamped at last point'])
+def test_moving_scan_puts_its_cone_in_the_right_place(detector, stamp_ns):
+    # At 10 m/s and 1 rad/s the car moves 1 m and turns 6 deg in one 100 ms
+    # frame. Each return of one cone carries its own time in the frame. Only
+    # with the pose at each return's time do the returns stack at the cone.
+    # livox_ros_driver2 stamps a frame at its first point, and lhr_lidar_sim
+    # at its last.
+    mount = mount_transform(angles=(0., 0., 0.))
+    detector._tf_buffer.set_transform_static(mount, 'test')
+    end_ns = 10 * 10**9
+    for step in range(-20, 2):
+        x, y, yaw = arc_pose(step * 0.01)
+        pose = odometry(x=x, y=y, yaw=yaw)
+        set_stamp(pose.header, end_ns + step * 10_000_000)
+        detector._odom_cb(pose)
+    cone = np.array([7., 5.])
+    angles = np.linspace(0., 2. * np.pi, 36, endpoint=False)
+    times_s = np.linspace(-0.1, 0., len(angles))
+    sensor_points = []
+    for angle, time_s in zip(angles, times_s):
+        x, y, yaw = arc_pose(time_s)
+        surface = [*(cone + 0.1 * np.array([np.cos(angle), np.sin(angle)])), 0.25]
+        base = Rotation.from_euler('z', yaw).inv().apply(np.subtract(surface, [x, y, 0.]))
+        sensor_points.append(base - load_vehicle().lidar_position_m)
+    detector._cloud_cb(timed_cloud(sensor_points, end_ns + times_s * 1e9, stamp_ns))
+    detector._process()
+    assert detector._last_scan_ns == stamp_ns
+    assert len(detector._cone_map) == 1
+    # A straight line between the poses at the frame's ends misses the arc by
+    # 1.25 cm at most.
+    assert detector._cone_map[0][:2] == pytest.approx(cone, abs=0.03)
+
+
+def test_cloud_waits_for_the_pose_at_its_last_point_then_expires(detector):
+    # The driver's stamp is the first point's time. The pose at the stamp is
+    # here, but the one at the last point never comes, so no pose stands in.
+    detector._tf_buffer.set_transform_static(mount_transform(angles=(0., 0., 0.)), 'test')
+    detector._odom_cb(odometry())
+    cloud = timed_cloud([[5., 2., 0.], [5., 2., 0.]], [10e9, 10.1e9], 10 * 10**9)
+    detector._cloud_cb(cloud)
+    detector._transform_wait_sec = 60.
+    detector._process()
+    assert pending(detector) == [cloud]
+    assert detector._last_scan_ns is None
+    detector._transform_wait_sec = -1.
+    detector._process()
+    assert not detector._pending
+    assert detector._last_scan_ns is None
+    assert not detector._cone_map
+
+
+def test_cloud_with_point_times_far_from_its_stamp_is_dropped(detector):
+    mount = mount_transform(angles=(0., 0., 0.))
+    detector._tf_buffer.set_transform_static(mount, 'test')
+    detector._odom_cb(odometry())
+    detector._cloud_cb(timed_cloud([[5., 2., 0.]], [8e9], 10 * 10**9))
+    detector._process()
+    assert not detector._pending
+    assert detector._last_scan_ns is None
 
 
 def test_parameter_overrides_reach_the_detector():

@@ -301,7 +301,7 @@ height. To check flatness, transform into `base_link` first.
 | `dropout_rate` | `0.0` | Returns lost outright |
 | `elevation_profile` | `livox` | Imported vendor table; `rosette`/`uniform` are legacy approximations |
 | `return_profile` | `baseline` | `acceptance_overcast` thins small-cone returns by range |
-| `motion_distortion` | `false` | Cast each frame from interpolated poses |
+| `motion_distortion` | `false` | Cast each frame from interpolated poses, and give each point its time |
 | `clutter_profile` | `none` | `trackside` adds solid boxes beside the boundaries |
 | `self_occlusion` | `surface` | A beam that meets the car: `surface` returns it, `drop` returns nothing, `none` passes through. Fixed at startup |
 | `self_occlusion_driver` | `false` | Also occlude with the seated driver part. Fixed at startup |
@@ -353,6 +353,9 @@ design, marked `ASSUMED`, until the bracket is built and measured.
   at 15 m/s the 1.5 m travelled during a frame is ignored. That flatters
   the model at speed; `motion_distortion:=true` casts interpolated poses
   instead (see [motion and clutter studies](#motion-and-clutter-studies)).
+- Motion mode needs the marker cones. World input (the Gazebo stack and its
+  gate runs) refuses `motion_distortion:=true`, so no gate run uses moving
+  scans yet.
 
 ## Hardware comparison
 
@@ -456,10 +459,16 @@ Defaults remain false and `none` for comparisons with prior results.
 Motion scans cover the 100 ms ending at the cloud stamp. Ten chronological
 beam groups use interpolated recorded odometry, with yaw unwrapped across
 ±π. Startup waits for a complete pose history. Points retain the sensor
-coordinates at acquisition time; downstream processing treats the whole
-cloud at its end stamp. This intentionally exposes the current detector's
-lack of per-point deskew. Groups approximate motion at 10 ms resolution;
-this is not exact per-point hardware timing. Clouds still contain XYZ only.
+coordinates at acquisition time.
+
+Motion clouds also have a `timestamp` field, as the real Mid-360 driver
+gives: one float64 for each point, in ns, on the clock of the header stamp.
+Each point has the time at the centre of its beam group. The detector uses
+the field to deskew each point with the pose at its time
+([deskew](../lhr_perception/README.md#deskew)). Groups approximate motion at
+10 ms resolution. This is not exact per-point hardware timing: a point can
+be up to 5 ms from its group time, which is 5 cm at 10 m/s. Snapshot clouds
+(`motion_distortion=false`) contain XYZ only.
 
 Trackside clutter consists of reproducible 0.6 × 0.6 × 0.45 m solid boxes,
 placed 0.8 m outward from every eighth boundary cone. These generic objects
