@@ -89,6 +89,9 @@ struct Outputs
   std::vector<Publication> publications;
   // The shell logs each one, throttled to one message in 5 s, as Python's _warn does.
   std::vector<std::string> warnings;
+  // The cones that on_map dropped for a NaN or an infinite position (#564). The shell logs
+  // the count through its own throttle, because Python logs it from its own line.
+  std::size_t dropped_cones = 0;
   // The core reset: the shell clears its TF buffer. No lookup follows in the same call.
   bool reset = false;
   // on_map kept the message: later adds index into its markers.
@@ -133,6 +136,8 @@ public:
   FusionCore(FusionConfig config, std::int64_t now_ns);
 
   const FusionConfig & config() const { return config_; }
+  // Drops each cone with a NaN or an infinite position. If no cone is left, the last map and
+  // its stamp stay.
   Outputs on_map(
     const std::vector<MapMarker> & markers, const MarkersEqual & equal, std::int64_t now_ns);
   Outputs on_image(CameraImage image);

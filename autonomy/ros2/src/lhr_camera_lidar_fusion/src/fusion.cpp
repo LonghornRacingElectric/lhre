@@ -41,6 +41,14 @@ bool is_lidar_namespace(const std::string & ns)
   return ns == "cones" || ns == "left_cones" || ns == "right_cones";
 }
 
+// Reports no dropped cones: Python returns before it logs them.
+Outputs rejected_map()
+{
+  Outputs outputs;
+  outputs.warnings.emplace_back("Rejecting malformed LiDAR map snapshot");
+  return outputs;
+}
+
 }  // namespace
 
 std::array<double, 3> marker_color(const std::string & ns)
@@ -122,22 +130,31 @@ Outputs FusionCore::on_map(
   std::map<ConeId, std::size_t> slots;
   for (const auto index : adds) {
     const auto & marker = markers[index];
-    const auto slot = slots.find(marker.id);
-    const bool finite = std::all_of(
-      marker.position.begin(), marker.position.end(), [](double v) { return std::isfinite(v); });
-    if (
-      stamp <= 0 || marker.stamp_ns != stamp || marker.frame_id != "map" || !finite ||
-      (slot != slots.end() && !equal(current[slot->second].source_index, index))) {
-      outputs.warnings.emplace_back("Rejecting malformed LiDAR map snapshot");
-      return outputs;
+    if (stamp <= 0 || marker.stamp_ns != stamp || marker.frame_id != "map") {
+      return rejected_map();
     }
+    if (!std::all_of(marker.position.begin(), marker.position.end(), [](double v) {
+          return std::isfinite(v);
+        })) {
+      // One bad cone must not stop the planner's cone topic (#564).
+      ++outputs.dropped_cones;
+      continue;
+    }
+    const auto slot = slots.find(marker.id);
     if (slot == slots.end()) {
       slots.emplace(marker.id, current.size());
       current.push_back({marker.id, marker.ns, index, marker.position});
-    } else {
+    } else if (equal(current[slot->second].source_index, index)) {
       // Python's dict keeps the first position and stores the last, equal, marker.
       current[slot->second].source_index = index;
+    } else {
+      return rejected_map();
     }
+  }
+  if (current.empty()) {
+    // Not an empty map: the cones exist, but nothing says where. Keep the last map.
+    // Its stamp stops, so safety_node can see it is stale.
+    return outputs;
   }
   if (stamp < last_map_stamp_) {
     reset(now_ns, outputs);

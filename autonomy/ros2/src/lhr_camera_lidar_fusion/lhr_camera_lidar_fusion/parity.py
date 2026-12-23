@@ -89,6 +89,10 @@ class CppMethods:
             self._source = source
         for warning in outputs['warnings']:
             self._warn(warning)
+        if outputs['dropped_cones']:
+            self.get_logger().warning(
+                f"Dropped {outputs['dropped_cones']} cones with a NaN or an infinite position.",
+                throttle_duration_sec=5.)
         for classified, snapshot in outputs['publications']:
             self._publish_snapshot(self._classified_pub if classified else self._pub,
                                    self._message(snapshot, now_ns))
