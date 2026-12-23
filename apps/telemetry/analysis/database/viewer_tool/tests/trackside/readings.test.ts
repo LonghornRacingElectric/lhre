@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { enrichOrionLiveSample, normalizeLivePayload } from "../../src/lib/motec/live";
-import { observedPowerKw, previousEnergySample, vcuEnergyDeltaWh } from "../../src/lib/trackside/readings";
+import { energyTrace, observedPowerKw, previousEnergySample, vcuEnergyDeltaWh } from "../../src/lib/trackside/readings";
 
 it("calculates drive and regenerative power between energy reports despite unrelated traffic", () => {
   const start = Date.UTC(2026, 10, 12, 12);
@@ -53,4 +53,16 @@ it("counts hard driving below the glitch limit", () => {
   // The limit of 200 kW is 55.6 Wh in 1 s.
   expect(vcuEnergyDeltaWh(artemis(0, 1000, 0), artemis(1, 1055.2, 0)).outDeltaWh).toBeCloseTo(55.2);
   expect(vcuEnergyDeltaWh(artemis(0, 1000, 0), artemis(1, 1055.9, 0)).outDeltaWh).toBe(0);
+});
+
+it("draws the same energy as the lap total when some frames have no counters", () => {
+  const other = (seconds: number) => normalizeLivePayload({ time: start + seconds * 1000, pack: { hv_pack_v: 420 } }, "artemis")!;
+  const samples = [other(0), artemis(1, 1000, 10), other(2), artemis(3, 1004, 11), other(4), artemis(5, 1010, 11)];
+  const trace = energyTrace(samples, 60);
+  expect(trace.map((point) => point.t)).toEqual(samples.map((sample) => sample.t));
+  expect(trace.map((point) => point.energyWh)).toEqual([0, 0, 0, 4, 4, 10]);
+  expect(trace.at(-1)).toMatchObject({ energyOutWh: 11, energyInWh: 1 });
+  // A short window starts from its own first reading.
+  expect(energyTrace(samples, 2).at(-1)?.energyWh).toBe(6);
+  expect(energyTrace([], 60)).toEqual([]);
 });
