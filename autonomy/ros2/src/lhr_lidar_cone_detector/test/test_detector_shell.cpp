@@ -144,6 +144,11 @@ TEST_F(DetectorShellTest, PreservesTopicNamesAndQos)
   EXPECT_EQ(detected.get_actual_qos().depth(), 1U);
   EXPECT_EQ(detected.get_actual_qos().reliability(), rclcpp::ReliabilityPolicy::Reliable);
   EXPECT_EQ(detected.get_actual_qos().durability(), rclcpp::DurabilityPolicy::TransientLocal);
+  const auto & scan = shell.scan_publisher();
+  EXPECT_EQ(std::string(scan.get_topic_name()), "/lhr/sensor/cones_detected/scan_received");
+  EXPECT_EQ(scan.get_actual_qos().depth(), 1U);
+  EXPECT_EQ(scan.get_actual_qos().reliability(), rclcpp::ReliabilityPolicy::Reliable);
+  EXPECT_EQ(scan.get_actual_qos().durability(), rclcpp::DurabilityPolicy::TransientLocal);
   const auto & debug = shell.debug_publisher();
   EXPECT_EQ(std::string(debug.get_topic_name()), "/lhr/perception/debug");
   EXPECT_EQ(debug.get_actual_qos().depth(), 10U);
@@ -438,6 +443,40 @@ TEST_F(DetectorShellTest, ExpiresOnlyWhenNoScanResolves)
   shell.process();
   EXPECT_EQ(shell.pending_count(), 0U);
   EXPECT_EQ(*shell.core().last_scan_ns, 1000000000LL);
+}
+
+TEST_F(DetectorShellTest, PublishesTheReceiveTimeOfTheScanBehindEachMap)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"use_sim_time", true}});
+  DetectorShell shell(options);
+  ASSERT_EQ(rcl_enable_ros_time_override(shell.get_clock()->get_clock_handle()), RCL_RET_OK);
+  std::vector<std::int64_t> received;
+  const auto subscription = shell.create_subscription<std_msgs::msg::Header>(
+    "/lhr/sensor/cones_detected/scan_received", rclcpp::QoS(1).reliable().transient_local(),
+    [&received](const std_msgs::msg::Header & header) {
+      received.push_back(rclcpp::Time(header.stamp).nanoseconds());
+    });
+  for (int attempt = 0; attempt < 500 && shell.scan_publisher().get_subscription_count() == 0;
+       ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  ASSERT_EQ(shell.scan_publisher().get_subscription_count(), 1U);
+  mount(shell);
+  set_time(shell, 1100000000LL);
+  shell.on_cloud(cloud(1));
+  set_time(shell, 1200000000LL);
+  shell.process();  // No pose yet: no map.
+  shell.on_odom(odom(1));
+  set_time(shell, 1300000000LL);
+  shell.process();
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(shell.get_node_base_interface());
+  for (int attempt = 0; attempt < 500 && received.empty(); ++attempt) {
+    executor.spin_some();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_EQ(received, std::vector<std::int64_t>{1100000000LL});
 }
 
 TEST_F(DetectorShellTest, UsesFullScanTimeOdometryPose)

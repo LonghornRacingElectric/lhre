@@ -11,6 +11,8 @@ Output contract (consumed by lhr_track_builder):
   - QoS: RELIABLE + TRANSIENT_LOCAL, depth 1
   - Namespace: "cones" (ids 0..N-1)
   - Markers: SPHERE type, scale 0.35, frame_id "map"
+  - With each map, /lhr/sensor/cones_detected/scan_received (Header, same
+    QoS) stamped with the time this node received the scan behind the map
 
 Optional side inference estimates track sides from geometry, not colour.
 """
@@ -53,7 +55,7 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 from sensor_msgs.msg import PointCloud2
 from sensor_msgs_py import point_cloud2
-from std_msgs.msg import ColorRGBA, String
+from std_msgs.msg import ColorRGBA, Header, String
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -246,6 +248,9 @@ class LidarConeDetector(Node):
         # --- Publishers ---
         self._det_pub = self.create_publisher(
             MarkerArray, '/lhr/sensor/cones_detected', latch_qos)
+        # Which scan each map came from, on this node's clock, for scan-to-map latency (#417).
+        self._scan_pub = self.create_publisher(
+            Header, '/lhr/sensor/cones_detected/scan_received', latch_qos)
         self._debug_pub = self.create_publisher(
             MarkerArray, '/lhr/perception/debug', 10)
         # One JSON record per scan, for gate bags and Foxglove. Band mode fits
@@ -293,7 +298,7 @@ class LidarConeDetector(Node):
         """
         error = None
         for index in range(len(self._pending) - 1, -1, -1):
-            cloud = self._pending[index][0]
+            cloud, received_at = self._pending[index]
             if not cloud.header.frame_id or (
                     cloud.header.stamp.sec == 0 and cloud.header.stamp.nanosec == 0):
                 self.get_logger().warning('Dropping cloud with missing frame or timestamp')
@@ -316,7 +321,7 @@ class LidarConeDetector(Node):
                 continue
             for _ in range(index + 1):
                 self._pending.popleft()
-            return cloud, sensor_to_base, base_to_map
+            return cloud, received_at, sensor_to_base, base_to_map
 
         if error is not None:
             self.get_logger().warning(
@@ -334,7 +339,7 @@ class LidarConeDetector(Node):
         selected = self._next_scan()
         if selected is None:
             return
-        cloud, sensor_to_base, base_to_map = selected
+        cloud, received_at, sensor_to_base, base_to_map = selected
         stamp = Time.from_msg(cloud.header.stamp)
 
         points = point_cloud2.read_points_numpy(
@@ -391,6 +396,8 @@ class LidarConeDetector(Node):
                 f'+{new_cones} cones  (total: {len(self._cone_map)})')
 
         self._publish_accumulated()
+        if self._cone_map:
+            self._scan_pub.publish(Header(stamp=received_at.to_msg()))
         self._publish_debug()
 
     def _plane_heights(self, points, sensor_xy, stamp):

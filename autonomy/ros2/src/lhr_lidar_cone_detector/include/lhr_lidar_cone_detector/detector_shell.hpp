@@ -8,6 +8,7 @@
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
+#include <std_msgs/msg/header.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <string>
 #include <tf2_ros/buffer.hpp>
@@ -43,6 +44,7 @@ public:
   std::size_t pending_count() const { return pending_.size(); }
   const rclcpp::PublisherBase & detected_publisher() const { return *detected_pub_; }
   const rclcpp::PublisherBase & debug_publisher() const { return *debug_pub_; }
+  const rclcpp::PublisherBase & scan_publisher() const { return *scan_pub_; }
   // Null with ground_model band.
   const rclcpp::PublisherBase * ground_publisher() const { return ground_pub_.get(); }
   const rclcpp::SubscriptionBase & cloud_subscription() const { return *cloud_sub_; }
@@ -67,6 +69,7 @@ private:
   std::vector<std::string> published_namespaces_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr detected_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr debug_pub_;
+  rclcpp::Publisher<std_msgs::msg::Header>::SharedPtr scan_pub_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr ground_pub_;
   rclcpp::Clock steady_clock_{RCL_STEADY_TIME};
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_sub_;

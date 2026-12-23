@@ -88,6 +88,9 @@ def test_bag_parity_uses_scan_time_transforms_after_delayed_pose(bag):
         assert outputs[0]['map'] == [
             {'x': 5., 'y': 2., 'count': 1}, {'x': 5., 'y': -2., 'count': 1}]
         assert outputs[0]['last_scan_ns'] == 10_500_000_000
+        # The map names its scan by receive time, not by the tick that processed it.
+        assert outputs[0]['scan_received'] == [
+            {'stamp': {'sec': 10, 'nanosec': 200_000_000}, 'frame_id': ''}]
 
 
 def test_bag_without_tf_uses_static_mount_and_odometry(tmp_path):
