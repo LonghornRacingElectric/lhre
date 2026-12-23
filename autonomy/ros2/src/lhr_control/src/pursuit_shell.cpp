@@ -1,6 +1,7 @@
 #include "lhr_control/pursuit_shell.hpp"
 
 #include <chrono>
+#include <cinttypes>
 #include <cmath>
 #include <cstdint>
 #include <rclcpp_components/register_node_macro.hpp>
@@ -103,7 +104,9 @@ Marker make_lookahead_marker(const PursuitTarget & target, const rclcpp::Time & 
 }
 
 PursuitShell::PursuitShell(const rclcpp::NodeOptions & options)
-: rclcpp::Node("pure_pursuit", options), core_(declare_config(*this))
+: rclcpp::Node("pure_pursuit", options),
+  core_(declare_config(*this)),
+  trace_replay_lineage_(declare_parameter("trace_replay_lineage", false))
 {
   const auto & config = core_.config();
   const auto period = timer_period(config.control_hz);
@@ -134,6 +137,12 @@ PursuitShell::PursuitShell(const rclcpp::NodeOptions & options)
 void PursuitShell::on_path(const Path::ConstSharedPtr & msg)
 {
   path_points(*msg, points_);
+  if (trace_replay_lineage_) {
+    const auto & stamp = msg->header.stamp;
+    constexpr std::int64_t kNsPerSecond = 1'000'000'000;
+    const bool valid = stamp.sec >= 0 && stamp.nanosec < kNsPerSecond;
+    path_header_ns_ = valid ? stamp.sec * kNsPerSecond + stamp.nanosec : 0;
+  }
   core_.swap_centerline(points_, now().nanoseconds());
 }
 
@@ -152,6 +161,11 @@ void PursuitShell::on_timer()
     return;
   }
   cmd_pub_->publish(make_command(*command, stamp));
+  if (trace_replay_lineage_) {
+    RCLCPP_INFO(
+      get_logger(), "LHR_HEADROOM_CMD path_ns=%" PRId64 " cmd_ns=%" PRId64,
+      command->target ? path_header_ns_ : 0, stamp.nanoseconds());
+  }
   if (!command->target) {
     return;
   }
