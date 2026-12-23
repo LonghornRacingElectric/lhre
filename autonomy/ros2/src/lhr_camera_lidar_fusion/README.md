@@ -100,7 +100,7 @@ ros2 run lhr_cpp parity --adapter lhr_camera_lidar_fusion.parity:FusionAdapter \
 ros2 run lhr_cpp timing core --adapter lhr_camera_lidar_fusion.parity:FusionAdapter \
   --sim-time --bag <gate bag with stereo on>
 ros2 run lhr_cpp timing node --python lhr_perception/camera_lidar_fusion \
-  --cpp lhr_camera_lidar_fusion/camera_lidar_fusion_cpp --bag <gate bag with stereo on> \
+  --cpp lhr_camera_lidar_fusion/camera_lidar_fusion_cpp --sim-time --bag <gate bag with stereo on> \
   --input /lhr/sensor/cones_detected --input /lhr/sensor/zed2i/left/image_rect \
   --input /lhr/sensor/zed2i/left/camera_info --input /tf --input /tf_static \
   --output /lhr/perception/cones_classified
@@ -109,6 +109,8 @@ ros2 run lhr_cpp timing node --python lhr_perception/camera_lidar_fusion \
 Run both on jet-sone at stock clocks
 ([timing harness](../lhr_cpp/README.md#timing-harness)). The core timing
 includes the Python adapter, which converts each message for the binding.
+Node mode needs `--sim-time`. On a wall clock, both nodes prune every sim
+image as older than 2 s and segment nothing.
 The node timing is the cost on the car. Its node publishes on a timer, so
 read only the CPU column.
 

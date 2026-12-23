@@ -359,6 +359,13 @@ ros2 run lhr_cpp timing node --python lhr_cpp_example/range_count \
   conversion and publishing included, measured the way the 12/2 detector
   replay did. Arguments after `--` go to both nodes, so both get the same
   remaps and parameters.
+- **`node --sim-time`** is for a sim bag and a node that compares its clock
+  with the message stamps. Without it, such a node sees sim stamps on a wall
+  clock, drops every message as stale, and reads as almost free. The replay
+  follows the bag's `/clock`, so `--rate 1` has the car's timing however
+  slowly the sim ran. It sends `/clock` at 100 Hz and sets `use_sim_time` on
+  both nodes. The clock messages are not in the input count, but both nodes
+  pay to receive them.
 - **Slower reads as slower.** A port that lost ground prints `C++ is 4.0x
   SLOWER`, not a ratio below one.
 

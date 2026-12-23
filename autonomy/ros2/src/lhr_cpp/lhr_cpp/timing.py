@@ -16,7 +16,8 @@ bag's input topics to it at the recorded rate, as ``ros2 bag play`` would,
 counting its outputs and reading its CPU time from /proc. This is what the
 port buys on the car: message conversion, the callback and publishing, the
 way the 12/2 detector replay measured it. The node's idle CPU, measured
-before the replay, is subtracted.
+before the replay, is subtracted. ``--sim-time`` replays a sim bag on its
+own /clock, for a node that compares its clock with the message stamps.
 
 Run it as ``ros2 run lhr_cpp timing core|node``; ``--help`` lists the options.
 """
@@ -40,6 +41,8 @@ from lhr_cpp import bags, parity
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import DurabilityPolicy, LivelinessPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.serialization import deserialize_message
+from rosgraph_msgs.msg import Clock
 from rosidl_runtime_py.utilities import get_message
 
 IMPLEMENTATIONS = ('python', 'cpp')
@@ -53,6 +56,11 @@ IMPLEMENTATIONS = ('python', 'cpp')
 INPUT_QOS = QoSProfile(depth=100, reliability=ReliabilityPolicy.RELIABLE,
                        durability=DurabilityPolicy.TRANSIENT_LOCAL,
                        liveliness=LivelinessPolicy.AUTOMATIC)
+
+# A sim bag can hold /clock at 2500 Hz of sim time. Taking all of it in would
+# cost a node more CPU than its work, so node mode replays it at 100 Hz.
+CLOCK = '/clock'
+CLOCK_STEP_NS = 10_000_000
 
 
 def clock_state(run=subprocess.run):
@@ -235,6 +243,38 @@ def replay_offsets(stamps, rate):
     return [(stamp - stamps[0]) / 1e9 / rate for stamp in stamps]
 
 
+def on_sim_time(messages, step_ns=CLOCK_STEP_NS):
+    """
+    Put a sim bag's raw messages on its /clock, for a node with use_sim_time.
+
+    Each message's stamp becomes the latest clock before it, so the replay
+    has the car's timing however slowly the sim ran. Of /clock itself it
+    keeps one message per ``step_ns``, and the latest one before each input,
+    so the node's clock is never behind an input's own stamp. Raises
+    ValueError without a /clock message.
+    """
+    clocks = []
+    for topic, data, _ in messages:
+        if topic == CLOCK:
+            stamp = deserialize_message(data, Clock).clock
+            clocks.append((CLOCK, data, stamp.sec * 1_000_000_000 + stamp.nanosec))
+    if not clocks:
+        raise ValueError(f'no {CLOCK} messages for --sim-time')
+    kept = [clocks[0]]
+    latest = clocks[0]
+    upcoming = iter(clocks)
+    for topic, data, _ in messages:
+        if topic != CLOCK:
+            if latest[2] > kept[-1][2]:
+                kept.append(latest)
+            kept.append((topic, data, latest[2]))
+            continue
+        latest = next(upcoming)
+        if latest[2] - kept[-1][2] >= step_ns:
+            kept.append(latest)
+    return kept
+
+
 @dataclasses.dataclass
 class NodeRun:
     """One executable's replay of one bag."""
@@ -264,18 +304,24 @@ def _log_tail(path, lines=20):
 
 
 def time_node(command, bag, inputs, output=None, rate=1.0, idle_s=2.0, settle_s=2.0,
-              startup_s=30.0):
+              startup_s=30.0, sim_time=False):
     """
     Start ``command`` as a node, replay one bag's inputs to it, and measure it.
 
     ``inputs`` are the bag topics to send; the node must subscribe to them
     (remap with ``-r`` in ``command`` if its names differ). ``output``, a
-    topic the node publishes, is counted. Raises NodeError if the node exits,
-    or never subscribes or advertises, with the end of its log.
+    topic the node publishes, is counted. With ``sim_time`` the replay also
+    sends the bag's /clock and follows it, and ``command`` must set
+    use_sim_time. Raises NodeError if the node exits, or never subscribes or
+    advertises, with the end of its log.
     """
-    types, messages = bags.read_raw(bag, list(inputs))
-    if not messages:
+    topics = [*inputs, CLOCK] if sim_time else list(inputs)
+    types, messages = bags.read_raw(bag, topics)
+    sent_inputs = sum(topic in inputs for topic, _, _ in messages)
+    if not sent_inputs:
         raise ValueError(f'{bag} has no messages on {", ".join(inputs)}')
+    if sim_time:
+        messages = on_sim_time(messages)
     offsets = replay_offsets([stamp for _, _, stamp in messages], rate)
     log = tempfile.NamedTemporaryFile(prefix='lhr-timing-', suffix='.log', delete=False)
     context = rclpy.Context()
@@ -310,10 +356,10 @@ def time_node(command, bag, inputs, output=None, rate=1.0, idle_s=2.0, settle_s=
         executor.add_node(node)
         process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
         publishers = {}
-        for topic in inputs:
+        for topic in topics:
             publishers[topic] = node.create_publisher(get_message(types[topic]), topic, INPUT_QOS)
         spin_until(lambda: all(p.get_subscription_count() for p in publishers.values()),
-                   startup_s, f'before subscribing to all of {", ".join(inputs)}')
+                   startup_s, f'before subscribing to all of {", ".join(topics)}')
         if output:
             def advertised():
                 return dict(node.get_topic_names_and_types()).get(output)
@@ -349,7 +395,7 @@ def time_node(command, bag, inputs, output=None, rate=1.0, idle_s=2.0, settle_s=
         if process.poll() is not None:
             raise NodeError(f'{command[0]} exited ({process.returncode}) during the '
                             f'replay:\n{_log_tail(log.name)}')
-        return NodeRun(inputs=len(messages), outputs=len(arrivals), wall_s=wall,
+        return NodeRun(inputs=sent_inputs, outputs=len(arrivals), wall_s=wall,
                        cpu_s=process_cpu_seconds(pid) - cpu0, idle_cpu_s=idle_rate * wall,
                        peak_rss_mb=peak_rss_mb(pid))
     finally:
@@ -478,6 +524,8 @@ def _parse_args(argv):
     node.add_argument('--output', metavar='TOPIC', help='a topic the node publishes, to count')
     node.add_argument('--rate', type=float, default=1.0,
                       help='replay speed, times real time (default 1)')
+    node.add_argument('--sim-time', action='store_true',
+                      help="replay on the bag's /clock, with use_sim_time set on both nodes")
     node_args = []
     if '--' in argv:
         split = argv.index('--')
@@ -506,15 +554,22 @@ def _run_core(args):
     return core_report(samples, messages, args.repeats, args.bag, clock_state())
 
 
+def _node_command(executable, args):
+    sim_time = ['-p', 'use_sim_time:=true'] if args.sim_time else []
+    return [str(resolve_executable(executable)), '--ros-args', *sim_time, *args.node_args]
+
+
 def _run_node(args):
-    commands = {'python': [str(resolve_executable(args.python))],
-                'cpp': [str(resolve_executable(args.cpp))]}
+    if args.sim_time and CLOCK in args.input:
+        raise ValueError(f'--sim-time replays {CLOCK} itself, so leave it out of --input')
+    commands = {'python': _node_command(args.python, args),
+                'cpp': _node_command(args.cpp, args)}
     clocks = clock_state()
     runs = {impl: [] for impl in IMPLEMENTATIONS}
     for bag in args.bag:
         for impl in IMPLEMENTATIONS:
-            command = commands[impl] + ['--ros-args', *args.node_args]
-            runs[impl].append(time_node(command, bag, args.input, args.output, args.rate))
+            runs[impl].append(time_node(commands[impl], bag, args.input, args.output, args.rate,
+                                        sim_time=args.sim_time))
     return node_report(runs, args.bag, args.output, args.rate, clocks)
 
 
