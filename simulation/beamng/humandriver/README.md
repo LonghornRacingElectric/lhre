@@ -182,21 +182,24 @@ that day, config `drive_day_1208`.
 compares the handwheel with the real driver's. The real traces are the
 handwheel angles that a video tracker read from the 2026-12-08 GoPro clips
 93, 99 and 100 (`final_<clip>.npz`, 20 Hz, outside the repo). Only moving,
-valid stretches count: faster than 3 m/s and at least 4 s long. That gives
-88.9 s of driving. A source with no such stretch, or a log with no
-drive-phase rows, gets an `error` entry in the JSON in place of the
-statistics.
+valid stretches count: faster than 3 m/s and at least 4 s long. The same
+rule applies to a driver log, on its `speed_mps` column, so the launch and
+slow stretches do not count for either driver. That gives 88.9 s of the
+real driver and 122.8 s of the final take. A source with no such stretch, a
+log with no drive-phase rows or a log with no `speed_mps` column gets an
+`error` entry in the JSON in place of the statistics.
 
 | Handwheel | Final take, 100 Hz log | Final take at 20 Hz | Real driver at 20 Hz |
 | --------- | ---------------------- | ------------------- | -------------------- |
-| Reversals per second | 1.87 | 1.72 | 1.91 |
+| Reversals per second | 1.87 | 1.73 | 1.91 |
 | Power above 3 Hz, as a share of the power above 0.3 Hz | 0.2 % | 0.1 % | 0.4 % |
-| Rate p50 | 79 deg/s | 78 deg/s | 37 deg/s |
-| Rate p95 | 255 deg/s | 251 deg/s | 323 deg/s |
+| Rate p50 | 79 deg/s | 79 deg/s | 37 deg/s |
+| Rate p95 | 255 deg/s | 252 deg/s | 323 deg/s |
 
 A reversal is a sign change of the handwheel rate, among the samples where
-the rate is above 25 deg/s. The 20 Hz columns take the mean of each 5 log
-samples, as a 20 Hz camera blurs the wheel. The video tracker adds noise, so
+the rate is above 25 deg/s. The 100 Hz column is from `metrics`, over the
+whole drive phase. The 20 Hz columns are from `benchmark`. They take the
+mean of each 5 log samples, as a 20 Hz camera blurs the wheel. The video tracker adds noise, so
 the real driver's rate and high-frequency numbers are an upper bound.
 
 ### Targets

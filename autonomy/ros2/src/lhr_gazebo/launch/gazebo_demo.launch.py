@@ -294,11 +294,8 @@ def _launch_setup(context: LaunchContext):
                 name='camera_color_classifier', parameters=[color_parameters], output='screen'))
         if enable_fusion:
             from lhr_perception.camera_lidar_geometry import FUSION_DEFAULTS
-            # lhr_cpp's switch (#373), picked here like mission_manager's.
-            fusion_cpp = context.launch_configurations.get('fusion_impl', 'python') == 'cpp'
             camera_nodes.append(Node(
-                package='lhr_camera_lidar_fusion' if fusion_cpp else 'lhr_perception',
-                executable='camera_lidar_fusion_cpp' if fusion_cpp else 'camera_lidar_fusion',
+                package='lhr_perception', executable='camera_lidar_fusion',
                 name='camera_lidar_fusion', parameters=[{
                     **color_parameters,
                     **{name: ParameterValue(LaunchConfiguration(f'fusion_{name}'),
@@ -430,6 +427,8 @@ def _launch_setup(context: LaunchContext):
         parameters=[{
             'cmd_timeout_s': ParameterValue(
                 LaunchConfiguration('adapter_cmd_timeout_s'), value_type=float),
+            'heartbeat_timeout_s': ParameterValue(
+                LaunchConfiguration('adapter_heartbeat_timeout_s'), value_type=float),
             'use_sim_time': True,
         }],
         remappings=fault_remaps.get('joint_cmd_adapter', []),
@@ -1132,9 +1131,12 @@ def generate_launch_description():
         impl_argument('skidpad_planner', default='cpp'),
         impl_argument('track_builder', default='cpp'),
         impl_argument('detector'),
-        impl_argument('fusion'),
         # Joint adapter: stop the wheels when commands stop (0 disables)
         DeclareLaunchArgument('adapter_cmd_timeout_s', default_value='0.3'),
+        DeclareLaunchArgument(
+            'adapter_heartbeat_timeout_s', default_value='0.25',
+            description=('Safety heartbeat gap, once armed, that brakes the Gazebo plant '
+                         'like the spring brake (0 disables)')),
         # Fault injection for safety testing (#117). Empty = no injector.
         DeclareLaunchArgument(
             'fault', default_value='',

@@ -138,6 +138,7 @@ PYBIND11_MODULE(lhr_control_core, m)
     .def_property_readonly("config", &PursuitCore::config, py::return_value_policy::copy)
     .def_property_readonly("lookahead", &PursuitCore::lookahead)
     .def_property("previous_speed", &PursuitCore::previous_speed, &PursuitCore::set_previous_speed)
+    .def_property_readonly("non_finite_input", &PursuitCore::non_finite_input)
     .def(
       "centerline",
       [](PursuitCore & self, const py::iterable & points, std::int64_t stamp_ns) {

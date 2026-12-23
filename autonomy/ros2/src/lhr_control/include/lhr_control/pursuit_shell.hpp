@@ -41,6 +41,8 @@ private:
   const bool trace_replay_lineage_;
   std::int64_t path_header_ns_{0};
   std::vector<Point> points_;
+  // Throttles the warnings on the steady clock, not on sim time.
+  rclcpp::Clock steady_clock_{RCL_STEADY_TIME};
   rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr path_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr status_sub_;

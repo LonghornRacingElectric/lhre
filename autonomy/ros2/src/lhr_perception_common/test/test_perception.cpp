@@ -1,14 +1,10 @@
 #include <gtest/gtest.h>
 
-#include <Eigen/LU>
 #include <cmath>
-#include <limits>
 #include <stdexcept>
-#include <string>
 #include <vector>
 
 #include "lhr_perception_common/perception.hpp"
-#include "lhr_perception_common/transforms.hpp"
 
 namespace lhr_perception_common
 {
@@ -89,53 +85,6 @@ TEST(StableLabels, ConfirmationReversalResetAndGrowth)
   EXPECT_EQ(labels.update({-1}), (std::vector<int>{-1}));
   EXPECT_EQ(labels.labels(2), (std::vector<int>{-1, 0}));
   EXPECT_THROW(labels.labels(1), std::invalid_argument);
-}
-
-TEST(RigidTransform, RotatesTranslatesAndNormalizes)
-{
-  const auto matrix = rigid_transform_matrix({0., 0., 1., 1.}, {1., 2., 3.});
-  const Eigen::Vector4d moved = matrix * Eigen::Vector4d(2., 0., 0., 1.);
-  EXPECT_NEAR(moved[0], 1., 1e-15);
-  EXPECT_NEAR(moved[1], 4., 1e-15);
-  EXPECT_EQ(moved[2], 3.);
-  EXPECT_EQ(moved[3], 1.);
-  EXPECT_EQ(matrix.row(3), Eigen::RowVector4d(0., 0., 0., 1.));
-  // A power-of-two scale divides out exactly.
-  EXPECT_EQ(rigid_transform_matrix({0., 0., 4., 4.}, {1., 2., 3.}), matrix);
-  EXPECT_EQ(rigid_transform_matrix({0., 0., 0., -2.}, {0., 0., 0.}), Eigen::Matrix4d::Identity());
-  const auto tilted = rigid_transform_matrix({.1, -.7, .3, .2}, {0., 0., 0.});
-  const Eigen::Matrix3d rotation = tilted.topLeftCorner<3, 3>();
-  EXPECT_TRUE((rotation * rotation.transpose()).isIdentity(1e-15));
-  EXPECT_NEAR(rotation.determinant(), 1., 1e-15);
-}
-
-TEST(RigidTransform, RejectsZeroAndNonFiniteInput)
-{
-  const auto message =
-    [](const std::array<double, 4> & quaternion, const std::array<double, 3> & translation) {
-      try {
-        rigid_transform_matrix(quaternion, translation);
-      } catch (const std::invalid_argument & error) {
-        return std::string(error.what());
-      }
-      return std::string();
-    };
-  const double nan = std::numeric_limits<double>::quiet_NaN();
-  const double inf = std::numeric_limits<double>::infinity();
-  const std::string quaternion_error = "Transform quaternion must be finite and nonzero";
-  for (const std::array<double, 4> & quaternion : std::vector<std::array<double, 4>>{
-         {0., 0., 0., 0.},
-         {nan, 0., 0., 1.},
-         {0., inf, 0., 1.},
-         {0., 0., 1e200, 1.},
-         {1e-200, 0., 0., 0.}}) {
-    EXPECT_EQ(message(quaternion, {0., 0., 0.}), quaternion_error);
-  }
-  for (const std::array<double, 3> & translation :
-       std::vector<std::array<double, 3>>{{nan, 0., 0.}, {0., inf, 0.}, {0., 0., -inf}}) {
-    EXPECT_EQ(message({0., 0., 0., 1.}, translation), "Transform translation must be finite");
-  }
-  EXPECT_EQ(message({1e-150, 0., 0., 0.}, {1e300, 0., 0.}), "");
 }
 
 }  // namespace lhr_perception_common

@@ -70,6 +70,8 @@ struct Vehicle {
   double chassis_z_m = 0.0;
   double chassis_mass_kg = 0.0;
   Vec3 chassis_inertia_kg_m2{};
+  // vehicle.yml's sprung centre of mass, from the rear axle on the ground.
+  Vec3 chassis_cg_m{};
   // Each wheel's unsprung parts from vehicle.yml, summed per axle.
   double front_wheel_mass_kg = 0.0;
   double rear_wheel_mass_kg = 0.0;

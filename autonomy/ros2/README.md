@@ -641,6 +641,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/safety/status` | `diagnostic_msgs/DiagnosticStatus` | Safety state: `OK` or the fault name, with code, latch and heartbeat |
 | `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency → Off, and clears `safety_node`'s latch |
 | `/lhr/metrics/lap_complete` | `std_msgs/Bool` | Published by metrics node when a lap is completed |
+| `/lhr/metrics/outcome` | `std_msgs/String` | Latched: the metrics run's `outcome`, published once when the run ends. The gate and fault runners read it to end a run after an invalid lap. See [run outcome](src/lhr_metrics/README.md#run-outcome) |
 | `/lhr/skidpad/layout` | `geometry_msgs/PoseStamped` | Latched skidpad layout pose in `map` (origin on the timing line, yaw along the circle centers), from `skidpad_planner` once its fit is steady; the mission manager counts laps in it |
 | `/lhr/skidpad/status` | `std_msgs/String` | JSON: planner phase or route segment, fit support and RMS, laps, progress, CTE, refits, fault |
 | `/lhr/skidpad/layout_markers` | `visualization_msgs/MarkerArray` | Latched fitted lane centerline circles, for Foxglove |
@@ -973,9 +974,12 @@ outer = atan(wheelbase / (R + track_width/2))
 
 **Braking:** the wheel joints follow their speed command with up to 1e6 N·m, so a step to 0 (`pure_pursuit` at the finish, or after a trip) would lock all four wheels and slide the car at about 1 g. The locked front tyres also knock the light steering knuckles off their commanded angle, which `safety_node` reads as `STEER_TRACKING`. A falling speed command therefore ramps down at `autonomy.yml`'s spring-brake deceleration (`brakes.ebs_decel_mps2`, 6 m/s²), whatever caused the stop; speeding up and the controller's own gentler slowing pass straight through. The command timeout above still stops the wheels at once.
 
+**Heartbeat stop:** the adapter stands in for the car's hardware loop when the safety heartbeat stops (#290). Once a `/lhr/safety/heartbeat` has arrived, and while the last `/lhr/mission/status` is `READY` or `DRIVING`, a heartbeat gap longer than `heartbeat_timeout_s` ramps the wheels down at `brakes.ebs_decel_mps2` (6 m/s²) on the adapter's timer. The adapter then ignores the speed command until the mission status is `OFF`. Steering still follows the command. The stop does not act on the safety latch or `EMERGENCY`, which stop the car through `mission_manager` first. See [lhr_gazebo](src/lhr_gazebo/README.md#heartbeat-stop).
+
 | Param | Default | Description |
 |-------|---------|-------------|
 | `cmd_timeout_s` | `0.3` | Command age (s) after which the wheels stop; `0` disables. Launch argument `adapter_cmd_timeout_s` |
+| `heartbeat_timeout_s` | `0.25` | Safety heartbeat gap (s), once armed, after which the wheels ramp down until the mission resets to `OFF`. `0` disables. The node refuses a negative or non-finite value. Launch argument `adapter_heartbeat_timeout_s` |
 
 #### fault_injector
 
@@ -1064,6 +1068,10 @@ estimates only supply estimator-error measurements. Missing
 truth, shortcuts, odometry gaps and clock resets cannot produce an accepted
 lap. Invalidated runs terminate with `invalid_lap` rather than waiting for
 a timeout. See the [scoring contract](src/lhr_metrics/README.md#reference-and-lap-contract).
+The mission then stays `DRIVING`, because no lap arrives. The node
+publishes its outcome on `/lhr/metrics/outcome`, and the gate and fault
+runners end the run from it
+([how a run ends](../testing/tools/gate/README.md#how-a-run-ends)).
 
 A run now ends by itself. Metrics finishes on a completed lap, on the
 mission reaching `FINISHED` (so missions with no lap, such as
@@ -1177,7 +1185,7 @@ for the contact model and off-track-distance uncertainty.
 | `cmd_timeout_s` | `0.25` | Control command age (s) that counts as stale; the controller publishes at 20 Hz once it has a mission status |
 | `max_position_std_m` | `0.0` | Largest pose standard deviation (m) before the EKF counts as diverged; 0 is off, the default until GNSS bounds the EKF's covariance |
 | `max_speed_factor` | `1.5` | Speed above this multiple of `autonomy.yml`'s top speed counts as diverged |
-| `geofence_radius_m` | `300.0` | Distance (m) from where the car armed (entered Ready) that trips the geofence. Holds every legal sim course (see [lhr_safety](src/lhr_safety/README.md)) |
+| `geofence_radius_m` | `300.0` | Distance (m) from where the car armed (entered Ready) that trips the geofence. The fence only exists while armed, so a disarm drops it. Holds every legal sim course (see [lhr_safety](src/lhr_safety/README.md)) |
 | `steering_measured_topic` | `"/lhr/vehicle/steering_measured"` | Measured steering angle (`sensor_msgs/JointState`, one joint) |
 | `steer_angle_tol_rad` | `0.035` | Measured-vs-commanded steering error (rad) that counts, after the actuator's rate limit |
 | `steer_angle_window_s` | `0.2` | How long (s) that error must last before it trips |

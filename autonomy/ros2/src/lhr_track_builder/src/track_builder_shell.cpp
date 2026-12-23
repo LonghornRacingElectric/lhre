@@ -219,6 +219,12 @@ void TrackBuilderShell::on_cones(const MarkerArray::ConstSharedPtr & msg)
   const auto map_stamp_ns = cone_observations(*msg, observations_, trace_replay_lineage_);
   core_.cones(observations_);
   map_stamp_ns_ = map_stamp_ns;
+  const std::size_t dropped = core_.dropped_cones();
+  if (dropped > 0) {
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), steady_clock_, 5000, "Dropped %zu cones with a NaN or an infinite position.",
+      dropped);
+  }
   const std::size_t unknown = core_.unknown_cones().size();
   if (unknown > 0) {
     RCLCPP_WARN_THROTTLE(

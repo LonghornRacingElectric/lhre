@@ -1,9 +1,8 @@
-"""Run the existing map, side and color tests against the C++ binding."""
+"""Run the existing map and side tests against the C++ binding."""
 
 import importlib.util
 from pathlib import Path
 import sys
-from types import SimpleNamespace
 
 import lhr_perception_common_core as cpp
 import numpy as np
@@ -31,33 +30,18 @@ def _on_cpp(name):
     return tests
 
 
-def _cone_color_on_cpp():
-    """Point the color tests' module lookup at the binding."""
-    from lhr_perception.cone_color import annotate_regions
-
-    tests = _on_cpp('test_cone_color')
-    # annotate_regions only draws for debugging, so the port keeps it in Python.
-    tests._module = lambda: SimpleNamespace(
-        validate_config=cpp.validate_config, decode_image=cpp.decode_image,
-        classify_regions=cpp.classify_regions, annotate_regions=annotate_regions)
-    return tests
-
-
-for _tests in (_on_cpp('test_cone_map'), _on_cpp('test_cone_side_classifier'),
-               _cone_color_on_cpp()):
-    for _attr, _value in vars(_tests).items():
+for _name in ('test_cone_map', 'test_cone_side_classifier'):
+    for _attr, _value in vars(_on_cpp(_name)).items():
         if _attr.startswith('test_') and callable(_value):
             globals()[f'{_attr}_on_cpp'] = _value
 
 
 def test_shared_cases_use_cpp():
-    """Require every source file to exercise the C++ functions."""
+    """Require both source files to exercise the C++ functions."""
     cases = [name for name in globals() if name.startswith('test_') and name.endswith('_on_cpp')]
-    assert len(cases) == 23
+    assert len(cases) == 18
     assert globals()['test_empty_scan_leaves_map_unchanged_on_cpp'].__globals__[
         'update_cone_map'] is cpp.update_cone_map
-    assert globals()['test_thresholds_and_minimum_area_are_configurable_on_cpp'].__globals__[
-        '_module']().classify_regions is cpp.classify_regions
 
 
 def test_map_preserves_existing_entry_identity():

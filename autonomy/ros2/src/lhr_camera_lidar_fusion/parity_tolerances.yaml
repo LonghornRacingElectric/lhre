@@ -1,4 +1,0 @@
-# Tolerances for `ros2 run lhr_cpp parity` with this package's FusionAdapter.
-# None: every published marker, warning, label and stamp must match exactly.
-# The README explains how the core matches Python's floats.
-fields: {}

@@ -157,18 +157,6 @@ built with TSan, so a shell test would show races inside them that aren't
 ours. A core that starts threads is therefore exactly what the TSan pass
 covers.
 
-A library that starts its own threads has the same problem inside a core
-test. OpenCV runs `cvtColor` and `connectedComponentsWithStats` on a TBB
-thread pool, and neither `libopencv` nor `libtbb` is built with TSan. TSan
-cannot see TBB wait for its workers, so it reports false races inside
-OpenCV. A core test that reaches OpenCV calls `cv::setNumThreads(1)` before
-its cases run, through a gtest global environment
-(`lhr_perception_common`'s `test_cone_color.cpp` shows how). OpenCV then
-works on the test thread, and TSan checks our code completely. Production
-code does not change the setting: it is process-wide, and OpenCV keeps its
-thread pool on the car, as Python's `cv2` does. TSan does not check
-OpenCV's own threading, as it does not check rclcpp's.
-
 Shells skip TSan because their code runs on one thread, and
 `lhr_add_shell` holds them to that: its `<target>_threads` test fails if the
 shell's sources, or the package headers they include, start a thread

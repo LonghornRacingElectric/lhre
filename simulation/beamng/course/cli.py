@@ -110,6 +110,9 @@ def parse_args(argv):
         value = getattr(args, name)
         if value is not None and not (math.isfinite(value) and value > 0):
             p.error(f"--{name.replace('_', '-')} needs a finite factor above 0")
+    # Below 1 lap, the drive loop stops at once and reports a clean run with no laps.
+    if args.laps < 1:
+        p.error("--laps needs 1 or more")
     args.config = args.config or ("quick" if args.ai_line else "base")
     if args.course is None and not (args.clear or args.reset):
         p.error("give a course file, or --clear or --reset")

@@ -339,6 +339,58 @@ TEST(SafetyMonitor, OneSampleOutsideTheFenceIsCaught)
   EXPECT_EQ(m.check(0.05), Fault::GEOFENCE);
 }
 
+TEST(SafetyMonitor, TheFenceClearsWhenTheMissionDisarms)
+{
+  // #395: armed at the origin, finished, then moved 400 m. With the old
+  // fence kept, the car was outside it whether armed or not, and could
+  // never arm again. Arming there centres a new fence.
+  SafetyMonitor m(kCfg, 0.0);
+  m.on_mission(0.0, true);
+  healthy(m, 0.0);
+  m.anchor_geofence();
+  healthy(m, 0.05, {.x = kCfg.geofence_radius_m - 1.0});
+  EXPECT_EQ(m.check(0.05), Fault::NONE);
+  m.on_mission(0.1, false);
+  healthy(m, 0.1, {.x = 400.0});
+  EXPECT_EQ(m.check(0.1), Fault::NONE);
+  // Armed again 400 m away: no fence until the arming tick anchors one.
+  m.on_mission(0.15, true);
+  healthy(m, 0.15, {.x = 400.0});
+  EXPECT_EQ(m.check(0.15), Fault::NONE);
+  m.anchor_geofence();
+  healthy(m, 0.2, {.x = 400.0 + kCfg.geofence_radius_m - 1.0});
+  EXPECT_EQ(m.check(0.2), Fault::NONE);
+  healthy(m, 0.25, {.x = 400.0 + kCfg.geofence_radius_m + 1.0});
+  EXPECT_EQ(m.check(0.25), Fault::GEOFENCE);
+}
+
+TEST(SafetyMonitor, AStatusThatStaysArmedKeepsTheFence)
+{
+  // READY, then DRIVING, is one arming: only a disarm drops the fence.
+  SafetyMonitor m(kCfg, 0.0);
+  m.on_mission(0.0, true);
+  healthy(m, 0.0);
+  m.anchor_geofence();
+  m.on_mission(0.05, true, true);
+  healthy(m, 0.05, {.x = kCfg.geofence_radius_m + 1.0});
+  m.on_mission(0.1, true, true);
+  EXPECT_EQ(m.check(0.1), Fault::GEOFENCE);
+}
+
+TEST(SafetyMonitor, ADisarmDropsASampleOutsideTheFenceHeldForTheCheck)
+{
+  // The fence does not exist once disarmed, so a sample it held for the
+  // next check goes with it. A disarmed fault cannot trip the latch.
+  SafetyMonitor m(kCfg, 0.0);
+  m.on_mission(0.0, true);
+  healthy(m, 0.0);
+  m.anchor_geofence();
+  healthy(m, 0.02, {.x = kCfg.geofence_radius_m + 1.0});
+  healthy(m, 0.04, {.x = kCfg.geofence_radius_m - 1.0});
+  m.on_mission(0.045, false);
+  EXPECT_EQ(m.check(0.05), Fault::NONE);
+}
+
 TEST(SafetyMonitor, ReversingDoesNotTripSteering)
 {
   SafetyMonitor m(kYawCfg, 0.0);

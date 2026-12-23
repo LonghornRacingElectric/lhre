@@ -1,4 +1,5 @@
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -10,7 +11,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="python -m beamng.mesh",
         description="Convert the Orion part GLBs and the FSAE cones into BeamNG meshes and materials.")
-    parser.add_argument("target", nargs="?", choices=("all", "vehicle", "cones"), default="all",
+    parser.add_argument("target", nargs="?", choices=("all", "vehicle", "cones", "driver"), default="all",
                         help="what to build (default: all)")
     parser.add_argument("--out", type=Path, help="mod root (default: the mod folder in the BeamNG user folder)")
     parser.add_argument("--spec", type=Path, default=vehicle.DEFAULT_SPEC, help="mesh spec JSON file")
@@ -22,7 +23,12 @@ def main(argv=None):
                         help="angle in degrees above which computed normals keep an edge sharp")
     parser.add_argument("--livery-art", type=Path, help="livery artwork folder for the skins (default: "
                         "$LHR_LIVERY_ART, else simulation/beamng/livery/orion_comp)")
+    parser.add_argument("--driver-glb", type=Path, default=os.environ.get("LHR_DRIVER_GLB") or None,
+                        help="the driver model GLB, outside the repo (default: $LHR_DRIVER_GLB). all builds the "
+                             "driver only when it is given")
     args = parser.parse_args(argv)
+    if args.target == "driver" and args.driver_glb is None:
+        parser.error("the driver target needs --driver-glb or LHR_DRIVER_GLB")
     out = args.out or default_mod_dir()
     results = []
     try:
@@ -33,6 +39,9 @@ def main(argv=None):
                 results.append(gopro.build(out))
         if args.target in ("all", "cones"):
             results.append(cones.build_cones(out))
+        if args.target == "driver" or (args.target == "all" and args.driver_glb is not None):
+            results.append(vehicle.build_vehicle(vehicle.DRIVER_SPEC, out, glb=args.driver_glb,
+                                                 crease_deg=args.crease_deg))
     except (ValueError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

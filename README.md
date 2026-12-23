@@ -73,6 +73,9 @@ behind its forks, pins, and patches — in
 - [Bazelisk](https://github.com/bazelbuild/bazelisk) (installs the pinned
   Bazel from `.bazelversion` automatically)
 - Git
+- [uv](https://docs.astral.sh/uv/) and Python 3, for the lint checks in
+  [`tools/check/check.sh`](tools/check/README.md), which agents and the
+  git hooks run before a push
 
 That's it — compilers (ARM GCC for firmware, LLVM for host code) are hermetic
 and downloaded by Bazel. No Xcode, MSVC, or system GCC needed for C++, and
@@ -107,8 +110,8 @@ because [`firmware_project`](tools/firmware/README.md) generates them.
 
 `bazel test //...` runs on the BuildBuddy Linux executors by default (see
 below); add `--config=local` to any command to stay entirely on your
-machine. Green `bazel test //...` on a fresh clone means you're set up —
-there is nothing else to install.
+machine. Green `bazel test //...` on a fresh clone means that Bazel is set up.
+The lint checks also need `uv`.
 
 When the convention doesn't cover you — a file the build won't pick up, a
 new dependency, vendoring a library, a test target that isn't found — see

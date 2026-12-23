@@ -306,8 +306,7 @@ Node cleanup tolerates an already-stopped ROS context after launch shutdown.
 The node has a C++ port
 ([#376](https://github.com/LonghornRacingElectric/lhre/issues/376),
 [ADR-020](../../../../docs/architecture/020-cpp-node-packages.md)). Both
-versions are installed. Launch starts the Python node until the C++ node
-passes the gate and the jet-sone timing.
+versions are installed.
 
 | Piece | Python | C++ |
 | --- | --- | --- |
@@ -322,6 +321,15 @@ the C++ shell is the same over the C++ core. Both shells keep the node name
 `track_builder`, the topics, the QoS, the 19 parameters and their defaults.
 The C++ core's `TrackBuilderConfig` holds those defaults, and the shell
 declares each parameter from it. No parameter comes from `vehicle/`.
+
+`cones()` drops a cone with a NaN or an infinite coordinate, and
+`dropped_cones` gives the count for the last cone map
+([#555](https://github.com/LonghornRacingElectric/lhre/issues/555)). Both
+nodes log the count, at most once in 5 s, and build the track from the
+other cones. Before, a NaN cone made Delaunay raise on every tick until
+the next cone map. In the C++ node the exception escaped the timer. In a
+component container that stops every node, the drivers included. An
+observation that is dropped does not move a cone with the same ID.
 
 `track_builder_impl` picks the version in `gazebo_demo.launch.py` (both
 perception branches) and `mvs_demo.launch.py`. C++ is the default. To run
@@ -369,8 +377,6 @@ are averages of cone positions.
 The C++ core is a straight port. It does not change these behaviors of the
 Python node:
 
-- A NaN cone position stops the node at its next tick, as SciPy's
-  `ValueError` stops the Python node.
 - An unknown `chaining_alg` stops the node only when three or more midpoints
   need chaining.
 - A negative `max_points` drops points from the end of the path, as a Python
@@ -448,8 +454,7 @@ Qhull takes most of a C++ tick after a new cone map. SciPy runs the same
 Qhull code, so that tick cannot get much faster without a different
 triangulation, which would change outputs. The C++ core keeps the
 triangulation and the `boundary` candidates until the next cone map, so a
-tick without a new cone map skips them. A NaN cone still stops every tick.
-Through the binding, the odometry call is slower than a Python attribute
+tick without a new cone map skips them. Through the binding, the odometry call is slower than a Python attribute
 store. The C++ node calls the core directly.
 
 ## Skidpad planning

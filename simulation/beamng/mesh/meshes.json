@@ -282,6 +282,39 @@
       ]
     },
     {
+      "source": "front_wing_left.glb",
+      "mesh": "lhr_orion_front_wing_left",
+      "groups": [
+        "lhr_orion_panel_front_wing_left"
+      ],
+      "optional": true
+    },
+    {
+      "source": "front_wing_right.glb",
+      "mesh": "lhr_orion_front_wing_right",
+      "groups": [
+        "lhr_orion_panel_front_wing_right"
+      ],
+      "optional": true
+    },
+    {
+      "source": "rear_wing.glb",
+      "mesh": "lhr_orion_rear_wing",
+      "groups": [
+        "lhr_orion_panel_rear_wing"
+      ],
+      "optional": true
+    },
+    {
+      "source": "nosecone.glb",
+      "mesh": "lhr_orion_nosecone",
+      "groups": [
+        "lhr_orion_panel_nose",
+        "lhr_orion_chassis"
+      ],
+      "optional": true
+    },
+    {
       "source": "side_wings.glb",
       "mesh": "lhr_orion_side_wings",
       "groups": [
