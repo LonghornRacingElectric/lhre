@@ -71,7 +71,7 @@ OVERRIDES = {
 # all of them. The plant and estimator nodes come from _launch_sim instead.
 TOP_LEVEL = ['vehicle_viz', 'publish_cones', 'sensor_sim', 'track_builder_cpp',
              'pursuit_node_cpp', 'metrics_node', 'mission_manager_cpp', 'lidar_sim',
-             'lidar_cone_detector', 'foxglove_bridge']
+             'lidar_cone_detector_cpp', 'foxglove_bridge']
 PLANT = {'truth': ['sim_node'],
          'ekf': ['sim_node', 'inertial_sim', 'ekf_node_cpp']}
 

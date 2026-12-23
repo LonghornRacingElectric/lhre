@@ -297,7 +297,8 @@ The switch applies to both cloud sources in `perception:=lidar`.
 ros2 launch lhr_gazebo gazebo_demo.launch.py perception:=lidar detector_impl:=python
 ```
 
-The default remains Python until the C++ port passes the gate and Jetson AGX Orin acceptance checks.
+C++ became the default after it passed the gate and the Jetson AGX Orin checks
+([acceptance](../lhr_lidar_cone_detector/README.md#acceptance)).
 
 ## LiDAR coordinates
 

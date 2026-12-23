@@ -4,6 +4,11 @@ Cone detection from `/lhr/lidar/points`, shared by the kinematic Mid-360
 simulation and Gazebo. The detector subscribes to clouds and stamped
 odometry; it never subscribes to ground-truth cones.
 
+The demo launches and the live sensor bench run the C++ port of the detector
+([lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md)) by default.
+Set `detector_impl:=python` to run the Python node in this package. Both
+behave as this page describes.
+
 ## Coordinates and timing
 
 Each cloud needs a nonzero timestamp and a frame ID. The detector looks

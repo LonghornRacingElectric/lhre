@@ -79,11 +79,11 @@ CONFIGS = [
      ALWAYS + EKF + SAFETY + ['publish_cones', 'sensor_sim', 'track_builder_cpp']),
     ({'perception': 'lidar', 'estimator': 'truth',
       'lidar_classify_sides': 'true'},
-     ALWAYS + ['lidar_cone_detector', 'track_builder_cpp']),
+     ALWAYS + ['lidar_cone_detector_cpp', 'track_builder_cpp']),
     ({'perception': 'lidar', 'estimator': 'ekf', 'safety': 'true',
       'fault': 'lidar_drop', 'enable_stereo_camera': 'true',
       'enable_camera_color_classifier': 'true'},
-     ALWAYS + EKF + SAFETY + ['lidar_cone_detector', 'track_builder_cpp',
+     ALWAYS + EKF + SAFETY + ['lidar_cone_detector_cpp', 'track_builder_cpp',
                               'parameter_bridge', 'static_transform_publisher',
                               'camera_color_classifier']),
 ]
