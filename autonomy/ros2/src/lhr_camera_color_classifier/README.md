@@ -110,13 +110,23 @@ Gazebo runs (1026 images of 1280 x 720):
 | Core, mean CPU | 33.6 ms | 42.3 ms |
 
 **The port saves memory, but almost no CPU.** OpenCV does most of the work in
-both nodes. The C++ core alone uses more CPU than the Python core. We did not
-find the cause. OpenCV also divides each frame over all 12 CPU cores, and that
-division costs CPU. With the process on one CPU core, `classify_regions` in C++
-used 16.5 ms of CPU for each frame, not 38.7 ms, but it took 16.5 ms, not
-7.2 ms. The port
-keeps OpenCV's default threads, because `cv::setNumThreads` changes the whole
-process and the node can share a container.
+both nodes, and it divides each frame over all 12 CPU cores. That division
+costs CPU, and it costs more in C++ (JetPack's OpenCV 4.8) than in Python
+(4.6). We measured this without the harness, on 60 of the same images (mean of
+two runs):
+
+| Per image, no harness | Python | C++ |
+| --- | --- | --- |
+| Decode, classify and annotate, 12 OpenCV threads, time | 11.3 ms | 7.9 ms |
+| Decode, classify and annotate, 12 OpenCV threads, CPU | 42.5 ms | 41.0 ms |
+| `classify_regions`, 12 OpenCV threads, CPU | 31.7 ms | 40.0 ms |
+| Decode, classify and annotate, 1 OpenCV thread, time | 23.2 ms | 17.1 ms |
+| Decode, classify and annotate, 1 OpenCV thread, CPU | 22.7 ms | 17.1 ms |
+
+So the C++ core needs 25% less CPU on one thread, and the thread division uses
+that gain. The port keeps OpenCV's default threads, because
+`cv::setNumThreads` changes the whole process and the node can share a
+container.
 
 These node numbers use a Fast DDS shared memory segment of 32 MB, so that every
 image arrives. The default segment (0.5 MB) cannot hold one image of 2.76 MB.
