@@ -267,6 +267,22 @@ minimum-curvature line. Old lap, envelope and autonomy study results are
 historical until rerun at this pin. The ROS plant uses direct transient
 stepping; it does not use BobSim's QSS lap planner.
 
+### BobSim `758b81a` and BobLib `2feedc9`
+
+This PR moves the pin from `04c05e7` to `758b81a`
+([BobSim #224](https://github.com/BobDyn/BobSim/pull/224)), which only
+moves BobLib from `218d021` to `2feedc9` and refreshes BobSim's own baseline with
+the new results. These BobLib commits can change a result for our car:
+
+| Commit | Class | Effect |
+| ------ | ----- | ------ |
+| BobLib #134 | Model input | The road contact uses `tire.vertical_stiffness_n_per_m` and `tire.vertical_damping_n_s_per_m`. Before, it used 100,000 N/m and 750 N s/m for every car. Our car has 98,947 N/m and 115.844 N s/m, so the tires deflect about 1% more and damp roll and heave less. |
+| BobLib #127 | Physics | The aero load acts at the design position of the aero reference. Before, it sat 41 mm to one side on our car. The default start pose has loaded tires. |
+| BobLib #129 | Numerics | Every exported FMU starts its solver again at a jump of a held input. An input that triggers an event keeps its state reset. |
+| BobLib #128, #130, #132, #133 | Numerics | Faster corner kinematics and event checks for the FMUs, and the Lite FMU. The assembled vehicle keeps its equations. |
+
+The FMU exporter pin moves to BobLib `2feedc9` with this pin.
+
 ### BobSim `04c05e7` and BobLib `218d021`
 
 This PR moves the pin from `35e7c24` to `04c05e7`

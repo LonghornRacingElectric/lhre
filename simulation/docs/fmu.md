@@ -8,13 +8,13 @@ The output stays in ignored `out/fmu/`.
 ## Source and build
 
 `make fmu-source` clones BobLib into `out/fmu/boblib-source` and checks out
-`218d021d4511c822572ae813dafc7d1d4950120a`, the reviewed VehicleFMI exporter pin.
+`2feedc9f8ed83c06be7afc75b3b90d94001d8406`, the reviewed VehicleFMI exporter pin.
 This step needs GitHub access. It refuses local source changes. The subsequent
 container build has no network, as with the rest of simulation. The build
 refuses a modified BobSim checkout or a different upstream Modelica tree,
 so a future dependency update needs review instead of silently mixing models.
 
-The exporter and BobSim `04c05e7` use the same BobLib `218d021` model
+The exporter and BobSim `758b81a` use the same BobLib `2feedc9` model
 tree. BobSim's generation plan embeds the TTX25 force–velocity curves from the
 canonical vehicle configuration in the generated record. The wrapper reads
 the rear-axle reference from `pVehicle.chassis.rearAxle.geometry`. The parent binds the selected vehicle's
@@ -48,6 +48,11 @@ are read-only and do not change the model:
 `BobLib.Chassis.Interfaces.DynamicBase`. The wrapper reads only what that
 interface declares, so it compiles with any chassis formulation. The spring
 lengths are not in the interface, so the wrapper reads them from the bus.
+
+The wrapper measures the rear-axle point and the IMU mount from the sprung CG,
+`pVehicle.chassis.frame.mass.rCM`, because `chassisFrame` sits there. Do not
+use `chassisReferencePosition` for this. It only places the car at the start,
+lower than the design position by the static tire deflection.
 
 The wrapper exports spring length, not travel. Travel needs a reference
 length, and the length at rest depends on where the solver settles the car.
