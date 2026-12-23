@@ -183,7 +183,7 @@ built by `make -C simulation fmu`, as
 [what a gated run needs](../../testing/tools/gate/README.md#what-a-gated-run-needs)
 lists. The image already has fmpy.
 
-The fault runner's defaults are the Sim v2 fault matrix, 71 runs. Leave
+The fault runner's defaults are the Sim v2 fault matrix, 77 runs. Leave
 `EXTRA` unset: any setting of its own makes the campaign diagnostic, and
 its summary cannot pass.
 

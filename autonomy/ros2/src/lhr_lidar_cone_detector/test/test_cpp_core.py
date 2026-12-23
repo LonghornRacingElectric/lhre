@@ -18,7 +18,7 @@ HERE = Path(__file__).parents[2] / 'lhr_perception' / 'test'
 CASES = ('test_detector', 'test_stacking', 'test_side_recovery', 'test_unclassified_mode',
          'test_ground_plane', 'test_ground_model')
 # Each file's cases with its fixtures, so a count that drops shows which file.
-COUNTS = {'test_detector': 15, 'test_stacking': 6, 'test_side_recovery': 5,
+COUNTS = {'test_detector': 16, 'test_stacking': 6, 'test_side_recovery': 5,
           'test_unclassified_mode': 1, 'test_ground_plane': 19, 'test_ground_model': 13}
 
 

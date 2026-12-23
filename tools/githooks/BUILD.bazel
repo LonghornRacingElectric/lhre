@@ -1,0 +1,12 @@
+load("@rules_python//python:defs.bzl", "py_test")
+
+# Runs the hook with bash, so it is Linux only. Windows builds are
+# shell-free (docs/build-system.md). Git for Windows still runs the hook
+# with its own bash, outside Bazel.
+py_test(
+    name = "pre_push_test",
+    size = "small",
+    srcs = ["pre_push_test.py"],
+    data = ["pre-push"],
+    target_compatible_with = ["@platforms//os:linux"],
+)

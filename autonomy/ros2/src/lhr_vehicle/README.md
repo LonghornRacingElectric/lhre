@@ -122,8 +122,8 @@ the right than to the left, so `body_width_m` is twice the widest point
 some aero parts, so the box can be a few millimetres small in places.
 
 The box centre is not the chassis link origin. `chassis_center_x_m` stays
-at half the wheelbase, because the Gazebo chassis mass and the IMU sit
-there. Use `body_front_x_m` and `body_rear_x_m` (Python and C++) for the
+at half the wheelbase, because the Gazebo chassis link and the IMU sit
+there. The chassis mass does not: it sits at `chassis_cg_m`. Use `body_front_x_m` and `body_rear_x_m` (Python and C++) for the
 ends of the box. These read the box:
 
 - the LiDAR detector's own-car crop, whose front is the nose plus 0.25 m;
@@ -140,6 +140,13 @@ ends of the box. These read the box:
 loader drops the small cross terms. The Gazebo model used to take the inertia of a
 solid box of the collision size. With the CAD box that would be 2.5 times
 BobSim's yaw inertia, so the model now takes BobSim's numbers.
+
+`chassis_cg_m` is `vehicle.yml`'s `sprung_mass.cg_m`, moved to the
+autonomy frame: x forward from the rear axle, z up from the ground. For
+Orion it is 0.6294 m forward and 0.25 m up, so about 41 % of the sprung
+mass is on the front axle. The Gazebo model puts the chassis mass and
+inertia there, not at the link origin. Both loaders refuse a centre of
+mass that is not between the axles or not above the ground.
 
 ## Brakes
 

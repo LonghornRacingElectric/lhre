@@ -1,3 +1,4 @@
+import io
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -11,6 +12,8 @@ VEHICLE_TO_BEAMNG = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]
 Y_UP_TO_Z_UP = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 FRAMES = {"z": VEHICLE_TO_BEAMNG, "y": VEHICLE_TO_BEAMNG @ Y_UP_TO_Z_UP}
 DEFAULT_SPEC = Path(__file__).resolve().parent / "meshes.json"
+DRIVER_SPEC = Path(__file__).resolve().parent / "driver_meshes.json"
+PIVOT_TOLERANCE_M = 0.002
 DEFAULT_CREASE_DEG = 30.0
 MATERIALS_FILE = "main.materials.json"
 
@@ -53,9 +56,66 @@ class MaterialRegistry:
             if m.texture is not None:
                 texture_file = f"{name}.color.png"
                 textures[texture_file] = m.texture
+            maps, stage = pbr_maps(name, m, textures)
             result.append(dae.DaeMaterial(name, m.color, m.metallic, m.roughness, m.double_sided,
-                                          m.alpha_mode, m.alpha_cutoff, texture_file))
+                                          m.alpha_mode, m.alpha_cutoff, texture_file, stage or None, maps or None))
         return result, textures
+
+
+def _channels(png):
+    from PIL import Image
+    image = Image.open(io.BytesIO(png))
+    if image.mode.startswith("I"):
+        # Pillow clips 16-bit grey to 255 when it converts to RGB, so keep the high byte instead.
+        return np.repeat((np.asarray(image).astype(np.uint32) >> 8).astype(np.uint8)[..., None], 3, axis=2)
+    return np.asarray(image.convert("RGB"))
+
+
+def _grey_png(channel):
+    from PIL import Image
+    out = io.BytesIO()
+    Image.fromarray(np.ascontiguousarray(channel), "L").save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
+def _eight_bit(png):
+    # Stock BeamNG textures are 8-bit, so 16-bit maps such as ambientCG's are cut to 8 bits.
+    if png[24] != 16:
+        return png
+    from PIL import Image
+    out = io.BytesIO()
+    Image.fromarray(_channels(png)).save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
+def pbr_maps(name, material, textures):
+    maps, stage = {}, {}
+    if material.normal_texture is not None:
+        # A tiling detail map, such as a fabric weave, can serve more than one material from one file.
+        normal = _eight_bit(material.normal_texture)
+        maps["normalMap"] = next((k for k, v in textures.items() if k.endswith(".normal.png") and v == normal),
+                                 f"{name}.normal.png")
+        textures[maps["normalMap"]] = normal
+        if material.normal_scale != 1.0:
+            stage["normalMapStrength"] = material.normal_scale
+    grey = []
+    if material.metallic_roughness_texture is not None:
+        rgb = _channels(material.metallic_roughness_texture)
+        grey += [("roughnessMap", "r", rgb[..., 1], "roughnessFactor", material.roughness),
+                 ("metallicMap", "m", rgb[..., 2], "metallicFactor", material.metallic)]
+    if material.occlusion_texture is not None:
+        grey.append(("ambientOcclusionMap", "ao", _channels(material.occlusion_texture)[..., 0], None, 1.0))
+    for key, tag, channel, factor, scale in grey:
+        # BeamNG has no factor for the occlusion, so a uniform map is left out only when it is white.
+        if channel.min() == channel.max() and (factor or channel.flat[0] == 255):
+            if factor:
+                stage[factor] = round(scale * float(channel.flat[0]) / 255.0, 4)
+            continue
+        maps[key] = f"{name}_{tag}.data.png"
+        textures[maps[key]] = _grey_png(channel)
+    if material.clearcoat is not None:
+        stage["clearCoatFactor"], stage["clearCoatRoughnessFactor"] = material.clearcoat
+    return maps, stage
 
 
 def _rotation_between(a, b):
@@ -103,8 +163,8 @@ def prop_spec(spec, key):
 
 
 def convert_glb(path, mesh_name, frame, registry, crease_deg=DEFAULT_CREASE_DEG, align_spin=False, prop=None,
-                uv_map=None):
-    source = gltf.read_glb(path)
+                uv_map=None, nodes=None, pbr=False):
+    source = gltf.read_glb(path, nodes=nodes, pbr=pbr)
     if not source.primitives:
         raise gltf.GltfError(f"{Path(path).name} has no triangle meshes in its scene.")
     blocks = source.blocks
@@ -233,14 +293,33 @@ def uv_map(spec, entry):
     return lambda positions: chain.uvs(positions, spec["chain"])
 
 
-def build_vehicle(spec_path, out_root, parts_dir=None, input_up="z", crease_deg=DEFAULT_CREASE_DEG):
+def check_pivots(spec, path):
+    extras = gltf.read_node_extras(path)
+    problems = []
+    for entry in spec["meshes"]:
+        if "prop" not in entry or not entry.get("nodes"):
+            continue
+        point = extras.get(entry["nodes"][0], {}).get("lhr_point")
+        want = prop_spec(spec, entry["prop"])["point_m"]
+        if point is not None and np.linalg.norm(np.subtract(point, want)) > PIVOT_TOLERANCE_M:
+            problems.append(f"{entry['mesh']}: the GLB pivot {point} is not the spec pivot {want}")
+    if problems:
+        raise ValueError(f"{Path(path).name} does not match {spec.get('dae', spec['vehicle'])}: " + "; ".join(problems)
+                         + ". Update the pivots in the spec, and the arm and head poses with them.")
+
+
+def build_vehicle(spec_path, out_root, parts_dir=None, input_up="z", crease_deg=DEFAULT_CREASE_DEG, glb=None):
     spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
     vehicle = spec["vehicle"]
     parts = Path(parts_dir) if parts_dir else REPO / spec["source_dir"]
     registry = MaterialRegistry(spec.get("material_prefix", vehicle))
     meshes, warnings, screens = [], [], []
+    if glb is not None:
+        if not Path(glb).is_file():
+            raise FileNotFoundError(f"{glb} does not exist.")
+        check_pivots(spec, glb)
     for entry in spec["meshes"]:
-        source = parts / entry["source"]
+        source = Path(glb) if glb is not None else parts / entry["source"]
         if not source.is_file():
             if entry.get("optional"):
                 # An optional part, such as the side wings, needs a Blender build that splits it out.
@@ -257,7 +336,8 @@ def build_vehicle(spec_path, out_root, parts_dir=None, input_up="z", crease_deg=
             mesh, notes = convert_glb(source, entry["mesh"], FRAMES[input_up], registry, crease_deg,
                                       align_spin=entry.get("spin", False),
                                       prop=prop_spec(spec, entry["prop"]) if "prop" in entry else None,
-                                      uv_map=uv_map(spec, entry))
+                                      uv_map=uv_map(spec, entry), nodes=entry.get("nodes"),
+                                      pbr=spec.get("pbr", False))
         meshes.append(mesh)
         warnings += notes
     names = [mesh.name for mesh in meshes]

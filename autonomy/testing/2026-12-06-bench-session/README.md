@@ -357,8 +357,9 @@ score it (no camera, no safety status).
 - **Detector handles at least 99% of scans**: cone maps over scans
   received in the same window. The detector publishes one map per scan it
   processes.
-- **Latency p95 and max**: a range, not a number. The detector does not tag
-  which scan a map came from. With static transforms it takes the newest
+- **Latency p95 and max**: a range, not a number, when the recording has no
+  `/lhr/sensor/cones_detected/scan_received`. Without that topic the
+  detector does not tag which scan a map came from. With static transforms it takes the newest
   scan it has when its 10 Hz timer fires, so while its ticks take under
   100 ms (the processed share says so), the scan behind a map is either the
   newest one received before the map or the one before it. The range runs
@@ -366,9 +367,10 @@ score it (no camera, no safety status).
   upper end passes, `FAIL` that even the lower end fails, `UNSURE` that the
   line falls inside the range. Pairing with the newest scan alone, as a
   first version did, caps the reading near 100 ms while scans keep coming,
-  so the 300 ms line could never fail. To settle `UNSURE` the detector has
-  to say which scan it used, for example in its map's stamp or a debug
-  topic. That is a perception change, not part of this kit.
+  so the 300 ms line could never fail. A detector with #417 publishes the
+  receive time of the scan behind each map on that topic, and `record.sh`
+  records it. `measure.py` then takes the scan the recorder received nearest
+  that time, and both ends of the range are the same number.
 - **Per cone**: in how many maps (ticks) a map cone sits within 0.5 m of
   the taped cone, and the median distance. Cones it cannot count are listed
   with the reason (range, car box).

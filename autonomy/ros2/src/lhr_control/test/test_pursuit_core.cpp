@@ -546,5 +546,145 @@ TEST(Steering, MinimumRadiusTurnsKeepTheCarInAMinimumWidthLane)
   }
 }
 
+// #554: a NaN or an infinity gives no command. Before the fix, std::min and
+// std::max turned the NaN steering angle of a NaN pose into full left lock.
+constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
+constexpr double kInf = std::numeric_limits<double>::infinity();
+
+struct Pose
+{
+  double x;
+  double y;
+  double qx;
+  double qy;
+  double qz;
+  double qw;
+};
+
+constexpr Pose kGoodPose{2.0, 0.0, 0.0, 0.0, 0.0, 1.0};
+
+void set_odom(PursuitCore & core, const Pose & p) { core.odom(p.x, p.y, p.qx, p.qy, p.qz, p.qw); }
+
+PursuitCore on_straight(PursuitConfig c = config())
+{
+  PursuitCore core(c);
+  core.centerline(straight(31), 0);
+  set_odom(core, kGoodPose);
+  return core;
+}
+
+TEST(NonFinite, PoseSendsNoCommandWhileDrivingOrBraking)
+{
+  const std::vector<Pose> bad{
+    {kNan, kNan, 0.0, 0.0, 0.0, 1.0},
+    {kNan, 0.0, 0.0, 0.0, 0.0, 1.0},
+    {2.0, kInf, 0.0, 0.0, 0.0, 1.0},
+    {-kInf, 0.0, 0.0, 0.0, 0.0, 1.0},
+    {2.0, 0.0, 0.0, 0.0, kNan, 1.0},
+    // atan2(inf, -inf) is finite, so a check of the yaw alone misses this one.
+    {2.0, 0.0, 0.0, 0.0, kInf, 1.0}};
+  for (const bool closed : {true, false}) {
+    for (const bool braking : {false, true}) {
+      for (const auto & pose : bad) {
+        auto c = config();
+        c.closed_path = closed;
+        auto core = on_straight(c);
+        core.mission_complete(braking);
+        ASSERT_TRUE(core.tick(0).has_value());
+        set_odom(core, pose);
+        EXPECT_FALSE(core.tick(0).has_value()) << closed << braking << pose.x << pose.qz;
+        EXPECT_EQ(core.non_finite_input(), "odom");
+      }
+    }
+  }
+}
+
+TEST(NonFinite, PathPointSendsNoCommand)
+{
+  for (const bool closed : {true, false}) {
+    for (const std::size_t index : {0U, 6U, 30U}) {
+      for (const Point point :
+           {Point{kNan, kNan}, Point{kNan, 0.0}, Point{6.0, kInf}, Point{-kInf, 0.0}}) {
+        auto c = config();
+        c.closed_path = closed;
+        auto core = on_straight(c);
+        auto path = straight(31);
+        path[index] = point;
+        // Both ways in: the copy and the buffer swap that the shell uses.
+        core.centerline(path, 0);
+        EXPECT_FALSE(core.tick(0).has_value()) << closed << index;
+        EXPECT_EQ(core.non_finite_input(), "centerline");
+        core.centerline(straight(31), 0);
+        ASSERT_TRUE(core.tick(0).has_value());
+        core.swap_centerline(path, 0);
+        EXPECT_FALSE(core.tick(0).has_value()) << closed << index;
+        EXPECT_EQ(core.non_finite_input(), "centerline");
+      }
+    }
+  }
+}
+
+TEST(NonFinite, PreviousSpeedSendsNoCommand)
+{
+  for (const double speed : {kNan, kInf, -kInf}) {
+    auto core = on_straight();
+    core.set_previous_speed(speed);
+    EXPECT_FALSE(core.tick(0).has_value()) << speed;
+    EXPECT_EQ(core.non_finite_input(), "previous_speed");
+  }
+}
+
+TEST(NonFinite, FiniteInputsGiveTheCommandAgain)
+{
+  for (const bool closed : {true, false}) {
+    auto c = config();
+    c.closed_path = closed;
+    auto fresh = on_straight(c);
+    const auto want = fresh.tick(0);
+    ASSERT_TRUE(want && want->target);
+    auto core = on_straight(c);
+    set_odom(core, {kNan, kNan, 0.0, 0.0, 0.0, 1.0});
+    EXPECT_FALSE(core.tick(0).has_value());
+    set_odom(core, kGoodPose);
+    auto path = straight(31);
+    path[6] = {kNan, 0.0};
+    core.centerline(path, 0);
+    EXPECT_FALSE(core.tick(0).has_value());
+    core.centerline(straight(31), 0);
+    const auto got = core.tick(0);
+    ASSERT_TRUE(got && got->target);
+    EXPECT_EQ(core.non_finite_input(), "");
+    EXPECT_EQ(got->speed, want->speed);
+    EXPECT_EQ(got->steering_angle, want->steering_angle);
+    EXPECT_EQ(got->target->x, want->target->x);
+    EXPECT_EQ(got->target->y, want->target->y);
+    EXPECT_EQ(got->target->curvature, want->target->curvature);
+    EXPECT_EQ(core.previous_speed(), want->speed);
+  }
+}
+
+TEST(NonFinite, StopsThatReadNoPoseStillGoOut)
+{
+  auto c = config();
+  c.wait_for_mission = true;
+  auto gated = on_straight(c);
+  set_odom(gated, {kNan, kNan, 0.0, 0.0, 0.0, 1.0});
+  const auto stop = command(gated);
+  EXPECT_EQ(stop.speed, 0.0);
+  EXPECT_EQ(stop.steering_angle, 0.0);
+  EXPECT_FALSE(stop.target);
+  EXPECT_EQ(gated.non_finite_input(), "");
+  gated.mission_status("DRIVING");
+  EXPECT_FALSE(gated.tick(0).has_value());
+  EXPECT_EQ(gated.non_finite_input(), "odom");
+
+  auto stale = on_straight(open_config());
+  set_odom(stale, {kNan, kNan, 0.0, 0.0, 0.0, 1.0});
+  const auto stale_stop = command(stale, 2'000'000'000);
+  EXPECT_EQ(stale_stop.speed, 0.0);
+  EXPECT_EQ(stale_stop.steering_angle, 0.0);
+  EXPECT_EQ(stale.non_finite_input(), "");
+}
+
 }  // namespace
 }  // namespace lhr_control

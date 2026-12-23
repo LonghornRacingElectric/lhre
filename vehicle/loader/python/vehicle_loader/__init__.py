@@ -148,6 +148,7 @@ class Vehicle:
     chassis_z_m: float
     chassis_mass_kg: float
     chassis_inertia_kg_m2: Vec3
+    chassis_cg_m: Vec3
     front_wheel_mass_kg: float
     rear_wheel_mass_kg: float
     max_steer_rad: float
@@ -309,6 +310,7 @@ class _Dynamics:
     wheel_radius_m: float
     chassis_mass_kg: float
     chassis_inertia_kg_m2: Vec3
+    chassis_cg_m: Vec3
     front_wheel_mass_kg: float
     rear_wheel_mass_kg: float
 
@@ -379,6 +381,7 @@ def _load_dynamics(source: Path) -> _Dynamics:
     sprung = _dynamics_section(raw, 'sprung_mass')
     chassis_mass = _dynamics_number(sprung, 'sprung_mass.mass_kg')
     inertia = _dynamics_principal_inertia(sprung, 'sprung_mass.inertia_kg_m2')
+    cg = _dynamics_point(sprung, 'sprung_mass.cg_m')
     centers = {}
     radii = {}
     wheel_masses = {}
@@ -405,10 +408,18 @@ def _load_dynamics(source: Path) -> _Dynamics:
         raise _dynamics_error('front.wheel.radius_m', 'require a positive radius')
     if not abs(radii['front'] - radii['rear']) <= SAME_AXLE_TOLERANCE_M:
         raise _dynamics_error('rear.wheel.radius_m', 'require the front radius within 1 mm')
+    # From the rear axle on the ground, as autonomy measures (z = 0 is the
+    # ground in vehicle.yml too).
+    cg = (cg[0] - centers['rear'][0], cg[1], cg[2])
+    if not 0 < cg[0] < wheelbase:
+        raise _dynamics_error('sprung_mass.cg_m', 'require the centre of mass between the axles')
+    if not cg[2] > 0:
+        raise _dynamics_error('sprung_mass.cg_m', 'require the centre of mass above the ground')
     return _Dynamics(
         wheelbase_m=wheelbase, track_m=2.0 * centers['front'][1],
         wheel_radius_m=radii['front'], chassis_mass_kg=chassis_mass,
-        chassis_inertia_kg_m2=inertia, front_wheel_mass_kg=wheel_masses['front'],
+        chassis_inertia_kg_m2=inertia, chassis_cg_m=cg,
+        front_wheel_mass_kg=wheel_masses['front'],
         rear_wheel_mass_kg=wheel_masses['rear'])
 
 
@@ -461,6 +472,7 @@ def load_vehicle(path: Optional[Path] = None) -> Vehicle:
         chassis_z_m=_number(geometry, 'geometry', 'chassis_z_m'),
         chassis_mass_kg=dynamics.chassis_mass_kg,
         chassis_inertia_kg_m2=dynamics.chassis_inertia_kg_m2,
+        chassis_cg_m=dynamics.chassis_cg_m,
         front_wheel_mass_kg=dynamics.front_wheel_mass_kg,
         rear_wheel_mass_kg=dynamics.rear_wheel_mass_kg,
         max_steer_rad=_number(steering, 'steering', 'max_angle_rad'),

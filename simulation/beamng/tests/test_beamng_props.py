@@ -113,6 +113,10 @@ def test_committed_prop_parts_have_cockpit_meshes_on_their_upright_and_the_frame
     stems = props.stems(spec)
     assert {f"{s}.glb" for s in stems} <= set(meshes)
     for stem in stems[1:]:
+        if stem.startswith("props_harness"):
+            # The harness rides the chassis and belongs to one driver part (generator/driver.py).
+            assert meshes[f"{stem}.glb"]["groups"] == ["lhr_orion_chassis"] and "driver" in meshes[f"{stem}.glb"]
+            continue
         corner = stem.rsplit("_", 1)[1]
         assert meshes[f"{stem}.glb"]["groups"] == [f"lhr_orion_upright_{corner}", "lhr_orion_body"]
 
@@ -133,7 +137,11 @@ def test_committed_hv_cables_and_belts_use_their_materials():
     hv = [p for p in spec["props"] if p["id"].startswith("hv_")]
     assert len(hv) == 5 and {p["material"] for p in hv} == {"hv_orange"}
     belts = [p for p in spec["props"] if p["id"].split("_")[:2] in (["belt", "shoulder"], ["belt", "lap"], ["belt", "sub"])]
-    assert len(belts) == 6 and {p["material"] for p in belts} == {"belt"} and {p["kind"] for p in belts} == {"strap"}
+    # One harness for each driver part: the driver model's and the mannequin's.
+    for part in ("harness", "harness_mannequin"):
+        mine = [p for p in belts if p["part"] == part]
+        assert len(mine) == 6 and {p["material"] for p in mine} == {"belt"} and {p["kind"] for p in mine} == {"strap"}
+    assert len(belts) == 12
     assert spec["materials"]["belt"]["texture"] in props.TEXTURES
 
 
