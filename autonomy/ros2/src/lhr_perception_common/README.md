@@ -105,9 +105,15 @@ It uses seeded random images and thresholds, 480 x 640 frames, every encoding wi
 single pixels, all-zero images and regions at the area cutoff.
 Region lists must match exactly, in order. Error messages must match too.
 The C++ core matches Python exactly when both use the same OpenCV build.
-The C++ core uses Ubuntu's OpenCV 4.6. `lhr_perception` declares apt's `python3-opencv`, which is the same 4.6 build, and CI uses it.
-The Docker image replaces Python's OpenCV with the pip wheel 4.14.
-OpenCV 4.6 and 4.14 round saturation differently for 6582 of the 2^24 colors.
+The builds differ by machine:
+
+| Machine | Python | C++ |
+| --- | --- | --- |
+| CI and Ubuntu 24.04 | 4.6 (apt `python3-opencv`) | 4.6 (Ubuntu) |
+| Docker image | 4.14 (pip wheel) | 4.6 (Ubuntu) |
+| jet-sone (Orin) | 4.6 (apt `python3-opencv`) | 4.8 (JetPack) |
+
+OpenCV 4.6 rounds saturation differently from 4.8 and 4.14 for 6582 of the 2^24 colors.
 Saturation then differs by 1, and only when V is 2, 4, 14, 18, 118 or 209.
 The default thresholds give the same masks for every color.
 A custom saturation bound at one of these values can change a region.
