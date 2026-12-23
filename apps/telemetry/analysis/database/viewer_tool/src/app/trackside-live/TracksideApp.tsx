@@ -626,7 +626,7 @@ function App() {
   const presence = usePresence(true);
   const isMirror = presence.isMirror;
   const isAdmin = !!useUser()?.isAdmin;
-  // The broker takes dash commands from the telemetry team only (ADR-042). It
+  // The broker takes dash commands from the telemetry team only (ADR-045). It
   // drops the others without an error, so do not send them or report them as sent.
   const canSendToDash = isAdmin && dashSignals.status === "connected";
   const dashSendBlocked = isAdmin

@@ -56,7 +56,7 @@ A matching sha256 proves that a file did not change. It does not prove who
 built the file. So the updater also needs a signature from a key that is
 pinned in
 [signature.py](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/BEVO/updater/signature.py).
-[ADR-044](../../../docs/architecture/044-sign-bevo-releases.md) gives the
+[ADR-047](../../../docs/architecture/047-sign-bevo-releases.md) gives the
 reasons for a team key.
 
 - **What is signed:** the exact bytes of `pi_core_manifest.json`. That file

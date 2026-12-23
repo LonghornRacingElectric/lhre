@@ -16,7 +16,7 @@ module.exports = {
       cwd: __dirname,
       script: 'node_modules/next/dist/bin/next',
       interpreter: 'node',
-      // Loopback only: the sign-in proxy on this server is the way in (ADR-042).
+      // Loopback only: the sign-in proxy on this server is the way in (ADR-045).
       args: 'start -H 127.0.0.1 -p 3001',
       autorestart: true,
       max_restarts: 10,

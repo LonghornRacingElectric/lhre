@@ -177,7 +177,7 @@ NEXT_PUBLIC_VIEWER_MULTI_CAR=true
 The [sign-in proxy](../../../stack/oauth2_proxy/README.md) signs people in with
 GitHub and decides who gets in. Its README says how to add a person and how to
 configure the server. The viewer has no passwords or users of its own
-([ADR-042](../../../../../docs/architecture/042-github-sign-in-oauth2-proxy.md)).
+([ADR-045](../../../../../docs/architecture/045-github-sign-in-oauth2-proxy.md)).
 
 The proxy sends `SIGN_IN_PROXY_SECRET` with each request. `src/middleware.ts`
 refuses every request without it, `/api` and static files included. Set the

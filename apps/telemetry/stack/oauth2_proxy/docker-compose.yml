@@ -1,4 +1,4 @@
-# GitHub sign-in for the telemetry web tools (ADR-042). The Cloudflare tunnel
+# GitHub sign-in for the telemetry web tools (ADR-045). The Cloudflare tunnel
 # sends telemetry.lhre.org to oauth2_proxy, which signs the person in. Then
 # access_check asks GitHub what the person may do, and passes the request to the
 # viewer, the MQTT WebSocket or Grafana.

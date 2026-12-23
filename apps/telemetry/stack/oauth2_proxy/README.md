@@ -2,7 +2,7 @@
 
 This is the only way from the internet to the telemetry web tools. It has two
 services. Both are released images, so there is no code of ours here, only
-settings. [ADR-042](../../../../docs/architecture/042-github-sign-in-oauth2-proxy.md)
+settings. [ADR-045](../../../../docs/architecture/045-github-sign-in-oauth2-proxy.md)
 gives the reasons.
 
 - `oauth2_proxy` is [oauth2-proxy](https://oauth2-proxy.github.io/oauth2-proxy/).

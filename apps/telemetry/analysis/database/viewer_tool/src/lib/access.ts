@@ -1,5 +1,5 @@
 // The sign-in proxy stands in front of the viewer, signs people in with GitHub
-// and says who is an admin (ADR-042). The viewer only checks that a request came
+// and says who is an admin (ADR-045). The viewer only checks that a request came
 // through that proxy. It has no passwords, users or sessions of its own.
 
 export interface AccessUser {

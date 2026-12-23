@@ -1,4 +1,4 @@
-# ADR-044: A team key signs BEVO releases, and the updater checks it
+# ADR-047: A team key signs BEVO releases, and the updater checks it
 
 - **Status:** Accepted; extends [ADR-022](022-bevo-release-intersection.md)
 - **Date:** 2026-12

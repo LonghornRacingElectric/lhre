@@ -1,4 +1,4 @@
-# ADR-042: GitHub sign-in through oauth2-proxy for the telemetry web tools
+# ADR-045: GitHub sign-in through oauth2-proxy for the telemetry web tools
 
 - **Status:** Accepted
 - **Date:** 2026-12

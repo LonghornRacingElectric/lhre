@@ -1,4 +1,4 @@
-# ADR-043: A login for the car on the MQTT broker
+# ADR-046: A login for the car on the MQTT broker
 
 - **Status:** Accepted
 - **Date:** 2026-12
@@ -10,7 +10,7 @@ car also takes commands from the broker: layout, event mode, and the numbers tha
 the driver sees. The broker port had no login. Every computer on the tailnet could
 send false telemetry or a command to the car.
 
-[ADR-042](042-github-sign-in-oauth2-proxy.md) put the people behind one sign-in.
+[ADR-045](045-github-sign-in-oauth2-proxy.md) put the people behind one sign-in.
 The car is not a person, and its connection does not go through that proxy.
 
 The broker also disconnects a client when another client uses the same client ID.
@@ -59,4 +59,4 @@ empty password.
 - After a new topic is added to `publishd` or `dashd`, `car.acl` needs it too. The
   broker refuses a message without an error, because MQTT 3.1.1 has none for this.
 - A signed-in browser can no longer disconnect the car or ingest with their client
-  ID. ADR-042 lists this as an open problem.
+  ID. ADR-045 lists this as an open problem.

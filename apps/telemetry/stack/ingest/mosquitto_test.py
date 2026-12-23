@@ -102,7 +102,7 @@ class MosquittoTest(unittest.TestCase):
                 self.assertEqual(self.open(CAR, *login)[1], REFUSED)
 
     def test_the_car_still_works_without_a_login(self):
-        # Only until the car sends its login (ADR-043).
+        # Only until the car sends its login (ADR-046).
         server, car = self.connect(LOCAL), self.connect(CAR)
         self.send(car, *OTHER, *DASH)
         self.assertEqual(self.received(server, server), [*OTHER, *DASH])

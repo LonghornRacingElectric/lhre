@@ -1,4 +1,4 @@
-# The second half of the sign-in (ADR-042). oauth2-proxy has checked who the
+# The second half of the sign-in (ADR-045). oauth2-proxy has checked who the
 # person is. For every request, this asks GitHub if they are still a member of
 # the organization, and if they are in the telemetry team. It tells the tool
 # their name and role, and passes the request on.

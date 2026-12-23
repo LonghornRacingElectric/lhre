@@ -58,7 +58,7 @@ nobody can guess.
 ### The car's broker login
 
 `publishd` and `dashd` sign in as `car`, with one password
-([ADR-043](../../../../docs/architecture/043-car-broker-login.md)). At this time
+([ADR-046](../../../../docs/architecture/046-car-broker-login.md)). At this time
 the broker also accepts a client with no login on port 1883, so that the car keeps
 its telemetry while you do these steps. The car gets data to the server only if
 its password is correct or empty. So set the password on the server first.
