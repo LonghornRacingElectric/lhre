@@ -51,7 +51,8 @@ topics=(
   /lhr/lidar/points /livox/imu
   "${CAMERA_IMAGE:-/lhr/sensor/zed2i/left/image_rect}"
   "${CAMERA_INFO:-/lhr/sensor/zed2i/left/camera_info}"
-  /lhr/sensor/cones_detected /lhr/perception/debug /lhr/perception/ground_plane
+  /lhr/sensor/cones_detected /lhr/sensor/cones_detected/scan_received
+  /lhr/perception/debug /lhr/perception/ground_plane
   /lhr/perception/cones_fused /lhr/perception/cones_classified
   /tf /tf_static /lhr/safety/status /rosout
 )

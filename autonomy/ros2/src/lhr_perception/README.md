@@ -68,6 +68,10 @@ Both demo launches pass `false` by default. `mvs_demo` then pairs with the
 track builder's `boundary_graph` strategy and Gazebo with `boundary`; both
 switch to `classified` when sides are on.
 `/lhr/perception/debug` shows the accumulated detections.
+With each map the node also publishes
+`/lhr/sensor/cones_detected/scan_received` (`std_msgs/Header`, same QoS).
+Its stamp is the time the node received the scan behind the map, on the
+node's clock. The bench scorer uses it to measure scan-to-map latency.
 
 ## Parameters
 
