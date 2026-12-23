@@ -411,7 +411,6 @@ def test_runners_run_every_planned_row_in_order(tmp_path, runner):
         assert (tmp_path / 'expected.txt').read_text().split() == ['first_r1', 'second_r1']
 
 
-
 ISOLATION_PLAN = 'plan() { echo "first_r1 x:=1"; echo "second_r1 x:=2"; }\n'
 ISOLATION_PROBE = r"""
 cleanup() { echo cleanup >> "$OUT/cleanup.txt"; }
