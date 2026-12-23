@@ -68,6 +68,10 @@ container:
 ../testing/tools/fault_injection/run_faults.sh
 ```
 
+The fault runner uses the same ROS domain reservations and Gazebo isolation
+as the gate runner. See [concurrent runs](../gate/README.md#concurrent-runs)
+for overrides and namespace requirements.
+
 With no variables set this is the Sim v2 fault matrix: the 12 cases at 3, 5
 and 8 m/s twice each on the oval, plus clean laps on `rules_autocross` seeds 1
 to 5, 77 runs on the stack in `stack.args`, `plant:=fmu` included. A test

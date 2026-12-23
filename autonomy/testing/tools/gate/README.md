@@ -589,23 +589,30 @@ has in the unsharded campaign:
   `expected.txt`. A planned run missing from every shard then fails, as it
   would in one campaign.
 
-**Keep concurrent runs apart.** `cleanup()` in both runners pkills every
-`gz sim` and bridge it can see, so each concurrent campaign needs its own PID
-namespace: a container, or `unshare --pid --fork --mount-proc` as root. ROS
-and Gazebo traffic must stay on the machine too. With the default
-`ROS_DOMAIN_ID` 0 and subnet discovery, a run on one machine took in another
-machine's odometry and mission state over the LAN on 11/30, and both went to
-`EMERGENCY`. Give every run outside an isolated container its own
-`ROS_DOMAIN_ID`, `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, its own
-`GZ_PARTITION` and `GZ_IP=127.0.0.1`. The runners and the launch pass the
-environment through unchanged, and the launch keeps a `GZ_PARTITION` that is
-already set. Check for foreign traffic in the bags afterwards, not on the
-live graph. Anything that joins the graph during a run (`ros2 topic info`,
-`ros2 node list`, even with `--no-daemon`) delays DDS delivery under load,
-and on 11/30 that caused pose-lag outliers and very likely a stalled cone
-subscription. A foreign publisher shows in the bag's `metadata.yaml` as a
-second offered QoS profile on `/lhr/vehicle/odom_truth`, and as stamps that
-go backwards.
+### Concurrent runs
+
+The gate and fault runners reserve a ROS domain from 1 to 101 for each run.
+They also generate a unique Gazebo partition.
+They set `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` and `GZ_IP=127.0.0.1`.
+Set `ROS_DOMAIN_ID`, `GZ_PARTITION`, `ROS_AUTOMATIC_DISCOVERY_RANGE` or
+`GZ_IP` in the environment to override its default. A runner refuses a
+domain that another gate or fault run holds.
+
+Both runners use `/tmp/lhr-run-domains` for reservations. If containers
+share a network namespace, mount the same lock directory in each container
+and set `LHR_RUN_LOCK_DIR` to that mount. The lock covers only these runners.
+Keep other ROS processes on separate domains.
+
+Each concurrent campaign still needs its own PID namespace. The cleanup
+commands stop Gazebo and bridge processes that they can see. Use a container
+or `unshare --pid --fork --mount-proc` as root. When campaigns share a LAN,
+the caller provides separate network namespaces or containers with
+`--network none`.
+
+Check for foreign traffic in the bags after each run. Live graph queries,
+including with `--no-daemon`, delayed DDS delivery during the 11/30 campaign.
+A foreign publisher can appear as a second offered QoS profile on
+`/lhr/vehicle/odom_truth` in `metadata.yaml`, or as timestamps that go backwards.
 
 **FMU pose lag.** `score_gate.py` scores the criteria's last row (rendered
 sensor pose at most 100 ms behind the FMU state) from each run's bag; see

@@ -171,10 +171,16 @@ plan() {  # one line per run: id kind track seed v_max seconds, then launch argu
 # The campaign. Tests load the functions above without running it.
 PLAN=$(checked_plan) || exit 2
 printf '%s\n' "$PLAN" | cut -d' ' -f1 > "$OUT/expected.txt"
-cleanup
+first_run=1
 while read -r id kind track seed v secs args <&3; do
+    reserve_run_domain || exit 2
+    if [ "$first_run" = 1 ]; then
+        cleanup
+        first_run=0
+    fi
     # $args is split on purpose: one launch argument per word.
     one_run "$id" "$kind" "$track" "$seed" "$v" "$secs" $args
+    release_run_domain
 done 3<<< "$PLAN"
 status=0
 python3 "$HERE/summarize.py" "$OUT/results.csv" --expected "$OUT/expected.txt" \

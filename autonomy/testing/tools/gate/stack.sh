@@ -74,3 +74,73 @@ gate_stack() {  # print stack.args as one line of launch arguments
     [ -n "$args" ] || { echo "gate stack: $file is empty" >&2; return 1; }
     printf '%s\n' "$args"
 }
+
+# Keep the caller's choices separate from the values exported for each row.
+REQUESTED_DOMAIN=${ROS_DOMAIN_ID:-}
+REQUESTED_PARTITION=${GZ_PARTITION:-}
+NEXT_RUN_DOMAIN=$((1 + RANDOM % 101))
+
+reserve_run_domain() {
+    local lock_dir=${LHR_RUN_LOCK_DIR:-/tmp/lhr-run-domains}
+    local domain=$NEXT_RUN_DOMAIN attempts=101 lock partition status
+    if [ -n "$REQUESTED_DOMAIN" ]; then
+        if ! [[ $REQUESTED_DOMAIN =~ ^[0-9]{1,3}$ ]] || (( 10#$REQUESTED_DOMAIN > 232 )); then
+            echo "ROS_DOMAIN_ID must be an integer from 0 to 232." >&2
+            return 2
+        fi
+        domain=$((10#$REQUESTED_DOMAIN))
+        attempts=1
+    fi
+    if ! mkdir -m 1777 "$lock_dir" 2>/dev/null && ! [ -d "$lock_dir" ]; then
+        echo "Cannot create the run lock directory: $lock_dir" >&2
+        return 2
+    fi
+
+    while (( attempts > 0 )); do
+        lock="$lock_dir/domain-$domain"
+        # Keep the inode after release. Deleting a lock file can let two
+        # runners lock different inodes for the same domain.
+        if ! [ -f "$lock" ]; then
+            if ! (umask 022; set -o noclobber; : > "$lock") 2>/dev/null && ! [ -f "$lock" ]; then
+                echo "Cannot create the ROS domain lock: $lock" >&2
+                return 2
+            fi
+        fi
+        exec 9<"$lock" || return 2
+        # The lock stays with the open descriptor in Bash after Python exits.
+        partition=$(command python3 -c '
+import fcntl
+import sys
+import uuid
+
+try:
+    fcntl.flock(int(sys.argv[1]), fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit(3)
+print("lhr-" + uuid.uuid4().hex)
+' 9)
+        status=$?
+        if [ "$status" = 0 ]; then
+            NEXT_RUN_DOMAIN=$((domain % 101 + 1))
+            export ROS_DOMAIN_ID=$domain
+            export GZ_PARTITION=${REQUESTED_PARTITION:-$partition}
+            export ROS_AUTOMATIC_DISCOVERY_RANGE=${ROS_AUTOMATIC_DISCOVERY_RANGE:-LOCALHOST}
+            export GZ_IP=${GZ_IP:-127.0.0.1}
+            return 0
+        fi
+        release_run_domain
+        [ "$status" = 3 ] || return 2
+        domain=$((domain % 101 + 1))
+        attempts=$((attempts - 1))
+    done
+    if [ -n "$REQUESTED_DOMAIN" ]; then
+        echo "ROS_DOMAIN_ID $REQUESTED_DOMAIN is already in use by a gate or fault run." >&2
+    else
+        echo "All automatic ROS domains are in use by gate or fault runs." >&2
+    fi
+    return 2
+}
+
+release_run_domain() {
+    exec 9<&-
+}

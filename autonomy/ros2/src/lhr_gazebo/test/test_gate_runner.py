@@ -5,7 +5,6 @@ from pathlib import Path
 import subprocess
 
 import pytest
-from ros2launch.api.api import parse_launch_arguments
 import yaml
 
 
@@ -359,13 +358,16 @@ one_run() { echo "$1" >> "$OUT/ran.txt"; }
 RUNNER_VARS = ('SEEDS', 'REPEATS', 'ACCEL_REPEATS', 'SKIDPAD_REPEATS', 'BASELINE',
                'TRACK_STYLE', 'EXTRA', 'GATE_STACK_FILE', 'CASES', 'SPEEDS',
                'CLEAN_SEEDS', 'TRACK', 'CLEAN_TRACK', 'AT_SPEED', 'AFTER', 'RUN_S',
-               'CLEAN_S', 'FENCE', 'STALE_NAME')
+               'CLEAN_S', 'FENCE', 'STALE_NAME', 'LHR_RUN_LOCK_DIR',
+               'ROS_DOMAIN_ID', 'ROS_AUTOMATIC_DISCOVERY_RANGE', 'GZ_PARTITION', 'GZ_IP')
 
 
 def runner_env(tmp_path, **settings):
     """Return a clean environment for one runner, writing only under tmp_path."""
     env = {k: v for k, v in os.environ.items() if k not in RUNNER_VARS}
-    env.update(OUT=str(tmp_path), TMPDIR=str(tmp_path), **settings)
+    env.update(OUT=str(tmp_path), TMPDIR=str(tmp_path),
+               LHR_RUN_LOCK_DIR=str(tmp_path / 'domains'))
+    env.update(settings)
     return env
 
 
@@ -407,6 +409,86 @@ def test_runners_run_every_planned_row_in_order(tmp_path, runner):
     assert (tmp_path / 'ran.txt').read_text().split() == ['first_r1', 'second_r1']
     if runner == 'gate':
         assert (tmp_path / 'expected.txt').read_text().split() == ['first_r1', 'second_r1']
+
+
+
+ISOLATION_PLAN = 'plan() { echo "first_r1 x:=1"; echo "second_r1 x:=2"; }\n'
+ISOLATION_PROBE = r"""
+cleanup() { echo cleanup >> "$OUT/cleanup.txt"; }
+one_run() {
+    for name in ROS_DOMAIN_ID GZ_PARTITION ROS_AUTOMATIC_DISCOVERY_RANGE GZ_IP; do
+        command printenv "$name"
+    done >> "$OUT/isolation.txt"
+}
+"""
+
+
+@pytest.mark.parametrize('runner', ['gate', 'faults'])
+def test_runners_default_to_separate_run_domains_and_partitions(tmp_path, runner):
+    script = campaign(runner, ISOLATION_PLAN + ISOLATION_PROBE)
+    result = subprocess.run(['bash', '-c', script], env=runner_env(tmp_path),
+                            text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    first_domain, first_partition, discovery, ip, second_domain, second_partition, \
+        second_discovery, second_ip = (tmp_path / 'isolation.txt').read_text().splitlines()
+    assert 1 <= int(first_domain) <= 101
+    assert 1 <= int(second_domain) <= 101
+    assert first_domain != second_domain
+    assert first_partition and second_partition and first_partition != second_partition
+    assert discovery == second_discovery == 'LOCALHOST'
+    assert ip == second_ip == '127.0.0.1'
+
+
+@pytest.mark.parametrize('runner', ['gate', 'faults'])
+def test_runners_preserve_isolation_overrides(tmp_path, runner):
+    overrides = {'ROS_DOMAIN_ID': '74', 'GZ_PARTITION': 'review',
+                 'ROS_AUTOMATIC_DISCOVERY_RANGE': 'SUBNET', 'GZ_IP': '192.0.2.1'}
+    script = campaign(runner, ISOLATION_PLAN + ISOLATION_PROBE)
+    result = subprocess.run(['bash', '-c', script], env=runner_env(tmp_path, **overrides),
+                            text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / 'isolation.txt').read_text().splitlines() == list(overrides.values()) * 2
+
+
+@pytest.mark.parametrize('holder, contender', [('gate', 'faults'), ('faults', 'gate')])
+@pytest.mark.parametrize('requested_domain', ['037', ''])
+def test_runners_share_domain_reservations(tmp_path, holder, contender, requested_domain):
+    lock_dir = tmp_path / 'domains'
+    outer_out = tmp_path / 'outer'
+    inner_out = tmp_path / 'inner'
+    outer_out.mkdir()
+    inner_out.mkdir()
+    inner = inner_out / 'contender.sh'
+    inner.write_text(campaign(contender, ISOLATION_PLAN + ISOLATION_PROBE +
+                              'NEXT_RUN_DOMAIN=37\n'))
+    holder_plan = ISOLATION_PLAN + r"""
+one_run() {
+    OUT="$CONTENDER_OUT" ROS_DOMAIN_ID="$CONTENDER_DOMAIN" bash "$CONTENDER" \
+        > "$OUT/contender.stdout" 2> "$OUT/contender.stderr"
+    echo "$?" >> "$OUT/contender-status.txt"
+}
+"""
+    env = runner_env(outer_out, ROS_DOMAIN_ID='37', LHR_RUN_LOCK_DIR=str(lock_dir),
+                     CONTENDER=str(inner), CONTENDER_OUT=str(inner_out),
+                     CONTENDER_DOMAIN=requested_domain)
+    result = subprocess.run(['bash', '-c', campaign(holder, holder_plan)], env=env,
+                            text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    statuses = (outer_out / 'contender-status.txt').read_text().splitlines()
+    if requested_domain:
+        assert statuses == ['2', '2']
+        assert 'already in use' in (outer_out / 'contender.stderr').read_text()
+        assert not (inner_out / 'cleanup.txt').exists()
+        assert not (inner_out / 'isolation.txt').exists()
+    else:
+        assert statuses == ['0', '0']
+        values = (inner_out / 'isolation.txt').read_text().splitlines()
+        assert values[::4] == ['38', '39', '38', '39']
+
+    env = runner_env(inner_out, ROS_DOMAIN_ID='37', LHR_RUN_LOCK_DIR=str(lock_dir))
+    result = subprocess.run(['bash', str(inner)], env=env, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert (inner_out / 'cleanup.txt').exists()
 
 
 def test_fault_runner_fails_when_a_run_cannot_be_analyzed(tmp_path):
@@ -524,6 +606,8 @@ def test_extra_cannot_take_a_gated_run_off_the_fmu(tmp_path, runner, drop_plant,
         assert launched[:4] == ['ros2', 'launch', 'lhr_gazebo', 'gazebo_demo.launch.py']
         launched = launched[4:]
     assert launched.count('plant:=gazebo') == 1
+    from ros2launch.api.api import parse_launch_arguments
+
     # ros2 launch's own parser, so a repeated argument resolves as it does at launch.
     assert dict(parse_launch_arguments(launched))['plant'] == plant
     if runner == 'faults':

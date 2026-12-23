@@ -241,8 +241,14 @@ printf '%s\n' "$AUDIT" > "$OUT/course_audits.json"
 # was not cut short, which checked_plan (stack.sh) makes sure of.
 PLAN=$(checked_plan) || exit 2
 printf '%s\n' "$PLAN" | cut -d' ' -f1 > "$OUT/expected.txt"
-cleanup
+first_run=1
 while read -r id args <&3; do
+    reserve_run_domain || exit 2
+    if [ "$first_run" = 1 ]; then
+        cleanup
+        first_run=0
+    fi
     one_run "$id" $args
+    release_run_domain
 done 3<<< "$PLAN"
 python3 "$HERE/score_gate.py" "$OUT"
