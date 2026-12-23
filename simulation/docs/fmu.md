@@ -86,8 +86,8 @@ from `vehicle/vehicle.yml`. The Orion FMU solves every suspension joint. The
 Lite FMU computes the suspension from four arm angles and the frame twist. The
 Orion FMU stays the default and the reference.
 
-`make fmu-compare` drives both FMUs with the same commands and fails when they
-differ by more than the limits in `tools/compare_fmu.py`. The maneuvers are a
+`make fmu-compare` drives both FMUs with the same commands and fails when any
+output differs by more than the limits in `tools/compare_fmu.py`. The maneuvers are a
 slalom, two hard stops with a relaunch, an emergency stop in a corner, a
 full-pedal launch and a spin. The comparison refuses two FMUs that are not the
 two models of one car, a car that hardly moves, and an output that is not a
