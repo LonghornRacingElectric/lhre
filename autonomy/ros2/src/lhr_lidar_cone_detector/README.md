@@ -13,7 +13,9 @@ The core preserves scan-time filtering, bounded scan stacking, connected
 clusters, map association, and side confirmation. The shell retains pending
 scans until their transforms arrive. It takes point clouds by shared pointer.
 It builds the debug markers on `/lhr/perception/debug` only when the topic
-has a subscriber.
+has a subscriber. With each map it publishes the receive time of the scan
+behind the map on `/lhr/sensor/cones_detected/scan_received`, as the
+Python node does.
 
 ## Ground model
 
