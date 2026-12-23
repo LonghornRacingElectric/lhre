@@ -86,17 +86,19 @@ def test_edge_images_match_python():
 
 
 def test_saturation_rounding_follows_the_opencv_build():
-    """Match Python on the same OpenCV, and only the known rounding across 4.6 and 4.14."""
-    # Ubuntu's OpenCV 4.6 gives S = 195 for this pixel, in C++ and in apt's cv2.
-    # pip's OpenCV 4.14 gives S = 194.
+    """Match Python on the same OpenCV, and only the known rounding across versions."""
+    # Ubuntu's OpenCV 4.6 gives S = 195 for this pixel, in C++ and in apt's cv2. JetPack's
+    # 4.8, which the C++ nodes link on the Orin, and pip's 4.14 give S = 194.
+    saturation = {'6': 195, '8': 194, '14': 194}
     image = np.array([[[28, 28, 118]]], dtype=np.uint8)
     thresholds = {'blue': (100, 195, 50, 130, 255, 255)}
     if cv2.__version__ == cpp.OPENCV_VERSION:
         _assert_same(image, thresholds, 1)
         return
-    assert {cv2.__version__.split('.')[1], cpp.OPENCV_VERSION.split('.')[1]} == {'6', '14'}
-    assert _regions(cpp.classify_regions(image, thresholds, 1)) == [('blue', 0, 0, 1, 1, 1)]
-    assert _regions(cone_color.classify_regions(image, thresholds, 1)) == []
+    for version, module in ((cv2.__version__, cone_color), (cpp.OPENCV_VERSION, cpp)):
+        found = _regions(module.classify_regions(image, thresholds, 1))
+        inside = saturation[version.split('.')[1]] >= 195
+        assert found == ([('blue', 0, 0, 1, 1, 1)] if inside else [])
 
 
 @pytest.mark.parametrize('encoding', ['rgb8', 'bgr8', 'rgba8', 'bgra8'])
