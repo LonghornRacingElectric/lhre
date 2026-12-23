@@ -5,28 +5,35 @@ Play a bench or 10/4 recording's sensor topics on the wall clock, restamped.
 
 Stands in for livox_ros_driver2 and the ZED wrapper in bench.launch.py's
 replay mode. Messages go out at the spacing of the bag's receive times,
-which share one clock across topics (a Mid-360 without PTP stamps its scans
-on its own clock, so header stamps cannot order a LiDAR against a camera).
+which share one clock across topics (a sensor can stamp on its own clock, so
+header stamps cannot order a LiDAR against a camera).
 Each header stamp is shifted by the same offset as its send time, so the
 driver's delay and an image's pairing with its camera_info survive. A topic
 whose stamps are not on the host clock (more than 10 s from the receive
-time) is restamped to its send time instead, with no delay.
+time) is restamped to its send time instead, with no delay. A cloud's point
+times move with its header stamp: the detector deskews with them, and drops
+a cloud whose point times are more than 1 s from its stamp.
 
 Unlike ../2026-12-05-orin-headroom/player.py it never plays /tf_static:
 bench.launch.py publishes the taped mount, and a second base_link to
-livox_frame would race it. Raw bytes are published, never deserialized.
+livox_frame would race it. Only clouds are deserialized. All other messages
+go out as raw bytes.
 """
 import argparse
 import statistics
 import struct
 import time
 
+import numpy as np
 import rclpy
 from rclpy.qos import QoSProfile, ReliabilityPolicy
+from rclpy.serialization import deserialize_message, serialize_message
 from rosbag2_py import ConverterOptions, SequentialReader, StorageFilter, StorageOptions
 from rosidl_runtime_py.utilities import get_message
+from sensor_msgs.msg import PointCloud2, PointField
 
 DEFAULT_TOPICS = ['/lhr/lidar/points', '/livox/imu']
+CLOUD_TYPE = 'sensor_msgs/msg/PointCloud2'
 
 
 def stamp_ns(raw):
@@ -34,8 +41,18 @@ def stamp_ns(raw):
     return sec * 1_000_000_000 + nsec
 
 
-def restamped(raw, ns):
-    return raw[:4] + struct.pack('<iI', ns // 1_000_000_000, ns % 1_000_000_000) + raw[12:]
+def restamped(raw, ns, type_name):
+    """Move a message's header stamp to ns, and a cloud's point times by the same amount."""
+    moved = raw[:4] + struct.pack('<iI', ns // 1_000_000_000, ns % 1_000_000_000) + raw[12:]
+    if type_name != CLOUD_TYPE:
+        return moved
+    cloud = deserialize_message(moved, PointCloud2)
+    for field in cloud.fields:
+        if field.name == 'timestamp' and field.datatype == PointField.FLOAT64:
+            times = np.ndarray(cloud.width * cloud.height, '<f8', cloud.data, field.offset,
+                               cloud.point_step)
+            times += ns - stamp_ns(raw)
+    return serialize_message(cloud)
 
 
 def open_bag(path, topics):
@@ -90,10 +107,11 @@ def main():
         shift = start + loop * span - first
         for recv, topic, raw in msgs:
             due = recv + shift
+            stamp = stamp_ns(raw) + shift if host_clock[topic] else due
+            message = restamped(raw, stamp, types[topic])
             while (wait := due - time.time_ns()) > 0:
                 time.sleep(min(wait, 2_000_000) / 1e9)
-            stamp = stamp_ns(raw) + shift if host_clock[topic] else due
-            pubs[topic].publish(restamped(raw, stamp))
+            pubs[topic].publish(message)
             sent += 1
     print(f'replay: done, {sent} messages in {args.loops} loop(s) of {span / 1e9:.1f} s',
           flush=True)

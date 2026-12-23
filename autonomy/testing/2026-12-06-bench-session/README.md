@@ -53,8 +53,9 @@ detector tags which scan each cone map came from.
 
 The kit has no Foxglove layout of its own. The team's master layout draws a
 bench session (see [Watch it in Foxglove](#watch-it-in-foxglove)).
-`lhr_gazebo`'s `test_bench_launch.py` and `test_bench_measure.py` test the
-launch file and the scorer in `colcon test`.
+`lhr_gazebo`'s `test_bench_launch.py`, `test_bench_measure.py` and
+`test_bench_replay.py` test the launch file, the scorer and the replay's
+restamping in `colcon test`.
 
 **Why the stack runs this way.**
 
@@ -310,18 +311,24 @@ score with `--image ... --info ...`. Fusion needs the rectified left image
 with a distortion-free `camera_info` of the same stamp. Otherwise it warns
 and colours nothing.
 
-**Scan stamps and PTP.** Without time sync the Mid-360 stamps scans on its
-own clock (time since power-on). The stack copes: the transforms are
-static, and the detector and `safety_node` use receive times. But the
-pass line's latency is from the scan's stamp, which needs the Mid-360 on
-the host clock: `sudo ptp4l -i end0 -S -m` (package `linuxptp`) makes
-jet-sone a PTP master the sensor follows. This is untested. Without it,
-`measure.py` measures receive to receive and says so.
+**Scan stamps and PTP.** Without time sync the Mid-360's packets have its
+own clock (time since power-on). `livox_ros_driver2` does not use that time.
+It gives each packet the host's time at arrival, so the header stamp and the
+point times are on the host clock without PTP. This was checked on 2026-12-23
+on jet-sone: the packets read 338316 s while each cloud's stamp was the host
+time of its first packet, and the last point time was 99 to 102 ms later. So
+`measure.py` can score latency from the scan's stamp. If a scan's stamp is
+more than 1 s from its receive time, `measure.py` measures receive to
+receive and says so. PTP (`sudo ptp4l -i end0 -S -m`, package `linuxptp`)
+would replace the arrival times with the sensor's own times. It is untested.
 
 **Replay.** Any recording, a bench one or a 10/4 one, plays through the
 same stack with `replay:=<bag>` (and `camera:=true` if it has images),
 with the same mount arguments as when it was recorded (`launch.txt` in its
-folder). Record and score the replay like a live run.
+folder). Record and score the replay like a live run. The replay moves the
+stamp and the point times of each cloud together. The detector's
+[deskew](../../ros2/src/lhr_perception/README.md#deskew) drops a cloud whose
+point times are more than 1 s from its stamp.
 
 ## Watch it in Foxglove
 

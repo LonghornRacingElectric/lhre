@@ -1,0 +1,78 @@
+"""
+Restamp made-up clouds with the live sensor bench's replay.py.
+
+The detector deskews a cloud with its point times, and drops a cloud whose
+point times are far from its stamp. So a replayed cloud's stamp and point
+times (testing/2026-12-06-bench-session) must move together.
+"""
+
+import importlib.util
+from pathlib import Path
+
+from lhr_perception.lidar_cone_detector import read_cloud
+import numpy as np
+import pytest
+from rclpy.serialization import deserialize_message, serialize_message
+from sensor_msgs.msg import Imu, PointCloud2, PointField
+from sensor_msgs_py import point_cloud2
+from std_msgs.msg import Header
+
+REPLAY = Path(__file__).resolve().parents[4] / 'testing/2026-12-06-bench-session/replay.py'
+SENT = 1_800_000_000 * 1_000_000_000 + 7  # the replay's new stamp, nanoseconds
+XYZ = [PointField(name=name, offset=4 * i, datatype=PointField.FLOAT32, count=1)
+       for i, name in enumerate('xyz')]
+# livox_ros_driver2's fields with xfer_format 0: the time is not on an 8-byte boundary.
+LIVOX = XYZ + [
+    PointField(name='intensity', offset=12, datatype=PointField.FLOAT32, count=1),
+    PointField(name='tag', offset=16, datatype=PointField.UINT8, count=1),
+    PointField(name='line', offset=17, datatype=PointField.UINT8, count=1),
+    PointField(name='timestamp', offset=18, datatype=PointField.FLOAT64, count=1)]
+OFFSETS = np.array([0., 50e6, 99.4e6])  # point time after the stamp, nanoseconds
+
+
+@pytest.fixture(scope='module')
+def replay():
+    spec = importlib.util.spec_from_file_location('bench_replay', REPLAY)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _header(ns):
+    header = Header(frame_id='livox_frame')
+    header.stamp.sec, header.stamp.nanosec = divmod(ns, 1_000_000_000)
+    return header
+
+
+def _cloud(fields, stamp_ns):
+    data = np.zeros(len(OFFSETS), dtype=point_cloud2.dtype_from_fields(fields))
+    data['x'] = [1., 2., 3.]
+    if fields is LIVOX:
+        data['tag'] = [4, 5, 6]
+        data['timestamp'] = stamp_ns + OFFSETS
+    return point_cloud2.create_cloud(_header(stamp_ns), fields, data)
+
+
+@pytest.mark.parametrize('recorded_ns', [
+    1_790_000_000 * 1_000_000_000, 338_316 * 1_000_000_000], ids=['host clock', 'power-on clock'])
+def test_point_times_move_with_the_stamp(replay, recorded_ns):
+    raw = serialize_message(_cloud(LIVOX, recorded_ns))
+    cloud = deserialize_message(replay.restamped(raw, SENT, replay.CLOUD_TYPE), PointCloud2)
+    assert cloud.header == _header(SENT)
+    points, times = read_cloud(cloud)
+    # A float64 time in ns since 1970 has steps of 256 ns.
+    assert times - float(SENT) == pytest.approx(OFFSETS, abs=512)
+    assert points[:, 0].tolist() == [1., 2., 3.]
+    assert point_cloud2.read_points(cloud)['tag'].tolist() == [4, 5, 6]
+
+
+def test_a_cloud_without_point_times_changes_only_its_stamp(replay):
+    raw = serialize_message(_cloud(XYZ, 338_316 * 1_000_000_000))
+    cloud = deserialize_message(replay.restamped(raw, SENT, replay.CLOUD_TYPE), PointCloud2)
+    assert cloud == _cloud(XYZ, SENT)
+
+
+def test_other_messages_change_only_their_stamp(replay):
+    raw = serialize_message(Imu(header=_header(338_316 * 1_000_000_000)))
+    moved = deserialize_message(replay.restamped(raw, SENT, 'sensor_msgs/msg/Imu'), Imu)
+    assert moved == Imu(header=_header(SENT))
