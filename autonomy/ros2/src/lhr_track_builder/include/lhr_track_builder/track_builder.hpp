@@ -65,7 +65,8 @@ struct BoundaryCandidates
 };
 
 // The node's parameters with the Python node's defaults. The shell reads
-// frame_id, publish_hz and cone_topic, and the core reads the rest.
+// frame_id, publish_hz and cone_topic, and the core reads the rest. The core
+// also checks that publish_hz is finite.
 struct TrackBuilderConfig
 {
   std::string frame_id = "map";

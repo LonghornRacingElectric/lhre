@@ -156,7 +156,7 @@ def test_imported_launch_and_node_parameters(monkeypatch, tmp_path, perception, 
     assert ('world_cones' in nodes) == (perception == 'sim')
     assert 'publish_cones' not in nodes
     if perception == 'lidar':
-        assert 'lidar_cone_detector' in nodes
+        assert 'lidar_cone_detector_cpp' in nodes
     else:
         assert 'sensor_sim' in nodes
     metrics = evaluate_parameters(context, nodes['metrics_node']._Node__parameters)[0]

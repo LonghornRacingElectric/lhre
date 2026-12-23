@@ -182,6 +182,15 @@ ros2 run lhr_cpp timing node --python lhr_control/pursuit_node \
 The node publishes on its 20 Hz timer, not per input, so compare the CPU
 columns of the node timing, not the answered count.
 
+### Replay lineage
+
+Set the C++ node parameter `trace_replay_lineage` to `true` during a
+headroom replay to log the path stamp and command stamp in nanoseconds.
+The report uses these stamps to trace commands to their source scans.
+A command with no target records a zero path stamp. This includes stops
+after a stale or empty path. A completion brake with a valid target
+retains the path stamp. Path freshness still uses receipt time.
+
 ### Results
 
 The [port's campaign](../../../testing/2026-12-18-pursuit-cpp-port/README.md)

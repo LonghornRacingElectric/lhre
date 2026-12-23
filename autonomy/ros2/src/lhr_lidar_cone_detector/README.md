@@ -1,19 +1,24 @@
 # LiDAR cone detector in C++
 
-This package is the in-progress port for issue #372. It separates cone
-detection from the ROS 2 component. Shared mapping and side classification
-live in [lhr_perception_common](../lhr_perception_common/README.md).
+This package is the C++ port of the Python `lidar_cone_detector`
+([#372](https://github.com/LonghornRacingElectric/lhre/issues/372)). It
+separates cone detection from the ROS 2 component. Shared mapping and side
+classification live in
+[lhr_perception_common](../lhr_perception_common/README.md).
 
 Build with `colcon build --symlink-install --packages-up-to lhr_lidar_cone_detector`.
 Run tests with `colcon test --packages-select lhr_lidar_cone_detector`.
 The executable is `lidar_cone_detector_cpp`. Both demo launches accept
-`detector_impl:=cpp`. Python remains the default.
+`detector_impl:=cpp`, which is the default. Set `detector_impl:=python`
+to run the Python node.
 
 The core preserves scan-time filtering, bounded scan stacking, connected
 clusters, map association, and side confirmation. The shell retains pending
 scans until their transforms arrive. It takes point clouds by shared pointer.
 It builds the debug markers on `/lhr/perception/debug` only when the topic
-has a subscriber.
+has a subscriber. With each map it publishes the receive time of the scan
+behind the map on `/lhr/sensor/cones_detected/scan_received`, as the
+Python node does.
 
 ## Ground model
 
@@ -146,13 +151,30 @@ Python shell. Use node mode for the C++ node's cost.
   A drifted C++ core must fail. The binding's defaults must match the
   Python node's parameters.
 
-## Acceptance still required
+## Acceptance
 
-Python remains the default. Do not make C++ the default before these pass:
+C++ became the default after these passed:
 
-1. Parity on the 10/4 Mid-360 bags. Done: 0 differences on all three.
-2. The default gate with `detector_impl:=cpp`.
-3. Core and node timing on jet-sone, against the issue #372 targets. Done,
-   see [Timing](#timing).
+1. Parity on the 10/4 Mid-360 bags: 0 differences on all three.
+2. The default gate on jet-sone at stock clocks, on main at `d517919f`:
+   21 of 21 runs pass with `detector_impl:=cpp`, and 21 of 21 with
+   `detector_impl:=python`
+   ([results](https://github.com/LonghornRacingElectric/lhre/issues/372#issuecomment-7902129366)).
+3. Core and node timing on jet-sone, against the issue #372 targets. See
+   [Timing](#timing).
 
 The prototype's timing does not measure this implementation.
+
+## Measure scan processing in replay
+
+Pass `trace_replay_lineage:=true` to the headroom harness or Gazebo launch.
+The default is `false`. The detector then logs the stamp of each scan that it
+processed and the stamp of the cone map that it published, in nanoseconds:
+
+```text
+LHR_HEADROOM_SCAN scan_ns=1000000000 map_ns=2100000000
+```
+
+`map_ns` is zero if the detector published no map. The headroom report uses
+these stamps to link the scan to drive commands.
+See the [headroom instructions](../../../testing/2026-12-05-orin-headroom/README.md#how-to-rerun).

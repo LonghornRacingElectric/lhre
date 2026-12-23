@@ -267,6 +267,8 @@ def _launch_setup(context: LaunchContext):
             'Camera fusion requires enable_stereo_camera:=true and perception:=lidar')
     # Fusion needs inferred sides whenever camera evidence is unavailable.
     classify_sides = classify_sides or enable_fusion
+    replay_trace_params = {'trace_replay_lineage': ParameterValue(
+        LaunchConfiguration('trace_replay_lineage'), value_type=bool)}
     if enable_color and not enable_stereo:
         raise RuntimeError('Camera classification requires enable_stereo_camera:=true')
     if enable_stereo:
@@ -504,7 +506,7 @@ def _launch_setup(context: LaunchContext):
                             *fault_remaps.get('lidar_sim', [])],
                 output='screen',
             ))
-        detector_impl = context.launch_configurations.get('detector_impl', 'python')
+        detector_impl = context.launch_configurations.get('detector_impl', 'cpp')
         perception_nodes.append(Node(
             package=('lhr_lidar_cone_detector' if detector_impl == 'cpp' else 'lhr_perception'),
             executable=('lidar_cone_detector_cpp' if detector_impl == 'cpp'
@@ -541,6 +543,7 @@ def _launch_setup(context: LaunchContext):
                                         value_type=type(default))
                    for name, default in GROUND_FIT_DEFAULTS.items()},
                 'classify_sides': classify_sides,
+                **(replay_trace_params if detector_impl == 'cpp' else {}),
             }],
             output='screen',
         ))
@@ -578,6 +581,7 @@ def _launch_setup(context: LaunchContext):
                 'cone_topic': ParameterValue(
                     LaunchConfiguration('skidpad_cone_topic'), value_type=str),
                 'color_topic': ParameterValue(color_topic, value_type=str),
+                **(replay_trace_params if planner_cpp else {}),
             }],
             output='screen',
         )
@@ -610,6 +614,7 @@ def _launch_setup(context: LaunchContext):
                 'beam_depth': ParameterValue(
                     LaunchConfiguration('beam_depth'), value_type=int),
                 'track_width': track_width,
+                **(replay_trace_params if track_builder_impl == 'cpp' else {}),
                 'track_width_tolerance': 1.0,
             }],
             output='screen',
@@ -639,6 +644,7 @@ def _launch_setup(context: LaunchContext):
                 'beam_depth': ParameterValue(
                     LaunchConfiguration('beam_depth'), value_type=int),
                 'track_width': track_width,
+                **(replay_trace_params if track_builder_impl == 'cpp' else {}),
             }],
             output='screen',
         )
@@ -666,6 +672,7 @@ def _launch_setup(context: LaunchContext):
             # Not an argument: this launch always starts the mission manager,
             # so the car must never move before it says DRIVING.
             'wait_for_mission': True,
+            **(replay_trace_params if pursuit_impl == 'cpp' else {}),
         }],
         remappings=fault_remaps.get('pure_pursuit', []),
         output='screen',
@@ -1077,6 +1084,9 @@ def generate_launch_description():
         DeclareLaunchArgument('heading_weight', default_value='1.0'),
         DeclareLaunchArgument('beam_width', default_value='3'),
         DeclareLaunchArgument('beam_depth', default_value='10'),
+        DeclareLaunchArgument(
+            'trace_replay_lineage', default_value='false', choices=['true', 'false'],
+            description='Log C++ scan, path and command stamps'),
         # Skidpad planner (mission:=skidpad, either perception branch)
         *[DeclareLaunchArgument(f'skidpad_{name}', default_value=str(default))
           for name, default in PLANNER_DEFAULTS.items()],
@@ -1120,7 +1130,7 @@ def generate_launch_description():
         impl_argument('pursuit', default='cpp'),
         impl_argument('skidpad_planner', default='cpp'),
         impl_argument('track_builder', default='cpp'),
-        impl_argument('detector'),
+        impl_argument('detector', default='cpp'),
         # Joint adapter: stop the wheels when commands stop (0 disables)
         DeclareLaunchArgument('adapter_cmd_timeout_s', default_value='0.3'),
         DeclareLaunchArgument(

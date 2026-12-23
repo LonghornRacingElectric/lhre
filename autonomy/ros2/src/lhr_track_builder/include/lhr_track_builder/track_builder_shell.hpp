@@ -3,6 +3,7 @@
 #include <array>
 #include <builtin_interfaces/msg/time.hpp>
 #include <cstddef>
+#include <cstdint>
 #include <nav_msgs/msg/odometry.hpp>
 #include <nav_msgs/msg/path.hpp>
 #include <optional>
@@ -17,9 +18,10 @@
 namespace lhr_track_builder
 {
 
-// Added markers in the left_cones, right_cones and cones namespaces, in order.
-void cone_observations(
-  const visualization_msgs::msg::MarkerArray & msg, std::vector<ConeObservation> & observations);
+// Decode cone markers. Return their common valid stamp when tracing is enabled.
+std::int64_t cone_observations(
+  const visualization_msgs::msg::MarkerArray & msg, std::vector<ConeObservation> & observations,
+  bool trace_replay_lineage = false);
 
 // x, y and yaw of the odometry pose. A NaN or an infinity in the quaternion
 // gives a NaN yaw.
@@ -51,6 +53,8 @@ private:
   TrackBuilderConfig config_;
   TrackBuilderCore core_;
   std::string uncolored_handling_;
+  const bool trace_replay_lineage_;
+  std::int64_t map_stamp_ns_ = 0;
   std::vector<ConeObservation> observations_;
   rclcpp::Clock steady_clock_{RCL_STEADY_TIME};
   rclcpp::Subscription<visualization_msgs::msg::MarkerArray>::SharedPtr cone_sub_;

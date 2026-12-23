@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <memory>
 #include <nav_msgs/msg/odometry.hpp>
@@ -44,6 +45,8 @@ private:
   void publish_layout(const Pose & layout);
   void report();
 
+  const bool trace_replay_lineage_;
+  int64_t layout_map_stamp_ns_ = 0;
   std::unique_ptr<SkidpadCore> core_;
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr path_pub_;
   rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr layout_pub_;

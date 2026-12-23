@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <chrono>
+#include <cinttypes>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -230,11 +231,15 @@ visualization_msgs::msg::MarkerArray make_markers(
 DetectorShell::DetectorShell(const rclcpp::NodeOptions & options)
 : rclcpp::Node("lidar_cone_detector", options),
   core_(declare_config(*this, configured_mount_)),
+  trace_replay_lineage_(declare_parameter("trace_replay_lineage", false)),
   tf_buffer_(std::make_unique<tf2_ros::Buffer>(get_clock())),
   tf_listener_(std::make_unique<tf2_ros::TransformListener>(*tf_buffer_, this, false))
 {
   detected_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>(
     "/lhr/sensor/cones_detected", rclcpp::QoS(1).reliable().transient_local());
+  // Which scan each map came from, on this node's clock, as in the Python node (#417).
+  scan_pub_ = create_publisher<std_msgs::msg::Header>(
+    "/lhr/sensor/cones_detected/scan_received", rclcpp::QoS(1).reliable().transient_local());
   debug_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("/lhr/perception/debug", 10);
   // Band mode fits nothing, so it publishes nothing, as in the Python node.
   if (core_.config().ground_model == "plane") {
@@ -277,7 +282,7 @@ void DetectorShell::process()
   std::string error;
   for (std::size_t remaining = pending_.size(); remaining > 0; --remaining) {
     const auto index = remaining - 1;
-    const auto cloud = pending_[index].cloud;
+    const auto [cloud, received_at] = pending_[index];
     if (
       cloud->header.frame_id.empty() ||
       (cloud->header.stamp.sec == 0 && cloud->header.stamp.nanosec == 0)) {
@@ -318,14 +323,25 @@ void DetectorShell::process()
     if (new_cones > 0) {
       RCLCPP_INFO(get_logger(), "+%d cones (total: %zu)", new_cones, core_.cone_map.size());
     }
+    std::int64_t map_stamp_ns = 0;
     if (!core_.cone_map.empty()) {
+      const auto map_stamp = now();
       detected_pub_->publish(
-        make_markers(core_.cone_map, core_.cone_sides, published_namespaces_, now(), false));
+        make_markers(core_.cone_map, core_.cone_sides, published_namespaces_, map_stamp, false));
+      map_stamp_ns = map_stamp.nanoseconds();
+      std_msgs::msg::Header scan;
+      scan.stamp = received_at;
+      scan_pub_->publish(scan);
       // Nothing reads the volatile debug topic without a subscriber, so do not build it.
       if (debug_pub_->get_subscription_count() > 0) {
         debug_pub_->publish(
           make_markers(core_.cone_map, core_.cone_sides, published_namespaces_, now(), true));
       }
+    }
+    if (trace_replay_lineage_) {
+      RCLCPP_INFO(
+        get_logger(), "LHR_HEADROOM_SCAN scan_ns=%" PRId64 " map_ns=%" PRId64, stamp.nanoseconds(),
+        map_stamp_ns);
     }
     return;
   }

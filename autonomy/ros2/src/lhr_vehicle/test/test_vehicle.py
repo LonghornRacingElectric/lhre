@@ -124,6 +124,12 @@ def test_the_shared_numbers_come_from_vehicle_yml():
     assert veh.chassis_mass_kg == raw['sprung_mass']['mass_kg']
     inertia = raw['sprung_mass']['inertia_kg_m2']
     assert veh.chassis_inertia_kg_m2 == (inertia[0][0], inertia[1][1], inertia[2][2])
+    # vehicle.yml measures x from the front axle. Autonomy measures from the
+    # rear axle, so Orion's centre of mass is about 41 % of the wheelbase
+    # ahead of it.
+    cg = raw['sprung_mass']['cg_m']
+    assert veh.chassis_cg_m == pytest.approx((cg[0] - rear[0], cg[1], cg[2]))
+    assert 0 < veh.chassis_cg_m[0] < veh.wheelbase_m / 2
 
 
 def test_each_axles_wheel_mass_is_the_sum_of_its_parts():
@@ -189,6 +195,29 @@ def test_sprung_inertia_must_be_a_3_by_3_matrix(tmp_path, autonomy_copy, inertia
     with pytest.raises(ValueError, match=(
             '^vehicle.yml: sprung_mass.inertia_kg_m2: '
             'require a 3 by 3 matrix of finite numbers$')):
+        load_vehicle(_write_dynamics(tmp_path, raw))
+
+
+def test_a_new_centre_of_mass_moves_the_cars(tmp_path, autonomy_copy):
+    raw = _dynamics()
+    raw['sprung_mass']['cg_m'] = [-0.5, 0.01, 0.3]
+    rear = raw['rear']['suspension']['wheel_center_m'][0]
+    veh = load_vehicle(_write_dynamics(tmp_path, raw))
+    assert veh.chassis_cg_m == pytest.approx((-0.5 - rear, 0.01, 0.3))
+
+
+@pytest.mark.parametrize('cg, message', [
+    (None, 'require three finite numbers'),
+    ([-0.9, 0.0], 'require three finite numbers'),
+    ([0.0, 0.0, 0.25], 'require the centre of mass between the axles'),
+    ([0.1, 0.0, 0.25], 'require the centre of mass between the axles'),
+    ([-1.5494, 0.0, 0.25], 'require the centre of mass between the axles'),
+    ([-0.9, 0.0, 0.0], 'require the centre of mass above the ground'),
+])
+def test_the_centre_of_mass_must_sit_between_the_axles(tmp_path, autonomy_copy, cg, message):
+    raw = _dynamics()
+    raw['sprung_mass']['cg_m'] = cg
+    with pytest.raises(ValueError, match=f'^vehicle.yml: sprung_mass.cg_m: {message}$'):
         load_vehicle(_write_dynamics(tmp_path, raw))
 
 
