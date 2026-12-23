@@ -300,7 +300,7 @@ def _launch_setup(context: LaunchContext):
         if enable_fusion:
             from lhr_perception.camera_lidar_geometry import FUSION_DEFAULTS
             # lhr_cpp's switch (#373), picked here like mission_manager's.
-            fusion_cpp = context.launch_configurations.get('fusion_impl', 'python') == 'cpp'
+            fusion_cpp = context.launch_configurations.get('fusion_impl', 'cpp') == 'cpp'
             camera_nodes.append(Node(
                 package='lhr_camera_lidar_fusion' if fusion_cpp else 'lhr_perception',
                 executable='camera_lidar_fusion_cpp' if fusion_cpp else 'camera_lidar_fusion',
@@ -1139,7 +1139,7 @@ def generate_launch_description():
         impl_argument('skidpad_planner', default='cpp'),
         impl_argument('track_builder', default='cpp'),
         impl_argument('detector', default='cpp'),
-        impl_argument('fusion'),
+        impl_argument('fusion', default='cpp'),
         impl_argument('color_classifier', default='cpp'),
         # Joint adapter: stop the wheels when commands stop (0 disables)
         DeclareLaunchArgument('adapter_cmd_timeout_s', default_value='0.3'),

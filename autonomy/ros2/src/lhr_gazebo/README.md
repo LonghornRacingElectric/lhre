@@ -1035,7 +1035,7 @@ For example, add `fusion_pixel_margin:=3 fusion_max_color_range_m:=12`.
 without a usable camera match, the timer republishes the LiDAR fallback even
 without a new map. Missing/ambiguous matches use the current LiDAR side sooner.
 See the [fusion contract and complete parameter table](../lhr_perception/README.md#cameralidar-inspection-map).
-`fusion_impl` picks the fusion node: `python` (the default) or `cpp`
+`fusion_impl` picks the fusion node: `cpp` (the default) or `python`
 ([lhr_camera_lidar_fusion](../lhr_camera_lidar_fusion/README.md)), with the same node name, parameters and remappings.
 Launch tests cover disabled behavior, invalid combinations, and typed defaults
 and overrides through actual node startup with both estimators. ROS launch
