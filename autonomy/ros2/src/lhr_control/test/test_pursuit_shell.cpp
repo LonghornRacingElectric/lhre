@@ -119,6 +119,8 @@ TEST_F(PursuitShellTest, RefusesMistypedOverridesAndBadRates)
   }
   options.parameter_overrides({{"wheelbase", 0.0}});
   EXPECT_THROW(PursuitShell{options}, std::invalid_argument);
+  options.parameter_overrides({{"a_lat_max", std::numeric_limits<double>::quiet_NaN()}});
+  EXPECT_THROW(PursuitShell{options}, std::invalid_argument);
 }
 
 TEST(PathDecoding, ReadsXAndYInOrderAndReusesTheBuffer)
