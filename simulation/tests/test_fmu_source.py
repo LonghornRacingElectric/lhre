@@ -60,7 +60,7 @@ def test_orion_reads_only_chassis_fields_that_any_vehicle_fmi_chassis_declares()
 
 def test_orion_measures_the_rear_point_and_imu_from_the_sprung_cg():
     """The chassis frame sits at the sprung CG. chassisReferencePosition only places the start,
-    and BobLib's default for it is 41 mm off the centerline."""
+    below the design position by the static tire deflection."""
     frame = (BOBLIB/'BobLib/Chassis/Body/FrameBase.mo').read_text()
     assert re.search(r'connect\(midToCG\.frame_b, cgFrame\)', frame)
     assert 'r = pFrame.mass.rCM - (pFrame.frontReference + pFrame.rearReference)/2' in frame
