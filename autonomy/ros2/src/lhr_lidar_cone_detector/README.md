@@ -20,6 +20,18 @@ has a subscriber. With each map it publishes the receive time of the scan
 behind the map on `/lhr/sensor/cones_detected/scan_received`, as the
 Python node does.
 
+## Deskew
+
+The core deskews a cloud with point times, as the Python node does
+([deskew](../lhr_perception/README.md#deskew)). The shell reads the float64
+`timestamp` field of the Mid-360 driver. It refuses a `timestamp` field of
+another type, and it drops a point whose time is not finite. It waits for
+the `map <- base_link` poses at the earliest and latest point time. It
+drops a cloud with a point time more than 1 s from its stamp. The core
+takes the times and the two poses as a `Deskew`. It filters each point in
+`base_link` at its own time, then moves the point to `map` with the pose at
+that time. A cloud without the field takes the old path.
+
 ## Ground model
 
 The core ports the Python node's per-scan ground fit
@@ -61,7 +73,8 @@ odometry gives the pose. Each side is the real Python node, made with
 as the node does. The adapter replaces only its publishers, clock
 and logger. The C++ side replaces the node's algorithms with the core and
 keeps the Python node's scan queue and its scan-time transform lookups. On
-each timer tick the adapter compares the cone map, the side labels and votes,
+each timer tick the adapter passes the same point times and poses to both
+sides, and compares the cone map, the side labels and votes,
 the last scan time, the last scan's detections, the ground record and both
 marker outputs.
 

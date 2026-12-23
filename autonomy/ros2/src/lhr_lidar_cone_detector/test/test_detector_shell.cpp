@@ -50,6 +50,29 @@ sensor_msgs::msg::PointCloud2::SharedPtr cloud(int seconds = 1)
   return result;
 }
 
+// Points as (x, y, z), each with the Mid-360 driver's float64 time in ns after the coordinates.
+sensor_msgs::msg::PointCloud2::SharedPtr timed_cloud(
+  const std::vector<std::array<float, 3>> & points, const std::vector<double> & times_ns)
+{
+  auto result = cloud();
+  result->width = static_cast<std::uint32_t>(points.size());
+  result->point_step = 24;
+  result->row_step = 24 * result->width;
+  result->data.assign(result->row_step, 0);
+  sensor_msgs::msg::PointField field;
+  field.name = "timestamp";
+  field.offset = 16;
+  field.datatype = sensor_msgs::msg::PointField::FLOAT64;
+  field.count = 1;
+  result->fields.push_back(field);
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    const std::array<float, 3> stored{points[i][2], points[i][0], points[i][1]};
+    std::memcpy(result->data.data() + i * 24, stored.data(), 12);
+    std::memcpy(result->data.data() + i * 24 + 16, &times_ns[i], sizeof(double));
+  }
+  return result;
+}
+
 nav_msgs::msg::Odometry odom(int seconds)
 {
   nav_msgs::msg::Odometry result;
@@ -366,6 +389,87 @@ TEST(CloudToXyz, ReadsPaddedRowsAndEmptyClouds)
   input->data.clear();
   cloud_to_xyz(*input, xyz);
   EXPECT_TRUE(xyz.empty());
+}
+
+TEST(CloudToXyz, ReadsPointTimesAndDropsPointsWithoutAFiniteTime)
+{
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  auto input = timed_cloud({{4.F, 2.F, .2F}, {5.F, 2.F, .2F}, {6.F, 2.F, .2F}}, {1e9, nan, 1.1e9});
+  std::vector<float> xyz;
+  std::vector<double> times;
+  cloud_to_xyz(*input, xyz, &times);
+  EXPECT_EQ(xyz, (std::vector<float>{4.F, 2.F, .2F, 6.F, 2.F, .2F}));
+  EXPECT_EQ(times, (std::vector<double>{1e9, 1.1e9}));
+  input->is_bigendian = !input->is_bigendian;
+  for (std::size_t point = 0; point < input->data.size(); point += 24) {
+    for (const auto & [offset, size] : {std::pair{0, 4}, {4, 4}, {8, 4}, {16, 8}}) {
+      const auto begin = input->data.begin() + static_cast<std::ptrdiff_t>(point) + offset;
+      std::reverse(begin, begin + size);
+    }
+  }
+  cloud_to_xyz(*input, xyz, &times);
+  EXPECT_EQ(xyz, (std::vector<float>{4.F, 2.F, .2F, 6.F, 2.F, .2F}));
+  EXPECT_EQ(times, (std::vector<double>{1e9, 1.1e9}));
+  cloud_to_xyz(*cloud(), xyz, &times);
+  EXPECT_EQ(xyz.size(), 9U);
+  EXPECT_TRUE(times.empty());
+  input->fields.back().datatype = sensor_msgs::msg::PointField::FLOAT32;
+  EXPECT_THROW(cloud_to_xyz(*input, xyz, &times), std::runtime_error);
+}
+
+TEST_F(DetectorShellTest, DeskewsATimedCloudWithThePosesAtItsFirstAndLastPoint)
+{
+  // The driver stamps a frame at its first point, and lhr_lidar_sim at its last. The car
+  // drives at 10 m/s toward a cone 4 m ahead, so its returns come 0.5 m nearer every 50 ms.
+  for (const std::uint32_t stamp_nanosec : {0U, 100000000U}) {
+    SCOPED_TRACE(stamp_nanosec);
+    DetectorShell shell(rclcpp::NodeOptions{});
+    mount(shell);
+    shell.on_odom(odom(1));
+    auto input =
+      timed_cloud({{4.F, 2.F, .2F}, {3.5F, 2.F, .2F}, {3.F, 2.F, .2F}}, {1e9, 1.05e9, 1.1e9});
+    input->header.stamp.nanosec = stamp_nanosec;
+    shell.on_cloud(input);
+    shell.process();
+    EXPECT_EQ(shell.pending_count(), 1U);
+    EXPECT_FALSE(shell.core().last_scan_ns.has_value());
+    auto pose = odom(1);
+    pose.header.stamp.nanosec = 200000000;
+    pose.pose.pose.position.x = 2.0;
+    shell.on_odom(pose);
+    shell.process();
+    EXPECT_EQ(shell.pending_count(), 0U);
+    EXPECT_EQ(shell.core().last_scan_ns, 1000000000LL + stamp_nanosec);
+    ASSERT_EQ(shell.core().cone_map.size(), 1U);
+    EXPECT_NEAR(shell.core().cone_map[0][0], 4.0, 1e-6);
+    EXPECT_NEAR(shell.core().cone_map[0][1], 2.0, 1e-6);
+  }
+}
+
+TEST_F(DetectorShellTest, InfinitePoseAtTheLastPointCannotStopTheNode)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  mount(shell);
+  shell.on_odom(odom(1));
+  auto pose = odom(1);
+  pose.header.stamp.nanosec = 200000000;
+  pose.pose.pose.position.x = std::numeric_limits<double>::infinity();
+  shell.on_odom(pose);
+  shell.on_cloud(timed_cloud({{4.F, 2.F, .2F}, {3.F, 2.F, .2F}}, {1e9, 1.1e9}));
+  EXPECT_NO_THROW(shell.process());
+  EXPECT_FALSE(shell.core().last_scan_ns.has_value());
+}
+
+TEST_F(DetectorShellTest, DropsACloudWithPointTimesOverOneSecondFromItsStamp)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  mount(shell);
+  shell.on_odom(odom(1));
+  shell.on_odom(odom(3));
+  shell.on_cloud(timed_cloud({{4.F, 2.F, .2F}}, {2.5e9}));
+  shell.process();
+  EXPECT_EQ(shell.pending_count(), 0U);
+  EXPECT_FALSE(shell.core().last_scan_ns.has_value());
 }
 
 TEST_F(DetectorShellTest, KeepsCloudOwnershipAndProcessesNewestResolvableScan)

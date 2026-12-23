@@ -16,7 +16,6 @@ from rclpy.context import Context
 from rclpy.parameter import Parameter
 from rclpy.time import Time
 from rosidl_runtime_py.convert import message_to_ordereddict
-from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header, String
 
 # The node attributes whose names differ from their parameters' names.
@@ -64,13 +63,16 @@ class CppMethods:
         selected = self._next_scan()
         if selected is None:
             return
-        cloud, received_at, mount, pose = selected
-        points = point_cloud2.read_points_numpy(
-            cloud, field_names=('x', 'y', 'z'), skip_nans=True).reshape(-1, 3)
+        cloud, received_at, points, times, mount, pose, motion = selected
         stamp_ns = Time.from_msg(cloud.header.stamp).nanoseconds
         cpp = self._cpp_core()
+        deskew = {} if motion is None else {
+            'times': np.ascontiguousarray(times, dtype=float),
+            'motion': (motion[0], rigid_transform_matrix(motion[1].transform),
+                       motion[2], rigid_transform_matrix(motion[3].transform))}
         cpp.process(np.ascontiguousarray(points, dtype=np.float32), stamp_ns,
-                    rigid_transform_matrix(mount.transform), rigid_transform_matrix(pose.transform))
+                    rigid_transform_matrix(mount.transform),
+                    rigid_transform_matrix(pose.transform), **deskew)
         self._copy_state()
         if self._ground_model == 'plane':
             record = core.ground_record_json(

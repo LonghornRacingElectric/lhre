@@ -10,8 +10,11 @@ recorder's receive time: a gate bag recorded at 0.3x real time still plays
 at 1x. Each message's header stamp (bytes 4 to 12 of the CDR, for every
 message type here) is overwritten with its scheduled wall-clock time, so
 freshness checks and scan-time TF lookups see live data, and an image and
-its camera_info still share a stamp. Raw bytes are published, never
-deserialized, so the player stays cheap.
+its camera_info still share a stamp. A cloud's point times move by the same
+amount, because the detector drops a cloud whose point times are more than
+1 s from its stamp. --rate does not change the spacing of the points in a
+cloud. Only clouds are deserialized. All other messages go out as raw bytes,
+so the player stays cheap.
 
 --camera-hz (default 30, 0 to play the camera as recorded) sends the left
 ZED image and its camera_info at a steady rate, each time the newest
@@ -30,7 +33,8 @@ minus schedule), which says whether the harness kept up.
 import argparse
 import bisect
 import json
-import struct
+from pathlib import Path
+import sys
 import time
 
 import rclpy
@@ -38,19 +42,13 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rosbag2_py import ConverterOptions, SequentialReader, StorageOptions
 from rosidl_runtime_py.utilities import get_message
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '2026-12-06-bench-session'))
+from replay import restamped, stamp_ns
+
 IMAGE = '/lhr/sensor/zed2i/left/image_rect'
 INFO = '/lhr/sensor/zed2i/left/camera_info'
 INPUTS = ['/lhr/lidar/points', '/lhr/imu/data', '/lhr/sensor/wheel_speeds',
           '/lhr/vehicle/steering_measured', '/lhr/vehicle/odom_truth', IMAGE, INFO]
-
-
-def stamp_ns(raw):
-    sec, nsec = struct.unpack_from('<iI', raw, 4)
-    return sec * 1_000_000_000 + nsec
-
-
-def restamped(raw, ns):
-    return raw[:4] + struct.pack('<iI', ns // 1_000_000_000, ns % 1_000_000_000) + raw[12:]
 
 
 def load(bag, topics, skip_s, duration_s):
@@ -91,6 +89,12 @@ def held_camera(msgs, hz):
             events.append((t, 'camera', (raw, infos.get(stamp, any_info))))
         t += step
     return sorted(rest + events, key=lambda m: m[0])
+
+
+def outgoing(topic, raw, due, types):
+    """Return an event's (topic, message) pairs, each message restamped to due."""
+    out = [(IMAGE, raw[0]), (INFO, raw[1])] if topic == 'camera' else [(topic, raw)]
+    return [(name, restamped(data, due, types[name])) for name, data in out]
 
 
 def main():
@@ -136,11 +140,12 @@ def main():
         if topic == args.seed_topic and stamp - first > args.seed_s * 1e9:
             continue
         due = start + int((stamp - first) / args.rate)
+        # Before the wait, so that the work on a cloud does not make it late.
+        out = outgoing(topic, raw, due, types)
         while (wait := due - time.time_ns()) > 0:
             time.sleep(min(wait, 2_000_000) / 1e9)
-        out = [(IMAGE, raw[0]), (INFO, raw[1])] if topic == 'camera' else [(topic, raw)]
         for name, data in out:
-            pubs[name].publish(restamped(data, due))
+            pubs[name].publish(data)
             late[name].append((time.time_ns() - due) / 1e6)
             sent[name] += 1
         if topic == '/lhr/lidar/points':

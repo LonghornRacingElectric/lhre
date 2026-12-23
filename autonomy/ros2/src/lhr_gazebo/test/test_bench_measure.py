@@ -136,7 +136,7 @@ def test_a_slow_session_fails_the_maximum_latency(measure):
 
 
 def test_scan_stamps_off_the_host_clock_score_receive_times(measure):
-    """Without PTP the Mid-360 stamps scans from power-on, so receive times are used."""
+    """If scan stamps are on another clock, such as time since power-on, receive times are used."""
     bag = _bag(measure)
     bag[measure.CLOUD] = [(recv, stamp - T0) for recv, stamp in bag[measure.CLOUD]]
     rep, lines = _lidar(measure, bag, {'c1': (5.0, 0.0)})
