@@ -1,6 +1,7 @@
 ## What
 
-<!-- What a reader would see change, in plain language. -->
+<!-- What a reader would see change, in plain language. Put `Closes #<issue>`
+here, not in the title. -->
 
 ## How it's tested
 
