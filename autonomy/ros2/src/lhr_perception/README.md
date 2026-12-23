@@ -595,6 +595,11 @@ tests do not establish accuracy on live Gazebo frames or physical footage.
 
 ## Camera–LiDAR inspection map
 
+Gazebo and the live sensor bench run the C++ port of this node
+([lhr_camera_lidar_fusion](../lhr_camera_lidar_fusion/README.md)) by default.
+Set `fusion_impl:=python` to run the Python node in this package. Both behave
+as this section describes.
+
 `camera_lidar_fusion` projects the persistent LiDAR map into the raw rectified
 left camera image and reuses the HSV region classifier. It publishes a complete
 colored `MarkerArray` on `/lhr/perception/cones_fused`, using reliable,
