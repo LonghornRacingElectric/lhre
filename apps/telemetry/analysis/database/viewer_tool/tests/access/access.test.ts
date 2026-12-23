@@ -72,7 +72,9 @@ describe("middleware", () => {
 
   it("closes every API route, page and file to a request from outside the proxy", () => {
     expect(routes.length).toBeGreaterThan(40);
-    for (const path of [...routes, "/", "/trackside-live", "/telem_logo.png", "/api/logsync/x.png", "/_next/image", "/_next/static/x.js"]) {
+    for (const path of [...routes, "/", "/trackside-live", "/telem_logo.png", "/api/logsync/x.png",
+      // A .png name must not open an API route. The day route reads only the date part of the name.
+      "/api/motec/day/2026-12-01-extra.png", "/_next/image", "/_next/static/x.js"]) {
       expect(middlewareMatches({ config, nextConfig: {}, url: path }), path).toBe(true);
       for (const method of ["GET", "POST", "PUT", "DELETE"]) {
         expect(middleware(request(path, undefined, method)).status, `${method} ${path}`).toBe(401);
