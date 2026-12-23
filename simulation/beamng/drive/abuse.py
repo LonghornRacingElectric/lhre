@@ -29,6 +29,7 @@ YAW_SWING_MIN_RADPS = 0.03
 YAW_WINDOW_S = 3.0
 YAW_TREND_S = 0.5
 WHEELS = ("FL", "FR", "RL", "RR")
+CRASH_LOG_SUFFIX = ".crashlog.json"
 
 
 def nose_reach_m():
@@ -219,6 +220,8 @@ def summarize(folder, lock_deg=None, margin_deg=None):
     margin_deg = front_margin_deg() if margin_deg is None else margin_deg
     results = []
     for js in sorted(folder.glob("abuse-*.json")):
+        if js.name.endswith(CRASH_LOG_SUFFIX):
+            continue
         record = json.loads(js.read_text(encoding="utf-8"))
         csv_path = js.with_suffix(".csv")
         rows = read_rows(csv_path) if csv_path.is_file() else []

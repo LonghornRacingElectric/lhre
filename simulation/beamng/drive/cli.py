@@ -8,9 +8,11 @@ from beamng.drive import maneuvers
 from beamng.drive.backend import STEPS_PER_SECOND, TECH_PORT, BeamngpyBackend, DriveError, McpBackend, run_maneuver
 from beamng.drive.mcp import DEFAULT_URL, HttpTransport, McpClient, McpError
 
-MANEUVERS = ("steady-state", "step-steer", "sine-steer", "ramp-steer", "accel-0-60", "top-speed", "abuse", "playback",
-             "replay")
-NO_BOBSIM = ("accel-0-60", "top-speed", "abuse", "playback", "replay")
+MANEUVERS = ("steady-state", "step-steer", "sine-steer", "ramp-steer", "accel-0-60", "top-speed", "abuse", "crash",
+             "playback", "replay")
+NO_BOBSIM = ("accel-0-60", "top-speed", "abuse", "crash", "playback", "replay")
+# Failed runs of these maneuvers are results, so the runner keeps going.
+KEEP_GOING = ("abuse", "crash", "replay")
 
 
 def parse_args(argv):
@@ -40,14 +42,17 @@ def parse_args(argv):
     p.add_argument("--level", default="smallgrid")
     p.add_argument("--model", default=paths.VEHICLE)
     p.add_argument("--config", default="base")
-    p.add_argument("--log-hz", type=float, default=100.0)
+    p.add_argument("--log-hz", type=float, help="log rate in Hz. Default: 1000 for crash, 100 for the others")
     p.add_argument("--settle-s", type=float, help="time at speed before the maneuver starts")
     p.add_argument("--timeout-s", type=float, default=600.0, help="wall-clock limit for one run")
     p.add_argument("--steer-kp", type=float, help="steady-state curvature loop gain in deg m")
     p.add_argument("--steer-ki", type=float, help="steady-state curvature loop gain in deg m/s")
     p.add_argument("--bobsim-root", type=Path, default=paths.SIMULATION / "bobsim")
     p.add_argument("--dry-run", action="store_true", help="print the maneuver parameters and stop")
-    p.add_argument("--only", action="append", default=[], help="abuse only: run this abuse run id. Repeat it to pick more")
+    p.add_argument("--crash-log", action="store_true",
+                   help="log each beam's peak force and each node's peak speed in every run (crash runs always do)")
+    p.add_argument("--only", action="append", default=[],
+                   help="abuse and crash only: run this run id. Repeat it to pick more")
     p.add_argument("--log", type=Path, help="playback only: a drive log CSV from the logger (Ctrl+F5)")
     p.add_argument("--from", dest="t_from", type=float, help="playback only: start time in the log, in s")
     p.add_argument("--to", dest="t_to", type=float, help="playback only: end time in the log, in s")
@@ -78,7 +83,10 @@ def replay_inputs(args, window):
 
 
 def build_runs(args, configs):
-    common = {"log_hz": args.log_hz}
+    if args.maneuver == "crash":
+        return maneuvers.crash(only=args.only, **({"log_hz": args.log_hz} if args.log_hz else {}),
+                               **({"settle_s": args.settle_s} if args.settle_s is not None else {}))
+    common = {"log_hz": args.log_hz or 100.0}
     if args.settle_s is not None:
         common["settle_s"] = args.settle_s
     if args.maneuver == "accel-0-60":
@@ -118,6 +126,9 @@ def main(argv=None, backend_factory=make_backend, stdout=None):
     args = parse_args(argv)
     configs = {} if args.maneuver in NO_BOBSIM else maneuvers.load_configs(args.bobsim_root)
     runs = build_runs(args, configs)
+    if args.crash_log:
+        for run in runs:
+            run.params.setdefault("crash_log", {"path": f"{maneuvers.MANEUVER_DIR}/{run.id}.crashlog.json"})
     if args.dry_run:
         json.dump([{"id": r.id, "params": r.params, "source": r.source} for r in runs], stdout, indent=2)
         stdout.write("\n")
@@ -144,7 +155,7 @@ def main(argv=None, backend_factory=make_backend, stdout=None):
             except DriveError as err:
                 # An abuse run that breaks the car still has its JSON. Keep going and judge it with the others. A
                 # replay window that spins the car is a result too.
-                if args.maneuver not in ("abuse", "replay"):
+                if args.maneuver not in KEEP_GOING:
                     raise
                 sys.stderr.write(f"python -m beamng.drive: {err}\n")
                 failed = True

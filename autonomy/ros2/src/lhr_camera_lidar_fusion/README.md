@@ -26,8 +26,8 @@ parameter names, types and defaults, and its `1 / process_hz` timer.
   (60, 60 and 30 entries), the 2 s history pruning, the resets, the image
   selection of `_process` and both output snapshots. It returns plain
   decisions: for each output marker, its source index and namespace, and the
-  deletions as (namespace, ID) pairs. It also returns warnings, a reset flag
-  and whether it kept the map.
+  deletions as (namespace, ID) pairs. It also returns warnings, the count of
+  dropped cones, a reset flag and whether it kept the map.
 - **TF.** The shell owns the `tf2_ros::Buffer` (2 s cache) and its
   listener. The core asks for the map-to-optical matrix through a lookup
   callback, so it keeps the Python order of checks and warnings. When the
@@ -41,8 +41,15 @@ parameter names, types and defaults, and its `1 / process_hz` timer.
   builds each output marker as a copy of that source marker, with the
   namespace and color that the core chose and a zero lifetime. Then it puts a
   `DELETEALL` first, as Python does.
+- **Non-finite cones.** `on_map` drops each cone with a NaN or an infinite
+  position and keeps the others, as the Python node does
+  ([#564](https://github.com/LonghornRacingElectric/lhre/issues/564)). A
+  dropped cone loses its color votes. If no cone in a snapshot is finite, the
+  core keeps the last map and its stamp. The stamp then stands still, so
+  `safety_node` can trip on `PERCEPTION_STALE`.
 - **Warnings.** The shell logs every warning through one throttle of 5 s on
-  the system clock, as rclpy throttles `_warn`.
+  the system clock, as rclpy throttles `_warn`. The count of dropped cones has
+  its own throttle of 5 s, because Python logs it from its own line.
 
 The Python `Buffer` also gets the node, so it serves `tf2_frames`. The C++
 shell does not pass the node to the buffer, as in
@@ -111,22 +118,22 @@ read only the CPU column.
   order, `math.dist` and the exact age checks,
   vote windows, ties, ID reuse and the camera age limit.
 - `test_fusion_core` (gtest) covers the queue limits and pruning, malformed
-  and duplicate maps, the resets on `DELETEALL`, an empty map, map time
-  reversal and clock reversal, stale and future maps, late and duplicate
-  images, image selection order, TF retries, camera loss, ambiguous regions
-  and independent cores.
+  and duplicate maps, NaN and infinite cones, the resets on `DELETEALL`, an
+  empty map, map time reversal and clock reversal, stale and future maps, late
+  and duplicate images, image selection order, TF retries, camera loss,
+  ambiguous regions and independent cores.
 - `test_fusion_shell` (gtest) covers parameters (names, types, defaults,
   overrides and rejections), topic names, QoS and the timer, message
   decoding, the image queue without a copy, TF resets and marker output.
-- `test_cpp_core.py` runs the 36 Python cases of
-  `test_camera_lidar_geometry.py` and `test_camera_lidar_fusion.py` (82 with
+- `test_cpp_core.py` runs the 41 Python cases of
+  `test_camera_lidar_geometry.py` and `test_camera_lidar_fusion.py` (96 with
   their parameters) on the C++ core through the binding.
 - `test_binding.py` checks the Python type checks, buffer checks and
   `math.dist` of the binding.
 - `test_parity.py` writes small bags and runs the parity harness on them.
   One bag has a moving, turning car and a tilted camera mount. The other has
-  conflicts, a malformed map, an unsupported encoding, a reset and camera
-  loss. A drifted C++ core must fail.
+  conflicts, a malformed map, NaN and infinite cones, an unsupported encoding,
+  a reset and camera loss. A drifted C++ core must fail.
 
 ## Acceptance still required
 

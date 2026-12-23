@@ -174,6 +174,7 @@ py::dict outputs_to(const fusion::Outputs & outputs)
   py::dict result;
   result["publications"] = publications;
   result["warnings"] = outputs.warnings;
+  result["dropped_cones"] = outputs.dropped_cones;
   result["reset"] = outputs.reset;
   result["accepted_map"] = outputs.accepted_map;
   return result;

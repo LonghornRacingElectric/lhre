@@ -220,7 +220,7 @@ def run_command(args, stdout, backend_factory=None):
     backend, error, paths_out = None, None, {}
     try:
         # The game can take minutes to open, so check the inputs first.
-        game.check_warmup(args.warmup_s)
+        game.check_warmup(args.warmup_s, args.follow)
         game.read_windows(args.windows, args.only)
         backend = factory()
         paths_out = game.run_windows(backend, args.windows, args.warmup_s, args.out, follow=args.follow,

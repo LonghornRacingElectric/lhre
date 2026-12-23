@@ -1,6 +1,7 @@
 import io
 import json
 import math
+import random
 import zipfile
 from pathlib import Path
 
@@ -10,7 +11,7 @@ import pytest
 from beamng.drive import abuse
 from beamng.generator import __main__ as cli
 from beamng.generator import build as b
-from beamng.generator import aero, jbeam_doc, tire
+from beamng.generator import aero, crash, jbeam_doc, tire
 from beamng.generator import model as car_model
 from beamng.generator.model import CORNERS, GRAVITY, corner_point, mirror, to_beamng
 from beamng.paths import VEHICLE
@@ -224,8 +225,35 @@ def test_output_is_deterministic(model, tmp_path):
     cli.pack(one, tmp_path / "one.zip")
     cli.pack(two, tmp_path / "two.zip")
     assert (tmp_path / "one.zip").read_bytes() == (tmp_path / "two.zip").read_bytes()
-    names = zipfile.ZipFile(io.BytesIO((tmp_path / "one.zip").read_bytes())).namelist()
+    infos = zipfile.ZipFile(io.BytesIO((tmp_path / "one.zip").read_bytes())).infolist()
+    names = [i.filename for i in infos]
     assert JBEAM in names and f"vehicles/{VEHICLE}/info.json" in names
+    assert all(i.compress_type == zipfile.ZIP_STORED or i.compress_size < i.file_size for i in infos)
+
+
+def test_pack_stores_each_file_that_deflate_does_not_make_smaller(tmp_path):
+    # BeamNG 0.40.6 reads an entry as stored when its compressed size equals its size. The cone info files
+    # (about 50 bytes) deflated to their own size on Windows, and the game could not read them from the zip of
+    # 2026-12-20. How much a small text file shrinks depends on the zlib build, so the test uses random bytes,
+    # which deflate makes larger with every zlib.
+    src = tmp_path / "mod"
+    noise = src / "vehicles" / "lhr_fsae_cone" / "noise.bin"
+    cone = src / "vehicles" / "lhr_fsae_cone" / "info_blue.json"
+    big = src / "vehicles" / VEHICLE / "big.jbeam"
+    noise.parent.mkdir(parents=True)
+    big.parent.mkdir(parents=True)
+    noise.write_bytes(random.Random(0).randbytes(48))
+    cone.write_bytes(b'{\n  "Configuration": "Blue",\n  "Weight": 1.35\n}\n')
+    big.write_bytes(b'["n1", 0.0, 0.0, 0.0],\n' * 1000)
+    assert cli.pack(src, tmp_path / "mod.zip") == 3
+    with zipfile.ZipFile(tmp_path / "mod.zip") as z:
+        info = {i.filename: i for i in z.infolist()}
+        assert all(i.compress_type == zipfile.ZIP_STORED or i.compress_size < i.file_size for i in info.values())
+        stored = info["vehicles/lhr_fsae_cone/noise.bin"]
+        assert stored.compress_type == zipfile.ZIP_STORED and stored.compress_size == stored.file_size == 48
+        assert info[f"vehicles/{VEHICLE}/big.jbeam"].compress_type == zipfile.ZIP_DEFLATED
+        for path in (noise, cone, big):
+            assert z.read(path.relative_to(src).as_posix()) == path.read_bytes()
 
 
 def test_write_deletes_the_files_of_retired_configs_and_keeps_the_rest(model, tmp_path):
@@ -511,7 +539,10 @@ def test_body_meshes_ride_only_on_the_load_carrying_nodes(model, doc):
     assert groups[b.CHASSIS_GROUP] == set(model.derived["carrier_nodes"]) == set(model.derived["frame"]["payload_nodes"])
     flex = {row["mesh"]: row["[group]:"] for row, _ in _rows(doc["flexbodies"])}
     assert flex["lhr_orion_body"] == [b.CHASSIS_GROUP]
-    assert flex["lhr_orion_driver"] == [b.CHASSIS_GROUP]
+    # The mannequin moved to its part in the driver slot (generator/driver.py), on the same nodes.
+    assert "lhr_orion_driver" not in flex
+    mannequin = json.loads(model.files["vehicles/lhr_orion/lhr_orion_driver.jbeam"])["lhr_orion_driver_mannequin"]
+    assert mannequin["flexbodies"][1] == ["lhr_orion_driver", [b.CHASSIS_GROUP]]
 
 
 def test_frame_nodes_are_the_merged_frame_graph(model):
@@ -1019,12 +1050,17 @@ def test_rear_toe_bar_puts_the_toe_under_drive_inside_the_team_estimate(model):
 
 def test_shell_boxes_cover_the_bodywork(model):
     boxes = b.shell_boxes()
-    assert set(boxes) == {"nose", "front_wing", "sidepod_left", "sidepod_right", "undertray", "rear_wing"}
+    assert set(boxes) == {"nose", "front_wing_left", "front_wing_right", "sidepod_left", "sidepod_right", "undertray",
+                          "rear_wing"}
     names = [n for n in model.nodes if n.startswith(b.SHELL_PREFIX)]
     assert len(names) == 8 * len(boxes)
     for n in names:
         node = model.nodes[n]
-        assert node.mass == b.SHELL_NODE_WEIGHT and node.collision is False
+        box = boxes[n[len(b.SHELL_PREFIX):].rpartition("_")[0]]
+        # Only the leading corners of the nose and the wings touch walls and the ground in a crash.
+        assert node.mass == crash.shell_node_weight(n[len(b.SHELL_PREFIX):].rpartition("_")[0], b.SHELL_NODE_WEIGHT)
+        assert node.collision is crash.shell_collides(n[len(b.SHELL_PREFIX):].rpartition("_")[0], node.pos,
+                                                      np.array(box["min"], float), np.array(box["max"], float))
     # The nose reaches past the front of the frame, and the rear wing past its back.
     frame_x = [model.nodes[n].pos[0] for n in model.derived["frame_nodes"]]
     assert boxes["nose"]["max"][0] > max(frame_x) + 0.2
@@ -1034,6 +1070,9 @@ def test_shell_boxes_cover_the_bodywork(model):
 def test_shell_triangles_face_out_and_add_no_aero(model, doc):
     tris = model.derived["shell_triangles"]
     assert len(tris) == 12 * len(b.shell_boxes())
+    # Every box has its faces, the front wing halves too, so a cone or a car pushes on the wing.
+    faced = {t[0][len(b.SHELL_PREFIX):].rpartition("_")[0] for t in tris}
+    assert faced == set(b.shell_boxes()) and {"front_wing_left", "front_wing_right", "nose"} <= faced
     rows = _rows(doc["triangles"])
     written = {tuple(r[k] for k in ("id1:", "id2:", "id3:")) for r, _ in rows}
     assert {tuple(t) for t in tris} <= written

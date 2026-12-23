@@ -257,6 +257,45 @@ def test_cones_keep_the_first_position_of_a_repeated_id():
     assert (builder.left_cones, builder.right_cones, builder.unknown_cones) == ({}, {}, {})
 
 
+# Each kind of bad cone: NaN, NaN in x only, +inf in y, and -inf in x.
+NON_FINITE_CONES = [
+    (LEFT, 90, math.nan, math.nan), (RIGHT, 91, math.nan, -1.75),
+    (UNKNOWN, 92, 3.0, math.inf), (LEFT, 93, -math.inf, 1.75),
+]
+
+
+@pytest.mark.parametrize('strategy', ['boundary', 'boundary_graph', 'nearest', 'classified'])
+def test_non_finite_cones_are_dropped_and_the_others_give_the_track(strategy):
+    """A NaN or infinite cone is dropped (#555). It made Delaunay raise on every tick."""
+    left = {i: (3.0 * i, 1.75) for i in range(6)}
+    right = {i: (3.0 * i, -1.75) for i in range(6)}
+    clean = make_builder(pairing_strategy=strategy)
+    set_cones(clean, left, right)
+    want = clean.tick()
+    assert len(want) > 3
+    good = ([(LEFT, i, x, y) for i, (x, y) in left.items()]
+            + [(RIGHT, i, x, y) for i, (x, y) in right.items()])
+    builder = make_builder(pairing_strategy=strategy)
+    builder.cones(good[:4] + NON_FINITE_CONES + good[4:])
+    assert builder.tick() == want
+    assert builder.tick() == want
+    assert builder.dropped_cones == len(NON_FINITE_CONES)
+    assert (builder.left_cones, builder.right_cones, builder.unknown_cones) == (left, right, {})
+    builder.cones(good)
+    assert builder.dropped_cones == 0
+    assert builder.tick() == want
+
+
+def test_a_non_finite_repeat_of_a_cone_id_keeps_its_finite_position():
+    """The dropped observation does not move the cone, whatever its place in the list."""
+    builder = make_builder()
+    builder.cones([(LEFT, 4, 2.0, 0.0), (LEFT, 4, math.nan, 0.0),
+                   (RIGHT, 5, math.inf, 1.0), (RIGHT, 5, 3.0, 0.0)])
+    assert builder.left_cones == {4: (2.0, 0.0)}
+    assert builder.right_cones == {5: (3.0, 0.0)}
+    assert builder.dropped_cones == 2
+
+
 # Sparse and wide gates (#225). Real layouts such as AMZ FSG space cones on
 # one boundary about one track width apart, so the width filter also accepts
 # pairs of consecutive cones on one boundary.

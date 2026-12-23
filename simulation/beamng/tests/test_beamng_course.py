@@ -831,6 +831,15 @@ def test_a_speed_or_grip_factor_must_be_finite_and_above_0(flag, value, capsys):
     cli.parse_args([str(COTA), "--ai-line", "fallback", f"{flag}=0.8"])
 
 
+@pytest.mark.parametrize("laps", ["0", "-1"])
+def test_laps_below_1_are_rejected(laps, capsys):
+    with pytest.raises(SystemExit) as err:
+        cli.parse_args([str(COTA), "--ai-line", "fallback", f"--laps={laps}"])
+    assert err.value.code == 2
+    assert "--laps needs 1 or more" in capsys.readouterr().err
+    assert cli.parse_args([str(COTA), "--ai-line", "fallback", "--laps", "1"]).laps == 1
+
+
 def test_a_measured_car_ggv_sets_the_speeds_as_it_is(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "OUT", tmp_path)
     car = ggv_file(tmp_path)

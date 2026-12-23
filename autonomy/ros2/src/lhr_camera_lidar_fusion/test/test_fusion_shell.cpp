@@ -327,6 +327,26 @@ TEST_F(FusionShellTest, RejectedMapKeepsThePreviousSource)
   EXPECT_EQ(shell.core().current_map().size(), 1U);
 }
 
+TEST_F(FusionShellTest, NonFiniteConesAreDroppedAndNoFiniteConeKeepsThePreviousSource)
+{
+  FusionShell shell(sim_time());
+  auto mixed = snapshot(10);
+  mixed->markers.push_back(mixed->markers[0]);
+  mixed->markers[0].id = 6;
+  mixed->markers[0].pose.position.y = std::numeric_limits<double>::quiet_NaN();
+  shell.on_map(mixed);
+  ASSERT_EQ(shell.core().current_map().size(), 1U);
+  EXPECT_EQ(shell.core().current_map()[0].id, 7);
+  EXPECT_EQ(shell.core().current_map()[0].source_index, 1U);
+  // One marker, at index 0. Index 1 above would be past its end if the shell kept it.
+  auto lost = snapshot(11);
+  lost->markers[0].pose.position.x = std::numeric_limits<double>::infinity();
+  shell.on_map(lost);
+  EXPECT_EQ(shell.core().last_map_stamp(), 10'000'000'000);
+  ASSERT_EQ(shell.core().current_map().size(), 1U);
+  EXPECT_NO_THROW(shell.process());
+}
+
 TEST(ToMessage, CopiesSourceMarkersAndStampsDeletionsLikePython)
 {
   const auto source = snapshot(10, "right_cones");

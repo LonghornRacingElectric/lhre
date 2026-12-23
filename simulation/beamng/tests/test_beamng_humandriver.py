@@ -689,7 +689,7 @@ def test_benchmark_gives_zero_not_nan_for_a_still_handwheel(tmp_path, capsys):
         s = benchmark.stats([still])
         assert s["hf_frac"] == 0.0 and s["rev_per_s"] == 0.0 and s["rate_p95"] == 0.0
     p = tmp_path / "s.csv"
-    p.write_text("t_s,hw_cmd_deg\n" + "".join(f"{k / 100},0.0\n" for k in range(1000)), encoding="utf-8")
+    p.write_text("t_s,speed_mps,hw_cmd_deg\n" + "".join(f"{k / 100},10.0,0.0\n" for k in range(1000)), encoding="utf-8")
     assert benchmark.main([str(p)]) == 0
 
     def no_constant(name):
@@ -712,9 +712,31 @@ def test_benchmark_reads_real_traces_and_drops_slow_and_short_stretches(tmp_path
 
 def test_benchmark_resamples_a_log_to_20_hz_by_5_sample_means(tmp_path):
     p = tmp_path / "s.csv"
-    rows = ["t_s,phase,hw_cmd_deg"] + [f"{k / 100},{0 if k < 3 else 1},{float(k)}" for k in range(13)]
+    rows = ["t_s,phase,speed_mps,hw_cmd_deg"] + [f"{k / 100},{0 if k < 3 else 1},{k / 2},{float(k)}" for k in range(13)]
     p.write_text("\n".join(rows) + "\n", encoding="utf-8")
-    assert benchmark.sim_segment(p).tolist() == [5.0, 10.0]
+    hw, v = benchmark.sim_log(p)
+    assert hw.tolist() == [5.0, 10.0] and v.tolist() == [2.5, 5.0]
+
+
+def test_benchmark_scores_only_the_moving_stretches_of_a_log(tmp_path):
+    # As for the real driver: faster than 3 m/s for 4 s or more. The launch, a short stretch and a slow gap drop out.
+    k = np.arange(2000)  # 20 s at 100 Hz
+    v = np.where(k < 200, 1.0, 10.0)
+    v[800:900] = 2.0
+    v[1700:1800] = 2.0
+    p = tmp_path / "s.csv"
+    rows = ["t_s,phase,speed_mps,hw_cmd_deg"] + [f"{i / 100},1,{b},{30 * math.sin(i / 100)}" for i, b in enumerate(v)]
+    p.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    segs = benchmark.sim_segments(p)
+    assert [len(s) for s in segs] == [int(6 * benchmark.FS), int(8 * benchmark.FS)]
+    assert benchmark.main([str(p)]) == 0
+
+
+def test_benchmark_names_a_log_with_no_speed(tmp_path, capsys):
+    p = tmp_path / "s.csv"
+    p.write_text("t_s,hw_cmd_deg\n" + "".join(f"{k / 100},0.0\n" for k in range(1000)), encoding="utf-8")
+    assert benchmark.main([str(p)]) == 0
+    assert "no speed_mps column" in json.loads(capsys.readouterr().out)["s"]["error"]
 
 
 def test_benchmark_names_a_source_with_nothing_to_score(tmp_path, capsys):
@@ -722,7 +744,8 @@ def test_benchmark_names_a_source_with_nothing_to_score(tmp_path, capsys):
     n = int(10 * fs)
     np.savez(tmp_path / "final_93.npz", theta=np.zeros(n), ok=np.ones(n, bool), v=np.full(n, 1.0))
     log = tmp_path / "s.csv"
-    log.write_text("t_s,phase,hw_cmd_deg\n" + "".join(f"{k / 100},0,1.0\n" for k in range(50)), encoding="utf-8")
+    log.write_text("t_s,phase,speed_mps,hw_cmd_deg\n" + "".join(f"{k / 100},0,10.0,1.0\n" for k in range(50)),
+                   encoding="utf-8")
     assert benchmark.main([str(log), "--real-dir", str(tmp_path), "--clips", "93"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert "no handwheel segment" in out["real_driver"]["error"] and "no handwheel segment" in out["s"]["error"]
@@ -732,9 +755,11 @@ def test_benchmark_names_a_source_with_nothing_to_score(tmp_path, capsys):
 def test_benchmark_cli(tmp_path, capsys):
     p = tmp_path / "s.csv"
     t = np.arange(0, 10, 0.01)
-    p.write_text("t_s,hw_cmd_deg\n" + "\n".join(f"{a},{30 * math.sin(a)}" for a in t) + "\n", encoding="utf-8")
+    p.write_text("t_s,speed_mps,hw_cmd_deg\n" + "\n".join(f"{a},10.0,{30 * math.sin(a)}" for a in t) + "\n",
+                 encoding="utf-8")
     assert benchmark.main([str(p)]) == 0
-    assert set(json.loads(capsys.readouterr().out)) == {"s"}
+    out = json.loads(capsys.readouterr().out)
+    assert set(out) == {"s"} and out["s"]["seconds"] == 10.0
 
 
 def test_the_time_limit_reaches_the_driver():

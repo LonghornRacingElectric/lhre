@@ -78,16 +78,18 @@ def _camera(stamp_ns, map_to_optical, cones, colors, encoding='rgb8'):
     return image, info
 
 
-def _final_labels(adapter, bag):
-    """Return the Python node's color labels at the end of the bag."""
+def _replay_python(adapter, bag):
+    """Return the Python node's final color labels and all its warnings."""
     python = adapter.python()
+    warnings = []
     for event in parity.replay_events(adapter, bag):
         if event[0] == 'tick':
             python.tick(event[1])
         else:
             _, name, message, stamp = event
             python.feed(name, message, stamp)
-    return python.node._evidence.labels()
+        warnings += python.node.warnings
+    return python.node._evidence.labels(), warnings
 
 
 @pytest.fixture
@@ -106,6 +108,13 @@ def bag(tmp_path):
         pose = _transform('map', 'base_link', stamp + 20_000_000)
         messages.append(('/tf', TFMessage(transforms=[pose]), stamp))
         snapshot = _map(stamp, cones)
+        if frame == 4:
+            # Two bad cones: they drop out and lose their votes, and the others stay (#564).
+            snapshot = _map(stamp, {**cones, 2: (math.nan, -1., 'right_cones'),
+                                    4: (8., -math.inf, 'cones')})
+        if frame == 13:
+            # No finite cone: the last map and its stamp stay.
+            snapshot = _map(stamp, {cone_id: (math.nan, 0., 'cones') for cone_id in cones})
         if frame == 6:
             # Duplicate IDs that disagree: the whole snapshot is rejected.
             snapshot.markers.append(snapshot.markers[0])
@@ -131,9 +140,14 @@ def test_bag_parity_confirms_colors_and_recovers_from_faults(bag):
     report = parity.run(adapter, [bag], TOLERANCES)
     assert report.passed, report.summary()
     assert report.outputs > 40
+    labels, warnings = _replay_python(adapter, bag)
     # The run confirmed every color, so the bag tests more than unknown cones.
-    assert _final_labels(adapter, bag) == {
-        1: 'blue', 2: 'yellow', 3: 'blue', 4: 'yellow', 5: 'orange'}
+    assert labels == {1: 'blue', 2: 'yellow', 3: 'blue', 4: 'yellow', 5: 'orange'}
+    # It also reached each fault, so parity covers more than clean maps.
+    assert {'Dropped 2 cones with a NaN or an infinite position.',
+            'Dropped 5 cones with a NaN or an infinite position.',
+            'Rejecting malformed LiDAR map snapshot',
+            'Unsupported image encoding: mono8'} <= set(warnings)
 
 
 def test_rotated_moving_camera_matches_exactly(tmp_path):
@@ -172,7 +186,7 @@ def test_rotated_moving_camera_matches_exactly(tmp_path):
     report = parity.run(adapter, [path], TOLERANCES)
     assert report.passed, report.summary()
     assert report.outputs > 70
-    labels = _final_labels(adapter, path)
+    labels, _ = _replay_python(adapter, path)
     assert labels[0] == 'orange'
     assert {'blue', 'yellow'} <= set(labels.values())
 

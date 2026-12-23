@@ -589,6 +589,18 @@ def test_run_maneuver_on_tech_keeps_a_failed_run(tmp_path):
         be.run_maneuver(backend, step_params(), tmp_path, {}, clock=FakeClock())
 
 
+@pytest.mark.parametrize("tech", [False, True])
+def test_start_deletes_the_last_runs_files_and_crash_log_in_the_game(tech):
+    params = dict(step_params(), crash_log={"path": "lhr_orion/maneuvers/x.crashlog.json"})
+    game = FakeTech() if tech else FakeGame(level="smallgrid", vehicle="lhr_orion")
+    backend = make_tech(game) if tech else make_backend(game, FakeClock())
+    old = {path: "old" for path in (params["status"], params["csv"], params["crash_log"]["path"], "other.csv")}
+    game.files.update(old)
+    backend.start(params)
+    # A run that times out before it writes its crash log must not leave the last run's log for the fetch.
+    assert game.files == {"other.csv": "old"}
+
+
 def test_start_raises_without_a_vehicle():
     tech = FakeTech()
     backend = make_tech(tech)
@@ -687,7 +699,7 @@ def test_drive_modules_do_not_import_beamngpy():
 
 STEADY_CFG = {
     "simulation": {"init_parameters": {
-        "steadyStateAyRampRate": 10.0, "steadyStateMaxHandwheel": math.pi, "steadyHoldDuration": 0.5,
+        "steadyStateAyRampRate": 10.0, "steadyStateMaxHandwheel": math.pi, "steadyStateHoldDuration": 0.5,
         "steadyStateAyTolerance": 0.10, "steadyStateSpeedTolerance": 0.20,
         "steadyStateYawRateDerivativeTolerance": 0.01, "steadyStateSettleTimeout": 30.0,
     }},
@@ -794,6 +806,9 @@ def test_builders_accept_the_pinned_bobsim_configs():
         speed = run.params["speed"]["target_mps"]
         cap = maneuvers.ay_cap(configs["steady-state"]["sweep"], speed)
         assert all(h["curvature_inv_m"] * speed**2 <= cap + 1e-9 for h in run.params["steer"]["holds"])
+        # useMode 3 reads steadyStateHoldDuration. steadyHoldDuration is the open-loop ramp hold.
+        init = configs["steady-state"]["simulation"]["init_parameters"]
+        assert run.params["steer"]["hold_s"] == float(init["steadyStateHoldDuration"])
     assert maneuvers.step_steer(configs["step-steer"])
     assert maneuvers.ramp_steer(configs["ramp-steer"])
 

@@ -1,3 +1,4 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("//tools/firmware:firmware_project.bzl", "firmware_project")
 
 firmware_project(
@@ -43,4 +44,26 @@ alias(
     actual = ":telemetry_can_sim",
     testonly = True,
     visibility = ["//apps/telemetry/stack/tests:__pkg__"],
+)
+
+cc_binary(
+    name = "vcu_sil_node",
+    srcs = ["sil/vcu_node_sim.cpp"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":vcu_app",
+        "//drivers/lhal:host",
+        "//tools/sil:node",
+    ],
+)
+
+cc_binary(
+    name = "vcu_bringup_sil_node",
+    srcs = ["sil/vcu_bringup_node_sim.cpp"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":vcu_app",
+        "//drivers/lhal:host",
+        "//tools/sil:node",
+    ],
 )

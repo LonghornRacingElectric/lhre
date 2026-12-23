@@ -86,7 +86,8 @@ public:
   // One IMU sample: the gyro's yaw rate (rad/s).
   void on_imu(double now, double yaw_rate);
   void on_wheels(double now);
-  // One mission status; armed means READY or DRIVING.
+  // One mission status; armed means READY or DRIVING. A status that is not
+  // armed drops the geofence until the next arming.
   void on_mission(double now, bool armed, bool driving = false);
   // One planner cone map: its newest marker stamp, nullopt without cones.
   // Only a new stamp advances it, so a republished map does not.

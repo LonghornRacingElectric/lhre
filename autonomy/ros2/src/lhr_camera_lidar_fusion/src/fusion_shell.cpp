@@ -215,6 +215,11 @@ void FusionShell::apply(const Outputs & outputs, std::int64_t now)
     // One throttle for every warning, on the system clock, as rclpy throttles _warn.
     RCLCPP_WARN_THROTTLE(get_logger(), log_clock_, 5000, "%s", warning.c_str());
   }
+  if (outputs.dropped_cones > 0) {
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), log_clock_, 5000, "Dropped %zu cones with a NaN or an infinite position.",
+      outputs.dropped_cones);
+  }
   for (const auto & publication : outputs.publications) {
     (publication.classified ? classified_pub_ : fused_pub_)
       ->publish(to_message(publication.snapshot, source_.get(), now));

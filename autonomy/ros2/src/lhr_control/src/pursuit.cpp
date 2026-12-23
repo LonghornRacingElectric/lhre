@@ -131,6 +131,13 @@ std::optional<Lookahead> lookahead_from(
   return Lookahead{index, path[index].x, path[index].y};
 }
 
+bool all_finite(std::span<const Point> path) noexcept
+{
+  return std::all_of(path.begin(), path.end(), [](const Point & point) {
+    return std::isfinite(point.x) && std::isfinite(point.y);
+  });
+}
+
 void require_positive(double value, const char * name)
 {
   if (!std::isfinite(value) || value <= 0.0) {
@@ -249,12 +256,14 @@ PursuitCore::PursuitCore(const PursuitConfig & config)
 void PursuitCore::centerline(std::span<const Point> points, std::int64_t stamp_ns)
 {
   path_.assign(points.begin(), points.end());
+  path_finite_ = all_finite(path_);
   path_stamp_ns_ = stamp_ns;
 }
 
 void PursuitCore::swap_centerline(std::vector<Point> & points, std::int64_t stamp_ns) noexcept
 {
   path_.swap(points);
+  path_finite_ = all_finite(path_);
   path_stamp_ns_ = stamp_ns;
 }
 
@@ -263,6 +272,9 @@ void PursuitCore::odom(double x, double y, double qx, double qy, double qz, doub
   x_ = x;
   y_ = y;
   yaw_ = yaw_from_quaternion(qx, qy, qz, qw);
+  // Check the quaternion too: an infinite component can give a finite yaw.
+  pose_finite_ = std::isfinite(x) && std::isfinite(y) && std::isfinite(qx) && std::isfinite(qy) &&
+                 std::isfinite(qz) && std::isfinite(qw) && std::isfinite(yaw_);
   have_odom_ = true;
 }
 
@@ -280,6 +292,20 @@ PursuitCommand PursuitCore::stop() noexcept
   return {};
 }
 
+std::string_view PursuitCore::first_non_finite_input() const noexcept
+{
+  if (!pose_finite_) {
+    return "odom";
+  }
+  if (!path_finite_) {
+    return "centerline";
+  }
+  if (!std::isfinite(previous_speed_)) {
+    return "previous_speed";
+  }
+  return {};
+}
+
 double PursuitCore::remaining_distance(std::size_t closest) const
 {
   PythonSum along;
@@ -292,6 +318,7 @@ double PursuitCore::remaining_distance(std::size_t closest) const
 std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
 {
   const auto & c = config_;
+  non_finite_input_ = {};
   if ((have_status_ || c.wait_for_mission) && !driving_) {
     return stop();
   }
@@ -309,6 +336,14 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
     if (age > c.path_timeout_sec) {
       return stop();
     }
+  }
+  // The stops above do not read the pose, the path points or the speed. From
+  // here every step does, and std::min and std::max turn a NaN steering angle
+  // into full left lock. With a bad value, send nothing, not a stop, so that
+  // the command timeout in safety_node stops the car.
+  non_finite_input_ = first_non_finite_input();
+  if (!non_finite_input_.empty()) {
+    return std::nullopt;
   }
 
   // Shorten the lookahead on tight turns, to cut corners less.

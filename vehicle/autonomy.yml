@@ -3,8 +3,9 @@
 # this file and vehicle.yml beside it.
 #
 # The loader (autonomy/ros2/src/lhr_vehicle) takes wheelbase, track, wheel
-# radius, sprung mass, sprung inertia and the per-axle wheel masses from
-# vehicle.yml, so those numbers are not written here. Edit them there.
+# radius, sprung mass, sprung centre of mass, sprung inertia and the per-axle
+# wheel masses from vehicle.yml, so those numbers are not written here. Edit
+# them there.
 #
 # Frame: base_link is the rear-axle center at ground level, x forward, y left,
 # z up (matches the kinematic sim, the Gazebo model, and the perception

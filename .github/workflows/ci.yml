@@ -210,28 +210,16 @@ jobs:
       - name: Python (ruff)
         run: uv run --group lint ruff check --output-format=github
 
-      # Scripts by extension, plus the one shebang-only script.
+      # Scripts by extension, plus the shebang-only scripts.
       - name: Shell scripts (shellcheck)
         if: ${{ !cancelled() }}
         run: |
-          git ls-files -z '*.sh' '*.bash' apps/BEVO/dashd/deploy/labwc-autostart ':!autonomy' ':!simulation/bobsim' | xargs -0 uv run --group lint shellcheck --severity=warning
+          git ls-files -z '*.sh' '*.bash' apps/BEVO/dashd/deploy/labwc-autostart apps/job_runner/deploy/bridge tools/githooks/pre-push ':!autonomy' ':!simulation/bobsim' | xargs -0 uv run --group lint shellcheck --severity=warning
 
       # A test that can't pass gets fixed or deleted, not switched off.
       - name: No switched-off tests
         if: ${{ !cancelled() }}
-        run: |
-          # skipif stays allowed: a platform guard isn't a switched-off test.
-          # git grep exits 1 on no match; anything higher is a broken pathspec
-          # that must fail the step, not read as clean.
-          found=0
-          scan() { rc=0; git grep -nE "$@" || rc=$?; [ "$rc" -le 1 ] || exit "$rc"; [ "$rc" -eq 1 ] || found=1; }
-          scan 'flaky *= *True|enable_tests *= *False' -- '*BUILD' '*BUILD.bazel' '*.bzl' ':!tools/firmware/firmware_project.bzl'
-          scan '(^|[^[:alnum:]_])(DISABLED_|GTEST_SKIP)' -- '*.cc' '*.cpp' '*.cxx' '*.h' '*.hh' '*.hpp'
-          scan '(^|[^[:alnum:]_])(mark\.(skip|xfail)|unittest\.(skip|expectedFailure))([^[:alnum:]_]|$)|^[[:space:]]*@(skip|expectedFailure)([^[:alnum:]_]|$)' -- '*.py'
-          if [ "$found" -eq 1 ]; then
-            echo "::error::A test is switched off (flaky, enable_tests = False, DISABLED_, GTEST_SKIP, or a pytest/unittest skip); fix or delete it."
-            exit 1
-          fi
+        run: bash tools/lint/no_switched_off_tests.sh
 
       - name: Skill stubs
         if: ${{ !cancelled() }}

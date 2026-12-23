@@ -36,6 +36,8 @@ const auto * const kOpenCvOnTestThread =
   ::testing::AddGlobalTestEnvironment(new OpenCvOnTestThread);
 
 constexpr std::int64_t kSec = 1'000'000'000;
+constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
+constexpr double kInf = std::numeric_limits<double>::infinity();
 using Rgb = std::array<std::uint8_t, 3>;
 constexpr Rgb kBlue{0, 0, 255};
 constexpr Rgb kYellow{255, 255, 0};
@@ -47,6 +49,17 @@ std::vector<MapMarker> snapshot(
   ConeId id = 7)
 {
   return {{id, ns, kMarkerAdd, stamp, "map", {x, 0., 5.}}};
+}
+
+// A snapshot with one marker for each (ID, x).
+std::vector<MapMarker> cones(
+  const std::vector<std::pair<ConeId, double>> & places, std::int64_t stamp)
+{
+  std::vector<MapMarker> markers;
+  for (const auto & [id, x] : places) {
+    markers.push_back(snapshot(stamp, "left_cones", x, id)[0]);
+  }
+  return markers;
 }
 
 // Marker equality on the fields the core sees, as the shell compares whole messages.
@@ -292,7 +305,7 @@ TEST_F(FusionCoreTest, DeletionsAreSortedByNamespaceThenId)
 TEST_F(FusionCoreTest, MalformedSnapshotsAreRejectedAtomically)
 {
   map(snapshot());
-  for (int change = 0; change < 5; ++change) {
+  for (int change = 0; change < 4; ++change) {
     auto markers = snapshot(11 * kSec);
     auto second = markers[0];
     second.id = 8;
@@ -303,8 +316,6 @@ TEST_F(FusionCoreTest, MalformedSnapshotsAreRejectedAtomically)
       second.frame_id = "base_link";
     } else if (change == 2) {
       second.stamp_ns = 12 * kSec;
-    } else if (change == 3) {
-      second.position[0] = std::numeric_limits<double>::quiet_NaN();
     } else {
       markers[0].stamp_ns = second.stamp_ns = 0;
     }
@@ -314,6 +325,119 @@ TEST_F(FusionCoreTest, MalformedSnapshotsAreRejectedAtomically)
     EXPECT_TRUE(outputs.publications.empty());
     EXPECT_FALSE(outputs.accepted_map);
     ASSERT_EQ(core_.current_map().size(), 1U) << change;
+    EXPECT_EQ(core_.last_map_stamp(), 10 * kSec);
+  }
+}
+
+// The IDs of a publication's adds, in order.
+std::vector<ConeId> added(const Publication & publication)
+{
+  std::vector<ConeId> ids;
+  for (const auto & add : publication.snapshot.adds) {
+    ids.push_back(add.id);
+  }
+  return ids;
+}
+
+TEST_F(FusionCoreTest, OneNonFiniteConeDoesNotStopTheClassifiedMap)
+{
+  for (const std::size_t axis : {0U, 1U, 2U}) {
+    for (const double value : {kNan, kInf, -kInf}) {
+      SCOPED_TRACE(std::to_string(axis) + " " + std::to_string(value));
+      restart();
+      for (const std::int64_t stamp : {10, 11, 12}) {
+        observe(stamp * kSec);
+      }
+      auto markers = cones({{7, 0.}, {8, 1.}, {9, 3.}}, 13 * kSec);
+      markers[1].position.at(axis) = value;
+      const auto outputs = map(markers);
+      EXPECT_TRUE(outputs.accepted_map);
+      EXPECT_EQ(outputs.dropped_cones, 1U);
+      EXPECT_TRUE(outputs.warnings.empty());
+      ASSERT_EQ(outputs.publications.size(), 2U);
+      EXPECT_TRUE(outputs.publications[1].classified);
+      EXPECT_EQ(added(outputs.publications[1]), (std::vector<ConeId>{7, 9}));
+      // The shell copies the source marker at this index, so it must skip the bad one.
+      EXPECT_EQ(outputs.publications[1].snapshot.adds[1].source_index, 2U);
+      EXPECT_EQ(core_.last_map_stamp(), 13 * kSec);
+      EXPECT_EQ(core_.map_history().back().positions.size(), 2U);
+      EXPECT_EQ(label(7), "blue");
+      EXPECT_EQ(core_.evidence().labels().count(8), 0U);
+      // The cone comes back with its next finite position.
+      const auto next = map(cones({{7, 0.}, {8, 1.}, {9, 3.}}, 14 * kSec));
+      EXPECT_EQ(next.dropped_cones, 0U);
+      EXPECT_EQ(added(next.publications[1]), (std::vector<ConeId>{7, 8, 9}));
+    }
+  }
+}
+
+TEST_F(FusionCoreTest, DroppedConeLosesItsColorVotes)
+{
+  for (const std::int64_t stamp : {10, 11, 12}) {
+    observe(stamp * kSec);
+  }
+  EXPECT_EQ(label(7), "blue");
+  EXPECT_EQ(map(cones({{7, kNan}, {9, 3.}}, 13 * kSec)).dropped_cones, 1U);
+  map(cones({{7, 0.}, {9, 3.}}, 14 * kSec));
+  EXPECT_EQ(label(7), std::nullopt);
+  EXPECT_EQ(label(9), std::nullopt);
+}
+
+TEST_F(FusionCoreTest, NonFiniteRepeatOfAnIdKeepsItsFinitePosition)
+{
+  for (const std::size_t finite : {0U, 1U}) {
+    SCOPED_TRACE(finite);
+    restart();
+    auto markers = cones({{7, kNan}, {7, kNan}}, 11 * kSec);
+    markers.at(finite).position[0] = 2.;
+    const auto outputs = map(markers);
+    EXPECT_TRUE(outputs.accepted_map);
+    EXPECT_EQ(outputs.dropped_cones, 1U);
+    ASSERT_EQ(core_.current_map().size(), 1U);
+    EXPECT_EQ(core_.current_map()[0].source_index, finite);
+    EXPECT_EQ(core_.current_map()[0].position, (Point3{2., 0., 5.}));
+  }
+}
+
+TEST_F(FusionCoreTest, SnapshotWithNoFiniteConeKeepsTheLastMapAndItsStamp)
+{
+  for (const std::int64_t stamp : {10, 11, 12}) {
+    observe(stamp * kSec);
+  }
+  const auto history = core_.map_history().size();
+  const auto outputs = map(cones({{7, kNan}, {8, kInf}}, 13 * kSec));
+  EXPECT_EQ(outputs.dropped_cones, 2U);
+  EXPECT_TRUE(outputs.warnings.empty());
+  EXPECT_TRUE(outputs.publications.empty());
+  // The shell must keep the message that the last map's source indices point into.
+  EXPECT_FALSE(outputs.accepted_map);
+  EXPECT_FALSE(outputs.reset);
+  ASSERT_EQ(core_.current_map().size(), 1U);
+  EXPECT_EQ(core_.current_map()[0].id, 7);
+  EXPECT_EQ(core_.map_history().size(), history);
+  EXPECT_EQ(label(7), "blue");
+  // The map's stamp stands still, which is what PERCEPTION_STALE reads.
+  EXPECT_EQ(core_.last_map_stamp(), 12 * kSec);
+  // The same is true for a snapshot older than the last map: it cannot reset the core.
+  EXPECT_FALSE(map(cones({{7, kNan}}, 1 * kSec)).reset);
+  EXPECT_EQ(core_.last_map_stamp(), 12 * kSec);
+  EXPECT_EQ(label(7), "blue");
+}
+
+TEST_F(FusionCoreTest, NonFiniteConeDoesNotHideAMalformedSnapshot)
+{
+  map(snapshot());
+  auto wrong_frame = cones({{7, 0.}, {8, kNan}}, 11 * kSec);
+  wrong_frame[1].frame_id = "base_link";
+  auto wrong_stamp = cones({{8, kNan}, {7, 0.}}, 11 * kSec);
+  wrong_stamp[1].stamp_ns = 12 * kSec;
+  const auto two_places = cones({{9, kNan}, {7, 0.}, {7, 2.}}, 11 * kSec);
+  for (const auto & markers : {wrong_frame, wrong_stamp, two_places}) {
+    const auto outputs = map(markers);
+    EXPECT_EQ(outputs.warnings, std::vector<std::string>{"Rejecting malformed LiDAR map snapshot"});
+    EXPECT_EQ(outputs.dropped_cones, 0U);
+    EXPECT_FALSE(outputs.accepted_map);
+    ASSERT_EQ(core_.current_map().size(), 1U);
     EXPECT_EQ(core_.last_map_stamp(), 10 * kSec);
   }
 }
@@ -629,7 +753,7 @@ TEST_F(FusionCoreTest, InvalidLookupMatrixIsWarnedAndRetried)
     outputs.warnings, std::vector<std::string>{"Transform quaternion must be finite and nonzero"});
   EXPECT_EQ(core_.images().size(), 1U);
   Eigen::Matrix4d nan = Eigen::Matrix4d::Identity();
-  nan(2, 3) = std::numeric_limits<double>::quiet_NaN();
+  nan(2, 3) = kNan;
   const auto again = core_.process(0, [&](const std::string &, std::int64_t) { return nan; });
   EXPECT_EQ(again.warnings, std::vector<std::string>{"Require a finite map-to-optical transform"});
 }

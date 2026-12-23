@@ -112,6 +112,29 @@ def test_missing_transform_retries_then_processes(detector):
     assert not detector._pending
 
 
+@pytest.mark.parametrize('field', ['position', 'orientation'])
+@pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
+def test_a_non_finite_pose_puts_no_cone_on_the_map(detector, field, value):
+    """An infinite pose raised from the timer and stopped this node (#564)."""
+    mount = mount_transform(angles=(0., 0., 0.))
+    detector._tf_buffer.set_transform_static(mount, 'test')
+    published = []
+    detector._det_pub.publish = published.append
+    bad = odometry(stamp=10)
+    getattr(bad.pose.pose, field).x = value
+    detector._odom_cb(bad)
+    detector._cloud_cb(cloud_in_sensor([[7., 2., 0.25]], mount, stamp=10))
+    detector._process()
+    assert not detector._cone_map and published == []
+    # The next scan with a finite pose is processed as usual.
+    detector._odom_cb(odometry(stamp=11))
+    detector._cloud_cb(cloud_in_sensor([[7., 2., 0.25]], mount, stamp=11))
+    detector._process()
+    assert len(detector._cone_map) == 1
+    assert np.isfinite(detector._cone_map).all()
+    assert len(published) == 1
+
+
 def test_scan_waiting_for_its_pose_is_not_replaced_by_the_next_scan(detector):
     # Every tick lands after its scan but before that scan's pose (#402).
     # One pending slot let each new scan replace the one whose pose had just

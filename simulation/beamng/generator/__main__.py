@@ -2,9 +2,11 @@ import argparse
 import json
 import sys
 import zipfile
+import zlib
 from pathlib import Path
 
 from beamng.generator import build as b
+from beamng.generator import driver
 from beamng.generator.jbeam_doc import clean, meshes_without_flexbody, retired_files, skin_in_mod
 from beamng.paths import MOD_NAME, default_mod_dir
 
@@ -42,12 +44,21 @@ def pack(src, dest):
     if not files:
         raise SystemExit(f"{src} has no files. Run the generator first.")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(dest, "w") as z:
         for p in files:
+            data = p.read_bytes()
             info = zipfile.ZipInfo(p.relative_to(src).as_posix(), ZIP_DATE)
-            info.compress_type = zipfile.ZIP_DEFLATED
-            z.writestr(info, p.read_bytes())
+            info.compress_type = zipfile.ZIP_DEFLATED if deflates_smaller(data) else zipfile.ZIP_STORED
+            z.writestr(info, data)
     return len(files)
+
+
+def deflates_smaller(data):
+    # BeamNG 0.40.6 reads an entry as stored when its compressed size equals its size, whatever its
+    # method. The cone info files (about 50 bytes) deflate to their own size, so the game could not read
+    # them. Store each file that deflate does not make smaller. zipfile deflates with these settings.
+    compressor = zlib.compressobj(zlib.Z_DEFAULT_COMPRESSION, zlib.DEFLATED, -15)
+    return len(compressor.compress(data) + compressor.flush()) < len(data)
 
 
 def main(argv=None):
@@ -75,14 +86,17 @@ def main(argv=None):
         return 0
     # The competition skin is the default paint only when the livery build has already put it in this mod folder.
     skin = skin_in_mod(out)
+    # The same for the driver model, whose meshes come from python -m beamng.mesh driver.
+    model_driver = driver.in_mod(out)
     model = b.build(args.vehicle, mu_scale=args.mu_scale, with_meshes=not args.no_meshes, mesh_spec=args.mesh_spec,
-                    chassis=args.chassis, skin=skin)
+                    chassis=args.chassis, skin=skin, driver_model=model_driver)
     write(model, out)
     s = summary(model)
     if args.report:
         args.report.write_text(json.dumps(s, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {len(model.files)} files to {out}: {s['nodes']} nodes, {s['beams']} beams, "
-          f"{s['total_mass_kg']:.2f} kg, default paint {'competition livery' if skin else 'plain carbon'}")
+          f"{s['total_mass_kg']:.2f} kg, default paint {'competition livery' if skin else 'plain carbon'}, "
+          f"default driver {'the driver model' if model_driver else 'the mannequin'}")
     if not args.no_meshes:
         for name in meshes_without_flexbody(out, args.mesh_spec):
             print(f"warning: the mesh {name} is in a DAE of the mod, but no part shows it. {args.mesh_spec} has no "

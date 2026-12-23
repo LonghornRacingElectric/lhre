@@ -211,6 +211,21 @@ def test_materials_json_matches_dae(tmp_path):
         assert entry["doubleSided"] is True
 
 
+def test_blend_material_is_sorted_glass(tmp_path):
+    visor = {"name": "visor", "alphaMode": "BLEND",
+             "pbrMetallicRoughness": {"baseColorFactor": [0.02, 0.02, 0.03, 0.3], "metallicFactor": 0.0,
+                                      "roughnessFactor": 0.04}}
+    primitives = [(CUBE_TRIANGLES[:6], 0), (CUBE_TRIANGLES[6:], 1)]
+    result = build(tmp_path, {"helmet": {"primitives": primitives, "materials": [PAINT, visor]}})
+    data = json.loads((result.directory / "main.materials.json").read_text())
+    glass, paint = data["lhr_test_mat_visor"], data["lhr_test_mat_paint"]
+    assert (glass["translucent"], glass["translucentBlendOp"], glass["castShadows"],
+            glass["translucentRecvShadows"]) == (True, "PreMulAlpha", False, True)
+    assert glass["Stages"][0]["opacityFactor"] == pytest.approx(0.3)
+    assert "doubleSided" not in glass
+    assert not {"translucent", "translucentBlendOp", "castShadows", "opacityFactor"} & (set(paint) | set(paint["Stages"][0]))
+
+
 def test_materials_shared_or_split_across_files(tmp_path):
     other = json.loads(json.dumps(PAINT))
     other["pbrMetallicRoughness"]["baseColorFactor"] = [0.0, 0.0, 1.0, 1.0]

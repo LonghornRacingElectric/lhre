@@ -289,7 +289,7 @@ def main(argv):
             raise Stop(
                 "make car: bobsim/ has local changes or result files from an earlier run. "
                 "Run make car on the pin as committed. To delete the result files that follow, "
-                f"run make bobsim T=clean-all. It runs in the container, so it can delete root-owned files.\n{changes}"
+                f"run make bobsim T=clean. It runs in the container, so it can delete root-owned files.\n{changes}"
             )
         if candidate:
             print(f"\n== make car: Check the candidate {vehicle}")

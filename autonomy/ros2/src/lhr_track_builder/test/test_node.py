@@ -57,6 +57,32 @@ def test_uncolored_cone_warning_preserves_detections(node, strategy, uncolored):
         logger.warning.assert_not_called()
 
 
+def test_non_finite_cones_are_dropped_with_a_throttled_warning(node):
+    """The callback keeps the finite cones and logs how many it dropped (#555)."""
+    logger = Mock()
+    node.get_logger = Mock(return_value=logger)
+    positions = [('left_cones', 0, 0.0, 1.75), ('left_cones', 1, math.nan, 1.75),
+                 ('right_cones', 0, 0.0, -1.75), ('right_cones', 1, 3.0, math.inf)]
+    markers = [
+        SimpleNamespace(
+            ns=namespace, id=cone_id, action=Marker.ADD,
+            pose=SimpleNamespace(position=SimpleNamespace(x=x, y=y)),
+        )
+        for namespace, cone_id, x, y in positions
+    ]
+    node._cones_cb(SimpleNamespace(markers=markers))
+    assert node.left_cones == {0: (0.0, 1.75)}
+    assert node.right_cones == {0: (0.0, -1.75)}
+    logger.warning.assert_called_once()
+    assert 'Dropped 2 cones' in logger.warning.call_args.args[0]
+    assert logger.warning.call_args.kwargs == {'throttle_duration_sec': 5.0}
+    node._on_timer()
+
+    node._cones_cb(SimpleNamespace(markers=markers[::2]))
+    assert node.dropped_cones == 0
+    logger.warning.assert_called_once()
+
+
 @pytest.mark.parametrize('namespace, field', [
     ('left_cones', 'left_cones'), ('right_cones', 'right_cones'),
     ('cones', 'unknown_cones'),

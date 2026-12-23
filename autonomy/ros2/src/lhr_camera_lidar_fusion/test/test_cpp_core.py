@@ -61,8 +61,8 @@ def test_every_case_also_runs_on_cpp():
     # would quietly test the C++ core on nothing.
     on_cpp = [name for name in globals()
               if name.endswith('_on_cpp') and name != 'test_every_case_also_runs_on_cpp']
-    # 16 geometry and 20 node cases, 82 with their parameters.
-    assert len(on_cpp) == 36
+    # 16 geometry and 25 node cases, 96 with their parameters.
+    assert len(on_cpp) == 41
     assert _geometry.fusion().ColorEvidence is lhr_camera_lidar_fusion_core.ColorEvidence
     assert CppFusion._process is CppMethods._process
     assert CppFusion._map_cb is CppMethods._map_cb

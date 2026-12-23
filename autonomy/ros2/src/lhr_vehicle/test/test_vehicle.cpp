@@ -70,6 +70,7 @@ sensors:
 constexpr const char * kDynamics = R"(schema: boblib.vehicle.v1
 sprung_mass:
   mass_kg: 160.0
+  cg_m: [-0.9, 0.0, 0.3]
   inertia_kg_m2:
   - [10.0, 0.5, 0.0]
   - [0.5, 50.0, 0.0]
@@ -183,6 +184,10 @@ TEST_F(VehicleFile, LoadsEveryField)
   EXPECT_EQ(v.wheel_width_m, 0.15);
   EXPECT_EQ(v.chassis_mass_kg, 160.0);
   EXPECT_EQ(v.chassis_inertia_kg_m2, (Vec3{10.0, 50.0, 55.0}));
+  // 0.9 m behind the front axle is 0.6 m ahead of the rear axle.
+  EXPECT_NEAR(v.chassis_cg_m[0], 0.6, 1e-12);
+  EXPECT_EQ(v.chassis_cg_m[1], 0.0);
+  EXPECT_EQ(v.chassis_cg_m[2], 0.3);
   EXPECT_EQ(v.front_wheel_mass_kg, 8.5);
   EXPECT_EQ(v.rear_wheel_mass_kg, 8.0);
   EXPECT_EQ(v.max_steer_rate_rad_s, 10.0);
@@ -410,6 +415,14 @@ TEST_F(VehicleFile, RefusesADynamicsFileThatBreaksAnAxleCheck)
      "vehicle.yml: front.suspension.wheel_center_m: require the left wheel centre (y > 0)"},
     {with("  - [0.0, 0.0, 55.0]\n", "  - [0.0, 0.0]\n"),
      "vehicle.yml: sprung_mass.inertia_kg_m2: require a 3 by 3 matrix of finite numbers"},
+    {with("cg_m: [-0.9, 0.0, 0.3]", "cg_m: [-0.9, 0.0]"),
+     "vehicle.yml: sprung_mass.cg_m: require three finite numbers"},
+    {with("cg_m: [-0.9, 0.0, 0.3]", "cg_m: [-1.6, 0.0, 0.3]"),
+     "vehicle.yml: sprung_mass.cg_m: require the centre of mass between the axles"},
+    {with("cg_m: [-0.9, 0.0, 0.3]", "cg_m: [0.1, 0.0, 0.3]"),
+     "vehicle.yml: sprung_mass.cg_m: require the centre of mass between the axles"},
+    {with("cg_m: [-0.9, 0.0, 0.3]", "cg_m: [-0.9, 0.0, 0.0]"),
+     "vehicle.yml: sprung_mass.cg_m: require the centre of mass above the ground"},
     {with("    unsprung:\n      mass_kg: 8.0", "    unsprung:\n      mass_kg: 0"),
      "vehicle.yml: rear.masses: require a positive total mass"}};
   for (const auto & [dynamics, message] : cases) {

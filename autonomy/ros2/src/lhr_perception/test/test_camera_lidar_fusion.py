@@ -193,7 +193,7 @@ def test_malformed_snapshots_are_rejected_atomically(node):
     """Duplicate IDs and mixed frames/times cannot partially replace the map."""
     from visualization_msgs.msg import MarkerArray
     node._map_cb(snapshot())
-    for change in ('id', 'frame', 'stamp', 'nan'):
+    for change in ('id', 'frame', 'stamp'):
         first = snapshot(11).markers[0]
         second = deepcopy(first)
         second.id = 8
@@ -201,11 +201,102 @@ def test_malformed_snapshots_are_rejected_atomically(node):
             second.id, second.pose.position.x = 7, 2.
         elif change == 'frame':
             second.header.frame_id = 'base_link'
-        elif change == 'stamp':
-            second.header.stamp.sec = 12
         else:
-            second.pose.position.x = float('nan')
+            second.header.stamp.sec = 12
         node._map_cb(MarkerArray(markers=[first, second]))
+        assert list(node._current_map) == [7]
+        assert node._last_map_stamp == 10_000_000_000
+
+
+NAN, INF = float('nan'), float('inf')
+
+
+def cones(positions, stamp=11):
+    """Return a snapshot with one marker per (id, x) or (id, axis, value)."""
+    from visualization_msgs.msg import MarkerArray
+    markers = []
+    for cone_id, *place in positions:
+        marker = snapshot(stamp, cone_id=cone_id).markers[0]
+        axis, value = place if len(place) == 2 else ('x', place[0])
+        setattr(marker.pose.position, axis, value)
+        markers.append(marker)
+    return MarkerArray(markers=markers)
+
+
+def capture(node, monkeypatch):
+    """Collect the classified cone topic and the warnings."""
+    from types import SimpleNamespace
+    published, warnings = [], []
+    monkeypatch.setattr(node._classified_pub, 'publish', published.append, raising=False)
+    monkeypatch.setattr(node, 'get_logger', lambda: SimpleNamespace(
+        warning=lambda text, **throttle: warnings.append((text, throttle))))
+    return published, warnings
+
+
+def added(message):
+    """Return the IDs of the cones that a message adds."""
+    from visualization_msgs.msg import Marker
+    return [m.id for m in message.markers if m.action == Marker.ADD]
+
+
+@pytest.mark.parametrize('axis', ['x', 'y', 'z'])
+@pytest.mark.parametrize('value', [NAN, INF, -INF])
+def test_one_non_finite_cone_does_not_stop_the_classified_topic(node, monkeypatch, axis, value):
+    """The other cones still publish, and with their colors (#564)."""
+    for stamp in (10, 11, 12):
+        observe(node, stamp)
+    published, warnings = capture(node, monkeypatch)
+    node._map_cb(cones([(7, 0.), (8, axis, value), (9, 3.)], stamp=13))
+    assert added(published[-1]) == [7, 9]
+    assert node._last_map_stamp == 13_000_000_000
+    assert node._evidence.labels() == {7: 'blue', 9: None}
+    assert warnings == [('Dropped 1 cones with a NaN or an infinite position.',
+                         {'throttle_duration_sec': 5.})]
+    # The cone comes back with its next finite position.
+    node._map_cb(cones([(7, 0.), (8, 1.), (9, 3.)], stamp=14))
+    assert added(published[-1]) == [7, 8, 9]
+    assert len(warnings) == 1
+
+
+def test_a_dropped_cone_loses_its_color_votes(node):
+    """As a cone that a snapshot removes does. New images must confirm it again."""
+    for stamp in (10, 11, 12):
+        observe(node, stamp)
+    assert node._evidence.labels() == {7: 'blue'}
+    node._map_cb(cones([(7, NAN), (9, 3.)], stamp=13))
+    node._map_cb(cones([(7, 0.), (9, 3.)], stamp=14))
+    assert node._evidence.labels() == {7: None, 9: None}
+
+
+@pytest.mark.parametrize('order', [slice(None), slice(None, None, -1)])
+def test_a_non_finite_repeat_of_an_id_keeps_its_finite_position(node, order):
+    """As in the track builder (#555), in either marker order."""
+    node._map_cb(cones([(7, 2.), (7, NAN)][order]))
+    assert node._positions(node._current_map) == {7: (2., 0., 5.)}
+
+
+def test_a_snapshot_with_no_finite_cone_keeps_the_last_map(node, monkeypatch):
+    """Nothing says where the cones are, so it is not an empty map."""
+    for stamp in (10, 11, 12):
+        observe(node, stamp)
+    published, warnings = capture(node, monkeypatch)
+    node._map_cb(cones([(7, NAN), (8, INF)], stamp=13))
+    assert published == []
+    assert list(node._current_map) == [7]
+    assert node._evidence.labels() == {7: 'blue'}
+    # The map's stamp stands still, which is what PERCEPTION_STALE reads.
+    assert node._last_map_stamp == 12_000_000_000
+    assert [text for text, _ in warnings] == [
+        'Dropped 2 cones with a NaN or an infinite position.']
+
+
+def test_a_non_finite_cone_does_not_hide_a_malformed_snapshot(node):
+    """A frame, stamp or ID error still rejects the whole snapshot."""
+    node._map_cb(snapshot())
+    wrong_frame = cones([(7, 0.), (8, NAN)])
+    wrong_frame.markers[1].header.frame_id = 'base_link'
+    for bad in (wrong_frame, cones([(9, NAN), (7, 0.), (7, 2.)])):
+        node._map_cb(bad)
         assert list(node._current_map) == [7]
         assert node._last_map_stamp == 10_000_000_000
 

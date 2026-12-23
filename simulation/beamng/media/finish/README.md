@@ -31,6 +31,7 @@ python -m beamng.media.finish luts                                  # every LUT,
 python -m beamng.media.finish luts lhr_golden --size 33             # one smaller LUT, for a quick look
 python -m beamng.media.finish apply course in.png out.jpg           # one still
 python -m beamng.media.finish apply course in.mp4 out.mp4 --prep    # a 100 fps clip: motion blur, then the look
+python -m beamng.media.finish apply course in.mp4 out.mp4 --prep --src-size 3840x2160  # a 4K clip: downscale, blur, look
 python -m beamng.media.finish apply gopro in.png out.jpg --dry-run  # print the ffmpeg command only
 ```
 
@@ -43,6 +44,12 @@ it when it is complete. So a stopped build leaves no partial LUT that
 looks current. A LUT with fewer than 3 points on each axis has no second
 difference, so `luts` does not print one for it. A clip encodes as x264
 CRF 14 with `-tune grain`.
+
+`apply --prep` puts `prep_chain()` before the look. Give `--src-size` when
+the clip is larger than `--size`. The clip is then downscaled in linear
+light before the motion blur. Without `--src-size`, the command takes the
+clip to be `--size` already. A larger clip is then blurred at its own size,
+which costs more, and a Lanczos scale follows.
 
 The LUTs are generated files of about 7 MB each. Do not commit them.
 

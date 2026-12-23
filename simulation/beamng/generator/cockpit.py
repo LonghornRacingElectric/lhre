@@ -248,7 +248,8 @@ def dash_config(car, derived):
     }
 
 
-def part(car, nodes, beams, derived, with_meshes=True):
+def part(car, nodes, beams, derived, with_meshes=True, driver_part=None):
+    from beamng.generator import driver
     from beamng.generator.jbeam_doc import clean
     s = spec()
     rows, beam_rows = _nodes_and_beams(nodes, beams, derived, s)
@@ -256,6 +257,8 @@ def part(car, nodes, beams, derived, with_meshes=True):
     doc = {
         "information": {"authors": "Longhorn Racing Electric", "name": "Orion cockpit", "value": 0},
         "slotType": PART,
+        # The driver sits in the cockpit: the driver model's hands and arms ride the steering wheel's node frame.
+        "slots": driver.slots(driver_part or driver.default_part(False)),
         "variables": [["name", "type", "unit", "category", "default", "min", "max", "title", "description"],
                       ["$lhr_rtd_skip", "range", "", "Cockpit", 0, 0, 1, "Skip the RTD sequence",
                        "1 arms the car at spawn, for scripted runs. 0 needs LV, TS and RTD, as on the car."]],
@@ -280,8 +283,9 @@ def part(car, nodes, beams, derived, with_meshes=True):
                         ["steering", "lhr_orion_steering_wheel", "lhr_sw_ref", "lhr_sw_x", "lhr_sw_y",
                          {"x": 0, "y": 0, "z": 0}, {"x": 0, "y": 0, "z": 1}, {"x": 0, "y": 0, "z": 0},
                          -lock, lock, 0, 1, {"baseTranslationGlobal": pivot}], *light_props(), *animation_props(s)]
+        # A mesh with "driver" belongs to that driver part, such as the harness over the driver (generator/driver.py).
         doc["flexbodies"] = [["mesh", "[group]:", "nonFlexMaterials"]] + [
-            [m["mesh"], m["groups"]] for m in s["meshes"] if "groups" in m]
+            [m["mesh"], m["groups"]] for m in s["meshes"] if "groups" in m and "driver" not in m]
     return clean(doc)
 
 
@@ -368,11 +372,11 @@ def quick_config():
                                                   indent=2) + "\n"}
 
 
-def files(car, nodes, beams, derived, with_meshes=True):
+def files(car, nodes, beams, derived, with_meshes=True, driver_part=None):
     from beamng.generator.jbeam_doc import dumps
     base = f"vehicles/{VEHICLE}"
     out = {
-        f"{base}/{PART}.jbeam": dumps({PART: part(car, nodes, beams, derived, with_meshes)}),
+        f"{base}/{PART}.jbeam": dumps({PART: part(car, nodes, beams, derived, with_meshes, driver_part)}),
         f"{base}/lhr_orion_cockpit_glow.materials.json": materials_json(),
         BUZZER_FILE: L.buzzer_wav(),
         **dash_files(),

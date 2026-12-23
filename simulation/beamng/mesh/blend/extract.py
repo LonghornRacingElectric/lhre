@@ -1042,6 +1042,148 @@ class Shapes:
         return best
 
 
+# A part with "halves" in the plan is cut only if it reaches more than this far past the centre line on both sides.
+CENTRE_M = 0.0005
+# Each half reaches this far past the centre line, under the skin of the other half, so a gap in the seam shows skin.
+TONGUE_M = 0.004
+# The end of the tongue sinks this far under the skin. In game the halves sat up to 0.6 mm apart.
+TONGUE_SINK_M = 0.0008
+
+
+def flip_to_match(new, edge):
+    start = {f in new: next(c.vert for c in f.loops if c.edge == edge) for f in edge.link_faces}
+    if start[True] == start[False]:
+        for f in new:
+            f.normal_flip()
+
+
+def edge_loops(edges):
+    left, out = set(edges), []
+    while left:
+        loop, todo = [], [left.pop()]
+        while todo:
+            e = todo.pop()
+            loop.append(e)
+            for o in {o for v in e.verts for o in v.link_edges if o in left}:
+                left.discard(o)
+                todo.append(o)
+        out.append(loop)
+    return out
+
+
+def ring(loop):
+    nxt = {}
+    for e in loop:
+        a, b = e.verts
+        nxt.setdefault(a, []).append(b)
+        nxt.setdefault(b, []).append(a)
+    first = loop[0].verts[0]
+    out, prev, v = [first], None, first
+    while True:
+        step = next((w for w in nxt[v] if w is not prev), None)
+        if step is None or step is first:
+            break
+        out.append(step)
+        prev, v = v, step
+    return np.array([(w.co.x, w.co.z) for w in out])
+
+
+def inside(point, poly):
+    x, z = point
+    a, b = poly, np.roll(poly, -1, axis=0)
+    cross = (a[:, 1] > z) != (b[:, 1] > z)
+    xs = a[cross, 0] + (z - a[cross, 1]) * (b[cross, 0] - a[cross, 0]) / (b[cross, 1] - a[cross, 1])
+    return int(np.count_nonzero(xs > x)) % 2 == 1
+
+
+def cap_cut(bm, cut):
+    # Each loop gets its own cap. The cap of the outer skin covers the whole section, so a broken end shows carbon.
+    import bmesh
+    mats = [e.link_faces[0].material_index for e in cut]
+    mat = max(sorted(set(mats)), key=mats.count)
+    for loop in edge_loops(cut):
+        made = bmesh.ops.triangle_fill(bm, use_beauty=True, use_dissolve=False, edges=loop, normal=(0, 1, 0))
+        cap = {f for f in made["geom"] if isinstance(f, bmesh.types.BMFace)}
+        for f in cap:
+            f.material_index = mat
+        if cap:
+            flip_to_match(cap, next(e for e in loop if len(e.link_faces) == 2))
+
+
+def sink_tongue(bm, outward):
+    # Shrink toward the mid line and mid chord, so the skins keep their order and the tongue end stays under the skin.
+    rings = [ring(loop) for loop in edge_loops([e for e in bm.edges if all(abs(v.co.y) < 1e-6 for v in e.verts)])]
+    outer = [r for i, r in enumerate(rings) if not any(inside(r[0], o) for j, o in enumerate(rings) if j != i)]
+    if not outer:
+        return
+    for v in bm.verts:
+        t = min(outward * v.co.y / TONGUE_M, 1.0)
+        if t <= 1e-6:
+            continue
+        x, z = v.co.x, v.co.z
+        r = next((r for r in outer if inside((x, z), r)), None)
+        if r is None:
+            r = min(outer, key=lambda r: float(np.min(np.hypot(r[:, 0] - x, r[:, 1] - z))))
+        lo, hi = r[:, 0].min(), r[:, 0].max()
+        v.co.x = (lo + hi) / 2 + (1 - t * min(2 * TONGUE_SINK_M / max(hi - lo, 1e-9), 0.4)) * (x - (lo + hi) / 2)
+        a, b = r, np.roll(r, -1, axis=0)
+        cross = (a[:, 0] > x) != (b[:, 0] > x)
+        if cross.sum() >= 2:
+            zs = a[cross, 1] + (x - a[cross, 0]) * (b[cross, 1] - a[cross, 1]) / (b[cross, 0] - a[cross, 0])
+            mid, half = (zs.max() + zs.min()) / 2, (zs.max() - zs.min()) / 2
+            v.co.z = mid + (1 - t * min(TONGUE_SINK_M / max(half, 1e-9), 0.4)) * (z - mid)
+
+
+def sharp_seam(me):
+    # The tongue sinks away from the seam. A sharp seam keeps the tongue out of the shading of the skin next to it.
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    ends = np.empty(len(me.edges) * 2, dtype=np.int64)
+    me.edges.foreach_get("vertices", ends)
+    on = np.all(np.abs(co[1::3][ends.reshape(-1, 2)]) < 1e-6, axis=1)
+    sharp = me.attributes.get("sharp_edge") or me.attributes.new("sharp_edge", "BOOLEAN", "EDGE")
+    value = np.zeros(len(me.edges), dtype=bool)
+    sharp.data.foreach_get("value", value)
+    sharp.data.foreach_set("value", value | on)
+    return int(on.sum())
+
+
+def split_halves(lows, objects):
+    # Cut after decimation, at y = 0 for the seam and past it for the tongue, so both halves share the seam vertices.
+    import bmesh
+    out = {}
+    for name in sorted(lows):
+        halves = objects[name].get("halves")
+        me = lows[name]
+        if not halves or not len(me.vertices):
+            continue
+        co = np.empty(len(me.vertices) * 3)
+        me.vertices.foreach_get("co", co)
+        if co[1::3].min() > -CENTRE_M or co[1::3].max() < CENTRE_M:
+            continue
+        for side in ("left", "right"):
+            half = me.copy()
+            bm = bmesh.new()
+            bm.from_mesh(half)
+            outward = -1.0 if side == "left" else 1.0
+            bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=1e-7, plane_co=(0, 0, 0),
+                                   plane_no=(0, 1, 0))
+            bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=1e-7,
+                                   plane_co=(0, outward * TONGUE_M, 0), plane_no=(0, 1, 0),
+                                   clear_inner=side == "left", clear_outer=side == "right")
+            cut = [e for e in bm.edges if e.is_boundary and all(abs(v.co.y - outward * TONGUE_M) < 1e-6 for v in e.verts)]
+            if cut:
+                sink_tongue(bm, outward)
+                cap_cut(bm, cut)
+            bm.to_mesh(half)
+            bm.free()
+            lows[f"{name} [{side}]"] = half
+            out[f"{name} [{side}]"] = {"group": halves[side], "source": name}
+        bpy.data.meshes.remove(lows.pop(name))
+    log(f"cut {len(out) // 2} parts at the centre line: {sorted({h['source'] for h in out.values()})}")
+    return out
+
+
 def settle_attached(lows, group_of):
     # A fastener that a rule keeps in group @attached joins the group of the part it touches. A part that moves wins
     # over the body, so a rod end goes with its arm. A fastener that touches no kept part is dropped.
@@ -1067,15 +1209,15 @@ def settle_attached(lows, group_of):
     return {"kept": len(loose) - len(dropped), "dropped": len(dropped), "groups": dict(sorted(by_group.items()))}
 
 
-def ancestors(name):
-    out, obj = [name], bpy.data.objects.get(name)
+def ancestors(name, source=None):
+    out, obj = [name], bpy.data.objects.get((source or {}).get(name, name))
     while obj is not None and obj.parent is not None:
         obj = obj.parent
         out.append(obj.name)
     return out
 
 
-def floating_groups(lows, group_of):
+def floating_groups(lows, group_of, source=None):
     # Kept parts that touch nothing that leads to the rest of the car: a gap where a dropped part, such as a rod end,
     # held them. check_floating in __main__.py fails the build on a group that part_rules.json does not allow.
     g = geometry()
@@ -1098,7 +1240,7 @@ def floating_groups(lows, group_of):
                     "groups": sorted({group_of[names[a]] for a in members}),
                     "box_m": [box[:, 0].min(axis=0).round(3).tolist(), box[:, 1].max(axis=0).round(3).tolist()],
                     "names": [names[a] for a in members][:8],
-                    "ancestors": sorted({x for a in members for x in ancestors(names[a])})})
+                    "ancestors": sorted({x for a in members for x in ancestors(names[a], source)})})
     log(f"{len(found)} groups of touching parts. {len(out)} stand apart from the largest")
     return out
 
@@ -1190,18 +1332,21 @@ def build(args):
         f"{len(oriented['open'])} objects are open surfaces, "
         f"{sum(plan['objects'][n]['tris'] for n in oriented['open'])} triangles. {open_islands} faces of other "
         f"objects are on open islands and draw both sides")
-    group_of = {n: plan["objects"][n]["group"] for n in names}
+    halves = split_halves(lows, plan["objects"])
+    group_of = {n: halves[n]["group"] if n in halves else plan["objects"][n]["group"] for n in lows}
     attached = settle_attached(lows, group_of)
     groups = {}
-    for name in names:
-        if name in lows:
-            groups.setdefault(group_of[name], []).append(lows[name])
-    floating = floating_groups(lows, group_of)
+    for name in sorted(lows):
+        groups.setdefault(group_of[name], []).append(lows[name])
+    floating = floating_groups(lows, group_of, {n: h["source"] for n, h in halves.items()})
     parts = args.out / "parts"
     parts.mkdir(parents=True, exist_ok=True)
     rows = {}
+    seams = {h["group"] for h in halves.values()}
     for group in sorted(groups):
         obj = join_group(plan["meshes"][group], groups[group], work)
+        if group in seams:
+            log(f"{group}: {sharp_seam(obj.data)} sharp seam edges")
         project_uvs(obj.data, tile_m)
         path = parts / f"{group}.glb"
         export_glb(obj, path)
@@ -1218,6 +1363,7 @@ def build(args):
     report = {"groups": rows, "before": total_before, "after": total_after, "boolean_cutters_disabled": cut,
               "base_mesh_fallbacks": fallbacks, "orientation": oriented, "welded_vertices": welded,
               "open_island_faces": open_islands, "attached": attached, "floating": floating,
+              "cut_at_centre_line": sorted({h["source"] for h in halves.values()}),
               "textures": {k: str(v) for k, v in textures.items()}}
     (args.out / "build_report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
 

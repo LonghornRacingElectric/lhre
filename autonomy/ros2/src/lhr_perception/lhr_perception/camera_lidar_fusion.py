@@ -124,15 +124,29 @@ class CameraLidarFusion(Node):
             return
         stamp = _stamp(adds[0].header)
         current = {}
+        dropped = 0
         for marker in adds:
             p = marker.pose.position
             if (stamp <= 0 or _stamp(marker.header) != stamp
-                    or marker.header.frame_id != 'map'
-                    or not np.isfinite((p.x, p.y, p.z)).all()
-                    or (marker.id in current and current[marker.id] != marker)):
+                    or marker.header.frame_id != 'map'):
+                self._warn('Rejecting malformed LiDAR map snapshot')
+                return
+            if not np.isfinite((p.x, p.y, p.z)).all():
+                # One bad cone must not stop the planner's cone topic (#564).
+                dropped += 1
+                continue
+            if marker.id in current and current[marker.id] != marker:
                 self._warn('Rejecting malformed LiDAR map snapshot')
                 return
             current[marker.id] = marker
+        if dropped:
+            self.get_logger().warning(
+                f'Dropped {dropped} cones with a NaN or an infinite position.',
+                throttle_duration_sec=5.)
+        if not current:
+            # Not an empty map: the cones exist, but nothing says where. Keep
+            # the last map. Its stamp stops, so safety_node can see it is stale.
+            return
         if stamp < self._last_map_stamp:
             self._reset()
         self._last_map_stamp = stamp
