@@ -42,7 +42,7 @@ SECRETS = {
 # Each person's teams in the organization. None means that they are not a member.
 PEOPLE = {
     "lead": ["telemetry"],
-    "driver": [],
+    "driver": ["pit-crew"],
     "admin": [],  # The same name as Grafana's own administrator.
     "newcomer": [],
     "stranger": None,
@@ -109,7 +109,10 @@ class GitHub(Handler):
             first_page = dict(parse_qsl(url.query)).get("page", "1") == "1"
             self.reply([{"login": "OtherOrg" if teams is None else ORG}] if first_page else [])
         elif url.path == "/user/teams":
-            self.reply([])
+            first_page = dict(parse_qsl(url.query)).get("page", "1") == "1"
+            mine = [{"slug": team, "name": team.title(), "organization": {"login": ORG}} for team in teams or []]
+            other = [{"slug": "aero", "name": "Aero", "organization": {"login": "OtherOrg"}}]
+            self.reply(mine + other if first_page else [])
         elif url.path == "/user/emails":
             self.reply([{"email": f"{login}@example.com", "primary": True, "verified": True}])
         elif url.path in ("/", "/user"):
@@ -359,6 +362,21 @@ class SignInTest(unittest.TestCase):
                 self.assertEqual(sent.get("authorization"), authorization)
                 self.assertNotIn("x-forwarded-access-token", sent)
         self.assertEqual([cookie for cookie in GitHub.cookies if "_oauth2_proxy=" in cookie], [])
+
+    def test_only_the_viewer_gets_the_teams_from_github(self):
+        forged = {
+            "X-Forwarded-Groups": f"{ORG}:telemetry",
+            "X_Forwarded_Groups": f"{ORG}:telemetry",
+            "X-Telemetry-Teams": f"{ORG}:telemetry",
+            "X_Telemetry_Teams": f"{ORG}:telemetry",
+        }
+        for person, groups in {"driver": [ORG, f"{ORG}:pit-crew", "OtherOrg:aero"], "admin": [ORG, "OtherOrg:aero"]}.items():
+            browser, _ = self.sign_in(person)
+            sent = self.received(browser, "/api/me", forged)
+            # oauth2-proxy joins the groups with commas. The viewer keeps only the organization's teams.
+            (teams,) = sent["x-telemetry-teams"]
+            self.assertEqual(sorted(teams.split(",")), sorted(groups))
+            self.assertNotIn("x-telemetry-teams", self.received(browser, "/mqtt", forged))
 
     def test_a_team_change_reaches_an_open_session(self):
         PEOPLE["mover"] = []

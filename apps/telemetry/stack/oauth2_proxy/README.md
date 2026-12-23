@@ -181,6 +181,15 @@ done
   `X-Telemetry-Role`. Only the viewer also gets the GitHub login and
   `SIGN_IN_PROXY_SECRET`, in an `Authorization: Basic` header. A browser cannot
   send its own values, because the proxy replaces them.
+- Only the viewer gets `X-Telemetry-Teams`: the person's organizations and
+  `<organization>:<team slug>` names, separated by commas. oauth2-proxy reads
+  them from GitHub at sign-in, with its default `read:org` scope, and sends
+  them to nginx in `X-Forwarded-Groups`. oauth2-proxy removes an
+  `X-Forwarded-Groups` header that a browser sends. nginx replaces an
+  `X-Telemetry-Teams` header that a browser sends. oauth2-proxy does not read
+  the teams again until the next sign-in, so they can be up to 24 hours old.
+  The viewer takes the `telemetry` team from `X-Telemetry-Role` for this
+  reason.
 - No tool gets the person's GitHub token. It stays in the encrypted cookie, and
   nginx keeps it only in memory.
 - Each person uses at most 2 GitHub requests in a minute. These count toward

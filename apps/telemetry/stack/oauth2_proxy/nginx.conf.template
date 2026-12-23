@@ -15,11 +15,18 @@ map $role:$uri $tool {
     ~^\w+:/grafana(/|$)       127.0.0.1:3000;  # Grafana
 }
 
-# Only the viewer gets the shared secret. Grafana can send the headers of a
-# request on to a data source, which can be someone else's server.
+# Only the viewer gets the shared secret and the teams. Grafana can send the
+# headers of a request on to a data source, which can be someone else's server.
 map $tool $secret {
     default            "";
     127.0.0.1:3001     $http_authorization;
+}
+
+# The person's organizations and `org:team` names, from oauth2-proxy. It reads
+# them from GitHub at sign-in, and removes this header if a browser sends it.
+map $tool $teams {
+    default            "";
+    127.0.0.1:3001     $http_x_forwarded_groups;
 }
 
 map $http_upgrade $connection_header {
@@ -52,6 +59,7 @@ server {
     # contain a colon, so it can never match an older Grafana account.
     proxy_set_header X-Telemetry-User github:$http_x_forwarded_user;
     proxy_set_header X-Telemetry-Role $role;
+    proxy_set_header X-Telemetry-Teams $teams;
 
     recursive_error_pages on;
 
