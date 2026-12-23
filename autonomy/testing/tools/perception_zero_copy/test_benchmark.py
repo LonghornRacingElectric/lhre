@@ -160,6 +160,26 @@ class WholeStackTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Missing replay inputs'):
                 check_run(run, '30W')
 
+    def test_rejects_a_node_that_died_before_the_stop(self):
+        died = '[ERROR] [ekf_node-7]: process has died [pid 42, exit code 1]\n'
+        stop = '[WARNING] [launch]: user interrupted with ctrl-c (SIGINT)\n'
+        with TemporaryDirectory() as temp:
+            run = Path(temp)
+            (run / 'machine.txt').write_text(
+                f'nvpmodel=NV Power Mode: MAXN 0\nplayer_exit=0\ndied: {died}')
+            for name in ('probe.json', 'proc.csv'):
+                (run / name).touch()
+            sent = dict.fromkeys(INPUTS, 3)
+            (run / 'player.json').write_text(
+                json.dumps({'sent': sent, 'start_ns': 0, 'end_ns': 1}))
+            # The interrupt that ends each replay makes Python nodes exit with 1.
+            (run / 'launch.log').write_text(stop + died)
+            self.assertEqual(check_run(run, 'MAXN'), sent)
+            for log in (died + stop, died):
+                (run / 'launch.log').write_text(log)
+                with self.assertRaisesRegex(ValueError, 'stack failed'):
+                    check_run(run, 'MAXN')
+
     def test_checks_the_executables_started_by_each_launch(self):
         expected_python = {'lidar_cone_detector'}
         expected_cpp = {'lidar_cone_detector_cpp'}

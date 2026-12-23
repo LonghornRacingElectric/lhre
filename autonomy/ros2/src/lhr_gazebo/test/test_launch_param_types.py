@@ -79,11 +79,11 @@ CONFIGS = [
      ALWAYS + EKF + SAFETY + ['publish_cones', 'sensor_sim', 'track_builder_cpp']),
     ({'perception': 'lidar', 'estimator': 'truth',
       'lidar_classify_sides': 'true'},
-     ALWAYS + ['lidar_cone_detector', 'track_builder_cpp']),
+     ALWAYS + ['lidar_cone_detector_cpp', 'track_builder_cpp']),
     ({'perception': 'lidar', 'estimator': 'ekf', 'safety': 'true',
       'fault': 'lidar_drop', 'enable_stereo_camera': 'true',
       'enable_camera_color_classifier': 'true'},
-     ALWAYS + EKF + SAFETY + ['lidar_cone_detector', 'track_builder_cpp',
+     ALWAYS + EKF + SAFETY + ['lidar_cone_detector_cpp', 'track_builder_cpp',
                               'parameter_bridge', 'static_transform_publisher',
                               'camera_color_classifier']),
 ]
@@ -217,7 +217,7 @@ def test_overrides_start_the_node_with_their_types(monkeypatch, exe):
 
 @pytest.mark.parametrize('source', ['gazebo', 'mid360'])
 @pytest.mark.parametrize('impl, package, executable', [
-    (None, 'lhr_perception', 'lidar_cone_detector'),
+    (None, 'lhr_lidar_cone_detector', 'lidar_cone_detector_cpp'),
     ('python', 'lhr_perception', 'lidar_cone_detector'),
     ('cpp', 'lhr_lidar_cone_detector', 'lidar_cone_detector_cpp')])
 def test_detector_switch_preserves_contract(monkeypatch, source, impl, package, executable):
@@ -231,8 +231,10 @@ def test_detector_switch_preserves_contract(monkeypatch, source, impl, package, 
     py_context, py_nodes = _launch(monkeypatch, perception='lidar', lidar_source=source,
                                    detector_impl='python')
     (python,) = [n for n in py_nodes if n._Node__node_name == 'lidar_cone_detector']
-    assert (evaluate_parameters(context, node._Node__parameters)
-            == evaluate_parameters(py_context, python._Node__parameters))
+    (expected,) = evaluate_parameters(py_context, python._Node__parameters)
+    if impl != 'python':
+        expected = dict(expected, trace_replay_lineage=False)
+    assert evaluate_parameters(context, node._Node__parameters) == (expected,)
 
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
@@ -247,8 +249,10 @@ def test_track_builder_impl_swaps_only_the_executable(monkeypatch, perception, i
     py_context, py_nodes = _launch(monkeypatch, perception=perception,
                                    track_builder_impl='python')
     (python,) = [n for n in py_nodes if n.node_package == 'lhr_track_builder']
-    assert (evaluate_parameters(context, node._Node__parameters)
-            == evaluate_parameters(py_context, python._Node__parameters))
+    (expected,) = evaluate_parameters(py_context, python._Node__parameters)
+    if impl != 'python':
+        expected = dict(expected, trace_replay_lineage=False)
+    assert evaluate_parameters(context, node._Node__parameters) == (expected,)
 
 
 def _remap_text(node):
@@ -268,8 +272,25 @@ def test_pursuit_impl_swaps_only_the_executable(monkeypatch, perception, impl, e
     py_context, py_nodes = _launch(
         monkeypatch, perception=perception, fault='cmd_nan', pursuit_impl='python')
     (python,) = [n for n in py_nodes if n.node_package == 'lhr_control']
-    assert (evaluate_parameters(context, node._Node__parameters)
-            == evaluate_parameters(py_context, python._Node__parameters))
+    (expected,) = evaluate_parameters(py_context, python._Node__parameters)
+    if impl != 'python':
+        expected = dict(expected, trace_replay_lineage=False)
+    assert evaluate_parameters(context, node._Node__parameters) == (expected,)
     remaps = _remap_text(node)
     assert remaps == _remap_text(python)
     assert ('/lhr/vehicle/cmd', '/lhr/vehicle/cmd_raw') in remaps
+
+
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+@pytest.mark.parametrize('impl', ['cpp', 'python'])
+def test_replay_trace_reaches_cpp_track_builder_and_pursuit(monkeypatch, perception, impl):
+    context, nodes = _launch(
+        monkeypatch, perception=perception, track_builder_impl=impl, pursuit_impl=impl,
+        trace_replay_lineage='true')
+    for package in ('lhr_track_builder', 'lhr_control'):
+        (node,) = [n for n in nodes if n.node_package == package]
+        (params,) = evaluate_parameters(context, node._Node__parameters)
+        if impl == 'cpp':
+            assert params['trace_replay_lineage'] is True
+        else:
+            assert 'trace_replay_lineage' not in params

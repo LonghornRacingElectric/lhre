@@ -26,6 +26,63 @@ Point transform_point(const Point & p, const Eigen::Isometry3d & transform)
   return out;
 }
 
+// Moves base_link points to map. Without deskew, every point takes base_to_map. With it, each
+// takes the base pose at its own time. Between the poses at the first and last point time, the
+// base moves at a constant rate, in a line and about one rotation axis, as deskew_to_map in the
+// Python node.
+class PointRegistration
+{
+public:
+  PointRegistration(
+    const Eigen::Isometry3d & base_to_map, const std::optional<Deskew> & deskew, std::size_t points)
+  : base_to_map_(&base_to_map), moving_(deskew.has_value())
+  {
+    if (
+      deskew && (deskew->times_ns.size() != points || deskew->first_ns < 0 ||
+                 deskew->last_ns < deskew->first_ns || !deskew->first.matrix().allFinite() ||
+                 !deskew->last.matrix().allFinite())) {
+      throw std::invalid_argument(
+        "Deskew needs one time for each point, 0 <= first_ns <= last_ns and finite poses");
+    }
+    if (deskew) {
+      times_ns_ = deskew->times_ns;
+      first_ns_ = static_cast<double>(deskew->first_ns);
+      span_ns_ = static_cast<double>(deskew->last_ns - deskew->first_ns);
+      rotation_ = Eigen::Quaterniond(deskew->first.linear());
+      turn_ = Eigen::AngleAxisd(rotation_.conjugate() * Eigen::Quaterniond(deskew->last.linear()));
+      start_ = deskew->first.translation();
+      travel_ = deskew->last.translation() - deskew->first.translation();
+    }
+  }
+
+  // Each point's time, or none without deskew.
+  std::span<const double> times_ns() const { return times_ns_; }
+
+  Point to_map(const Point & point, double time_ns) const
+  {
+    if (!moving_) {
+      return transform_point(point, *base_to_map_);
+    }
+    const double fraction = span_ns_ > 0.0 ? (time_ns - first_ns_) / span_ns_ : 0.0;
+    const Eigen::Quaterniond rotation =
+      rotation_ * Eigen::Quaterniond(Eigen::AngleAxisd(fraction * turn_.angle(), turn_.axis()));
+    const Eigen::Vector3d out =
+      rotation * Eigen::Vector3d(point[0], point[1], point[2]) + start_ + fraction * travel_;
+    return {out.x(), out.y(), out.z()};
+  }
+
+private:
+  const Eigen::Isometry3d * base_to_map_;
+  bool moving_;
+  std::span<const double> times_ns_;
+  double first_ns_ = 0.0;
+  double span_ns_ = 0.0;
+  Eigen::Quaterniond rotation_ = Eigen::Quaterniond::Identity();
+  Eigen::AngleAxisd turn_ = Eigen::AngleAxisd::Identity();
+  Eigen::Vector3d start_ = Eigen::Vector3d::Zero();
+  Eigen::Vector3d travel_ = Eigen::Vector3d::Zero();
+};
+
 int confirmations(const DetectorConfig & config)
 {
   if (
@@ -83,7 +140,7 @@ DetectorCore::DetectorCore(const DetectorConfig & config)
 
 int DetectorCore::process(
   std::span<const float> xyz, std::int64_t stamp_ns, const Eigen::Isometry3d & sensor_to_base,
-  const Eigen::Isometry3d & base_to_map)
+  const Eigen::Isometry3d & base_to_map, const std::optional<Deskew> & deskew)
 {
   if (xyz.size() % 3 != 0) {
     throw std::invalid_argument("xyz must contain complete point triples");
@@ -91,11 +148,16 @@ int DetectorCore::process(
   if (!sensor_to_base.matrix().allFinite() || !base_to_map.matrix().allFinite()) {
     throw std::invalid_argument("Transforms must be finite");
   }
+  const PointRegistration registration(base_to_map, deskew, xyz.size() / 3);
+  const auto times = registration.times_ns();
   base_.clear();
   base_.reserve(xyz.size() / 3);
+  base_times_ns_.clear();
   for (std::size_t i = 0; i < xyz.size(); i += 3) {
     const Point point{xyz[i], xyz[i + 1], xyz[i + 2]};
-    if (!std::isfinite(point[0]) || !std::isfinite(point[1]) || !std::isfinite(point[2])) {
+    if (
+      !std::isfinite(point[0]) || !std::isfinite(point[1]) || !std::isfinite(point[2]) ||
+      (!times.empty() && !std::isfinite(times[i / 3]))) {
       continue;
     }
     // NumPy compares float32 z with the limits rounded to float32, so this does too.
@@ -105,6 +167,7 @@ int DetectorCore::process(
       continue;
     }
     base_.push_back(transform_point(point, sensor_to_base));
+    base_times_ns_.push_back(times.empty() ? 0.0 : times[i / 3]);
   }
   const double sensor_x = sensor_to_base.translation().x();
   const double sensor_y = sensor_to_base.translation().y();
@@ -121,11 +184,17 @@ int DetectorCore::process(
   }
   const bool use_plane = plane && last_ground->valid();
   const double scale = use_plane ? last_ground->scale() : 0.0;
+  // Read the optional once, out of the loop. clang-tidy's optional check loses it in the loop.
+  const GroundPlane * ground = use_plane ? &*last_ground : nullptr;
+  // The filters work in base_link at each point's own time, where the car box and the ground
+  // do not move.
   std::vector<Point> mapped;
   mapped.reserve(base_.size());
+  auto time_ns = base_times_ns_.cbegin();
   for (const Point & point : base_) {
+    const double point_time_ns = *time_ns++;
     if (!sensor_heights_) {
-      const double z = use_plane ? last_ground->height_above(point, scale) : point[2];
+      const double z = ground != nullptr ? ground->height_above(point, scale) : point[2];
       if (!(z > config_.ground_z_min) || !(z < config_.ground_z_max)) {
         continue;
       }
@@ -139,7 +208,7 @@ int DetectorCore::process(
     const double dy = point[1] - sensor_y;
     const double distance = std::sqrt(dx * dx + dy * dy);
     if (distance > config_.min_range && distance < config_.max_range) {
-      mapped.push_back(transform_point(point, base_to_map));
+      mapped.push_back(registration.to_map(point, point_time_ns));
     }
   }
   const auto clusters = cluster(stack_scan(stamp_ns, std::move(mapped)));

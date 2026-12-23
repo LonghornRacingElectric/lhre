@@ -355,9 +355,15 @@ header stamps, which are capture times, so a bag recorded at 0.3x real time
 still plays at 1x. It overwrites each stamp with the wall-clock time it is
 due (it goes out within 1 to 5 ms of that), so freshness checks and
 scan-time TF lookups see live data and an image keeps its camera_info's
-stamp. A real driver publishes some time after capture; the player does
-not model that delay. It publishes the raw bytes without deserializing
-them. The recorder kept only 23% (autocross) and 16% (skidpad) of the
+stamp. A cloud's point times move with its stamp, because the detector's
+[deskew](../../ros2/src/lhr_perception/README.md#deskew) drops a cloud whose
+point times are more than 1 s from its stamp. A real driver publishes some
+time after capture; the player does not model that delay. A 10/4 cloud is
+stamped at its first point, so the player sends it about 100 ms before its
+last point time. The detector then holds it until the odometry passes that
+time. The runs in this campaign were made before the deskew. The player
+deserializes only the clouds and publishes the raw bytes of everything else.
+The recorder kept only 23% (autocross) and 16% (skidpad) of the
 30 Hz frames under rendering load, so the player sends the newest recorded
 frame at a steady 30 Hz; a repeated frame costs fusion as much as a new
 one. `/lhr/vehicle/odom_truth` goes out for the first second only, to seed
@@ -434,8 +440,38 @@ runs one replay (`headroom.sh <label> <bag> <gazebo_demo args>`);
 `CAP_KHZ` pins every CPU core at that clock for it and puts the old limits
 back afterwards. That writes the cpufreq limits with sudo, so the sweep
 needs passwordless sudo (jet-sone has it).
-The report shows a dash for scans processed when the detector provides no
-Python callback trace. The dash means the count is unavailable.
+The report counts distinct processed scan stamps in the replay window.
+A dash means the report has no samples for that metric.
 Change the power mode with `sudo nvpmodel -m 0` (MAXN) or `-m 2` (30 W) and
 a reboot, then check that `nvpmodel -q --verbose` shows `REAL_VAL` equal to
 `CONF_VAL` ([12/2 writeup](../2026-12-02-jetson-orin-benchmark/README.md#power-modes)).
+
+## Trace C++ replay lineage
+
+The callback logs cover Python nodes only. To measure the scan-to-command age
+with C++ nodes, pass `trace_replay_lineage:=true` to `headroom.sh`. Then each
+C++ stage logs the stamp of its input and of its output:
+
+| Line | Node | Input | Output |
+| --- | --- | --- | --- |
+| `LHR_HEADROOM_SCAN` | detector | processed scan | cone map |
+| `LHR_HEADROOM_PATH` | track builder, skidpad planner | cone map | path |
+| `LHR_HEADROOM_CMD` | pursuit | path | command |
+
+A zero stamp means that the output had no input, or that the stage published
+no output. The report starts at each command that `probe.py` received, and
+follows the stamps back to the scan. It gives no age to a command with a
+missing link, with a stamp that two inputs share, or with no target on a path.
+
+A run can mix Python and C++ nodes. For a Python stage, the report uses the
+callback logs. `cbtime` also records three topics that name the input:
+
+- `/lhr/sensor/cones_detected/scan_received`: the scan behind each map. The
+  detector can process an older scan while the newest one waits for its pose
+  ([#403](https://github.com/LonghornRacingElectric/lhre/pull/403)).
+- `/lhr/skidpad/layout`: the map that last moved the skidpad layout.
+- `/lhr/control/lookahead`: the commands that follow a path.
+
+Recordings from before 12/23 do not have these rows. For them, the report uses
+the newest scan and map, and counts stop commands while pursuit holds a path.
+So do not compare the ages of an old Python recording with a C++ run.

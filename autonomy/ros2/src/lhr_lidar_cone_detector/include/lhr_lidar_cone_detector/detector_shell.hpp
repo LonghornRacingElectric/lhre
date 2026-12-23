@@ -23,8 +23,12 @@ namespace lhr_lidar_cone_detector
 
 Eigen::Isometry3d transform_matrix(const geometry_msgs::msg::Transform & transform);
 
-// Validate the cloud before decoding finite XYZ points into reusable storage.
-void cloud_to_xyz(const sensor_msgs::msg::PointCloud2 & cloud, std::vector<float> & out);
+// Validate the cloud before decoding finite XYZ points into reusable storage. With times, also
+// decode each kept point's float64 "timestamp" field, the Mid-360 driver's time in ns, and drop
+// points whose time is not finite. A cloud without the field leaves times empty.
+void cloud_to_xyz(
+  const sensor_msgs::msg::PointCloud2 & cloud, std::vector<float> & out,
+  std::vector<double> * times = nullptr);
 
 visualization_msgs::msg::MarkerArray make_markers(
   const std::vector<std::array<double, 3>> & cones, const std::vector<int> & sides,
@@ -62,10 +66,12 @@ private:
 
   Eigen::Isometry3d configured_mount_ = Eigen::Isometry3d::Identity();
   DetectorCore core_;
+  const bool trace_replay_lineage_;
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::unique_ptr<tf2_ros::TransformListener> tf_listener_;
   std::deque<PendingScan> pending_;
   std::vector<float> xyz_;
+  std::vector<double> times_;
   std::vector<std::string> published_namespaces_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr detected_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr debug_pub_;

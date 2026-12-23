@@ -1,6 +1,7 @@
 #pragma once
 
 #include <ackermann_msgs/msg/ackermann_drive_stamped.hpp>
+#include <cstdint>
 #include <nav_msgs/msg/odometry.hpp>
 #include <nav_msgs/msg/path.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -37,6 +38,8 @@ private:
   void on_timer();
 
   PursuitCore core_;
+  const bool trace_replay_lineage_;
+  std::int64_t path_header_ns_{0};
   std::vector<Point> points_;
   // Throttles the warnings on the steady clock, not on sim time.
   rclcpp::Clock steady_clock_{RCL_STEADY_TIME};
