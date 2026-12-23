@@ -307,7 +307,11 @@ class LidarConeDetector(Node):
                     sensor_to_base = self._tf_buffer.lookup_transform(
                         'base_link', cloud.header.frame_id, stamp)
                 base_to_map = self._tf_buffer.lookup_transform('map', 'base_link', stamp)
-            except TransformException as caught:
+                # tf2 refuses a NaN pose but stores an infinite one. Refuse
+                # it here, or it raises from the timer and stops the node.
+                for transform in (sensor_to_base, base_to_map):
+                    rigid_transform_matrix(transform.transform)
+            except (TransformException, ValueError) as caught:
                 error = caught
                 continue
             for _ in range(index + 1):
