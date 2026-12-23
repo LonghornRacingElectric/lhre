@@ -52,7 +52,8 @@ lengths are not in the interface, so the wrapper reads them from the bus.
 The wrapper measures the rear-axle point and the IMU mount from the sprung CG,
 `pVehicle.chassis.frame.mass.rCM`, because `chassisFrame` sits there. Do not
 use `chassisReferencePosition` for this. It only places the car at the start,
-lower than the design position by the static tire deflection.
+lower than the design position by the static tire deflection. On our car, the
+two are 41 mm apart to the side.
 
 The wrapper exports spring length, not travel. Travel needs a reference
 length, and the length at rest depends on where the solver settles the car.
@@ -71,6 +72,57 @@ Output includes:
 - `OrionFMI.fmu`, compiled for the build container's Linux CPU architecture.
 - `provenance.json`, schema `lhre.fmu.v1`, with artifact, canonical vehicle,
   tire, generated-record and wrapper hashes plus BobSim and BobLib commits.
+
+### Lite FMU
+
+`make fmu-lite` builds the same car with BobLib's compact chassis
+(`VehicleFMICompact`) and writes it to `out/fmu-lite/`. `out/fmu/` does not
+change. The Lite FMU has the same file name, inputs, outputs, units and
+provenance as the Orion FMU, so `FmuPlant` loads either one from its path.
+`provenance.json` records the choice in `vehicle_model`: `assembled` or `lite`.
+
+Both FMUs have the same masses, geometry, tires, aero, driveline and controls,
+from `vehicle/vehicle.yml`. The Orion FMU solves every suspension joint. The
+Lite FMU computes the suspension from four arm angles and the frame twist. The
+Orion FMU stays the default and the reference.
+
+`make fmu-compare` drives both FMUs with the same commands and fails when they
+differ by more than the limits in `tools/compare_fmu.py`. The maneuvers are a
+slalom, two hard stops with a relaunch, an emergency stop in a corner, a
+full-pedal launch and a spin. The comparison refuses two FMUs that are not the
+two models of one car, a car that hardly moves, and an output that is not a
+number. It uses a solver tolerance of 1e-8, so that it compares the models and
+not the solver errors. `FmuPlant` uses 1e-6. CI runs it in the job
+**Lite FMU** when the car, BobSim or the FMU tools change.
+
+The Lite FMU stops with an error when a lower arm leaves -0.14 to 0.18 rad,
+because BobLib fits the bellcrank and bar geometry over that range. The
+comparison fails when a maneuver uses more than 90% of the range. The road in
+both FMUs is flat, so no curb or bump adds to the travel.
+
+### Numbers that the FMUs do not use
+
+These numbers in `vehicle/vehicle.yml` change nothing in either FMU. A test
+finds the first group. The second group reaches the generated records, but no
+BobLib model reads it there.
+
+| Number | Why |
+| ------ | --- |
+| `pDriveline.diff_T_capacity_max`, `diff_clutchEffectiveRadius`, `diff_w_transition`, `diff_c_viscous` | BobLib's clutch differential has no field for them. It uses the preload, the two lock fractions and the friction ratio. |
+| `pDriveline.halfshaftLeftJEquivalent`, `halfshaftRightJEquivalent` | BobLib's record has no field for them. The halfshafts keep BobLib's 0.02 kg m², which is also our value. |
+| `pMotor.rpm_max_peak`, `pMotor.Vdc_max` | The motor model has no speed limit and no voltage limit. Above 6500 rpm (about 41 m/s), the FMUs still give torque and our motor does not. |
+| `pVCU.regenTorqueLimit` | The VCU in the FMUs does not use regenerative braking. |
+| `rear.steering.rack_travel_per_rev_m` | The rear rack does not move. |
+| `front` and `rear` `rim_radius_ratio`, `rim_width_ratio` | They only set the size of the drawn rim. |
+
+The aero map also does not change with ride height, because our reference
+points are above its grids. The FMUs then use the corner of the map: 304 N of
+downforce at 15 m/s. See
+[aero ride-height references](bobsim.md#aero-ride-height-references).
+
+The tire file sets the rolling resistance (`QSY1`, `QSY2`) and the relaxation
+length (`PTX1`, `PTY1`) to 0. The FMUs then have no rolling resistance. They
+use BobLib's default relaxation length.
 
 ### Build for ARM (the Orin)
 

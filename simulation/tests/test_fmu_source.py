@@ -84,6 +84,24 @@ def test_orion_imu_reads_specific_force_at_its_mount_in_the_chassis_frame():
         assert f'imuAngularRate{axis} = chassis.bodyAngularVelocity[{index}];' in model
 
 
+def test_lite_changes_only_the_vehicle_behind_the_same_wrapper():
+    """FmuPlant can then load either artifact."""
+    reference = model_text('FixtureVehicle', .5)
+    lite = model_text('FixtureVehicle', .5, 'lite')
+    assert lite != reference
+    assert lite == reference.replace('Standards.VehicleFMI(', 'Standards.VehicleFMICompact(')
+
+
+def test_lite_starts_at_the_design_position_of_our_car():
+    """A start pose with numbers in it would belong to BobLib's default car."""
+    entry = (BOBLIB/'BobLib/Experiments/Standards/VehicleFMICompact.mo').read_text()
+    assert re.search(r'extends VehicleFMI\(redeclare model ChassisModel = BobLib\.Chassis\.Compact\);', entry)
+    for chassis in ('Compact', 'DoubleWishbone'):
+        text = (BOBLIB/f'BobLib/Chassis/{chassis}.mo').read_text()
+        assert re.search(r'chassisReferencePosition = BobLib\.Chassis\.Internal\.startPosition\(\s*'
+                         r'pChassis\.frame\.mass\.rCM', text), chassis
+
+
 def repository(path, content):
     path.mkdir(parents=True)
     subprocess.run(['git', 'init', '-q', str(path)], check=True)

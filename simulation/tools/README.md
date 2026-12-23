@@ -9,7 +9,10 @@ vehicle identity. `provenance.py`, `invalidation.py` and `readme.py` manage
 study records and their published summaries. Their contracts are in
 [studies](../docs/studies.md) and [tests](../docs/tests.md).
 
-`build_fmu.py` implements `make fmu`. It generates canonical vehicle records
+`compare_fmu.py` implements `make fmu-compare`. It drives the Orion and Lite
+FMUs with the same commands and checks the differences against its limits.
+
+`build_fmu.py` implements `make fmu` and `make fmu-lite`. It generates canonical vehicle records
 in temporary build space and imports the pinned upstream exporter. The wrapper exports rear-axle state,
 chassis IMU readings and four wheel hub speeds. Source
 checkout, nested record bindings, package-order staging, artifact identity and native test steps are in [FMU](../docs/fmu.md).
