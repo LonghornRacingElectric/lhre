@@ -1,15 +1,20 @@
-"""Replay both EKF cores on the same odometry seed, IMU, wheels, and timer ticks."""
+"""Replay the EKF core on a recorded odometry seed, IMU, wheels, and timer ticks."""
 
 import math
 
-from lhr_state_estimation.ekf import EkfCore, IDX_V, IDX_X, IDX_Y, IDX_YAW, IDX_YAW_RATE
-from lhr_state_estimation.ekf_node import quat_to_yaw
-import lhr_state_estimation_core
+from lhr_state_estimation_core import (
+    EkfConfig, EkfCore, IDX_V, IDX_X, IDX_Y, IDX_YAW, IDX_YAW_RATE)
 from lhr_vehicle import load_vehicle
 
 
+def quat_to_yaw(q) -> float:
+    """Extract the yaw angle (rad) from a quaternion."""
+    return math.atan2(2.0 * (q.w * q.z + q.x * q.y),
+                      1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+
+
 class _Replay:
-    """Compare the fields published from one core's estimates."""
+    """Give the fields that the node publishes from the core's estimates."""
 
     def __init__(self, core, period_ns, frame_id, child_frame_id, publish_tf):
         self._feed = {'init_pose': core.seed_pose, 'imu': core.imu, 'wheel': core.wheels}
@@ -61,7 +66,7 @@ class _Replay:
 
 
 class EkfAdapter:
-    """Compare the Python and C++ EKF cores on recorded inputs."""
+    """Feed the EKF core what ekf_node would receive and return what it publishes."""
 
     node_name = 'ekf_node'
 
@@ -116,17 +121,10 @@ class EkfAdapter:
             return (speeds[0], speeds[1])
         raise ValueError(f'unknown input {name!r}')
 
-    def _replay(self, core):
-        return _Replay(core, self.tick_period_ns, self._frame_id,
-                       self._child_frame_id, self._publish_tf)
-
-    def python(self):
-        """Start a Python replay with a fresh filter."""
-        return self._replay(EkfCore(self._core_config, 0))
-
-    def cpp(self):
-        """Start a C++ replay with a fresh filter."""
-        config = lhr_state_estimation_core.EkfConfig()
+    def core(self):
+        """Start a replay with a fresh filter."""
+        config = EkfConfig()
         for key, value in self._core_config.items():
             setattr(config, key, value)
-        return self._replay(lhr_state_estimation_core.EkfCore(config, 0))
+        return _Replay(EkfCore(config, 0), self.tick_period_ns, self._frame_id,
+                       self._child_frame_id, self._publish_tf)

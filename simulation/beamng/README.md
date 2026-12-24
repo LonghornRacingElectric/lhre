@@ -56,6 +56,7 @@ The rest of lhre is MIT
 | `course/` | Places a cone course from `lhr_gazebo/worlds` in a level and puts Orion at its start. See [Cone courses](#cone-courses) |
 | `humandriver/` | A human-like driver that drives the showcase course on BeamNG.tech for videos, with its course data and log metrics. See [Human-like driver](humandriver/README.md) |
 | `cams/` | Drives a logged take again and films it from many cameras through the game's render views. See [Camera rig](cams/README.md) |
+| `drives/` | Records labelled test drives for the autonomy perception code: a ROS 2 bag with the ZED 2i, Mid-360, IMU and wheel speeds, and a label for each cone. See [Labelled drives](drives/README.md) |
 | `media/` | Video tools: the telemetry HUD, the effects sound, the EDL edit engine and the colour finish. See [Media tools](media/README.md) |
 | `tirerig/` | A tire rig in the game: one Orion wheel on a sled, swept in slip angle and compared with PAC2002 |
 | `photomatch/` | Compares game screenshots with photos of the car from the same camera pose. See [Photo-matched comparisons](#photo-matched-comparisons) |

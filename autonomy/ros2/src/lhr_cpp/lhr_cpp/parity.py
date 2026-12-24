@@ -1,12 +1,12 @@
 """
-Check that a C++ core matches its Python node on recorded data (ADR-020).
+Check that a C++ core still gives the outputs it gave before (ADR-020).
 
-An adapter feeds one node's core from bag messages, in the node's Python
-version and in its C++ port. The harness replays bags through both in
-lockstep: every message goes to both in record order, and if the node has a
-timer, both tick at the same simulated times between messages. Each pair of
-outputs is compared field by field within tolerances. Nothing depends on
-wall-clock time, so a run gives the same answer every time.
+An adapter feeds one node's core from bag messages. The harness replays bags
+through the core: every message in record order, and if the node has a timer,
+ticks at simulated times between messages. ``record`` keeps every output, and
+a later build's ``run`` compares its own outputs with them, field by field
+within tolerances. Nothing depends on wall-clock time, so a run gives the
+same answer every time.
 
 An adapter is a class like this one::
 
@@ -18,14 +18,17 @@ An adapter is a class like this one::
 
         def __init__(self, params): ...           # the node's parameters
         def decode(self, name, msg): ...          # message to core input
-        def python(self): ...                     # Python implementation
-        def cpp(self): ...                        # C++ implementation
+        def core(self): ...                       # a fresh C++ core
 
-An implementation has ``feed(name, data, stamp_ns)`` and, if the adapter has
-a timer, ``tick(stamp_ns)``, each returning that step's output or None.
-``decode`` is shared, so the comparison covers the cores, not message
+A core has ``feed(name, data, stamp_ns)`` and, if the adapter has a timer,
+``tick(stamp_ns)``, each returning that step's output or None. ``decode``
+is Python, so the comparison covers the core, not the shell's message
 decoding, which the shell's own tests cover. Outputs are plain data: dicts,
 lists, tuples, numbers, strings, None and NumPy arrays.
+
+A test can't keep every output of a run in git. ``fingerprint`` reduces them
+to a sum for each few values and some hashes, and ``check_golden`` compares
+those with a golden file.
 
 Run it as ``ros2 run lhr_cpp parity``; ``--help`` lists the options.
 """
@@ -33,14 +36,18 @@ Run it as ``ros2 run lhr_cpp parity``; ``--help`` lists the options.
 import argparse
 import copy
 import dataclasses
+import hashlib
 import importlib
 import json
 import math
 import numbers
+import os
 import pathlib
+import random
 import re
 import sys
 import traceback
+import typing
 
 from lhr_cpp import bags
 import numpy as np
@@ -49,18 +56,18 @@ import yaml
 
 @dataclasses.dataclass(frozen=True)
 class Tolerance:
-    """How far two floats may differ: ``|python - cpp| <= absolute + relative * |python|``."""
+    """How far two floats may differ: ``|old - new| <= absolute + relative * |old|``."""
 
     absolute: float = 0.0
     relative: float = 0.0
 
-    def allows(self, python, cpp):
-        """Return whether ``cpp`` is close enough to ``python``."""
-        if math.isnan(python) or math.isnan(cpp):
-            return math.isnan(python) and math.isnan(cpp)
-        if math.isinf(python) or math.isinf(cpp):
-            return python == cpp
-        return abs(python - cpp) <= self.absolute + self.relative * abs(python)
+    def allows(self, reference, output):
+        """Return whether ``output`` is close enough to ``reference``."""
+        if math.isnan(reference) or math.isnan(output):
+            return math.isnan(reference) and math.isnan(output)
+        if math.isinf(reference) or math.isinf(output):
+            return reference == output
+        return abs(reference - output) <= self.absolute + self.relative * abs(reference)
 
 
 def _normalize(path):
@@ -70,7 +77,7 @@ def _normalize(path):
 
 class Tolerances:
     """
-    Float tolerances by output field, exact unless a port says otherwise.
+    Float tolerances by output field, exact unless a package says otherwise.
 
     Field paths look like ``cones[*].x``: dict keys joined by dots and list
     indices written ``[*]``. A field takes the tolerance of the longest path
@@ -127,8 +134,8 @@ def _number(value):
     return value if isinstance(value, numbers.Real) else None
 
 
-def _same_kind(python, cpp, kinds):
-    return isinstance(python, kinds) and isinstance(cpp, kinds)
+def _same_kind(reference, output, kinds):
+    return isinstance(reference, kinds) and isinstance(output, kinds)
 
 
 class _Comparison:
@@ -139,61 +146,65 @@ class _Comparison:
         self.problems = []
         self.max_error = {}
 
-    def _problem(self, path, detail, python, cpp):
-        self.problems.append((path or '(output)', detail, python, cpp))
+    def _problem(self, path, detail, reference, output):
+        self.problems.append((path or '(output)', detail, reference, output))
 
     def _error(self, path, error):
         key = _normalize(path) or '(output)'
         self.max_error[key] = max(self.max_error.get(key, 0.0), error)
 
-    def compare(self, python, cpp, path=''):
-        if isinstance(python, np.ndarray) or isinstance(cpp, np.ndarray):
-            self._arrays(np.asarray(python), np.asarray(cpp), path)
-        elif isinstance(python, dict) and isinstance(cpp, dict):
-            if set(python) != set(cpp):
-                self._problem(path, f'keys differ: only Python {sorted(set(python) - set(cpp))},'
-                                    f' only C++ {sorted(set(cpp) - set(python))}', python, cpp)
+    def compare(self, reference, output, path=''):
+        if isinstance(reference, np.ndarray) or isinstance(output, np.ndarray):
+            self._arrays(np.asarray(reference), np.asarray(output), path)
+        elif isinstance(reference, dict) and isinstance(output, dict):
+            if set(reference) != set(output):
+                self._problem(path, f'keys differ: only the reference has '
+                                    f'{sorted(set(reference) - set(output))}, only this run has '
+                                    f'{sorted(set(output) - set(reference))}', reference, output)
                 return
-            for key in python:
-                self.compare(python[key], cpp[key], f'{path}.{key}' if path else str(key))
-        elif isinstance(python, (list, tuple)) and isinstance(cpp, (list, tuple)):
-            if len(python) != len(cpp):
-                self._problem(path, f'length {len(python)} in Python, {len(cpp)} in C++',
-                              python, cpp)
+            for key in reference:
+                self.compare(reference[key], output[key], f'{path}.{key}' if path else str(key))
+        elif isinstance(reference, (list, tuple)) and isinstance(output, (list, tuple)):
+            if len(reference) != len(output):
+                self._problem(path, f'length {len(reference)} in the reference, '
+                                    f'{len(output)} in this run', reference, output)
                 return
-            for index, (p, c) in enumerate(zip(python, cpp, strict=True)):
+            for index, (p, c) in enumerate(zip(reference, output, strict=True)):
                 self.compare(p, c, f'{path}[{index}]')
-        elif _number(python) is not None and _number(cpp) is not None:
-            self._numbers(_number(python), _number(cpp), path)
-        elif _same_kind(python, cpp, (bool, np.bool_)) or _same_kind(python, cpp, str):
-            # NumPy's bool and str come out of a Python core where the binding
-            # gives Python's: equal values of either kind match.
-            if python != cpp:
-                self._problem(path, 'values differ', python, cpp)
-        elif type(python) is not type(cpp) or python != cpp:
-            self._problem(path, 'values differ', python, cpp)
+        elif _number(reference) is not None and _number(output) is not None:
+            self._numbers(_number(reference), _number(output), path)
+        elif _same_kind(reference, output, (bool, np.bool_)) or _same_kind(reference, output, str):
+            # An adapter can give NumPy's bool and str where the reference has
+            # Python's: equal values of either kind match.
+            if reference != output:
+                self._problem(path, 'values differ', reference, output)
+        elif type(reference) is not type(output) or reference != output:
+            self._problem(path, 'values differ', reference, output)
 
-    def _numbers(self, python, cpp, path):
-        if isinstance(python, numbers.Integral) and isinstance(cpp, numbers.Integral):
-            if python != cpp:
-                self._problem(path, 'integers differ', python, cpp)
+    def _numbers(self, reference, output, path):
+        if isinstance(reference, numbers.Integral) and isinstance(output, numbers.Integral):
+            if reference != output:
+                self._problem(path, 'integers differ', reference, output)
             return
-        python, cpp = float(python), float(cpp)
-        if math.isfinite(python) and math.isfinite(cpp):
-            self._error(path, abs(python - cpp))
+        reference, output = float(reference), float(output)
+        if math.isfinite(reference) and math.isfinite(output):
+            self._error(path, abs(reference - output))
         tolerance = self.tolerances.for_path(path)
-        if not tolerance.allows(python, cpp):
-            self._problem(path, f'differ by {abs(python - cpp):.3g}, allowed '
+        if not tolerance.allows(reference, output):
+            self._problem(path, f'differ by {abs(reference - output):.3g}, allowed '
                                 f'{tolerance.absolute:.3g} + {tolerance.relative:.3g} relative',
-                          python, cpp)
+                          reference, output)
 
-    def _arrays(self, python, cpp, path):
-        if python.shape != cpp.shape:
-            self._problem(path, f'shape {python.shape} in Python, {cpp.shape} in C++',
-                          python, cpp)
+    def _arrays(self, reference, output, path):
+        # JSON keeps no shape for an array without elements.
+        if not reference.size and not output.size:
             return
-        if python.dtype.kind in 'fc' or cpp.dtype.kind in 'fc':
-            p, c = python.astype(float), cpp.astype(float)
+        if reference.shape != output.shape:
+            self._problem(path, f'shape {reference.shape} in the reference, {output.shape} in '
+                                'this run', reference, output)
+            return
+        if reference.dtype.kind in 'fc' or output.dtype.kind in 'fc':
+            p, c = reference.astype(float), output.astype(float)
             finite = np.isfinite(p) & np.isfinite(c)
             if finite.any():
                 self._error(path, float(np.max(np.abs(p[finite] - c[finite]))))
@@ -206,18 +217,18 @@ class _Comparison:
                               f'{int((~close).sum())} of {close.size} elements outside '
                               f'{tolerance.absolute:.3g} + {tolerance.relative:.3g} relative',
                               p[first], c[first])
-        elif not np.array_equal(python, cpp):
-            self._problem(path, 'arrays differ', python, cpp)
+        elif not np.array_equal(reference, output):
+            self._problem(path, 'arrays differ', reference, output)
 
 
-def compare(python, cpp, tolerances=None):
+def compare(reference, output, tolerances=None):
     """
-    Compare one output pair; return the problems as (path, detail, python, cpp).
+    Compare one output pair; return the problems as (path, detail, reference, output).
 
-    For a port's own parity tests: ``assert not compare(py_out, cpp_out)``.
+    For a package's own tests: ``assert not compare(reference, output)``.
     """
     comparison = _Comparison(tolerances or Tolerances())
-    comparison.compare(python, cpp)
+    comparison.compare(reference, output)
     return comparison.problems
 
 
@@ -228,7 +239,7 @@ def _short(value, limit=200):
 
 @dataclasses.dataclass
 class Report:
-    """What a parity run compared and what differed."""
+    """What a comparison covered and what differed."""
 
     bags: list
     messages: int = 0
@@ -252,18 +263,19 @@ class Report:
                  f' and {self.ticks} timer ticks in {len(self.bags)} bag(s),'
                  f' {self.mismatched} differ']
         if self.outputs == 0:
-            lines.append('  nothing was compared: no implementation produced an output')
+            lines.append('  nothing was compared: neither run produced an output')
         if self.skipped:
             first = self.skips[0]
-            lines.append(f'  {self.skipped} messages skipped, refused by the decoder as both'
-                         f" nodes would; first {first['source']} at {first['stamp_ns']} ns in"
+            lines.append(f'  {self.skipped} messages skipped, refused by the decoder as the'
+                         f" node would; first {first['source']} at {first['stamp_ns']} ns in"
                          f" {first['bag']}: {first['reason']}")
         for path, error in sorted(self.max_error.items()):
-            lines.append(f'  max |python - cpp| {path}: {error:.3g}')
+            lines.append(f'  max |reference - output| {path}: {error:.3g}')
         for problem in self.problems:
-            lines.append(f"  output {problem['output']} ({problem['source']} at"
+            lines.append(f"  output {problem['number']} ({problem['source']} at"
                          f" {problem['stamp_ns']} ns in {problem['bag']}): {problem['path']}"
-                         f" {problem['detail']}; Python {problem['python']}, C++ {problem['cpp']}")
+                         f" {problem['detail']}; reference {problem['reference']}, this run"
+                         f" {problem['output']}")
         if self.mismatched > len(self.problems):
             lines.append(f'  ...and {self.mismatched - len(self.problems)} more differing outputs')
         return '\n'.join(lines)
@@ -275,27 +287,26 @@ class Report:
         return data
 
 
-def _step(report, tolerances, bag, source, stamp, python_out, cpp_out, max_problems):
-    if python_out is None and cpp_out is None:
-        return
+def _compare_step(report, tolerances, step, reference, output, max_problems):
     report.outputs += 1
-    if python_out is None or cpp_out is None:
-        who = 'Python' if cpp_out is None else 'C++'
-        problems = [('(output)', f'only {who} produced an output', python_out, cpp_out)]
+    if reference is None or output is None:
+        who = 'the reference' if output is None else 'this run'
+        problems = [('(output)', f'only {who} produced an output', reference, output)]
     else:
         comparison = _Comparison(tolerances)
-        comparison.compare(python_out, cpp_out)
+        comparison.compare(reference, output)
         problems = comparison.problems
         for path, error in comparison.max_error.items():
             report.max_error[path] = max(report.max_error.get(path, 0.0), error)
     if not problems:
         return
     report.mismatched += 1
-    for path, detail, python, cpp in problems[:3]:
+    for path, detail, expected, actual in problems[:3]:
         if len(report.problems) < max_problems:
             report.problems.append({
-                'bag': str(bag), 'output': report.outputs, 'source': source, 'stamp_ns': stamp,
-                'path': path, 'detail': detail, 'python': _short(python), 'cpp': _short(cpp)})
+                'bag': report.bags[step.bag], 'number': report.outputs, 'source': step.source,
+                'stamp_ns': step.stamp_ns, 'path': path, 'detail': detail,
+                'reference': _short(expected), 'output': _short(actual)})
 
 
 # The input name the harness reads /clock under in sim-time runs.
@@ -362,43 +373,309 @@ def replay_events(adapter, bag, sim_time=False, budget=None):
         yield ('feed', name, msg, stamp)
 
 
-def run(adapter, bag_paths, tolerances=None, limit=None, max_problems=20, sim_time=False):
-    """
-    Replay bags through both implementations of an adapter and compare them.
+class Step(typing.NamedTuple):
+    """One replay step that gave an output. ``index`` counts every step of the run."""
 
-    Each bag starts fresh implementations, as a node restart would; the
-    steps and their times are replay_events'. ``limit`` caps the messages
-    read across all bags. Raises ValueError if a bag lacks a required input
-    topic, or /clock with ``sim_time``.
+    index: int
+    bag: int
+    source: str
+    stamp_ns: int
+    output: object
+
+
+@dataclasses.dataclass
+class Recording:
+    """The outputs of one replay, and what it was fed."""
+
+    bags: list
+    messages: int = 0
+    ticks: int = 0
+    skipped: int = 0
+    skips: list = dataclasses.field(default_factory=list)
+    steps: list = dataclasses.field(default_factory=list)
+
+    def outputs(self):
+        """Return the outputs alone, in order."""
+        return [step.output for step in self.steps]
+
+    def save(self, path):
+        """Write the recording as JSON. Floats keep every bit."""
+        pathlib.Path(path).write_text(json.dumps(
+            {**vars(self), 'steps': [step._asdict() for step in self.steps]}, default=_plain))
+
+    @classmethod
+    def load(cls, path):
+        """Read what ``save`` wrote."""
+        data = json.loads(pathlib.Path(path).read_text())
+        try:
+            return cls(**{**data, 'steps': [Step(**step) for step in data['steps']]})
+        except (KeyError, TypeError):
+            raise ValueError(f'{path} is not a recording from --record') from None
+
+
+def _plain(value):
+    """Turn NumPy values into what JSON can hold."""
+    if isinstance(value, (np.ndarray, np.generic)):
+        return value.tolist()
+    raise TypeError(f'an output holds a {type(value).__name__}, which is not plain data')
+
+
+def _text_keys(value):
+    """Give each dict key the text that ``save`` gives it, such as "7" for a cone id."""
+    if isinstance(value, dict):
+        return {key if isinstance(key, str) else json.dumps(key): _text_keys(held)
+                for key, held in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_text_keys(held) for held in value]
+    return value
+
+
+def record(adapter, bag_paths, limit=None, max_skips=20, sim_time=False):
     """
-    tolerances = tolerances or Tolerances()
-    report = Report(bags=[str(path) for path in bag_paths])
-    for bag in bag_paths:
-        python, cpp = adapter.python(), adapter.cpp()
-        budget = None if limit is None else limit - report.messages
-        for step in replay_events(adapter, bag, sim_time, budget):
+    Replay bags through an adapter's core and return its outputs.
+
+    Each bag starts a fresh core, as a node restart would; the steps and
+    their times are replay_events'. ``limit`` caps the messages read across
+    all bags. Raises ValueError if a bag lacks a required input topic, or
+    /clock with ``sim_time``.
+    """
+    recording = Recording(bags=[str(path) for path in bag_paths])
+    index = 0
+    for bag_index, bag in enumerate(bag_paths):
+        core = adapter.core()
+        budget = None if limit is None else limit - recording.messages
+        for index, step in enumerate(replay_events(adapter, bag, sim_time, budget), index + 1):
             if step[0] == 'tick':
-                stamp = step[1]
-                report.ticks += 1
-                _step(report, tolerances, bag, 'tick', stamp, python.tick(stamp),
-                      cpp.tick(stamp), max_problems)
-                continue
-            _, name, msg, stamp = step
-            report.messages += 1
-            try:
-                data = adapter.decode(name, msg)
-            except ValueError as error:
-                # The adapter rejects this input before either replay sees it.
-                report.skipped += 1
-                if len(report.skips) < max_problems:
-                    report.skips.append({'bag': str(bag), 'source': name, 'stamp_ns': stamp,
-                                         'reason': str(error)})
-                continue
-            # The Python side gets a copy, so neither can change the other's input.
-            _step(report, tolerances, bag, name, stamp,
-                  python.feed(name, copy.deepcopy(data), stamp), cpp.feed(name, data, stamp),
-                  max_problems)
+                source, stamp = step
+                recording.ticks += 1
+                output = core.tick(stamp)
+            else:
+                _, source, msg, stamp = step
+                recording.messages += 1
+                try:
+                    data = adapter.decode(source, msg)
+                except ValueError as error:
+                    # The adapter rejects this input before the core sees it.
+                    recording.skipped += 1
+                    if len(recording.skips) < max_skips:
+                        recording.skips.append({'bag': str(bag), 'source': source,
+                                                'stamp_ns': stamp, 'reason': str(error)})
+                    continue
+                output = core.feed(source, data, stamp)
+            if output is not None:
+                # A core may reuse what it returns, so keep a copy.
+                recording.steps.append(
+                    Step(index, bag_index, source, stamp, copy.deepcopy(output)))
+    return recording
+
+
+def run(adapter, bag_paths, reference, tolerances=None, limit=None, max_problems=20,
+        sim_time=False):
+    """
+    Replay bags through an adapter's core and compare with an earlier recording.
+
+    ``reference`` is the Recording of the same bags, parameters and options.
+    Raises ValueError if it was fed other steps, because its outputs then say
+    nothing about this core, and for the same reasons as ``record``.
+    """
+    new = record(adapter, bag_paths, limit, max_problems, sim_time)
+    fed = (len(reference.bags), reference.messages, reference.ticks)
+    if fed != (len(new.bags), new.messages, new.ticks):
+        raise ValueError(
+            f'the reference has {fed[0]} bag(s), {fed[1]} messages and {fed[2]} ticks, and this '
+            f'run {len(new.bags)}, {new.messages} and {new.ticks}: record it from the same bags, '
+            'parameters and options')
+    report = Report(bags=new.bags, messages=new.messages, ticks=new.ticks, skipped=new.skipped,
+                    skips=new.skips)
+    before = {step.index: step for step in reference.steps}
+    after = {step.index: step for step in new.steps}
+    for index in sorted(before.keys() | after.keys()):
+        old, now = before.get(index), after.get(index)
+        _compare_step(report, tolerances or Tolerances(), now or old,
+                      old and _text_keys(old.output), now and _text_keys(now.output), max_problems)
     return report
+
+
+# A golden file keeps one weighted sum for each block of this many values.
+BLOCK = 32
+
+
+def _signed_weights(count=1024):
+    """
+    Return random weights from 0.5 to 1 in size, half of them negative.
+
+    In a plain sum, two swapped values would cancel, and so would an error that
+    has the opposite sign on the other side of a circle.
+    """
+    draw = random.Random(382)
+    values = [draw.random() for _ in range(count)]
+    return np.array([0.5 + value if value < 0.5 else -value for value in values])
+
+
+_WEIGHTS = _signed_weights()
+
+
+class _Field:
+    """What a fingerprint keeps of one field."""
+
+    def __init__(self):
+        self.count = 0
+        self.places, self.floats, self.outputs = [], [], []
+        self.exact = hashlib.sha256()
+
+    def add(self, value, output=0):
+        """Add the next value of the field, which output number ``output`` holds."""
+        number = _number(value)
+        if number is None or isinstance(number, numbers.Integral) or not math.isfinite(number):
+            if isinstance(value, (bool, np.bool_)):
+                number = bool(value)
+            self.exact.update(f'{self.count}:{value if number is None else number};'.encode())
+        else:
+            self.places.append(self.count)
+            self.floats.append(number)
+            self.outputs.append(output)
+        self.count += 1
+
+    def blocks(self, tolerance=None):
+        """Return each block's sum, and how far it may move if each value may by tolerance."""
+        places, values = np.array(self.places), np.array(self.floats)
+        weights, block = _WEIGHTS[places % len(_WEIGHTS)], places // BLOCK
+        size = (self.count - 1) // BLOCK + 1
+        sums = np.bincount(block, weights * values, size)
+        if tolerance is None:
+            return sums, None
+        room = tolerance.absolute + tolerance.relative * np.abs(values)
+        return sums, np.bincount(block, np.abs(weights) * room, size)
+
+    def summary(self):
+        entry = {'count': self.count}
+        if self.floats:
+            entry['sums'] = [float(f'{value:.13g}') for value in self.blocks()[0]]
+        if len(self.floats) < self.count:
+            entry['exact'] = self.exact.hexdigest()[:16]
+        return entry
+
+    def moved(self, reference, tolerance):
+        """Say which blocks are not the ones of a golden file, or return None."""
+        sums, room = self.blocks(tolerance)
+        reference = np.array(reference)
+        # The golden file rounds its sums to 13 digits.
+        outside = np.flatnonzero(np.abs(sums - reference) > room + 1e-12 * np.abs(reference))
+        if not outside.size:
+            return None
+        first = int(outside[0])
+        places = np.array(self.places)
+        held = np.flatnonzero(places // BLOCK == first)
+        outputs = f'{self.outputs[held[0]]} to {self.outputs[held[-1]]}' if held.size else 'none'
+        return (f'{outside.size} of {len(sums)} blocks moved. The first has the values from '
+                f'{first * BLOCK} on, of outputs {outputs}, and may move by {room[first]:.3g}',
+                float(reference[first]), float(sums[first]))
+
+
+def _fields(outputs):
+    """Return a _Field for each field of a run's outputs, named as in Tolerances."""
+    fields = {}
+
+    def add(value, path, output):
+        if isinstance(value, np.ndarray):
+            value = value.tolist()
+        if isinstance(value, dict):
+            held(f'{path}.keys' if path else 'keys').add(
+                ','.join(sorted(str(key) for key in value)), output)
+            for key in value:
+                add(value[key], f'{path}.{key}' if path else str(key), output)
+        elif isinstance(value, (list, tuple)):
+            held(f'{path}.length').add(len(value), output)
+            for item in value:
+                add(item, f'{path}[*]', output)
+        else:
+            held(path or '(output)').add(value, output)
+
+    def held(path):
+        return fields.setdefault(path, _Field())
+
+    for index, output in enumerate(outputs):
+        add(output, '', index)
+    return dict(sorted(fields.items()))
+
+
+def fingerprint(outputs):
+    """
+    Reduce a run's outputs to some numbers for each field.
+
+    Every field, named as in Tolerances, gets its number of values. Floats
+    give a weighted sum for each BLOCK of them, in the order of the run, so
+    a wrong value moves the sum of its block and no other value hides it.
+    Everything else gives a hash. A list also gives its lengths, as
+    ``path.length``, and a dict its keys, as ``path.keys``.
+    """
+    return {path: field.summary() for path, field in _fields(outputs).items()}
+
+
+# Goldens are recorded on one machine and checked on others, whose math
+# library can round sin or atan2 the other way in the last bit.
+GOLDEN_TOLERANCE = Tolerance(absolute=1e-9, relative=1e-9)
+
+# To write the golden files and not check them, set this to the code that
+# runs: its language or name, and its commit.
+RECORD_GOLDEN = 'LHR_RECORD_GOLDEN'
+
+
+def _write_golden(path, name, fields):
+    """Write one entry of a golden file, with one line for each field."""
+    recorded = os.environ[RECORD_GOLDEN]
+    if not re.search(r'\b[0-9a-f]{8,40}\b', recorded):
+        raise ValueError(f'{RECORD_GOLDEN}={recorded} names no commit: say which code gives these '
+                         'outputs, such as "C++ at 1234abcd"')
+    golden = json.loads(path.read_text()) if path.exists() else {}
+    golden[name] = {'recorded': recorded, 'fields': fields}
+    entries = []
+    for key, entry in sorted(golden.items()):
+        lines = ',\n'.join(f'   {json.dumps(field)}: {json.dumps(held)}'
+                           for field, held in entry['fields'].items())
+        entries.append(f' {json.dumps(key)}: {{\n  "recorded": {json.dumps(entry["recorded"])},\n'
+                       f'  "fields": {{\n{lines}\n  }}\n }}')
+    path.write_text('{\n' + ',\n'.join(entries) + '\n}\n')
+
+
+def check_golden(path, name, outputs, tolerances=None):
+    """
+    Compare a run's fingerprint with entry ``name`` of a golden file.
+
+    Returns the problems, as ``compare`` does. ``tolerances`` hold for each
+    value, and GOLDEN_TOLERANCE is the least that any float gets. A single
+    value that is wrong by more than twice BLOCK times its tolerance always
+    shows.
+    """
+    path = pathlib.Path(path)
+    actual = _fields(outputs)
+    found = {field: held.summary() for field, held in actual.items()}
+    if os.environ.get(RECORD_GOLDEN):
+        _write_golden(path, name, found)
+        return []
+    golden = json.loads(path.read_text())
+    if name not in golden:
+        raise ValueError(f'{path} has no entry {name}; record it with {RECORD_GOLDEN}')
+    golden = golden[name]['fields']
+    tolerances = tolerances or Tolerances()
+
+    def without_sums(fields):
+        # A field that got or lost all its floats still differs in its keys.
+        return {field: {key: held.get(key) if key != 'sums' else len(held['sums'])
+                        for key in held} for field, held in fields.items()}
+
+    problems = compare(without_sums(golden), without_sums(found))
+    for field in golden.keys() & found.keys():
+        if len(golden[field].get('sums', ())) != len(found[field].get('sums', ())):
+            continue  # the comparison above says so
+        if 'sums' in found[field]:
+            tolerance = tolerances.for_path(field)
+            moved = actual[field].moved(golden[field]['sums'], Tolerance(
+                max(tolerance.absolute, GOLDEN_TOLERANCE.absolute),
+                max(tolerance.relative, GOLDEN_TOLERANCE.relative)))
+            if moved:
+                problems.append((f'{field}.sums', *moved))
+    return problems
 
 
 def load_adapter(spec):
@@ -456,9 +733,13 @@ def load_params(path, node_name=None):
 def _parse_args(argv):
     parser = argparse.ArgumentParser(
         prog='parity',
-        description='Replay bags through the Python and C++ versions of a node core and '
-                    'compare every output (ADR-020).')
-    parser.add_argument('--adapter', required=True, help='the port adapter, as module:Class')
+        description='Replay bags through a node core and compare every output with a '
+                    'recording of an earlier build (ADR-020).')
+    parser.add_argument('--adapter', required=True, help='the adapter, as module:Class')
+    result = parser.add_mutually_exclusive_group(required=True)
+    result.add_argument('--record', metavar='FILE', help='write the outputs here as JSON')
+    result.add_argument('--reference', metavar='FILE',
+                        help='compare the outputs with this file from --record')
     parser.add_argument('--bag', action='append', required=True,
                         help='a bag directory or .mcap file; repeat for more bags')
     parser.add_argument('--tolerances', help='YAML of float tolerances (default: exact)')
@@ -488,7 +769,16 @@ def main(argv=None):
             inputs[name] = topic
         adapter.inputs = inputs
         tolerances = Tolerances.from_yaml(args.tolerances) if args.tolerances else None
-        report = run(adapter, args.bag, tolerances, args.limit, sim_time=args.sim_time)
+        if args.record:
+            recording = record(adapter, args.bag, args.limit, sim_time=args.sim_time)
+            if not recording.steps:
+                raise ValueError('the core produced no output, so there is nothing to record')
+            recording.save(args.record)
+            print(f'recorded {len(recording.steps)} outputs from {recording.messages} messages '
+                  f'and {recording.ticks} timer ticks in {args.record}')
+            return 0
+        report = run(adapter, args.bag, Recording.load(args.reference), tolerances, args.limit,
+                     sim_time=args.sim_time)
     # rosbag2 raises RuntimeError for a bag it can't open. Exit 1 means a
     # mismatch, so every error that isn't one exits 2.
     except (ValueError, ImportError, AttributeError, OSError, RuntimeError) as error:

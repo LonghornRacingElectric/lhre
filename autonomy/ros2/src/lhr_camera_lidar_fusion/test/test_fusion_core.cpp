@@ -24,7 +24,7 @@ namespace
 // libopencv and libtbb are not built with TSan, so TSan cannot see TBB join
 // its workers and reports false races inside OpenCV. One OpenCV thread keeps
 // the work on the test thread, so TSan checks only our code. Production keeps
-// OpenCV's thread pool, as Python's cv2 does.
+// OpenCV's thread pool.
 class OpenCvOnTestThread : public ::testing::Environment
 {
 public:
@@ -212,7 +212,7 @@ TEST_F(FusionCoreTest, PendingImageRetriesTfButNeverUsesLatestPose)
 
 TEST_F(FusionCoreTest, IncompatibleCameraInfoNeverVotes)
 {
-  for (int change = 0; change < 5; ++change) {
+  for (int change = 0; change < 6; ++change) {
     FusionCore core(FusionConfig{}, 0);
     const auto markers = snapshot();
     core.on_map(markers, equal_in(markers), 0);
@@ -224,6 +224,8 @@ TEST_F(FusionCoreTest, IncompatibleCameraInfoNeverVotes)
     } else if (change == 2) {
       info.calibration.width = 99;
     } else if (change == 3) {
+      info.calibration.height = 79;
+    } else if (change == 4) {
       info.calibration.d = {.1, 0., 0., 0., 0.};
     } else {
       info.calibration.roi.x_offset = 1;
@@ -237,7 +239,7 @@ TEST_F(FusionCoreTest, IncompatibleCameraInfoNeverVotes)
     EXPECT_EQ(core.processed_stamp(), 0) << change;
     // Calibration fails before TF is asked.
     EXPECT_TRUE(tf.asked.empty()) << change;
-    EXPECT_EQ(outputs.warnings.size(), change >= 3 ? 1U : 0U) << change;
+    EXPECT_EQ(outputs.warnings.size(), change >= 4 ? 1U : 0U) << change;
   }
 }
 
@@ -457,7 +459,7 @@ TEST_F(FusionCoreTest, IdenticalDuplicatesAreKeptOnceAndOtherMarkersIgnored)
   const auto outputs = map(markers);
   ASSERT_TRUE(outputs.accepted_map);
   ASSERT_EQ(core_.current_map().size(), 1U);
-  // Python's dict keeps the last equal marker.
+  // The last of the equal markers.
   EXPECT_EQ(core_.current_map()[0].source_index, 2U);
 }
 
@@ -583,6 +585,31 @@ TEST_F(FusionCoreTest, ProcessUsesTheNewestMatchingImageAndDropsOlderOnes)
   EXPECT_EQ(core_.images().front().stamp_ns, 10 * kSec + 3);
   EXPECT_EQ(outputs.warnings.size(), 1U);
   ASSERT_EQ(outputs.publications.size(), 2U);
+}
+
+TEST_F(FusionCoreTest, AnInvalidNewestImageDoesNotHideAnOlderUsableOne)
+{
+  for (const bool bad_encoding : {true, false}) {
+    SCOPED_TRACE(bad_encoding ? "encoding" : "calibration");
+    restart();
+    map(snapshot(10 * kSec));
+    core_.on_info(info_at(10 * kSec + 1));
+    core_.on_image(image_at(10 * kSec + 1));
+    auto info = info_at(10 * kSec + 2);
+    auto image = image_at(10 * kSec + 2);
+    if (bad_encoding) {
+      image.view.encoding = "mono8";
+    } else {
+      info.calibration.d[0] = .1;
+    }
+    core_.on_info(info);
+    core_.on_image(image);
+    tf_.insert(10 * kSec + 1);
+    tf_.insert(10 * kSec + 2);
+    const auto outputs = core_.process(0, tf_.lookup());
+    EXPECT_EQ(outputs.warnings.size(), 1U);
+    EXPECT_EQ(core_.processed_stamp(), 10 * kSec + 1);
+  }
 }
 
 TEST_F(FusionCoreTest, IdleTickPublishesOnlyTheClassifiedMap)
@@ -785,7 +812,7 @@ TEST(FusionCoreConfig, RejectsSettingsBeforeColors)
   EXPECT_EQ(error(), "min_region_area must be a positive integer");
 }
 
-TEST(FusionCoreConfig, MarkerColorsMatchPython)
+TEST(FusionCoreConfig, EveryNamespaceHasItsMarkerColor)
 {
   EXPECT_EQ(marker_color("blue_cones"), (std::array<double, 3>{0., .3, 1.}));
   EXPECT_EQ(marker_color("left_cones"), (std::array<double, 3>{0., .3, 1.}));

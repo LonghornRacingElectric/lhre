@@ -1,0 +1,9 @@
+course:
+  file: autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf
+  level: hirochi_raceway
+  area: paddock
+drive: {lateral_mps2: 4, accel_mps2: 2, brake_mps2: 3, top_mps: 6}
+still_s: 1.0
+moving_s: 11.0
+light: {name: overcast, sun_elevation_deg: 45, sun_bearing_deg: 150, clouds: overcast}
+seed: 1

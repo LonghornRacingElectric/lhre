@@ -1,16 +1,19 @@
-"""Recorded camera frames exercise both classifier versions and expose deliberate drift."""
+"""camera_color_classifier's parity adapter, end to end on recorded camera frames."""
 
 from pathlib import Path
 
-from lhr_camera_color_classifier.parity import ClassifierAdapter, DEFAULTS
+from lhr_camera_color_classifier.parity import ClassifierAdapter, DEFAULTS, row_digests
+import lhr_camera_color_classifier_core as core
 from lhr_cpp import bags, parity
-from lhr_perception.cone_color import decode_image
+from lhr_perception_common_core import decode_image
 import numpy as np
 import pytest
 from sensor_msgs.msg import Image
 
 TOLERANCES = parity.Tolerances.from_yaml(
     Path(__file__).parents[1] / 'parity_tolerances.yaml')
+# What the Python core gave on these runs before its removal (#382).
+GOLDEN = Path(__file__).with_name('parity_golden.json')
 TOPIC = '/lhr/sensor/zed2i/left/image_rect'
 SEC = 1_000_000_000
 WIDTH, HEIGHT = 160, 90
@@ -55,60 +58,64 @@ def bag(tmp_path):
     return path
 
 
-def test_bag_parity_matches_debug_images_and_warnings(bag):
+def _run(params, bag):
+    """Return the outputs of a replay with these parameters."""
+    return parity.record(ClassifierAdapter(params), [bag]).outputs()
+
+
+def test_a_bag_gives_the_recorded_debug_images_and_warnings(bag):
+    outputs = _run({}, bag)
+    assert not parity.check_golden(GOLDEN, 'bag', outputs, TOLERANCES)
+    assert len(outputs) == 30
+    assert [text for output in outputs for text in output['warnings']] == [
+        'Unsupported image encoding: mono8', 'Image data length does not match height * step']
+    # The bag has labelled regions, so the golden covers more than copied frames.
     adapter = ClassifierAdapter({})
-    report = parity.run(adapter, [bag], TOLERANCES)
-    assert report.passed, report.summary()
-    assert report.outputs == 30
-    # The bag has labelled regions, so the test compares more than copied frames.
-    python = adapter.python()
+    replay = adapter.core()
     drawn = 0
     for _, name, message, stamp in parity.replay_events(adapter, bag):
-        for image in python.feed(name, message, stamp)['published']:
-            rgb = decode_image(message.data, message.width, message.height, message.step,
-                               message.encoding)
-            drawn += not np.array_equal(image['data'].reshape(rgb.shape), rgb)
+        for image in replay.feed(name, message, stamp)['published']:
+            rgb = np.asarray(decode_image(message.data, message.width, message.height,
+                                          message.step, message.encoding))
+            drawn += image['data'] != row_digests(rgb.tobytes(), image['step'])
     assert drawn > 20
 
 
-def test_overrides_reach_both_versions(bag):
+def test_overrides_reach_the_core(bag):
     params = {'min_region_area': 4, 'orange_hsv': [0, 80, 40, 25, 255, 255]}
-    report = parity.run(ClassifierAdapter(params), [bag], TOLERANCES)
-    assert report.passed, report.summary()
+    outputs = _run(params, bag)
+    assert not parity.check_golden(GOLDEN, 'overrides', outputs, TOLERANCES)
 
 
-def test_drift_in_real_cpp_core_fails_parity(bag):
-    import lhr_camera_color_classifier_core as core
-
+def test_a_core_that_drifts_fails_on_the_field(bag, monkeypatch):
     class Drifted(ClassifierAdapter):
-        def cpp(self):
-            implementation = super().cpp()
-            implementation.node._config = core.ClassifierConfig(
-                [('blue', [100, 100, 50, 130, 255, 255])], 1)
-            return implementation
+        def core(self):
+            replay = super().core()
+            replay.config = core.ClassifierConfig([('blue', [100, 100, 50, 130, 255, 255])], 1)
+            return replay
 
-    report = parity.run(Drifted({}), [bag], TOLERANCES)
-    assert not report.passed
-    assert report.mismatched > 0
+    # A recording run must not write these outputs over the entry.
+    monkeypatch.delenv(parity.RECORD_GOLDEN, raising=False)
+    outputs = parity.record(Drifted({}), [bag]).outputs()
+    problems = parity.check_golden(GOLDEN, 'bag', outputs, TOLERANCES)
+    # Other boxes change pixels. The headers, sizes and warnings stay.
+    assert {p[0].rpartition('.')[0] for p in problems} == {'published[*].data[*]'}
 
 
-def test_replay_defaults_match_original_node_and_binding():
-    import lhr_camera_color_classifier_core as core
-    from lhr_perception.camera_color_classifier import CameraColorClassifier
-    import rclpy
+def test_a_row_digest_changes_with_one_byte_of_its_row():
+    data = bytes(range(12))
+    changed = data[:7] + b'x' + data[8:]
+    before, after = row_digests(data, 4), row_digests(changed, 4)
+    assert len(before) == 3 and len(set(before)) == 3
+    assert [old == new for old, new in zip(before, after, strict=True)] == [True, False, True]
 
-    rclpy.init(args=[])
-    node = CameraColorClassifier()
-    try:
-        config = core.ClassifierConfig()
-        assert node.get_parameter('min_region_area').value == DEFAULTS['min_region_area']
-        assert config.min_region_area == DEFAULTS['min_region_area']
-        for color, bounds in config.thresholds:
-            assert list(node.get_parameter(f'{color}_hsv').value) == DEFAULTS[f'{color}_hsv']
-            assert list(bounds) == DEFAULTS[f'{color}_hsv']
-    finally:
-        node.destroy_node()
-        rclpy.shutdown()
+
+def test_replay_defaults_match_the_binding():
+    # test_classifier_shell.cpp checks the parameters of the node against the same values.
+    config = core.ClassifierConfig()
+    assert DEFAULTS['min_region_area'] == config.min_region_area
+    assert {name: value for name, value in DEFAULTS.items() if name != 'min_region_area'} == {
+        f'{color}_hsv': list(bounds) for color, bounds in config.thresholds}
 
 
 @pytest.mark.parametrize('name, value', [
@@ -116,4 +123,4 @@ def test_replay_defaults_match_original_node_and_binding():
 ])
 def test_replay_rejects_invalid_parameters(name, value):
     with pytest.raises(ValueError):
-        ClassifierAdapter({name: value}).python()
+        ClassifierAdapter({name: value}).core()

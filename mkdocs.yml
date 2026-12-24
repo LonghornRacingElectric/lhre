@@ -66,6 +66,7 @@ nav:
       - Docker (macOS): autonomy/ros2/docker/README.md
       - Vehicle Parameters: autonomy/ros2/src/lhr_vehicle/README.md
       - Vehicle Mesh: autonomy/ros2/src/lhr_vehicle/meshes/README.md
+      - Vehicle Viewers: autonomy/ros2/src/lhr_vehicle_viz/README.md
       - Sensor Simulation: autonomy/ros2/src/lhr_sensor_sim/README.md
       - Metrics: autonomy/ros2/src/lhr_metrics/README.md
       - Kinematic Sim: autonomy/ros2/src/lhr_sim_kinematic/README.md
@@ -109,7 +110,7 @@ nav:
           - ZED 2i Implementation: autonomy/docs/plans/zed2i-stereo-implementation.md
           - Phone E-Stop Messages: autonomy/docs/plans/phone-estop-protocol.md
           - On-Car Architecture: autonomy/docs/plans/on-car-architecture.md
-          - Porting a Node to C++: autonomy/docs/plans/cpp-port.md
+          - Writing a C++ Node: autonomy/docs/plans/cpp-port.md
           - MVP Pass Criteria: autonomy/docs/plans/mvp-pass-criteria.md
           - Sim v2 Pass Criteria: autonomy/docs/plans/sim-v2-pass-criteria.md
           - Bench Prep Pass Criteria: autonomy/docs/plans/bench-prep-pass-criteria.md
@@ -122,6 +123,7 @@ nav:
           - Livox Test Tools: autonomy/testing/tools/livox/README.md
           - Fault Injection Tools: autonomy/testing/tools/fault_injection/README.md
           - MVP Gate Tools: autonomy/testing/tools/gate/README.md
+          - Labelled Drive Tools: autonomy/testing/tools/drives/README.md
       - FSAE Rules:
           - Track and Events: autonomy/docs/rules/fsae-track-and-events.md
           - Vehicle Systems: autonomy/docs/rules/fsae-vehicle-systems.md
@@ -140,6 +142,7 @@ nav:
       - BeamNG Model Fidelity: simulation/beamng/fidelity.md
       - BeamNG Human-like Driver: simulation/beamng/humandriver/README.md
       - BeamNG Camera Rig: simulation/beamng/cams/README.md
+      - BeamNG Labelled Drives: simulation/beamng/drives/README.md
       - BeamNG Media Tools:
           - Overview: simulation/beamng/media/README.md
           - Telemetry Overlay: simulation/beamng/media/overlay/README.md

@@ -18,6 +18,9 @@ BURST_PACKETS = 10
 BURST_PERIOD_NS = 20 * MS
 PRESS_LIMIT_NS = 2000 * MS  # an ARM or a GO without an answer ends after this
 SENT_KEPT = 1000  # send times kept, about 50 s
+# How long the car must be READY before the screen offers Go (DD.3.2). A status does
+# not carry the time of BEVO, ready_ms in checker.py, so the two must be the same.
+READY_MS = 5000
 # The time that a Stop has to show its effect, before the screen warns.
 STOP_PATIENCE_NS = 1000 * MS
 WARNING = 'THE CAR MAY STILL MOVE. Use another way to stop the car.'
@@ -33,8 +36,10 @@ class Mode(Enum):
 
 class PhoneApp:
 
-    def __init__(self, sign, phone_id: bytes, session: int, now_ns: int):
+    def __init__(self, sign, phone_id: bytes, session: int, now_ns: int,
+                 ready_ms: int = READY_MS):
         """sign(data) returns the 64-byte raw signature. session is random at each start."""
+        self.ready_ms = ready_ms
         self.mode = Mode.IDLE
         self.status = None  # the newest StatusPacket
         self.message = ''  # what became of the last press
@@ -54,6 +59,7 @@ class PhoneApp:
         self._status_ns = None  # when the newest status arrived
         self._asked_ns = None  # when the packet that it answers left
         self._stopped_ns = None  # when this phone first saw the present STOPPED
+        self._ready_ns = None  # when this phone first saw the present READY
         self._message_epoch = None  # a newer state than this one ends the message
 
     # ------------------------------------------------------------------
@@ -74,12 +80,24 @@ class PhoneApp:
 
     def press_go(self, now_ns: int) -> bool:
         """Start a GO if the screen offers it. Return whether it does."""
-        if (self.mode != Mode.HOLDING or not self.live(now_ns)
-                or self.status.state != State.ARMED
-                or self.status.car.mission != Mission.READY):
+        if self.go_wait_ns(now_ns) != 0:
             return False
         self._press(Mode.GOING, now_ns)
         return True
+
+    def go_wait_ns(self, now_ns: int):
+        """
+        Return the time until the screen offers Go. 0 means that it does now.
+
+        Return None if more than time is missing. The phone sees READY after BEVO
+        does, so BEVO refuses this Go only if it saw a break that no status showed.
+        """
+        if (self.mode != Mode.HOLDING or not self.live(now_ns)
+                or self.status.state != State.ARMED
+                or self.status.car.mission != Mission.READY
+                or self.status.car.relay == Relay.OPEN):
+            return None
+        return max(0, self._ready_ns + self.ready_ms * MS - now_ns)
 
     def _press(self, mode: Mode, now_ns: int):
         self.mode = mode
@@ -141,6 +159,11 @@ class PhoneApp:
             self._stopped_ns = None
         elif self._stopped_ns is None:
             self._stopped_ns = now_ns
+        if status.car.mission != Mission.READY:
+            self._ready_ns = None
+        elif self._ready_ns is None or not self.live(now_ns):
+            # Also after NO LINK: the car can enter READY again in that time.
+            self._ready_ns = now_ns
         self.status = status
         self._status_ns = now_ns
         self._asked_ns = self._sent[status.seq]
@@ -250,6 +273,9 @@ class PhoneApp:
                 parts.append('BEVO HAS STOPPED THE FEED')
         elif self.status is not None and self.mode != Mode.STOPPING:
             parts += [self._state_text(), f'mission {self.status.car.mission.name}']
+            wait_ns = self.go_wait_ns(now_ns)
+            if wait_ns:
+                parts.append(f'Go in {-(-wait_ns // (1000 * MS))} s')  # rounded up
         parts.append(self.message)
         if not self.stop_ready(now_ns) and self.mode != Mode.STOPPING:
             parts.append('a Stop may not arrive')

@@ -34,7 +34,8 @@ reviewed it. These points are open:
 
 - The age limit. [#200](https://github.com/LonghornRacingElectric/lhre/issues/200)
   picks it ([the age limit](#the-age-limit)).
-- The CAN message for Go, the mission, the fault and the mission reset.
+- The [CAN message](#what-the-can-message-must-carry) for Go, the mission, the fault
+  and the mission reset.
 - The telemetry team's agreement to
   [pairing with GitHub sign-in](#pairing-with-github-sign-in).
 
@@ -109,7 +110,7 @@ signature. It sends the reply to the source address of that packet.
 | 4 | 1 | `version` | 1 |
 | 5 | 1 | `kind` | 128 (`STATUS`) |
 | 6 | 1 | `state` | 1 `STOPPED`, 2 `ARMED`, 3 `GO` |
-| 7 | 1 | `reason` | Why the car last stopped: 1 `BOOT`, 2 `STOP`, 3 `LINK_LOST`, 4 `CLOCK`, 5 `NO_GO` |
+| 7 | 1 | `reason` | Why the car last stopped: 1 `BOOT`, 2 `STOP`, 3 `LINK_LOST`, 4 `CLOCK`, 5 `NO_GO`, 6 `RELAY_OPENED`, 7 `GO_UNUSED` |
 | 8 | 8 | `phone_id` | The phone that this reply is for |
 | 16 | 4 | `session` | Copied from the phone packet |
 | 20 | 4 | `seq` | Copied from the phone packet |
@@ -132,7 +133,7 @@ signature. It sends the reply to the source address of that packet.
 | --- | --- | --- |
 | One or more phones pressed Stop | The newest of them that is not the receiver. If the receiver was the only one, its own name | 1 or more |
 | `LINK_LOST`, and nobody pressed Stop | The active phone whose link was lost | 0 |
-| `BOOT`, `CLOCK` or `NO_GO`, and nobody pressed Stop | Empty: 16 zero bytes | 0 |
+| `BOOT`, `CLOCK`, `NO_GO`, `RELAY_OPENED` or `GO_UNUSED`, and nobody pressed Stop | Empty: 16 zero bytes | 0 |
 | The state is `ARMED` or `GO` | The active phone. So each phone shows who has control | 0 |
 
 Only a new Arm clears the Stops. So a `BOOT` never names a phone, but a `CLOCK`
@@ -146,9 +147,12 @@ on BEVO, so the app needs no list of phones.
 `refusal` is 0 `NONE`, 1 `STALE` (old or unknown challenge) or 2 `EPOCH` (the
 state changed since the operator pressed). It is 3 `NOT_STEADY` while the link
 is too new. It can also be 4 `OTHER_PHONE` (another phone holds the car), 5 `NOT_ARMED` or
-6 `NOT_READY` (the car does not report `READY`). Code 7 `STOP_HELD` is
-reserved for a [stricter rule](#who-may-release-a-stop). Code 8 `DRIVING` refuses
-an Arm while the car [still drives](#a-car-that-drives-without-a-go).
+6 `NOT_READY` (the car does not report `READY`, or not
+[for long enough](#the-time-in-ready-before-a-go)). Code 7 `STOP_HELD` is reserved for a [stricter rule](#who-may-release-a-stop). Code 8 `DRIVING` refuses
+an Arm while the car [still drives](#a-car-that-drives-without-a-go). Code 9
+`RELAY_CLOSED` refuses an Arm while the relay
+[reads closed](#a-relay-that-does-not-open). Code 10 `RELAY_OPEN` refuses a Go
+while the relay [reads open](#a-relay-that-does-not-close).
 
 Bytes 42 to 46 come from the car. No CAN message for them exists yet, so BEVO
 sends "unknown" until the telemetry team and ELC agree on one. BEVO must also
@@ -157,7 +161,8 @@ send "unknown" when its last CAN frame for a field is too old.
 **While the mission is unknown, BEVO refuses every Go with `NOT_READY`.** So Go
 cannot work on the car until that CAN message exists. Heartbeats, Arm and Stop
 work without it. **The checks for a car that drives without a Go do not work
-then, because BEVO cannot see it.**
+then, because BEVO cannot see it.** While the relay is unknown, its three checks do
+not work either.
 
 A status packet is smaller than the packet it answers, and BEVO never sends
 one alone. So nobody can use BEVO to flood a third device.
@@ -171,7 +176,15 @@ reply, because it cannot check the signature. Both ends must have the same
 version. A phone with the wrong version shows `No link` and can never arm.
 
 The number stays 1 while this page is a draft, because no phone and no BEVO uses
-the format yet.
+the format yet. So a draft can also add a code. A receiver drops a packet with a
+code that it does not know. An app that does not know a refusal then drops each
+answer to its Arm or Go, and gets no new challenge. One age limit later, BEVO
+refuses the Arm with `STALE`. After a Go, it stops the car with `LINK_LOST`. Both
+are safe, but the operator sees the wrong reason.
+
+An app that does not know a `reason` drops each status after that latch. It shows
+`No link` until a Stop changes the reason. That is safe too, but nobody can see why
+the car stopped. So update the apps first, then BEVO.
 
 ## Keys and signatures
 
@@ -281,10 +294,17 @@ BEVO starts in `STOPPED`. `STOPPED` is the latch.
 | `ARMED`, `GO` | The age is more than `max_age_ms` **(a)** | | `STOPPED`, `LINK_LOST` |
 | any | BEVO's monotonic clock goes back | | `STOPPED`, `CLOCK` |
 | `ARMED` | The car reports `DRIVING` | | `STOPPED`, `NO_GO` |
-| `STOPPED` | `ARM` from any paired phone **(c)** | Fresh challenge, current epoch, steady link, and the car's last report is not `DRIVING` | `ARMED`. The sender is the active phone |
-| `ARMED` | `GO` from the active phone **(b)** | Fresh challenge, current epoch, car reports `READY` | `GO` |
+| `GO` | The car reports `DRIVING` | The Go is [used up](#a-car-that-drives-without-a-go) | `STOPPED`, `NO_GO` |
+| `ARMED` | The relay reads open | It [read closed](#a-relay-that-opens-while-bevo-feeds) after the Arm | `STOPPED`, `RELAY_OPENED` |
+| `GO` | The relay reads open | | `STOPPED`, `RELAY_OPENED` |
+| `GO` | More than `go_ms` (5,000 ms) since the Go | The car [did not report `DRIVING`](#a-go-that-starts-no-drive) after the Go | `STOPPED`, `GO_UNUSED` |
+| `STOPPED` | `ARM` from any paired phone **(c)** | Fresh challenge, current epoch, steady link, the car's last report is not `DRIVING`, and the relay does not read closed | `ARMED`. The sender is the active phone |
+| `ARMED` | `GO` from the active phone **(b)** | Fresh challenge, current epoch, the car reports `READY` for at least [`ready_ms` (5,000 ms)](#the-time-in-ready-before-a-go), and the relay does not read open | `GO` |
 | any | Anything else | | No change |
 
+- **Two causes at one moment.** BEVO gives the first reason of this list that
+  applies: `CLOCK`, `LINK_LOST`, `GO_UNUSED`, `NO_GO`, `RELAY_OPENED`. Then it reads
+  the packet, so a `STOP` replaces that reason.
 - **Why Arm and Go are separate.** Arm closes the relay, so the spring brake
   releases and the car can become `READY`. Go starts the mission. One command
   for both would start the car at the moment that the brakes release.
@@ -303,9 +323,14 @@ BEVO starts in `STOPPED`. `STOPPED` is the latch.
   can be old.
 - **One Go for each Arm.** After a run, press Stop. The next run needs a new
   Arm and a new Go. BEVO must pass each Go to the Orin once. A repeat could
-  start the car by itself at a later `READY`. If the Orin ignores the Go, the
-  phone shows `GO` while the mission stays `READY`. Press Stop, then arm and
-  press Go again.
+  start the car by itself at a later `READY`. If the Orin ignores the Go, BEVO
+  [stops the car](#a-go-that-starts-no-drive) after `go_ms`. Then arm and press Go
+  again. BEVO also latches at a drive after the Go is
+  [used up](#a-car-that-drives-without-a-go).
+- **The feed goes on after a run.** In `FINISHED` and `EMERGENCY`, BEVO stays in `GO`
+  until a person presses Stop. An open relay is an emergency brake, and we do not
+  want one at the end of each good run. If the car starts to drive again in that
+  time, BEVO latches with `NO_GO`.
 - **Arm does not reset the mission.** After a Stop, `mission_manager` stays in
   `EMERGENCY` until it gets a reset. Version 1 has no command for that. In the
   simulation, a person sends the reset. How the car gets it is still a
@@ -318,7 +343,9 @@ BEVO starts in `STOPPED`. `STOPPED` is the latch.
 ## A car that drives without a Go
 
 Arm closes the relay. If `mission_manager` missed the Stop, the car would then
-drive on, and nobody gave a new Go. So BEVO looks at the mission twice:
+drive on, and nobody gave a new Go. After a run, the relay stays closed until a
+Stop, so a new run could also start with the old Go. So BEVO looks at the mission
+three times:
 
 - **It refuses an Arm while the car drives**, with `DRIVING`. The car's last
   report counts. If `mission_manager` stops after `DRIVING`, its reports end, and
@@ -326,6 +353,10 @@ drive on, and nobody gave a new Go. So BEVO looks at the mission twice:
   would drive on, so silence does not end a drive.
 - **It latches when the car starts to drive in `ARMED`**, with `NO_GO`. Only the
   active phone gives Go, so this drive is not from a person with the button.
+- **It latches when the car starts to drive in `GO` after the Go is used up**, with
+  `NO_GO`. One Go is for one drive, from the `READY` of that Go. The Go is used up
+  when the car reports `OFF`, `FINISHED` or `EMERGENCY`, or `READY` after
+  `DRIVING`. Silence does not use it up.
 
 To arm again, the car must report another mission. If it stays silent, first make
 sure that the Orin is off. Then restart the checker, because a restart forgets
@@ -337,9 +368,115 @@ These cases look similar:
 | --- | --- |
 | A phone gives Go | BEVO is in `GO` before the Orin gets the command, so the `DRIVING` that follows is correct |
 | `DRIVING` is still on its way after a Stop | It delays the next Arm until the car reports `EMERGENCY`. It cannot stop the car again after that Arm, because the reports of one sender stay in order |
+| The car still reports `READY` for a moment after the Go | Correct. BEVO accepts a Go only if the newest report is `READY`. The reports stay in order, so no older `DRIVING` can follow |
+| The reports stop during a drive, and then the car reports `DRIVING` | It is the same drive, and nothing changes. **If the car ended the drive and started again in the silence, BEVO cannot see it** |
+| An emergency stops the car in `GO`, and a person resets the mission | The mission becomes `READY`, but the app offers no Go in `GO`. If the car drives, `NO_GO`. Press Stop before the reset, then arm and press Go |
+| `mission_manager` restarts during a drive | It reports `OFF`, so the Go is used up. If the car drives again, `NO_GO` |
+| An emergency, a lost safety heartbeat or a restart of `mission_manager` comes after the Go and before the drive | The Orin lost the Go, and it is used up. If the car drives later, `NO_GO`. If it does not, `GO_UNUSED` |
+| The Orin never gets the Go, and the mission stays `READY` | `GO_UNUSED` after `go_ms`. A drive that starts before that for another reason looks correct |
 | `mission_manager` runs with `auto_go`, and starts by itself at `READY` | `NO_GO`, on each run. Set `auto_go` to false on the car. The simulation refuses to start with both |
 | A person sends Go from a terminal while a phone has the car armed | `NO_GO`. This is correct, because only the active phone gives Go **(b)** |
-| The car never reported a mission | Arm works, and neither check does. This is the car until the CAN message exists |
+| The car never reported a mission | Arm works, and none of the three checks does. This is the car until the CAN message exists |
+
+## The time in `READY` before a Go
+
+The rules allow a Go only after at least 5 s in Ready (DD.3.2). `mission_manager` does
+not check that for a Go. So BEVO accepts a Go only if the car reported `READY`, and no
+other mission, for at least `ready_ms`. The default is 5,000 ms. Do not use a smaller
+value on the car. Before that time, BEVO refuses the Go with `NOT_READY`, and the state
+stays `ARMED`.
+
+- **The time starts at the first `READY` that BEVO gets.** A report of another mission
+  ends it.
+- **Silence ends it too.** When the mission becomes unknown, the time starts again at the
+  next `READY`. The rule is about the car, but BEVO cannot know what the car did in the
+  silence.
+- **An Arm or a Stop does not start it again**, because the rule is about the car. If the
+  car was `READY` for long enough, a Go can follow the Arm at once.
+- **After a restart, or when BEVO's clock goes back, the time starts again.**
+- **BEVO's 5 s end after the 5 s of the car.** BEVO gets `READY` later than
+  `mission_manager` enters it, and the Go needs more time to come to the Orin. So a later
+  check of the 5 s in `mission_manager` never holds a Go that BEVO accepted, and it cannot
+  use up [`go_ms`](#a-go-that-starts-no-drive). This is true only if BEVO gets
+  [each report](#who-builds-what). A break in `READY` that BEVO misses does not start its
+  time again.
+- **A slow simulation is different.** There, the checker counts real time, and
+  `mission_manager` counts sim time. At 0.5 times real time, the car has only 2.5 s in
+  `READY` when the checker accepts the Go. A check in `mission_manager` would then hold
+  the Go for 5 s of real time, which is all of `go_ms`. Solve this before you add that
+  check.
+
+## A Go that starts no drive
+
+A Go is for a start now. If the Orin loses the Go, the car stands still, and a person
+could walk to it. A drive that starts much later would still look correct to BEVO.
+So the car must report `DRIVING` at most `go_ms` after BEVO accepted the Go. If it
+does not, BEVO latches with `GO_UNUSED`. The default of `go_ms` is 5,000 ms.
+
+- **Silence is no start.** BEVO accepts a Go only while the car reports `READY`, so a
+  car in `GO` can report. If the reports end before the first `DRIVING`, BEVO stops
+  the car after `go_ms`, also if it drives.
+- **The first `DRIVING` ends the limit.** The run itself has no time limit.
+- **The margin is large.** `mission_manager` reads the Go at its next tick and reports
+  `DRIVING` in the same tick. It ticks at 10 Hz, so this takes at most 0.1 s, which is
+  2% of `go_ms`. This number is from the code, not from a measurement. The CAN messages
+  add their time in both directions, and they do not exist yet.
+- **In the simulation, the tick runs in sim time.** At 0.1 times real time, one tick
+  takes 1 s. That is still 20% of `go_ms`.
+- **Do not add a wait after the Go.** `go_ms` starts when BEVO accepts the Go, so a wait
+  on the Orin uses part of it. The 5 s in Ready are not a reason for a wait. BEVO checks
+  them [before it accepts the Go](#the-time-in-ready-before-a-go).
+
+## A relay that does not open
+
+In `STOPPED`, BEVO sends no feed, so the relay must be open. If it reads closed,
+the timer did not open it yet, or the relay or the timer failed. After an Arm, no
+phone could stop the car through a relay that does not open. So BEVO refuses the
+Arm with `RELAY_CLOSED`.
+
+- **After each Stop, an Arm waits for the relay.** It reads closed until the timer
+  ends and BEVO gets the next measurement.
+- **If it stays closed, a Stop does not reach the car through the relay.** Use
+  another way to stop the car. Do not use the phone e-stop until the relay is
+  repaired.
+- **An unknown relay does not refuse an Arm**, because the car cannot report it
+  yet. That is also true if the relay read closed before its reports ended.
+- If the car also drives, the refusal is `DRIVING`.
+
+In `ARMED` and `GO`, BEVO feeds, so a closed relay is correct.
+
+## A relay that opens while BEVO feeds
+
+After an Arm, BEVO feeds, so a relay that closed must stay closed. If it opens, the
+brakes hold the car. When it closes again, the car could move, and nobody armed it
+again. So BEVO latches with `RELAY_OPENED`. A checker that hangs for longer than H,
+but for less than `max_age_ms`, also causes this.
+
+- **In `ARMED`, an open relay latches after it read closed.** Before that, "open" is
+  correct, because the relay closes a moment after the Arm.
+- **In `GO`, each open relay latches.** BEVO accepts a Go only while the relay does
+  not read open.
+- **Silence never latches.** If the relay reads closed, then nothing, then open, it
+  opened.
+- **BEVO sees only an opening that is in a report.** An opening between two reports
+  stays invisible.
+- **The sense line needs a filter.** A contact can bounce when it closes. Without a
+  filter, a bounce can look like an opening, and the Arm ends.
+- **ELC must say what the sense line measures.** It must measure this relay alone. If
+  it measures the full relay chain, each other stop in that chain also latches BEVO.
+  That is safe, but another open stop can then hide a relay that
+  [does not open](#a-relay-that-does-not-open).
+
+## A relay that does not close
+
+In `ARMED`, the relay must close. If it reads open, the brakes hold the car. After
+a Go, the mission would start on a car that cannot move. The car could then move
+by itself at the moment that the relay closes. So BEVO refuses the Go with
+`RELAY_OPEN`, and the state stays `ARMED`.
+
+- **After each Arm, a Go waits for the relay.** It reads open until BEVO gets the
+  next measurement.
+- **An unknown relay does not refuse a Go**, because the car cannot report it yet.
 
 ## A Stop is easier to accept than a Go
 
@@ -353,7 +490,9 @@ A false stop is annoying. A missed stop is dangerous. So the checks differ:
 | Steady link | not needed | needed | |
 | Active phone | **not needed** | | needed |
 | The car's last report is not `DRIVING` | **not needed** | needed | |
-| Car reports `READY` | | | needed |
+| The relay does not read closed | **not needed** | needed | |
+| The car reports `READY` for at least `ready_ms` | **not needed** | | needed |
+| The relay does not read open | **not needed** | | needed |
 
 - **An old Stop stops the car.** A Stop that waited 6 s in a queue is still a
   person who pressed Stop.
@@ -406,6 +545,10 @@ later change needs no new layout.
 | Two people press Stop at the same moment | One latch. `stop_count` is 2, and each phone sees the other's name |
 | Revoked key, or a phone that was never paired | Dropped, no reply, counted in the log. Its screen shows `No link` |
 | `mission_manager` missed the Stop, or it stopped after `DRIVING` | The relay is open. Each Arm gets `DRIVING` until the car reports another mission |
+| The relay or the timer failed, and the relay stays closed after a Stop | No feed. Each Arm gets `RELAY_CLOSED` while the relay reads closed. The app shows `Stopping`, then the [warning](#the-headline-after-a-stop) |
+| A Go before the car was `READY` for 5 s | `NOT_READY`. The car stays armed, and a later press of Go works |
+| The Orin did not get the Go, or it is silent after the Go | `GO_UNUSED` after `go_ms`. The car stays stopped until a new Arm |
+| The relay opens in `ARMED` or `GO`, and closes again | `RELAY_OPENED`. The car stays stopped until a new Arm |
 | Unknown version or kind, wrong length, `reserved` not 0 | Dropped, no reply, counted in the log |
 | Flood of bad packets | No stored state and at most one log record each second for each reason. If the CPU cannot check them all, good heartbeats go missing and the car stops. The tailnet access rules must let only the phones reach this port |
 | Loss of BEVO power, a crash or a hang | No feeds. The hardware timer opens the relay |
@@ -500,8 +643,7 @@ Stop. The last good list stays on BEVO's disk.
 
 The words in this section are the words of the
 [iPhone app](../../ios/phone_estop/README.md). The reference phone shows the same
-states in capitals, and in some places with other words. It does not look at the
-relay before a Go.
+states in capitals, and in some places with other words.
 
 | Phone mode | Sends |
 | --- | --- |
@@ -521,8 +663,16 @@ relay before a Go.
   of that screen, not a newer one **(c)**.
 - For a slide or a long press, take the epoch when the finger lands. If the state
   changes before the end of the gesture, send nothing and say so.
-- Offer Go only when the car reports `READY`. Do not offer it while the car reports
-  an open relay, because the car cannot follow it. An unknown relay does not block Go.
+- Offer Go only when the car reports `READY` for at least 5 s and the relay does not
+  read open. An unknown relay does not block Go.
+  - Count the 5 s on the phone, from the first status with `READY`. The status does not
+    carry `ready_ms`. If BEVO uses a longer time, change the app also.
+  - Until then, show the time that is left, rounded up. For example: `Go in 3 s`.
+  - Start the count again when a status shows another mission, and after `No link`. An
+    Arm does not start it again.
+  - The phone sees `READY` after BEVO, so a Go from the app is not early. The only
+    exception is a new start of BEVO's time that no status showed. BEVO then refuses the
+    Go with `NOT_READY`. Show that, and offer Go again.
 - In `ARMED` and `GO`, show `state_by`, for example `sam has control.` If BEVO
   names this phone but the app does not hold the car, say that this phone gave up
   control. That occurs after a restart of the app.
@@ -624,6 +774,22 @@ the end's own monotonic clock. No record needs a common clock.
 
 Match the two logs by `session` and `seq`.
 
+## What the CAN message must carry
+
+This is a request to the telemetry team and ELC. Nothing of it exists yet.
+
+| Direction | Content | Reason |
+| --- | --- | --- |
+| BEVO to the Orin | Each accepted Go, once | A repeat could start the car at a later `READY` |
+| Orin to BEVO | The mission, at each change and also at a steady rate | The checks of Arm, Go and each drive need it. The steady rate shows that the Orin is not silent |
+| Orin to BEVO | **A drive counter.** It adds 1 each time that the mission changes to `DRIVING` | If the reports stop for some time, BEVO cannot see that the car stopped and started again. The counter shows it. Then the second drive can latch with `NO_GO` |
+| Orin to BEVO | The fault | The phone shows it |
+| Relay sense to BEVO | The relay, and each opening since the last report | A short opening must also latch |
+
+- Start the drive counter at a random number each time that `mission_manager`
+  starts. A restart then also changes it.
+- Who sends the mission reset is still open.
+
 ## Who builds what
 
 | Part | Owner |
@@ -646,6 +812,13 @@ The port on BEVO must also obey these rules:
    packet to a correct length.
 5. Do not let a slow disk block the loop. Drop log records first.
 6. The feed output must be inactive at boot.
+7. Give the checker each report of the mission and the relay, in order, and call it
+   after each one. If it misses the report between two drives, it sees only one
+   drive. If it misses an open relay, it does not latch. If it misses a break in
+   `READY`, it accepts a Go too early.
+8. Use a clock that never goes back and that also counts while BEVO sleeps. On Linux
+   that is `CLOCK_BOOTTIME`. `CLOCK_MONOTONIC` stops during a sleep. An old proof
+   then looks fresh after it, and the feed starts again with no new Arm.
 
 ## Not proven yet
 
@@ -684,6 +857,18 @@ The runs do not prove these parts:
 - **No stop distance for Orion.** Gazebo has its own brake model. It also ran at
   0.92 to 0.96 of real time, but the limits of the phone and the checker run in
   real time. So a real car moves up to 9% farther during each delay.
+
+BEVO does not stop the car in these cases yet. We tried each one with the
+reference checker:
+
+- **The relay opens and closes again between two relay reports.** Nothing latches,
+  so the car can move again with no new Arm. The
+  [CAN message](#what-the-can-message-must-carry) can prevent this.
+- **The mission becomes silent during a drive.** The feed goes on, and BEVO cannot see
+  a second drive. The drive counter in the CAN message can prevent this.
+- **The relay read closed and then became silent, or BEVO restarted and the mission
+  is silent.** BEVO accepts an Arm, because "unknown" does not refuse. This stays
+  until the CAN message exists. After that, "unknown" can refuse an Arm.
 
 These points are also open:
 

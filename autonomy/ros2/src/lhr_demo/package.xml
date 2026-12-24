@@ -22,12 +22,10 @@
   <exec_depend>lhr_control</exec_depend>
   <exec_depend>lhr_metrics</exec_depend>
   <exec_depend>lhr_mission_manager</exec_depend>
-  <!-- Implementation switches use lhr_cpp.impl_switch. -->
-  <exec_depend>lhr_cpp</exec_depend>
   <exec_depend>lhr_sensor_sim</exec_depend>
   <exec_depend>lhr_lidar_sim</exec_depend>
   <exec_depend>lhr_vehicle</exec_depend>
-  <exec_depend>lhr_perception</exec_depend>
+  <exec_depend>lhr_vehicle_viz</exec_depend>
   <exec_depend>lhr_lidar_cone_detector</exec_depend>
 
   <!-- record:=true writes MCAP; foxglove:=true serves the live graph -->
@@ -38,6 +36,8 @@
 
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
+  <!-- The launch tests start each C++ component with lhr_cpp.component. -->
+  <test_depend>lhr_cpp</test_depend>
   <test_depend>launch</test_depend>
   <test_depend>launch_ros</test_depend>
   <test_depend>python3-pytest</test_depend>

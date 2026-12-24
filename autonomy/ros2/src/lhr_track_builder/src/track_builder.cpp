@@ -1,6 +1,7 @@
 #include "lhr_track_builder/track_builder.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cmath>
 #include <limits>
@@ -16,16 +17,23 @@ namespace lhr_track_builder
 namespace
 {
 
-// The Python node's constants. The README says why each has its value.
+// The README says how each constant got its value.
+// The width filter also accepts consecutive cones on one boundary, which lean further than this.
+constexpr double kMaxPairLeanDeg = 30.0;
+// A boundary pair beside the current gate runs across it, so it turns further than this.
+constexpr double kMaxPairTurnDeg = 45.0;
+// Lets the chain bridge sparse or wide sections past the normal step and width limits.
 constexpr double kFallbackFactor = 2.0;
+// Keeps pure_pursuit's curvature window at the resolution it was tuned for.
 constexpr double kMaxPublishedSpacingM = 1.5;
+// Ends a whole-lap chain, because pure_pursuit takes an open path.
 constexpr double kLoopArcFactor = 4.0;
 constexpr double kInfinity = std::numeric_limits<double>::infinity();
 
 double radians(double degrees) { return degrees * (std::numbers::pi / 180.0); }
 
-// CPython's vector_norm for two nonnegative values, so math.hypot and
-// math.dist round the same way here.
+// CPython's vector_norm for two nonnegative values. Its math.hypot and
+// math.dist use it, and std::hypot rounds differently.
 double vector_norm(double a, double b)
 {
   const bool found_nan = std::isnan(a) || std::isnan(b);
@@ -72,13 +80,14 @@ double vector_norm(double a, double b)
   return root / scale;
 }
 
-// Comparisons stay in Python's form, so a NaN fails them as it does in Python.
+// A NaN fails these comparisons, so it is never inside the range.
 bool within(double low, double value, double high) { return low <= value && value <= high; }
 
 double norm(double x, double y) { return std::sqrt(x * x + y * y); }
 
 double dot(const Point & a, const Point & b) { return a.x * b.x + a.y * b.y; }
 
+// The end of a Python slice [:stop]: a negative stop counts from the end.
 std::size_t python_stop(std::size_t size, std::int64_t stop)
 {
   const auto length = static_cast<std::int64_t>(size);
@@ -87,6 +96,7 @@ std::size_t python_stop(std::size_t size, std::int64_t stop)
   return static_cast<std::size_t>(end);
 }
 
+// Whether a cone pair crosses a path that runs along direction.
 bool pair_faces(const ConePair * pair, double direction, bool use_colors = true)
 {
   if (!pair || (use_colors && pair->confirmed)) {
@@ -94,9 +104,10 @@ bool pair_faces(const ConePair * pair, double direction, bool use_colors = true)
   }
   const double along =
     std::fabs(pair->axis.x * std::cos(direction) + pair->axis.y * std::sin(direction));
-  return along <= std::sin(radians(30.0));
+  return along <= std::sin(radians(kMaxPairLeanDeg));
 }
 
+// Whether a cone pair turns at most kMaxPairTurnDeg from the previous one.
 bool pair_follows(const ConePair * pair, const ConePair * previous, bool use_colors = true)
 {
   if (!pair || !previous || (use_colors && pair->confirmed)) {
@@ -104,7 +115,7 @@ bool pair_follows(const ConePair * pair, const ConePair * previous, bool use_col
   }
   const double across =
     std::fabs(pair->axis.x * previous->axis.x + pair->axis.y * previous->axis.y);
-  return across >= std::cos(radians(45.0));
+  return across >= std::cos(radians(kMaxPairTurnDeg));
 }
 
 const ConePair * pair_at(const std::optional<Pairs> & pairs, std::size_t index)
@@ -141,7 +152,8 @@ double python_dist(const Point & a, const Point & b)
 
 double python_square(double x)
 {
-  // GCC folds pow(x, 2.0) into x * x, which differs from Python's pow() in the last bit.
+  // GCC folds pow(x, 2.0) into x * x, which differs from the pow() of the C library in the
+  // last bit.
   volatile double exponent = 2.0;
   return std::pow(x, exponent);
 }
@@ -220,8 +232,7 @@ std::vector<Point> pair_classified_cones(
 }
 
 TrackBuilderCore::TrackBuilderCore(const TrackBuilderConfig & config)
-: chaining_name_(config.chaining_alg),
-  max_points_(config.max_points),
+: max_points_(config.max_points),
   track_width_(config.track_width),
   track_width_tolerance_(config.track_width_tolerance),
   boundary_use_color_(config.boundary_use_color),
@@ -237,11 +248,23 @@ TrackBuilderCore::TrackBuilderCore(const TrackBuilderConfig & config)
   min_turn_cos_(std::cos(radians(config.max_path_turn_deg))),
   delaunay_(std::make_unique<Delaunay>())
 {
-  for (const double value :
-       {config.min_step_m, config.max_step_m, config.max_turn_deg, config.distance_weight,
-        config.heading_weight}) {
+  // A NaN fails every comparison, so without this a bad value would only show
+  // as a wrong path (#565).
+  const std::array<std::pair<const char *, double>, 11> floats{
+    {{"publish_hz", config.publish_hz},
+     {"track_width", config.track_width},
+     {"track_width_tolerance", config.track_width_tolerance},
+     {"planning_horizon_m", config.planning_horizon_m},
+     {"max_path_gap_m", config.max_path_gap_m},
+     {"max_path_turn_deg", config.max_path_turn_deg},
+     {"min_step_m", config.min_step_m},
+     {"max_step_m", config.max_step_m},
+     {"max_turn_deg", config.max_turn_deg},
+     {"distance_weight", config.distance_weight},
+     {"heading_weight", config.heading_weight}}};
+  for (const auto & [name, value] : floats) {
     if (!std::isfinite(value)) {
-      throw std::invalid_argument("Chaining parameters must be finite");
+      throw std::invalid_argument(std::string("Set ") + name + " to a finite value.");
     }
   }
   const bool steps_ordered = 0.0 <= config.min_step_m && config.min_step_m < config.max_step_m;
@@ -278,15 +301,17 @@ TrackBuilderCore::TrackBuilderCore(const TrackBuilderConfig & config)
       "Unknown pairing_strategy '" + strategy + "'; choose nearest, boundary, classified");
   }
 
-  // As the Python node, an unknown chaining_alg fails only when used.
-  if (chaining_name_ == "greedy") {
+  const std::string & chaining = config.chaining_alg;
+  if (chaining == "greedy") {
     chaining_ = Chaining::kGreedy;
-  } else if (chaining_name_ == "constrained_greedy") {
+  } else if (chaining == "constrained_greedy") {
     chaining_ = Chaining::kConstrainedGreedy;
-  } else if (chaining_name_ == "fixed_width_beam_search") {
+  } else if (chaining == "fixed_width_beam_search") {
     chaining_ = Chaining::kBeamSearch;
   } else {
-    chaining_ = Chaining::kUnknown;
+    throw std::invalid_argument(
+      "Unknown chaining_alg '" + chaining +
+      "'; choose greedy, constrained_greedy, fixed_width_beam_search");
   }
 }
 
@@ -318,7 +343,7 @@ void TrackBuilderCore::cones(std::span<const ConeObservation> observations)
     sides_[static_cast<std::size_t>(observation.side)].push_back(
       {observation.id, {observation.x, observation.y}});
   }
-  // A dict keyed by ID: the first place of an ID, with its last position.
+  // A repeated ID moves its cone: the first place of the ID, with its last position.
   for (auto & side : sides_) {
     id_order_.clear();
     for (std::size_t i = 0; i < side.size(); ++i) {
@@ -356,10 +381,14 @@ void TrackBuilderCore::odom(double x, double y, double yaw)
   vehicle_y_ = y;
   vehicle_yaw_ = yaw;
   have_odom_ = true;
+  odom_finite_ = std::isfinite(x) && std::isfinite(y) && std::isfinite(yaw);
 }
 
 std::vector<Point> TrackBuilderCore::tick()
 {
+  if (!odom_finite_) {
+    return {};
+  }
   switch (pairing_) {
     case Pairing::kNearest:
       return pair_nearest();
@@ -492,7 +521,7 @@ BoundaryCandidates TrackBuilderCore::collect_boundary_candidates()
   if (positions.size() < 3 || !triangulate()) {
     return candidates;
   }
-  // 1 for blue, -1 for yellow and 0 for unknown, the color's side of travel.
+  // Blue cones mark the left of travel (1) and yellow the right (-1). Unknown gives 0.
   const auto color = [this](std::size_t index) {
     if (index < sides_[0].size()) {
       return 1;
@@ -502,16 +531,19 @@ BoundaryCandidates TrackBuilderCore::collect_boundary_candidates()
 
   const double minimum_width = track_width_ - track_width_tolerance_;
   const double maximum_width = track_width_ + track_width_tolerance_;
+  // Wider pairs are only for the chain's fallback.
   const double fallback_width = track_width_ + kFallbackFactor * track_width_tolerance_;
   for (const auto & [first, second] : unique_edges()) {
     const int first_color = color(first);
     const int second_color = color(second);
+    // Without the color filter, this is the original geometry-only pairing.
     if (boundary_use_color_ && first_color != 0 && first_color == second_color) {
       continue;
     }
     const Point & a = positions[first];
     const Point & b = positions[second];
     const double distance = python_dist(a, b);
+    // Delaunay never joins coincident cones, so every pair has a direction.
     const bool accepted = 0.0 < distance && within(minimum_width, distance, fallback_width);
     if (!accepted) {
       continue;
@@ -536,6 +568,10 @@ BoundaryCandidates TrackBuilderCore::collect_boundary_candidates()
   return candidates;
 }
 
+// Width alone cannot tell a cross-track pair from an edge along one boundary. So this
+// connects midpoints only through shared triangles, then selects a bounded forward corridor.
+// A global nearest-neighbour tour can join separate track sections, or run back down a
+// boundary as unseen cones enter the map.
 std::vector<Point> TrackBuilderCore::pair_boundary_graph()
 {
   const auto & pts = cone_points();
@@ -551,7 +587,8 @@ std::vector<Point> TrackBuilderCore::pair_boundary_graph()
 
   const double lo = track_width_ - track_width_tolerance_;
   const double hi = track_width_ + track_width_tolerance_;
-  // Short nearest-neighbour edges estimate each boundary's tangent.
+  // Short nearest-neighbour edges estimate each boundary's tangent without colors. Long
+  // edges along that tangent are skipped boundary cones, not cross-track pairs.
   std::vector<std::optional<Point>> tangents(count);
   for (std::size_t i = 0; i < count; ++i) {
     double nearest_distance = kInfinity;
@@ -590,7 +627,8 @@ std::vector<Point> TrackBuilderCore::pair_boundary_graph()
     if (along_boundary) {
       continue;
     }
-    // A same-boundary edge that skips an observed cone is not a cross-track pair.
+    // A same-boundary edge that skips an observed cone is not a cross-track pair. Diagonals
+    // through curved corridors stay: they connect the triangles into a continuous path.
     const double width_squared = width * width;
     bool skips_cone = false;
     for (std::size_t k = 0; k < count && !skips_cone; ++k) {
@@ -640,6 +678,8 @@ std::vector<Point> TrackBuilderCore::pair_boundary_graph()
 
   const Point vehicle{vehicle_x_, vehicle_y_};
   const Point heading{std::cos(vehicle_yaw_), std::sin(vehicle_yaw_)};
+  // The nearest candidate may be the end of a partially observed corridor, so a seed needs
+  // a link forward.
   const auto has_forward_link = [&](std::size_t edge) {
     for (const std::size_t other : graph[edge]) {
       const Point delta{
@@ -707,7 +747,7 @@ std::vector<Point> TrackBuilderCore::pair_boundary_graph()
         }
         const double cost =
           2.0 - forward - alignment + std::fabs(cross_width - track_width_) / track_width_;
-        // Ascending edges, so a strict comparison keeps Python's (cost, gap, edge) order.
+        // Ascending edges, so with a strict comparison the lowest (cost, gap, edge) wins.
         if (!choice || cost < choice->cost || (cost == choice->cost && gap < choice->gap)) {
           choice = Choice{cost, gap, edge, direction};
         }
@@ -728,7 +768,8 @@ std::vector<Point> TrackBuilderCore::pair_boundary_graph()
     if (ordered.size() < 2) {
       continue;
     }
-    // Require some of the route ahead of the car.
+    // Do not select a nearby dead end when a continuous corridor exists: require some of
+    // the route ahead of the car.
     double ahead = -kInfinity;
     for (const auto & point : ordered) {
       ahead = std::max(ahead, dot({point.x - vehicle.x, point.y - vehicle.y}, heading));
@@ -739,7 +780,7 @@ std::vector<Point> TrackBuilderCore::pair_boundary_graph()
     const double score = norm(midpoints[start].x - vehicle.x, midpoints[start].y - vehicle.y) +
                          track_width_ * (1.0 - std::fabs(dot(normals[start], heading))) +
                          0.4 * turn_cost - 0.4 * length;
-    // Ascending starts, so a strict comparison keeps Python's (score, start) order.
+    // Ascending starts, so with a strict comparison the lowest (score, start) wins.
     if (!best || score < best->score) {
       best = Route{score, std::move(ordered)};
     }
@@ -767,16 +808,6 @@ bool TrackBuilderCore::sectored(Chaining chaining)
   return chaining == Chaining::kConstrainedGreedy || chaining == Chaining::kBeamSearch;
 }
 
-TrackBuilderCore::Chaining TrackBuilderCore::chaining_or_throw() const
-{
-  if (chaining_ == Chaining::kUnknown) {
-    throw std::invalid_argument(
-      "Unknown chaining_alg '" + chaining_name_ +
-      "'; choose greedy, constrained_greedy, fixed_width_beam_search");
-  }
-  return chaining_;
-}
-
 std::vector<Point> TrackBuilderCore::run_chaining(
   Chaining chaining, std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs)
 {
@@ -787,8 +818,6 @@ std::vector<Point> TrackBuilderCore::run_chaining(
       return constrained_greedy(points, start, pairs);
     case Chaining::kBeamSearch:
       return fixed_width_beam_search(points, start, pairs);
-    case Chaining::kUnknown:
-      break;
   }
   return {};
 }
@@ -796,18 +825,18 @@ std::vector<Point> TrackBuilderCore::run_chaining(
 std::vector<Point> TrackBuilderCore::chain_path_from_vehicle(
   std::span<const Point> points, std::optional<Pairs> pairs)
 {
-  const Chaining chaining = chaining_or_throw();
   check_pairs(points, pairs);
   if (points.empty()) {
     return {};
   }
   const Point vehicle{vehicle_x_, vehicle_y_};
-  // The car faces its first pair, within one bridged step.
+  // The car is between the boundaries, so it faces its first pair. A pair beyond one bridged
+  // step is another part of the course, and its colors would let it pass from anywhere.
   const auto faces_car = [&](std::size_t i) {
     return python_dist(points[i], vehicle) <= kFallbackFactor * max_step_m_ &&
            pair_faces(pair_at(pairs, i), vehicle_yaw_);
   };
-  // Python's min() over the facing candidates, or over all when none faces.
+  // The first nearest of the candidates that the car faces, or of all when it faces none.
   struct Nearest
   {
     std::size_t index = 0;
@@ -835,8 +864,9 @@ std::vector<Point> TrackBuilderCore::chain_path_from_vehicle(
   }
   const std::size_t start = nearest_facing.found ? nearest_facing.index : nearest.index;
 
-  auto ordered = run_chaining(chaining, points, start, pairs);
-  if (sectored(chaining)) {
+  auto ordered = run_chaining(chaining_, points, start, pairs);
+  // The sector algorithms choose the direction before they extend the path.
+  if (sectored(chaining_)) {
     return ordered;
   }
   if (ordered.size() >= 2) {
@@ -853,12 +883,11 @@ std::vector<Point> TrackBuilderCore::chain_path_from_vehicle(
 std::vector<Point> TrackBuilderCore::chain_path_without_vehicle(
   std::span<const Point> points, std::optional<Pairs> pairs)
 {
-  const Chaining chaining = chaining_or_throw();
   check_pairs(points, pairs);
   if (points.empty()) {
     return {};
   }
-  return run_chaining(chaining, points, 0, pairs);
+  return run_chaining(chaining_, points, 0, pairs);
 }
 
 std::vector<Point> TrackBuilderCore::greedy_chain_path(
@@ -992,6 +1021,7 @@ std::vector<Point> TrackBuilderCore::constrained_greedy(
     if (options.empty()) {
       break;
     }
+    // Exact score ties use the input index.
     const auto & step =
       *std::min_element(options.begin(), options.end(), [](const Step & a, const Step & b) {
         return a.score < b.score || (a.score == b.score && a.index < b.index);
@@ -1071,11 +1101,14 @@ std::vector<Point> TrackBuilderCore::fixed_width_beam_search(
       extend(normal, steps_, parent, state.cost);
       extend(bridged, fallbacks_, parent, state.cost);
     }
-    // A path that needs a fallback never beats one that does not.
+    // A path that needs a fallback never beats one that does not. The beam bridges only at a
+    // depth where no retained path takes a normal step, so every survivor has bridged the
+    // same number of times.
     auto & extensions = normal.empty() ? bridged : normal;
     if (extensions.empty()) {
       break;
     }
+    // All extensions have equal depth, so a dead end cannot win on a low cost.
     const auto keep = std::min(extensions.size(), static_cast<std::size_t>(beam_width_));
     std::partial_sort(
       extensions.begin(), extensions.begin() + static_cast<std::ptrdiff_t>(keep), extensions.end(),

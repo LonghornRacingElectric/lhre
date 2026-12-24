@@ -2,9 +2,7 @@
 
 import math
 
-from lhr_track_builder.track_builder_core import (
-    TrackBuilderConfig, TrackBuilderCore, UNKNOWN,
-)
+from lhr_track_builder_core import TrackBuilderConfig, TrackBuilderCore, UNKNOWN
 import numpy as np
 
 

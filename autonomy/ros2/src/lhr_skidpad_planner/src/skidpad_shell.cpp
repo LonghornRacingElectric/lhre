@@ -112,13 +112,14 @@ SkidpadShell::SkidpadShell(const rclcpp::NodeOptions & options)
   config.exit_distance_m = declare_parameter("exit_distance_m", defaults.exit_distance_m);
   config.max_cte_m = declare_parameter("max_cte_m", defaults.max_cte_m);
   config.odom_timeout_s = declare_parameter("odom_timeout_s", defaults.odom_timeout_s);
+  // lhr_skidpad_planner/defaults.py gives the launch file the same two topic defaults.
   const auto cone_topic =
     declare_parameter("cone_topic", std::string("/lhr/sensor/cones_detected"));
+  // Empty means no camera color check. Fusion's measured colors are on cones_fused.
   const auto color_topic = declare_parameter("color_topic", std::string{});
   const auto vehicle = lhr_vehicle::load_vehicle();
-  config.nose_m = std::max(
-    vehicle.chassis_center_x_m() + vehicle.body_length_m / 2.0,
-    vehicle.wheelbase_m + vehicle.wheel_radius_m);
+  // The foremost point of the car, as the skidpad world stages it: the body or a front wheel.
+  config.nose_m = std::max(vehicle.body_front_x_m(), vehicle.wheelbase_m + vehicle.wheel_radius_m);
   core_ = std::make_unique<SkidpadCore>(config);
 
   using nav_msgs::msg::Odometry;
@@ -193,6 +194,7 @@ Tick SkidpadShell::tick()
     RCLCPP_ERROR(get_logger(), "Skidpad planner fault: %s", core_->fault().c_str());
   }
   if (result.emergency) {
+    // Like a safety trip: on every tick while the fault is latched.
     std_msgs::msg::Bool emergency;
     emergency.data = true;
     emergency_pub_->publish(emergency);

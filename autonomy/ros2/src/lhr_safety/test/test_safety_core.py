@@ -2,14 +2,11 @@
 safety_core's glue: mission state, arming, the geofence anchor, reset, status.
 
 The checks and the latch have their own tests; these cover what the core
-adds between them. test_safety_core.cpp runs the same cases on the C++ core
-under the same names (#380). Every name the cases use from the package is
-imported here and looked up when a case runs, so a test can rerun them on
-the C++ binding by swapping these names.
+adds between them. test_safety_core.cpp runs the same cases in C++ under the
+same names.
 """
 
-from lhr_safety.monitors import Fault, SafetyConfig
-from lhr_safety.safety_core import SafetyCore, status_fields
+from lhr_safety_core import Fault, SafetyConfig, SafetyCore, status_fields
 import pytest
 
 WHEELBASE = 1.5494

@@ -4,7 +4,7 @@ Play the phone from a terminal, for the sim hookup and the bench.
 It uses a throwaway key that it makes itself. It never asks for a real key.
 
     phone_estop_sender new-key FOLDER NAME
-    phone_estop_sender run FOLDER NAME --port PORT --script "until can-arm, arm, go"
+    phone_estop_sender run FOLDER NAME --port PORT --script "until can-arm, arm, until can-go, go"
 """
 
 import argparse
@@ -29,13 +29,14 @@ from lhr_phone_estop.udp import LOCALHOST, open_socket, receive
 KEY_LIST = 'phones.txt'
 UNTIL_LIMIT_S = 120.0
 
-CONDITIONS = {
-    'can-arm': lambda s: bool(s.flags & FLAG_CAN_ARM),
-    'armed': lambda s: s.state == State.ARMED and bool(s.flags & FLAG_ACTIVE),
-    'ready': lambda s: s.car.mission == Mission.READY,
-    'go': lambda s: s.state == State.GO,
-    'driving': lambda s: s.car.mission == Mission.DRIVING,
-    'stopped': lambda s: s.state == State.STOPPED,
+CONDITIONS = {  # of an app with a current status, and the time
+    'can-arm': lambda app, _: bool(app.status.flags & FLAG_CAN_ARM),
+    'armed': lambda app, _: (app.status.state == State.ARMED
+                             and bool(app.status.flags & FLAG_ACTIVE)),
+    'can-go': lambda app, now_ns: app.go_wait_ns(now_ns) == 0,
+    'go': lambda app, _: app.status.state == State.GO,
+    'driving': lambda app, _: app.status.car.mission == Mission.DRIVING,
+    'stopped': lambda app, _: app.status.state == State.STOPPED,
 }
 STEPS = ('arm', 'go', 'stop', 'wait S', 'drop S', 'until CONDITION')
 
@@ -136,7 +137,7 @@ class Sender:
         if self.error or command is None:
             return True
         if command == 'until':
-            if self.app.live(now_ns) and CONDITIONS[argument](self.app.status):
+            if self.app.live(now_ns) and CONDITIONS[argument](self.app, now_ns):
                 return True
             if now_ns >= self._end_ns:
                 self.error = f'gave up on "until {argument}" after {UNTIL_LIMIT_S:.0f} s'

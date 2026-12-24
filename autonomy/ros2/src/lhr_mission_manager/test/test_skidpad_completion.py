@@ -2,7 +2,7 @@
 
 import math
 
-from lhr_mission_manager.mission_core import (
+from lhr_mission_manager_core import (
     MissionConfig, MissionCore, STATE_DRIVING, STATE_EMERGENCY, STATE_FINISHED, STATE_OFF)
 from lhr_trackgen.skidpad_geometry import (
     CENTER_SEPARATION, from_layout, MID_RADIUS, SkidpadLaps, to_layout)
@@ -71,6 +71,26 @@ def test_completes_on_the_crossing_that_ends_the_fourth_lap():
     assert mission.state == STATE_FINISHED
 
 
+def test_non_finite_odometry_during_the_laps_changes_no_lap():
+    """A bad pose in every lap, a NaN yaw in a right one: the count holds (#406)."""
+    mission = _mission()
+    _layout(mission)
+    _drive(mission)
+    _entry(mission)
+    nan, inf = math.nan, math.inf
+    bad = ((0.0, 0.0, 0.0, 0.0, nan, 1.0), (nan, 0.0, 0.0, 0.0, 0.0, 1.0),
+           (0.0, inf, 0.0, 0.0, 0.0, 1.0), (0.0, 0.0, 0.0, 0.0, inf, 1.0))
+    for side, sample in zip(('right', 'right', 'left', 'left'), bad):
+        assert not mission.complete
+        _lap(mission, side, last=60)
+        for _ in range(10):
+            assert list(mission.on_odom(*sample, 5.0, 0.0)) == []
+            mission.tick(0)
+        _lap(mission, side, first=61)
+    assert list(mission.skidpad_laps.laps) == ['right', 'right', 'left', 'left']
+    assert mission.complete and not mission.skidpad_laps.failed
+
+
 def test_wrong_order_never_completes():
     mission = _mission()
     _layout(mission)
@@ -98,12 +118,16 @@ def test_no_count_without_a_layout_or_before_driving():
     assert mission.skidpad_laps.started and list(mission.skidpad_laps.laps) == []
 
 
-def test_a_lap_complete_from_metrics_does_not_finish_skidpad():
+def test_an_autocross_lap_does_not_finish_skidpad():
     mission = _mission()
     _layout(mission)
     _drive(mission)
-    mission.on_lap_complete(True)
+    for i in range(356):  # one lap of a 15 m circle
+        a = 0.02 * i
+        mission.on_odom(15.0 * math.sin(a), 15.0 * (1.0 - math.cos(a)),
+                        0.0, 0.0, math.sin(a / 2), math.cos(a / 2), 5.0, 0.0)
     mission.tick(0)
+    assert not mission.autocross_lap.started
     assert not mission.complete
 
 

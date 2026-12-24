@@ -1,27 +1,28 @@
-"""Compare the C++ color segmentation and transforms with the Python helpers directly."""
+"""Compare the color segmentation with its recorded outputs and its error messages."""
 
-from types import SimpleNamespace as NS
+from pathlib import Path
 
-import cv2
-from lhr_perception import cone_color
-from lhr_perception.transforms import rigid_transform_matrix
-import lhr_perception_common_core as cpp
+from lhr_cpp import parity
+import lhr_perception_common_core as cone_color
 import numpy as np
 import pytest
+
+# What the Python core gave on these images before its removal (#382).
+GOLDEN = Path(__file__).with_name('parity_golden.json')
 
 CONE_COLORS = np.array([[0, 0, 255], [255, 255, 0], [255, 100, 0], [30, 60, 200],
                         [230, 200, 20], [240, 120, 10], [255, 255, 255], [0, 0, 0]],
                        dtype=np.uint8)
 
 
-def _regions(regions):
-    return [(r.color, r.x, r.y, r.width, r.height, r.area) for r in regions]
+def _regions(image, thresholds=None, min_area=cone_color.DEFAULT_MIN_AREA):
+    return [(r.color, r.x, r.y, r.width, r.height, r.area)
+            for r in cone_color.classify_regions(image, thresholds, min_area)]
 
 
-def _assert_same(image, thresholds=None, min_area=cone_color.DEFAULT_MIN_AREA):
-    expected = _regions(cone_color.classify_regions(image, thresholds, min_area))
-    assert _regions(cpp.classify_regions(image, thresholds, min_area)) == expected
-    return expected
+def _output(regions):
+    fields = ('color', 'x', 'y', 'width', 'height', 'area')
+    return {'regions': [dict(zip(fields, region)) for region in regions]}
 
 
 def _random_thresholds(rng):
@@ -41,79 +42,91 @@ def _blobs(rng, height, width, count):
     return image
 
 
-def test_seeded_random_images_match_python():
+def test_seeded_random_images_give_the_recorded_regions():
     """Keep every region, its bounds, area and order on seeded images."""
     rng = np.random.default_rng(373)
     found = 0
-    for _ in range(300):
-        image = _blobs(rng, *rng.integers(1, 64, 2), rng.integers(0, 12))
-        found += len(_assert_same(image, min_area=int(rng.integers(1, 40))))
+    for block in range(10):
+        outputs = []
+        for _ in range(30):
+            image = _blobs(rng, *rng.integers(1, 64, 2), rng.integers(0, 12))
+            regions = _regions(image, min_area=int(rng.integers(1, 40)))
+            found += len(regions)
+            outputs.append(_output(regions))
+        assert not parity.check_golden(GOLDEN, f'random_images_{block}', outputs)
     assert found > 300
 
 
-def test_seeded_random_thresholds_match_python():
+def test_seeded_random_thresholds_give_the_recorded_regions():
     """Keep every region on seeded images with seeded HSV bounds."""
     rng = np.random.default_rng(378)
     found = 0
-    for _ in range(300):
-        image = _blobs(rng, *rng.integers(1, 64, 2), rng.integers(0, 12))
-        found += len(_assert_same(image, _random_thresholds(rng), int(rng.integers(1, 40))))
+    for block in range(10):
+        outputs = []
+        for _ in range(30):
+            image = _blobs(rng, *rng.integers(1, 64, 2), rng.integers(0, 12))
+            regions = _regions(image, _random_thresholds(rng), int(rng.integers(1, 40)))
+            found += len(regions)
+            outputs.append(_output(regions))
+        assert not parity.check_golden(GOLDEN, f'random_thresholds_{block}', outputs)
     assert found > 300
 
 
-def test_camera_sized_frames_match_python():
+def test_camera_sized_frames_give_the_recorded_regions():
     """Keep label order on frames large enough for OpenCV's parallel labelling."""
     rng = np.random.default_rng(374)
+    outputs = []
     for _ in range(5):
         image = _blobs(rng, 480, 640, 400)
-        assert len(_assert_same(image)) > 50
-        assert _assert_same(image, {'blue': (0, 0, 0, 179, 255, 128)}, 1)
+        regions = _regions(image)
+        assert len(regions) > 50
+        outputs.append(_output(regions))
+        regions = _regions(image, {'blue': (0, 0, 0, 179, 255, 128)}, 1)
+        assert regions
+        outputs.append(_output(regions))
+    assert not parity.check_golden(GOLDEN, 'camera_sized_frames', outputs)
 
 
-def test_edge_images_match_python():
-    """Agree on single pixels, empty masks and the inclusive area cutoff."""
-    for pixel in CONE_COLORS:
-        _assert_same(np.array([[pixel]], dtype=np.uint8), min_area=1)
-    assert _assert_same(np.zeros((9, 11, 3), dtype=np.uint8), min_area=1) == []
+def test_edge_images():
+    """Classify single pixels, empty masks and the inclusive area cutoff."""
+    colors = ['blue', 'yellow', 'orange', 'blue', 'yellow', 'orange', None, None]
+    for pixel, color in zip(CONE_COLORS, colors, strict=True):
+        assert _regions(np.array([[pixel]], dtype=np.uint8), min_area=1) == (
+            [(color, 0, 0, 1, 1, 1)] if color else [])
+    assert _regions(np.zeros((9, 11, 3), dtype=np.uint8), min_area=1) == []
     image = np.zeros((10, 10, 3), dtype=np.uint8)
     image[2:7, 2:7] = [0, 0, 255]
     image[8, 0:9] = [255, 100, 0]
-    assert _assert_same(image, min_area=25) == [('blue', 2, 2, 5, 5, 25)]
-    assert _assert_same(image, min_area=26) == []
-    assert _assert_same(image, min_area=9) == [('blue', 2, 2, 5, 5, 25),
-                                               ('orange', 0, 8, 9, 1, 9)]
-    assert _assert_same(image, min_area=10) == [('blue', 2, 2, 5, 5, 25)]
+    assert _regions(image, min_area=25) == [('blue', 2, 2, 5, 5, 25)]
+    assert _regions(image, min_area=26) == []
+    assert _regions(image, min_area=9) == [('blue', 2, 2, 5, 5, 25), ('orange', 0, 8, 9, 1, 9)]
+    assert _regions(image, min_area=10) == [('blue', 2, 2, 5, 5, 25)]
 
 
 def test_saturation_rounding_follows_the_opencv_build():
-    """Match Python on the same OpenCV, and only the known rounding across versions."""
-    # Ubuntu's OpenCV 4.6 gives S = 195 for this pixel, in C++ and in apt's cv2. JetPack's
-    # 4.8, which the C++ nodes link on the Orin, and pip's 4.14 give S = 194.
+    """Give only the rounding that is known for the linked OpenCV build."""
+    # Ubuntu's OpenCV 4.6 gives S = 195 for this pixel. JetPack's 4.8, which the
+    # nodes link on the Orin, and pip's 4.14 give S = 194.
     saturation = {'6': 195, '8': 194, '14': 194}
     image = np.array([[[28, 28, 118]]], dtype=np.uint8)
     thresholds = {'blue': (100, 195, 50, 130, 255, 255)}
-    if cv2.__version__ == cpp.OPENCV_VERSION:
-        _assert_same(image, thresholds, 1)
-        return
-    for version, module in ((cv2.__version__, cone_color), (cpp.OPENCV_VERSION, cpp)):
-        found = _regions(module.classify_regions(image, thresholds, 1))
-        inside = saturation[version.split('.')[1]] >= 195
-        assert found == ([('blue', 0, 0, 1, 1, 1)] if inside else [])
+    inside = saturation[cone_color.OPENCV_VERSION.split('.')[1]] >= 195
+    assert _regions(image, thresholds, 1) == ([('blue', 0, 0, 1, 1, 1)] if inside else [])
 
 
 @pytest.mark.parametrize('encoding', ['rgb8', 'bgr8', 'rgba8', 'bgra8'])
 @pytest.mark.parametrize('padding', [0, 1, 7])
-def test_decode_matches_python(encoding, padding):
-    """Decode padded rows of every encoding to the same RGB bytes."""
+def test_decode_gives_the_recorded_pixels(encoding, padding):
+    """Decode padded rows of every encoding to the recorded RGB bytes."""
     rng = np.random.default_rng(375 + padding)
     channels = len(encoding) - 1
+    outputs = []
     for height, width in ((1, 1), (3, 5), (17, 23)):
         step = width * channels + padding
         data = rng.integers(0, 256, height * step, dtype=np.uint8).tobytes()
-        expected = cone_color.decode_image(data, width, height, step, encoding)
-        decoded = cpp.decode_image(data, width, height, step, encoding)
-        np.testing.assert_array_equal(np.asarray(decoded), expected)
-        _assert_same(np.asarray(decoded).copy(), min_area=1)
+        rgb = np.asarray(cone_color.decode_image(data, width, height, step, encoding)).copy()
+        outputs.append({'rgb': rgb, **_output(_regions(rgb, min_area=1))})
+    assert not parity.check_golden(GOLDEN, f'decode_{encoding}_{padding}', outputs)
 
 
 def _message(function, *args):
@@ -122,45 +135,69 @@ def _message(function, *args):
     return str(error.value)
 
 
-@pytest.mark.parametrize('args', [
-    (b'\x00', 1, 1, 1, 'mono8'), (b'', 1, 1, 3, 'bgra8'), (bytes(3), 2, 1, 3, 'rgb8'),
-    (bytes(3), 1, 2, 3, 'rgb8'), (b'', 0, 1, 0, 'rgb8'), (b'', 1, 0, 3, 'rgb8'),
-    (bytes(3), 1, 1, -3, 'rgb8'), (bytes(4), 1, 1, 3, 'rgb8'), (bytes(7), 1, 2, 4, 'rgba8'),
-])
-def test_decode_errors_match_python(args):
-    """Reject the same malformed frames with the same messages."""
-    assert _message(cpp.decode_image, *args) == _message(cone_color.decode_image, *args)
+SIZES = 'Invalid image dimensions or row stride'
+LENGTH = 'Image data length does not match height * step'
 
 
-@pytest.mark.parametrize('thresholds,min_area', [
-    ({}, 0), ({}, True), ({}, 2.), ({}, '3'), ({}, None),
-    ({'red': (0, 0, 0, 1, 1, 1)}, 1), ({1: (0, 0, 0, 1, 1, 1)}, 1),
-    ({'red': (0., 0, 0, 1, 1, 1)}, 1), ({'blue': (0, 0, 0, 1, 1)}, 1),
-    ({'blue': None}, 1), ({'blue': 'invalid'}, 1), ({'blue': np.zeros(6, dtype=int)}, 1),
-    ({'blue': (0, 0, 0, 1, 1, 1.)}, 1), ({'blue': (0, 0, 0, 180, 255, 255)}, 1),
-    ({'blue': (-1, 0, 0, 1, 1, 1)}, 1), ({'blue': (0, 0, 0, 1, 256, 1)}, 1),
-    ({'blue': (2, 0, 0, 1, 1, 1)}, 1),
-    ({'blue': (0, 0, 0, 1, 1, 1), 'yellow': (5, 0, 0, 1, 1, 1), 'orange': None}, 1),
-    ({'blue': (0, 0, 0, 1, 1, 1), 'orange': None, 'yellow': (5, 0, 0, 1, 1, 1)}, 1),
+@pytest.mark.parametrize('args, expected', [
+    ((b'\x00', 1, 1, 1, 'mono8'), 'Unsupported image encoding: mono8'),
+    ((b'', 1, 1, 3, 'bgra8'), SIZES),
+    ((bytes(3), 2, 1, 3, 'rgb8'), SIZES),
+    ((bytes(3), 1, 2, 3, 'rgb8'), LENGTH),
+    ((b'', 0, 1, 0, 'rgb8'), SIZES),
+    ((b'', 1, 0, 3, 'rgb8'), SIZES),
+    ((bytes(3), 1, 1, -3, 'rgb8'), SIZES),
+    ((bytes(4), 1, 1, 3, 'rgb8'), LENGTH),
+    ((bytes(7), 1, 2, 4, 'rgba8'), LENGTH),
 ])
-def test_invalid_configuration_messages_match_python(thresholds, min_area):
-    """Reject bad settings with Python's message, first bad entry first."""
-    expected = _message(cone_color.validate_config, thresholds, min_area)
-    assert _message(cpp.validate_config, thresholds, min_area) == expected
+def test_decode_error_messages(args, expected):
+    """Reject malformed frames with a message that names the problem."""
+    assert _message(cone_color.decode_image, *args) == expected
+
+
+AREA = 'min_region_area must be a positive integer'
+SIX = 'expected six HSV bounds'
+INTEGERS = 'HSV bounds must be integers'
+RANGE = 'invalid HSV range'
+
+
+@pytest.mark.parametrize('thresholds, min_area, expected', [
+    ({}, 0, AREA), ({}, True, AREA), ({}, 2., AREA), ({}, '3', AREA), ({}, None, AREA),
+    ({'red': (0, 0, 0, 1, 1, 1)}, 1, f'red: {SIX}'),
+    ({1: (0, 0, 0, 1, 1, 1)}, 1, f'1: {SIX}'),
+    ({'red': (0., 0, 0, 1, 1, 1)}, 1, f'red: {SIX}'),
+    ({'blue': (0, 0, 0, 1, 1)}, 1, f'blue: {SIX}'),
+    ({'blue': None}, 1, f'blue: {SIX}'),
+    ({'blue': 'invalid'}, 1, f'blue: {SIX}'),
+    ({'blue': np.zeros(6, dtype=int)}, 1, f'blue: {SIX}'),
+    ({'blue': (0, 0, 0, 1, 1, 1.)}, 1, f'blue: {INTEGERS}'),
+    ({'blue': (0, 0, 0, 180, 255, 255)}, 1, f'blue: {RANGE}'),
+    ({'blue': (-1, 0, 0, 1, 1, 1)}, 1, f'blue: {RANGE}'),
+    ({'blue': (0, 0, 0, 1, 256, 1)}, 1, f'blue: {RANGE}'),
+    ({'blue': (2, 0, 0, 1, 1, 1)}, 1, f'blue: {RANGE}'),
+    ({'blue': (0, 0, 0, 1, 1, 1), 'yellow': (5, 0, 0, 1, 1, 1), 'orange': None}, 1,
+     f'yellow: {RANGE}'),
+    ({'blue': (0, 0, 0, 1, 1, 1), 'orange': None, 'yellow': (5, 0, 0, 1, 1, 1)}, 1,
+     f'orange: {SIX}'),
+])
+def test_invalid_configuration_messages(thresholds, min_area, expected):
+    """Reject bad settings with a message about the first bad entry."""
+    assert _message(cone_color.validate_config, thresholds, min_area) == expected
     image = np.zeros((2, 2, 3), dtype=np.uint8)
-    assert _message(cpp.classify_regions, image, thresholds, min_area) == expected
+    assert _message(cone_color.classify_regions, image, thresholds, min_area) == expected
 
 
-@pytest.mark.parametrize('thresholds', [
-    {'blue': [np.int64(0), np.uint8(0), 0, 179, 255, True]}, {},
-    {'orange': (0, 0, 0, 179, 255, 255), 'blue': (0, 0, 0, 0, 0, 0)},
+@pytest.mark.parametrize('name, thresholds', [
+    ('mixed_integers', {'blue': [np.int64(0), np.uint8(0), 0, 179, 255, True]}),
+    ('empty', {}),
+    ('reordered', {'orange': (0, 0, 0, 179, 255, 255), 'blue': (0, 0, 0, 0, 0, 0)}),
 ])
-def test_valid_configuration_types_match_python(thresholds):
-    """Accept the integer types Python accepts, in the order given."""
+def test_valid_configuration_types_give_the_recorded_regions(name, thresholds):
+    """Accept every integer type, in the order given."""
     cone_color.validate_config(thresholds, 1)
-    cpp.validate_config(thresholds, 1)
-    _assert_same(np.random.default_rng(376).integers(0, 256, (20, 20, 3), dtype=np.uint8),
-                 thresholds, 1)
+    image = np.random.default_rng(376).integers(0, 256, (20, 20, 3), dtype=np.uint8)
+    outputs = [_output(_regions(image, thresholds, 1))]
+    assert not parity.check_golden(GOLDEN, f'thresholds_{name}', outputs)
 
 
 @pytest.mark.parametrize('image', [np.zeros((4, 4, 3), dtype=np.float32),
@@ -170,35 +207,4 @@ def test_valid_configuration_types_match_python(thresholds):
 def test_image_buffer_validation(image):
     """Reject buffers the core cannot view as packed RGB rows."""
     with pytest.raises(ValueError, match='uint8 RGB image'):
-        cpp.classify_regions(image)
-
-
-def _transform(quaternion, translation):
-    return NS(rotation=NS(**dict(zip('xyzw', quaternion, strict=True))),
-              translation=NS(**dict(zip('xyz', translation, strict=True))))
-
-
-def test_random_transforms_match_python():
-    """Agree within the stated tolerance on rotation and exactly on translation."""
-    rng = np.random.default_rng(377)
-    for _ in range(2000):
-        transform = _transform(rng.normal(size=4) * 10. ** rng.uniform(-3., 3.),
-                               rng.uniform(-5., 5., 3))
-        expected = rigid_transform_matrix(transform)
-        matrix = np.asarray(cpp.rigid_transform_matrix(transform))
-        np.testing.assert_allclose(matrix[:3, :3], expected[:3, :3], rtol=0., atol=4.e-15)
-        np.testing.assert_array_equal(matrix[:, 3], expected[:, 3])
-        np.testing.assert_array_equal(matrix[3], expected[3])
-
-
-@pytest.mark.parametrize('quaternion,translation', [
-    ((0., 0., 0., 0.), (0., 0., 0.)), ((np.nan, 0., 0., 1.), (0., 0., 0.)),
-    ((0., np.inf, 0., 1.), (0., 0., 0.)), ((0., 0., 1.e200, 1.), (0., 0., 0.)),
-    ((1.e-200, 0., 0., 0.), (0., 0., 0.)), ((0., 0., 0., 1.), (np.nan, 0., 0.)),
-    ((0., 0., 0., 1.), (0., -np.inf, 0.)),
-])
-def test_transform_errors_match_python(quaternion, translation):
-    """Reject the same transforms with the same messages."""
-    transform = _transform(quaternion, translation)
-    assert _message(cpp.rigid_transform_matrix, transform) == _message(
-        rigid_transform_matrix, transform)
+        cone_color.classify_regions(image)

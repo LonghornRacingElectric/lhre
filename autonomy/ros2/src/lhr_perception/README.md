@@ -4,10 +4,14 @@ Cone detection from `/lhr/lidar/points`, shared by the kinematic Mid-360
 simulation and Gazebo. The detector subscribes to clouds and stamped
 odometry; it never subscribes to ground-truth cones.
 
-The demo launches and the live sensor bench run the C++ port of the detector
-([lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md)) by default.
-Set `detector_impl:=python` to run the Python node in this package. Both
-behave as this page describes.
+This page describes how the perception nodes behave. Their code is in
+[lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md),
+[lhr_camera_lidar_fusion](../lhr_camera_lidar_fusion/README.md) and
+[lhr_camera_color_classifier](../lhr_camera_color_classifier/README.md).
+This package holds what they share offline: the
+[perception component launch](#perception-component-launch), the
+[recording evaluation](#recording-evaluation) and the
+[mount check](#mount-check-from-the-imu).
 
 ## Coordinates and timing
 
@@ -76,8 +80,7 @@ stamp is at the last point.
 A cloud without the field is processed as before. A point whose time is
 not finite is dropped. A cloud with a point time more than 1 s from its
 stamp is dropped with a warning, because its clock does not agree with its
-stamp. The C++ detector does the same steps
-([lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md)).
+stamp.
 
 Limits:
 
@@ -102,8 +105,8 @@ The car exclusion drops every point in a box around `base_link`: from
 [body box](../lhr_vehicle/README.md#body-box) (2.80 m ahead), and 0.12 m
 past the outside of the wheels on each side. The Mid-360 sees most of the
 car, nose and front wing included, so the box must reach the real nose.
-`car_box()` in `lidar_cone_detector.py` computes the box from
-`autonomy.yml`. The live sensor bench's scorer
+`car_box()` in the detector core (`detector.hpp`) computes the box from the
+vehicle files. The live sensor bench's scorer
 ([bench kit](../../../testing/2026-12-06-bench-session/README.md)) reads the
 same function, so it skips the taped cones that the detector drops.
 
@@ -168,7 +171,7 @@ of roll ([#463](https://github.com/LonghornRacingElectric/lhre/issues/463)).
 The plane also follows a road grade and a small mount error, and it needs no
 IMU.
 
-The fit is in [`ground_plane.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_perception/lhr_perception/ground_plane.py),
+The fit is in [`ground_plane.cpp`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_lidar_cone_detector/src/ground_plane.cpp),
 with no ROS dependency. For each scan, in `base_link`:
 
 1. Take every k-th point, so that at most `ground_fit_max_points` remain.
@@ -220,8 +223,10 @@ ground by 1° to 1.5°, well inside the 5° limit. The offset limit allows for
 suspension travel and mount error. On synthetic scans the fit finds roll and
 pitch within 0.02° and the offset within 3 mm.
 
-Cost, measured on 12/8 with 300 frames of `lhr_lidar_sim`'s Mid-360 model
-(16,700 points each) at the node defaults:
+Cost of the Python detector that the C++ node replaced, measured on 12/8 with
+300 frames of `lhr_lidar_sim`'s Mid-360 model (16,700 points each) at the node
+defaults. The C++ node takes less in total
+([timing](../lhr_lidar_cone_detector/README.md#timing)):
 
 | | jet-sone (Orin, MAXN, stock clocks) | red-mesa |
 | --- | --- | --- |
@@ -257,13 +262,8 @@ bags, add `RECORD_TOPICS=/lhr/perception/ground_plane` to the
 
 `plane` became the default after a gate on main with `plane` passed 7 of 7
 runs, with the same cone maps as `band` and no false cones
-([#465](https://github.com/LonghornRacingElectric/lhre/pull/465)). The C++
-port ([#372](https://github.com/LonghornRacingElectric/lhre/issues/372),
-`lhr_lidar_cone_detector`) checks parity with this node. Its core fits the
-same plane, so its parity check runs on the default `plane`. A change to the
-fit here must also change the C++ core
-([ground model](../lhr_lidar_cone_detector/README.md#ground-model)). Both
-keep this order and these details:
+([#465](https://github.com/LonghornRacingElectric/lhre/pull/465)). The fit
+keeps this order and these details:
 
 - Fit on the scan in `base_link`, before car exclusion and the range filter.
 - Centre the candidate ring on the sensor's `base_link` x-y position.
@@ -311,8 +311,8 @@ registers scans with the EKF estimate instead.
 `evaluate_recordings` replays complete 100 ms frames from the acceptance
 NPZs through the production detector. Each scan uses its recorded points;
 mean IMU gravity supplies the stationary mount rotation, the session height
-supplies mount z, and odometry is stationary. It defaults to ROS domain 64
-to isolate its publications; choose another unused `--domain-id` if needed.
+supplies mount z, and the vehicle pose is fixed. The tool runs the detector's
+C++ core through its Python binding. It starts no ROS node.
 
 ```bash
 ros2 run lhr_perception evaluate_recordings \
@@ -345,7 +345,8 @@ parameters. Empty frames and startup remain
 in the denominator. It reports reference-match rates and centroid errors,
 plus unmatched candidates. Other objects are not exhaustively annotated;
 unmatched candidates must not be called proven false positives. Hashes of
-the captures and vehicle config accompany the results.
+the captures, the vehicle config and the compiled detector core accompany the
+results.
 
 On the representative 10.3 m outdoor run 2, the legacy evidence settings
 matched in 26% of frames, `stack_3` in 84%, and `stack_5` in 45%. Median
@@ -488,10 +489,10 @@ The setting is read at startup; restart the node to change it.
 ## Verification
 
 Unit tests cover the ground fit on synthetic tilted scans and its
-fallbacks, pose interpolation through angle wrap, simulation clock
-resets, sharp-turn reprojection, nearest-cone selection, one-to-one scan
+fallbacks, nearest-cone selection, one-to-one scan
 association, motion-gated side voting, correction hysteresis, namespace
-replacement and rejection of cross-track links. The Gazebo package retains
+replacement and rejection of cross-track links. They are in the packages that
+hold the code ([where each test is](test/README.md)). The Gazebo package retains
 its progressively discovered generated-course replay with injected pose
 error. It also exercises the real detector on seeds 1–5 at 3 m width with
 25% discovery probability per in-range cone and two independent laps of
@@ -506,7 +507,7 @@ reliability. Classification remains opt-in outside fusion mode.
 
 ```bash
 cd autonomy/ros2
-colcon test --packages-select lhr_perception
+colcon test --packages-select lhr_perception lhr_perception_common lhr_lidar_cone_detector
 colcon test-result --verbose
 ```
 
@@ -523,14 +524,10 @@ point across each cone pair and should not sprout branches as the car yaws:
 Once that baseline is stable, repeat with `estimator:=ekf` to isolate errors
 introduced by state estimation.
 
-Node cleanup tolerates an already-stopped ROS context after launch shutdown.
-
 ## Camera color classification
 
-Gazebo runs the C++ port of this node
-([lhr_camera_color_classifier](../lhr_camera_color_classifier/README.md)) by
-default. Set `color_classifier_impl:=python` to run the Python node in this
-package. Both behave as this section describes.
+The node is in
+[lhr_camera_color_classifier](../lhr_camera_color_classifier/README.md).
 
 `camera_color_classifier` reads `/lhr/sensor/zed2i/left/image_rect` and
 publishes `/lhr/perception/cone_colors/debug_image` (`sensor_msgs/msg/Image`).
@@ -581,10 +578,8 @@ raw subscriber to `/lhr/perception/cone_colors/debug_image` needs Reliability
   'cone_color_blue_hsv:=[95, 80, 40, 135, 255, 255]'
 ```
 
-Standalone: `ros2 run lhr_perception camera_color_classifier`. Use standard
-ROS topic remapping for other input/output topics. The node needs
-`python3-opencv`; rebuild the [Mac Docker image](../../docker/README.md) after
-pulling the dependency change.
+Standalone: `ros2 run lhr_camera_color_classifier camera_color_classifier_cpp`.
+Use standard ROS topic remapping for other input/output topics.
 
 Tests cover known color patches, neutral pixels, small-region rejection,
 threshold/area overrides, supported channel layouts, malformed inputs, debug
@@ -595,10 +590,8 @@ tests do not establish accuracy on live Gazebo frames or physical footage.
 
 ## Camera–LiDAR inspection map
 
-Gazebo and the live sensor bench run the C++ port of this node
-([lhr_camera_lidar_fusion](../lhr_camera_lidar_fusion/README.md)) by default.
-Set `fusion_impl:=python` to run the Python node in this package. Both behave
-as this section describes.
+The node is in [lhr_camera_lidar_fusion](../lhr_camera_lidar_fusion/README.md).
+Gazebo and the live sensor bench run it.
 
 `camera_lidar_fusion` projects the persistent LiDAR map into the raw rectified
 left camera image and reuses the HSV region classifier. It publishes a complete
@@ -623,9 +616,8 @@ inspect colors without overlapping markers. Add
 `enable_camera_color_classifier:=true` for the independent debug-image view;
 fusion works with that view disabled. Both truth and EKF estimation are
 supported. Enabling fusion without stereo or with `perception:=sim` fails
-launch. Standalone: `ros2 run lhr_perception camera_lidar_fusion`; remap standard
-ROS topics for other sources. The package declares both `tf2_ros` and
-`tf2_ros_py`; Jazzy supplies the Python TF module through the latter.
+launch. Standalone: `ros2 run lhr_camera_lidar_fusion camera_lidar_fusion_cpp`;
+remap standard ROS topics for other sources.
 
 Each processed image needs CameraInfo with exactly the same timestamp, optical
 frame, and dimensions. Only finite, full-image, undistorted, unbinned rectified
@@ -773,18 +765,31 @@ for manual confirmation and remaining live-interruption evidence.
 
 Use this launch to compare the on-car perception paths. It starts the detector
 and fusion only. Start odometry and the sensor transforms with the bench stack,
-or replay them from the same recording. The Python nodes are the default and
+or replay them from the same recording. Without a driver component, both nodes
 read the existing ROS topics from separate drivers.
 
 ```sh
 ros2 launch lhr_perception perception_components.launch.py
 ```
 
-Select `lidar_impl:=cpp` or `fusion_impl:=cpp` to load that path's C++
-consumer. Set its `*_package` and `*_plugin` to the names in the installed
-workspace. Run `ros2 component types` to list registered classes. Set
-`lidar_impl:=off` or `fusion_impl:=off` to disable the corresponding consumer.
-An optional `lidar_params` or `fusion_params` file configures either version.
+Set `lidar:=false` or `fusion:=false` to disable that path's node. An optional
+`lidar_params` or `fusion_params` file configures it. To load another
+component in its place, set its `*_package` and `*_plugin` to the names in the
+installed workspace. Run `ros2 component types` to list registered classes.
+
+These two arguments replace `lidar_impl` and `fusion_impl`, which left with the
+Python nodes ([#382](https://github.com/LonghornRacingElectric/lhre/issues/382)).
+`ros2 launch` ignores an old name without a warning, so an old command with
+`fusion_impl:=off` starts the fusion node:
+
+| Old | New |
+| --- | --- |
+| `lidar_impl:=python` (the default) | None. The default is now `lidar:=true`, the C++ detector |
+| `lidar_impl:=cpp` with `lidar_package` and `lidar_plugin` | `lidar:=true`. The package and the plugin have defaults |
+| `lidar_impl:=off` | `lidar:=false` |
+| `fusion_impl:=python` (the default) | None. The default is now `fusion:=true`, the C++ fusion |
+| `fusion_impl:=cpp` with `fusion_package` and `fusion_plugin` | `fusion:=true`. The package and the plugin have defaults |
+| `fusion_impl:=off` | `fusion:=false` |
 
 Set both `livox_package` and `livox_plugin` to load the LiDAR driver in the
 LiDAR container. Set both `zed_package` and `zed_plugin` to load the camera
@@ -794,14 +799,11 @@ supply the corresponding file. Match the name and namespace in the file's
 node key. With no file, an empty name keeps the driver's default name.
 Use `livox_namespace` and `zed_namespace` to set the driver namespaces.
 
-The detector port in [pull request 412](https://github.com/LonghornRacingElectric/lhre/pull/412)
-registers `lhr_lidar_cone_detector::DetectorShell`. This recipe requires an
-overlay that includes that port and a registered Livox component.
+This recipe requires an overlay with a registered Livox component.
 
 ```sh
 ros2 launch lhr_perception perception_components.launch.py \
-  lidar_impl:=cpp lidar_package:=lhr_lidar_cone_detector \
-  lidar_plugin:=lhr_lidar_cone_detector::DetectorShell fusion_impl:=off \
+  fusion:=false \
   livox_package:=livox_ros_driver2 livox_plugin:=livox_ros::DriverNode \
   livox_params:="$LIVOX_PARAMS" livox_name:="$LIVOX_NODE_NAME" \
   livox_points_source:=/livox/lidar
@@ -831,9 +833,7 @@ for each loaded component. Both containers use `component_container` by
 default. Set `container_executable:=component_container_mt` to use a
 multi-threaded executor. Keep this setting fixed between measurements.
 
-A separate driver and a Python consumer use cross-process delivery with
-this launch. The per-edge trace report requires a C++ consumer because the
-Python client does not emit the callback start event. The Livox driver
+A separate driver uses cross-process delivery with this launch. The Livox driver
 publishes by const reference, so ROS copies the cloud once before
 intra-process delivery. An intra-process trace event confirms the transport
 path. It does not measure copies inside the publisher.

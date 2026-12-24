@@ -16,7 +16,7 @@ from launch.actions import DeclareLaunchArgument, ExecuteProcess, GroupAction
 from launch.utilities import perform_substitutions
 from launch_ros.actions import Node, SetRemap
 from launch_ros.utilities import evaluate_parameters
-from lhr_perception.ground_plane import DEFAULT_GROUND_MODEL
+from lhr_lidar_cone_detector.ground_plane import DEFAULT_GROUND_MODEL
 import pytest
 
 PACKAGE = Path(__file__).resolve().parents[1]

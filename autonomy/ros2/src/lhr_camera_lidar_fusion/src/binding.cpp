@@ -22,7 +22,7 @@ namespace fusion = lhr_camera_lidar_fusion;
 namespace
 {
 
-// FUSION_DEFAULTS in its Python order. Exactly one member pointer is set.
+// The parameters in FUSION_DEFAULTS, in its order. Exactly one member pointer is set.
 struct Setting
 {
   const char * name;
@@ -58,7 +58,8 @@ py::dict fusion_defaults()
   return result;
 }
 
-// Python's validate_settings checks type(value); a wrong type becomes a value that fails there.
+// Accepts an int for a float parameter, and nothing but an int for an integer parameter. A bool
+// or another wrong type becomes a value that the check refuses.
 void validate_settings(const py::object & values)
 {
   fusion::FusionConfig config;
@@ -92,7 +93,7 @@ fusion::CameraCalibration calibration(const py::handle & info)
      roi.attr("do_rectify").cast<bool>()}};
 }
 
-// np.asarray(matrix, dtype=float), as project_cones converts it.
+// Takes a NumPy array or nested sequences.
 Eigen::Matrix4d matrix_from(const py::object & matrix)
 {
   const py::object array =
@@ -216,7 +217,7 @@ PYBIND11_MODULE(lhr_camera_lidar_fusion_core, module)
     "project_cones", [](
                        const py::dict & cones, const py::object & map_to_optical,
                        const py::object & info, double sample_height_m, double max_range_m) {
-      // validate_calibration runs before the transform check, as in Python.
+      // The calibration error comes before the transform error, as in the core.
       const auto camera = calibration(info);
       fusion::validate_calibration(camera);
       return pixels_to(fusion::project_cones(

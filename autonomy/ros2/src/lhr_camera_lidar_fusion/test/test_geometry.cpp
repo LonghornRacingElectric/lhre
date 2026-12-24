@@ -71,6 +71,15 @@ TEST(Projection, RejectsBehindOutsideNonfiniteAndDistantCones)
   EXPECT_TRUE(project_cones({}, Eigen::Matrix4d::Identity(), calibration(), 0., 20.).empty());
 }
 
+TEST(Projection, MeasuresTheRangeInThreeDimensions)
+{
+  // 3 m right, 4 m down and 12 m ahead of the camera, so the cone is 13 m from it.
+  const ConePositions points{{1, {3., 4., 12.}}};
+  const Eigen::Matrix4d identity = Eigen::Matrix4d::Identity();
+  EXPECT_EQ(project_cones(points, identity, calibration(), 0., 13.01).size(), 1U);
+  EXPECT_TRUE(project_cones(points, identity, calibration(), 0., 12.99).empty());
+}
+
 TEST(Projection, RejectsNonfiniteTransformAfterCalibration)
 {
   Eigen::Matrix4d transform = Eigen::Matrix4d::Identity();
@@ -94,6 +103,7 @@ TEST(Calibration, RejectsEveryUnsupportedField)
     {[](auto & c) { c.p = std::vector<double>(12, 0.); }, pinhole},
     {[](auto & c) { c.p = std::vector<double>(12, kNan); }, ideal},
     {[](auto & c) { c.p[3] = 1.; }, pinhole},
+    {[](auto & c) { c.p[0] = -100.; }, pinhole},
     {[](auto & c) { c.p[5] = -100.; }, pinhole},
     {[](auto & c) { c.p[10] = 1. + 2e-9; }, pinhole},
     {[](auto & c) { c.p.pop_back(); }, ideal},
@@ -185,7 +195,7 @@ TEST(Settings, DefaultsMatchFusionDefaults)
   EXPECT_NO_THROW(validate_settings(config));
 }
 
-TEST(Settings, InvalidValuesFailWithPythonMessages)
+TEST(Settings, InvalidValuesFailWithTheirMessages)
 {
   const std::vector<std::pair<std::function<void(FusionConfig &)>, std::string>> cases{
     {[](auto & c) { c.process_hz = kNan; }, "process_hz: invalid fusion setting"},

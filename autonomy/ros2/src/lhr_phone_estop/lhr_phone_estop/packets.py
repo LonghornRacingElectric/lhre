@@ -56,7 +56,9 @@ class Reason(IntEnum):
     STOP = 2
     LINK_LOST = 3
     CLOCK = 4
-    NO_GO = 5  # the car started to drive, and no phone gave a Go
+    NO_GO = 5  # the car started to drive, and no phone gave a Go for that drive
+    RELAY_OPENED = 6  # the relay opened while the checker fed the timer
+    GO_UNUSED = 7  # a phone gave Go, and the car did not start to drive in time
 
 
 class Refusal(IntEnum):
@@ -71,6 +73,8 @@ class Refusal(IntEnum):
     NOT_READY = 6
     STOP_HELD = 7  # reserved: the checker never sends it
     DRIVING = 8  # the car still drives, so an Arm would let it drive on
+    RELAY_CLOSED = 9  # nothing feeds the timer, but the relay did not open
+    RELAY_OPEN = 10  # the checker feeds the timer, but the relay did not close
 
 
 class Mission(IntEnum):

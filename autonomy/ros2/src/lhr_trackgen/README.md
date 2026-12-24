@@ -23,6 +23,10 @@ The square foot, 32-sided conical body and stripe colors share one definition
 with the generated Gazebo assets. The headless ray caster uses the same
 height, body radius and square foot, with a continuous circular body.
 
+`publish_cones` sends the track once, on a latched topic. The track does not
+change, and with the meshes the message is about 3.5 MB long, so a repeat
+would keep each subscriber busy.
+
 The rule table specifies the envelope, not the molded profile. The ideal
 pointed body, 10 mm base thickness and stripe heights are approximations;
 measure a real WEMAS cone before treating the shape as a calibrated target.
@@ -79,10 +83,12 @@ Node cleanup tolerates an already-stopped ROS context after launch shutdown.
 
 ## Skidpad
 
-`skidpad_geometry.py` is the one copy of the skidpad layout. The world
-generator, `publish_cones`, the skidpad planner, the mission manager's lap
-count and the metrics all read it, so they agree on one course. Its frame:
-the origin on the timing line midway between the circle centers, +x toward
+`skidpad_geometry.py` is the reference for the skidpad layout. The world
+generator, `publish_cones` and the metrics read it. The skidpad planner and
+the mission manager have its numbers and `SkidpadLaps` in C++
+([`skidpad_laps.hpp`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_mission_manager/include/lhr_mission_manager/skidpad_laps.hpp)),
+and `lhr_mission_manager`'s `test_cpp_skidpad.py` compares the two, so they
+agree on one course. Its frame: the origin on the timing line midway between the circle centers, +x toward
 the right circle's center, +y the way the car crosses the line on every lap.
 
 | What | Value | Source |
@@ -116,7 +122,9 @@ the next, and says which circle each went round from the heading the car
 turned through in between, not from where a planner thinks it is. A
 crossing after less than three quarters of a turn is jitter on the line
 and counts for nothing; a lap out of the 2 right, 2 left order fails the
-count for good, as incorrect laps are a DNF.
+count for good, as incorrect laps are a DNF. A pose with a NaN or an
+infinity is skipped
+([#406](https://github.com/LonghornRacingElectric/lhre/issues/406)).
 
 `generate_skidpad_track` returns the blue and yellow rings and
 `skidpad_orange` the orange cones; seed and the generic track options do not

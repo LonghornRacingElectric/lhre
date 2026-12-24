@@ -3,8 +3,8 @@
 from estop_bench import Bench, MS
 from lhr_phone_estop.checker import Checker, Config
 from lhr_phone_estop.packets import (
-    Car, FLAG_ACTIVE, FLAG_CAN_ARM, FLAG_STATE_BY_YOU, Kind, Mission, NO_CHALLENGE, Reason,
-    Refusal, State, U16_UNKNOWN)
+    Car, FLAG_ACTIVE, FLAG_CAN_ARM, FLAG_STATE_BY_YOU, Kind, Mission, NO_CHALLENGE,
+    parse_status, Reason, Refusal, Relay, State, U16_UNKNOWN)
 import pytest
 
 READY = Car(mission=Mission.READY)
@@ -31,7 +31,7 @@ def test_arm_feeds_and_go_starts():
     assert (other.state_by, other.flags) == ('ana', 0)
     decision = bench.poll()
     assert (decision.feed, decision.go, decision.epoch) == (True, False, first + 1)
-    bench.checker.car = READY
+    bench.ready()
     assert bench.send('ana', Kind.GO).state == State.GO
     decision = bench.poll()
     assert (decision.feed, decision.go, decision.epoch) == (True, True, first + 2)
@@ -43,7 +43,7 @@ def test_a_repeat_of_a_command_that_worked_is_not_refused():
     epoch = bench.arm().epoch - 1
     for _ in range(3):
         assert bench.send('ana', Kind.ARM, epoch=epoch).refusal == Refusal.NONE
-    bench.checker.car = READY
+    bench.ready()
     for _ in range(3):
         assert bench.send('ana', Kind.GO, epoch=epoch + 1).refusal == Refusal.NONE
     assert bench.poll().epoch == epoch + 2  # each command worked once
@@ -104,7 +104,7 @@ def test_an_arm_and_a_go_need_a_known_challenge(challenge):
     bench.settle('ana')
     assert bench.send('ana', Kind.ARM, challenge=challenge).refusal == Refusal.STALE
     bench.send('ana', Kind.ARM)
-    bench.checker.car = READY
+    bench.ready()
     assert bench.send('ana', Kind.GO, challenge=challenge).refusal == Refusal.STALE
     assert bench.poll().state == State.ARMED
 
@@ -121,6 +121,94 @@ def test_go_is_refused_unless_the_car_reports_ready(mission):
     assert not bench.poll().go
     bench.send('ana', Kind.HEARTBEAT)
     assert not bench.poll().go
+
+
+# ----------------------------------------------------------------------
+# The time in READY before a Go
+# ----------------------------------------------------------------------
+READY_MS = 5000  # the default
+
+
+def _go_at(bench, now_ns):
+    """Let Ana send a Go at an exact time. Return the refusal."""
+    reply = bench.checker.handle(bench.packet('ana', Kind.GO), 'ana', now_ns)
+    bench.status['ana'] = parse_status(reply)
+    return bench.status['ana'].refusal
+
+
+def test_a_go_waits_until_the_car_was_ready_for_long_enough():
+    bench = Bench(ready_ms=READY_MS)
+    bench.arm()
+    # The time starts at the first READY that the checker sees, here at a poll.
+    end_ns = int((bench.now + READY_MS) * MS)
+    bench.checker.car = READY
+    bench.poll()
+    assert bench.send('ana', Kind.GO).refusal == Refusal.NOT_READY
+    _hold(bench, READY_MS - 1)
+    assert _go_at(bench, end_ns - 1) == Refusal.NOT_READY
+    # The refused Go must not wait for the end of the time.
+    bench.now += 1
+    decision = bench.checker.poll(end_ns)
+    assert (decision.state, decision.feed, decision.go) == (State.ARMED, True, False)
+    assert _go_at(bench, end_ns) == Refusal.NONE
+    assert bench.checker.poll(end_ns).go
+
+
+@pytest.mark.parametrize('between', [
+    m for m in Mission if m not in (Mission.READY, Mission.DRIVING)])  # DRIVING latches
+def test_the_time_in_ready_starts_again_after_another_mission(between):
+    # UNKNOWN too: nobody knows what the car did in the silence.
+    bench = Bench(ready_ms=READY_MS)
+    bench.arm()
+    _hold(bench, READY_MS, Mission.READY)
+    bench.checker.car = Car(mission=between)
+    bench.poll()  # one report is enough
+    end_ns = int((bench.now + READY_MS) * MS)
+    _hold(bench, READY_MS - 1, Mission.READY)
+    assert _go_at(bench, end_ns - 1) == Refusal.NOT_READY
+    assert _go_at(bench, end_ns) == Refusal.NONE
+
+
+def test_an_arm_does_not_start_the_time_in_ready_again():
+    # The rule is about the car. It does not matter who held it.
+    bench = Bench(ready_ms=READY_MS)
+    _hold(bench, READY_MS, Mission.READY, Kind.HELLO)
+    assert bench.send('ana', Kind.ARM).state == State.ARMED
+    assert bench.send('ana', Kind.GO).state == State.GO
+    bench.send('ben', Kind.STOP, action=1)
+    assert bench.send('ana', Kind.ARM, epoch=bench.poll().epoch).state == State.ARMED
+    assert bench.send('ana', Kind.GO).state == State.GO
+
+
+def test_a_drive_ends_the_time_in_ready_also_while_stopped():
+    bench = Bench(ready_ms=READY_MS)
+    _hold(bench, READY_MS, Mission.READY, Kind.HELLO)
+    _hold(bench, 50, Mission.DRIVING, Kind.HELLO)
+    _hold(bench, 50, Mission.READY, Kind.HELLO)
+    assert bench.send('ana', Kind.ARM).state == State.ARMED
+    assert bench.send('ana', Kind.GO).refusal == Refusal.NOT_READY
+
+
+def test_a_clock_that_goes_back_starts_the_time_in_ready_again():
+    bench = Bench(ready_ms=READY_MS)
+    _hold(bench, 2 * READY_MS, Mission.READY, Kind.HELLO)
+    bench.poll(bench.now - 1)  # the car reports READY all the time
+    end_ns = int((bench.now + READY_MS) * MS)
+    _hold(bench, READY_MS - 100, kind=Kind.HELLO)
+    assert bench.send('ana', Kind.ARM).state == State.ARMED
+    _hold(bench, 99)
+    assert _go_at(bench, end_ns - 1) == Refusal.NOT_READY
+    assert _go_at(bench, end_ns) == Refusal.NONE
+
+
+def test_a_restart_starts_the_time_in_ready_again():
+    # A restarted checker does not know how long the car was READY.
+    bench = Bench(ready_ms=READY_MS)
+    bench.checker.car = READY
+    bench.arm()
+    assert bench.send('ana', Kind.GO).refusal == Refusal.NOT_READY
+    _hold(bench, READY_MS)
+    assert bench.send('ana', Kind.GO).state == State.GO
 
 
 # ----------------------------------------------------------------------
@@ -196,6 +284,171 @@ def test_a_drive_after_a_go_is_correct():
         assert (decision.feed, decision.go, decision.epoch) == (True, True, epoch)
 
 
+def _report(bench, *missions):
+    """Let the car report each mission, while Ana holds it. Return the last decision."""
+    for mission in missions:
+        bench.checker.car = Car(mission=mission)
+        bench.now += 50
+        bench.send('ana', Kind.HEARTBEAT)
+    return bench.poll()
+
+
+@pytest.mark.parametrize('silence', [(), (Mission.UNKNOWN,)])
+@pytest.mark.parametrize('end', [
+    (Mission.EMERGENCY,), (Mission.FINISHED,), (Mission.OFF,),
+    (Mission.READY,),  # the checker missed the reports between the two
+    (Mission.EMERGENCY, Mission.OFF, Mission.READY)])
+def test_a_second_drive_needs_a_new_go(end, silence):
+    bench = Bench()
+    bench.go()
+    epoch = bench.poll().epoch
+    # READY is still on its way for a moment after the Go.
+    decision = _report(bench, Mission.READY, Mission.DRIVING, *silence, *end, *silence)
+    assert (decision.state, decision.epoch) == (State.GO, epoch)  # only a drive is wrong
+    decision = _report(bench, Mission.DRIVING)
+    assert (decision.state, decision.feed, decision.go) == (State.STOPPED, False, False)
+    assert (decision.reason, decision.epoch) == (Reason.NO_GO, (epoch + 1) % 2**32)
+    status = bench.status['ana']
+    assert (status.state_by, status.stop_count, status.flags) == ('', 0, 0)
+    # A new Arm waits for the end of that drive. A new Go is good for a new drive.
+    assert bench.send('ana', Kind.ARM).refusal == Refusal.DRIVING
+    bench.checker.car = Car(mission=Mission.EMERGENCY)
+    bench.go()
+    assert _report(bench, Mission.READY, Mission.DRIVING, Mission.DRIVING).go
+
+
+@pytest.mark.parametrize('lost', [Mission.EMERGENCY, Mission.OFF, Mission.FINISHED])
+def test_a_go_that_the_orin_lost_starts_no_later_drive(lost):
+    # An emergency came with the Go, or mission_manager restarted. So this drive
+    # is the first one after the Go, but the Go did not start it.
+    bench = Bench()
+    bench.go()
+    assert _report(bench, Mission.READY, lost, Mission.UNKNOWN, Mission.READY).go
+    decision = _report(bench, Mission.DRIVING)
+    assert (decision.feed, decision.reason) == (False, Reason.NO_GO)
+
+
+@pytest.mark.parametrize('cause', ['stop', 'link'])
+def test_a_latch_takes_the_go_back(cause):
+    # The car did not start yet, so it reports READY all the time.
+    bench = Bench()
+    bench.go()
+    if cause == 'stop':
+        bench.send('ben', Kind.STOP, action=1)
+    else:
+        bench.now += 301
+    bench.settle('ana')
+    assert bench.send('ana', Kind.ARM).state == State.ARMED
+    decision = _report(bench, Mission.READY, Mission.DRIVING)
+    assert (decision.feed, decision.reason) == (False, Reason.NO_GO)
+
+
+def test_silence_in_a_drive_is_not_a_new_drive():
+    bench = Bench()
+    bench.go()
+    # For example, mission_manager stops for a moment or its CAN messages get lost.
+    assert _report(bench, Mission.UNKNOWN, Mission.READY, Mission.UNKNOWN, Mission.DRIVING,
+                   *[Mission.UNKNOWN, Mission.DRIVING] * 5).go
+
+
+def test_a_second_drive_latches_at_the_poll():
+    # Nobody sends a packet here. The feed must end before the next one.
+    bench = Bench()
+    bench.go()
+    for mission in (Mission.DRIVING, Mission.EMERGENCY, Mission.DRIVING):
+        bench.checker.car = Car(mission=mission)
+        decision = bench.poll()
+    assert (decision.feed, decision.reason) == (False, Reason.NO_GO)
+
+
+# ----------------------------------------------------------------------
+# A Go that starts no drive
+# ----------------------------------------------------------------------
+GO_MS = 5000  # the default
+
+
+def _hold(bench, ms, mission=None, kind=Kind.HEARTBEAT):
+    """Let Ana hold the car for ms. Return the last decision."""
+    if mission is not None:
+        bench.checker.car = Car(mission=mission)
+        bench.poll()
+    end = bench.now + ms
+    while bench.now < end:
+        bench.now = min(bench.now + 50, end)
+        bench.send('ana', kind, epoch=bench.poll().epoch)
+    return bench.poll()
+
+
+@pytest.mark.parametrize('missions', [
+    [Mission.READY],  # the Orin never got the Go
+    [Mission.UNKNOWN],  # nobody can see a drive, so nobody can see that it is the right one
+    [Mission.READY, Mission.UNKNOWN],
+    [Mission.EMERGENCY],  # the Orin lost the Go
+    [Mission.READY, Mission.OFF, Mission.UNKNOWN, Mission.READY],
+])
+def test_a_go_that_starts_no_drive_latches(missions):
+    bench = Bench()
+    bench.go()
+    epoch = bench.poll().epoch
+    for mission in missions:
+        decision = _hold(bench, GO_MS / len(missions), mission)
+    # Exactly go_ms is in time. One nanosecond more is not.
+    assert (decision.go, decision.epoch) == (True, epoch)
+    decision = bench.checker.poll(int(bench.now * MS) + 1)
+    assert (decision.state, decision.feed, decision.go) == (State.STOPPED, False, False)
+    assert (decision.reason, decision.epoch) == (Reason.GO_UNUSED, (epoch + 1) % 2**32)
+    bench.now += 1
+    status = bench.send('ana', Kind.HEARTBEAT)
+    assert (status.state_by, status.stop_count, status.flags) == ('', 0, FLAG_CAN_ARM)
+    # A new Arm and a new Go get the full time again.
+    bench.go()
+    assert _hold(bench, GO_MS, Mission.READY).go
+
+
+@pytest.mark.parametrize('after', [
+    Mission.DRIVING, Mission.UNKNOWN, Mission.FINISHED, Mission.EMERGENCY])
+def test_a_drive_that_started_in_time_has_no_time_limit(after):
+    # The feed goes on after the run too. An open relay is an emergency brake.
+    bench = Bench()
+    bench.go()
+    _hold(bench, GO_MS - 50, Mission.READY)
+    assert _hold(bench, 50, Mission.UNKNOWN).go
+    bench.checker.car = Car(mission=Mission.DRIVING)
+    assert bench.poll().go  # exactly go_ms after the Go
+    assert _hold(bench, 3 * GO_MS, after).go
+
+
+def test_a_drive_that_starts_too_late_latches():
+    bench = Bench()
+    bench.go()
+    _hold(bench, GO_MS, Mission.READY)
+    bench.checker.car = Car(mission=Mission.DRIVING)
+    decision = bench.checker.poll(int(bench.now * MS) + 1)
+    assert (decision.feed, decision.reason) == (False, Reason.GO_UNUSED)
+
+
+def test_the_time_for_a_drive_starts_at_the_go():
+    bench = Bench()
+    bench.arm()
+    assert _hold(bench, 2 * GO_MS, Mission.READY).state == State.ARMED  # no limit here
+    assert bench.send('ana', Kind.GO).state == State.GO
+    assert _hold(bench, GO_MS).go
+    # A stopped Go leaves no time behind for the next one.
+    bench.send('ben', Kind.STOP, action=1)
+    bench.go()
+    assert _hold(bench, GO_MS - 1000).go
+    bench.send('ben', Kind.STOP, action=2)
+    bench.arm()
+    assert _hold(bench, 2 * GO_MS, Mission.READY).state == State.ARMED
+
+
+def test_a_repeat_of_the_go_does_not_give_more_time():
+    bench = Bench()
+    bench.go()
+    assert _hold(bench, GO_MS, kind=Kind.GO).go
+    assert bench.poll(bench.now + 1).reason == Reason.GO_UNUSED
+
+
 def test_a_new_run_after_a_stop_does_not_latch():
     # DRIVING stays on its way for a moment after a Stop. It delays the Arm. It
     # must not stop the car again after the Arm.
@@ -208,7 +461,205 @@ def test_a_new_run_after_a_stop_does_not_latch():
             assert bench.send('ana', Kind.ARM).state == State.ARMED
         bench.send('ana', Kind.HEARTBEAT)
         assert bench.poll().feed
+    bench.ready()
     assert bench.send('ana', Kind.GO).state == State.GO
+
+
+# ----------------------------------------------------------------------
+# A relay that does not open
+# ----------------------------------------------------------------------
+@pytest.mark.parametrize('stopped', [True, False])  # False: the checker only started
+@pytest.mark.parametrize('mission', [Mission.EMERGENCY, Mission.READY, Mission.UNKNOWN])
+def test_an_arm_is_refused_while_the_relay_reads_closed(stopped, mission):
+    bench = Bench()
+    if stopped:
+        bench.go()
+        bench.send('ben', Kind.STOP, action=1)
+    # No feed, so the relay must be open. It is not, or nobody measured it since.
+    bench.checker.car = Car(mission=mission, relay=Relay.CLOSED)
+    bench.settle('ana', 'ben')
+    assert not bench.status['ana'].flags & FLAG_CAN_ARM
+    status = bench.send('ana', Kind.ARM)
+    assert (status.state, status.refusal) == (State.STOPPED, Refusal.RELAY_CLOSED)
+    assert not bench.poll().feed
+    # The relay opens. The refused Arm must not wait for this.
+    bench.checker.car = Car(mission=mission, relay=Relay.OPEN)
+    assert not bench.poll().feed
+    assert bench.send('ana', Kind.HELLO).flags & FLAG_CAN_ARM
+    assert bench.send('ana', Kind.ARM).state == State.ARMED
+
+
+def test_an_unknown_relay_does_not_block_an_arm():
+    # The car cannot report the relay yet.
+    bench = Bench()
+    bench.checker.car = Car(mission=Mission.EMERGENCY, relay=Relay.UNKNOWN)
+    bench.arm()
+
+
+def test_a_car_that_drives_with_a_closed_relay_is_refused_as_a_drive():
+    bench = Bench()
+    bench.checker.car = Car(mission=Mission.DRIVING, relay=Relay.CLOSED)
+    bench.settle('ana')
+    assert bench.send('ana', Kind.ARM).refusal == Refusal.DRIVING
+
+
+def test_a_closed_relay_is_correct_while_bevo_feeds():
+    bench = Bench()
+    epoch = bench.arm().epoch
+    bench.ready(relay=Relay.CLOSED)
+    # A repeat of the Arm that worked is not refused now.
+    assert bench.send('ana', Kind.ARM, epoch=epoch - 1).refusal == Refusal.NONE
+    assert bench.send('ana', Kind.GO).state == State.GO
+    bench.send('ana', Kind.HEARTBEAT)
+    assert bench.poll().feed
+
+
+def test_a_go_is_refused_while_the_relay_reads_open():
+    # The mission would start with the brakes on. The car would move later, by itself.
+    bench = Bench()
+    bench.arm()
+    bench.ready(relay=Relay.OPEN)
+    status = bench.send('ana', Kind.GO)
+    assert (status.state, status.refusal) == (State.ARMED, Refusal.RELAY_OPEN)
+    decision = bench.poll()
+    assert (decision.feed, decision.go) == (True, False)
+    # The relay closes. The refused Go must not wait for this.
+    bench.checker.car = Car(mission=Mission.READY, relay=Relay.CLOSED)
+    bench.send('ana', Kind.HEARTBEAT)
+    assert not bench.poll().go
+    assert bench.send('ana', Kind.GO).state == State.GO
+
+
+def test_an_unknown_relay_does_not_block_a_go():
+    bench = Bench()
+    bench.arm()
+    bench.ready(relay=Relay.UNKNOWN)
+    assert bench.send('ana', Kind.GO).state == State.GO
+
+
+@pytest.mark.parametrize('mission', [Mission.OFF, Mission.READY])  # READY: too early
+def test_a_go_for_a_car_that_is_not_ready_says_that_first(mission):
+    bench = Bench(ready_ms=READY_MS)
+    bench.arm()
+    bench.checker.car = Car(mission=mission, relay=Relay.OPEN)
+    assert bench.send('ana', Kind.GO).refusal == Refusal.NOT_READY
+
+
+# ----------------------------------------------------------------------
+# A relay that opens while BEVO feeds
+# ----------------------------------------------------------------------
+def _relay(bench, *readings, mission=Mission.READY):
+    """Let the car report each reading, while Ana holds it. Return the last decision."""
+    for relay in readings:
+        bench.checker.car = Car(mission=mission, relay=relay)
+        bench.now += 50
+        bench.send('ana', Kind.HEARTBEAT)
+    return bench.poll()
+
+
+@pytest.mark.parametrize('silence', [(), (Relay.UNKNOWN,)])
+def test_a_relay_that_opens_again_in_armed_latches(silence):
+    bench = Bench()
+    epoch = bench.arm().epoch
+    # OPEN comes first: the relay closes a moment after the Arm.
+    decision = _relay(bench, Relay.OPEN, *silence, Relay.OPEN, Relay.CLOSED, *silence)
+    assert (decision.state, decision.epoch) == (State.ARMED, epoch)
+    decision = _relay(bench, Relay.OPEN)
+    assert (decision.state, decision.feed) == (State.STOPPED, False)
+    assert (decision.reason, decision.epoch) == (Reason.RELAY_OPENED, (epoch + 1) % 2**32)
+    status = bench.status['ana']
+    assert (status.state_by, status.stop_count, status.flags) == ('', 0, FLAG_CAN_ARM)
+    # A relay that closes by itself does not release the latch. A person does.
+    assert not _relay(bench, Relay.CLOSED).feed
+    assert not _relay(bench, Relay.OPEN).feed
+    assert bench.send('ana', Kind.ARM).state == State.ARMED
+
+
+@pytest.mark.parametrize('before', [
+    (), (Relay.UNKNOWN,), (Relay.CLOSED,), (Relay.CLOSED, Relay.UNKNOWN)])
+@pytest.mark.parametrize('mission', [
+    Mission.READY, Mission.DRIVING, Mission.FINISHED, Mission.UNKNOWN])
+def test_an_open_relay_in_go_latches(mission, before):
+    # () and UNKNOWN: the relay was unknown at the Go, and never read closed.
+    bench = Bench()
+    bench.go()
+    if mission != Mission.READY:
+        assert _report(bench, Mission.DRIVING).go
+    assert _relay(bench, *before, mission=mission).go
+    decision = _relay(bench, Relay.OPEN, mission=mission)
+    assert (decision.feed, decision.go, decision.reason) == (
+        False, False, Reason.RELAY_OPENED)
+
+
+def test_an_unknown_relay_never_latches():
+    bench = Bench()
+    bench.arm()
+    assert _relay(bench, *[Relay.CLOSED, Relay.UNKNOWN] * 4).state == State.ARMED
+    assert bench.send('ana', Kind.GO).state == State.GO
+    assert _relay(bench, *[Relay.UNKNOWN, Relay.CLOSED] * 4, Relay.UNKNOWN).go
+
+
+def test_a_relay_that_opens_latches_at_the_poll():
+    # Nobody sends a packet here. The feed must end before the next one.
+    bench = Bench()
+    bench.arm()
+    for relay in (Relay.OPEN, Relay.CLOSED, Relay.OPEN):
+        bench.checker.car = Car(relay=relay)
+        decision = bench.poll()
+    assert (decision.feed, decision.reason) == (False, Reason.RELAY_OPENED)
+
+
+def test_a_go_that_arrives_after_the_relay_opened_is_too_late():
+    bench = Bench()
+    bench.arm()
+    assert _relay(bench, Relay.CLOSED).feed
+    bench.checker.car = Car(mission=Mission.READY, relay=Relay.OPEN)
+    assert bench.send('ana', Kind.GO).refusal == Refusal.NOT_ARMED
+    assert bench.poll().reason == Reason.RELAY_OPENED
+
+
+@pytest.mark.parametrize('last', [Relay.OPEN, Relay.UNKNOWN])
+@pytest.mark.parametrize('go', [True, False])
+def test_a_new_arm_forgets_that_the_relay_was_closed(go, last):
+    bench = Bench()
+    bench.arm()
+    assert _relay(bench, Relay.CLOSED).feed
+    if go:
+        bench.ready(relay=Relay.CLOSED)
+        assert bench.send('ana', Kind.GO).state == State.GO
+    bench.send('ben', Kind.STOP, action=1)
+    # The timer opens the relay a moment after the Stop. That is not a fault.
+    assert _relay(bench, Relay.CLOSED, last).reason == Reason.STOP
+    bench.settle('ana')
+    assert bench.send('ana', Kind.ARM).state == State.ARMED
+    # It still reads open for a moment after the Arm. That is not a new opening.
+    assert _relay(bench, Relay.OPEN, Relay.OPEN, Relay.CLOSED).state == State.ARMED
+
+
+@pytest.mark.parametrize('ms, mission, reason', [
+    (-1, Mission.DRIVING, Reason.CLOCK), (301, Mission.DRIVING, Reason.LINK_LOST),
+    (0, Mission.DRIVING, Reason.NO_GO), (0, Mission.READY, Reason.RELAY_OPENED)])
+def test_two_causes_at_one_moment_give_the_first_reason(ms, mission, reason):
+    bench = Bench()
+    bench.arm()
+    epoch = _relay(bench, Relay.CLOSED).epoch
+    bench.checker.car = Car(mission=mission, relay=Relay.OPEN)
+    decision = bench.poll(bench.now + ms)
+    assert (decision.reason, decision.epoch) == (reason, (epoch + 1) % 2**32)  # one latch
+    # A Stop is the newer cause.
+    assert bench.send('ben', Kind.STOP, action=1).reason == Reason.STOP
+
+
+@pytest.mark.parametrize('late, reason', [(1, Reason.GO_UNUSED), (301, Reason.LINK_LOST)])
+@pytest.mark.parametrize('mission', [Mission.READY, Mission.DRIVING])
+def test_the_end_of_a_go_comes_before_the_reports_and_after_the_link(mission, late, reason):
+    bench = Bench()
+    bench.go()
+    _report(bench, Mission.OFF)  # so a drive would latch too
+    epoch = _hold(bench, GO_MS - 50, Mission.READY).epoch
+    bench.checker.car = Car(mission=mission, relay=Relay.OPEN)
+    decision = bench.poll(bench.now + late)
+    assert (decision.reason, decision.epoch) == (reason, (epoch + 1) % 2**32)  # one latch
 
 
 def test_a_go_from_an_earlier_arming_is_refused():
@@ -341,6 +792,7 @@ def test_a_stop_from_any_paired_phone_needs_no_fresh_challenge(name, challenge):
 def test_a_stop_that_waited_in_a_queue_still_stops():
     bench = Bench()
     bench.go()
+    bench.checker.car = Car(mission=Mission.DRIVING)
     stop = bench.packet('ben', Kind.STOP, action=1)
     for _ in range(130):
         bench.now += 50
@@ -447,7 +899,7 @@ def test_boot_and_clock_name_nobody_but_keep_a_stop():
 def test_only_the_active_phone_can_give_go_and_only_one_phone_is_active():
     bench = Bench()
     bench.arm()
-    bench.checker.car = READY
+    bench.ready()
     assert bench.send('ben', Kind.GO, epoch=bench.poll().epoch).refusal == Refusal.OTHER_PHONE
     assert bench.send('ben', Kind.ARM, epoch=bench.poll().epoch).refusal == Refusal.OTHER_PHONE
     assert bench.poll().state == State.ARMED
@@ -610,11 +1062,28 @@ def test_a_random_source_that_gives_zero_is_asked_again():
     assert bench.send('ana', Kind.HELLO).challenge == b'12345678'
 
 
-@pytest.mark.parametrize('field', ['max_age_ms', 'settle_ms'])
+@pytest.mark.parametrize('field', ['max_age_ms', 'settle_ms', 'go_ms', 'ready_ms'])
 @pytest.mark.parametrize('value', [0, -1, 10_001, 0.5, 300.0, float('nan'), True, None, '300'])
 def test_a_bad_config_is_refused(field, value):
     with pytest.raises(ValueError, match=field):
         Config(**{'max_age_ms': 300, field: value})
+
+
+def test_the_time_for_a_drive_can_be_set():
+    assert Config(300).go_ms == GO_MS
+    bench = Bench(go_ms=100)
+    bench.go()
+    assert _hold(bench, 100).go
+    assert bench.poll(bench.now + 1).reason == Reason.GO_UNUSED
+
+
+def test_the_time_in_ready_can_be_set():
+    assert Config(300).ready_ms == READY_MS  # DD.3.2
+    bench = Bench(ready_ms=100)
+    bench.arm()
+    _hold(bench, 99, Mission.READY)
+    assert bench.send('ana', Kind.GO).refusal == Refusal.NOT_READY
+    assert bench.send('ana', Kind.GO, at=bench.now + 1).state == State.GO
 
 
 def test_the_age_limit_has_no_default():

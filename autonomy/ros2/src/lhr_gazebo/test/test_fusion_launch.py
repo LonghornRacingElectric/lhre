@@ -1,4 +1,4 @@
-"""The fusion switch preserves the launch contract for each LiDAR source."""
+"""Fusion starts on its launch parameters for each LiDAR source, and only when enabled."""
 
 import importlib.util
 from pathlib import Path
@@ -7,6 +7,7 @@ from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
+from lhr_cpp import component
 import pytest
 
 FUSION_ON = {'perception': 'lidar', 'enable_stereo_camera': 'true',
@@ -38,41 +39,33 @@ def _parameters(context, node):
 
 
 @pytest.mark.parametrize('source', ['gazebo', 'mid360'])
-@pytest.mark.parametrize('impl, package, executable', [
-    (None, 'lhr_camera_lidar_fusion', 'camera_lidar_fusion_cpp'),
-    ('python', 'lhr_perception', 'camera_lidar_fusion'),
-    ('cpp', 'lhr_camera_lidar_fusion', 'camera_lidar_fusion_cpp')])
-def test_fusion_switch_preserves_contract(monkeypatch, source, impl, package, executable):
-    overrides = {'fusion_impl': impl} if impl else {}
-    context, (node,) = _launch(monkeypatch, lidar_source=source, **FUSION_ON, **overrides)
-    assert node.node_package == package
-    assert node.node_executable == executable
-    py_context, (python,) = _launch(monkeypatch, lidar_source=source, **FUSION_ON,
-                                    fusion_impl='python')
-    assert node._Node__remappings == python._Node__remappings
-    assert _parameters(context, node) == _parameters(py_context, python)
+def test_fusion_starts_on_its_launch_parameters(monkeypatch, source):
+    context, (node,) = _launch(monkeypatch, lidar_source=source, **FUSION_ON)
+    assert node.node_package == 'lhr_camera_lidar_fusion'
+    assert node.node_executable == 'camera_lidar_fusion_cpp'
+    assert not node._Node__remappings
+    (params,) = _parameters(context, node)
+    started = component.start(node.node_package, params)
+    # The launch file's name replaces the component's own, so they must match.
+    assert started.name == '/camera_lidar_fusion'
+    assert '/lhr/perception/cones_classified' in started.publishers
 
 
 @pytest.mark.parametrize('source', ['gazebo', 'mid360'])
-@pytest.mark.parametrize('impl', ['python', 'cpp'])
-def test_fusion_overrides_reach_either_implementation(monkeypatch, source, impl):
+def test_fusion_overrides_reach_the_node(monkeypatch, source):
     context, (node,) = _launch(
-        monkeypatch, lidar_source=source, **FUSION_ON, fusion_impl=impl,
+        monkeypatch, lidar_source=source, **FUSION_ON,
         fusion_process_hz='7', fusion_vote_window='9', cone_color_min_region_area='40')
     (params,) = _parameters(context, node)
+    started = component.start(node.node_package, params).parameters
     # Declared ROS types survive integer-looking CLI text.
-    assert type(params['process_hz']) is float and params['process_hz'] == 7.0
-    assert type(params['vote_window']) is int and params['vote_window'] == 9
-    assert type(params['min_region_area']) is int and params['min_region_area'] == 40
+    for values in (params, started):
+        assert type(values['process_hz']) is float and values['process_hz'] == 7.0
+        assert type(values['vote_window']) is int and values['vote_window'] == 9
+        assert type(values['min_region_area']) is int and values['min_region_area'] == 40
 
 
-@pytest.mark.parametrize('impl', ['python', 'cpp'])
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
-def test_fusion_disabled_starts_neither_node(monkeypatch, impl, perception):
-    _, nodes = _launch(monkeypatch, perception=perception, fusion_impl=impl)
+def test_fusion_disabled_starts_no_node(monkeypatch, perception):
+    _, nodes = _launch(monkeypatch, perception=perception)
     assert nodes == []
-
-
-def test_fusion_switch_rejects_unknown_implementation(monkeypatch):
-    with pytest.raises(RuntimeError, match='fusion_impl'):
-        _launch(monkeypatch, **FUSION_ON, fusion_impl='rust')

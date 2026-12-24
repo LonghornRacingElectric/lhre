@@ -1,9 +1,9 @@
 """Evaluate optional camera classification and parameter forwarding."""
 
 import importlib.util
-import json
 from pathlib import Path
 
+from lhr_cpp import component
 import pytest
 
 
@@ -15,11 +15,9 @@ def test_color_classifier_launch(perception, estimator, enabled, override, monke
     """Both perception branches must forward typed settings to node startup."""
     launch = pytest.importorskip('launch')
     pytest.importorskip('launch_ros')
-    rclpy = pytest.importorskip('rclpy')
     from launch.actions import DeclareLaunchArgument
     from launch_ros.actions import Node
     from launch_ros.utilities import evaluate_parameters
-    from lhr_perception.camera_color_classifier import CameraColorClassifier
 
     pkg = Path(__file__).parents[1]
     spec = importlib.util.spec_from_file_location(
@@ -64,29 +62,14 @@ def test_color_classifier_launch(perception, estimator, enabled, override, monke
     }
     assert type(params['min_region_area']) is int
     assert params['use_sim_time'] is True
-    ros_args = ['--ros-args']
-    for name, value in params.items():
-        # Launch evaluates arrays as tuples; ROS CLI values need YAML sequences.
-        ros_args.extend(['-p', f'{name}:={json.dumps(value)}'])
-    # The Python node stands in to start. The C++ node gets the same parameters
-    # (test_color_classifier_switch_preserves_contract), and its shell gtest pins
-    # their types.
-    rclpy.init(args=ros_args)
-    node = None
-    try:
-        node = CameraColorClassifier()
-        for name, value in expected.items():
-            actual = node.get_parameter(name).value
-            if isinstance(value, list):
-                assert list(params[name]) == value
-                assert list(actual) == value
-            else:
-                assert params[name] == value
-                assert actual == value
-    finally:
-        if node is not None:
-            node.destroy_node()
-        rclpy.shutdown()
+    started = component.start('lhr_camera_color_classifier', params).parameters
+    for name, value in expected.items():
+        if isinstance(value, list):
+            assert list(params[name]) == value
+            assert list(started[name]) == value
+        else:
+            assert params[name] == value
+            assert started[name] == value
 
 
 def _classifier(monkeypatch, **overrides):
@@ -119,37 +102,26 @@ OVERRIDES = {'cone_color_min_region_area': '40',
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
 @pytest.mark.parametrize('override', [False, True])
-@pytest.mark.parametrize('impl, package, executable', [
-    (None, 'lhr_camera_color_classifier', 'camera_color_classifier_cpp'),
-    ('python', 'lhr_perception', 'camera_color_classifier'),
-    ('cpp', 'lhr_camera_color_classifier', 'camera_color_classifier_cpp')])
-def test_color_classifier_switch_preserves_contract(
-        monkeypatch, perception, override, impl, package, executable):
-    """The switch changes only the executable, in both perception branches."""
+def test_color_classifier_starts_on_its_launch_parameters(monkeypatch, perception, override):
+    """The component takes the launch file's name and parameters, in both branches."""
     from launch_ros.utilities import evaluate_parameters
 
     arguments = dict(COLOR_ON, perception=perception, **(OVERRIDES if override else {}))
-    context, (node,) = _classifier(
-        monkeypatch, **arguments, **({'color_classifier_impl': impl} if impl else {}))
-    assert node.node_package == package
-    assert node.node_executable == executable
-    py_context, (python,) = _classifier(
-        monkeypatch, **arguments, color_classifier_impl='python')
-    assert node._Node__remappings == python._Node__remappings
-    params = evaluate_parameters(context, node._Node__parameters)
-    assert params == evaluate_parameters(py_context, python._Node__parameters)
-    assert type(params[0]['min_region_area']) is int
-    assert params[0]['min_region_area'] == (40 if override else 25)
+    context, (node,) = _classifier(monkeypatch, **arguments)
+    assert node.node_package == 'lhr_camera_color_classifier'
+    assert node.node_executable == 'camera_color_classifier_cpp'
+    assert not node._Node__remappings
+    (params,) = evaluate_parameters(context, node._Node__parameters)
+    assert type(params['min_region_area']) is int
+    assert params['min_region_area'] == (40 if override else 25)
+    started = component.start(node.node_package, params)
+    # The launch file's name replaces the component's own, so they must match.
+    assert started.name == '/camera_color_classifier'
+    assert started.parameters['min_region_area'] == params['min_region_area']
+    assert '/lhr/perception/cone_colors/debug_image' in started.publishers
 
 
-@pytest.mark.parametrize('impl', ['python', 'cpp'])
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
-def test_color_classifier_disabled_starts_neither_node(monkeypatch, impl, perception):
-    _, nodes = _classifier(monkeypatch, perception=perception, enable_stereo_camera='true',
-                           color_classifier_impl=impl)
+def test_color_classifier_disabled_starts_no_node(monkeypatch, perception):
+    _, nodes = _classifier(monkeypatch, perception=perception, enable_stereo_camera='true')
     assert nodes == []
-
-
-def test_color_classifier_switch_rejects_unknown_implementation(monkeypatch):
-    with pytest.raises(RuntimeError, match='color_classifier_impl'):
-        _classifier(monkeypatch, **COLOR_ON, color_classifier_impl='rust')

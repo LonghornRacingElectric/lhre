@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from lhr_phone_estop.keys import check_name, PublicKey
 from lhr_phone_estop.packets import (
     Bad, BadPacket, Car, FLAG_ACTIVE, FLAG_CAN_ARM, FLAG_STATE_BY_YOU, Kind,
-    Mission, NO_CHALLENGE, parse_phone, Reason, Refusal, State, StatusPacket,
+    Mission, NO_CHALLENGE, parse_phone, Reason, Refusal, Relay, State, StatusPacket,
     U16_UNKNOWN, U32)
 
 MS = 1_000_000  # nanoseconds
@@ -34,9 +34,11 @@ class Config:
 
     max_age_ms: int
     settle_ms: int = 2000  # how long a link must be fresh before an ARM
+    go_ms: int = 5000  # the car must start to drive in this time after a GO
+    ready_ms: int = 5000  # how long the car must be READY before a GO (DD.3.2)
 
     def __post_init__(self):
-        for name in ('max_age_ms', 'settle_ms'):
+        for name in ('max_age_ms', 'settle_ms', 'go_ms', 'ready_ms'):
             value = getattr(self, name)
             if type(value) is not int or not 0 < value <= 10_000:
                 raise ValueError(f'{name} must be a whole number from 1 to 10000, not {value!r}')
@@ -93,6 +95,10 @@ class Checker:
         self._stoppers = []  # phones that sent a Stop since the last ARM, newest last
         self._lost = None  # the phone whose link was lost, until the next change
         self._drives = False  # the last mission that the car reported was DRIVING
+        self._may_drive = False  # a phone gave Go, and it is not used up
+        self._go_ns = None  # the time of a Go that did not start a drive yet
+        self._ready_ns = None  # the first READY since another report or silence
+        self._must_stay_closed = False  # the relay did close, or there is a Go
         self._log_state(None)
 
     # ------------------------------------------------------------------
@@ -140,7 +146,7 @@ class Checker:
 
     # ------------------------------------------------------------------
     def _advance(self, now_ns: int):
-        """Move to now_ns. Latch if the proof is too old or the car drives without a Go."""
+        """Move to now_ns. Latch if the time or a report of the car does not allow a feed."""
         if now_ns < self._now:
             # Nothing measured before this moment has a known age.
             self._now = now_ns
@@ -148,18 +154,39 @@ class Checker:
             for phone in self._phones.values():
                 phone.proof_ns = phone.steady_ns = phone.arrival_ns = None
             self._drops.clear()
+            self._ready_ns = None
             self._latch(Reason.CLOCK, None)
         self._now = now_ns
         while self._challenges and now_ns - self._challenges[0][1] > self._max_age_ns:
             self._challenges.popleft()
         if self._state != State.STOPPED and now_ns - self._proof_ns > self._max_age_ns:
             self._latch(Reason.LINK_LOST, self._active)
+        if self._go_ns is not None and now_ns - self._go_ns > self.config.go_ms * MS:
+            # Also after silence: the car reported READY at the Go, so it can report.
+            self._latch(Reason.GO_UNUSED, None)
         if self.car.mission != Mission.UNKNOWN:
             # Silence does not end a drive: the controller can still have the
             # last mission. A car that never reported one can arm.
-            self._drives = self.car.mission == Mission.DRIVING
-        if self._drives and self._state == State.ARMED:
-            self._latch(Reason.NO_GO, None)
+            drove, self._drives = self._drives, self.car.mission == Mission.DRIVING
+            # One Go is for one drive, from the READY of that Go. That READY can
+            # still arrive for a moment. Any other report uses up the Go.
+            if not self._drives and (drove or self.car.mission != Mission.READY):
+                self._may_drive = False
+        # A latch and an Arm change nothing here. Silence does: the car can enter
+        # READY again in it.
+        if self.car.mission != Mission.READY:
+            self._ready_ns = None
+        elif self._ready_ns is None:
+            self._ready_ns = now_ns
+        if self._drives:
+            self._go_ns = None
+            if not self._may_drive and self._state != State.STOPPED:
+                self._latch(Reason.NO_GO, None)
+        # Silence changes nothing here. After an Arm, the relay needs a moment to close.
+        if self._state != State.STOPPED and self.car.relay == Relay.CLOSED:
+            self._must_stay_closed = True
+        if self._must_stay_closed and self.car.relay == Relay.OPEN:
+            self._latch(Reason.RELAY_OPENED, None)
 
     def _latch(self, reason: Reason, phone):
         """Go to STOPPED. In STOPPED it changes the epoch, so an ARM on its way is refused."""
@@ -167,6 +194,8 @@ class Checker:
         self._reason = reason
         self._active = None
         self._proof_ns = None
+        self._may_drive = self._must_stay_closed = False
+        self._go_ns = None
         self._lost = phone if reason == Reason.LINK_LOST else None
         self._new_epoch(phone)
 
@@ -216,6 +245,15 @@ class Checker:
                 and self._now - phone.proof_ns <= self._max_age_ns
                 and self._now - phone.steady_ns >= self.config.settle_ms * MS)
 
+    def _car_refuses(self) -> Refusal:
+        """Return why the car is not safe to arm, or NONE. Only for STOPPED."""
+        if self._drives:
+            return Refusal.DRIVING  # it would drive on
+        if self.car.relay == Relay.CLOSED:
+            # No feed, but the relay is not open. So a Stop does not work, or not yet.
+            return Refusal.RELAY_CLOSED
+        return Refusal.NONE
+
     def _arm(self, phone: Phone, packet, issued_ns) -> Refusal:
         if self._state != State.STOPPED:
             # A repeat from the active phone asks for nothing new.
@@ -224,8 +262,8 @@ class Checker:
             return Refusal.STALE
         if packet.epoch != self._epoch:
             return Refusal.EPOCH
-        if self._drives:
-            return Refusal.DRIVING
+        if self._car_refuses() != Refusal.NONE:
+            return self._car_refuses()
         if not self._steady(phone):
             return Refusal.NOT_STEADY
         self._state = State.ARMED
@@ -247,9 +285,15 @@ class Checker:
             return Refusal.STALE
         if packet.epoch != self._epoch:
             return Refusal.EPOCH
-        if self.car.mission != Mission.READY:
+        if (self._ready_ns is None
+                or self._now - self._ready_ns < self.config.ready_ms * MS):
             return Refusal.NOT_READY  # also when the mission is unknown
+        if self.car.relay == Relay.OPEN:
+            # The brakes hold the car. It would start when the relay closes.
+            return Refusal.RELAY_OPEN
         self._state = State.GO
+        self._may_drive = self._must_stay_closed = True
+        self._go_ns = self._now
         self._new_epoch(phone)
         return Refusal.NONE
 
@@ -268,7 +312,8 @@ class Checker:
         flags = 0
         if phone is self._active:
             flags |= FLAG_ACTIVE
-        if self._state == State.STOPPED and self._steady(phone) and not self._drives:
+        if (self._state == State.STOPPED and self._steady(phone)
+                and self._car_refuses() == Refusal.NONE):
             flags |= FLAG_CAN_ARM
         state_by = self._state_by(phone)
         if state_by is phone:

@@ -2,8 +2,8 @@
 
 from types import SimpleNamespace
 
+from lhr_lidar_cone_detector.config import car_box
 import lhr_lidar_cone_detector_core as core
-from lhr_perception.lidar_cone_detector import car_box
 from lhr_vehicle import load_vehicle
 import numpy as np
 import pytest
@@ -14,10 +14,11 @@ import pytest
     # Distinct values, so a swapped or dropped argument cannot match by chance.
     SimpleNamespace(wheel_radius_m=.21, body_front_x_m=2.3, half_track_m=.61, wheel_width_m=.19),
 ])
-def test_car_box_matches_python(vehicle):
-    """The shell's box comes from core.car_box; parity gives Python's box to both cores."""
-    assert core.car_box(vehicle.wheel_radius_m, vehicle.body_front_x_m, vehicle.half_track_m,
-                        vehicle.wheel_width_m) == car_box(vehicle)
+def test_car_box_covers_the_car_with_margins(vehicle):
+    """The shell and the tools take the box from core.car_box, with these margins."""
+    assert car_box(vehicle) == pytest.approx((
+        -(vehicle.wheel_radius_m + .3), vehicle.body_front_x_m + .25,
+        vehicle.half_track_m + vehicle.wheel_width_m / 2. + .12), abs=1e-12)
 
 
 def test_process_updates_map_with_transforms_and_preserves_scan_state():

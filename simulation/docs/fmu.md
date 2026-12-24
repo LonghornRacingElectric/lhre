@@ -49,6 +49,11 @@ are read-only and do not change the model:
 interface declares, so it compiles with any chassis formulation. The spring
 lengths are not in the interface, so the wrapper reads them from the bus.
 
+The wrapper measures the rear-axle point and the IMU mount from the sprung CG,
+`pVehicle.chassis.frame.mass.rCM`, because `chassisFrame` sits there. Do not
+use `chassisReferencePosition` for this. It only places the car at the start,
+and BobLib's default for it is 41 mm left of our centerline.
+
 The wrapper exports spring length, not travel. Travel needs a reference
 length, and the length at rest depends on where the solver settles the car.
 The autonomy plant measures travel from the first accepted sample. Roll,

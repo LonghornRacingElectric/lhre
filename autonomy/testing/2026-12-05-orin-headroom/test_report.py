@@ -1,15 +1,20 @@
-"""Tests for scan counts and command age from both detector implementations."""
+"""Tests for the report's scan counts and command age, and for headroom.sh's failed starts."""
 
+from contextlib import contextmanager
 import csv
 import importlib.util
 import json
 import math
+import os
 from pathlib import Path
+import re
+import shutil
+import subprocess
 import sys
 from types import ModuleType, SimpleNamespace
 
 from report import (
-    age, cpp_path_and_command_links, cpp_scans, IDLE_TICK_NS, run, scans_processed,
+    age, cpp_path_and_command_links, cpp_scans, IDLE_TICK_NS, load_cb, run, scans_processed,
 )
 
 
@@ -217,9 +222,31 @@ def test_python_stop_without_a_target_has_no_age():
     assert age(cb, probe) == [44.0]
 
 
-def test_cbtime_records_the_messages_that_name_a_stage_input(tmp_path, monkeypatch):
-    """Record lineage publishes with their stamps, and still publish every message."""
-    sent, exits = [], []
+def test_scan_received_with_an_earlier_map_does_not_name_a_later_scan():
+    """A tick that published no map keeps the newest scan, not the last map's scan."""
+    row, cb, _ = python_chain()
+    detector = cb['lidar_cone_detector']
+    detector['pub:/lhr/sensor/cones_detected/scan_received'] = [row(26, 10, 0)]
+    detector['timer:100:_process'] += [row(32)]
+    assert scans_processed(cb) == 2
+
+
+def test_cbtime_marks_a_python_run_that_never_follows_a_path(tmp_path, monkeypatch):
+    """Tell a new recording with no target from an old one, so that a stop has no age."""
+    _, cb, probe = python_chain()
+    with recorded_node(tmp_path, monkeypatch) as node:
+        node.create_publisher(object, '/lhr/control/lookahead', 1)
+        node.create_publisher(object, '/lhr/vehicle/cmd', 1).publish(object())
+    assert age(cb, probe) == [44.0]
+    cb['pure_pursuit'].update(load_cb(tmp_path / 'node.csv', 0, 1))
+    assert age(cb, probe) == []
+
+
+@contextmanager
+def recorded_node(tmp_path, monkeypatch, sent=None):
+    """Give a fake rclpy node that cbtime wraps, and write its node.csv at the end."""
+    sent = [] if sent is None else sent
+    exits = []
 
     class Node:
         def create_publisher(self, _type, topic, _qos):
@@ -237,32 +264,39 @@ def test_cbtime_records_the_messages_that_name_a_stage_input(tmp_path, monkeypat
     monkeypatch.setitem(sys.modules, 'rclpy.node', fake)
     sys.modules['rclpy'].node = fake
     monkeypatch.setattr('atexit.register', exits.append)
-    monkeypatch.setattr(sys, 'argv', ['node', '--ros-args', '-r', '__node:=detector'])
+    monkeypatch.setattr(sys, 'argv', ['node', '--ros-args', '-r', '__node:=node'])
     monkeypatch.setenv('LHR_CBTIME_DIR', str(tmp_path))
     path = Path(__file__).parent / 'cbtime' / 'sitecustomize.py'
     spec = importlib.util.spec_from_file_location('cbtime_sitecustomize', path)
     spec.loader.exec_module(importlib.util.module_from_spec(spec))
+    yield Node()
+    (dump,) = exits
+    dump()
 
+
+def test_cbtime_records_the_messages_that_name_a_stage_input(tmp_path, monkeypatch):
+    """Record lineage publishes with their stamps, and still publish every message."""
+    sent = []
     stamp = SimpleNamespace(sec=2, nanosec=3)
     header = SimpleNamespace(stamp=stamp)
     marker = SimpleNamespace(header=header)
-    node = Node()
     received = '/lhr/sensor/cones_detected/scan_received'
     published = [
         (received, header), ('/lhr/control/lookahead', marker),
         ('/lhr/sensor/cones_detected', SimpleNamespace(markers=[marker])),
     ]
-    for topic, msg in published:
-        node.create_publisher(object, topic, 1).publish(msg)
-    node.create_subscription(object, '/map', lambda msg: None, 1)(published[2][1])
-    node.create_subscription(object, '/text', lambda msg: None, 1)(SimpleNamespace(data='x'))
+    with recorded_node(tmp_path, monkeypatch, sent) as node:
+        for topic, msg in published:
+            node.create_publisher(object, topic, 1).publish(msg)
+        node.create_subscription(object, '/map', lambda msg: None, 1)(published[2][1])
+        node.create_subscription(object, '/text', lambda msg: None, 1)(SimpleNamespace(data='x'))
     assert sent == published
-    (dump,) = exits
-    dump()
-    with (tmp_path / 'detector.csv').open() as file:
+    with (tmp_path / 'node.csv').open() as file:
         rows = [(r['key'], r['stamp_ns']) for r in csv.DictReader(file)]
     assert rows == [
-        (f'pub:{received}', '2000000003'), ('pub:/lhr/control/lookahead', '2000000003'),
+        # The first row of each topic marks the creation of its publisher.
+        (f'pub:{received}', '0'), (f'pub:{received}', '2000000003'),
+        ('pub:/lhr/control/lookahead', '0'), ('pub:/lhr/control/lookahead', '2000000003'),
         ('sub:/map', '2000000003'), ('sub:/text', '0'),
     ]
 
@@ -289,3 +323,66 @@ def test_report_traces_cpp_command_back_to_the_scan(tmp_path):
     assert summary['kept'] == 1
     assert summary['cmds'] == 1
     assert summary['age_p50'] == 50
+
+
+HERE = Path(__file__).resolve().parent
+SLEEP = 'import time\ntime.sleep(60)\n'
+
+
+def _script(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(0o755)
+
+
+def _headroom(root, detector):
+    """Run headroom.sh on the bare detector in a workspace of stand-in programs."""
+    here = root / 'autonomy/testing/headroom'
+    for name in ('procsample.py', 'probe.py'):
+        _script(here / name, SLEEP)
+    _script(here / 'player.py', 'import sys\nopen(sys.argv[2], "w").close()\n')
+    for name in ('headroom.sh', 'lock.sh'):
+        shutil.copy(HERE / name, here)
+    for name in ('scripts/_ros_env.sh', 'install/setup.bash'):
+        _script(root / 'autonomy/ros2' / name, '')
+    if detector:
+        _script(root / 'autonomy/ros2' / _detector_path(), f'#!/bin/bash\n{detector}\n')
+    for name, body in {'jetperf': 'echo clocks: stock', 'nvpmodel': 'echo NV Power Mode: MAXN',
+                       'tegrastats': 'exec sleep 60'}.items():
+        _script(root / 'bin' / name, f'#!/bin/bash\n{body}\n')
+    environment = {**os.environ, 'PATH': f'{root}/bin:{os.environ["PATH"]}',
+                   'OUT_ROOT': str(root / 'runs'), 'BENCH_LOCK': str(root / 'lock'),
+                   'SETTLE_S': '1', 'STACK': 'detector-defaults'}
+    return subprocess.run(['bash', here / 'headroom.sh', 'label', 'bag'], env=environment,
+                          capture_output=True, text=True, timeout=60)
+
+
+def _detector_path():
+    """Return the detector that STACK=detector-defaults starts, from the workspace."""
+    return re.search(r'"\$WS/(install/[^"]+)"', (HERE / 'headroom.sh').read_text()).group(1)
+
+
+def test_headroom_starts_a_detector_that_the_workspace_builds():
+    """The script named the Python detector until #382 removed it."""
+    _, package, _, folder, executable = _detector_path().split('/')
+    assert package == folder
+    cmake = (HERE.parents[1] / 'ros2/src' / package / 'CMakeLists.txt').read_text()
+    assert f'EXECUTABLE {executable} ' in cmake
+
+
+def test_headroom_fails_when_the_stack_does_not_run(tmp_path):
+    """A stack that is missing, or that stops, must not look like a finished run."""
+    for name, detector, reason in (('missing', None, 'lidar_cone_detector'),
+                                   ('stopped', 'echo no pose; exit 3', 'no pose')):
+        result = _headroom(tmp_path / name, detector)
+        assert result.returncode == 1, result
+        assert 'the stack stopped in its first 1 s' in result.stderr
+        assert reason in result.stderr
+        assert 'done' not in result.stdout
+        assert not (tmp_path / name / 'runs/label/player.json').exists()
+
+
+def test_headroom_finishes_when_the_stack_runs(tmp_path):
+    result = _headroom(tmp_path, 'exec sleep 60')
+    assert result.returncode == 0, result
+    assert 'run label done' in result.stdout

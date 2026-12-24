@@ -58,6 +58,17 @@ def test_orion_reads_only_chassis_fields_that_any_vehicle_fmi_chassis_declares()
         assert re.search(rf'\b{name}\b', bus), name
 
 
+def test_orion_measures_the_rear_point_and_imu_from_the_sprung_cg():
+    """The chassis frame sits at the sprung CG. chassisReferencePosition only places the start,
+    and BobLib's default for it is 41 mm off the centerline."""
+    frame = (BOBLIB/'BobLib/Chassis/Body/FrameBase.mo').read_text()
+    assert re.search(r'connect\(midToCG\.frame_b, cgFrame\)', frame)
+    assert 'r = pFrame.mass.rCM - (pFrame.frontReference + pFrame.rearReference)/2' in frame
+    model = ' '.join(model_text('FixtureVehicle', .5).split())
+    assert model.count('- pVehicle.chassis.frame.mass.rCM') == 2
+    assert '- chassis.chassisReferencePosition' not in model
+
+
 def test_orion_imu_reads_specific_force_at_its_mount_in_the_chassis_frame():
     """Gravity is subtracted, so a car at rest reads +9.81 m/s² up; the lever arm is rigid."""
     model = ' '.join(model_text('FixtureVehicle', .5).split())
@@ -67,7 +78,7 @@ def test_orion_imu_reads_specific_force_at_its_mount_in_the_chassis_frame():
             ' - Modelica.Mechanics.MultiBody.Frames.resolve2( chassis.chassisFrame.R,'
             ' world.gravityAcceleration(imuPosition));') in model
     assert ('imuLeverArm = {rearReferenceX + imuForwardOfRear, 0,'
-            ' rearReferenceZ + imuHeightAboveRear} - chassis.chassisReferencePosition;') in model
+            ' rearReferenceZ + imuHeightAboveRear} - pVehicle.chassis.frame.mass.rCM;') in model
     for index, axis in enumerate('XYZ', start=1):
         assert f'imuAcceleration{axis} = imuSpecificForce[{index}];' in model
         assert f'imuAngularRate{axis} = chassis.bodyAngularVelocity[{index}];' in model

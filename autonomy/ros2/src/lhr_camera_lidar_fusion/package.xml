@@ -10,16 +10,21 @@
   <build_depend>lhr_cpp</build_depend>
   <build_depend>pybind11-dev</build_depend>
   <build_depend>python3-dev</build_depend>
-  <exec_depend>lhr_perception</exec_depend>
-  <exec_depend>lhr_cpp</exec_depend>
-  <exec_depend>rclpy</exec_depend>
-  <exec_depend>tf2_msgs</exec_depend>
+  <!-- The binding. The node uses no Python. -->
   <exec_depend>python3-numpy</exec_depend>
   <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>python3-pytest</test_depend>
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_index_python</test_depend>
   <test_depend>ament_pep257</test_depend>
+  <!-- test_parity.py replays bags with lhr_cpp.parity. -->
+  <test_depend>lhr_cpp</test_depend>
+  <test_depend>rosbag2_py</test_depend>
+  <!-- parity.py, for tests and tools, keeps TF in tf2_py and reads /tf from a bag. -->
+  <test_depend>tf2_py</test_depend>
+  <test_depend>tf2_msgs</test_depend>
+  <test_depend>rosidl_runtime_py</test_depend>
   <depend>eigen</depend>
   <depend>lhr_perception_common</depend>
   <depend>rclcpp</depend>

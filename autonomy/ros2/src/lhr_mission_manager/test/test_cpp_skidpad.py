@@ -1,10 +1,10 @@
 """
 The C++ lap counter against lhr_trackgen's, pose by pose.
 
-The mission manager's C++ core carries its own port of SkidpadLaps and
-to_layout, while the planner and the metrics keep the Python one. Both must
-count the same laps from the same poses, exactly, or the mission completes
-on a different crossing from the planner's route.
+The mission manager and the skidpad planner link the C++ SkidpadLaps and
+to_layout, while lhr_trackgen keeps the Python ones that define the course.
+Both must count the same laps from the same poses, exactly, or the mission
+completes on a different crossing from the route that lhr_trackgen draws.
 """
 
 import math
@@ -64,6 +64,22 @@ def test_a_wandering_car_counts_the_same(seed):
         for _ in range(rng.randint(0, 6)):
             poses.append((rng.gauss(0.0, 1.0), rng.gauss(0.0, 0.3), rng.gauss(math.pi / 2, 1.0)))
     _feed_both(poses)
+
+
+@pytest.mark.parametrize('seed', range(5))
+def test_non_finite_poses_count_the_same(seed):
+    # The rules route with NaN and infinite fields mixed in: both skip them.
+    rng = random.Random(seed)
+    points, _ = route_points(-16.0, 12.0)
+    poses = []
+    for pose in _headed(points):
+        poses.append(pose)
+        if rng.random() < 0.3:
+            bad = list(pose)
+            for field in rng.sample(range(3), rng.randint(1, 3)):
+                bad[field] = rng.choice([math.nan, math.inf, -math.inf])
+            poses.append(tuple(bad))
+    assert _feed_both(poses).complete
 
 
 def test_the_limits_are_passed_through():

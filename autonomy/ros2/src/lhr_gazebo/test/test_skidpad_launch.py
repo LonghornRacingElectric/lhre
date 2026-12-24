@@ -8,9 +8,9 @@ from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
-from lhr_track_builder.skidpad_planner import PLANNER_DEFAULTS, SkidpadPlanner, TOPIC_DEFAULTS
+from lhr_cpp import component
+from lhr_skidpad_planner.defaults import PLANNER_DEFAULTS, TOPIC_DEFAULTS
 import pytest
-import rclpy
 from test_gate_runner import gate_stack
 
 PKG = Path(__file__).parents[1]
@@ -61,12 +61,8 @@ def _params(context, nodes, executable):
 
 @pytest.mark.parametrize('branch', sorted(BRANCHES))
 @pytest.mark.parametrize('override', [False, True])
-@pytest.mark.parametrize('implementation', [None, 'python'])
-def test_planner_parameters_reach_the_node_typed(monkeypatch, branch, override, implementation):
+def test_planner_parameters_reach_the_node_typed(monkeypatch, branch, override):
     configs = dict(BRANCHES[branch], track_style='skidpad', mission='skidpad')
-    if implementation is not None:
-        configs['skidpad_planner_impl'] = implementation
-    executable = 'skidpad_planner' if implementation == 'python' else 'skidpad_planner_cpp'
     expected = dict(PLANNER_DEFAULTS, cone_topic=TOPIC_DEFAULTS['cone_topic'],
                     color_topic='/lhr/perception/cones_fused' if branch == 'gate' else '')
     if override:
@@ -76,45 +72,31 @@ def test_planner_parameters_reach_the_node_typed(monkeypatch, branch, override, 
     context, nodes = _launch(monkeypatch, **configs)
     executables = [n.node_executable for n in nodes]
     # The planner owns the centerline; track_builder must not also publish one.
-    assert executable in executables
-    assert not {'track_builder', 'track_builder_cpp'} & set(executables)
-    params = _params(context, nodes, executable)
+    assert 'skidpad_planner_cpp' in executables
+    assert 'track_builder_cpp' not in executables
+    params = _params(context, nodes, 'skidpad_planner_cpp')
     for name, value in expected.items():
         assert params[name] == value, name
         assert type(params[name]) is type(value), name
-    args = ['--ros-args']
-    for name, value in params.items():
-        text = "''" if value == '' else str(value).lower()
-        args += ['-p', f'{name}:={text}']
-    rclpy.init(args=args)
-    try:
-        node = SkidpadPlanner()
-        for name, value in expected.items():
-            assert node.get_parameter(name).value == value, name
-        node.destroy_node()
-    finally:
-        rclpy.shutdown()
+    started = component.start('lhr_skidpad_planner', params)
+    # The launch file's name replaces the component's own, so they must match.
+    assert started.name == '/skidpad_planner'
+    for name, value in expected.items():
+        assert started.parameters[name] == value, name
 
 
 @pytest.mark.parametrize('branch', sorted(BRANCHES))
 @pytest.mark.parametrize('enabled', [False, True])
-@pytest.mark.parametrize('implementation', ['python', 'cpp'])
-def test_replay_tracing_reaches_only_cpp_nodes(monkeypatch, branch, enabled, implementation):
-    configs = dict(BRANCHES[branch], track_style='skidpad', mission='skidpad',
-                   detector_impl=implementation, skidpad_planner_impl=implementation)
+def test_replay_tracing_reaches_the_planner_and_the_detector(monkeypatch, branch, enabled):
+    configs = dict(BRANCHES[branch], track_style='skidpad', mission='skidpad')
     if enabled:
         configs['trace_replay_lineage'] = 'true'
     context, nodes = _launch(monkeypatch, **configs)
-    suffix = '_cpp' if implementation == 'cpp' else ''
-    executables = ['skidpad_planner' + suffix]
+    executables = ['skidpad_planner_cpp']
     if branch == 'gate':
-        executables.append('lidar_cone_detector' + suffix)
+        executables.append('lidar_cone_detector_cpp')
     for executable in executables:
-        params = _params(context, nodes, executable)
-        if implementation == 'cpp':
-            assert params['trace_replay_lineage'] is enabled
-        else:
-            assert 'trace_replay_lineage' not in params
+        assert _params(context, nodes, executable)['trace_replay_lineage'] is enabled
 
 
 @pytest.mark.parametrize('branch', sorted(BRANCHES))
@@ -140,7 +122,6 @@ def test_safety_watches_the_skidpad_planner_cone_topic(monkeypatch, override):
     context, nodes = _launch(monkeypatch, **configs)
     planner = _params(context, nodes, 'skidpad_planner_cpp')['cone_topic']
     assert planner == ('/test/cones' if override else TOPIC_DEFAULTS['cone_topic'])
-    # The C++ shell, the default (#380).
     assert _params(context, nodes, 'safety_node_cpp')['cone_topic'] == planner
 
 

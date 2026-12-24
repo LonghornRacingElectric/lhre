@@ -11,6 +11,7 @@ needs cryptography 43 or later for signatures that are the same in each run
 Ubuntu 24.04.
 """
 
+import dataclasses
 import json
 from pathlib import Path
 import sys
@@ -160,6 +161,22 @@ def status_packets(a):
             State.STOPPED, Reason.NO_GO, a.id, 0x01020304, 990, 0xA0B0C0D8, 800,
             bytes.fromhex('8070605040302010'), Refusal.NONE, 0, 0xFFFF,
             Car(Mission.DRIVING, 0, 20, Relay.OPEN))),
+        ('the relay did not open after a Stop, so the Arm is refused', StatusPacket(
+            State.STOPPED, Reason.STOP, a.id, 0x01020304, 1010, 0xA0B0C0DA, 800,
+            bytes.fromhex('1121314151617181'), Refusal.RELAY_CLOSED, 4, 0xFFFF,
+            Car(Mission.EMERGENCY, 0, 20, Relay.CLOSED), 1, 'ana')),
+        ('the relay is still open after an Arm, so the Go is refused', StatusPacket(
+            State.ARMED, Reason.STOP, a.id, 0x01020304, 1070, 0xA0B0C0DB, 800,
+            bytes.fromhex('2232425262728292'), Refusal.RELAY_OPEN, 5, 47,
+            Car(Mission.READY, 0, 20, Relay.OPEN), 0, 'ana')),
+        ('the relay opened while BEVO fed the timer', StatusPacket(
+            State.STOPPED, Reason.RELAY_OPENED, a.id, 0x01020304, 1100, 0xA0B0C0DD, 800,
+            bytes.fromhex('3343536373839303'), Refusal.NONE, 2, 0xFFFF,
+            Car(Mission.EMERGENCY, 0, 20, Relay.OPEN))),
+        ('the car did not start in time after the Go', StatusPacket(
+            State.STOPPED, Reason.GO_UNUSED, a.id, 0x01020304, 1300, 0xA0B0C0E0, 800,
+            bytes.fromhex('4454647484940414'), Refusal.NONE, 0, 0xFFFF,
+            Car(Mission.READY, 0, 20, Relay.CLOSED))),
     ]
     return [{'name': name, **status_fields(status), 'bytes': status.to_bytes().hex()}
             for name, status in rows]
@@ -168,15 +185,16 @@ def status_packets(a):
 class Transcript:
     """Drive the checker and write down each input and each output."""
 
-    def __init__(self, a, b, max_age_ms, settle_ms):
-        self.config = {'max_age_ms': max_age_ms, 'settle_ms': settle_ms, 'start_ns': 0}
+    def __init__(self, a, b, max_age_ms, settle_ms, go_ms, ready_ms):
+        self.config = {'max_age_ms': max_age_ms, 'settle_ms': settle_ms, 'go_ms': go_ms,
+                       'ready_ms': ready_ms, 'start_ns': 0}
         self.random = []
         self.steps = []
         self.status = {}  # phone -> its newest status
         self.seq = 0
         self.checker = Checker(
-            {'rfc6979': a.public, 'rfc5903': b.public}, Config(max_age_ms, settle_ms), 0,
-            self._random)
+            {'rfc6979': a.public, 'rfc5903': b.public},
+            Config(max_age_ms, settle_ms, go_ms, ready_ms), 0, self._random)
 
     def _random(self, count):
         # A plain pattern. A real checker needs a secure random source.
@@ -184,21 +202,23 @@ class Transcript:
         self.random.append(data.hex())
         return data
 
-    def send(self, t_ns, note, key, kind, mission=None, **fields):
+    def send(self, t_ns, note, key, kind, mission=None, relay=None, **fields):
         status = self.status.get(key)
         fields.setdefault('challenge', status.challenge if status else NO_CHALLENGE)
         self.seq += 1
-        self.step(t_ns, note, key.packet(kind, self.seq, **fields), key, mission)
+        self.step(t_ns, note, key.packet(kind, self.seq, **fields), key, mission, relay)
 
-    def step(self, t_ns, note, data, key=None, mission=None):
-        if mission is not None:
-            self.checker.car = Car(mission=mission)
+    def step(self, t_ns, note, data, key=None, mission=None, relay=None):
+        new = {'mission': mission, 'relay': relay}
+        self.checker.car = dataclasses.replace(
+            self.checker.car, **{name: value for name, value in new.items() if value is not None})
         reply = None if data is None else self.checker.handle(data, 'vectors', t_ns)
         decision = self.checker.poll(t_ns)
         if reply is not None:
             self.status[key] = parse_status(reply)
         self.steps.append({
             'note': note, 't_ns': t_ns, 'mission': self.checker.car.mission.name,
+            'relay': self.checker.car.relay.name,
             'packet': data.hex() if data is not None else None,
             'reply': reply.hex() if reply is not None else None,
             'refusal': self.status[key].refusal.name if reply is not None else None,
@@ -210,7 +230,7 @@ class Transcript:
 
 
 def transcript(a, b):
-    t = Transcript(a, b, max_age_ms=300, settle_ms=200)
+    t = Transcript(a, b, max_age_ms=300, settle_ms=200, go_ms=100, ready_ms=10)
     t.step(0, 'the checker starts', None)
     t.send(10 * MS, 'first contact: no challenge yet', a, Kind.HELLO)
     t.send(60 * MS, 'the first proof', a, Kind.HELLO)
@@ -250,6 +270,62 @@ def transcript(a, b):
     t.step(870 * MS + 1, 'one nanosecond more', None)
     t.step(900 * MS, 'the clock runs', None)
     t.step(899 * MS, 'the clock goes back', None)
+    for ms in range(910, 1161, 50):
+        t.send(ms * MS, 'the link gets steady again', a, Kind.HELLO, action=10,
+               mission=Mission.OFF, relay=Relay.OPEN)
+    t.send(1170 * MS, 'an Arm. The relay still reads open', a, Kind.ARM, action=11,
+           epoch=t.epoch(a))
+    t.send(1180 * MS, 'the relay closed', a, Kind.HEARTBEAT, action=11, relay=Relay.CLOSED)
+    t.step(1190 * MS, 'the relay is silent: nothing changes', None, relay=Relay.UNKNOWN)
+    t.step(1200 * MS, 'the relay opens, but the checker feeds', None, relay=Relay.OPEN)
+    t.send(1210 * MS, 'the relay closes by itself: the latch stays, and an Arm is refused', a,
+           Kind.ARM, action=12, epoch=t.epoch(a) + 1, relay=Relay.CLOSED)
+    t.send(1220 * MS, 'a new Arm', a, Kind.ARM, action=13, epoch=t.epoch(a), relay=Relay.OPEN)
+    t.step(1220 * MS, 'the car gets READY', None, mission=Mission.READY)
+    t.send(1230 * MS, 'a Go while the relay reads open', a, Kind.GO, action=14,
+           epoch=t.epoch(a))
+    t.send(1240 * MS, 'a Go while the relay is unknown', a, Kind.GO, action=15,
+           epoch=t.epoch(a), relay=Relay.UNKNOWN)
+    t.step(1250 * MS, 'an open relay after a Go. It never read closed after this Arm', None,
+           relay=Relay.OPEN)
+    t.send(1260 * MS, 'a new Arm', a, Kind.ARM, action=16, epoch=t.epoch(a) + 1)
+    t.send(1270 * MS, 'a Go', a, Kind.GO, action=17, epoch=t.epoch(a), relay=Relay.CLOSED)
+    t.send(1300 * MS, 'the car reports nothing: the time for a drive goes on', a,
+           Kind.HEARTBEAT, action=17, mission=Mission.UNKNOWN)
+    t.send(1340 * MS, 'the car did not start yet', a, Kind.HEARTBEAT, action=17,
+           mission=Mission.READY)
+    t.step(1370 * MS, 'the Go is exactly go_ms old', None)
+    t.step(1370 * MS + 1, 'one nanosecond more, and the car starts now', None,
+           mission=Mission.DRIVING)
+    t.send(1380 * MS, 'the car stopped', a, Kind.HELLO, action=17, mission=Mission.OFF,
+           relay=Relay.OPEN)
+    t.send(1390 * MS, 'a new Arm', a, Kind.ARM, action=18, epoch=t.epoch(a))
+    t.send(1400 * MS, 'the car gets READY. The time before a Go starts', a, Kind.HEARTBEAT,
+           action=18, mission=Mission.READY, relay=Relay.CLOSED)
+    t.send(1410 * MS - 1, 'a Go one nanosecond before ready_ms', a, Kind.GO, action=19,
+           epoch=t.epoch(a))
+    t.step(1412 * MS, 'the car reports nothing', None, mission=Mission.UNKNOWN)
+    t.step(1414 * MS, 'the car reports READY again, so the time starts again', None,
+           mission=Mission.READY)
+    t.send(1424 * MS - 1, 'a Go one nanosecond too early again', a, Kind.GO, action=20,
+           epoch=t.epoch(a))
+    t.send(1424 * MS, 'a Go exactly ready_ms after that READY', a, Kind.GO, action=21,
+           epoch=t.epoch(a))
+    t.send(1430 * MS, 'a Stop', a, Kind.STOP, action=22)
+    t.send(1433 * MS, 'a new Arm. The car was READY all the time', a, Kind.ARM, action=23,
+           epoch=t.epoch(a), relay=Relay.OPEN)
+    t.send(1436 * MS, 'so a Go needs no second wait', a, Kind.GO, action=24,
+           epoch=t.epoch(a), relay=Relay.CLOSED)
+    t.send(1450 * MS, 'a Stop, and the car leaves READY', a, Kind.STOP, action=25,
+           mission=Mission.OFF)
+    t.send(1460 * MS, 'the car gets READY while the checker is stopped', a, Kind.HELLO,
+           action=25, mission=Mission.READY, relay=Relay.OPEN)
+    t.send(1465 * MS, 'a new Arm. It does not start the time', a, Kind.ARM, action=26,
+           epoch=t.epoch(a))
+    t.send(1470 * MS - 1, 'a Go one nanosecond too early', a, Kind.GO, action=27,
+           epoch=t.epoch(a), relay=Relay.CLOSED)
+    t.send(1470 * MS, 'a Go exactly ready_ms after READY', a, Kind.GO, action=28,
+           epoch=t.epoch(a))
     return {'config': t.config, 'random': t.random, 'steps': t.steps}
 
 

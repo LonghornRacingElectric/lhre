@@ -1,7 +1,7 @@
 """safety_node's arm / latch / heartbeat / reset decisions."""
 
-from lhr_safety.latch import ARMED_STATES, SafetyLatch
-from lhr_safety.monitors import Fault, SafetyConfig, SafetyMonitor
+from lhr_safety_core import (
+    ARMED_STATES, Fault, SafetyConfig, SafetyLatch, SafetyMonitor)
 
 
 def test_healthy_ticks_beat_and_never_trip():
@@ -73,6 +73,15 @@ def test_arming_edge_fires_once_per_arming():
     edges = [latch.step(Fault.NONE, s).newly_armed
              for s in ('OFF', 'READY', 'DRIVING', 'EMERGENCY', 'OFF', 'READY')]
     assert edges == [False, True, False, False, False, True]
+
+
+def test_a_reset_while_armed_is_not_a_new_arming():
+    # A new arming centres a new fence, so a reset must not look like one.
+    latch = SafetyLatch()
+    assert latch.step(Fault.NONE, 'DRIVING').newly_armed
+    latch.step(Fault.CMD_STALE, 'DRIVING')
+    latch.reset()
+    assert not latch.step(Fault.NONE, 'DRIVING').newly_armed
 
 
 # --- A dead mission_manager through the monitor and the latch together (#127) ---

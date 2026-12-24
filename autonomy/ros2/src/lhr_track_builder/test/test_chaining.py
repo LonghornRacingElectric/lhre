@@ -2,7 +2,7 @@
 
 import math
 
-from lhr_track_builder.track_builder_core import (
+from lhr_track_builder_core import (
     ConePair, LEFT, RIGHT, split_long_steps, TrackBuilderConfig, TrackBuilderCore, UNKNOWN,
 )
 import pytest
@@ -635,18 +635,58 @@ def test_end_before_loop_cuts_where_the_path_returns():
     ({'beam_width': 0}, 'beam_width'),
     ({'beam_depth': -2}, 'beam_depth'),
     ({'pairing_strategy': 'closest'}, 'pairing_strategy'),
+    ({'chaining_alg': 'spiral'}, "chaining_alg 'spiral'"),
 ])
 def test_invalid_settings_are_refused(settings, message):
-    """Refuse chaining settings outside their limits and unknown pairing strategies."""
+    """Refuse chaining settings outside their limits and unknown algorithm names."""
     with pytest.raises(ValueError, match=message):
         make_builder(**settings)
 
 
-def test_unknown_chaining_algorithm_fails_only_when_chaining():
-    """An unknown chaining_alg fails when three or more midpoints need ordering."""
-    builder = make_builder(chaining_alg='spiral')
-    assert builder.tick() == []
-    set_cones(builder, left={i: (2.0 * i, 1.75) for i in range(3)},
-              right={i: (2.0 * i, -1.75) for i in range(3)})
-    with pytest.raises(ValueError, match='spiral'):
-        builder.tick()
+FLOATS = ('publish_hz', 'track_width', 'track_width_tolerance', 'planning_horizon_m',
+          'max_path_gap_m', 'max_path_turn_deg', 'min_step_m', 'max_step_m', 'max_turn_deg',
+          'distance_weight', 'heading_weight')
+
+
+@pytest.mark.parametrize('value', [math.nan, math.inf, -math.inf])
+@pytest.mark.parametrize('name', FLOATS)
+def test_every_non_finite_parameter_is_refused_by_name(name, value):
+    """A NaN fails every comparison, so it only showed as a wrong path (#565)."""
+    with pytest.raises(ValueError, match=f'^Set {name} to a finite value.$'):
+        make_builder(**{name: value})
+
+
+def test_the_float_parameters_are_all_in_the_non_finite_test():
+    config = TrackBuilderConfig()
+    floats = {name for name in dir(config)
+              if not name.startswith('_') and type(getattr(config, name)) is float}
+    assert floats == set(FLOATS)
+
+
+NON_FINITE_POSES = [
+    (math.nan, math.nan, math.nan), (math.nan, 0.0, 0.0), (0.0, math.nan, 0.0),
+    (0.0, 0.0, math.nan), (math.inf, 0.0, 0.0), (0.0, -math.inf, 0.0)]
+
+
+@pytest.mark.parametrize('strategy', ['boundary', 'boundary_graph', 'nearest', 'classified'])
+def test_non_finite_odometry_gives_no_path_until_a_finite_pose(strategy):
+    """
+    Every strategy does the same (#565).
+
+    With a bad position, boundary, nearest and classified started the path at
+    the first cones in the map. With a bad yaw, it could run backwards.
+    boundary_graph gave an empty path.
+    """
+    builder = make_builder(x=9.0, pairing_strategy=strategy)
+    assert builder.odom_finite
+    set_cones(builder, {i: (3.0 * i, 1.75) for i in range(9)},
+              {i: (3.0 * i, -1.75) for i in range(9)})
+    want = builder.tick()
+    assert len(want) > 3
+    for pose in NON_FINITE_POSES:
+        builder.odom(*pose)
+        assert builder.tick() == []
+        assert not builder.odom_finite
+    builder.odom(9.0, 0.0, 0.0)
+    assert builder.odom_finite
+    assert builder.tick() == want

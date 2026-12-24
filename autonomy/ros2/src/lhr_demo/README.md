@@ -38,23 +38,13 @@ Beyond the node parameters listed in
 | `vehicle_mesh` | `true` | Draw the CAD car; `false` draws primitives a bag can render |
 | `show_driver` | `false` | With `plant:=fmu`, add the seated driver to `vehicle_scene`'s car ([#449](https://github.com/LonghornRacingElectric/lhre/issues/449)) |
 | `scenario` | `mvs_demo` | Name recorded on the row |
-| `detector_impl` | `cpp` | Select `cpp` or `python` for the LiDAR detector. Applies only to `perception:=lidar` |
-| `mission_impl` | `cpp` | Which `mission_manager` runs: the C++ port (#379) or `python`. Same node name, topics and parameters, and the parity harness holds their decisions identical, so it is not on the metrics row |
-| `track_builder_impl` | `cpp` | Which `track_builder` runs: the C++ port (#376) or `python`. Same node name, topics and parameters ([lhr_track_builder](../lhr_track_builder/README.md#c-node)) |
-| `pursuit_impl` | `cpp` | Which `pure_pursuit` runs: the C++ port (#377) or `python`. Same node name, topics and parameters. See [lhr_control](../lhr_control/README.md#python-and-c-nodes) |
 
 `use_sim_time` reaches the plant (`sim_kinematic` or `sim_bobsim`) as
 `publish_clock` instead, because a clock source that waits on its own
 clock never ticks.
 
-`detector_impl:=cpp`, the default, selects
+`perception:=lidar` runs
 [lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md).
-Both implementations use the same node name, parameters, topics and quality of service (QoS).
-The C++ port passed the gate and the Jetson AGX Orin checks (#372).
-
-```bash
-ros2 launch lhr_demo mvs_demo.launch.py perception:=lidar detector_impl:=python
-```
 
 ## Recording
 
@@ -69,7 +59,7 @@ the metrics row carries, which is the whole point: a row reporting a bad
 number names the recording that explains it.
 
 `RECORDED_TOPICS` in the launch file is an explicit list, not `--all`.
-The viz topics republish every cone marker at rate and would dominate the
+The viz topics send every cone marker in each message and would dominate the
 bag, and the list doubles as a statement of what the seam between lanes
 is. `/clock` is in it because a sim-time bag without it has no timeline a
 viewer can read. `/lhr/lidar/points` is in it because `lidar_sim`
@@ -81,7 +71,7 @@ spring travel ([lhr_sim_fmu](../lhr_sim_fmu/README.md#body-and-wheel-motion)),
 and the CAD parts they move, whose frames ride on `/tf`. On the FMU this
 launch starts `vehicle_scene` in place of `vehicle_viz`, as the Gazebo
 launch does, so the bag replays the moving car
-([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)). The
+([moving parts](../lhr_vehicle_viz/README.md#moving-parts-in-foxglove)). The
 scene is sent once, so the recorder asks for it as transient local with
 `lhr_vehicle`'s `config/record_qos.yaml` instead of inferring its QoS.
 `show_driver:=true` adds the seated driver there, as in the Gazebo launch;
@@ -192,14 +182,17 @@ for sitting in front of a viewer: a completed lap calls `finish('lap')`
 in `lhr_metrics`, the process exits, and its exit emits `Shutdown`. About
 17 s in, the viewer's connection drops.
 
-`enable_metrics:=false` removes that. Nothing then publishes
-`/lhr/metrics/lap_complete`, so `mission_manager` never leaves `DRIVING`,
-the car keeps lapping, and no process exit tears the launch down. It runs
-until Ctrl-C. `timeout_sec:=0.0` disables only the watchdog deadline
-and leaves lap completion in place, so it is not enough on its own.
+`enable_metrics:=false` removes that, and no process exit tears the launch
+down. `mission_manager` still ends its run after one lap, from odometry
+alone, and the car stops
+([how it finds the end](../lhr_mission_manager/README.md#autocross)).
+`keep_lapping:=true` removes that too, so the car drives until Ctrl-C.
+`timeout_sec:=0.0` disables only the watchdog deadline and leaves lap
+completion in place, so it is not enough on its own.
 
 ```bash
-ros2 launch lhr_demo mvs_demo.launch.py foxglove:=true enable_metrics:=false
+ros2 launch lhr_demo mvs_demo.launch.py \
+  foxglove:=true enable_metrics:=false keep_lapping:=true
 ```
 
 The cost is that no metrics row is written, so an indefinite run tells
@@ -339,7 +332,10 @@ Cases run sequentially on isolated ROS domain 66. Override `--domain-id`
 if needed. Each case stops after one forward circuit, 90 simulated seconds,
 or a 240 s wall watchdog. Both limits are configurable. The runner stops
 its own process group on completion or interruption. Existing output
-directories are rejected so studies do not overwrite each other.
+directories are rejected so studies do not overwrite each other. A speed
+below 2 m/s also lowers `v_min` to that speed, because
+[`pure_pursuit` refuses](../lhr_control/README.md#parameter-checks) a
+`v_min` above `v_max`.
 
 Each case saves arguments, outcomes, dynamics provenance, a launch log and
 a `trajectory.csv` with position, measured/requested speed and error.
@@ -381,9 +377,8 @@ motion. This allows pose drift to affect mapping without moving the physical
 scene. The simplified cone sensor still uses estimated visibility with truth
 cone locations; it is not a realistic sensing model under drift.
 
-With `estimator:=ekf`, the demo uses the C++ EKF by default.
-Set `ekf_impl:=python` to select the Python EKF.
-See [the estimator README](../lhr_state_estimation/README.md) for parity and timing.
+With `estimator:=ekf`, the demo runs
+[the EKF](../lhr_state_estimation/README.md).
 
 `gyro_bias`, `wheel_scale_error`, `estimator`, and `lidar_classify_sides` go
 into metrics and bag provenance. Bags also record truth odometry, IMU,

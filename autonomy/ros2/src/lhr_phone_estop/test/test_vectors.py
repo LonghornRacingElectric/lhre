@@ -96,10 +96,12 @@ def test_the_transcript():
         assert len(data) == count
         return data
 
-    checker = Checker(KEYS, Config(config['max_age_ms'], config['settle_ms']),
-                      config['start_ns'], random_bytes)
+    checker = Checker(
+        KEYS, Config(config['max_age_ms'], config['settle_ms'], config['go_ms'],
+                     config['ready_ms']),
+        config['start_ns'], random_bytes)
     for step in transcript['steps']:
-        checker.car = Car(mission=Mission[step['mission']])
+        checker.car = Car(mission=Mission[step['mission']], relay=Relay[step['relay']])
         if step['packet'] is not None:
             reply = checker.handle(bytes.fromhex(step['packet']), 'vectors', step['t_ns'])
             assert (reply.hex() if reply else None) == step['reply'], step['note']
@@ -122,6 +124,20 @@ def test_the_file_has_both_new_codes_of_a_car_that_drives():
     assert [step['mission'] for step in refused] == ['DRIVING', 'UNKNOWN']
     assert {row['refusal'] for row in VECTORS['status_packets']} >= {'DRIVING'}
     assert {row['reason'] for row in VECTORS['status_packets']} >= {'NO_GO'}
+
+
+@pytest.mark.parametrize('refusal, state, relay, code', [
+    ('RELAY_CLOSED', 'STOPPED', 'CLOSED', '09'), ('RELAY_OPEN', 'ARMED', 'OPEN', '0a')])
+def test_the_file_has_the_codes_of_a_relay_that_disagrees(refusal, state, relay, code):
+    row = {row['refusal']: row for row in VECTORS['status_packets']}[refusal]
+    assert (row['state'], row['relay'], row['bytes'][60:62]) == (state, relay, code)
+
+
+@pytest.mark.parametrize('reason, relay, code', [
+    ('RELAY_OPENED', 'OPEN', '06'), ('GO_UNUSED', 'CLOSED', '07')])
+def test_the_file_has_the_codes_of_a_feed_that_ended(reason, relay, code):
+    row = {row['reason']: row for row in VECTORS['status_packets']}[reason]
+    assert (row['state'], row['relay'], row['bytes'][14:16]) == ('STOPPED', relay, code)
 
 
 def test_a_bad_packet_raises_only_badpacket():

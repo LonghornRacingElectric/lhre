@@ -94,8 +94,8 @@ This page fixes what each issue has to show, so 12/13 is a pass or a fail.
 ## Open questions
 
 - The detector line (#351) and the compute line (now in #372 and #373) assume the
-  Python `lidar_cone_detector` or its C++ port (#372), whichever is on main on
-  12/13.
+  `lidar_cone_detector` that was on main on 12/13. The Python version is gone
+  since then (#382).
 - The #358 accuracy line assumes the tape-measured cone positions are good to
   about 5 cm; if the bench can't do better, the 0.20 m line is the first to
   revisit.

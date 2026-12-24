@@ -196,6 +196,13 @@ class _Car:
     def take(self):
         return self.heartbeat.take(), self.emergency.take(), self.go.take()
 
+    def ready(self):
+        """Let the car be READY until the app offers Go."""
+        self.mission = 'READY'
+        self.run(4900)
+        assert not self.app.press_go(self.ns)  # too early
+        self.run(200)
+
     def arm(self):
         self.run(2200)
         assert self.app.slide_arm(self.ns)
@@ -237,12 +244,31 @@ def test_arm_passes_every_heartbeat_and_go_is_sent_once(car):
     assert not car.app.press_go(car.ns)
     car.app._press(Mode.GOING, car.ns)
     car.run(200)
+    # Ready, but not for 5 s (DD.3.2). It is the same with this app.
     car.mission = 'READY'
     car.run(200)
+    car.app._press(Mode.GOING, car.ns)
+    car.run(200)
+    assert car.app.message == 'GO refused: NOT_READY'
+    car.run(4400)
+    assert not car.app.press_go(car.ns)
+    car.run(300)
     assert car.take()[2] == []
     assert car.app.press_go(car.ns)
     car.run(1000)
     assert car.take()[1:] == ([], [True])
+
+
+def test_silence_starts_the_time_in_ready_again(car):
+    # mission_manager is silent for longer than 1 s, so its last READY is too old.
+    car.arm()
+    car.ready()
+    car.mission = None
+    car.run(1200)
+    car.ready()
+    assert car.app.press_go(car.ns)
+    car.run(20)
+    assert car.take()[2] == [True]
 
 
 def test_a_stop_acts_in_the_same_callback(car):
@@ -282,11 +308,52 @@ def test_a_drive_without_a_go_stops_the_car(car):
     assert car.node.checker.poll(car.ns).reason == Reason.NO_GO
 
 
+def test_a_second_drive_with_the_old_go_stops_the_car(car):
+    car.arm()
+    car.ready()
+    assert car.app.press_go(car.ns)
+    car.run(100)
+    car.mission = 'DRIVING'
+    car.run(200)
+    # safety_node trips, and then a person sends the reset but no Stop.
+    for mission in ('EMERGENCY', 'OFF', None, 'READY'):
+        car.mission = mission
+        car.run(1200)
+    assert car.node.checker.poll(car.ns).state == State.GO
+    assert not car.app.press_go(car.ns)  # the app has no Go to give in GO
+    assert car.take()[1:] == ([], [True])
+    car.mission = 'DRIVING'
+    car.run(200)
+    heartbeats, emergencies, goes = car.take()
+    assert (heartbeats, goes) == ([], [])
+    assert emergencies and all(emergencies)
+    assert car.node.checker.poll(car.ns).reason == Reason.NO_GO
+
+
+@pytest.mark.parametrize('mission', ['READY', None])  # None: mission_manager died
+def test_a_go_that_starts_no_drive_stops_the_car(car, mission):
+    car.arm()
+    car.ready()
+    assert car.app.press_go(car.ns)
+    car.run(20)
+    assert car.take()[2] == [True]
+    car.mission = mission
+    car.run(4900)
+    heartbeats, emergencies, _ = car.take()
+    assert heartbeats and emergencies == []
+    car.run(200)
+    car.take()
+    car.run(1000)
+    heartbeats, emergencies, goes = car.take()
+    assert (heartbeats, goes) == ([], [])
+    assert emergencies and all(emergencies)
+    assert car.node.checker.poll(car.ns).reason == Reason.GO_UNUSED
+
+
 @pytest.mark.parametrize('mission', ['DRIVING', None])  # None: mission_manager died
 def test_a_missed_stop_blocks_the_next_arm(car, mission):
     car.arm()
-    car.mission = 'READY'
-    car.run(100)
+    car.ready()
     assert car.app.press_go(car.ns)
     car.run(100)
     car.mission = 'DRIVING'

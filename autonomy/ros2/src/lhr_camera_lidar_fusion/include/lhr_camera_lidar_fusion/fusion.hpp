@@ -17,12 +17,14 @@
 #include "lhr_camera_lidar_fusion/geometry.hpp"
 #include "lhr_perception_common/cone_color.hpp"
 
-// The port of the CameraLidarFusion node in lhr_perception/camera_lidar_fusion.py.
+// The logic of the camera_lidar_fusion node. It gives the LiDAR cones the colors that the
+// camera sees, and it never changes a position. An image votes only with its own CameraInfo and
+// the transform at its own stamp. The LiDAR map is always published, with or without a camera.
 // The shell converts messages, owns TF and publishes what the core decides.
 namespace lhr_camera_lidar_fusion
 {
 
-// Python's HISTORY_NS: queued inputs older than this behind the newest stamp are dropped.
+// Queued inputs older than this behind the newest stamp are dropped.
 inline constexpr std::int64_t kHistoryNs = 2'000'000'000;
 inline constexpr std::size_t kMaxImages = 60;
 inline constexpr std::size_t kMaxInfos = 60;
@@ -87,10 +89,10 @@ struct Publication
 struct Outputs
 {
   std::vector<Publication> publications;
-  // The shell logs each one, throttled to one message in 5 s, as Python's _warn does.
+  // The shell logs each one. One throttle of 5 s covers them all.
   std::vector<std::string> warnings;
   // The cones that on_map dropped for a NaN or an infinite position (#564). The shell logs
-  // the count through its own throttle, because Python logs it from its own line.
+  // the count through its own throttle, so another warning cannot hide it.
   std::size_t dropped_cones = 0;
   // The core reset: the shell clears its TF buffer. No lookup follows in the same call.
   bool reset = false;
@@ -98,7 +100,8 @@ struct Outputs
   bool accepted_map = false;
 };
 
-// The lookup throws this for a TF error. Python logs the TransformException and moves on.
+// The lookup throws this for a TF error. The core warns and tries the next image. The image
+// stays in its queue, so a transform that comes later still finds it.
 class TransformUnavailable : public std::runtime_error
 {
 public:
@@ -109,10 +112,10 @@ public:
 // std::invalid_argument.
 using TransformLookup =
   std::function<Eigen::Matrix4d(const std::string & optical_frame, std::int64_t stamp_ns)>;
-// Compares two markers of the message by full equality, as Python's != does.
+// Compares every field of two markers of the message.
 using MarkersEqual = std::function<bool(std::size_t, std::size_t)>;
 
-// The RGB of an output namespace (MARKER_COLORS). Throws std::out_of_range if unknown.
+// The RGB of an output namespace. Throws std::out_of_range if unknown.
 std::array<double, 3> marker_color(const std::string & ns);
 
 class FusionCore
@@ -132,7 +135,7 @@ public:
     Generations generations;
   };
 
-  // Validates the settings, then the colors, as the Python constructor does.
+  // Validates the settings, then the colors. Throws std::invalid_argument.
   FusionCore(FusionConfig config, std::int64_t now_ns);
 
   const FusionConfig & config() const { return config_; }
@@ -157,7 +160,7 @@ public:
   std::int64_t newest_stamp() const { return newest_stamp_; }
   std::int64_t last_clock() const { return last_clock_; }
 
-  // The keys of the last published ADD markers. Python's tests set them directly.
+  // The keys of the last published ADD markers. The next output deletes the ones that ended.
   std::set<MarkerKey> published_keys;
   std::set<MarkerKey> classified_keys;
 

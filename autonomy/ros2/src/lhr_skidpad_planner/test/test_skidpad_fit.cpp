@@ -6,6 +6,7 @@
 #include <limits>
 #include <numbers>
 #include <numeric>
+#include <utility>
 #include <vector>
 
 #include "lhr_skidpad_planner/skidpad_fit.hpp"
@@ -102,6 +103,23 @@ TEST(SkidpadFit, RecoversLayoutsFromPartialNoisyCones)
   }
 }
 
+TEST(SkidpadFit, RecoversFromALargeStagingError)
+{
+  auto points = world({}, true);
+  // The planner uses the cones up to 20 m from the car.
+  std::erase_if(points, [](const Point & point) {
+    return std::hypot(point.x, point.y + kStagingDistance) > 20.0;
+  });
+  // The heading limit is 10 degrees. One coarse pass is not sufficient for these errors.
+  for (const double side : {-1.0, 1.0}) {
+    const auto fit = fit_layout(points, {side * 1.2, -0.3, -side * 8.0 * kPi / 180.0}, {});
+    ASSERT_TRUE(fit) << side;
+    EXPECT_NEAR(fit->pose.x, 0.0, 1e-6);
+    EXPECT_NEAR(fit->pose.y, 0.0, 1e-6);
+    EXPECT_NEAR(fit->pose.yaw, 0.0, 1e-6);
+  }
+}
+
 TEST(SkidpadFit, RejectsOrangeConesClutterAndNonfinitePoints)
 {
   const Pose layout{5.0, 5.0, 0.4};
@@ -155,6 +173,21 @@ TEST(SkidpadFit, EnforcesLimitsRelativeToThePrior)
   EXPECT_FALSE(fit_layout(points, {0.0, 0.0, 5.0 * kPi / 180.0}, limits, Pose{}));
 }
 
+TEST(SkidpadFit, TheOffsetLimitIsACircleAroundThePrior)
+{
+  const auto points = world({}, false);
+  FitConfig limits;
+  limits.fit_max_offset_m = 0.5;
+  for (int i = 0; i < 8; ++i) {
+    const double angle = kPi * i / 4.0;
+    const auto prior = [angle](double offset) {
+      return Pose{offset * std::cos(angle), offset * std::sin(angle), 0.0};
+    };
+    EXPECT_TRUE(fit_layout(points, prior(0.49), limits)) << i;
+    EXPECT_FALSE(fit_layout(points, prior(0.51), limits)) << i;
+  }
+}
+
 TEST(SkidpadFit, RejectsNarrowArcs)
 {
   std::vector<Point> points;
@@ -167,6 +200,97 @@ TEST(SkidpadFit, RejectsNarrowArcs)
     }
   }
   EXPECT_FALSE(fit_layout(points, {}, {}));
+}
+
+// Eight cones on each ring of a layout at the origin. The two circles have different arcs around
+// the same middle angle.
+std::vector<Point> arcs(double left, double right, double middle)
+{
+  std::vector<Point> points;
+  for (const auto & [center, arc] : {std::pair(-kMidRadius, left), std::pair(kMidRadius, right)}) {
+    for (const double radius : {kInnerConeRadius, kOuterConeRadius}) {
+      for (int i = 0; i < 8; ++i) {
+        const double angle = middle + arc * (i / 7.0 - 0.5);
+        points.push_back({center + radius * std::cos(angle), radius * std::sin(angle)});
+      }
+    }
+  }
+  return points;
+}
+
+TEST(SkidpadFit, NeedsAWideArcOnEachCircle)
+{
+  // The default limit is 60 degrees. The arcs are 69 and 52 degrees wide.
+  constexpr double kWide = 1.2;
+  constexpr double kNarrow = 0.9;
+  for (const double middle : {0.0, -kPi / 2.0}) {
+    EXPECT_TRUE(fit_layout(arcs(kWide, kWide, middle), {}, {})) << middle;
+    EXPECT_FALSE(fit_layout(arcs(kNarrow, kWide, middle), {}, {})) << middle;
+    EXPECT_FALSE(fit_layout(arcs(kWide, kNarrow, middle), {}, {})) << middle;
+  }
+}
+
+TEST(SkidpadFit, NeedsEnoughConesOnEachCircle)
+{
+  const auto cones = arcs(1.2, 1.2, -kPi / 2.0);
+  std::vector<Point> points(cones.begin() + 16, cones.end());
+  // The left circle keeps four cones, at the ends of its arcs. Two detections of a cone are one
+  // cone.
+  for (const std::size_t i : {0U, 7U, 8U, 15U}) {
+    points.push_back(cones[i]);
+    points.push_back({cones[i].x + 0.05, cones[i].y});
+  }
+  FitConfig limits;
+  limits.fit_min_cones_per_circle = 4;
+  EXPECT_TRUE(fit_layout(points, {}, limits));
+  limits.fit_min_cones_per_circle = 5;
+  EXPECT_FALSE(fit_layout(points, {}, limits));
+}
+
+TEST(SkidpadFit, RejectsConesThatLeaveTheLayoutFreeToMove)
+{
+  // Each cone is straight ahead of or behind the center of its circle. The arcs are 180 degrees
+  // wide, but no cone fixes the layout sideways.
+  std::vector<Point> points;
+  for (const double center : {-kMidRadius, kMidRadius}) {
+    for (const double radius : {kInnerConeRadius, kOuterConeRadius}) {
+      points.push_back({center, radius});
+      points.push_back({center, -radius});
+    }
+  }
+  FitConfig limits;
+  limits.fit_min_cones_per_circle = 4;
+  EXPECT_FALSE(fit_layout(points, {}, limits));
+  points.push_back({kMidRadius + kOuterConeRadius, 0.0});
+  EXPECT_TRUE(fit_layout(points, {}, limits));
+}
+
+TEST(SkidpadFit, NeedsConesOnEachRing)
+{
+  auto points = world({}, false);
+  std::erase_if(points, [](const Point & point) {
+    return std::abs(std::hypot(point.x - kMidRadius, point.y) - kInnerConeRadius) < 0.1;
+  });
+  EXPECT_FALSE(fit_layout(points, {}, {}));
+}
+
+TEST(SkidpadFit, RejectsALargeRmsErrorOfConesNearTheRings)
+{
+  std::vector<Point> points;
+  for (const double center : {-kMidRadius, kMidRadius}) {
+    for (const double radius : {kInnerConeRadius, kOuterConeRadius}) {
+      for (int i = 0; i < 16; ++i) {
+        const double angle = kPi * i / 8.0;
+        const double distance = radius + (i % 2 == 0 ? 0.2 : -0.2);
+        points.push_back({center + distance * std::cos(angle), distance * std::sin(angle)});
+      }
+    }
+  }
+  FitConfig limits;
+  limits.fit_rms_limit = 0.25;
+  EXPECT_TRUE(fit_layout(points, {}, limits));
+  limits.fit_rms_limit = 0.15;
+  EXPECT_FALSE(fit_layout(points, {}, limits));
 }
 
 TEST(SkidpadFit, AnalyticJacobianMatchesCentralDifferences)
