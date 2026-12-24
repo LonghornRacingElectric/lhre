@@ -680,6 +680,13 @@ def test_beamngpy_open_starts_a_game_without_gpu_only_when_asked():
     assert module.built[0]["nogpu"] is True and "nogpu" not in module.built[1]
 
 
+def test_beamngpy_open_starts_a_game_without_a_window_only_when_asked():
+    module = fake_beamngpy_module()
+    be.BeamngpyBackend.open(module=module, headless=True)
+    be.BeamngpyBackend.open(module=module)
+    assert module.built[0]["headless"] is True and "headless" not in module.built[1]
+
+
 def test_cli_closes_the_backend_and_passes_quit(tmp_path, monkeypatch):
     tech = FakeTech(finish_s=1.0)
     backend = make_tech(tech)
