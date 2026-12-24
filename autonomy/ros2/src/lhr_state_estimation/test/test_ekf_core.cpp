@@ -249,7 +249,7 @@ TEST(EkfCore, ContinuesPredictionWithoutNewSensorsAndAfterClockRewind)
   EXPECT_DOUBLE_EQ(next->x, 2.0);
 }
 
-TEST(EkfCore, AgreesWithAnIndependentFilterThroughATurningDrive)
+TEST(EkfCore, AgreesWithAnIndependentFilterThroughALeftAndARightTurn)
 {
   const EkfConfig config{
     .sigma_accel = 1.5,
@@ -288,11 +288,16 @@ TEST(EkfCore, AgreesWithAnIndependentFilterThroughATurningDrive)
     ASSERT_GE(estimate->yaw, -kPi);
     ASSERT_LT(estimate->yaw, kPi);
     const VehicleEkf::State variance(estimate->variance.data());
-    ASSERT_LT((variance - reference.covariance.diagonal()).norm(), 1e-7);
-    ASSERT_LT((core.covariance() - reference.covariance).norm(), 1e-7);
+    // The finite differences give an error of 2e-7. The covariance grows to 51.
+    ASSERT_LT((variance - reference.covariance.diagonal()).norm(), 1e-6);
+    ASSERT_LT((core.covariance() - reference.covariance).norm(), 1e-6);
 
+    // The left turn takes the yaw past pi. The right turn takes it back.
+    if (i == 150) {
+      ASSERT_GT(reference.state(kYaw), kPi + 0.5);
+    }
     accel_x = 2.0 * std::sin(0.05 * i);
-    const double yaw_rate = 0.6 + 0.4 * std::sin(0.03 * i);
+    const double yaw_rate = (i < 150 ? 1.0 : -1.0) * (0.6 + 0.4 * std::sin(0.03 * i));
     core.imu(accel_x, yaw_rate);
     reference.correct(kYawRate, yaw_rate, config.yaw_rate_variance);
     ASSERT_GE(core.state()(kYaw), -kPi);
@@ -303,7 +308,7 @@ TEST(EkfCore, AgreesWithAnIndependentFilterThroughATurningDrive)
       reference.correct(kV, speed, config.speed_variance);
     }
   }
-  EXPECT_GT(reference.state(kYaw), 3.0 * kPi);
+  EXPECT_LT(reference.state(kYaw), kPi - 0.5);
 }
 
 // Wide limits that a useful tuning keeps, not the gains of the present one. The launch files set

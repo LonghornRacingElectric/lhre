@@ -252,10 +252,11 @@ PYTHONPATH=. python3 -m pytest test/test_ekf.py test/test_wheel_odometry.py -q
 
 These tests check the C++ node and do not use the Python node:
 
-- The gtest `test_ekf_core` drives the core through more than one full turn.
-  It compares each estimate and the full covariance with a second filter,
-  which is in the test and uses other formulas. The default tuning must
-  smooth the wheel noise and follow the start of a turn in 0.1 s.
+- The gtest `test_ekf_core` drives the core through a left and a right turn,
+  so that the yaw wraps in each direction. It compares each estimate and the
+  full covariance with a second filter, which is in the test and uses other
+  formulas. The default tuning must smooth the wheel noise and follow the
+  start of a turn in 0.1 s.
 - The gtest `test_ekf_shell` checks the parameters, the refused rates and the
   message fields. It also runs the node on its topics, with intra-process
   messages and simulated time. The node must wait for its seed, follow a turn
