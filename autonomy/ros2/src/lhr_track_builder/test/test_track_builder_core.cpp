@@ -564,11 +564,13 @@ TEST(Boundary, PairColorsGiveTheTravelDirection)
     int north;
     int south;
     std::optional<double> forward;
+    // Both colors are known.
+    bool confirmed = false;
   };
   // 0 blue, 1 yellow, 2 unknown.
-  for (const auto & [north, south, forward] :
-       {Case{0, 1, 1.0}, Case{1, 0, -1.0}, Case{0, 2, 1.0}, Case{2, 1, 1.0}, Case{1, 2, -1.0},
-        Case{2, 0, -1.0}, Case{2, 2, std::nullopt}}) {
+  for (const auto & [north, south, forward, confirmed] :
+       {Case{0, 1, 1.0, true}, Case{1, 0, -1.0, true}, Case{0, 2, 1.0}, Case{2, 1, 1.0},
+        Case{1, 2, -1.0}, Case{2, 0, -1.0}, Case{2, 2, std::nullopt}}) {
     for (const bool use_color : {true, false}) {
       Options setup;
       setup.config.boundary_use_color = use_color;
@@ -580,6 +582,8 @@ TEST(Boundary, PairColorsGiveTheTravelDirection)
       set_cones(builder, cones[0], cones[1], cones[2]);
       const auto candidates = builder.boundary_candidates();
       ASSERT_EQ(candidates.pairs.size(), 1u);
+      // Without boundary_use_color, the colors confirm nothing.
+      EXPECT_EQ(candidates.pairs.front()->confirmed, use_color && confirmed);
       const auto & result = candidates.pairs.front()->forward;
       if (!forward || !use_color) {
         EXPECT_FALSE(result);
@@ -643,6 +647,23 @@ TEST(SparseGates, BoundaryPairNearTheCarIsNotTheStart)
   auto builder = make_builder(at(kSparseSpacing / 2.0 + 0.3, -1.0, 0.0));
   const auto gates = sparse_corridor(builder);
   expect_on_centerline(builder.tick(), {gates.begin() + 1, gates.end()});
+}
+
+TEST(SparseGates, BoundaryPairNearATurnedCarIsNotTheStart)
+{
+  // The corridor, the car and the path of the test above, turned by 90 degrees.
+  auto builder = make_builder(at(1.0, kSparseSpacing / 2.0 + 0.3, kPi / 2.0));
+  const auto gates = sparse_corridor(builder);
+  ConeMap turned;
+  for (const auto & cone : builder.unknown_cones()) {
+    turned[cone.id] = {-cone.position.y, cone.position.x};
+  }
+  set_cones(builder, {}, {}, turned);
+  auto path = builder.tick();
+  for (auto & point : path) {
+    point = {point.y, -point.x};
+  }
+  expect_on_centerline(path, {gates.begin() + 1, gates.end()});
 }
 
 TEST(SparseGates, WiderGatesAreAFallback)
