@@ -729,6 +729,23 @@ TEST_F(DetectorShellTest, RejectsMissingTimestampAndFrame)
   EXPECT_FALSE(shell.core().last_scan_ns.has_value());
 }
 
+TEST_F(DetectorShellTest, ANegativeStampDropsOnlyItsOwnCloud)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  mount(shell);
+  shell.on_odom(odom(1));
+  shell.on_cloud(cloud(1));
+  // The newest cloud comes first, so the good one before it must stay in the queue.
+  shell.on_cloud(cloud(-1));
+  ::testing::internal::CaptureStderr();
+  EXPECT_NO_THROW(shell.process());
+  const auto log = ::testing::internal::GetCapturedStderr();
+  EXPECT_NE(log.find("Dropping cloud with missing frame or timestamp"), std::string::npos) << log;
+  EXPECT_EQ(shell.pending_count(), 0U);
+  EXPECT_EQ(shell.core().last_scan_ns, 1'000'000'000);
+  EXPECT_EQ(shell.core().cone_map.size(), 1U);
+}
+
 TEST_F(DetectorShellTest, ExpiresOnlyWhenNoScanResolves)
 {
   rclcpp::NodeOptions options;

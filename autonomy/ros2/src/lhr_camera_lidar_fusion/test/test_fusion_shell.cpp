@@ -449,6 +449,90 @@ TEST_F(FusionShellTest, AStepBackOfTheSystemClockWithdrawsTheMapUntilANewOne)
   }
 }
 
+// One camera message with this stamp, then a good second. The good image must still color the map.
+enum class Camera
+{
+  image,
+  info
+};
+void expect_no_effect(FusionShell & shell, Camera kind, int future, int next)
+{
+  if (kind == Camera::image) {
+    shell.on_image(image(future));
+  } else {
+    shell.on_info(info(future));
+  }
+  set_time(shell, next * 1'000'000'000LL);
+  observe(shell, next);
+  EXPECT_EQ(shell.core().processed_stamp(), next * 1'000'000'000LL);
+}
+
+TEST_F(FusionShellTest, ACameraStampInTheFutureDropsNoLaterImage)
+{
+  for (const auto kind : {Camera::image, Camera::info}) {
+    SCOPED_TRACE(static_cast<int>(kind));
+    FusionShell shell(sim_time());
+    set_time(shell, 10'000'000'000);
+    observe(shell, 10);
+    skip(std::chrono::seconds{6});
+    ::testing::internal::CaptureStderr();
+    expect_no_effect(shell, kind, 15, 11);
+    expect_no_effect(shell, kind, 15, 12);
+    const auto log = ::testing::internal::GetCapturedStderr();
+    // The second one is in the 5 s of the throttle.
+    EXPECT_EQ(count(log, "stamp 5.000 s ahead of the clock"), 1U) << log;
+    EXPECT_EQ(count(log, "ahead of the clock"), 1U) << log;
+  }
+}
+
+TEST_F(FusionShellTest, ACameraClockMayLeadByTheLimit)
+{
+  FusionShell shell(sim_time());
+  const auto send = [&shell] {
+    shell.on_image(image(10));
+    shell.on_info(info(10));
+  };
+  set_time(shell, 10'000'000'000 - kMaxCameraLeadNs - 1);
+  send();
+  EXPECT_TRUE(shell.core().images().empty());
+  EXPECT_TRUE(shell.core().infos().empty());
+  set_time(shell, 10'000'000'000 - kMaxCameraLeadNs);
+  send();
+  EXPECT_EQ(shell.core().images().size(), 1U);
+  EXPECT_EQ(shell.core().infos().size(), 1U);
+}
+
+TEST_F(FusionShellTest, ALateImageOfTheOldRunDoesNotHideTheNewRun)
+{
+  for (const auto kind : {Camera::image, Camera::info}) {
+    SCOPED_TRACE(static_cast<int>(kind));
+    FusionShell shell(sim_time());
+    set_time(shell, 30'000'000'000);
+    observe(shell, 30);
+    // The simulator starts again, and the reset is before the last message of the old run.
+    set_time(shell, 10'000'000'000);
+    shell.process();
+    ASSERT_TRUE(shell.core().current_map().empty());
+    expect_no_effect(shell, kind, 30, 11);
+  }
+}
+
+TEST_F(FusionShellTest, AMapWithAStampInTheFutureIsStillAMap)
+{
+  FusionShell shell(sim_time());
+  set_time(shell, 10'000'000'000);
+  observe(shell, 10);
+  // The planner needs the cones, with or without their colors.
+  shell.on_map(snapshot(15));
+  EXPECT_EQ(shell.core().last_map_stamp(), 15'000'000'000);
+  EXPECT_EQ(shell.core().published_keys.size(), 1U);
+  // The next good map is older, so the core starts again from it.
+  set_time(shell, 11'000'000'000);
+  observe(shell, 11);
+  EXPECT_EQ(shell.core().last_map_stamp(), 11'000'000'000);
+  EXPECT_EQ(shell.core().processed_stamp(), 11'000'000'000);
+}
+
 TEST_F(FusionShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)
 {
   const auto steady = lhr_cpp::make_test_clock(0);

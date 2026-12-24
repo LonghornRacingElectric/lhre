@@ -46,7 +46,10 @@ takes the times and the two poses as a `Deskew`. It filters each point in
 `base_link` at its own time, then moves the point to `map` with the pose at
 that time. A cloud without the field moves with the pose at its stamp.
 
-## A step of the system clock
+## A step of the system clock and bad stamps
+
+The shell drops a cloud with no frame, no stamp or a negative stamp, and logs a
+warning. The other clouds stay in the queue.
 
 The wait for a pose (`transform_wait_sec`) is on a
 [steady clock](../../README.md#clocks-on-the-car), so a step does not drop or

@@ -28,6 +28,10 @@ visualization_msgs::msg::MarkerArray to_message(
   const Snapshot & snapshot, const visualization_msgs::msg::MarkerArray * source,
   std::int64_t now_ns);
 
+// The shell drops a camera message whose stamp is more than this ahead of its clock. The README
+// has the reason for the value.
+inline constexpr std::int64_t kMaxCameraLeadNs = 100'000'000;
+
 class FusionShell : public rclcpp::Node
 {
 public:
@@ -51,6 +55,8 @@ public:
 
 private:
   std::int64_t now_ns();
+  // Whether to drop a camera message for a stamp in the future. Logs a warning if so.
+  bool ahead_of_clock(const std_msgs::msg::Header & header, std::int64_t now);
   void apply(const Outputs & outputs, std::int64_t now);
 
   lhr_cpp::NodeClock clock_;

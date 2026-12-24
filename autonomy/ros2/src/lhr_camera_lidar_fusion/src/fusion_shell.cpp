@@ -180,14 +180,35 @@ void FusionShell::on_map(visualization_msgs::msg::MarkerArray::ConstSharedPtr ms
   apply(outputs, now);
 }
 
+// The core keeps the newest stamp and drops what is older, so one stamp in the future would drop
+// every good image until the clock reaches it (#611).
+bool FusionShell::ahead_of_clock(const std_msgs::msg::Header & header, std::int64_t now)
+{
+  const auto lead = stamp_ns(header) - now;
+  // Simulated time is 0 until the first /clock message. Then a stamp has nothing to compare with.
+  if (now == 0 || lead <= kMaxCameraLeadNs) {
+    return false;
+  }
+  RCLCPP_WARN_THROTTLE(
+    get_logger(), log_clock_, 5000,
+    "Dropped a camera message with a stamp %.3f s ahead of the clock.",
+    static_cast<double>(lead) * 1e-9);
+  return true;
+}
+
 void FusionShell::on_image(const sensor_msgs::msg::Image::ConstSharedPtr & msg)
 {
-  apply(core_.on_image(camera_image(msg)), now_ns());
+  const auto now = now_ns();
+  if (!ahead_of_clock(msg->header, now)) {
+    apply(core_.on_image(camera_image(msg)), now);
+  }
 }
 
 void FusionShell::on_info(const sensor_msgs::msg::CameraInfo & msg)
 {
-  core_.on_info(camera_info(msg));
+  if (!ahead_of_clock(msg.header, now_ns())) {
+    core_.on_info(camera_info(msg));
+  }
 }
 
 void FusionShell::process()

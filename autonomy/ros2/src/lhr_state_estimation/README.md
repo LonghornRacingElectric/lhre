@@ -79,7 +79,9 @@ the system clock changes only the stamps of the odometry. The pose moves on as
 before ([#611](https://github.com/LonghornRacingElectric/lhre/issues/611)).
 
 The interval can still be wrong: the process got no CPU time, or `/clock`
-jumped. The filter then does not know what the car did. So it refuses an
+jumped. In the simulator, the node can also start before the first `/clock`
+message, and then its first interval starts at 0 s. The filter then does not
+know what the car did. So it refuses an
 interval that is negative or longer than 0.5 s:
 
 - It keeps the whole state and the covariance, and logs a warning.

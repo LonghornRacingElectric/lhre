@@ -335,8 +335,9 @@ void DetectorShell::process()
   for (std::size_t remaining = pending_.size(); remaining > 0; --remaining) {
     const auto index = remaining - 1;
     const auto [cloud, received] = pending_[index];
+    // rclcpp::Time refuses a negative stamp with an exception, which would stop the node (#611).
     if (
-      cloud->header.frame_id.empty() ||
+      cloud->header.frame_id.empty() || cloud->header.stamp.sec < 0 ||
       (cloud->header.stamp.sec == 0 && cloud->header.stamp.nanosec == 0)) {
       RCLCPP_WARN(get_logger(), "Dropping cloud with missing frame or timestamp");
       pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(index));

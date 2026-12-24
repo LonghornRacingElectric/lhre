@@ -193,10 +193,10 @@ public:
 
   void spin() { executor_.spin_all(std::chrono::nanoseconds{0}); }
 
-  void tick(std::uint32_t nanoseconds)
+  void tick(std::int64_t nanoseconds)
   {
     Clock msg;
-    msg.clock.nanosec = nanoseconds;
+    msg.clock = rclcpp::Time(nanoseconds);
     clock_->publish(msg);
     spin();
   }
@@ -304,6 +304,36 @@ TEST_F(EkfShellTest, UsesConfiguredPoseWithoutASeedSubscriptionOrTf)
   EXPECT_DOUBLE_EQ(pose.position.y, 5.0);
   EXPECT_NEAR(pose.orientation.z, std::sin(-0.55 / 2.0), 1e-12);
   EXPECT_NEAR(pose.orientation.w, std::cos(-0.55 / 2.0), 1e-12);
+}
+
+// The node starts before the simulator's first /clock message, so its first
+// interval starts at 0 s. With the noise of the sensors at standstill, that
+// interval moved the pose by metres.
+TEST_F(EkfShellTest, AFirstClockMessageLongAfterZeroKeepsTheConfiguredPose)
+{
+  EkfShellIo io(false, false);
+  Imu noise;
+  noise.linear_acceleration.x = 0.02;
+  noise.angular_velocity.z = 0.01;
+  io.imu->publish(noise);
+  JointState wheels;
+  wheels.name = {"back_l", "back_r"};
+  wheels.velocity = {0.05 / kWheelRadius, 0.05 / kWheelRadius};
+  io.wheels->publish(wheels);
+  io.spin();
+  io.tick(12'000'000'000);
+  ASSERT_EQ(io.odometry.size(), 1U);
+  const auto & first = io.odometry.front().pose.pose;
+  EXPECT_DOUBLE_EQ(first.position.x, -4.0);
+  EXPECT_DOUBLE_EQ(first.position.y, 5.0);
+  EXPECT_NEAR(first.orientation.z, std::sin(-0.55 / 2.0), 1e-12);
+  // The next interval is a real one, so the speed counts again. The filter takes
+  // this part of the first 0.05 m/s that it gets.
+  constexpr double speed = 0.1 / (0.1 + kSpeedVariance) * 0.05;
+  io.tick(12'050'000'000);
+  ASSERT_EQ(io.odometry.size(), 2U);
+  const auto & second = io.odometry.back().pose.pose;
+  EXPECT_NEAR(std::hypot(second.position.x + 4.0, second.position.y - 5.0), speed * 0.05, 1e-12);
 }
 
 // The pose at 5 m/s in a straight line, on the car's two clocks. Each call is

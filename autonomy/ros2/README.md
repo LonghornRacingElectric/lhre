@@ -645,6 +645,11 @@ What each node does at a step of the system clock:
 | `lidar_cone_detector` | After a step back it drops the poses from before the step, and the first new scan starts an empty cone map |
 | `camera_lidar_fusion` | After a step back it withdraws the map until a new one arrives. After a step forward the camera colors are too old, and each cone keeps its LiDAR side until new images arrive |
 
+One bad stamp from a sensor must not stop a node or hide the good messages
+after it. `lidar_cone_detector` drops a cloud with no stamp or a negative one.
+`camera_lidar_fusion` drops a camera message that is more than 0.1 s ahead of
+the clock ([lhr_camera_lidar_fusion](src/lhr_camera_lidar_fusion/README.md)).
+
 With simulated time, a pause of `/clock` stops the timers and the ages
 together. No check trips, because no simulated time passes. `use_sim_time`
 true on the car, with no `/clock`, starts no timer at all. Then there is no
@@ -662,8 +667,9 @@ The stack needs this from it:
   `makestep` to the first updates after boot.
 - Keep the slew under 0.05 s in each tick of `safety_node`, 1 s in each
   second at 20 Hz. chrony's default limit is 0.083 s in each second.
-- Keep all computers and sensors that stamp messages on one clock. No node
-  compares the clocks of two computers.
+- Keep all computers and sensors that stamp messages on one clock.
+  `camera_lidar_fusion` warns when the camera is more than 0.1 s ahead. No
+  other node compares the clocks of two computers.
 - If the clock must step after the start, do it with the car in `OFF`. In
   `READY` or `DRIVING` the step trips the car. Then do a reset as after any
   other trip.
