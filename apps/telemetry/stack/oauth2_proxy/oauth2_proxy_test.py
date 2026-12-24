@@ -296,14 +296,16 @@ class SignInTest(unittest.TestCase):
         (org,) = json.loads(self.get("/grafana/api/user/orgs", browser)[1])
         return org["role"]
 
-    def upgrade(self, path, browser=None):
+    def upgrade(self, path, browser=None, page=None):
+        """Open a WebSocket like a script of a page. An empty page is a client that is not a browser."""
         jar = next((h.cookiejar for h in browser.handlers if isinstance(h, urllib.request.HTTPCookieProcessor)), ()) if browser else ()
         connection = http.client.HTTPConnection(self.address, timeout=15)
         self.addCleanup(connection.close)
         connection.request("GET", path, headers={
             "Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13",
-            "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", "Origin": self.url,
+            "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
             "Cookie": "; ".join(f"{cookie.name}={cookie.value}" for cookie in jar),
+            **({} if page == "" else {"Origin": page or self.url}),
         })
         return connection.getresponse().status
 
@@ -343,6 +345,23 @@ class SignInTest(unittest.TestCase):
             self.assertEqual(self.get("/_github/team", browser)[0], 403)
             self.assertEqual(self.upgrade("/mqtt", browser), 101)
             self.assertEqual(self.upgrade("/grafana/api/live/ws", browser), 101)
+
+    def test_only_a_page_of_the_telemetry_address_can_act_as_the_person(self):
+        # The browser sends the cookie to a request from another lhre.org page, because it is the same site.
+        others = ("https://www.lhre.org", "https://lhre.org", f"{self.url}.lhre.org", "http://localhost:3000", "null")
+        tools = (self.viewer, self.dash_send, self.dash_watch)
+        for person in ("driver", "lead"):
+            browser, _ = self.sign_in(person)
+            before = [len(each.requests) for each in tools]
+            for page in others:
+                for path in ("/mqtt", "/grafana/api/live/ws"):
+                    self.assertEqual(self.upgrade(path, browser, page), 403, (page, path))
+                for path in ("/api/dash/messages", "/grafana/api/dashboards/db"):
+                    self.assertEqual(self.get(path, browser, {"Origin": page}, b"{}")[0], 403, (page, path))
+            self.assertEqual([len(each.requests) for each in tools], before)
+            for page in (self.url, ""):
+                self.assertEqual(self.upgrade("/mqtt", browser, page), 101, page)
+                self.assertEqual(self.get("/api/dash/messages", browser, {"Origin": page} if page else {}, b"{}")[0], 200, page)
 
     def test_a_tool_gets_the_name_and_the_role_but_not_the_token(self):
         forged = {

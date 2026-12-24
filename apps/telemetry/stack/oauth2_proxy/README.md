@@ -237,6 +237,13 @@ done
   the teams again until the next sign-in, so they can be up to 24 hours old.
   The viewer takes the `telemetry` team from `X-Telemetry-Role` for this
   reason.
+- `access_check` refuses a request from the page of another website, with
+  status 403. The browser names that website in the `Origin` header, and
+  `access_check` accepts only `https://telemetry.lhre.org`. The browser sends
+  the sign-in cookie for the other `lhre.org` pages too, so the cookie setting
+  alone does not stop them. A request with no `Origin`, such as one from
+  `curl`, still needs the sign-in. If the address of the tools changes, change
+  it in `nginx.conf.template` and in `--redirect-url`.
 - No tool gets the person's GitHub token. It stays in the encrypted cookie, and
   nginx keeps it only in memory.
 - Each person uses at most 2 GitHub requests in a minute. These count toward

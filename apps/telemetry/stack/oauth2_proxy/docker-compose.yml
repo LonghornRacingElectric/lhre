@@ -23,7 +23,8 @@ services:
       - --cookie-expire=24h
       # access_check asks GitHub with the person's own token.
       - --pass-access-token
-      # Another site cannot send requests as a signed-in person.
+      # Another site cannot send requests as a signed-in person. A page on another
+      # lhre.org name is the same site, so access_check refuses its Origin.
       - --cookie-samesite=lax
       # With no sign-in, these paths get a 401 and not the sign-in page.
       - --api-route=^/(api/|mqtt$$|grafana/api/)

@@ -29,6 +29,16 @@ map $tool $teams {
     127.0.0.1:3001     $http_x_forwarded_groups;
 }
 
+# A browser puts the address of the page in Origin for a WebSocket and for each
+# request that can change something. A page on another lhre.org name is the same
+# site, so the browser sends it the sign-in cookie. curl and a normal page load
+# send no Origin.
+map $http_origin $other_page {
+    default                         1;
+    ""                              0;
+    https://telemetry.lhre.org      0;  # The same address as --redirect-url.
+}
+
 map $http_upgrade $connection_header {
     default            upgrade;
     ""                 "";
@@ -62,6 +72,10 @@ server {
     proxy_set_header X-Telemetry-Teams $teams;
 
     recursive_error_pages on;
+
+    if ($other_page) {
+        return 403;
+    }
 
     location / {
         set $role Admin;
