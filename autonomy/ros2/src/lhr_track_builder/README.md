@@ -331,6 +331,37 @@ the next cone map. In the C++ node the exception escaped the timer. In a
 component container that stops every node, the drivers included. An
 observation that is dropped does not move a cone with the same ID.
 
+Both nodes refuse these parameters at startup
+([#565](https://github.com/LonghornRacingElectric/lhre/issues/565)):
+
+- A NaN or an infinity in any parameter that is a float.
+- An unknown `chaining_alg`. Before, the node started, and the timer raised
+  when a path had three or more midpoints.
+- An unknown `pairing_strategy`, or a chaining parameter outside the limits
+  in [Chaining](#chaining).
+
+With a NaN or an infinity in the odometry pose, the nodes publish no
+centerline and log a warning at most once in 5 s. All four strategies do
+the same. The path starts at the car, so no path is right. Before,
+`boundary`, `nearest` and `classified` published a wrong path. With a bad
+position, it started at the first cones in the map. With a bad yaw, it
+started at the car and could run backwards. The next finite pose gives a
+centerline again. `odom_finite` on both cores is false while the pose is
+bad.
+
+The nodes send nothing, not an empty path, so the track builder does not
+stop the car for one bad sample. The stop for a longer fault comes from two
+other nodes:
+
+- `safety_node` trips on a bad position in the odometry (`EKF_DIVERGED`),
+  after one sample. It does not read the orientation.
+- `pure_pursuit` sends no command on a bad pose, and `safety_node` then
+  trips on `CMD_STALE`. Without `safety_node`, `pure_pursuit` commands zero
+  speed when an open path is older than `path_timeout_sec` (1 s).
+
+`boundary_graph` published an empty path before, which stopped the car at
+once. Without `safety_node`, that stop now takes up to `path_timeout_sec`.
+
 `track_builder_impl` picks the version in `gazebo_demo.launch.py` (both
 perception branches) and `mvs_demo.launch.py`. C++ is the default. To run
 the Python node:
@@ -374,13 +405,8 @@ multiply-add could differ in the last bit. We did not check this. Only a
 threshold decision can change, never a midpoint value, because midpoints
 are averages of cone positions.
 
-The C++ core is a straight port. It does not change these behaviors of the
-Python node:
-
-- An unknown `chaining_alg` stops the node only when three or more midpoints
-  need chaining.
-- A negative `max_points` drops points from the end of the path, as a Python
-  slice does.
+In both cores, a negative `max_points` drops points from the end of the
+path, as a Python slice does.
 
 ### Parity and timing
 

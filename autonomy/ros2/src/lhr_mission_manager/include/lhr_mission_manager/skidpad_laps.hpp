@@ -44,7 +44,7 @@ Pose to_layout(const Pose & pose, const Pose & layout);
 // between: clockwise is a right lap, counterclockwise a left one. The first
 // crossing starts the clock. A crossing after less than three quarters of a
 // turn is jitter on the line, not a lap, so it neither counts nor resets
-// the turn.
+// the turn. A pose with a NaN or an infinity is skipped (#406).
 class SkidpadLaps
 {
 public:

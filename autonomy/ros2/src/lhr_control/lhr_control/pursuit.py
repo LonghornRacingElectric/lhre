@@ -72,8 +72,33 @@ class PursuitCommand:
     target: Optional[PursuitTarget] = None
 
 
+# A division, a square root or a speed limit uses each of these.
+_POSITIVE = ('wheelbase', 'max_steer', 'control_hz', 'a_lat_max', 'kappa_eps', 'max_accel',
+             'max_decel')
+_FINITE = ('lookahead_dist', 'lookahead_min', 'lookahead_curvature_gain', 'path_timeout_sec',
+           'v_min', 'v_max')
+
+
 def _all_finite(values) -> bool:
     return all(math.isfinite(value) for value in values)
+
+
+def _check_config(config: PursuitConfig) -> None:
+    """
+    Raise ValueError for a parameter that no tick can use safely (#562).
+
+    The min() and max() clamps hide a NaN: with a NaN a_lat_max, the
+    target speed was always v_max.
+    """
+    for name in _POSITIVE:
+        value = getattr(config, name)
+        if not math.isfinite(value) or value <= 0.0:
+            raise ValueError(f'Set {name} to a finite positive value.')
+    for name in _FINITE:
+        if not math.isfinite(getattr(config, name)):
+            raise ValueError(f'Set {name} to a finite value.')
+    if not 0.0 <= config.v_min <= config.v_max:
+        raise ValueError('Require 0 <= v_min <= v_max.')
 
 
 def yaw_from_quaternion(x: float, y: float, z: float, w: float) -> float:
@@ -171,10 +196,7 @@ class PursuitCore:
     """Pure pursuit steering and speed planning on the node's inputs."""
 
     def __init__(self, config: PursuitConfig) -> None:
-        for name in ('wheelbase', 'max_steer', 'control_hz'):
-            value = getattr(config, name)
-            if not math.isfinite(value) or value <= 0.0:
-                raise ValueError(f'Set {name} to a finite positive value.')
+        _check_config(config)
         self._config = config
         self._dt = 1.0 / config.control_hz
         self._path = []

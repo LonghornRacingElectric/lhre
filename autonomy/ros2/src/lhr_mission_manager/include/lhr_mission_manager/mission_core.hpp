@@ -107,7 +107,10 @@ public:
   void on_reset(bool data);
   // One /lhr/track/centerline, by its number of poses.
   void on_centerline(std::size_t poses);
-  // One /lhr/vehicle/odom; returns the skidpad count's notes.
+  // One /lhr/vehicle/odom; returns the skidpad count's notes. The pose and
+  // the speed are checked apart, and a non-finite one keeps its last finite
+  // value (#563). A car with a good pose and a NaN velocity still drives, so
+  // its finish must still count. The shell warns when odom_finite() is false.
   std::vector<Note> on_odom(
     double x, double y, double qx, double qy, double qz, double qw, double vx, double vy);
   void on_lap_complete(bool data);
@@ -127,7 +130,10 @@ public:
   bool complete() const { return complete_; }
   bool path_available() const { return path_available_; }
   bool lap_complete() const { return lap_complete_; }
+  // The last finite speed, or 0 before the first one.
   double current_speed() const { return current_speed_; }
+  // Whether the last odometry sample was finite.
+  bool odom_finite() const { return odom_finite_; }
   const std::optional<Pose> & pose() const { return pose_; }
   const std::optional<Pose> & start_pose() const { return start_pose_; }
   const std::optional<Pose> & skidpad_layout() const { return skidpad_layout_; }
@@ -158,6 +164,8 @@ private:
   bool lap_complete_ = false;
   bool complete_ = false;
   double current_speed_ = 0.0;
+  bool speed_known_ = true;  // false if FINISHED must not use current_speed_
+  bool odom_finite_ = true;
   std::optional<Pose> pose_;            // from odometry
   std::optional<Pose> start_pose_;      // pose on entering DRIVING
   std::optional<Pose> skidpad_layout_;  // the fitted layout

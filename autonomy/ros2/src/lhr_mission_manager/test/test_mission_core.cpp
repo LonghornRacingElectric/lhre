@@ -4,7 +4,9 @@
 // the binding.
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <numbers>
@@ -499,6 +501,78 @@ TEST(MissionComplete, ANanSpeedNeverFinishes)
   EXPECT_EQ(mm.state(), State::DRIVING);
 }
 
+TEST(MissionComplete, ANonFiniteFieldSpoilsOnlyItsHalfOfTheSample)
+{
+  constexpr double kInf = std::numeric_limits<double>::infinity();
+  for (std::size_t field = 0; field < 8; ++field) {
+    for (const double bad : {std::nan(""), kInf, -kInf}) {
+      MissionCore mm = make("autocross");
+      odom(mm, 1.0, 2.0, 0.0, 5.0);
+      EXPECT_TRUE(mm.odom_finite());
+      std::array<double, 8> v{3.0, 4.0, 0.0, 0.0, 0.0, 1.0, 6.0, 0.0};
+      v[field] = bad;
+      mm.on_odom(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+      EXPECT_FALSE(mm.odom_finite()) << field << " " << bad;
+      ASSERT_TRUE(mm.pose());
+      const bool pose_bad = field < 6;
+      EXPECT_EQ(mm.pose()->x, pose_bad ? 1.0 : 3.0) << field << " " << bad;
+      EXPECT_EQ(mm.pose()->y, pose_bad ? 2.0 : 4.0) << field << " " << bad;
+      EXPECT_EQ(mm.pose()->yaw, 0.0) << field << " " << bad;
+      EXPECT_EQ(mm.current_speed(), pose_bad ? 6.0 : 5.0) << field << " " << bad;
+    }
+  }
+}
+
+TEST(MissionComplete, ANanVelocityDoesNotHideTheFinishLine)
+{
+  // Pursuit drives on the pose alone, so the car would go on past the line.
+  const double nan = std::nan("");
+  MissionCore mm = make("acceleration");
+  odom(mm, 0.0, 0.0, 0.0, nan);
+  drive(mm);
+  odom(mm, kAccelFinishM + 0.1, 0.0, 0.0, nan);
+  mm.tick(0);
+  EXPECT_TRUE(mm.complete());
+  EXPECT_EQ(mm.state(), State::DRIVING);
+  // A bad pose does not hide that the car has stopped.
+  odom(mm, nan, 0.0, 0.0, 0.2);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::FINISHED);
+}
+
+TEST(MissionComplete, ALowSpeedFromBeforeTheFinishDoesNotEndTheRun)
+{
+  // The car can be fast by then. After the finish it only brakes, so there
+  // the last finite speed counts.
+  const double nan = std::nan("");
+  MissionCore mm = make("autocross");
+  drive(mm);
+  odom(mm, 0.0, 0.0, 0.0, 0.0);
+  odom(mm, 5.0, 0.0, 0.0, nan);
+  mm.on_lap_complete(true);
+  mm.tick(0);
+  EXPECT_TRUE(mm.complete());
+  EXPECT_EQ(mm.state(), State::DRIVING);
+  odom(mm, 5.0, 0.0, 0.0, 0.2);
+  odom(mm, 5.0, 0.0, 0.0, nan);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::FINISHED);
+}
+
+TEST(MissionComplete, AccelerationStartsFromTheFirstFinitePose)
+{
+  MissionCore mm = make("acceleration");
+  odom(mm, std::numeric_limits<double>::quiet_NaN(), 0.0);
+  drive(mm);
+  mm.tick(0);
+  EXPECT_FALSE(mm.start_pose());
+  odom(mm, 3.0, 0.0);
+  mm.tick(0);
+  odom(mm, 3.0 + kAccelFinishM, 0.0, 0.0, 20.0);
+  mm.tick(0);
+  EXPECT_TRUE(mm.complete());
+}
+
 TEST(MissionComplete, YawComesFromTheWholeQuaternion)
 {
   // A quaternion with x and y set (a pitched car) still reads its yaw.
@@ -743,6 +817,23 @@ TEST_F(Skidpad, CompletesOnTheCrossingThatEndsTheFourthLap)
   pose(0.0, 3.0, kPi / 2, 0.2);
   mission_.tick(0);
   EXPECT_EQ(mission_.state(), State::FINISHED);
+}
+
+TEST_F(Skidpad, NonFiniteOdometryDuringTheLapsChangesNoLap)
+{
+  layout();
+  drive_now();
+  entry();
+  for (const bool right : {true, true, false, false}) {
+    lap(right, 1, 60);
+    for (int i = 0; i < 10; ++i) {
+      pose(0.0, 0.0, std::numeric_limits<double>::quiet_NaN());
+      mission_.tick(0);
+    }
+    lap(right, 61, 120);
+  }
+  EXPECT_EQ(laps(), (std::vector<std::string>{"right", "right", "left", "left"}));
+  EXPECT_TRUE(mission_.complete());
 }
 
 TEST_F(Skidpad, WrongOrderNeverCompletes)

@@ -71,6 +71,26 @@ def test_completes_on_the_crossing_that_ends_the_fourth_lap():
     assert mission.state == STATE_FINISHED
 
 
+def test_non_finite_odometry_during_the_laps_changes_no_lap():
+    """A bad pose in every lap, a NaN yaw in a right one: the count holds (#406)."""
+    mission = _mission()
+    _layout(mission)
+    _drive(mission)
+    _entry(mission)
+    nan, inf = math.nan, math.inf
+    bad = ((0.0, 0.0, 0.0, 0.0, nan, 1.0), (nan, 0.0, 0.0, 0.0, 0.0, 1.0),
+           (0.0, inf, 0.0, 0.0, 0.0, 1.0), (0.0, 0.0, 0.0, 0.0, inf, 1.0))
+    for side, sample in zip(('right', 'right', 'left', 'left'), bad):
+        assert not mission.complete
+        _lap(mission, side, last=60)
+        for _ in range(10):
+            assert list(mission.on_odom(*sample, 5.0, 0.0)) == []
+            mission.tick(0)
+        _lap(mission, side, first=61)
+    assert list(mission.skidpad_laps.laps) == ['right', 'right', 'left', 'left']
+    assert mission.complete and not mission.skidpad_laps.failed
+
+
 def test_wrong_order_never_completes():
     mission = _mission()
     _layout(mission)

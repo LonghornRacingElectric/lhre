@@ -176,6 +176,51 @@ def test_jitter_on_the_line_and_reversing_do_not_count():
     assert laps.laps == []
 
 
+def _with_bad_poses(poses, bad, every):
+    """Return the poses with a bad one after each ``every``-th pose."""
+    mixed = []
+    for i, pose in enumerate(poses):
+        mixed.append(pose)
+        if i % every == 0:
+            mixed.append(tuple(p if b is None else b for p, b in zip(pose, bad)))
+    return mixed
+
+
+NAN, INF = math.nan, math.inf
+
+
+@pytest.mark.parametrize('bad', [
+    (None, None, NAN), (NAN, None, None), (None, NAN, None), (NAN, NAN, NAN),
+    (None, None, INF), (-INF, None, None), (None, INF, None)])
+@pytest.mark.parametrize('every', [1, 7])
+def test_non_finite_poses_change_no_lap(bad, every):
+    """One NaN yaw made the next crossing a left lap, and so a DNF (#406)."""
+    points, _ = route_points(-16.0, 12.0)
+    poses = [(*b, math.atan2(b[1] - a[1], b[0] - a[0])) for a, b in zip(points, points[1:])]
+    clean, mixed = SkidpadLaps(), SkidpadLaps()
+    want = [event for pose in poses if (event := clean.update(*pose))]
+    got = [event for pose in _with_bad_poses(poses, bad, every) if (event := mixed.update(*pose))]
+    assert got == want == ['start', 'right', 'right', 'left', 'left']
+    assert mixed.complete and not mixed.failed
+
+
+def test_a_nan_yaw_does_not_make_jitter_on_the_line_a_lap():
+    laps = SkidpadLaps()
+    up = math.pi / 2
+    for pose in ((0.0, -1.0, up), (0.0, 0.1, up), (0.0, 0.2, NAN), (0.0, -0.1, up)):
+        laps.update(*pose)
+    assert laps.update(0.0, 0.1, up) is None
+    assert laps.started and laps.laps == [] and not laps.failed
+
+
+def test_a_nan_pose_on_the_line_does_not_hide_the_crossing():
+    laps = SkidpadLaps()
+    up = math.pi / 2
+    assert laps.update(0.0, -0.1, up) is None
+    assert laps.update(NAN, NAN, NAN) is None
+    assert laps.update(0.0, 0.1, up) == 'start'
+
+
 def test_crossings_outside_the_lane_or_sideways_do_not_count():
     laps = SkidpadLaps()
     laps.update(2.0, -0.5, math.pi / 2)

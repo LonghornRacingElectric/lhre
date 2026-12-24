@@ -4,6 +4,7 @@ import math
 
 from lhr_mission_manager.mission_core import (
     ACCEL_FINISH_M, MissionConfig, MissionCore)
+import pytest
 
 
 def make(mission):
@@ -69,6 +70,108 @@ def test_autocross_lap_brakes_before_finished():
     _odom(mm, 1.0, 0.0, speed=0.0)
     mm.tick(0)
     assert mm.state == 'FINISHED'
+
+
+NAN, INF = math.nan, math.inf
+
+
+@pytest.mark.parametrize('value', [NAN, INF, -INF])
+@pytest.mark.parametrize('field', range(8))
+def test_a_non_finite_field_spoils_only_its_half_of_the_sample(field, value):
+    mm = make('autocross')
+    assert mm.odom_finite
+    mm.on_odom(1.0, 2.0, 0.0, 0.0, 0.0, 1.0, 5.0, 0.0)
+    assert mm.odom_finite
+    sample = [3.0, 4.0, 0.0, 0.0, 0.0, 1.0, 6.0, 0.0]  # x, y, quaternion, vx, vy
+    sample[field] = value
+    mm.on_odom(*sample)
+    assert not mm.odom_finite
+    if field < 6:
+        assert mm.pose == (1.0, 2.0, 0.0) and mm.current_speed == 6.0
+    else:
+        assert mm.pose == (3.0, 4.0, 0.0) and mm.current_speed == 5.0
+    mm.on_odom(1.0, 2.0, 0.0, 0.0, 0.0, 1.0, 5.0, 0.0)
+    assert mm.odom_finite
+
+
+def test_a_nan_velocity_does_not_hide_the_finish_line():
+    """Pursuit drives on the pose alone, so the car would go on past the line."""
+    mm = make('acceleration')
+    _odom(mm, 0.0, 0.0, speed=NAN)
+    _drive(mm)
+    _odom(mm, ACCEL_FINISH_M + 0.1, 0.0, speed=NAN)
+    mm.tick(0)
+    assert mm.complete and mm.state == 'DRIVING'
+
+
+def test_a_bad_pose_does_not_hide_that_the_car_stopped():
+    mm = make('autocross')
+    _drive(mm)
+    mm.on_lap_complete(True)
+    _odom(mm, 0.0, 0.0, speed=5.0)
+    mm.tick(0)
+    assert mm.complete and mm.state == 'DRIVING'
+    _odom(mm, NAN, 0.0, speed=0.0)
+    mm.tick(0)
+    assert mm.state == 'FINISHED'
+
+
+def test_a_low_speed_from_before_the_finish_does_not_end_the_run():
+    """The car can be fast by then. FINISHED would drop the steering too."""
+    mm = make('autocross')
+    _drive(mm)
+    _odom(mm, 0.0, 0.0, speed=0.0)
+    _odom(mm, 5.0, 0.0, speed=NAN)
+    mm.on_lap_complete(True)
+    for _ in range(3):
+        mm.tick(0)
+        assert mm.complete and mm.state == 'DRIVING'
+        _odom(mm, 5.0, 0.0, speed=NAN)
+    _odom(mm, 5.0, 0.0, speed=0.0)
+    mm.tick(0)
+    assert mm.state == 'FINISHED'
+
+
+def test_a_nan_speed_at_the_finish_keeps_the_last_finite_one():
+    mm = make('autocross')
+    _drive(mm)
+    mm.on_lap_complete(True)
+    _odom(mm, 0.0, 0.0, speed=5.0)
+    _odom(mm, 0.0, 0.0, speed=NAN)
+    mm.tick(0)
+    # Still at 5 m/s as far as anything finite says.
+    assert mm.complete and mm.state == 'DRIVING'
+    _odom(mm, 1.0, 0.0, speed=0.2)
+    _odom(mm, 1.0, 0.0, speed=NAN)
+    mm.tick(0)
+    assert mm.state == 'FINISHED'
+
+
+def test_non_finite_odometry_alone_never_finishes():
+    mm = make('autocross')
+    _drive(mm)
+    mm.on_lap_complete(True)
+    _odom(mm, NAN, NAN, speed=NAN)
+    mm.tick(0)
+    assert mm.complete and mm.state == 'DRIVING'
+    _odom(mm, 0.0, 0.0, speed=0.0)
+    mm.tick(0)
+    assert mm.state == 'FINISHED'
+
+
+def test_acceleration_starts_from_the_first_finite_pose():
+    """A NaN start pose made the distance NaN, so the run never completed."""
+    mm = make('acceleration')
+    _odom(mm, NAN, 0.0)
+    _drive(mm)
+    mm.tick(0)
+    assert mm.start_pose is None
+    _odom(mm, -2.0, 0.0, speed=1.0)
+    mm.tick(0)
+    _odom(mm, -2.0 + ACCEL_FINISH_M + 0.1, 0.0, speed=20.0)
+    _odom(mm, NAN, 0.0, speed=20.0)
+    mm.tick(0)
+    assert mm.complete
 
 
 def test_acceleration_finish_stays_put_after_an_emergency_restart():

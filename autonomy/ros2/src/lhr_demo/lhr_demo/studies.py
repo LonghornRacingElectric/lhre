@@ -32,6 +32,11 @@ CONDITIONS = {
 }
 
 
+def speed_limits(v_max):
+    """Return the speed arguments. pure_pursuit refuses v_min above v_max (#562)."""
+    return {'v_max': v_max, 'v_min': min(2.0, v_max)}  # 2.0 is the launch default
+
+
 class StudyProbe(Node):
     """Measure motion, progress and unlabeled detections without feeding truth back."""
 
@@ -249,7 +254,7 @@ def main():
                 for plant in args.plants:
                     for condition in args.conditions:
                         name = f'seed{seed}-speed{speed:g}-{plant}-{condition}'
-                        case = {'seed': seed, 'v_max': speed, 'plant': plant,
+                        case = {'seed': seed, **speed_limits(speed), 'plant': plant,
                                 **CONDITIONS[condition]}
                         result = run_case(case, args.output / name,
                                           args.sim_seconds, args.wall_timeout)
