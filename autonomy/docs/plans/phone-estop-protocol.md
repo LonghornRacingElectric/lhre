@@ -629,19 +629,39 @@ The port on BEVO must also obey these rules:
 
 The checks so far are the
 [tests of the reference checker](../../ros2/src/lhr_phone_estop/README.md#tests)
-and three Gazebo runs on 12/23 with the
-[simulated hookup](../../ros2/src/lhr_gazebo/README.md#phone-e-stop). In
-Gazebo, a Stop, a lost link and a Stop with a dead `mission_manager` each
-stopped the car. The runs do not prove these parts:
+and Gazebo runs with the
+[simulated hookup](../../ros2/src/lhr_gazebo/README.md#phone-e-stop). On 12/24
+the iOS app controlled the simulated car. The app ran in an iPhone simulator on
+a Mac, and Gazebo ran on a second computer in the tailnet. The median round
+trip was 32 to 35 ms, and `max_age_ms` was 700. One run of each case:
 
-- **No real phone.** A script sent the packets and signed them with a key from
-  a file, so no app and no Secure Enclave took part.
-- **No relay.** The packets stayed on one computer, so the runs show nothing
-  about cellular delay, loss or a change of address.
-- **No BEVO.** A ROS node stood in for the checker on the CM5, the hardware
-  timer and the CAN message.
-- **No stop distance.** The simulation ran at about half of real time, so the
-  car moved less during each delay than a real car would.
+| Case, at 4.6 to 5.0 m/s | From the cause to the latch | From the cause to standstill |
+| --- | --- | --- |
+| Stop on the app | 30 ms | 1.0 s, 2.3 m |
+| The app ends. The cause is its last packet | 640 ms | 1.6 s, 5.6 m |
+| Stop on a second phone | 17 ms | 1.0 s, 2.6 m |
+| Stop on the app, but the mission stays `DRIVING` | 17 ms | 1.2 s, 3.8 m |
+
+The clocks of the two computers agree to about 12 ms, so the two times from the
+app have that error. In the last case, `mission_manager` was frozen, and the
+heartbeat stop braked the car. The app showed `STOPPING`, then the warning, and
+offered no Arm. The checker refused an Arm from another phone with `DRIVING`.
+
+In the first case, the screen showed `STOPPED` while the car still drove at
+4.7 m/s. The mission was already `EMERGENCY`, so nothing disagreed. The status
+has no speed, so the app cannot show when the car stands still.
+
+The runs do not prove these parts:
+
+- **No real phone.** The simulator signs with a software key, so no Secure
+  Enclave took part.
+- **No cellular.** The runs show nothing about cellular delay, loss or a change
+  of address.
+- **No BEVO and no relay.** A ROS node stood in for the checker on the CM5, the
+  hardware timer, the relay and the CAN message.
+- **No stop distance for Orion.** Gazebo has its own brake model. It also ran at
+  0.92 to 0.96 of real time, but the limits of the phone and the checker run in
+  real time. So a real car moves up to 9% farther during each delay.
 
 These points are also open:
 
