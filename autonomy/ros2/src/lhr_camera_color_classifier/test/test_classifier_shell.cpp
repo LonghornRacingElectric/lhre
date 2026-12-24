@@ -335,8 +335,15 @@ TEST_F(ClassifierShellTest, DropsMalformedFramesWithOneWarningAndKeepsRunning)
   for (std::size_t i = 1; i < errors.size(); ++i) {
     EXPECT_EQ(count(log, errors[i]), 0U) << log;
   }
-  io.send(*frame());
-  EXPECT_EQ(io.received.size(), 2U);
+  // The next good frame has another size and content, so nothing of the frames before it can stay.
+  const auto next = padded_frame();
+  io.send(*next);
+  ASSERT_EQ(io.received.size(), 2U);
+  EXPECT_EQ(io.received[1].header, next->header);
+  EXPECT_EQ(io.received[1].width, 40U);
+  EXPECT_EQ(io.received[1].height, 24U);
+  EXPECT_EQ(io.received[1].step, 120U);
+  EXPECT_EQ(io.received[1].data, debug_image(padded_view(*next), ClassifierConfig{}));
 }
 
 }  // namespace

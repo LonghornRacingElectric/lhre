@@ -184,13 +184,14 @@ to its path for every process:
     The next frame has another header and no region, and it comes back white.
   - A changed `min_region_area` or `blue_hsv` changes the image.
   - Four malformed frames after a good one give no image and one warning. The
-    next good frame gives an image. No test waits 5 s for the second warning,
-    so a wrong length of the throttle can stay hidden.
+    next good frame has another size and gives its own image. No test waits
+    5 s for the second warning, so a wrong length of the throttle can stay
+    hidden.
 - `test_executable.py` runs the installed `camera_color_classifier_cpp` with a
   refused `min_region_area`. It fails if the executable has another name or does
   not find the node in its library. The build does not check that.
 - `test_binding.py` checks that `debug_image` refuses data that is not
-  contiguous.
+  contiguous, and a reversed array.
 - `test_cpp_core.py` runs the 7 cases of `test_cone_color.py` and
   `test_camera_color_classifier.py` on the C++ core through the binding. It
   also compares seeded frames with Python byte for byte, in all encodings.
