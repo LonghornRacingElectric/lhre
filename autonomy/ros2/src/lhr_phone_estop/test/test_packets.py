@@ -27,7 +27,7 @@ STATUS = [
     (30, 1, 'refusal', 6), (31, 1, 'flags', 5), (32, 8, 'challenge', b'ABCDEFGH'),
     (40, 2, 'age_ms', 0x2829), (42, 1, 'mission', 3), (43, 1, 'fault', 11),
     (44, 2, 'orin_age_ms', 0x2C2D), (46, 1, 'relay', 2), (47, 1, 'stop_count', 9),
-    (48, 16, 'stopped_by', b'gray' + bytes(12)),
+    (48, 16, 'state_by', b'gray' + bytes(12)),
 ]
 
 

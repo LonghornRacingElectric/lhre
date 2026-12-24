@@ -856,6 +856,10 @@ ros2 topic pub --once -w 2 /lhr/mission/reset std_msgs/msg/Bool "{data: true}"
 Arm does not send the reset, because that would also clear a trip of
 `safety_node`.
 
+Give each Go from the phone. If the mission changes to `DRIVING` while the phone
+only holds the car armed, the checker stops the car with `NO_GO`. That occurs
+when a person sends `/lhr/mission/go` from a terminal.
+
 | Argument | Default | Meaning |
 | --- | --- | --- |
 | `phone_estop` | `false` | Start the node. The launch refuses it without `safety:=true` and `auto_go:=false` |

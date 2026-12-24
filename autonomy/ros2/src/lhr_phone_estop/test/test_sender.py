@@ -82,7 +82,7 @@ def test_a_script_drives_the_whole_story():
 def test_a_press_that_the_app_does_not_offer_is_an_error():
     link = Link('arm')
     link.run()
-    assert link.sender.error == 'the app does not offer "arm": NO LINK'
+    assert link.sender.error == 'the app does not offer "arm": NO LINK | a Stop may not arrive'
 
 
 def test_a_condition_that_never_comes_ends_with_an_error():

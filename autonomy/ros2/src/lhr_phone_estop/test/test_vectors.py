@@ -81,7 +81,7 @@ def test_status_packets(row):
         row['session'], row['seq'], row['epoch'], row['max_age_ms'],
         bytes.fromhex(row['challenge']), Refusal[row['refusal']], row['flags'], row['age_ms'],
         Car(Mission[row['mission']], row['fault'], row['orin_age_ms'], Relay[row['relay']]),
-        row['stop_count'], row['stopped_by'])
+        row['stop_count'], row['state_by'])
     assert status.to_bytes().hex() == row['bytes']
     assert parse_status(bytes.fromhex(row['bytes'])) == status
 
@@ -115,6 +115,13 @@ def test_the_transcript_visits_every_state_and_reason():
     steps = VECTORS['transcript']['steps']
     assert {step['state'] for step in steps} == {state.name for state in State}
     assert {step['reason'] for step in steps} == {reason.name for reason in Reason}
+
+
+def test_the_file_has_both_new_codes_of_a_car_that_drives():
+    refused = [step for step in VECTORS['transcript']['steps'] if step['refusal'] == 'DRIVING']
+    assert [step['mission'] for step in refused] == ['DRIVING', 'UNKNOWN']
+    assert {row['refusal'] for row in VECTORS['status_packets']} >= {'DRIVING'}
+    assert {row['reason'] for row in VECTORS['status_packets']} >= {'NO_GO'}
 
 
 def test_a_bad_packet_raises_only_badpacket():

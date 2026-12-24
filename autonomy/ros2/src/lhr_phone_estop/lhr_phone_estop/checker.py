@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 from lhr_phone_estop.keys import check_name, PublicKey
 from lhr_phone_estop.packets import (
-    Bad, BadPacket, Car, FLAG_ACTIVE, FLAG_CAN_ARM, FLAG_STOPPED_BY_YOU, Kind,
+    Bad, BadPacket, Car, FLAG_ACTIVE, FLAG_CAN_ARM, FLAG_STATE_BY_YOU, Kind,
     Mission, NO_CHALLENGE, parse_phone, Reason, Refusal, State, StatusPacket,
     U16_UNKNOWN, U32)
 
@@ -92,6 +92,7 @@ class Checker:
         self._proof_ns = None  # its newest proof
         self._stoppers = []  # phones that sent a Stop since the last ARM, newest last
         self._lost = None  # the phone whose link was lost, until the next change
+        self._drives = False  # the last mission that the car reported was DRIVING
         self._log_state(None)
 
     # ------------------------------------------------------------------
@@ -139,7 +140,7 @@ class Checker:
 
     # ------------------------------------------------------------------
     def _advance(self, now_ns: int):
-        """Move to now_ns. Latch if the active phone's proof is now too old."""
+        """Move to now_ns. Latch if the proof is too old or the car drives without a Go."""
         if now_ns < self._now:
             # Nothing measured before this moment has a known age.
             self._now = now_ns
@@ -153,6 +154,12 @@ class Checker:
             self._challenges.popleft()
         if self._state != State.STOPPED and now_ns - self._proof_ns > self._max_age_ns:
             self._latch(Reason.LINK_LOST, self._active)
+        if self.car.mission != Mission.UNKNOWN:
+            # Silence does not end a drive: the controller can still have the
+            # last mission. A car that never reported one can arm.
+            self._drives = self.car.mission == Mission.DRIVING
+        if self._drives and self._state == State.ARMED:
+            self._latch(Reason.NO_GO, None)
 
     def _latch(self, reason: Reason, phone):
         """Go to STOPPED. In STOPPED it changes the epoch, so an ARM on its way is refused."""
@@ -217,6 +224,8 @@ class Checker:
             return Refusal.STALE
         if packet.epoch != self._epoch:
             return Refusal.EPOCH
+        if self._drives:
+            return Refusal.DRIVING
         if not self._steady(phone):
             return Refusal.NOT_STEADY
         self._state = State.ARMED
@@ -245,8 +254,11 @@ class Checker:
         return Refusal.NONE
 
     # ------------------------------------------------------------------
-    def _stopped_by(self, receiver: Phone):
-        """Return the phone to name. A Stop from another phone comes before the receiver's."""
+    def _state_by(self, receiver: Phone):
+        """Return the phone to name: who has control, or who stopped the car."""
+        if self._active:
+            return self._active
+        # A Stop from another phone comes before the receiver's.
         others = [p for p in self._stoppers if p is not receiver]
         if others:
             return others[-1]
@@ -256,11 +268,11 @@ class Checker:
         flags = 0
         if phone is self._active:
             flags |= FLAG_ACTIVE
-        if self._state == State.STOPPED and self._steady(phone):
+        if self._state == State.STOPPED and self._steady(phone) and not self._drives:
             flags |= FLAG_CAN_ARM
-        stopped_by = self._stopped_by(phone)
-        if stopped_by is phone:
-            flags |= FLAG_STOPPED_BY_YOU
+        state_by = self._state_by(phone)
+        if state_by is phone:
+            flags |= FLAG_STATE_BY_YOU
         age_ms = U16_UNKNOWN if self._proof_ns is None else (self._now - self._proof_ns) // MS
         return StatusPacket(
             state=self._state, reason=self._reason, phone_id=phone.key.id,
@@ -268,7 +280,7 @@ class Checker:
             max_age_ms=self.config.max_age_ms, challenge=self._challenge(),
             refusal=refusal, flags=flags, age_ms=age_ms, car=self.car,
             stop_count=min(len(self._stoppers), 255),
-            stopped_by=stopped_by.name if stopped_by else '').to_bytes()
+            state_by=state_by.name if state_by else '').to_bytes()
 
     # ------------------------------------------------------------------
     def _log(self, event: str, **fields):
