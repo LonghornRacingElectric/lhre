@@ -49,7 +49,10 @@ double yaw_from_quaternion(double x, double y, double z, double w)
   return std::atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z));
 }
 
-MissionCore::MissionCore(MissionConfig config) : config_(std::move(config)) {}
+MissionCore::MissionCore(MissionConfig config)
+: config_(std::move(config)), autocross_lap_(config_.autocross_finish_m)
+{
+}
 
 bool MissionCore::known_mission() const
 {
@@ -111,22 +114,20 @@ std::vector<Note> MissionCore::on_odom(
     return {};
   }
   pose_ = pose;
-  // The count starts in DRIVING, then follows the car in every state, as
-  // the planner's route does: a car that rolls on after a trip has moved
-  // along both.
+  // The counts start in DRIVING, then follow the car in every state, as the
+  // skidpad planner's route does: a car that rolls on after a trip has moved
+  // along the course too.
   if (
     config_.mission == "skidpad" && skidpad_layout_ &&
     (state_ == State::DRIVING || skidpad_laps_.started())) {
     return count_skidpad(pose, *skidpad_layout_);
   }
-  return {};
-}
-
-void MissionCore::on_lap_complete(bool data)
-{
-  if (data) {
-    lap_complete_ = true;
+  if (
+    config_.mission == "autocross" && !config_.keep_lapping &&
+    (state_ == State::DRIVING || autocross_lap_.started())) {
+    return follow_autocross(pose);
   }
+  return {};
 }
 
 void MissionCore::on_layout(double x, double y, double qx, double qy, double qz, double qw)
@@ -176,6 +177,26 @@ std::vector<Note> MissionCore::count_skidpad(const Pose & pose, const Pose & lay
       {Note::Level::ERROR, "Skidpad: " + skidpad_laps_.failed() + "; this run cannot complete"});
   }
   return notes;
+}
+
+std::vector<Note> MissionCore::follow_autocross(const Pose & pose)
+{
+  const auto end = autocross_lap_.update(pose);
+  if (!end) {
+    return {};
+  }
+  const auto whole = [](double value) { return std::to_string(std::lround(value)); };
+  const std::string travel = whole(autocross_lap_.travel()) + " m";
+  if (*end == AutocrossLap::End::NO_FINISH) {
+    return {
+      {Note::Level::ERROR, "Autocross: no finish in " + travel +
+                             ", so the run ends here. The pose drifted too far, or the course is "
+                             "not one closed loop"}};
+  }
+  // How far beside the start pose the lap closed shows the drift.
+  return {
+    {Note::Level::INFO, "Autocross: crossed the finish after " + travel + ", " +
+                          whole(std::abs(autocross_lap_.place().y)) + " m beside the start pose"}};
 }
 
 bool MissionCore::safety_settled(std::int64_t now_ns) const
@@ -325,11 +346,12 @@ void MissionCore::tick_emergency(std::vector<Note> & notes)
   if (reset_received_) {
     reset_received_ = false;
     emergency_received_ = false;
-    lap_complete_ = false;
-    // The skidpad count stays, like acceleration's start pose. The planner
-    // keeps its place on the route across a reset, so a count started again
-    // would wait for laps the route no longer has, and the car would stop at
-    // the end of the exit lane still DRIVING.
+    // The skidpad count and the autocross lap stay, like acceleration's
+    // start pose. A car that trips mid-lap ends the same lap, and a new
+    // start pose there would put the finish where the car stopped. The
+    // skidpad planner keeps its place on the route across a reset, so a
+    // count started again would wait for laps the route no longer has, and
+    // the car would stop at the end of the exit lane still DRIVING.
     complete_ = false;
     path_available_ = false;
     transition(State::OFF, notes);
@@ -340,7 +362,7 @@ bool MissionCore::mission_complete(std::int64_t now_ns) const
 {
   const std::string & mission = config_.mission;
   if (mission == "autocross") {
-    return lap_complete_;
+    return autocross_lap_.end().has_value();
   }
   if (mission == "inspection") {
     if (!driving_enter_ns_) {

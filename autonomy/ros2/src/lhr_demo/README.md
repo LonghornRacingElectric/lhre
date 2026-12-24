@@ -182,14 +182,17 @@ for sitting in front of a viewer: a completed lap calls `finish('lap')`
 in `lhr_metrics`, the process exits, and its exit emits `Shutdown`. About
 17 s in, the viewer's connection drops.
 
-`enable_metrics:=false` removes that. Nothing then publishes
-`/lhr/metrics/lap_complete`, so `mission_manager` never leaves `DRIVING`,
-the car keeps lapping, and no process exit tears the launch down. It runs
-until Ctrl-C. `timeout_sec:=0.0` disables only the watchdog deadline
-and leaves lap completion in place, so it is not enough on its own.
+`enable_metrics:=false` removes that, and no process exit tears the launch
+down. `mission_manager` still ends its run after one lap, from odometry
+alone, and the car stops
+([how it finds the end](../lhr_mission_manager/README.md#autocross)).
+`keep_lapping:=true` removes that too, so the car drives until Ctrl-C.
+`timeout_sec:=0.0` disables only the watchdog deadline and leaves lap
+completion in place, so it is not enough on its own.
 
 ```bash
-ros2 launch lhr_demo mvs_demo.launch.py foxglove:=true enable_metrics:=false
+ros2 launch lhr_demo mvs_demo.launch.py \
+  foxglove:=true enable_metrics:=false keep_lapping:=true
 ```
 
 The cost is that no metrics row is written, so an indefinite run tells

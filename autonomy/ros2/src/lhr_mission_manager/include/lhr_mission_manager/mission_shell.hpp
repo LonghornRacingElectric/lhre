@@ -48,7 +48,6 @@ public:
   void on_reset(const std_msgs::msg::Bool::ConstSharedPtr & msg);
   void on_centerline(const nav_msgs::msg::Path::ConstSharedPtr & path);
   void on_odom(const nav_msgs::msg::Odometry::ConstSharedPtr & odom);
-  void on_lap_complete(const std_msgs::msg::Bool::ConstSharedPtr & msg);
   void on_layout(const geometry_msgs::msg::PoseStamped::ConstSharedPtr & layout);
   void on_heartbeat(const std_msgs::msg::UInt32::ConstSharedPtr & heartbeat);
   Tick tick();

@@ -5,20 +5,20 @@ The controller reads `/lhr/mission/status`; an available centerline lets the
 manager enter READY. Go, emergency and reset commands arrive on the matching
 `/lhr/mission/*` Boolean topics.
 
-Completion depends on the mission: autocross waits for metrics' verified lap
-on `/lhr/metrics/lap_complete`, acceleration for 75.30 m of travel along the
+Completion depends on the mission: autocross waits for the end of one lap
+([below](#autocross)), acceleration for 75.30 m of travel along the
 start heading (the nose on the finish line), skidpad for its lap sequence
 (below), inspection for 28 s. Once complete, the manager publishes `true` on
 `/lhr/mission/complete` every tick and stays in DRIVING so pursuit can brake;
 FINISHED means the car is below 0.5 m/s. Manual and ebs_test
 [never leave OFF](#missions-that-do-not-drive).
 
-When metrics invalidates a lap, for example on a cone hit, it exits and
-publishes no lap. An autocross mission then stays DRIVING, and the car
-keeps driving. The manager does not end the mission on metrics' verdict.
-It is the car's state machine, and the car has no sim scorer. The gate and
-fault runners end such a run themselves, a few sim seconds after metrics
-publishes its outcome
+The manager reads nothing from the sim's scorer
+([lhr_metrics](../lhr_metrics/README.md)), because the car has none. The
+scorer judges the run on its own. When it invalidates a lap, for example on a
+cone hit, the car drives on to the end of its lap. The gate and fault runners
+end such a run themselves, a few sim seconds after the scorer publishes its
+outcome
 ([how a run ends](../../../testing/tools/gate/README.md#how-a-run-ends),
 [#352](https://github.com/LonghornRacingElectric/lhre/issues/352)).
 
@@ -60,7 +60,83 @@ Two limits follow from the last finite values:
 - A gap in the finite poses can lose a skidpad lap, and the run then does
   not complete. The count takes the turn across a gap as the shorter way
   round, so half a circle is too long anywhere. Over the timing line, a gap
-  of about 10 m is enough to lose the crossing.
+  of about 10 m is enough to lose the crossing. The
+  [autocross lap](#autocross) has the same two limits: half a circle
+  anywhere, and 10 m over the finish.
+
+## Autocross
+
+The manager finds the end of the lap from odometry alone
+([#607](https://github.com/LonghornRacingElectric/lhre/issues/607)). It uses
+no cones and no colors, because colors are not reliable yet. The sim and the
+car run the same code, so the gate tests what the car runs. `AutocrossLap` in
+`src/autocross_lap.cpp` takes the first pose in DRIVING as the start pose.
+The run ends when two poses in a row meet all of these conditions:
+
+| Condition | Value | Why |
+| --- | --- | --- |
+| Ahead of the start pose, along the start heading | `autocross_finish_m`, 10 m | The front wheels are staged 6 m behind the line (DD.4.5). The other 4 m are for the pose drift |
+| Driven forward since the start | 50 m or more | A quarter of the shortest legal lap (200 m), so a turn near the start is not a lap |
+| Turned since the start | 360 degrees, plus or minus 60 | A closed course that does not cross itself always gives one full turn. A lane near the start gives half a turn or none, in either direction |
+| Beside the start pose | 25 m or less | The pose drifts over the lap. In a narrow window the car would never stop |
+| Before the first of the two poses | 10 m or less past the finish | The car crossed the finish, and did not come from far ahead of it |
+
+The next pose confirms the crossing, so one wrong pose does not end the run.
+A step of more than 5 m between two poses is a jump of the estimate. It does
+not count as driven distance. Driving backwards subtracts from the distance.
+
+**An early finish or none.** An early finish loses the run. A run that never
+finishes leaves a car that does not stop, so the window is wide. The turn
+condition keeps a wide window safe. A sweep over the 19 courses of the gate
+drove 1281 start places with a constant gyro bias:
+
+| Gyro bias | Ends on the lap | Ends early | Finds no finish |
+| --- | --- | --- | --- |
+| 0 to 2 mrad/s | 100% | 0% | 0% |
+| 3 mrad/s | 94.6% | 0% | 5.4% |
+| 5.8 mrad/s | 72.3% | 1.9% | 25.8% |
+
+With a window of 5 m, 18.7% of the places find no finish at 1 mrad/s. With no
+window at all, 1.2% end early with no bias. `test_autocross_courses.py`
+repeats the sweep at 0 and 1 mrad/s with fewer start places.
+
+**If the lap has no end.** The run also ends after 600 m, which is the longest
+legal lap (500 m) and 20% for the odometry's scale error. The manager then
+logs an error. This cannot end a legal lap early, but on a short course the
+car drives two or three laps first. Be ready to stop the car by hand.
+
+These cases find no finish, or a wrong one:
+
+- **A gyro bias that nothing removes.** It is the main risk. The EKF does not
+  estimate the bias yet
+  ([#87](https://github.com/LonghornRacingElectric/lhre/issues/87)).
+  `vehicle/autonomy.yml` assumes a startup bias of 5.8 mrad/s (one sigma).
+  Remove the bias before a run.
+- **A path that ends before the finish.** The drift can break the path first.
+  In Gazebo, a bias of 1 mrad/s and a wheel scale error of 2% moved the cones
+  of the start by 4 m at the end of a 487 m lap. The track builder joined
+  them with the new ones, and the car stopped at the line in DRIVING. Half of
+  that drift was no problem.
+- **A course that is not one closed loop, or that crosses itself.** A figure
+  eight turns through 0 degrees.
+- **A car that is not staged on the course direction.** The finish is a line
+  across the start heading. Up to 10 degrees off is tested.
+- **A second run in the same launch.** The lap starts once. Restart the node
+  for each run, also after you push the car back to the start.
+
+An emergency and a reset in the middle of a lap keep the start pose, the
+distance and the turn, as acceleration keeps its start pose. The car then
+ends the lap that it began. A trip after the finish does not start another
+lap: the next DRIVING completes at once.
+
+In the sim the scorer's gate is at the start pose, so the mission completes
+10 m past that gate. On the car, the front wheels are then 4 m past the line.
+A run in the gate stops about 15 m past the scorer's gate, and the rules
+allow 30 m.
+
+`keep_lapping:=true` turns the end off. Use it for a fault trial that must
+still be driving after the first lap, or to watch the car in a viewer. Do not
+use it on the car. The node logs a warning when it is set.
 
 ## Skidpad
 
@@ -110,6 +186,8 @@ Run it through [the demo launchers](../lhr_demo/README.md), or use
 | `status_hz` | `10.0` | Status update rate. The node refuses zero or less, infinity, NaN, rates below about 1.1e-10 Hz, whose period overflows int64 nanoseconds, and rates above 1 kHz (100 times the default), whose timer would fire back to back |
 | `require_safety_heartbeat` | `false` | Wait for `/lhr/safety/heartbeat` before READY, and end READY and DRIVING when it stops ([lost heartbeat](#lost-safety-heartbeat)) |
 | `safety_settle_s` | `2.0` | How long the heartbeat must arrive without a gap |
+| `autocross_finish_m` | `10.0` | Where autocross ends, in metres ahead of the start pose. The node refuses a value that is not from 0 to 30, because the car could not stop in the 30 m that the rules allow |
+| `keep_lapping` | `false` | Never end an autocross run ([above](#autocross)) |
 
 With `require_safety_heartbeat`, READY waits until `safety_node`'s
 heartbeat has arrived for `safety_settle_s` with no gap over 0.25 s.
@@ -172,6 +250,7 @@ in a component shell
 | Piece | Files |
 |---|---|
 | State machine, completion, heartbeat settle | `mission_core.hpp`, `src/mission_core.cpp` |
+| Autocross lap | `autocross_lap.hpp`, `src/autocross_lap.cpp` |
 | Skidpad lap count | `skidpad_laps.hpp`, `src/skidpad_laps.cpp` |
 | ROS | `mission_shell.hpp`, `src/mission_shell.cpp` |
 | Binding | `src/binding.cpp` (`lhr_mission_manager_core`) |
@@ -190,8 +269,9 @@ round differently from the PCs.
 
 `lhr_mission_manager.parity:MissionAdapter` feeds the core every message the
 node subscribes to and returns each tick: the state, completion, the plot
-number, the log lines, the acceleration distance and the skidpad laps, plus
-the notes each odometry message logs. Use it to show that a change to the
+number, the log lines, the acceleration distance, the skidpad laps and, under
+autocross, the driven distance and turn, plus the notes each odometry message
+logs. Use it to show that a change to the
 core keeps its outputs: record them before the change and compare after it.
 Gate and fault-matrix bags hold the node's inputs only if recorded with
 them:
@@ -213,14 +293,14 @@ the mission the track forces (`acceleration`, `skidpad`, else `mission:=`),
 input only under `mission: skidpad` and the heartbeat only with
 `require_safety_heartbeat`. `/lhr/mission/go` and `/lhr/mission/reset`
 aren't inputs: gated runs never publish them, and the harness refuses a bag
-without an input topic. The unit tests cover both. Fault runs launch without metrics,
-so nothing publishes the lap flag there; drop
-`lap_complete` from the inputs for those runs (`--topic` can't remove one).
+without an input topic. The unit tests cover both.
 The [2026-12-05 writeup](../../../testing/2026-12-05-mission-cpp-port/README.md)
 compared this core with the Python node that it replaced
 ([#379](https://github.com/LonghornRacingElectric/lhre/issues/379)), over
 every gate and fault-matrix bag: identical decisions on all of them, and 10
-to 11x less CPU per input on jet-sone.
+to 11x less CPU per input on jet-sone. Both cores ended autocross on the
+scorer's lap then, so an autocross recording from before #607 completes at a
+different tick.
 
 ### Timing
 
@@ -229,7 +309,7 @@ ros2 run lhr_cpp timing core --adapter lhr_mission_manager.parity:MissionAdapter
   --sim-time --params mission_params.yaml --bag <run>/bag --report before-core.json
 ros2 run lhr_cpp timing node --node lhr_mission_manager/mission_manager_cpp --bag <run>/bag \
   --input /lhr/vehicle/odom --input /lhr/track/centerline --input /lhr/mission/emergency \
-  --input /lhr/metrics/lap_complete --input /lhr/safety/heartbeat \
+  --input /lhr/safety/heartbeat \
   --output /lhr/mission/status --report before-node.json -- -p require_safety_heartbeat:=true
 ```
 
@@ -258,14 +338,20 @@ colcon test-result --verbose
   message after a true one, a new path during the hold in READY, a second
   layout, a crossing after a trip, and the lane, heading and turn limits at
   the timing line.
-- The gtest `test_mission_shell` checks the shell: the six parameters by name,
-  type and default and no others, overrides, the timer period, the refused
-  rates and mission names, which topics each mission subscribes to and that
-  they are reliable, message decoding, the warning for bad odometry, and
-  handlers through to a tick. Steps of the system clock must not change the
-  heartbeat gap or a hold. It also runs the node on its topics, with
-  intra-process messages and sim time. The runs are an autocross lap with the
-  safety heartbeat, the go, emergency and reset topics, the 75.30 m
+- The gtest `test_autocross_lap` has one case for each condition of the
+  [autocross finish](#autocross): lanes near the start in both directions, a
+  drifted pose, a gap and a jump in the odometry, a start off the course, a
+  car that stands on the line and a lap driven backwards.
+- `test_autocross_courses.py` drives every course that the sim can generate,
+  both ways and from many start places, with and without a gyro bias.
+- The gtest `test_mission_shell` checks the shell: the eight parameters by
+  name, type and default and no others, overrides, the timer period, the
+  refused rates, mission names and finish distances, which topics each mission
+  subscribes to and that they are reliable, message decoding, the warning for
+  bad odometry, and handlers through to a tick. Steps of the system clock must
+  not change the heartbeat gap or a hold. It also runs the node on its topics,
+  with intra-process messages and sim time. The runs are an autocross lap with
+  the safety heartbeat, the go, emergency and reset topics, the 75.30 m
   acceleration finish with roll and pitch in the odometry, and four skidpad
   laps on a layout that the planner latched before the node started. At each
   tick, the node must publish the expected status, completion and plot number

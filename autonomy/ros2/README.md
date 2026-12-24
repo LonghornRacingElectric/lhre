@@ -53,7 +53,6 @@ flowchart LR
     sim -- "/lhr/vehicle/odom" --> mission
     sim -- "/lhr/vehicle/odom" --> metrics
     mission -- "/lhr/mission/status" --> metrics
-    metrics -- "/lhr/metrics/lap_complete" --> mission
 ```
 
 `sensor_sim` needs odometry to place the FOV; `mission_manager` watches the
@@ -184,8 +183,11 @@ whole number like `v_max:=8` or `init_yaw:=0` still arrives as a double
 ```bash
 ./scripts/run_demo.sh lookahead_dist:=6.0 seed:=42
 
-# Disable metrics collection:
+# Disable metrics collection (the car still stops after one lap):
 ./scripts/run_demo.sh enable_metrics:=false
+
+# ...and lap until Ctrl-C:
+./scripts/run_demo.sh enable_metrics:=false keep_lapping:=true
 
 # Drive on the EKF estimate instead of ground-truth odometry:
 ./scripts/run_demo.sh estimator:=ekf
@@ -697,7 +699,7 @@ The stack needs this from it:
 | `/lhr/safety/heartbeat` | `std_msgs/UInt32` | Counter that advances only while every safety check passes and no trip is latched |
 | `/lhr/safety/status` | `diagnostic_msgs/DiagnosticStatus` | Safety state: `OK` or the fault name, with code, latch and heartbeat |
 | `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency → Off, and clears `safety_node`'s latch |
-| `/lhr/metrics/lap_complete` | `std_msgs/Bool` | Published by metrics node when a lap is completed |
+| `/lhr/metrics/lap_complete` | `std_msgs/Bool` | Published by the metrics node when it accepts a lap on truth. The gate scores with it. No node that drives the car reads it |
 | `/lhr/metrics/outcome` | `std_msgs/String` | Latched: the metrics run's `outcome`, published once when the run ends. The gate and fault runners read it to end a run after an invalid lap. See [run outcome](src/lhr_metrics/README.md#run-outcome) |
 | `/lhr/skidpad/layout` | `geometry_msgs/PoseStamped` | Latched skidpad layout pose in `map` (origin on the timing line, yaw along the circle centers), from `skidpad_planner` once its fit is steady; the mission manager counts laps in it |
 | `/lhr/skidpad/status` | `std_msgs/String` | JSON: planner phase or route segment, fit support and RMS, laps, progress, CTE, refits, fault |
@@ -906,6 +908,8 @@ Both demo launches run it as `mission_manager_cpp`.
 | `status_hz` | `10.0` | Status publish rate (Hz) |
 | `require_safety_heartbeat` | `false` | Wait for a steady `/lhr/safety/heartbeat` before Ready, and end Ready and Driving when it stops for more than 0.25 s (Gazebo sets it with `safety:=true`) |
 | `safety_settle_s` | `2.0` | Seconds the heartbeat must arrive without a gap |
+| `autocross_finish_m` | `10.0` | Autocross ends this far ahead of the start pose, after one lap |
+| `keep_lapping` | `false` | Never end an autocross run. For fault trials and a viewer |
 
 #### State machine
 
@@ -938,7 +942,7 @@ a supervisor that is still tripped, like `safety_node`, keeps sending the
 emergency and trips Ready again.
 
 Mission completion triggers:
-- **autocross**: lap detected by `lhr_metrics` (via `/lhr/metrics/lap_complete`)
+- **autocross**: one lap, found from odometry alone: the car is back at the start pose, 10 m past it, after a full turn and at least 50 m ([how, and what makes it fail](src/lhr_mission_manager/README.md#autocross))
 - **inspection**: 28 seconds elapsed
 - **skidpad**: the manager's own count of laps, from odometry in the layout the skidpad planner fitted, reaches 2 right then 2 left; the crossing that ends the fourth lap is the finish line. Like the planner's route, the count survives an emergency and reset, so a car re-armed mid-sequence finishes the laps it has left ([lhr_mission_manager](src/lhr_mission_manager/README.md#skidpad))
 - **acceleration**: odometry says the car has gone 75.30 m along the heading it had when it first began Driving in this launch (the course is fixed, so re-arming after an emergency mid-course keeps the same finish). The staged nose is 0.30 m behind the start line and the finish is 75 m past it, so that's the moment the nose crosses the finish, whatever the overhang
@@ -1118,7 +1122,7 @@ its limits.
 
 ### Metrics output
 
-The metrics node publishes `/lhr/metrics/lap_complete` (`std_msgs/Bool`) when a lap is detected, which the mission manager uses to trigger the Driving → Finished transition.
+The metrics node publishes `/lhr/metrics/lap_complete` (`std_msgs/Bool`) when it accepts a lap. It judges the run and does not end it: the mission manager finds the end of the lap on its own.
 
 Metrics scores distance to fixed truth segments and accepts a lap only after
 continuous course progress and a forward crossing of its fixed gate. When

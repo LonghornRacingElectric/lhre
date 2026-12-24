@@ -17,7 +17,9 @@ install(FILES include/lhr_mission_manager/skidpad_laps.hpp
 install(TARGETS skidpad_laps EXPORT ${PROJECT_NAME}Targets ARCHIVE DESTINATION lib)
 ament_export_targets(${PROJECT_NAME}Targets)
 
-lhr_add_core(mission_core SOURCES src/mission_core.cpp LINK skidpad_laps)
+lhr_add_core(mission_core
+  SOURCES src/autocross_lap.cpp src/mission_core.cpp
+  LINK skidpad_laps)
 # Keep GCC from fusing a multiply and an add into one FMA (aarch64 has them),
 # so the Jetson and the PCs give the same outputs.
 target_compile_options(mission_core PRIVATE -ffp-contract=off)
@@ -42,6 +44,9 @@ if(BUILD_TESTING)
   lhr_add_lint_tests()
   lhr_add_gtest(test_skidpad_laps
     SOURCES test/test_skidpad_laps.cpp
+    LINK mission_core)
+  lhr_add_gtest(test_autocross_lap
+    SOURCES test/test_autocross_lap.cpp
     LINK mission_core)
   lhr_add_gtest(test_mission_core
     SOURCES test/test_mission_core.cpp

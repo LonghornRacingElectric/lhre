@@ -739,6 +739,9 @@ def _launch_setup(context: LaunchContext):
             'auto_go': ParameterValue(
                 LaunchConfiguration('auto_go'), value_type=bool),
             'ready_hold_sec': _float('ready_hold_sec'),
+            'autocross_finish_m': _float('autocross_finish_m'),
+            'keep_lapping': ParameterValue(
+                LaunchConfiguration('keep_lapping'), value_type=bool),
             # Follows safety:= rather than being an argument: without
             # safety_node there is no heartbeat to wait for.
             'require_safety_heartbeat': safety_on,
@@ -1110,6 +1113,12 @@ def generate_launch_description():
             ])),
         DeclareLaunchArgument('auto_go', default_value='true'),
         DeclareLaunchArgument('ready_hold_sec', default_value='5.0'),
+        DeclareLaunchArgument(
+            'autocross_finish_m', default_value='10.0',
+            description='Autocross ends this far ahead of the start pose, after one lap'),
+        DeclareLaunchArgument(
+            'keep_lapping', default_value='false',
+            description='Never end an autocross run: fault trials and a viewer only'),
         # Joint adapter: stop the wheels when commands stop (0 disables)
         DeclareLaunchArgument('adapter_cmd_timeout_s', default_value='0.3'),
         DeclareLaunchArgument(

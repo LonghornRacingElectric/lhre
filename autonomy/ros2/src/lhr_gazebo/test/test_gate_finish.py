@@ -1,5 +1,6 @@
-"""The gate scores acceleration and skidpad finishes on truth, not on the EKF's completion."""
+"""The gate scores every finish on truth, not on the EKF's completion."""
 
+import csv
 import importlib.util
 import math
 from pathlib import Path
@@ -144,6 +145,55 @@ def test_skidpad_that_stops_before_its_fourth_lap_fails_on_truth():
     assert 'truth_finish_s' not in result
     row = judged(scorer, result, 'skidpad')
     assert (row['completes'], row['stops']) == ('FAIL', 'FAIL')
+
+
+def autocross(finish_at_m, complete_at_m):
+    """Return topics where the scorer counts the lap at finish_at_m on truth."""
+    topics = drive(straight(), complete_at_m, speed=5.)
+    # drive() stands still for 50 samples first.
+    topics['/lhr/metrics/lap_complete'] = [
+        (1.+50*STEP_S+finish_at_m/5., SimpleNamespace(data=True))]
+    return topics
+
+
+def test_autocross_stop_and_finished_are_measured_from_the_scorers_lap():
+    """The mission ends its own run 10 m on, and only the scorer's lap sets the line."""
+    scorer = load()
+    result = scorer.finish_and_stop(autocross(80., 90.), 'autocross')
+    # 2.5 m of braking from 5 m/s at 5 m/s², starting at the mission's completion.
+    assert result['stop_dist_m'] == pytest.approx(12.5, abs=.25)
+    assert result['finish_gap_m'] == pytest.approx(10., abs=.25)
+    # 2 s to the mission's completion, 1 s of braking and 2 s until the status says it.
+    assert result['finished_after_s'] == pytest.approx(5., abs=.1)
+
+
+def test_a_mission_that_ends_without_the_scorers_lap_is_no_finish():
+    scorer = load()
+    topics = autocross(80., 60.)
+    del topics['/lhr/metrics/lap_complete']
+    result = scorer.finish_and_stop(topics, 'autocross')
+    assert result['finished'] and result['mission_finish_s'] > 0
+    assert not {'truth_finish_s', 'stop_dist_m', 'finish_gap_m', 'finished_after_s'} & set(result)
+    row = judged(scorer, {**result, 'outcome': 'invalid_completion'}, 'autocross')
+    assert (row['completes'], row['stops'], row['passed']) == ('FAIL', 'FAIL', False)
+
+
+def test_the_summary_lists_every_autocross_finish(tmp_path, monkeypatch):
+    scorer = load()
+    run = tmp_path/'runs/autocross_s1_r1'
+    (run/'bag').mkdir(parents=True)
+    monkeypatch.setattr(scorer, 'read', lambda bag: autocross(80., 90.))
+    scorer.main(str(tmp_path))
+    with open(tmp_path/'results.csv', newline='') as stream:
+        (row,) = csv.DictReader(stream)
+    assert float(row['finish_gap_m']) == pytest.approx(10., abs=.25)
+    assert float(row['finished_after_s']) == pytest.approx(5., abs=.1)
+    summary = (tmp_path/'summary.md').read_text()
+    assert '## Finish on truth' in summary
+    line = next(x for x in summary.splitlines()
+                if x.startswith('| autocross_s1_r1 |') and x.endswith(
+                    f'| {row["finish_gap_m"]} | {row["finished_after_s"]} |'))
+    assert row['mission_finish_s'] in line
 
 
 def test_a_safety_trip_fails_health_and_names_its_check():

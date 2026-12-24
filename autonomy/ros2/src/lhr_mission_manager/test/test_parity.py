@@ -70,8 +70,6 @@ def _acceleration(trip_ms=None, reset_ms=None, silent_ms=None):
                 speed = max(0.0, speed - 0.4)
             x += speed * 0.02
             messages.append(('/lhr/vehicle/odom', _odom(x, 0.01 * x, 0.01, speed), ns))
-        if ms % 100 == 0:
-            messages.append(('/lhr/metrics/lap_complete', Bool(data=False), ns))
     return messages
 
 
@@ -100,13 +98,37 @@ def _skidpad():
         if k % 10 == 0:
             messages.append(('/lhr/track/centerline', _path(), ns))
             messages.append(('/lhr/mission/emergency', Bool(data=False), ns))
-            messages.append(('/lhr/metrics/lap_complete', Bool(data=False), ns))
         # The car waits at the first pose until DRIVING (1 s in), then drives.
         i = min(max(k - 100, 0), len(poses) - 1)
         x, y, yaw = poses[i]
         speed = 0.2 if i == len(poses) - 1 else 5.0
         mx, my = layout[0] + c * x - s * y, layout[1] + s * x + c * y
         messages.append(('/lhr/vehicle/odom', _odom(mx, my, yaw + layout[2], speed), ns))
+    return messages
+
+
+def _autocross():
+    """
+    Return an autocross run on a circle of 20 m radius, 126 m round.
+
+    The centerline starts at 0.5 s and the car waits at its start, on its way
+    at 5 m/s from 3 s. It brakes when it is 14 m past its start again.
+    """
+    messages = []
+    driven, speed = 0.0, 0.0
+    for ms in range(500, 40000, 20):
+        ns = ms * MS
+        messages.append(('/clock', _clock(ns), ns))
+        if ms % 100 == 0:
+            messages.append(('/lhr/track/centerline', _path(), ns))
+            messages.append(('/lhr/mission/emergency', Bool(data=False), ns))
+        if ms >= 3000:
+            speed = 5.0 if driven < 40.0 * math.pi + 14.0 else max(0.0, speed - 0.04)
+        driven += speed * 0.02
+        a = driven / 20.0
+        messages.append((
+            '/lhr/vehicle/odom',
+            _odom(20.0 * math.sin(a), 20.0 * (1.0 - math.cos(a)), a, speed), ns))
     return messages
 
 
@@ -174,7 +196,7 @@ def test_a_heartbeat_that_stops_gives_the_recorded_ticks(tmp_path, entry, silent
 
 def test_a_skidpad_run_gives_the_recorded_ticks(skidpad):
     adapter = MissionAdapter({'mission': 'skidpad', 'ready_hold_sec': 0.5})
-    assert set(adapter.inputs) == {'emergency', 'centerline', 'odom', 'lap_complete', 'layout'}
+    assert set(adapter.inputs) == {'emergency', 'centerline', 'odom', 'layout'}
     run, ticks = _run(adapter, skidpad)
     assert not parity.check_golden(GOLDEN, 'skidpad', run.outputs())
     assert ticks[-1]['laps'] == ['right', 'right', 'left', 'left']
@@ -209,6 +231,22 @@ def test_non_finite_odometry_gives_the_recorded_ticks(tmp_path):
     assert ticks[-1]['state'] == 'FINISHED'
 
 
+def test_an_autocross_run_finishes_on_the_nodes_inputs(tmp_path):
+    bag = tmp_path / 'autocross'
+    bags.write_messages(bag, _autocross())
+    run, ticks = _run(MissionAdapter({'ready_hold_sec': 1.0}), bag)
+    done = next(i for i, tick in enumerate(ticks) if tick['complete'])
+    # The finish is 10 m ahead of the start, which is 10.5 m of the circle, and a
+    # tick is 0.5 m of driving.
+    assert ticks[done]['travel'] == pytest.approx(40.0 * math.pi + 10.8, abs=0.6)
+    assert ticks[done]['turn'] == pytest.approx(ticks[done]['travel'] / 20.0, abs=1e-3)
+    assert ticks[done]['state'] == 'DRIVING' and ticks[-1]['state'] == 'FINISHED'
+    # The note goes with the pose that ended the lap.
+    notes = [note for step in run.steps if step.source == 'odom' for note in step.output]
+    assert [level for level, _ in notes] == ['info']
+    assert notes[0][1].startswith('Autocross: crossed the finish after 136 m')
+
+
 def test_a_core_that_drifts_fails_on_the_field(accel, monkeypatch):
     # Never write these outputs over the entry of the acceleration run.
     monkeypatch.delenv(parity.RECORD_GOLDEN, raising=False)
@@ -219,8 +257,8 @@ def test_a_core_that_drifts_fails_on_the_field(accel, monkeypatch):
 
 
 def test_inputs_follow_the_parameters():
-    assert set(MissionAdapter({}).inputs) == {
-        'emergency', 'centerline', 'odom', 'lap_complete'}
+    # Nothing from the sim's scorer.
+    assert set(MissionAdapter({}).inputs) == {'emergency', 'centerline', 'odom'}
     assert MissionAdapter({'require_safety_heartbeat': True}).inputs['heartbeat'] == (
         '/lhr/safety/heartbeat')
     assert MissionAdapter({'mission': 'skidpad'}).inputs['layout'] == '/lhr/skidpad/layout'
