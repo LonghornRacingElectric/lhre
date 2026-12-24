@@ -541,8 +541,24 @@ The port on BEVO must also obey these rules:
 
 ## Not proven yet
 
-- No phone, BEVO or relay has run this. The checks so far are the
-  [tests of the reference checker](../../ros2/src/lhr_phone_estop/README.md#tests).
+The checks so far are the
+[tests of the reference checker](../../ros2/src/lhr_phone_estop/README.md#tests)
+and three Gazebo runs on 12/23 with the
+[simulated hookup](../../ros2/src/lhr_gazebo/README.md#phone-e-stop). In
+Gazebo, a Stop, a lost link and a Stop with a dead `mission_manager` each
+stopped the car. The runs do not prove these parts:
+
+- **No real phone.** A script sent the packets and signed them with a key from
+  a file, so no app and no Secure Enclave took part.
+- **No relay.** The packets stayed on one computer, so the runs show nothing
+  about cellular delay, loss or a change of address.
+- **No BEVO.** A ROS node stood in for the checker on the CM5, the hardware
+  timer and the CAN message.
+- **No stop distance.** The simulation ran at about half of real time, so the
+  car moved less during each delay than a real car would.
+
+These points are also open:
+
 - The signing rate of the Secure Enclave and the checking rate of the CM5 are
   not measured.
 - The age on two cellular links is not measured.
