@@ -42,7 +42,7 @@ Goal: make LiDAR perception reliable enough to complete autocross laps.
 
 #### 2b.1 — Improve cone dedup robustness
 
-**File:** `lhr_perception/lidar_cone_detector.py`
+**File:** `lhr_lidar_cone_detector/src/detector.cpp`
 
 The detector now interpolates odometry at the pointcloud timestamp and performs nearest one-to-one association per scan. The remaining dedup uses a fixed 1.5m radius with running-average position merging. During swerves, residual localization or measurement error can exceed this. Options:
 - Gate new cone additions on vehicle angular velocity (skip detections during rapid yaw change)
@@ -51,7 +51,7 @@ The detector now interpolates odometry at the pointcloud timestamp and performs 
 
 #### 2b.2 — Improve centerline chaining
 
-**File:** `lhr_track_builder/track_builder_node.py`
+**File:** `lhr_track_builder/src/`
 
 **Status:** done in [#83](https://github.com/LonghornRacingElectric/lhre/pull/83). The default `chaining_alg:=constrained_greedy` bounds each step (`min_step_m`, `max_step_m`) and its turn from the path heading (`max_turn_deg`), and stops at the last valid point instead of jumping a gap ([chaining](../../ros2/src/lhr_track_builder/README.md#chaining)). The analysis below predates it.
 
@@ -78,7 +78,7 @@ Add a forward-facing camera to the chassis link (near the LiDAR mount). Bridge t
 
 #### 3.2 — Camera-based cone color classification
 
-**File:** `lhr_perception/` (new node or extend `lidar_cone_detector`)
+**File:** `lhr_camera_lidar_fusion/src/`
 
 - Subscribe to camera image + LiDAR cones
 - Project each cone's map position into the camera frame
@@ -91,7 +91,7 @@ reliable left/right inputs than geometry alone.
 
 #### 3.3 — Update track builder for fused perception
 
-**File:** `lhr_track_builder/track_builder_node.py`
+**File:** `lhr_track_builder/src/`
 
 With camera-classified cones, use the existing one-to-one `'classified'` pairing strategy with measured sides and confidence. Fall back to `'boundary'` for unclassified cones.
 

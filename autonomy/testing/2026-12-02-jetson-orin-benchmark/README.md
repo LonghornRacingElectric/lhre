@@ -245,7 +245,9 @@ every setting on exit.
 - **Replay.** [`replay.sh`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-02-jetson-orin-benchmark/replay.sh)
   plays each recording at 1, 2, 4, 8 and 16x under its own ROS domain;
   [`replay_probe.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-02-jetson-orin-benchmark/replay_probe.py)
-  counts scans in and detector ticks out.
+  counts scans in and detector ticks out. It starts the Python detector, which
+  left the repo with [#382](https://github.com/LonghornRacingElectric/lhre/issues/382),
+  so it needs an older commit.
 
 To rerun, on the Orin with the workspace built: put the 10/4 recordings
 (SharePoint, `2026-10-04-mid360-acceptance`) in `~/bench/replay/bags/`, then

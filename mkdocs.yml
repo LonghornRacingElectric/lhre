@@ -107,7 +107,7 @@ nav:
           - ZED 2i Stereo: autonomy/docs/plans/zed2i-stereo.md
           - ZED 2i Implementation: autonomy/docs/plans/zed2i-stereo-implementation.md
           - On-Car Architecture: autonomy/docs/plans/on-car-architecture.md
-          - Porting a Node to C++: autonomy/docs/plans/cpp-port.md
+          - Writing a C++ Node: autonomy/docs/plans/cpp-port.md
           - MVP Pass Criteria: autonomy/docs/plans/mvp-pass-criteria.md
           - Sim v2 Pass Criteria: autonomy/docs/plans/sim-v2-pass-criteria.md
           - Bench Prep Pass Criteria: autonomy/docs/plans/bench-prep-pass-criteria.md
