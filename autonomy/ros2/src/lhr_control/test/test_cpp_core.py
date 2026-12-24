@@ -2,11 +2,11 @@
 The core's Python tests, run again on the C++ core through its binding.
 
 test_mission_gate.py, test_non_finite.py, test_open_path.py,
-test_pursuit_geometry.py and test_stop_steering.py stay the one copy of the
-cases. Each is loaded a second time with lhr_control.pursuit standing for
-the binding, lhr_control_core, which has the same names (porting guide
-step 6). A case added to those files later runs on both cores without a
-change here.
+test_path_end.py, test_pursuit_geometry.py and test_stop_steering.py stay
+the one copy of the cases. Each is loaded a second time with
+lhr_control.pursuit standing for the binding, lhr_control_core, which has
+the same names (porting guide step 6). A case added to those files later
+runs on both cores without a change here.
 """
 
 from pathlib import Path
@@ -18,7 +18,7 @@ import lhr_control_core
 HERE = Path(__file__).parent
 MODULE = 'lhr_control.pursuit'
 FILES = ('test_mission_gate.py', 'test_non_finite.py', 'test_open_path.py',
-         'test_pursuit_geometry.py', 'test_stop_steering.py')
+         'test_path_end.py', 'test_pursuit_geometry.py', 'test_stop_steering.py')
 
 
 def _cases_on_cpp(test_file):

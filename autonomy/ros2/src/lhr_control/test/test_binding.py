@@ -110,3 +110,21 @@ def test_points_must_be_pairs():
         lhr_control_core.PursuitConfig(max_steer=0.4, wheelbase=1.5))
     with pytest.raises(RuntimeError):
         core.centerline([(0., 0., 0.)], 0)
+
+
+def test_remaining_distance_is_equal_to_the_bit():
+    """Random turns, sharp and flat, with repeated points and one-point paths (#617)."""
+    rng = random.Random(617)
+    for _ in range(20_000):
+        path = [(rng.uniform(-20., 20.), rng.uniform(-20., 20.))]
+        for _ in range(rng.randrange(8)):
+            x, y = path[-1]
+            path.append(rng.choice([
+                (x, y), (x + rng.uniform(0., 4.), y),
+                (x + rng.gauss(0., 2.), y + rng.gauss(0., 2.))]))
+        x, y = rng.choice(path)
+        x, y = x + rng.gauss(0., 1.), y + rng.gauss(0., 1.)
+        closest = pursuit.closest_index(path, x, y)
+        assert lhr_control_core.closest_index(path, x, y) == closest
+        expected = pursuit.remaining_distance(path, closest, x, y)
+        assert lhr_control_core.remaining_distance(path, closest, x, y) == expected, (path, x, y)

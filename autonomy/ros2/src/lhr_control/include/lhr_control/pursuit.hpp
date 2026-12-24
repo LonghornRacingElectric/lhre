@@ -86,6 +86,16 @@ struct PursuitCommand
 [[nodiscard]] std::optional<Lookahead> find_lookahead(
   std::span<const Point> path, double x, double y, double yaw, double lookahead, bool closed);
 
+// The distance along an open path from the car at (x, y) to its end, never
+// negative. closest is the index from closest_index(). The distance starts at
+// the place on the path nearest to the car, on the step to that point or on
+// the step from it. So a point behind the car makes the distance shorter, and
+// a car beside the path does not change it. The first and the last step
+// continue in a straight line past the ends of the path. Throws
+// std::out_of_range for an index past the end of the path.
+[[nodiscard]] double remaining_distance(
+  std::span<const Point> path, std::size_t closest, double x, double y);
+
 class PursuitCore
 {
 public:
@@ -117,7 +127,6 @@ public:
 
 private:
   PursuitCommand stop() noexcept;
-  [[nodiscard]] double remaining_distance(std::size_t closest) const;
   [[nodiscard]] std::string_view first_non_finite_input() const noexcept;
 
   PursuitConfig config_;
