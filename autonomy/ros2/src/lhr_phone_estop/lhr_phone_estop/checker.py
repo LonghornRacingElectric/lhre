@@ -94,6 +94,7 @@ class Checker:
         self._lost = None  # the phone whose link was lost, until the next change
         self._drives = False  # the last mission that the car reported was DRIVING
         self._may_drive = False  # a phone gave Go, and it is not used up
+        self._must_stay_closed = False  # the relay did close, or there is a Go
         self._log_state(None)
 
     # ------------------------------------------------------------------
@@ -141,7 +142,7 @@ class Checker:
 
     # ------------------------------------------------------------------
     def _advance(self, now_ns: int):
-        """Move to now_ns. Latch if the proof is too old or the car drives without a Go."""
+        """Move to now_ns. Latch if the time or a report of the car does not allow a feed."""
         if now_ns < self._now:
             # Nothing measured before this moment has a known age.
             self._now = now_ns
@@ -165,6 +166,11 @@ class Checker:
                 self._may_drive = False
         if self._drives and not self._may_drive and self._state != State.STOPPED:
             self._latch(Reason.NO_GO, None)
+        # Silence changes nothing here. After an Arm, the relay needs a moment to close.
+        if self._state != State.STOPPED and self.car.relay == Relay.CLOSED:
+            self._must_stay_closed = True
+        if self._must_stay_closed and self.car.relay == Relay.OPEN:
+            self._latch(Reason.RELAY_OPENED, None)
 
     def _latch(self, reason: Reason, phone):
         """Go to STOPPED. In STOPPED it changes the epoch, so an ARM on its way is refused."""
@@ -172,7 +178,7 @@ class Checker:
         self._reason = reason
         self._active = None
         self._proof_ns = None
-        self._may_drive = False
+        self._may_drive = self._must_stay_closed = False
         self._lost = phone if reason == Reason.LINK_LOST else None
         self._new_epoch(phone)
 
@@ -268,7 +274,7 @@ class Checker:
             # The brakes hold the car. It would start when the relay closes.
             return Refusal.RELAY_OPEN
         self._state = State.GO
-        self._may_drive = True
+        self._may_drive = self._must_stay_closed = True
         self._new_epoch(phone)
         return Refusal.NONE
 

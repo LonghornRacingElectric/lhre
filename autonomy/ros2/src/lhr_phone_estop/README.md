@@ -53,11 +53,12 @@ if decision.feed:
   and the checker then refuses each Go. It also cannot see a car that
   [drives without a Go](../../../docs/plans/phone-estop-protocol.md#a-car-that-drives-without-a-go),
   or a relay that
-  [does not open](../../../docs/plans/phone-estop-protocol.md#a-relay-that-does-not-open)
-  or [does not close](../../../docs/plans/phone-estop-protocol.md#a-relay-that-does-not-close).
-- Do not skip a mission report. Set `checker.car` for each one and call the
-  checker before you set the next. The report between two drives shows that the
-  second one needs a new Go.
+  [does not open](../../../docs/plans/phone-estop-protocol.md#a-relay-that-does-not-open),
+  [does not close](../../../docs/plans/phone-estop-protocol.md#a-relay-that-does-not-close)
+  or [opens again](../../../docs/plans/phone-estop-protocol.md#a-relay-that-opens-while-bevo-feeds).
+- Do not skip a report of the mission or the relay. Set `checker.car` for each one
+  and call the checker before you set the next. The report between two drives shows
+  that the second one needs a new Go. An open relay in one report stops the car.
 - Take the log records from `checker.records` and empty the list. The page has
   [the fields](../../../docs/plans/phone-estop-protocol.md#logs-for-200).
 - The [port rules](../../../docs/plans/phone-estop-protocol.md#who-builds-what)
@@ -74,7 +75,7 @@ if decision.feed:
 | `phone_packets` | The fields and the bytes of each kind. Your signature will differ, but it must be correct for bytes 0 to 47 |
 | `dropped_packets` | Packets that get no reply, with the reason |
 | `status_packets` | The fields and the bytes of a status |
-| `transcript` | Steps in order: time, packet, reply and decision. Give your checker the numbers in `random` as its random source |
+| `transcript` | Steps in order: time, mission, relay, packet, reply and decision. Give your checker the numbers in `random` as its random source |
 
 **The keys in this file are published test keys.** They come from RFC 6979 and
 RFC 5903, so everybody has the private halves. `parse_key_list` refuses them.
@@ -119,7 +120,7 @@ PYTHONPATH=. python3 -m pytest test    # no ROS: needs pytest and cryptography
 `test_flake8.py` and `test_pep257.py` need ROS. Ignore them on a computer
 without it.
 
-`test/estop_monitor.py` lists 11 rules that must always hold. For example:
+`test/estop_monitor.py` lists 12 rules that must always hold. For example:
 only a valid Arm leaves the latch, and a feed never depends on a proof older
 than the limit. It checks them after each step, and it shares no code with the
 checker. `test/test_random_streams.py` drives it with two kinds of seeded

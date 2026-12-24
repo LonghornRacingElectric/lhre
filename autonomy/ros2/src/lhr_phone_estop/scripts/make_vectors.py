@@ -11,6 +11,7 @@ needs cryptography 43 or later for signatures that are the same in each run
 Ubuntu 24.04.
 """
 
+import dataclasses
 import json
 from pathlib import Path
 import sys
@@ -168,6 +169,10 @@ def status_packets(a):
             State.ARMED, Reason.STOP, a.id, 0x01020304, 1070, 0xA0B0C0DB, 800,
             bytes.fromhex('2232425262728292'), Refusal.RELAY_OPEN, 5, 47,
             Car(Mission.READY, 0, 20, Relay.OPEN), 0, 'ana')),
+        ('the relay opened while BEVO fed the timer', StatusPacket(
+            State.STOPPED, Reason.RELAY_OPENED, a.id, 0x01020304, 1100, 0xA0B0C0DD, 800,
+            bytes.fromhex('3343536373839303'), Refusal.NONE, 2, 0xFFFF,
+            Car(Mission.EMERGENCY, 0, 20, Relay.OPEN))),
     ]
     return [{'name': name, **status_fields(status), 'bytes': status.to_bytes().hex()}
             for name, status in rows]
@@ -192,21 +197,23 @@ class Transcript:
         self.random.append(data.hex())
         return data
 
-    def send(self, t_ns, note, key, kind, mission=None, **fields):
+    def send(self, t_ns, note, key, kind, mission=None, relay=None, **fields):
         status = self.status.get(key)
         fields.setdefault('challenge', status.challenge if status else NO_CHALLENGE)
         self.seq += 1
-        self.step(t_ns, note, key.packet(kind, self.seq, **fields), key, mission)
+        self.step(t_ns, note, key.packet(kind, self.seq, **fields), key, mission, relay)
 
-    def step(self, t_ns, note, data, key=None, mission=None):
-        if mission is not None:
-            self.checker.car = Car(mission=mission)
+    def step(self, t_ns, note, data, key=None, mission=None, relay=None):
+        new = {'mission': mission, 'relay': relay}
+        self.checker.car = dataclasses.replace(
+            self.checker.car, **{name: value for name, value in new.items() if value is not None})
         reply = None if data is None else self.checker.handle(data, 'vectors', t_ns)
         decision = self.checker.poll(t_ns)
         if reply is not None:
             self.status[key] = parse_status(reply)
         self.steps.append({
             'note': note, 't_ns': t_ns, 'mission': self.checker.car.mission.name,
+            'relay': self.checker.car.relay.name,
             'packet': data.hex() if data is not None else None,
             'reply': reply.hex() if reply is not None else None,
             'refusal': self.status[key].refusal.name if reply is not None else None,
@@ -258,6 +265,23 @@ def transcript(a, b):
     t.step(870 * MS + 1, 'one nanosecond more', None)
     t.step(900 * MS, 'the clock runs', None)
     t.step(899 * MS, 'the clock goes back', None)
+    for ms in range(910, 1161, 50):
+        t.send(ms * MS, 'the link gets steady again', a, Kind.HELLO, action=10,
+               mission=Mission.OFF, relay=Relay.OPEN)
+    t.send(1170 * MS, 'an Arm. The relay still reads open', a, Kind.ARM, action=11,
+           epoch=t.epoch(a))
+    t.send(1180 * MS, 'the relay closed', a, Kind.HEARTBEAT, action=11, relay=Relay.CLOSED)
+    t.step(1190 * MS, 'the relay is silent: nothing changes', None, relay=Relay.UNKNOWN)
+    t.step(1200 * MS, 'the relay opens, but the checker feeds', None, relay=Relay.OPEN)
+    t.send(1210 * MS, 'the relay closes by itself: the latch stays, and an Arm is refused', a,
+           Kind.ARM, action=12, epoch=t.epoch(a) + 1, relay=Relay.CLOSED)
+    t.send(1220 * MS, 'a new Arm', a, Kind.ARM, action=13, epoch=t.epoch(a), relay=Relay.OPEN)
+    t.send(1230 * MS, 'a Go while the relay reads open', a, Kind.GO, action=14,
+           epoch=t.epoch(a), mission=Mission.READY)
+    t.send(1240 * MS, 'a Go while the relay is unknown', a, Kind.GO, action=15,
+           epoch=t.epoch(a), relay=Relay.UNKNOWN)
+    t.step(1250 * MS, 'an open relay after a Go. It never read closed after this Arm', None,
+           relay=Relay.OPEN)
     return {'config': t.config, 'random': t.random, 'steps': t.steps}
 
 

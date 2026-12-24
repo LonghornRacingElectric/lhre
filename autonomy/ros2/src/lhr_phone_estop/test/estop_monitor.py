@@ -29,6 +29,8 @@ It is a second reading of the protocol page and shares no code with checker.py.
 10. STATUS: each reply tells its receiver the truth. It names who stopped, or
     who has control.
 11. MEMORY: the state stays small, whatever arrives.
+12. RELAY: a relay that opens while BEVO feeds latches. In ARMED it must first
+    read closed after the Arm. In GO each open relay counts. Silence never does.
 
 Each rule is checked in both directions: what is allowed must also work.
 """
@@ -79,6 +81,7 @@ class Monitor:
         self.sent = None  # true time of the newest packet of the active phone
         self.reported = None  # the last mission that was not UNKNOWN
         self.run = []  # what the car did since the Go, without UNKNOWN and repeats
+        self.relays = []  # what the relay did since the Arm, without UNKNOWN and repeats
         self.changed = 0  # true time of the last change of the epoch
         self.count = {}  # what happened, so that a test can show it was not idle
         self.now = checker._now
@@ -144,6 +147,15 @@ class Monitor:
         if self.expect[0] == State.GO and Mission.DRIVING in self.run[2:]:
             self.note('second drive' if self.run[1] == Mission.DRIVING else 'lost go')
             self._latch(Reason.NO_GO, true=true)
+        relay = self.checker.car.relay
+        if relay != Relay.UNKNOWN and self.relays[-1:] != [relay]:
+            self.relays.append(relay)
+        if self.expect[0] == State.ARMED and self.relays[-2:] == [Relay.CLOSED, Relay.OPEN]:
+            self.note('opened in ARMED')
+            self._latch(Reason.RELAY_OPENED, true=true)
+        elif self.expect[0] == State.GO and relay == Relay.OPEN:
+            self.note('opened in GO')
+            self._latch(Reason.RELAY_OPENED, true=true)
         self.now = now
 
     def _packet(self, packet, car, true):
@@ -178,6 +190,7 @@ class Monitor:
             self.expect = (State.ARMED, reason, (epoch + 1) % 2**32)
             self.active, self.proof, self.sent = packet.name, issue, packet.sent
             self.stoppers, self.lost, self.changed = [], None, true
+            self.relays = []
             self.note('armed')
         elif (packet.kind == Kind.GO and state == State.ARMED and current
                 and packet.name == self.active and car.mission == Mission.READY

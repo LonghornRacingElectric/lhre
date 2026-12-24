@@ -57,6 +57,7 @@ class Reason(IntEnum):
     LINK_LOST = 3
     CLOCK = 4
     NO_GO = 5  # the car started to drive, and no phone gave a Go for that drive
+    RELAY_OPENED = 6  # the relay opened while the checker fed the timer
 
 
 class Refusal(IntEnum):

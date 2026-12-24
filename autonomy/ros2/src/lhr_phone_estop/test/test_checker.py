@@ -367,6 +367,110 @@ def test_a_go_for_a_car_that_is_not_ready_says_that_first():
     assert bench.send('ana', Kind.GO).refusal == Refusal.NOT_READY
 
 
+# ----------------------------------------------------------------------
+# A relay that opens while BEVO feeds
+# ----------------------------------------------------------------------
+def _relay(bench, *readings, mission=Mission.READY):
+    """Let the car report each reading, while Ana holds it. Return the last decision."""
+    for relay in readings:
+        bench.checker.car = Car(mission=mission, relay=relay)
+        bench.now += 50
+        bench.send('ana', Kind.HEARTBEAT)
+    return bench.poll()
+
+
+@pytest.mark.parametrize('silence', [(), (Relay.UNKNOWN,)])
+def test_a_relay_that_opens_again_in_armed_latches(silence):
+    bench = Bench()
+    epoch = bench.arm().epoch
+    # OPEN comes first: the relay closes a moment after the Arm.
+    decision = _relay(bench, Relay.OPEN, *silence, Relay.OPEN, Relay.CLOSED, *silence)
+    assert (decision.state, decision.epoch) == (State.ARMED, epoch)
+    decision = _relay(bench, Relay.OPEN)
+    assert (decision.state, decision.feed) == (State.STOPPED, False)
+    assert (decision.reason, decision.epoch) == (Reason.RELAY_OPENED, (epoch + 1) % 2**32)
+    status = bench.status['ana']
+    assert (status.state_by, status.stop_count, status.flags) == ('', 0, FLAG_CAN_ARM)
+    # A relay that closes by itself does not release the latch. A person does.
+    assert not _relay(bench, Relay.CLOSED).feed
+    assert not _relay(bench, Relay.OPEN).feed
+    assert bench.send('ana', Kind.ARM).state == State.ARMED
+
+
+@pytest.mark.parametrize('before', [
+    (), (Relay.UNKNOWN,), (Relay.CLOSED,), (Relay.CLOSED, Relay.UNKNOWN)])
+@pytest.mark.parametrize('mission', [
+    Mission.READY, Mission.DRIVING, Mission.FINISHED, Mission.UNKNOWN])
+def test_an_open_relay_in_go_latches(mission, before):
+    # () and UNKNOWN: the relay was unknown at the Go, and never read closed.
+    bench = Bench()
+    bench.go()
+    if mission != Mission.READY:
+        assert _report(bench, Mission.DRIVING).go
+    assert _relay(bench, *before, mission=mission).go
+    decision = _relay(bench, Relay.OPEN, mission=mission)
+    assert (decision.feed, decision.go, decision.reason) == (
+        False, False, Reason.RELAY_OPENED)
+
+
+def test_an_unknown_relay_never_latches():
+    bench = Bench()
+    bench.arm()
+    assert _relay(bench, *[Relay.CLOSED, Relay.UNKNOWN] * 4).state == State.ARMED
+    assert bench.send('ana', Kind.GO).state == State.GO
+    assert _relay(bench, *[Relay.UNKNOWN, Relay.CLOSED] * 4, Relay.UNKNOWN).go
+
+
+def test_a_relay_that_opens_latches_at_the_poll():
+    # Nobody sends a packet here. The feed must end before the next one.
+    bench = Bench()
+    bench.arm()
+    for relay in (Relay.OPEN, Relay.CLOSED, Relay.OPEN):
+        bench.checker.car = Car(relay=relay)
+        decision = bench.poll()
+    assert (decision.feed, decision.reason) == (False, Reason.RELAY_OPENED)
+
+
+def test_a_go_that_arrives_after_the_relay_opened_is_too_late():
+    bench = Bench()
+    bench.arm()
+    assert _relay(bench, Relay.CLOSED).feed
+    bench.checker.car = Car(mission=Mission.READY, relay=Relay.OPEN)
+    assert bench.send('ana', Kind.GO).refusal == Refusal.NOT_ARMED
+    assert bench.poll().reason == Reason.RELAY_OPENED
+
+
+@pytest.mark.parametrize('last', [Relay.OPEN, Relay.UNKNOWN])
+@pytest.mark.parametrize('go', [True, False])
+def test_a_new_arm_forgets_that_the_relay_was_closed(go, last):
+    bench = Bench()
+    bench.arm()
+    assert _relay(bench, Relay.CLOSED).feed
+    if go:
+        assert bench.send('ana', Kind.GO).state == State.GO
+    bench.send('ben', Kind.STOP, action=1)
+    # The timer opens the relay a moment after the Stop. That is not a fault.
+    assert _relay(bench, Relay.CLOSED, last).reason == Reason.STOP
+    bench.settle('ana')
+    assert bench.send('ana', Kind.ARM).state == State.ARMED
+    # It still reads open for a moment after the Arm. That is not a new opening.
+    assert _relay(bench, Relay.OPEN, Relay.OPEN, Relay.CLOSED).state == State.ARMED
+
+
+@pytest.mark.parametrize('ms, mission, reason', [
+    (-1, Mission.DRIVING, Reason.CLOCK), (301, Mission.DRIVING, Reason.LINK_LOST),
+    (0, Mission.DRIVING, Reason.NO_GO), (0, Mission.READY, Reason.RELAY_OPENED)])
+def test_two_causes_at_one_moment_give_the_first_reason(ms, mission, reason):
+    bench = Bench()
+    bench.arm()
+    epoch = _relay(bench, Relay.CLOSED).epoch
+    bench.checker.car = Car(mission=mission, relay=Relay.OPEN)
+    decision = bench.poll(bench.now + ms)
+    assert (decision.reason, decision.epoch) == (reason, (epoch + 1) % 2**32)  # one latch
+    # A Stop is the newer cause.
+    assert bench.send('ben', Kind.STOP, action=1).reason == Reason.STOP
+
+
 def test_a_go_from_an_earlier_arming_is_refused():
     bench = Bench()
     bench.arm()

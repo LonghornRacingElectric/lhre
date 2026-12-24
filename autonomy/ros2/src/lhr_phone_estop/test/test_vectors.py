@@ -99,7 +99,7 @@ def test_the_transcript():
     checker = Checker(KEYS, Config(config['max_age_ms'], config['settle_ms']),
                       config['start_ns'], random_bytes)
     for step in transcript['steps']:
-        checker.car = Car(mission=Mission[step['mission']])
+        checker.car = Car(mission=Mission[step['mission']], relay=Relay[step['relay']])
         if step['packet'] is not None:
             reply = checker.handle(bytes.fromhex(step['packet']), 'vectors', step['t_ns'])
             assert (reply.hex() if reply else None) == step['reply'], step['note']
@@ -129,6 +129,11 @@ def test_the_file_has_both_new_codes_of_a_car_that_drives():
 def test_the_file_has_the_codes_of_a_relay_that_disagrees(refusal, state, relay, code):
     row = {row['refusal']: row for row in VECTORS['status_packets']}[refusal]
     assert (row['state'], row['relay'], row['bytes'][60:62]) == (state, relay, code)
+
+
+def test_the_file_has_the_code_of_a_relay_that_opened():
+    row = {row['reason']: row for row in VECTORS['status_packets']}['RELAY_OPENED']
+    assert (row['state'], row['relay'], row['bytes'][14:16]) == ('STOPPED', 'OPEN', '06')
 
 
 def test_a_bad_packet_raises_only_badpacket():

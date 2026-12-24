@@ -109,7 +109,7 @@ signature. It sends the reply to the source address of that packet.
 | 4 | 1 | `version` | 1 |
 | 5 | 1 | `kind` | 128 (`STATUS`) |
 | 6 | 1 | `state` | 1 `STOPPED`, 2 `ARMED`, 3 `GO` |
-| 7 | 1 | `reason` | Why the car last stopped: 1 `BOOT`, 2 `STOP`, 3 `LINK_LOST`, 4 `CLOCK`, 5 `NO_GO` |
+| 7 | 1 | `reason` | Why the car last stopped: 1 `BOOT`, 2 `STOP`, 3 `LINK_LOST`, 4 `CLOCK`, 5 `NO_GO`, 6 `RELAY_OPENED` |
 | 8 | 8 | `phone_id` | The phone that this reply is for |
 | 16 | 4 | `session` | Copied from the phone packet |
 | 20 | 4 | `seq` | Copied from the phone packet |
@@ -132,7 +132,7 @@ signature. It sends the reply to the source address of that packet.
 | --- | --- | --- |
 | One or more phones pressed Stop | The newest of them that is not the receiver. If the receiver was the only one, its own name | 1 or more |
 | `LINK_LOST`, and nobody pressed Stop | The active phone whose link was lost | 0 |
-| `BOOT`, `CLOCK` or `NO_GO`, and nobody pressed Stop | Empty: 16 zero bytes | 0 |
+| `BOOT`, `CLOCK`, `NO_GO` or `RELAY_OPENED`, and nobody pressed Stop | Empty: 16 zero bytes | 0 |
 | The state is `ARMED` or `GO` | The active phone. So each phone shows who has control | 0 |
 
 Only a new Arm clears the Stops. So a `BOOT` never names a phone, but a `CLOCK`
@@ -160,7 +160,7 @@ send "unknown" when its last CAN frame for a field is too old.
 **While the mission is unknown, BEVO refuses every Go with `NOT_READY`.** So Go
 cannot work on the car until that CAN message exists. Heartbeats, Arm and Stop
 work without it. **The checks for a car that drives without a Go do not work
-then, because BEVO cannot see it.** While the relay is unknown, its two checks do
+then, because BEVO cannot see it.** While the relay is unknown, its three checks do
 not work either.
 
 A status packet is smaller than the packet it answers, and BEVO never sends
@@ -179,8 +179,11 @@ the format yet. So a draft can also add a code. A receiver drops a packet with a
 code that it does not know. An app that does not know a refusal then drops each
 answer to its Arm or Go, and gets no new challenge. One age limit later, BEVO
 refuses the Arm with `STALE`. After a Go, it stops the car with `LINK_LOST`. Both
-are safe, but the operator sees the wrong reason. So update the apps first, then
-BEVO.
+are safe, but the operator sees the wrong reason.
+
+An app that does not know a `reason` drops each status after that latch. It shows
+`NO LINK` until a Stop changes the reason. That is safe too, but nobody can see why
+the car stopped. So update the apps first, then BEVO.
 
 ## Keys and signatures
 
@@ -291,10 +294,15 @@ BEVO starts in `STOPPED`. `STOPPED` is the latch.
 | any | BEVO's monotonic clock goes back | | `STOPPED`, `CLOCK` |
 | `ARMED` | The car reports `DRIVING` | | `STOPPED`, `NO_GO` |
 | `GO` | The car reports `DRIVING` | The Go is [used up](#a-car-that-drives-without-a-go) | `STOPPED`, `NO_GO` |
+| `ARMED` | The relay reads open | It [read closed](#a-relay-that-opens-while-bevo-feeds) after the Arm | `STOPPED`, `RELAY_OPENED` |
+| `GO` | The relay reads open | | `STOPPED`, `RELAY_OPENED` |
 | `STOPPED` | `ARM` from any paired phone **(c)** | Fresh challenge, current epoch, steady link, the car's last report is not `DRIVING`, and the relay does not read closed | `ARMED`. The sender is the active phone |
 | `ARMED` | `GO` from the active phone **(b)** | Fresh challenge, current epoch, car reports `READY`, and the relay does not read open | `GO` |
 | any | Anything else | | No change |
 
+- **Two causes at one moment.** BEVO gives the first reason of this list that
+  applies: `CLOCK`, `LINK_LOST`, `NO_GO`, `RELAY_OPENED`. Then it reads the packet,
+  so a `STOP` replaces that reason.
 - **Why Arm and Go are separate.** Arm closes the relay, so the spring brake
   releases and the car can become `READY`. Go starts the mission. One command
   for both would start the car at the moment that the brakes release.
@@ -382,6 +390,26 @@ Arm with `RELAY_CLOSED`.
 
 In `ARMED` and `GO`, BEVO feeds, so a closed relay is correct.
 
+## A relay that opens while BEVO feeds
+
+After an Arm, BEVO feeds, so a relay that closed must stay closed. If it opens, the
+brakes hold the car. When it closes again, the car could move, and nobody armed it
+again. So BEVO latches with `RELAY_OPENED`. A checker that hangs for longer than H,
+but for less than `max_age_ms`, also causes this.
+
+- **In `ARMED`, an open relay latches after it read closed.** Before that, "open" is
+  correct, because the relay closes a moment after the Arm.
+- **In `GO`, each open relay latches.** BEVO accepts a Go only while the relay does
+  not read open.
+- **Silence never latches.** If the relay reads closed, then nothing, then open, it
+  opened.
+- **BEVO sees only an opening that is in a report.** An opening between two reports
+  stays invisible.
+- **The sense line needs a filter.** A contact can bounce when it closes. Without a
+  filter, a bounce can look like an opening, and the Arm ends.
+- **ELC must say what the sense line measures.** If it measures the full relay
+  chain, each other stop in that chain also latches BEVO. That is safe.
+
 ## A relay that does not close
 
 In `ARMED`, the relay must close. If it reads open, the brakes hold the car. After
@@ -461,6 +489,7 @@ later change needs no new layout.
 | Revoked key, or a phone that was never paired | Dropped, no reply, counted in the log. Its screen shows `NO LINK` |
 | `mission_manager` missed the Stop, or it stopped after `DRIVING` | The relay is open. Each Arm gets `DRIVING` until the car reports another mission |
 | The relay or the timer failed, and the relay stays closed after a Stop | No feed. Each Arm gets `RELAY_CLOSED` while the relay reads closed. The app shows `STOPPING`, then the [warning](#the-headline-after-a-stop) |
+| The relay opens in `ARMED` or `GO`, and closes again | `RELAY_OPENED`. The car stays stopped until a new Arm |
 | Unknown version or kind, wrong length, `reserved` not 0 | Dropped, no reply, counted in the log |
 | Flood of bad packets | No stored state and at most one log record each second for each reason. If the CPU cannot check them all, good heartbeats go missing and the car stops. The tailnet access rules must let only the phones reach this port |
 | Loss of BEVO power, a crash or a hang | No feeds. The hardware timer opens the relay |
@@ -680,8 +709,9 @@ The port on BEVO must also obey these rules:
    packet to a correct length.
 5. Do not let a slow disk block the loop. Drop log records first.
 6. The feed output must be inactive at boot.
-7. Give the checker each mission report, in order, and call it after each one. If
-   it misses the report between two drives, it sees only one drive.
+7. Give the checker each report of the mission and the relay, in order, and call it
+   after each one. If it misses the report between two drives, it sees only one
+   drive. If it misses an open relay, it does not latch.
 8. Use a clock that never goes back and that also counts while BEVO sleeps. On Linux
    that is `CLOCK_BOOTTIME`. `CLOCK_MONOTONIC` stops during a sleep. An old proof
    then looks fresh after it, and the feed starts again with no new Arm.
@@ -727,9 +757,9 @@ The runs do not prove these parts:
 BEVO does not stop the car in these cases yet. We tried each one with the
 reference checker:
 
-- **The relay opens and closes again in `ARMED` or `GO`.** Nothing latches, so the
-  car can move again with no new Arm. A checker that hangs for longer than H, but
-  for less than `max_age_ms`, also causes this.
+- **The relay opens and closes again between two relay reports.** Nothing latches,
+  so the car can move again with no new Arm. The CAN message can prevent this if it
+  shows each opening in the next report.
 - **The mission becomes silent in `GO`.** The feed goes on, and BEVO cannot see a
   second drive. A number in the CAN message that adds 1 at each drive would show it.
 - **The Go starts no drive, and the mission stays `READY`.** The Go has no time

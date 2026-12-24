@@ -269,13 +269,26 @@ def test_go_is_not_offered_while_the_relay_reads_open(relay):
 def test_a_go_that_meets_an_open_relay_says_why():
     pair = Pair()
     pair.arm()
-    pair.car(Mission.READY, Relay.CLOSED)
+    pair.car(Mission.READY)  # the relay did not report yet
     pair.run(100)
     assert pair.app.press_go(int(pair.now * MS))
     pair.car(Mission.READY, Relay.OPEN)  # measured after the press
     pair.exchange()
     assert pair.app.message == 'GO refused: RELAY_OPEN'
     assert pair.app.mode == Mode.HOLDING
+
+
+def test_a_relay_that_opens_ends_the_hold():
+    pair = Pair()
+    pair.arm()
+    pair.car(Mission.READY, Relay.CLOSED)
+    pair.run(100)
+    assert pair.app.press_go(int(pair.now * MS))
+    pair.car(Mission.READY, Relay.OPEN)
+    pair.exchange()
+    assert pair.app.mode == Mode.IDLE
+    assert pair.screen() == ('STOPPED | RELAY_OPENED, slide to arm | mission READY | '
+                             'GO refused: NOT_ARMED')
 
 
 @pytest.mark.parametrize('press, reason', [('arm', Reason.BOOT), ('go', Reason.LINK_LOST)])
@@ -304,6 +317,31 @@ def test_an_app_that_does_not_know_a_refusal_ends_stopped(monkeypatch, press, re
     assert (decision.state, decision.reason) == (State.STOPPED, reason)
     assert pair.app.message == {
         'arm': 'ARM refused: STALE', 'go': 'GO refused: NOT_ARMED'}[press]
+
+
+def test_an_app_that_does_not_know_a_reason_has_no_link_until_a_stop(monkeypatch):
+    def older(data):
+        status = parse_status(data)
+        if status.reason > Reason.NO_GO:
+            raise BadPacket(Bad.KIND)
+        return status
+
+    monkeypatch.setattr(phone, 'parse_status', older)
+    pair = Pair()
+    pair.arm()
+    for relay in (Relay.CLOSED, Relay.OPEN):
+        pair.car(Mission.READY, relay)
+        pair.exchange()
+    assert pair.bench.checker.poll(int(pair.now * MS)).reason == Reason.RELAY_OPENED
+    pair.run(3000)
+    # Each status has the reason, so the app drops all of them.
+    assert pair.headline() == 'NO LINK'
+    assert not pair.app.slide_arm(int(pair.now * MS))
+    pair.app.press_stop(int(pair.now * MS))
+    pair.run(500)
+    assert pair.screen() == ('STOPPED | STOP BY ana (you), slide to arm | mission READY | '
+                             'STOP CONFIRMED')
+    assert pair.app.slide_arm(int(pair.now * MS))
 
 
 def test_a_refused_go_keeps_the_car_held():
