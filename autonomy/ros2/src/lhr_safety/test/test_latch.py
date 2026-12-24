@@ -1,7 +1,7 @@
 """safety_node's arm / latch / heartbeat / reset decisions."""
 
-from lhr_safety.latch import ARMED_STATES, SafetyLatch
-from lhr_safety.monitors import Fault, SafetyConfig, SafetyMonitor
+from lhr_safety_core import (
+    ARMED_STATES, Fault, SafetyConfig, SafetyLatch, SafetyMonitor)
 
 
 def test_healthy_ticks_beat_and_never_trip():

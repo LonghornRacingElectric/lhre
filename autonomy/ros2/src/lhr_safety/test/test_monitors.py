@@ -2,7 +2,7 @@
 
 import math
 
-from lhr_safety.monitors import Fault, SafetyConfig, SafetyMonitor
+from lhr_safety_core import Fault, SafetyConfig, SafetyMonitor
 import pytest
 
 WHEELBASE = 1.5494

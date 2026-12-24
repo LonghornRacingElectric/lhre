@@ -46,7 +46,7 @@ void SafetyMonitor::on_mission(double now, bool armed, bool driving)
 
 void SafetyMonitor::on_cone_map(double now, std::optional<double> stamp)
 {
-  // !(stamp > 0) also refuses NaN, as monitors.py's "not stamp > 0.0" does.
+  // !(stamp > 0) also refuses NaN.
   if (!stamp || !(*stamp > 0.0) || stamp == cone_map_stamp_) {
     return;
   }

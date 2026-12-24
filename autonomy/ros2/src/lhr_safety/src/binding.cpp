@@ -1,9 +1,5 @@
-// The C++ safety core for Python: the same names and arguments as
-// monitors.py, latch.py and safety_core.py, so test_cpp_core.py runs the
-// Python tests on it unchanged and the parity adapter feeds both cores the
-// same way. Fault is a real IntEnum built from the C++ names, so its codes
-// compare equal to the Python enum's and test_fault_codes_are_stable checks
-// the C++ table.
+// The safety core for Python tests and tools. Fault is a real IntEnum built
+// from the C++ names, so test_fault_codes_are_stable checks the C++ table.
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
@@ -118,7 +114,7 @@ bool set_field(
   return false;
 }
 
-// SafetyConfig(wheelbase_m=..., max_speed_mps=..., **thresholds), like the
+// SafetyConfig(wheelbase_m=..., max_speed_mps=..., **thresholds), like a
 // dataclass: the vehicle numbers are required, any other name is an error.
 SafetyConfig make_config(const py::kwargs & kwargs)
 {
@@ -153,7 +149,7 @@ py::tuple status_tuple(const lhr_safety::Tick & tick)
 
 PYBIND11_MODULE(lhr_safety_core, m)
 {
-  m.doc() = "The C++ safety core: monitors.py, latch.py and safety_core.py's API on the C++ port.";
+  m.doc() = "The safety node's core: its checks, its latch and what joins them.";
 
   py::list members;
   for (std::size_t code = 0; code < lhr_safety::kFaultNames.size(); ++code) {
@@ -193,7 +189,7 @@ PYBIND11_MODULE(lhr_safety_core, m)
       py::arg("vy"), py::arg("yaw_rate"), py::arg("var_x"), py::arg("var_y"))
     .def("on_steering", &SafetyMonitor::on_steering, py::arg("now"), py::arg("angle"))
     .def("check", &SafetyMonitor::check, py::arg("now"))
-    // test_monitors.py reads the Python monitor's private attribute.
+    // Only test_monitors.py reads it, hence the underscore.
     .def_property_readonly("_last_cone_map", &SafetyMonitor::last_cone_map);
 
   using lhr_safety::Decision;

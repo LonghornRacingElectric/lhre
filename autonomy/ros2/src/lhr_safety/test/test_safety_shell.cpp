@@ -1,12 +1,14 @@
-// The shell: the Python node's parameters (names, types, defaults), the
-// vehicle numbers in its config, the topics it subscribes to, message
+// The shell: the node's parameters (names, types, defaults), the vehicle
+// numbers in its config, the topics it subscribes to, message
 // decoding, and handlers through to a published tick. Nothing spins an
 // executor or waits on discovery. use_sim_time with no /clock holds the
-// node's time at zero, so every input is fresh and every output exact.
+// node's time at zero until a test moves it, so every output is exact.
 #include <gtest/gtest.h>
+#include <rcl/time.h>
 
 #include <ackermann_msgs/msg/ackermann_drive_stamped.hpp>
 #include <cmath>
+#include <cstdint>
 #include <lhr_vehicle/vehicle.hpp>
 #include <limits>
 #include <map>
@@ -41,7 +43,7 @@ protected:
   }
 };
 
-TEST_F(SafetyShellTest, DeclaresThePythonNodesParametersAndNoOthers)
+TEST_F(SafetyShellTest, DeclaresItsParametersAndNoOthers)
 {
   SafetyShell shell(sim_time());
   EXPECT_EQ(shell.get_name(), std::string("safety_node"));
@@ -134,7 +136,7 @@ TEST_F(SafetyShellTest, TakesParameterOverrides)
 
 TEST_F(SafetyShellTest, RefusesARateThatIsNotPositive)
 {
-  // The Python node dies on 1.0 / 0 too; neither can run without a tick.
+  // The node cannot run without a tick.
   EXPECT_THROW(SafetyShell(sim_time({{"rate_hz", 0.0}})), std::invalid_argument);
   EXPECT_THROW(SafetyShell(sim_time({{"rate_hz", -5.0}})), std::invalid_argument);
 }
@@ -226,7 +228,7 @@ TEST(NewestConeStamp, TakesTheNewestAddMarkerOnly)
   EXPECT_EQ(*newest_cone_stamp(map), 2.0 + 250000000.0 * 1e-9);
 }
 
-TEST(StatusMessage, FillsWhatThePythonNodePublishes)
+TEST(StatusMessage, FillsEveryField)
 {
   const Tick latched{
     Decision{
@@ -349,6 +351,133 @@ TEST_F(SafetyShellTest, ReadsTheVarianceFromThePoseCovarianceDiagonal)
     shell.on_odom(odom);
     EXPECT_EQ(shell.tick().live == Fault::EKF_DIVERGED, diverges) << "covariance[" << index << "]";
   }
+}
+
+// Moves the node's clock, which has no /clock publisher here.
+void set_time(SafetyShell & shell, double seconds)
+{
+  const auto now_ns = static_cast<rcl_time_point_value_t>(std::llround(seconds * 1e9));
+  ASSERT_EQ(rcl_set_ros_time_override(shell.get_clock()->get_clock_handle(), now_ns), RCL_RET_OK);
+}
+
+// Every stream of a car that drives straight at 5 m/s, except the silent one.
+void feed_driving(
+  SafetyShell & shell, double seconds, const std::string & silent,
+  const sensor_msgs::msg::Imu & imu = sensor_msgs::msg::Imu())
+{
+  using visualization_msgs::msg::Marker;
+  if (silent != "lidar") {
+    shell.on_lidar(std::make_shared<const sensor_msgs::msg::PointCloud2>());
+  }
+  if (silent != "cones") {
+    visualization_msgs::msg::MarkerArray map;
+    map.markers.push_back(
+      marker(Marker::ADD, 1, static_cast<std::uint32_t>(std::llround(seconds * 1e8))));
+    shell.on_cones(map);
+  }
+  if (silent != "imu") {
+    shell.on_imu(imu);
+  }
+  if (silent != "wheels") {
+    shell.on_wheels(std::make_shared<const sensor_msgs::msg::JointState>());
+  }
+  if (silent != "command") {
+    shell.on_command(ackermann_msgs::msg::AckermannDriveStamped{});
+  }
+  if (silent != "steering") {
+    sensor_msgs::msg::JointState measured;
+    measured.position = {0.0};
+    shell.on_steering(measured);
+  }
+  if (silent != "odom") {
+    nav_msgs::msg::Odometry odom;
+    odom.twist.twist.linear.x = 5.0;
+    shell.on_odom(odom);
+  }
+  if (silent != "status") {
+    shell.on_status(state("DRIVING"));
+  }
+}
+
+TEST_F(SafetyShellTest, AStreamThatStopsTripsItsOwnCheck)
+{
+  // Each handler is the only path from its topic to a check (#126, #127).
+  const std::vector<std::pair<std::string, Fault>> cases = {
+    {"none", Fault::NONE},
+    {"lidar", Fault::LIDAR_STALE},
+    {"cones", Fault::PERCEPTION_STALE},
+    {"imu", Fault::IMU_STALE},
+    {"wheels", Fault::WHEEL_STALE},
+    {"command", Fault::CMD_STALE},
+    {"steering", Fault::STEER_TRACKING},
+    {"odom", Fault::ODOM_STALE},
+    {"status", Fault::MISSION_STALE}};
+  for (const auto & [silent, fault] : cases) {
+    SafetyShell shell(sim_time());
+    feed_driving(shell, 0.0, "none");
+    Fault first = shell.tick().live;
+    for (int step = 1; step <= 30 && first == Fault::NONE; ++step) {
+      const double seconds = 0.1 * step;
+      set_time(shell, seconds);
+      feed_driving(shell, seconds, silent);
+      first = shell.tick().live;
+    }
+    EXPECT_EQ(first, fault) << silent;
+  }
+}
+
+TEST_F(SafetyShellTest, ARepublishedMapIsNotAFreshOne)
+{
+  // odom_nan_v8_r2: fusion relays the detector's stamp, so the same map again
+  // is not a new one. A snapshot of deletions alone carries no map.
+  using visualization_msgs::msg::Marker;
+  SafetyShell shell(sim_time());
+  feed_driving(shell, 0.0, "none");
+  visualization_msgs::msg::MarkerArray same;
+  same.markers = {marker(Marker::DELETEALL, 0, 0), marker(Marker::ADD, 1, 0)};
+  visualization_msgs::msg::MarkerArray deletions;
+  deletions.markers = {marker(Marker::DELETE, 21, 0)};
+  for (int step = 1; step <= 11; ++step) {
+    const double seconds = 0.1 * step;
+    set_time(shell, seconds);
+    feed_driving(shell, seconds, "cones");
+    shell.on_cones(same);
+    shell.on_cones(deletions);
+    EXPECT_EQ(shell.tick().live, step < 11 ? Fault::NONE : Fault::PERCEPTION_STALE) << seconds;
+  }
+  feed_driving(shell, 1.1, "none");
+  EXPECT_EQ(shell.tick().live, Fault::NONE);
+}
+
+TEST_F(SafetyShellTest, TheYawRuleReadsTheGyrosYawAxis)
+{
+  SafetyShell shell(sim_time({{"require_steer_measurement", false}}));
+  sensor_msgs::msg::Imu imu;
+  imu.angular_velocity.x = 3.0;
+  imu.angular_velocity.y = 2.0;
+  Tick tick;
+  for (int step = 0; step <= 30; ++step) {
+    const double seconds = 0.1 * step;
+    set_time(shell, seconds);
+    // Straight ahead until 1.5 s, then the car yaws with the wheels straight.
+    imu.angular_velocity.z = step <= 15 ? 0.0 : 1.0;
+    feed_driving(shell, seconds, "steering", imu);
+    tick = shell.tick();
+    if (step <= 15) {
+      ASSERT_EQ(tick.live, Fault::NONE) << seconds;
+    }
+  }
+  EXPECT_EQ(tick.live, Fault::STEER_TRACKING);
+}
+
+TEST_F(SafetyShellTest, TheConeMapSubscriptionHasThePlannersQos)
+{
+  // A latched map reaches a late subscriber.
+  SafetyShell shell(sim_time());
+  const auto info = shell.get_subscriptions_info_by_topic("/lhr/sensor/cones_detected");
+  ASSERT_EQ(info.size(), 1U);
+  EXPECT_EQ(info[0].qos_profile().durability(), rclcpp::DurabilityPolicy::TransientLocal);
+  EXPECT_EQ(info[0].qos_profile().reliability(), rclcpp::ReliabilityPolicy::Reliable);
 }
 
 }  // namespace

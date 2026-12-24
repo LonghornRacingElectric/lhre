@@ -106,13 +106,10 @@ is stuck at, and no check can see it. The fault tools time `steer_freeze`
 from when the command first moves `steer_angle_tol_rad` off the frozen
 angle, as well as from the injection.
 
-The checks live in
-[`monitors.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_safety/lhr_safety/monitors.py)
-and what the node does with them in
-[`latch.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_safety/lhr_safety/latch.py),
-both without ROS imports, so `test/test_monitors.py` and `test/test_latch.py`
-exercise them directly. The node only feeds them messages and publishes the
-result.
+The checks live in `monitors.hpp` and what the node does with them in
+`latch.hpp`, both without ROS, so `test/test_monitors.py` and
+`test/test_latch.py` exercise them directly. The shell only feeds them
+messages and publishes the result.
 
 ## What a trip does
 
@@ -153,54 +150,46 @@ ros2 topic pub --once -w 2 /lhr/mission/reset std_msgs/msg/Bool "{data: true}"
 | `/lhr/safety/status` | `diagnostic_msgs/DiagnosticStatus` | Every tick: `OK` or `ERROR` and the latched (else live) fault name, plus `code`, `latched`, `live`, `heartbeat`, `mission_state` values |
 | `/lhr/mission/emergency` | `std_msgs/Bool` | `true` every tick while latched |
 
-The fault codes (`Fault` in `monitors.py`) are what the CAN heartbeat will
+The fault codes (`Fault` in `monitors.hpp`) are what the CAN heartbeat will
 carry once the message set is agreed with Electronics, so they are
 append-only: never renumber or reuse one.
 
-## C++ node
+## Code layout
 
-`safety_node_cpp` is the C++ port
-([#380](https://github.com/LonghornRacingElectric/lhre/issues/380)) and runs
-by default; `safety_impl:=python` on the Gazebo launch runs the Python
-`safety_node` it replaced, which stays installed until
-[#382](https://github.com/LonghornRacingElectric/lhre/issues/382). Both take
-the node name `safety_node`, the same topics, QoS and parameters, and read
-the vehicle numbers from `autonomy.yml` (the C++ through
-`lhr_vehicle::load_vehicle()`). The layout is the porting guide's
-([cpp-port.md](../../../docs/plans/cpp-port.md)):
+`safety_node_cpp` is the node, named `safety_node`. It is a C++ core in a
+component shell
+([ADR-020](../../../../docs/architecture/020-cpp-node-packages.md)), and reads
+the vehicle numbers from `autonomy.yml` through `lhr_vehicle::load_vehicle()`:
 
-| Piece | Python | C++ |
-|---|---|---|
-| Checks | `monitors.py` | `monitors.hpp`, `src/monitors.cpp` |
-| Latch | `latch.py` | `latch.hpp`, `src/latch.cpp` |
-| Glue: mission state, tick, reset, status text | `safety_core.py` | `safety_core.hpp`, `src/safety_core.cpp` |
-| ROS | `safety_node.py` | `safety_shell.hpp`, `src/safety_shell.cpp` |
-| Binding | | `src/binding.cpp` (`lhr_safety_core`) |
+| Piece | Files |
+|---|---|
+| Checks | `monitors.hpp`, `src/monitors.cpp` |
+| Latch | `latch.hpp`, `src/latch.cpp` |
+| Glue: mission state, tick, reset, status text | `safety_core.hpp`, `src/safety_core.cpp` |
+| ROS | `safety_shell.hpp`, `src/safety_shell.cpp` |
+| Binding | `src/binding.cpp` (`lhr_safety_core`) |
 
-The C++ is a line-for-line port, kept that way so parity is exact: no
-tolerances. The core builds with `-ffp-contract=off`, since GCC on aarch64
-would otherwise fuse a multiply and an add into one FMA where Python rounds
-twice. The one difference left is `math.hypot`, which CPython computes
-itself while C++ calls the C library; the two can differ in the last bit,
-which only matters for a speed or a fence distance exactly on its threshold.
-
-The glue that used to sit in `safety_node.py` (the mission state, what a
-tick does, the status text) moved into `SafetyCore` so the parity harness
-compares everything the node decides, not only the checks. The Python node's
-outputs didn't change.
+The core builds with `-ffp-contract=off`, since GCC on aarch64 would
+otherwise fuse a multiply and an add into one FMA, and the Jetson would then
+round differently from the PCs.
 
 ### Parity
 
-`lhr_safety.parity:SafetyAdapter` feeds both `SafetyCore`s every message the
-node subscribes to and compares each tick: emergency, heartbeat, the fault
-shown and live, and the status text. Gate and fault-matrix bags hold the
-node's inputs only if recorded with them:
+`lhr_safety.parity:SafetyAdapter` feeds the core every message the node
+subscribes to and returns each tick: emergency, heartbeat, the fault shown
+and live, and the status text. Use it to show that a change to the core
+keeps its outputs: record them before the change and compare after it.
+Gate and fault-matrix bags hold the node's inputs only if recorded with
+them:
 
 ```bash
 RECORD_TOPICS="/lhr/lidar/points /lhr/imu/data /lhr/sensor/wheel_speeds /lhr/vehicle/cmd /lhr/vehicle/steering_measured /lhr/mission/status" \
   ../testing/tools/gate/run_gate.sh
 ros2 run lhr_cpp parity --adapter lhr_safety.parity:SafetyAdapter --sim-time \
-  --params safety_params.yaml --bag <run>/bag
+  --params safety_params.yaml --bag <run>/bag --record before.json
+# Change the core and build, then:
+ros2 run lhr_cpp parity --adapter lhr_safety.parity:SafetyAdapter --sim-time \
+  --params safety_params.yaml --bag <run>/bag --reference before.json
 ```
 
 `--params` holds the node's parameters for that run, from its `args.txt`:
@@ -208,9 +197,10 @@ ros2 run lhr_cpp parity --adapter lhr_safety.parity:SafetyAdapter --sim-time \
 fusion on; skidpad keeps the default) and any `safety_*` threshold the run
 set, such as the fault matrix's `geofence` case. `/lhr/mission/reset` isn't
 an input: gated runs never publish it, and the harness refuses a bag
-without an input topic. The unit tests cover reset on both cores.
-`autonomy/testing/2026-12-04-safety-cpp-port/` has the script that ran this
-over every gate and fault-matrix bag, and the results.
+without an input topic. The unit tests cover reset.
+[The 12/4 port campaign](../../../testing/2026-12-04-safety-cpp-port/README.md)
+compared this core with the Python node that it replaced, over every gate and
+fault-matrix bag.
 
 ## Running
 
@@ -247,7 +237,7 @@ arguments:
 - `monitor_imu` and `monitor_wheels` follow `estimator`: only the EKF reads
   the IMU and the wheel speeds, and the wheel speeds only exist under it.
 - `rate_hz` (20) is the check and heartbeat rate, not a threshold; the
-  timeouts are what get tuned. The C++ node refuses a rate outside 10 Hz to
+  timeouts are what get tuned. The node refuses a rate outside 10 Hz to
   1 kHz. Below 10 Hz a tick can't trip a check within the 0.2 s the fault
   matrix allows past its timeout, or keep heartbeat gaps under the 0.25 s that
   `mission_manager` and the watchdog accept. Above 1 kHz the timer fires about
@@ -316,20 +306,21 @@ colcon test-result --verbose
 
 This package's own tests:
 
-- `test_monitors.py`, `test_latch.py` and `test_safety_core.py` are the
-  cases, and `test_cpp_core.py` runs all three again on the C++ core through
-  the binding, so a case added to them runs on both.
-- The gtests `test_monitors`, `test_latch` and `test_safety_core` port the
-  same cases to C++, so they also run under ASan, UBSan and TSan
-  (`scripts/sanitize.sh`). `test_safety_shell` checks the shell: the Python
-  node's 28 parameters by name, type and default and no others, the vehicle
+- `test_monitors.py`, `test_latch.py` and `test_safety_core.py` run on the
+  core through the binding.
+- The gtests `test_monitors`, `test_latch` and `test_safety_core` have the
+  same cases in C++, so they also run under ASan, UBSan and TSan
+  (`scripts/sanitize.sh`). `test_safety_shell` checks the shell: the node's
+  28 parameters by name, type and default and no others, the vehicle
   numbers, which topics each check subscribes to, cone-map and covariance
   decoding, the status text, and handlers through to a tick.
+- `test_parity.py` replays three synthetic runs and compares them with
+  `parity_golden.json`, recorded from the Python core before its removal
+  ([golden files](../lhr_cpp/README.md#golden-files)).
 
 `lhr_gazebo`'s `test_safety_launch.py` checks the launch defaults, overrides
-and types against the node, that `safety_impl` picks the executable and
-leaves the parameters alone, and that it watches the planner's cone topic in
-each branch on both implementations (`test_skidpad_launch.py` for the
+and types against the node, and that it watches the planner's cone topic in
+each branch (`test_skidpad_launch.py` for the
 skidpad planner's), and `lhr_mission_manager`'s
 `test_state_machine.py` covers the emergency and reset transitions.
 `lhr_mission_manager`'s `test_safety_settle.py` and `lhr_gazebo`'s
