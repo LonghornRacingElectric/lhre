@@ -1,27 +1,25 @@
 """Keep Gazebo's detector defaults and verify typed detector overrides."""
 
 import importlib.util
-import json
 from pathlib import Path
 
 from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
+from lhr_cpp import component
+from lhr_lidar_cone_detector.replay import DetectorReplay
 from lhr_lidar_sim.sensor import MountPose
-from lhr_perception.lidar_cone_detector import LidarConeDetector
 from nav_msgs.msg import Odometry
 import numpy as np
 import pytest
-import rclpy
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header
 
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
 @pytest.mark.parametrize('override', [False, True])
-@pytest.mark.parametrize('impl', ['python', 'cpp'])
-def test_gazebo_detector_defaults_and_overrides(perception, override, impl, monkeypatch):
+def test_gazebo_detector_defaults_and_overrides(perception, override, monkeypatch):
     path = Path(__file__).parents[1] / 'launch/gazebo_demo.launch.py'
     spec = importlib.util.spec_from_file_location('gazebo_detector_launch', path)
     module = importlib.util.module_from_spec(spec)
@@ -33,7 +31,7 @@ def test_gazebo_detector_defaults_and_overrides(perception, override, impl, monk
     for action in module.generate_launch_description().entities:
         if isinstance(action, DeclareLaunchArgument):
             action.execute(context)
-    context.launch_configurations.update(perception=perception, detector_impl=impl)
+    context.launch_configurations.update(perception=perception)
     expected = {
         'ground_z_min': 0.15, 'ground_z_max': 1.05, 'min_cluster_points': 1,
         'dedup_radius': 1.5, 'max_cluster_points': 50, 'stack_window_sec': 0.0,
@@ -56,41 +54,31 @@ def test_gazebo_detector_defaults_and_overrides(perception, override, impl, monk
     if perception == 'sim':
         assert not detectors
         return
-    assert detectors[0].node_executable == (
-        'lidar_cone_detector_cpp' if impl == 'cpp' else 'lidar_cone_detector')
+    assert detectors[0].node_executable == 'lidar_cone_detector_cpp'
     params = evaluate_parameters(context, detectors[0]._Node__parameters)[0]
     for name, value in expected.items():
         assert params[name] == value
         assert type(params[name]) is type(value)
-    args = ['--ros-args']
-    # Do not bind these tests to a simulated clock that is not running.
-    params['use_sim_time'] = False
-    for name, value in params.items():
-        args += ['-p', f'{name}:={json.dumps(value)}']
-    rclpy.init(args=args)
-    detector = LidarConeDetector()
-    try:
-        for name, value in expected.items():
-            assert detector.get_parameter(name).value == value
-        if not override:
-            # Use Gazebo's generated frame without inserting a mount TF: the
-            # detector places the cloud at autonomy.yml's mount. Ground is
-            # rejected; a point 0.25 m up is retained.
-            odom = Odometry()
-            odom.header.frame_id, odom.child_frame_id = 'map', 'base_link'
-            odom.header.stamp.sec = 10
-            odom.pose.pose.orientation.w = 1.0
-            detector._odom_cb(odom)
-            header = Header(frame_id='fsae_vehicle/chassis/lidar')
-            header.stamp.sec = 10
-            mount = MountPose()
-            base = np.array([[8., 2., 0.], [8., -2., 0.25]])
-            sensor = (base - [mount.x_m, mount.y_m, mount.z_m]) @ mount.rotation()
-            cloud = point_cloud2.create_cloud_xyz32(header, sensor.tolist())
-            detector._cloud_cb(cloud)
-            detector._process()
-            assert len(detector._cone_map) == 1
-            assert detector._cone_map[0][:2] == pytest.approx((8.0, -2.0))
-    finally:
-        detector.destroy_node()
-        rclpy.shutdown()
+    started = component.start('lhr_lidar_cone_detector', params).parameters
+    for name, value in expected.items():
+        assert started[name] == value
+    if override:
+        return
+    # Use Gazebo's generated frame without inserting a mount TF: the
+    # detector places the cloud at autonomy.yml's mount. Ground is
+    # rejected; a point 0.25 m up is retained.
+    detector = DetectorReplay(params)
+    odom = Odometry()
+    odom.header.frame_id, odom.child_frame_id = 'map', 'base_link'
+    odom.header.stamp.sec = 10
+    odom.pose.pose.orientation.w = 1.0
+    detector.on_odom(odom)
+    header = Header(frame_id='fsae_vehicle/chassis/lidar')
+    header.stamp.sec = 10
+    mount = MountPose()
+    base = np.array([[8., 2., 0.], [8., -2., 0.25]])
+    sensor = (base - [mount.x_m, mount.y_m, mount.z_m]) @ mount.rotation()
+    detector.on_cloud(point_cloud2.create_cloud_xyz32(header, sensor.tolist()))
+    assert detector.process()
+    assert len(detector.core.cone_map) == 1
+    assert detector.core.cone_map[0][:2] == pytest.approx((8.0, -2.0))

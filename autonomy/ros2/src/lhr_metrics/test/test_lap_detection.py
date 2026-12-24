@@ -8,7 +8,7 @@ from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 from geometry_msgs.msg import PoseStamped
 from lhr_metrics.course import footprint_extent, vehicle_boxes
 from lhr_metrics.metrics_node import MetricsNode, OUTCOME_QOS, OUTCOME_TOPIC
-from lhr_mission_manager.mission_manager_node import MissionManager
+from lhr_mission_manager.parity import MissionAdapter
 from lhr_trackgen.cone_geometry import CONE_SPECS
 from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry, Path
@@ -190,41 +190,44 @@ def test_contact_in_the_finishing_sample_invalidates_the_lap_and_says_so(
         outcome, row['lap_invalid_reason'])
 
 
-def test_full_square_with_rolling_planner_and_mission_agreement(metrics):
+def test_full_square_with_rolling_planner_and_mission_agreement(metrics, monkeypatch):
     metrics._reference_cb(reference())
     sha = metrics._reference.sha256
     metrics._reference_cb(reference([(x+100., y) for x, y in SQUARE]))
     assert metrics._reference.sha256 == sha
-    mission = MissionManager()
+    adapter = MissionAdapter({})
+    mission = adapter.core()
     planner = metrics.create_publisher(Path, '/lhr/track/centerline', 10)
+    # The mission core gets each lap flag that metrics publishes, as the node's
+    # subscription would deliver it (test_mission_shell.cpp checks that topic).
+    assert metrics._lap_pub.topic_name == adapter.inputs['lap_complete']
+    publish_lap = metrics._lap_pub.publish
+
+    def forward_lap(message):
+        publish_lap(message)
+        mission.feed('lap_complete', adapter.decode('lap_complete', message), 0)
+
+    monkeypatch.setattr(metrics._lap_pub, 'publish', forward_lap)
     try:
         initial = Path()
         initial.poses.append(PoseStamped())
-        mission._centerline_cb(initial)
-        mission._tick()
-        mission._go_cb(Bool(data=True))
-        mission._tick()
-        assert mission._core.state == 'DRIVING'
+        mission.feed('centerline', adapter.decode('centerline', initial), 0)
+        mission.tick(0)
+        mission.feed('go', True, 0)
+        assert mission.tick(0)['state'] == 'DRIVING'
         metrics._status_cb(String(data='DRIVING'))
-        deadline = time.monotonic() + 3.
-        while metrics._lap_pub.get_subscription_count() == 0 and time.monotonic() < deadline:
-            rclpy.spin_once(mission, timeout_sec=.01)
-        assert metrics._lap_pub.get_subscription_count() > 0
         for index, (x, y) in enumerate(circuit()):
             moving = PoseStamped()
             moving.pose.position.x, moving.pose.position.y = x, y
             planner.publish(Path(poses=[moving]))
             message = odom(x, y, 10.+index*.2)
-            mission._odom_cb(message)
+            mission.feed('odom', adapter.decode('odom', message), 0)
             metrics._odom_cb(message)
             if index < 40:
                 assert not metrics._lap_completed
-                assert not mission._core.lap_complete
-        deadline = time.monotonic() + 3.
-        while not mission._core.lap_complete and time.monotonic() < deadline:
-            rclpy.spin_once(mission, timeout_sec=.01)
-        assert metrics._lap_completed and mission._core.lap_complete
-        assert mission._core.state == 'DRIVING'
+                assert not mission.core.lap_complete
+        assert metrics._lap_completed and mission.core.lap_complete
+        assert mission.tick(0)['state'] == 'DRIVING'
         assert metrics._cte.max_cte == pytest.approx(0., abs=1e-10)
         row = metrics._build_row()
         assert float(row['lap_time_s']) == pytest.approx(8.)
@@ -235,12 +238,10 @@ def test_full_square_with_rolling_planner_and_mission_agreement(metrics):
         assert float(row['lap_progress_m']) == pytest.approx(40.)
         assert not row['lap_invalid_reason']
         # A verified flag may finish the mission only after it stops.
-        mission._odom_cb(odom(0., 0., 18.2, speed=0.))
-        mission._tick()
-        assert mission._core.state == 'FINISHED'
+        mission.feed('odom', adapter.decode('odom', odom(0., 0., 18.2, speed=0.)), 0)
+        assert mission.tick(0)['state'] == 'FINISHED'
     finally:
         metrics.destroy_publisher(planner)
-        mission.destroy_node()
 
 
 def test_false_early_return_and_index_coverage_changes_do_not_count(metrics):

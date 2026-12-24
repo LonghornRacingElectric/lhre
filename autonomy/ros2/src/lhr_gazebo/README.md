@@ -280,27 +280,16 @@ LiDAR perception, and name no plant, so they run the Gazebo plant.
 Combined-source launch tests check both truth/EKF modes, the caster's clean
 plant pose, single cloud ownership, classified planner input and side fallback.
 
-With `estimator:=ekf`, both perception modes use the C++ EKF by default.
-Set `ekf_impl:=python` to select the Python EKF. See
-[the estimator README](../lhr_state_estimation/README.md) for parity and timing.
+With `estimator:=ekf`, both perception modes run
+[the EKF](../lhr_state_estimation/README.md).
 
-## Detector implementation
+## Detector
 
-`detector_impl:=cpp` is the default. It runs
-[lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md).
-Select `detector_impl:=python` to run the Python node.
-Both implementations use the same node name, parameters, topics and quality of service (QoS).
-The switch applies to both cloud sources in `perception:=lidar`.
-`perception:=sim` starts no detector.
+`perception:=lidar` runs
+[lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md) with both
+cloud sources. `perception:=sim` starts no detector.
 
-```bash
-ros2 launch lhr_gazebo gazebo_demo.launch.py perception:=lidar detector_impl:=python
-```
-
-C++ became the default after it passed the gate and the Jetson AGX Orin checks
-([acceptance](../lhr_lidar_cone_detector/README.md#acceptance)).
-
-Set `trace_replay_lineage:=true` to log source stamps from the C++ detector,
+Set `trace_replay_lineage:=true` to log source stamps from the detector,
 track builder, skidpad planner, and pursuit during a replay. The default
 leaves tracing disabled.
 
@@ -495,19 +484,13 @@ unless told `foxglove:=false`. The launch file's own default stays `false`,
 so the gate and fault runners stay off the bridge. See the workspace
 [README](../../README.md) for all launch arguments and topic diagrams.
 
-`mission_impl` picks the mission manager's implementation in both perception
-branches: `cpp` (the default, the C++ port from #379) or `python`, with the
-same node name, topics and parameters. See
-[lhr_mission_manager](../lhr_mission_manager/README.md).
-
-`track_builder_impl` does the same for the track builder in both perception
-branches: `cpp` (the default, the C++ port from #376) or `python`. See
-[lhr_track_builder](../lhr_track_builder/README.md#c-node).
-
-`pursuit_impl` picks the pure pursuit controller's implementation in both
-perception branches: `cpp` (the default, the C++ port from #377) or
-`python`, with the same node name, topics and parameters. See
-[lhr_control](../lhr_control/README.md#python-and-c-nodes).
+Both perception branches run
+[lhr_mission_manager](../lhr_mission_manager/README.md),
+[lhr_track_builder](../lhr_track_builder/README.md) and
+[lhr_control](../lhr_control/README.md). There is no launch switch for a
+Python version of a node, and `ros2 launch` does not warn about an argument
+that a launch file does not declare. So an old `*_impl:=python` argument
+does nothing.
 
 ## Mid-360 cloud source and Foxglove
 
@@ -692,9 +675,6 @@ brakes the car in the exit lane once the nose crosses the finish:
 
 ## Skidpad
 
-The [C++ skidpad planner](../lhr_skidpad_planner/README.md) is the default.
-Select the Python planner with `skidpad_planner_impl:=python`.
-
 `worlds/skidpad_seed1.sdf` is the [rules skidpad](../lhr_trackgen/README.md#skidpad),
 generated with `generate_world.py --style skidpad`, with the car staged on
 the entry lane, its foremost part 15 m before the timing line. The gate
@@ -707,7 +687,7 @@ launch, as with acceleration:
 ```
 
 In either perception branch the skidpad mission starts the
-[skidpad planner](../lhr_track_builder/README.md#skidpad-planning) instead of
+[skidpad planner](../lhr_skidpad_planner/README.md#skidpad-planning) instead of
 `track_builder`: it fits the layout from staging, then drives 2 right and
 2 left laps and exits; the mission manager counts the laps and completes on
 the finish line; metrics scores the run on the
@@ -854,9 +834,7 @@ The matrix runner and scoring are in
 on stale odometry, commands or LiDAR, a diverged EKF, a planner cone map
 that stops advancing, leaving the geofence, or a measured steering angle
 that does not follow the command. It is off by default while the thresholds
-are tuned; each one is a `safety_*` launch argument. `safety_impl` picks
-the implementation: `cpp` (the default, the C++ port from #380) or `python`,
-with the same node name, topics and parameters. See
+are tuned; each one is a `safety_*` launch argument. See
 [lhr_safety](../lhr_safety/README.md).
 
 With safety on, the mission manager also waits for the safety heartbeat to
@@ -979,10 +957,8 @@ Opt into labeled blue/yellow/orange candidate regions:
 
 `enable_camera_color_classifier` defaults to `false` and requires
 `enable_stereo_camera:=true`. It starts
-`camera_color_classifier` in either perception mode and with either estimator.
-`color_classifier_impl` picks the classifier: `cpp` (the default) or `python`
-([lhr_camera_color_classifier](../lhr_camera_color_classifier/README.md)),
-with the same node name and parameters.
+[`camera_color_classifier`](../lhr_camera_color_classifier/README.md)
+in either perception mode and with either estimator.
 The master Foxglove layout's Perception tab shows
 `/lhr/perception/cone_colors/debug_image` through its `/compressed` copy,
 which `foxglove:=true` publishes. It receives no frames until classification
@@ -1035,13 +1011,10 @@ For example, add `fusion_pixel_margin:=3 fusion_max_color_range_m:=12`.
 without a usable camera match, the timer republishes the LiDAR fallback even
 without a new map. Missing/ambiguous matches use the current LiDAR side sooner.
 See the [fusion contract and complete parameter table](../lhr_perception/README.md#cameralidar-inspection-map).
-`fusion_impl` picks the fusion node: `cpp` (the default) or `python`
-([lhr_camera_lidar_fusion](../lhr_camera_lidar_fusion/README.md)), with the same node name, parameters and remappings.
 Launch tests cover disabled behavior, invalid combinations, and typed defaults
-and overrides with both estimators. The tests that start a fusion node, and the
-synthetic image/TF/DDS-to-planner integration, use the Python node.
-`test_fusion_launch.py` checks that the C++ node gets the same parameters, and
-its [shell gtest](../lhr_camera_lidar_fusion/README.md#tests) covers its topics,
+and overrides with both estimators. The synthetic image-and-TF-to-planner
+integration runs the fusion and track builder cores on messages. The node's
+[shell gtest](../lhr_camera_lidar_fusion/README.md#tests) covers its topics,
 TF and timer. These tests run in the isolated Docker environment. Manual camera-color and autocross/EKF visuals were also
 confirmed; the [validation record](#fusion-planner-validation-2026-11-01) states
 the remaining limits.

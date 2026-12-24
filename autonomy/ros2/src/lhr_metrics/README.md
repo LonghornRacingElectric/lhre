@@ -307,7 +307,7 @@ the rules layout instead ([#114](https://github.com/LonghornRacingElectric/lhre/
   mission's FINISHED, which the mission manager reaches only after counting
   2 right then 2 left laps.
 - That FINISHED is not taken on trust. The planner and the mission manager
-  count laps with the same `SkidpadLaps`, so a bug there would pass both.
+  count laps with copies of one state machine, so a bug there would pass both.
   `SkidpadTruthLaps` counts again on the scored odometry, which is truth
   (the world sits at the origin, so the map frame is the layout frame), and
   another way: from positions only, a lap is a forward crossing of the

@@ -79,10 +79,12 @@ Node cleanup tolerates an already-stopped ROS context after launch shutdown.
 
 ## Skidpad
 
-`skidpad_geometry.py` is the one copy of the skidpad layout. The world
-generator, `publish_cones`, the skidpad planner, the mission manager's lap
-count and the metrics all read it, so they agree on one course. Its frame:
-the origin on the timing line midway between the circle centers, +x toward
+`skidpad_geometry.py` is the reference for the skidpad layout. The world
+generator, `publish_cones` and the metrics read it. The skidpad planner and
+the mission manager have its numbers and `SkidpadLaps` in C++
+([`skidpad_laps.hpp`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_mission_manager/include/lhr_mission_manager/skidpad_laps.hpp)),
+and `lhr_mission_manager`'s `test_cpp_skidpad.py` compares the two, so they
+agree on one course. Its frame: the origin on the timing line midway between the circle centers, +x toward
 the right circle's center, +y the way the car crosses the line on every lap.
 
 | What | Value | Source |
