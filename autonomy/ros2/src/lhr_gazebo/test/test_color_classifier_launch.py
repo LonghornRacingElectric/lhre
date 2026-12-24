@@ -68,6 +68,9 @@ def test_color_classifier_launch(perception, estimator, enabled, override, monke
     for name, value in params.items():
         # Launch evaluates arrays as tuples; ROS CLI values need YAML sequences.
         ros_args.extend(['-p', f'{name}:={json.dumps(value)}'])
+    # The Python node stands in to start. The C++ node gets the same parameters
+    # (test_color_classifier_switch_preserves_contract), and its shell gtest pins
+    # their types.
     rclpy.init(args=ros_args)
     node = None
     try:
