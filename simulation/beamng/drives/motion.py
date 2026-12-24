@@ -37,15 +37,6 @@ def rotation_vector(r):
     return axis if s < 1e-9 else axis * angle / s
 
 
-def rotation_matrix(v):
-    angle = np.linalg.norm(v)
-    if angle < 1e-12:
-        return np.eye(3)
-    x, y, z = np.asarray(v) / angle
-    k = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
-    return np.eye(3) + math.sin(angle) * k + (1 - math.cos(angle)) * k @ k
-
-
 def yaw_of(r):
     return math.atan2(r[1, 0], r[0, 0])
 
@@ -145,11 +136,14 @@ class Inertial:
 
 
 def inertial(before, after, mount):
-    """What an ideal IMU at the mount reads as its mean over the time between two samples, in its own axes: the specific
-    force in m/s2 (+g up at rest) and the angular rate in rad/s."""
+    """What an ideal IMU at the mount reads, in its own axes: the specific force in m/s2 (+g up at rest) and the angular
+    rate in rad/s.
+
+    Each sample has the mean velocities since the sample before it. So their change gives the acceleration through a
+    triangular window as long as two sample times, which filters the ringing of the solver as a real IMU's low-pass
+    filter does. The angular rate has the same window."""
     dt = (after.t_ms - before.t_ms) / 1000
-    turn = rotation_vector(before.body.rotation.T @ after.body.rotation)
-    middle = before.body.rotation @ rotation_matrix(turn / 2)
+    middle = before.body.rotation
     change = (after.point_velocity(mount.position) - before.point_velocity(mount.position)) / dt
     force = middle.T @ (change + np.array([0.0, 0.0, GRAVITY]))
-    return Inertial(mount.rotation.T @ force, mount.rotation.T @ (turn / dt))
+    return Inertial(mount.rotation.T @ force, mount.rotation.T @ middle.T @ (before.omega + after.omega) / 2)

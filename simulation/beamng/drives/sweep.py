@@ -20,7 +20,6 @@ FIELDS = (("x", 0, 7), ("y", 4, 7), ("z", 8, 7), ("intensity", 12, 7), ("tag", 1
 POINT = np.dtype([("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("intensity", "<f4"), ("tag", "u1"), ("line", "u1"),
                   ("timestamp", "<f8")])
 ROUNDS = 4
-SETTLED_M = 0.02
 
 
 @dataclass(frozen=True)

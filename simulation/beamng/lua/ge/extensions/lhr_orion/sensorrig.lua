@@ -25,12 +25,16 @@ local function setup(names)
   return "ok|" .. jsonEncode(rest)
 end
 
+local function ask()
+  be:getPlayerVehicle(0):queueLuaCommand("extensions.lhr__orion_truthlog.send()")
+end
+
 local function state()
   local veh = be:getPlayerVehicle(0)
   local car, out = veh:getPosition(), {}
   for i, cid in ipairs(cids) do
     local x, y, z = veh:getNodePositionXYZ(cid)
-    out[i] = string.format("%.5f,%.5f,%.5f", car.x + x, car.y + y, car.z + z)
+    out[i] = string.format("%.6f,%.6f,%.6f", car.x + x, car.y + y, car.z + z)
   end
   local rows = table.concat(truth, ";")
   truth = {}
@@ -63,6 +67,7 @@ local function ready(requests)
 end
 
 M.add = add
+M.ask = ask
 M.setup = setup
 M.state = state
 M.mainView = mainView
