@@ -212,7 +212,7 @@ TEST_F(FusionCoreTest, PendingImageRetriesTfButNeverUsesLatestPose)
 
 TEST_F(FusionCoreTest, IncompatibleCameraInfoNeverVotes)
 {
-  for (int change = 0; change < 5; ++change) {
+  for (int change = 0; change < 6; ++change) {
     FusionCore core(FusionConfig{}, 0);
     const auto markers = snapshot();
     core.on_map(markers, equal_in(markers), 0);
@@ -224,6 +224,8 @@ TEST_F(FusionCoreTest, IncompatibleCameraInfoNeverVotes)
     } else if (change == 2) {
       info.calibration.width = 99;
     } else if (change == 3) {
+      info.calibration.height = 79;
+    } else if (change == 4) {
       info.calibration.d = {.1, 0., 0., 0., 0.};
     } else {
       info.calibration.roi.x_offset = 1;
@@ -237,7 +239,7 @@ TEST_F(FusionCoreTest, IncompatibleCameraInfoNeverVotes)
     EXPECT_EQ(core.processed_stamp(), 0) << change;
     // Calibration fails before TF is asked.
     EXPECT_TRUE(tf.asked.empty()) << change;
-    EXPECT_EQ(outputs.warnings.size(), change >= 3 ? 1U : 0U) << change;
+    EXPECT_EQ(outputs.warnings.size(), change >= 4 ? 1U : 0U) << change;
   }
 }
 
