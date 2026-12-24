@@ -2,7 +2,7 @@
 
 import math
 
-from lhr_mission_manager.mission_core import (
+from lhr_mission_manager_core import (
     MissionConfig, MissionCore, STATE_DRIVING, STATE_EMERGENCY, STATE_FINISHED, STATE_OFF)
 from lhr_trackgen.skidpad_geometry import (
     CENTER_SEPARATION, from_layout, MID_RADIUS, SkidpadLaps, to_layout)

@@ -2,13 +2,12 @@
 Every stop holds the last commanded steering angle (#606).
 
 Before the fix a stop set the wheels straight. In a corner the car then ran
-over the outside cones while it still rolled. test_cpp_core.py runs these
-cases on the C++ core too.
+over the outside cones while it still rolled.
 """
 
 import math
 
-from lhr_control.pursuit import PursuitConfig, PursuitCore
+from lhr_control_core import PursuitConfig, PursuitCore
 from lhr_vehicle import load_vehicle
 import pytest
 

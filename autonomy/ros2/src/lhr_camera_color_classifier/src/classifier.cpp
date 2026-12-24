@@ -12,7 +12,7 @@ namespace lhr_camera_color_classifier
 namespace
 {
 
-// annotate_regions' colors, in RGB order because the image is RGB.
+// In RGB order, because the image is RGB.
 cv::Scalar box_color(std::string_view color)
 {
   constexpr std::array<std::pair<std::string_view, std::array<double, 3>>, 3> kColors{{
@@ -55,7 +55,7 @@ void annotate_regions(
 std::vector<std::uint8_t> debug_image(
   const lhr_perception_common::ImageView & image, const ClassifierConfig & config)
 {
-  // Python decodes first, so a bad frame fails with decode_image's message.
+  // Decode first, so a bad frame fails with decode_image's message.
   auto rgb = lhr_perception_common::decode_image(image);
   // Segmentation reads the message bytes. Only the output buffer is a copy.
   const auto regions =

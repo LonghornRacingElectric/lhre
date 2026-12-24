@@ -142,7 +142,7 @@ on every FMU launch, so that includes the gate and fault runners' bags and
 the panels draw `/lhr/vehicle/body` as before; the layout enables both and
 only one is ever published. All 38 part frames' axes are hidden. Keep the
 panels' mesh up-axis at Z-up, or the car lies on its side. Details are in
-[lhr_vehicle](../src/lhr_vehicle/README.md#moving-parts-in-foxglove).
+[lhr_vehicle_viz](../src/lhr_vehicle_viz/README.md#moving-parts-in-foxglove).
 
 The Sim tab plots the same joints: roll and pitch in degrees, and heave
 and spring travel in millimetres from the car at rest. Body motion on

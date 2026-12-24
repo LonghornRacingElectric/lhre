@@ -18,18 +18,15 @@ lhr_add_shell(track_builder_shell
   CORE track_builder_core
   SOURCES src/track_builder_shell.cpp
   LINK ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS} ${visualization_msgs_TARGETS})
-# Match the scalar rounding of Python on architectures with fused operations.
+# Keep GCC from fusing a multiply and an add into one FMA (aarch64 has them), so the
+# Jetson and the PCs give the same outputs.
 target_compile_options(track_builder_core PRIVATE -ffp-contract=off)
 target_compile_options(track_builder_shell PRIVATE -ffp-contract=off)
 
 lhr_add_binding(lhr_track_builder_core CORE track_builder_core SOURCES src/binding.cpp)
 
-# The Python nodes stay installed for comparison with their C++ ports.
+# The parity adapter (lhr_track_builder.parity).
 ament_python_install_package(${PROJECT_NAME})
-install(PROGRAMS scripts/skidpad_planner.py
-  DESTINATION lib/${PROJECT_NAME} RENAME skidpad_planner)
-install(PROGRAMS scripts/track_builder.py
-  DESTINATION lib/${PROJECT_NAME} RENAME track_builder)
 
 if(BUILD_TESTING)
   find_package(rosgraph_msgs REQUIRED)

@@ -1,13 +1,10 @@
-"""The example launch file starts range_count from the switch, in either version."""
+"""The example launch file starts range_count, under the name that the node has."""
 
 import importlib.util
 import pathlib
 
-from launch import LaunchContext
-from launch.actions import DeclareLaunchArgument
-from launch.utilities import normalize_to_list_of_substitutions, perform_substitutions
 from launch_ros.actions import Node
-import pytest
+from lhr_cpp import component
 
 LAUNCH_FILE = pathlib.Path(__file__).parent.parent / 'launch' / 'range_count.launch.py'
 
@@ -19,18 +16,9 @@ def _description():
     return module.generate_launch_description()
 
 
-@pytest.mark.parametrize('impl, executable', [('python', 'range_count'),
-                                              ('cpp', 'range_count_cpp')])
-def test_switch_picks_the_executable(impl, executable):
-    entities = _description().entities
-    argument = next(e for e in entities if isinstance(e, DeclareLaunchArgument))
-    node = next(e for e in entities if isinstance(e, Node))
-    assert argument.name == 'range_count_impl'
-    context = LaunchContext()
-    context.launch_configurations['range_count_impl'] = impl
-
-    def resolve(value):
-        return perform_substitutions(context, normalize_to_list_of_substitutions(value))
-
-    assert resolve(node.node_package) == 'lhr_cpp_example'
-    assert resolve(node.node_executable) == executable
+def test_starts_the_component_under_its_own_name():
+    nodes = [e for e in _description().entities if isinstance(e, Node)]
+    assert [(n.node_package, n.node_executable) for n in nodes] == [
+        ('lhr_cpp_example', 'range_count_cpp')]
+    # The launch file's name is the one that a parameter file uses.
+    assert component.start('lhr_cpp_example').name == f'/{nodes[0]._Node__node_name}'

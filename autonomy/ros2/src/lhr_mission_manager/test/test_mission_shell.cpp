@@ -1,11 +1,15 @@
-// The shell: the Python node's parameters (names, types, defaults), the
-// topics it subscribes to under each mission, message decoding, and
-// handlers through to a tick. use_sim_time with no /clock holds the node's
-// time at zero. The MissionShellIo tests run the node on its topics. No test
-// waits on discovery.
+// The shell: the node's parameters (names, types, defaults), the topics it
+// subscribes to under each mission, message decoding, and handlers through
+// to a tick. use_sim_time with no /clock holds the node's time at zero. The
+// MissionShellIo tests run the node on its topics. No test waits on
+// discovery.
 #include <gtest/gtest.h>
 #include <rcl/time.h>
+#include <rcutils/time.h>
 
+#include <algorithm>
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -23,6 +27,20 @@
 #include <vector>
 
 #include "lhr_mission_manager/mission_shell.hpp"
+
+// The log throttles read the steady clock through a function of librcutils. The definition in the
+// test program replaces it, so a test can move the clock on and does not have to wait.
+namespace
+{
+std::atomic<std::int64_t> skipped_ns{0};
+void skip(std::chrono::nanoseconds time) { skipped_ns += time.count(); }
+}  // namespace
+rcutils_ret_t rcutils_steady_time_now(rcutils_time_point_value_t * now)
+{
+  *now = std::chrono::nanoseconds(std::chrono::steady_clock::now().time_since_epoch()).count();
+  *now += skipped_ns;
+  return RCUTILS_RET_OK;
+}
 
 namespace lhr_mission_manager
 {
@@ -44,7 +62,7 @@ protected:
   }
 };
 
-TEST_F(MissionShellTest, DeclaresThePythonNodesParametersAndNoOthers)
+TEST_F(MissionShellTest, DeclaresItsParametersAndNoOthers)
 {
   MissionShell shell(sim_time());
   EXPECT_EQ(shell.get_name(), std::string("mission_manager"));
@@ -66,8 +84,8 @@ TEST_F(MissionShellTest, DeclaresThePythonNodesParametersAndNoOthers)
   EXPECT_EQ(expected.size(), 6U);
   std::set<std::string> declared;
   for (const auto & name : shell.list_parameters({}, 0).names) {
-    // Every rclcpp and rclpy node declares these two, and every rclcpp node
-    // the QoS overrides of its own /clock and /parameter_events.
+    // Every rclcpp node declares these two, and the QoS overrides of its own
+    // /clock and /parameter_events.
     if (
       name != "use_sim_time" && name != "start_type_description_service" &&
       name.rfind("qos_overrides.", 0) != 0) {
@@ -103,7 +121,7 @@ TEST_F(MissionShellTest, TakesParameterOverrides)
 TEST_F(MissionShellTest, TicksAtStatusHzTruncatedToNanoseconds)
 {
   EXPECT_EQ(MissionShell(sim_time()).tick_period(), std::chrono::milliseconds(100));
-  // 1 / 30 s is 33333333.33 ns; rclpy keeps the whole nanoseconds.
+  // 1 / 30 s is 33333333.33 ns; the timer keeps the whole nanoseconds.
   EXPECT_EQ(
     MissionShell(sim_time({{"status_hz", 30.0}})).tick_period(),
     std::chrono::nanoseconds(static_cast<std::int64_t>(1.0 / 30.0 * 1e9)));
@@ -111,7 +129,7 @@ TEST_F(MissionShellTest, TicksAtStatusHzTruncatedToNanoseconds)
 
 TEST_F(MissionShellTest, RefusesAStatusRateThatIsNotPositive)
 {
-  // The Python node dies on 1.0 / 0 too; neither can run without a tick.
+  // The node cannot run without a tick.
   EXPECT_THROW(MissionShell(sim_time({{"status_hz", 0.0}})), std::invalid_argument);
   EXPECT_THROW(MissionShell(sim_time({{"status_hz", -5.0}})), std::invalid_argument);
   EXPECT_THROW(
@@ -256,6 +274,81 @@ nav_msgs::msg::Odometry::ConstSharedPtr odom(
   return msg;
 }
 
+// A unit quaternion (x, y, z, w) with distinct components, so one read in
+// another order gives another yaw.
+std::array<double, 4> distinct_quaternion()
+{
+  const double norm = std::sqrt(0.1 * 0.1 + 0.3 * 0.3 + 0.5 * 0.5 + 0.8 * 0.8);
+  return {0.1 / norm, 0.3 / norm, 0.5 / norm, 0.8 / norm};
+}
+
+double yaw_of(const std::array<double, 4> & q)
+{
+  return yaw_from_quaternion(q[0], q[1], q[2], q[3]);
+}
+
+TEST(MessageDecoding, AnyOrderButTheReversalChangesTheYaw)
+{
+  // What makes the two field-by-field tests below catch a swapped field. The
+  // one exception is the full reversal: yaw(x, y, z, w) equals yaw(w, z, y, x)
+  // for every quaternion, so reading it reversed changes nothing.
+  const auto q = distinct_quaternion();
+  const std::array<double, 4> reversed = {q[3], q[2], q[1], q[0]};
+  auto order = q;  // ascending, so next_permutation gives every order
+  int orders = 0;
+  do {
+    if (order == q || order == reversed) {
+      EXPECT_EQ(yaw_of(order), yaw_of(q));
+    } else {
+      EXPECT_GT(std::abs(yaw_of(order) - yaw_of(q)), 0.1);
+    }
+    ++orders;
+  } while (std::next_permutation(order.begin(), order.end()));
+  EXPECT_EQ(orders, 24);
+}
+
+TEST_F(MissionShellTest, OdometryReachesTheCoreFieldByField)
+{
+  const auto q = distinct_quaternion();
+  auto msg = std::make_shared<nav_msgs::msg::Odometry>();
+  msg->pose.pose.position.x = 12.5;
+  msg->pose.pose.position.y = -3.25;
+  msg->pose.pose.position.z = 40.0;
+  msg->pose.pose.orientation.x = q[0];
+  msg->pose.pose.orientation.y = q[1];
+  msg->pose.pose.orientation.z = q[2];
+  msg->pose.pose.orientation.w = q[3];
+  msg->twist.twist.linear.x = 3.0;
+  msg->twist.twist.linear.y = 4.0;
+  msg->twist.twist.linear.z = 50.0;  // not part of the speed
+  MissionShell shell(sim_time());
+  shell.on_odom(msg);
+  ASSERT_TRUE(shell.core().pose());
+  EXPECT_EQ(shell.core().pose()->x, 12.5);
+  EXPECT_EQ(shell.core().pose()->y, -3.25);
+  EXPECT_EQ(shell.core().pose()->yaw, yaw_of(q));
+  EXPECT_EQ(shell.core().current_speed(), 5.0);
+}
+
+TEST_F(MissionShellTest, LayoutReachesTheCoreFieldByField)
+{
+  const auto q = distinct_quaternion();
+  auto msg = std::make_shared<geometry_msgs::msg::PoseStamped>();
+  msg->pose.position.x = -7.5;
+  msg->pose.position.y = 20.0;
+  msg->pose.position.z = 40.0;
+  msg->pose.orientation.x = q[0];
+  msg->pose.orientation.y = q[1];
+  msg->pose.orientation.z = q[2];
+  msg->pose.orientation.w = q[3];
+  MissionShell shell(sim_time({{"mission", "skidpad"}}));
+  shell.on_layout(msg);
+  ASSERT_TRUE(shell.core().skidpad_layout());
+  EXPECT_EQ(shell.core().skidpad_layout()->x, -7.5);
+  EXPECT_EQ(shell.core().skidpad_layout()->y, 20.0);
+  EXPECT_EQ(shell.core().skidpad_layout()->yaw, yaw_of(q));
+}
+
 // Four different components, so that a swapped field changes the heading. The
 // rotation matrix turns the x axis to (4, 28, -10) / 30: a heading of atan(7),
 // along (1, 7) / sqrt(50).
@@ -302,22 +395,43 @@ TEST_F(MissionShellTest, HandlersReachTheCoreAndTheTickDecides)
   EXPECT_EQ(tick.state_num, 3.0);
 }
 
+// How often a captured log says that the odometry was not finite.
+int warnings(const std::string & log)
+{
+  const std::string text = "Ignored a NaN or an infinity in the odometry.";
+  int found = 0;
+  for (auto at = log.find(text); at != std::string::npos; at = log.find(text, at + 1)) {
+    ++found;
+  }
+  return found;
+}
+
 TEST_F(MissionShellTest, ANanKeepsThePoseOrTheSpeed)
 {
   MissionShell shell(sim_time());
+  testing::internal::CaptureStderr();
   shell.on_odom(odom(1.0, 2.0, 0.5, 3.0, 4.0));
+  EXPECT_EQ(warnings(testing::internal::GetCapturedStderr()), 0);
   const double nan = std::numeric_limits<double>::quiet_NaN();
+  // The second bad sample comes 4 s after the first one, inside the 5 s of the throttle.
+  testing::internal::CaptureStderr();
   shell.on_odom(odom(nan, 2.0, 0.5, 6.0));
   EXPECT_FALSE(shell.core().odom_finite());
   ASSERT_TRUE(shell.core().pose());
   EXPECT_EQ(shell.core().pose()->x, 1.0);
   EXPECT_EQ(shell.core().current_speed(), 6.0);
+  skip(std::chrono::seconds{4});
   shell.on_odom(odom(7.0, 2.0, 0.5, nan));
   EXPECT_FALSE(shell.core().odom_finite());
   EXPECT_EQ(shell.core().pose()->x, 7.0);
   EXPECT_EQ(shell.core().current_speed(), 6.0);
   shell.on_odom(odom(8.0, 2.0, 0.5, 1.0));
   EXPECT_TRUE(shell.core().odom_finite());
+  EXPECT_EQ(warnings(testing::internal::GetCapturedStderr()), 1);
+  skip(std::chrono::seconds{2});
+  testing::internal::CaptureStderr();
+  shell.on_odom(odom(nan, 2.0, 0.5, 1.0));
+  EXPECT_EQ(warnings(testing::internal::GetCapturedStderr()), 1);
 }
 
 TEST_F(MissionShellTest, GoEmergencyAndResetReachTheCore)

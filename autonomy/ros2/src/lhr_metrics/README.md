@@ -146,9 +146,11 @@ are rejected. An open reference supports CTE/progress but never publishes a
 circuit lap. Skidpad has [its own scoring](#skidpad).
 
 The accepted flag is published once on `/lhr/metrics/lap_complete`, which
-the mission manager latches. Autocross `FINISHED` without a verified lap is
-recorded as `invalid_completion` and fails, as is a skidpad `FINISHED`
-without this node's own lap sequence ([below](#skidpad)). The mission manager then
+the mission manager latches. `test_lap_detection.py` starts the mission
+manager node and checks that the flag reaches it. Autocross `FINISHED`
+without a verified lap is recorded as `invalid_completion` and fails, as is
+a skidpad `FINISHED` without this node's own lap sequence
+([below](#skidpad)). The mission manager then
 publishes `/lhr/mission/complete` and pursuit brakes to a stop before
 FINISHED; this node never feeds reference geometry to control.
 
@@ -307,8 +309,9 @@ the rules layout instead ([#114](https://github.com/LonghornRacingElectric/lhre/
   mission's FINISHED, which the mission manager reaches only after counting
   2 right then 2 left laps.
 - That FINISHED is not taken on trust. The planner and the mission manager
-  count laps with the same `SkidpadLaps`, so a bug there would pass both.
-  `SkidpadTruthLaps` counts again on the scored odometry, which is truth
+  count laps with the same C++ class, `SkidpadLaps` of `lhr_mission_manager`,
+  so a bug there would pass both. `SkidpadTruthLaps` shares no counting code
+  with it. It counts again on the scored odometry, which is truth
   (the world sits at the origin, so the map frame is the layout frame), and
   another way: from positions only, a lap is a forward crossing of the
   timing line to the next, and its circle is the center the car swept once

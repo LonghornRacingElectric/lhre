@@ -1,6 +1,6 @@
 """What ends or prevents a drive besides an emergency: the heartbeat and the mission."""
 
-from lhr_mission_manager.mission_core import (
+from lhr_mission_manager_core import (
     ACCEL_FINISH_M, HEARTBEAT_GAP_S, MissionConfig, MissionCore)
 
 S = 1_000_000_000  # nanoseconds per second

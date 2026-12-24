@@ -23,7 +23,7 @@ namespace
 // libopencv and libtbb are not built with TSan, so TSan cannot see TBB join
 // its workers and reports false races inside OpenCV. One OpenCV thread keeps
 // the work on the test thread, so TSan checks only our code. Production keeps
-// OpenCV's thread pool, as Python's cv2 does.
+// OpenCV's thread pool.
 class OpenCvOnTestThread : public ::testing::Environment
 {
 public:
@@ -113,7 +113,7 @@ std::string message(const std::function<void()> & call)
 
 }  // namespace
 
-TEST(ConeColor, DefaultsKeepPythonOrderAndValues)
+TEST(ConeColor, DefaultsKeepTheirOrderAndValues)
 {
   const auto defaults = default_color_thresholds();
   ASSERT_EQ(defaults.size(), 3U);
@@ -147,7 +147,7 @@ TEST(ConeColor, ValidationLimitsAndMessages)
     EXPECT_EQ(
       message([&] { validate_color_config({{"blue", bounds}}, 1); }), "blue: invalid HSV range");
   }
-  // classify_regions checks the configuration before the image, as Python does.
+  // classify_regions checks the configuration before the image.
   EXPECT_EQ(
     message([] { classify_regions({{}, 0, 0, 0, "mono8"}, default_color_thresholds(), 0); }),
     "min_region_area must be a positive integer");
@@ -245,8 +245,8 @@ TEST(ConeColor, EveryEncodingClassifiesLikePackedRgb)
   }
 }
 
-// classify_regions converts BGR and four-channel frames in place. Python reverses the channels
-// and drops alpha first. Check every 24-bit colour gives the same HSV pixel both ways.
+// classify_regions converts BGR and four-channel frames directly, without packed RGB first.
+// Check every 24-bit colour gives the same HSV pixel both ways.
 TEST(ConeColor, DirectConversionsMatchRgbForEveryColour)
 {
   cv::Mat rgb(4096, 4096, CV_8UC3);

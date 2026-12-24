@@ -163,7 +163,7 @@ void cloud_to_xyz(
     return;
   }
   out.reserve(static_cast<std::size_t>(cloud.width) * cloud.height * 3U);
-  // By hand: PointCloud2Iterator ignores is_bigendian, and Python's read_points_numpy does not.
+  // By hand: PointCloud2Iterator ignores is_bigendian.
   const bool swap = cloud.is_bigendian != (std::endian::native == std::endian::big);
   const auto read = [&cloud, swap]<typename T>(std::size_t offset, T & value) {
     std::array<std::uint8_t, sizeof(T)> bytes{};
@@ -269,11 +269,12 @@ DetectorShell::DetectorShell(const rclcpp::NodeOptions & options)
 {
   detected_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>(
     "/lhr/sensor/cones_detected", rclcpp::QoS(1).reliable().transient_local());
-  // Which scan each map came from, on this node's clock, as in the Python node (#417).
+  // Which scan each map came from, on this node's clock, for scan-to-map latency (#417).
   scan_pub_ = create_publisher<std_msgs::msg::Header>(
     "/lhr/sensor/cones_detected/scan_received", rclcpp::QoS(1).reliable().transient_local());
   debug_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("/lhr/perception/debug", 10);
-  // Band mode fits nothing, so it publishes nothing, as in the Python node.
+  // One JSON record per scan, for gate bags and Foxglove. Band mode fits nothing, so it
+  // publishes nothing.
   if (core_.config().ground_model == "plane") {
     ground_pub_ = create_publisher<std_msgs::msg::String>("/lhr/perception/ground_plane", 100);
   }
@@ -283,7 +284,7 @@ DetectorShell::DetectorShell(const rclcpp::NodeOptions & options)
   odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
     "/lhr/vehicle/odom", 10,
     [this](const nav_msgs::msg::Odometry::ConstSharedPtr & odom) { on_odom(*odom); });
-  // The core checked the rate. Truncate the period as Python's create_timer does.
+  // The core checked the rate, so the period fits.
   const auto period =
     std::chrono::nanoseconds(static_cast<std::int64_t>(1.0 / core_.config().publish_hz * 1e9));
   timer_ = create_timer(period, [this]() { process(); });
@@ -291,14 +292,19 @@ DetectorShell::DetectorShell(const rclcpp::NodeOptions & options)
 
 void DetectorShell::on_cloud(sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud)
 {
+  // Five scans last the default transform_wait_sec of 0.5 s at the Mid-360's 10 Hz.
+  // Older ones expire before this bound matters.
+  constexpr std::size_t kPendingScans = 5;
   pending_.push_back({std::move(cloud), now()});
-  if (pending_.size() > 5U) {
+  if (pending_.size() > kPendingScans) {
     pending_.pop_front();
   }
 }
 
 void DetectorShell::on_odom(const nav_msgs::msg::Odometry & odom)
 {
+  // Buffer the stamped full pose, with roll and pitch. Then Gazebo's odometry bridge need
+  // not also publish a map to base_link transform.
   geometry_msgs::msg::TransformStamped transform;
   transform.header = odom.header;
   transform.child_frame_id = odom.child_frame_id;
@@ -311,6 +317,10 @@ void DetectorShell::on_odom(const nav_msgs::msg::Odometry & odom)
 
 void DetectorShell::process()
 {
+  // The timer runs apart from the scans. With one pending slot, a timer that fired just
+  // after each scan, before that scan's pose, let every new scan replace one whose pose was
+  // about to arrive, and the detector stopped (#402). So older scans wait too: the newest
+  // one that resolves is processed, and it and everything older leave the queue.
   std::string error;
   for (std::size_t remaining = pending_.size(); remaining > 0; --remaining) {
     const auto index = remaining - 1;
@@ -337,7 +347,8 @@ void DetectorShell::process()
       error = caught.what();
       continue;
     } catch (const std::invalid_argument & caught) {
-      // tf2 stores an infinite pose, but transform_matrix refuses it.
+      // tf2 refuses a NaN pose but stores an infinite one, which transform_matrix refuses.
+      // Uncaught, it would stop the node from its timer (#564).
       error = caught.what();
       continue;
     }
@@ -419,6 +430,7 @@ void DetectorShell::process()
     RCLCPP_WARN_THROTTLE(
       get_logger(), *get_clock(), 5000, "Waiting for scan-time TF: %s", error.c_str());
   }
+  // Never use a newer pose, and never keep a scan that no pose fits.
   const auto current = now();
   while (!pending_.empty() &&
          (current - pending_.front().received_at).seconds() > core_.config().transform_wait_sec) {
@@ -433,7 +445,7 @@ void DetectorShell::publish_ground(const GroundPlane & plane, std::int64_t stamp
   record.data = ground_record_json(plane, stamp_ns, core_.ground_frames, core_.ground_fallbacks);
   ground_pub_->publish(record);
   const double degrees = 180.0 / std::numbers::pi;
-  // One line every 5 s for each kind, on the steady clock as in the Python node.
+  // One line every 5 s for each kind, on the steady clock.
   if (plane.valid()) {
     RCLCPP_INFO_THROTTLE(
       get_logger(), steady_clock_, 5000,

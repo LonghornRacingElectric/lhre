@@ -1,7 +1,7 @@
 // The distance to the end of an open path, and the stop at that end (#617):
-// the cases of test_path_end.py on the C++ core. Before the fix, the distance
-// from the car to the closest path point was added also when that point was
-// behind the car. The braking then started late.
+// the cases of test_path_end.py in C++, so they also run under the sanitizers.
+// Before the fix, the distance from the car to the closest path point was
+// added also when that point was behind the car. The braking then started late.
 #include <gtest/gtest.h>
 
 #include <algorithm>

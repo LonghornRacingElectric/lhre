@@ -8,7 +8,7 @@ from launch.actions import DeclareLaunchArgument
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
 from lhr_gazebo.joint_cmd_adapter import JointCmdAdapter
-from lhr_mission_manager.mission_core import HEARTBEAT_GAP_S
+from lhr_mission_manager_core import HEARTBEAT_GAP_S
 from lhr_vehicle import load_vehicle
 import pytest
 import rclpy

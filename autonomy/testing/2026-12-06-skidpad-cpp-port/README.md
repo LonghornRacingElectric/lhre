@@ -56,6 +56,11 @@ path coordinate difference was 2.81 nm. See
 
 ## Rerun
 
+The Python planner left the repo with [#382](https://github.com/LonghornRacingElectric/lhre/issues/382). Use the commit under
+[Gate configuration](#gate-configuration), or another one that has both
+versions. On a later commit, the launch ignores `skidpad_planner_impl:=python` without a
+warning and runs the C++ node.
+
 1. Build the ROS 2 workspace and source its install environment.
 2. Record both variants. Follow the
    [gate instructions](../tools/gate/README.md) for hardware and isolation.
@@ -74,7 +79,8 @@ done
 
 Replay the default gate recordings. The
 [replay script](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-skidpad-cpp-port/replay.py)
-exits with a failure if a comparison fails.
+exits with a failure if a comparison fails. It does not run on a commit without
+the Python planner.
 
 ```bash
 python3 ../testing/2026-12-06-skidpad-cpp-port/replay.py \

@@ -10,29 +10,27 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_python</buildtool_depend>
 
-  <depend>lhr_cpp</depend>
+  <build_depend>lhr_cpp</build_depend>
   <build_depend>pybind11-dev</build_depend>
   <build_depend>python3-dev</build_depend>
   <depend>libqhull</depend>
   <depend>rclcpp</depend>
   <depend>rclcpp_components</depend>
+  <depend>builtin_interfaces</depend>
   <depend>geometry_msgs</depend>
   <depend>nav_msgs</depend>
-  <depend>std_msgs</depend>
   <depend>visualization_msgs</depend>
-
-  <exec_depend>lhr_trackgen</exec_depend>
-  <exec_depend>lhr_vehicle</exec_depend>
-  <exec_depend>rclpy</exec_depend>
-  <exec_depend>builtin_interfaces</exec_depend>
-  <exec_depend>python3-numpy</exec_depend>
-  <exec_depend>python3-scipy</exec_depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
   <test_depend>python3-pytest</test_depend>
   <test_depend>ament_cmake_pytest</test_depend>
+  <!-- test_numerics.py compares the core with NumPy and SciPy. -->
+  <test_depend>python3-numpy</test_depend>
+  <test_depend>python3-scipy</test_depend>
+  <!-- test_parity.py replays a sim-time bag with lhr_cpp.parity. -->
+  <test_depend>lhr_cpp</test_depend>
   <test_depend>rosbag2_py</test_depend>
   <test_depend>rosgraph_msgs</test_depend>
 

@@ -12,7 +12,7 @@ import math
 from pathlib import Path
 from types import SimpleNamespace
 
-from lhr_perception.lidar_cone_detector import car_box
+from lhr_lidar_cone_detector.config import car_box
 from lhr_perception.mount_check import gravity_up
 from lhr_vehicle import load_vehicle
 import numpy as np

@@ -1,3 +1,7 @@
+// The shell: the node's parameters (names, types, defaults), the topics it subscribes to,
+// message decoding, and handlers through to a tick's result. The last tests run the node on
+// its topics, through intra-process messages. No test waits on discovery, and simulated time
+// holds the node's clock.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -41,7 +45,19 @@ protected:
   static void TearDownTestSuite() { rclcpp::shutdown(); }
 };
 
-TEST_F(SkidpadShellTest, DeclaresThePythonParametersWithTheirOriginalTypesAndDefaults)
+// Count the parameters that the node itself declares. Every rclcpp node has the other ones.
+std::size_t own_parameters(const rclcpp::Node & node)
+{
+  const auto names = node.list_parameters({}, 0).names;
+  return static_cast<std::size_t>(
+    std::count_if(names.begin(), names.end(), [](const std::string & name) {
+      return name != "use_sim_time" && name != "start_type_description_service" &&
+             name.rfind("qos_overrides.", 0) != 0;
+    }));
+}
+
+// test_defaults.py pins the same values for the launch file. Change both together.
+TEST_F(SkidpadShellTest, DeclaresItsParametersWithTheirTypesAndDefaults)
 {
   SkidpadShell shell(rclcpp::NodeOptions{});
   EXPECT_STREQ(shell.get_name(), "skidpad_planner");
@@ -69,6 +85,7 @@ TEST_F(SkidpadShellTest, DeclaresThePythonParametersWithTheirOriginalTypesAndDef
   EXPECT_EQ(shell.get_parameter("cone_topic").as_string(), "/lhr/sensor/cones_detected");
   EXPECT_TRUE(shell.get_parameter("color_topic").as_string().empty());
   EXPECT_FALSE(shell.get_parameter("trace_replay_lineage").as_bool());
+  EXPECT_EQ(own_parameters(shell), expected.size() + 5);
   EXPECT_EQ(
     shell.subscribed_topics(),
     (std::vector<std::string>{"/lhr/vehicle/odom", "/lhr/sensor/cones_detected"}));
@@ -90,11 +107,18 @@ TEST_F(SkidpadShellTest, UsesTopicAndLimitOverrides)
     (std::vector<std::string>{"/lhr/vehicle/odom", "/cones", "/colors"}));
 }
 
-TEST_F(SkidpadShellTest, RejectsInvalidRefitGainOverride)
+TEST_F(SkidpadShellTest, RejectsInvalidLimitOverrides)
 {
-  rclcpp::NodeOptions options;
-  options.append_parameter_override("refit_gain", 1.01);
-  EXPECT_THROW(SkidpadShell invalid(options), std::invalid_argument);
+  const std::array<rclcpp::Parameter, 3> invalid{{
+    {"refit_gain", 1.01},
+    {"max_cte_m", 0.0},
+    {"fit_min_cones_per_circle", std::int64_t{2}},
+  }};
+  for (const auto & limit : invalid) {
+    rclcpp::NodeOptions options;
+    options.parameter_overrides({limit});
+    EXPECT_THROW(SkidpadShell shell(options), std::invalid_argument) << limit.get_name();
+  }
 }
 
 TEST_F(SkidpadShellTest, OnlyValidMapOdometryStartsAcquisition)
@@ -204,8 +228,38 @@ MarkerArray::SharedPtr ring_map(std::uint32_t stamp_ns, double dx = 0.0)
   return map;
 }
 
-// The car waits on the pad while four maps arrive. Returns the log of each tick.
-std::vector<std::string> replay_maps(bool trace, std::vector<Tick> & ticks)
+// The cones of ring_map() in the camera's colors, or each in the other color.
+MarkerArray::SharedPtr color_map(bool swapped)
+{
+  auto map = ring_map(0);
+  const std::size_t per_ring = map->markers.size() / kRingColors.size();
+  for (std::size_t i = 0; i < map->markers.size(); ++i) {
+    const bool blue = (kRingColors.at(i / per_ring) == 0) != swapped;
+    map->markers[i].ns = blue ? "blue_cones" : "yellow_cones";
+  }
+  return map;
+}
+
+// A pose in the map frame that points up the entry lane of ring_map().
+nav_msgs::msg::Odometry::SharedPtr odometry(double x, double y)
+{
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->header.frame_id = "map";
+  odom->pose.pose.position.x = x;
+  odom->pose.pose.position.y = y;
+  odom->pose.pose.orientation.z = std::sqrt(0.5);
+  odom->pose.pose.orientation.w = std::sqrt(0.5);
+  return odom;
+}
+
+void set_time(SkidpadShell & shell, std::int64_t now_ns)
+{
+  EXPECT_EQ(rcl_set_ros_time_override(shell.get_clock()->get_clock_handle(), now_ns), RCL_RET_OK);
+}
+
+// A shell at 1 s of simulated time, with the car on the staging spot of ring_map().
+// Two maps acquire the layout.
+std::unique_ptr<SkidpadShell> staged_shell(bool trace = false)
 {
   rclcpp::NodeOptions options;
   options.parameter_overrides(
@@ -213,24 +267,93 @@ std::vector<std::string> replay_maps(bool trace, std::vector<Tick> & ticks)
      {"fit_range_m", 40.0},
      {"fit_stable_frames", std::int64_t{2}},
      {"trace_replay_lineage", trace}});
-  SkidpadShell shell(options);
-  auto * clock = shell.get_clock()->get_clock_handle();
-  EXPECT_EQ(rcl_enable_ros_time_override(clock), RCL_RET_OK);
-  EXPECT_EQ(rcl_set_ros_time_override(clock, 1'000'000'000), RCL_RET_OK);
-  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
-  odom->header.frame_id = "map";
-  odom->pose.pose.position.x = 5.0;
+  auto shell = std::make_unique<SkidpadShell>(options);
+  EXPECT_EQ(rcl_enable_ros_time_override(shell->get_clock()->get_clock_handle()), RCL_RET_OK);
+  set_time(*shell, 1'000'000'000);
   // Near the staging pose, 15 m behind the line. The fit allows 1.5 m of error.
-  odom->pose.pose.position.y = -17.0;
-  odom->pose.pose.orientation.z = std::sqrt(0.5);
-  odom->pose.pose.orientation.w = std::sqrt(0.5);
-  shell.on_odometry(odom);
+  shell->on_odometry(odometry(5.0, -17.0));
+  return shell;
+}
+
+// Whether a tick's status has this text.
+bool says(const Tick & tick, const std::string & text)
+{
+  return tick.status_json.find(text) != std::string::npos;
+}
+
+TEST_F(SkidpadShellTest, ThePathStartsAtTheStagedCarOnceTheFitIsSteady)
+{
+  const auto shell = staged_shell();
+  shell->on_cones(ring_map(10));
+  EXPECT_TRUE(shell->tick().path.empty());  // the mission manager stays OFF
+  shell->on_cones(ring_map(20));
+  const auto tick = shell->tick();
+  ASSERT_GT(tick.path.size(), 40U);
+  EXPECT_LT(std::hypot(tick.path.front().x - 5.0, tick.path.front().y + 17.0), 0.6);
+  EXPECT_FALSE(tick.emergency);
+  EXPECT_TRUE(says(tick, "ENTRY")) << tick.status_json;
+}
+
+TEST_F(SkidpadShellTest, ContradictingCameraColorsStopAcquisition)
+{
+  const auto shell = staged_shell();
+  shell->on_colors(color_map(true));
+  for (int i = 0; i < 4; ++i) {
+    shell->on_cones(ring_map(10));
+    const auto tick = shell->tick();
+    EXPECT_TRUE(tick.path.empty());
+    EXPECT_TRUE(says(tick, "ACQUIRE")) << tick.status_json;
+    EXPECT_TRUE(says(tick, "camera colors disagree")) << tick.status_json;
+  }
+  shell->on_colors(color_map(false));
+  shell->on_cones(ring_map(20));
+  shell->on_cones(ring_map(30));
+  const auto tick = shell->tick();
+  EXPECT_FALSE(tick.path.empty());
+  EXPECT_TRUE(says(tick, "\"colors_disagree\": 0")) << tick.status_json;
+}
+
+TEST_F(SkidpadShellTest, AFaultGivesAnEmergencyOnEveryTick)
+{
+  const auto shell = staged_shell();
+  shell->on_cones(ring_map(10));
+  shell->on_cones(ring_map(20));
+  ASSERT_FALSE(shell->tick().path.empty());
+  // The third pose is back on the route: the fault stays latched.
+  for (const auto & odom : {odometry(7.0, -16.5), odometry(7.0, -16.5), odometry(5.0, -16.0)}) {
+    shell->on_odometry(odom);
+    const auto tick = shell->tick();
+    EXPECT_TRUE(tick.emergency);
+    EXPECT_TRUE(tick.path.empty());
+    EXPECT_TRUE(says(tick, "off the route")) << tick.status_json;
+  }
+}
+
+TEST_F(SkidpadShellTest, StaleOdometryWithholdsThePathWithoutAFault)
+{
+  const auto shell = staged_shell();
+  shell->on_cones(ring_map(10));
+  shell->on_cones(ring_map(20));
+  // odom_timeout_s is 0.5 s, and the pose came at 1 s.
+  set_time(*shell, 1'400'000'000);
+  EXPECT_FALSE(shell->tick().path.empty());
+  set_time(*shell, 1'600'000'000);
+  const auto stale = shell->tick();
+  EXPECT_TRUE(stale.path.empty());
+  EXPECT_FALSE(stale.emergency);
+  EXPECT_TRUE(says(stale, "ENTRY")) << stale.status_json;
+}
+
+// The car waits on the pad while four maps arrive. Returns the log of each tick.
+std::vector<std::string> replay_maps(bool trace, std::vector<Tick> & ticks)
+{
+  const auto shell = staged_shell(trace);
   std::vector<std::string> logs;
   // The first two maps acquire the layout. The refit rejects the 1 m step and takes the 0.1 m one.
   for (const auto & map : {ring_map(10), ring_map(20), ring_map(30, 1.0), ring_map(40, 0.1)}) {
-    shell.on_cones(map);
+    shell->on_cones(map);
     ::testing::internal::CaptureStderr();
-    ticks.push_back(shell.tick());
+    ticks.push_back(shell->tick());
     logs.push_back(::testing::internal::GetCapturedStderr());
   }
   return logs;

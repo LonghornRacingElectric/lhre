@@ -1,10 +1,13 @@
 """safety_node's parity adapter, end to end on a recorded sim-time bag."""
 
 import dataclasses
+from pathlib import Path
 
 from ackermann_msgs.msg import AckermannDriveStamped
 from lhr_cpp import bags, parity
+from lhr_safety import parity as safety_parity
 from lhr_safety.parity import newest_cone_stamp, SafetyAdapter
+from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry
 import pytest
 from rosgraph_msgs.msg import Clock
@@ -13,6 +16,18 @@ from std_msgs.msg import String
 from visualization_msgs.msg import Marker, MarkerArray
 
 MS = 1_000_000
+# What the Python core gave on these runs before its removal (#382).
+GOLDEN = Path(__file__).with_name('parity_golden.json')
+# The numbers of vehicle/ on 2026-12-23. They are fixed here, so an edit of
+# the vehicle does not change the golden.
+VEHICLE = dataclasses.replace(
+    load_vehicle(), wheelbase_m=1.5494, max_speed_mps=15.0, max_steer_rate_rad_s=10.0,
+    max_steer_rad=0.55)
+
+
+@pytest.fixture(autouse=True)
+def _fixed_vehicle(monkeypatch):
+    monkeypatch.setattr(safety_parity, 'load_vehicle', lambda: VEHICLE)
 
 
 def _clock(ns):
@@ -61,7 +76,7 @@ def _messages(odom_until_ms=None):
             messages.append(('/lhr/sensor/wheel_speeds', JointState(), ns))
         if ms % 50 == 0:
             messages.append(('/lhr/vehicle/cmd', AckermannDriveStamped(), ns))
-            # One message without a position, which both nodes ignore.
+            # One message without a position, which the node ignores.
             steering = JointState(position=[] if ms == 2000 else [0.0])
             messages.append(('/lhr/vehicle/steering_measured', steering, ns))
         if ms % 100 == 0:
@@ -72,20 +87,10 @@ def _messages(odom_until_ms=None):
     return messages
 
 
-def _ticks(adapter, bag):
-    """Return the Python core's tick outputs, to check what the run went through."""
-    python = adapter.python()
-    out = []
-    for step in parity.replay_events(adapter, bag, sim_time=True):
-        if step[0] == 'tick':
-            out.append(python.tick(step[1]))
-        else:
-            _, name, msg, stamp = step
-            try:
-                python.feed(name, adapter.decode(name, msg), stamp)
-            except ValueError:
-                pass
-    return out
+def _run(params, bag):
+    """Return a run's recording and its tick outputs."""
+    recording = parity.record(SafetyAdapter(params), [bag], sim_time=True)
+    return recording, recording.outputs()
 
 
 @pytest.fixture
@@ -102,44 +107,33 @@ def odom_dies(tmp_path):
     return path
 
 
-def test_both_cores_agree_on_every_tick_of_a_healthy_run(healthy):
-    adapter = SafetyAdapter({})
-    report = parity.run(adapter, [healthy], sim_time=True)
-    assert report.passed, report.summary()
+def test_a_healthy_run_gives_the_recorded_ticks(healthy):
+    run, ticks = _run({}, healthy)
+    assert not parity.check_golden(GOLDEN, 'healthy', ticks)
     # A tick every 50 ms of the bag's clock, after the first one.
-    assert report.ticks == (6990 - 1000) // 50
-    assert report.outputs == report.ticks
-    assert report.skipped == 1
-    ticks = _ticks(adapter, healthy)
+    assert run.ticks == (6990 - 1000) // 50
+    assert len(ticks) == run.ticks
+    assert run.skipped == 1
     assert not any(t['emergency'] for t in ticks)
     assert ticks[-1]['status']['values'][-1] == ('mission_state', 'DRIVING')
     assert ticks[-1]['heartbeat'] > 0
 
 
-def test_both_cores_agree_through_a_trip(odom_dies):
-    adapter = SafetyAdapter({})
-    report = parity.run(adapter, [odom_dies], sim_time=True)
-    assert report.passed, report.summary()
-    ticks = _ticks(adapter, odom_dies)
+def test_a_trip_gives_the_recorded_ticks(odom_dies):
+    _, ticks = _run({}, odom_dies)
+    assert not parity.check_golden(GOLDEN, 'trip', ticks)
     tripped = [t for t in ticks if t['newly_tripped']]
     assert [t['shown'] for t in tripped] == ['ODOM_STALE']
     # Latched to the end: no heartbeat, the emergency every tick.
     assert ticks[-1]['emergency'] and ticks[-1]['heartbeat'] is None
 
 
-def test_a_core_that_drifts_fails_on_the_field(odom_dies):
-    class Drifted(SafetyAdapter):
-        def cpp(self):
-            honest = self.config
-            self.config = dataclasses.replace(honest, odom_timeout_s=honest.odom_timeout_s + 0.1)
-            try:
-                return super().cpp()
-            finally:
-                self.config = honest
-
-    report = parity.run(Drifted({}), [odom_dies], sim_time=True)
-    assert not report.passed
-    assert {p['path'] for p in report.problems} & {'emergency', 'newly_tripped', 'shown'}
+def test_a_core_that_drifts_fails_on_the_field(odom_dies, monkeypatch):
+    # Compares even while the golden file is recorded.
+    monkeypatch.delenv(parity.RECORD_GOLDEN, raising=False)
+    _, ticks = _run({'odom_timeout_s': 0.35}, odom_dies)
+    problems = parity.check_golden(GOLDEN, 'trip', ticks)
+    assert {p[0].rpartition('.')[0] for p in problems} & {'emergency', 'newly_tripped', 'shown'}
 
 
 def test_inputs_follow_the_monitor_flags_and_topics():
@@ -155,14 +149,11 @@ def test_inputs_follow_the_monitor_flags_and_topics():
     assert SafetyAdapter({'rate_hz': 30.0}).tick_period_ns == int(1.0 / 30.0 * 1e9)
 
 
-def test_parameters_reach_both_cores(healthy):
-    # The car drives 2 m/s from where it armed, so a 5 m fence trips; both
-    # cores agreeing on that tick means both got the parameter.
-    adapter = SafetyAdapter({'geofence_radius_m': 5})
-    report = parity.run(adapter, [healthy], sim_time=True)
-    assert report.passed, report.summary()
-    tripped = [t['shown'] for t in _ticks(adapter, healthy) if t['newly_tripped']]
-    assert tripped == ['GEOFENCE']
+def test_parameters_reach_the_core(healthy):
+    # The car drives 2 m/s from where it armed, so a 5 m fence trips.
+    _, ticks = _run({'geofence_radius_m': 5}, healthy)
+    assert not parity.check_golden(GOLDEN, 'fence', ticks)
+    assert [t['shown'] for t in ticks if t['newly_tripped']] == ['GEOFENCE']
 
 
 def test_cone_map_stamp_is_the_newest_add():

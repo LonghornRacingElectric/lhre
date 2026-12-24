@@ -12,17 +12,14 @@ find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 
-# The checks, the latch and the glue between them: plain C++, a port of
-# monitors.py, latch.py and safety_core.py (#380).
+# The checks, the latch and the glue between them: plain C++.
 lhr_add_core(safety_core
   SOURCES src/monitors.cpp src/latch.cpp src/safety_core.cpp)
-# Parity with the Python core is exact, so keep GCC from fusing a multiply
-# and an add into one FMA (aarch64 has them): Python rounds each step.
+# Keep GCC from fusing a multiply and an add into one FMA (aarch64 has them),
+# so the Jetson and the PCs give the same outputs.
 target_compile_options(safety_core PRIVATE -ffp-contract=off)
 
-# The ROS side, with the Python node's name, topics, QoS and parameters. The
-# executable is the Python one's name plus _cpp; the launch switch picks
-# between them (lhr_cpp.impl_switch).
+# The ROS side: topics, QoS and parameters.
 lhr_add_shell(safety_shell
   PLUGIN lhr_safety::SafetyShell
   EXECUTABLE safety_node_cpp
@@ -37,10 +34,8 @@ lhr_add_binding(lhr_safety_core
   CORE safety_core
   SOURCES src/binding.cpp)
 
-# The Python node stays installed and runnable until #382 removes it.
+# The parity adapter (lhr_safety.parity).
 ament_python_install_package(${PROJECT_NAME})
-install(PROGRAMS scripts/safety_node.py
-  DESTINATION lib/${PROJECT_NAME} RENAME safety_node)
 
 if(BUILD_TESTING)
   lhr_add_lint_tests()

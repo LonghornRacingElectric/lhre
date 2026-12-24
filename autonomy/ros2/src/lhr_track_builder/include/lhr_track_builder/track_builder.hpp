@@ -64,9 +64,9 @@ struct BoundaryCandidates
   std::vector<std::optional<ConePair>> pairs;
 };
 
-// The node's parameters with the Python node's defaults. The shell reads
-// frame_id, publish_hz and cone_topic, and the core reads the rest. The core
-// also checks that publish_hz is finite.
+// The node's parameters, with their defaults. The shell reads frame_id,
+// publish_hz and cone_topic, and the core reads the rest. The core also
+// checks that publish_hz is finite.
 struct TrackBuilderConfig
 {
   std::string frame_id = "map";
@@ -90,14 +90,16 @@ struct TrackBuilderConfig
   std::int64_t beam_depth = 10;
 };
 
-// Python's math.hypot, math.dist and x ** 2, to the last bit.
+// CPython's math.hypot, math.dist and x ** 2, to the last bit. The plain
+// formulas round differently, and the golden files hold these values.
 double python_hypot(double x, double y);
 double python_dist(const Point & a, const Point & b);
 double python_square(double x);
 
+// Inserts evenly spaced points, so that pure_pursuit gets no step over 1.5 m.
 std::vector<Point> split_long_steps(std::span<const Point> points);
 
-// A minimum-cost one-to-one pairing inside the width gate, as centerline.py.
+// The midpoints of a minimum-cost one-to-one pairing inside the width gate.
 std::vector<Point> pair_classified_cones(
   std::span<const Point> left, std::span<const Point> right, double track_width,
   double width_tolerance);
@@ -136,16 +138,21 @@ public:
   std::size_t dropped_cones() const { return dropped_cones_; }
 
   // The steps of tick(), public for the tests and the binding.
+  // The midpoints of the Delaunay edges in the width filter, and their pairs.
   const BoundaryCandidates & boundary_candidates();
+  // Orders all the candidates, and only then caps the path at max_points.
   std::vector<Point> chain_midpoints(std::vector<Point> midpoints, std::optional<Pairs> pairs);
   std::vector<Point> chain_path_from_vehicle(
     std::span<const Point> points, std::optional<Pairs> pairs);
   std::vector<Point> chain_path_without_vehicle(
     std::span<const Point> points, std::optional<Pairs> pairs);
+  // Takes the lowest-cost step inside a sector that follows the path heading.
   std::vector<Point> constrained_greedy(
     std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs);
+  // Keeps the beam_width lowest-cost partial paths at each depth.
   std::vector<Point> fixed_width_beam_search(
     std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs);
+  // Cuts a path where it comes back around to its own first point.
   std::vector<Point> end_before_loop(std::span<const Point> points) const;
 
 private:
@@ -172,6 +179,7 @@ private:
     double heading;
   };
 
+  // Each left cone with the nearest unpaired right cone: a method to benchmark.
   std::vector<Point> pair_nearest();
   std::vector<Point> pair_classified();
   std::vector<Point> pair_boundary();
@@ -180,7 +188,13 @@ private:
   std::vector<Point> run_chaining(
     Chaining chaining, std::span<const Point> points, std::size_t start,
     std::optional<Pairs> pairs);
+  // The vehicle yaw, or without odometry the direction to a separated neighbor.
   std::optional<double> initial_heading(std::span<const Point> points, std::size_t start) const;
+  // Fills steps_, fallbacks_ and redundant_ with the candidates around points[current].
+  // A candidate closer than min_step_m is redundant. A pair that runs along the step, or
+  // turns too far from the current pair, is never a step. A step longer than max_step_m,
+  // or to a wide pair, is a fallback. It needs a known pair, and the chain uses it only
+  // when no normal step qualifies.
   void sector_steps(
     std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
     std::size_t current, double heading);

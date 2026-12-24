@@ -1,7 +1,6 @@
 // MissionCore: the cases of test_state_machine.py, test_mission_complete.py,
-// test_safety_settle.py and test_skidpad_completion.py, ported, plus the
-// edges. test_cpp_core.py also runs those Python files on this core through
-// the binding.
+// test_safety_settle.py and test_skidpad_completion.py in C++, so they also
+// run under the sanitizers, plus the edges.
 #include <gtest/gtest.h>
 
 #include <array>
@@ -351,7 +350,7 @@ TEST(StateMachine, TicksReportStateCompletionAndNotes)
   EXPECT_EQ(tick.state_num, 4.0);
 }
 
-TEST(StateMachine, StateNamesAndNumbersMatchThePythonNode)
+TEST(StateMachine, StatesHaveTheirPublishedNamesAndNumbers)
 {
   const std::vector<std::pair<State, std::pair<std::string, double>>> expected = {
     {State::OFF, {"OFF", 0.0}},

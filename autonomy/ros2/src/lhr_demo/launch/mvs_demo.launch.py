@@ -16,14 +16,13 @@ from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch.utilities.type_utils import coerce_to_type
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
-from lhr_cpp.impl_switch import impl_argument, impl_executable
 from lhr_trackgen.publish_cones import GENERATORS
 from lhr_vehicle import load_vehicle, record_qos_path
 import numpy as np
 
 
 # Recorded when `record:=true`. An explicit list rather than --all: the
-# viz topics republish every cone marker at rate and would dominate the
+# viz topics send every cone marker in each message and would dominate the
 # bag, and this list doubles as a statement of what the seam between
 # lanes actually is. A topic nothing publishes in a given mode costs
 # nothing, so `/lhr/lidar/points` stays in: lhr_lidar_sim publishes it
@@ -195,9 +194,6 @@ def _launch_sim(context):
         remappings=remappings, output='screen')
     estimators = []
     if use_ekf:
-        _, ekf_executable = impl_executable(
-            'ekf', ('lhr_state_estimation', 'ekf_node'),
-            ('lhr_state_estimation', 'ekf_node_cpp'))
         estimators = [
             Node(package='lhr_sensor_sim', executable='inertial_sim',
                  name='inertial_sim', parameters=[{
@@ -205,7 +201,7 @@ def _launch_sim(context):
                      'gyro_bias': float(value('gyro_bias')),
                      'wheel_scale_error': float(value('wheel_scale_error'))}],
                  output='screen'),
-            Node(package='lhr_state_estimation', executable=ekf_executable,
+            Node(package='lhr_state_estimation', executable='ekf_node_cpp',
                  name='ekf_node', parameters=[{
                      'use_sim_time': sim_time,
                      'init_x': x, 'init_y': y, 'init_yaw': yaw}], output='screen'),
@@ -213,7 +209,7 @@ def _launch_sim(context):
     # The FMU publishes the body and wheel joints, so the moving CAD parts
     # replace vehicle_viz's static car, as in the Gazebo launch (#454). No
     # use_sim_time there either: it reads no clock, and /clock costs it CPU.
-    viewers = [Node(package='lhr_vehicle', executable='vehicle_scene', name='vehicle_scene',
+    viewers = [Node(package='lhr_vehicle_viz', executable='vehicle_scene', name='vehicle_scene',
                     parameters=[{'show_driver': coerce_to_type(value('show_driver'), bool)}],
                     output='screen')
                ] if plant == 'fmu' else []
@@ -361,9 +357,6 @@ def generate_launch_description():
     ready_hold_arg = DeclareLaunchArgument(
         'ready_hold_sec', default_value='5.0',
         description='Seconds to hold in READY before auto-go')
-    # The C++ port (#379) by default; python runs the node it replaced.
-    mission_impl_arg = impl_argument('mission', default='cpp')
-    track_builder_impl_arg = impl_argument('track_builder', default='cpp')
 
     gates_arg = DeclareLaunchArgument(
         'start_finish_cones', default_value='false',
@@ -384,7 +377,6 @@ def generate_launch_description():
     launch_args = [
         DeclareLaunchArgument('estimator', default_value='truth',
                               choices=['truth', 'ekf']),
-        impl_argument('ekf', default='cpp'),
         DeclareLaunchArgument('gyro_bias', default_value='0.0'),
         DeclareLaunchArgument('wheel_scale_error', default_value='1.0'),
         DeclareLaunchArgument('lidar_classify_sides', default_value='false'),
@@ -438,10 +430,6 @@ def generate_launch_description():
                 "' == 'acceleration' else 'true'"
             ])),
         auto_go_arg,
-        mission_impl_arg,
-        track_builder_impl_arg,
-        impl_argument('pursuit', default='cpp'),
-        impl_argument('detector', default='cpp'),
         ready_hold_arg,
         run_id_arg,
         record_arg,
@@ -458,7 +446,7 @@ def generate_launch_description():
 
     # ----- Nodes -----
     vehicle_viz = Node(
-        package='lhr_vehicle',
+        package='lhr_vehicle_viz',
         executable='vehicle_viz',
         name='vehicle_viz',
         parameters=[{
@@ -508,12 +496,9 @@ def generate_launch_description():
         condition=UnlessCondition(lidar_perception),
     )
 
-    _, track_builder_executable = impl_executable(
-        'track_builder', ('lhr_track_builder', 'track_builder'),
-        ('lhr_track_builder', 'track_builder_cpp'))
     centerline = Node(
         package='lhr_track_builder',
-        executable=track_builder_executable,
+        executable='track_builder_cpp',
         name='track_builder',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),
@@ -527,11 +512,9 @@ def generate_launch_description():
 
     sim = OpaqueFunction(function=_launch_sim)
 
-    _, pursuit_executable = impl_executable(
-        'pursuit', ('lhr_control', 'pursuit_node'), ('lhr_control', 'pursuit_node_cpp'))
     control = Node(
         package='lhr_control',
-        executable=pursuit_executable,
+        executable='pursuit_node_cpp',
         name='pure_pursuit',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),
@@ -611,13 +594,9 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('enable_metrics')),
     )
 
-    # lhr_cpp's switch: both take the same node name, topics and parameters.
-    _, mission_executable = impl_executable(
-        'mission', ('lhr_mission_manager', 'mission_manager'),
-        ('lhr_mission_manager', 'mission_manager_cpp'))
     mission_mgr = Node(
         package='lhr_mission_manager',
-        executable=mission_executable,
+        executable='mission_manager_cpp',
         name='mission_manager',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),
@@ -648,12 +627,9 @@ def generate_launch_description():
         condition=IfCondition(lidar_enabled),
     )
 
-    detector_package, detector_executable = impl_executable(
-        'detector', ('lhr_perception', 'lidar_cone_detector'),
-        ('lhr_lidar_cone_detector', 'lidar_cone_detector_cpp'))
     detector = Node(
-        package=detector_package,
-        executable=detector_executable,
+        package='lhr_lidar_cone_detector',
+        executable='lidar_cone_detector_cpp',
         name='lidar_cone_detector',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),

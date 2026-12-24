@@ -37,7 +37,6 @@ StatusFields status_fields(const Tick & tick)
     .message = std::string(fault_name(shown)),
     .values = {
       {"code", std::to_string(static_cast<int>(shown))},
-      // Python's str(bool), which the Python node publishes.
       {"latched", tick.decision.emergency ? "True" : "False"},
       // While latched, message shows what tripped; this is what the checks
       // see now.

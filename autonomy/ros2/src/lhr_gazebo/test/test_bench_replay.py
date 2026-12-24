@@ -11,7 +11,7 @@ import importlib.util
 from pathlib import Path
 import sys
 
-from lhr_perception.lidar_cone_detector import read_cloud
+from lhr_lidar_cone_detector.replay import read_cloud
 import numpy as np
 import pytest
 from rclpy.serialization import deserialize_message, serialize_message

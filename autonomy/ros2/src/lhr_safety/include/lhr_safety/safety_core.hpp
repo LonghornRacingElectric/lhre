@@ -1,6 +1,7 @@
-// What the safety node decides between its messages and its topics: a
-// line-for-line port of safety_core.py (#380). The shell is only ROS around
-// this, so the parity harness compares everything the node decides.
+// What the safety node decides between its messages and its topics: the checks
+// (monitors.hpp), the latch (latch.hpp), the mission state they act on and the
+// status text. The shell is only ROS around this, so the parity harness
+// compares everything the node decides.
 #pragma once
 
 #include <cstdint>
@@ -50,8 +51,8 @@ private:
   std::string mission_state_;
 };
 
-// The status message's text, exactly as safety_core.py's status_fields()
-// writes it, Python's "True" and "False" included.
+// The status message's text. "latched" reads "True" or "False", as the bags
+// and tools from before the C++ port have it.
 struct StatusFields
 {
   // "OK" or "ERROR".

@@ -110,7 +110,7 @@ std::string uncolored_handling(const std::string & pairing_strategy)
   if (pairing_strategy == "boundary" || pairing_strategy == "boundary_graph") {
     return "Boundary pairing uses geometry for these cones.";
   }
-  // Python's str.capitalize().
+  // The strategy starts the sentence.
   std::string name = pairing_strategy;
   for (std::size_t i = 0; i < name.size(); ++i) {
     const auto c = static_cast<unsigned char>(name[i]);

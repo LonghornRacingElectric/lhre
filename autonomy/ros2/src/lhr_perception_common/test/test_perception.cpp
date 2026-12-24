@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <Eigen/Geometry>
 #include <Eigen/LU>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -107,6 +109,17 @@ TEST(RigidTransform, RotatesTranslatesAndNormalizes)
   const Eigen::Matrix3d rotation = tilted.topLeftCorner<3, 3>();
   EXPECT_TRUE((rotation * rotation.transpose()).isIdentity(1e-15));
   EXPECT_NEAR(rotation.determinant(), 1., 1e-15);
+}
+
+TEST(RigidTransform, RpyQuaternionIsAFixedAxisXyzRotation)
+{
+  const auto matrix = rigid_transform_matrix(rpy_quaternion(.3, -.7, 2.1), {0., 0., 0.});
+  const Eigen::Matrix3d expected = (Eigen::AngleAxisd(2.1, Eigen::Vector3d::UnitZ()) *
+                                    Eigen::AngleAxisd(-.7, Eigen::Vector3d::UnitY()) *
+                                    Eigen::AngleAxisd(.3, Eigen::Vector3d::UnitX()))
+                                     .toRotationMatrix();
+  EXPECT_TRUE((matrix.topLeftCorner<3, 3>() - expected).isZero(1e-15));
+  EXPECT_EQ(rpy_quaternion(0., 0., 0.), (std::array<double, 4>{0., 0., 0., 1.}));
 }
 
 TEST(RigidTransform, RejectsZeroAndNonFiniteInput)

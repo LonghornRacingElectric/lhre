@@ -28,7 +28,7 @@ UPRIGHT = {'x': 0., 'y': 0., 'z': 0., 'w': 1.}
 WIDTH, HEIGHT, FOCAL = 640, 360, 224.
 LEFT = '/lhr/sensor/zed2i/left/image_rect'
 FUSED = '/lhr/perception/cones_fused'
-# Sure hits of the default thresholds of cone_color.py, as BGR.
+# Sure hits of the default thresholds of cone_color.hpp, as BGR.
 PAINT = {'blue': (200, 40, 20), 'yellow': (0, 220, 230), 'orange': (0, 110, 255)}
 
 
@@ -288,6 +288,12 @@ def test_the_real_classifier_scores_a_clean_drive_as_all_right(tools, drive):
     assert not result['wrong'] and not result['false']
     table = score.colour_table({'good': ('noon', result)})
     assert '| good | noon | yellow | 100 / 0 (3) | - |' in table
+
+
+def test_colors_without_the_workspace_says_what_to_source(tools, drive, monkeypatch):
+    monkeypatch.setitem(sys.modules, 'lhr_perception_common_core', None)
+    with pytest.raises(SystemExit, match='Build autonomy/ros2, then source its install/setup'):
+        list(tools[2].colour_rows(drive))
 
 
 class _Region:

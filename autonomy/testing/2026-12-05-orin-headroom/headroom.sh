@@ -21,13 +21,15 @@
 #   STACK        car (default): car_stack.launch.py, which CAR_STACK_ONLY
 #                can cut down to some nodes; or detector-defaults: the bare
 #                lidar_cone_detector at its node defaults, as the 12/2 replay
-#                ran it
+#                ran it. It also logs each scan (trace_replay_lineage), which
+#                changes no output
 #   PLAYER_ARGS  extra player.py arguments
 #   SETTLE_S     seconds between launch and the first message (default 10)
 #   BENCH_LOCK   lock files held for the whole run, colon-separated
 #                (lock.sh). The default covers the 12/2 benchmark's lock and
 #                the C++ port timing runs', so no two timed runs overlap.
 #                Waits up to LOCK_WAIT_S (3600) for each, then exits 2
+# Exits 1 if the stack is not running after SETTLE_S.
 LABEL=${1:?label}
 BAG=${2:?bag}
 shift 2
@@ -140,14 +142,22 @@ pids="$pids $!"
 pids="$pids $!"
 
 if [ "$STACK" = detector-defaults ]; then
-    (nolock "$WS/install/lhr_perception/lib/lhr_perception/lidar_cone_detector" \
-        --ros-args -r __node:=lidar_cone_detector > "$OUT/launch.log" 2>&1) &
+    # The callback logs cover Python nodes only, so report.py counts the scans
+    # of this C++ node from its trace lines.
+    (nolock "$WS/install/lhr_lidar_cone_detector/lib/lhr_lidar_cone_detector/lidar_cone_detector_cpp" \
+        --ros-args -r __node:=lidar_cone_detector -p trace_replay_lineage:=true \
+        > "$OUT/launch.log" 2>&1) &
 else
     (nolock ros2 launch "$HERE/car_stack.launch.py" "$@" > "$OUT/launch.log" 2>&1) &
 fi
 launch=$!
 pids="$pids $launch"
 sleep "$SETTLE_S"
+if ! kill -0 "$launch" 2>/dev/null; then
+    echo "the stack stopped in its first $SETTLE_S s, no run. The end of $OUT/launch.log:" >&2
+    tail -n 5 "$OUT/launch.log" >&2
+    exit 1
+fi
 (nolock python3 "$HERE/probe.py" "$OUT/probe.json" > "$OUT/probe.log" 2>&1) &
 probe=$!
 pids="$pids $probe"

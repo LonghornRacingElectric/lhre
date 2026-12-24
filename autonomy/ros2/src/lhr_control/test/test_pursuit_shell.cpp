@@ -3,7 +3,9 @@
 // simulated clock. Nothing waits on discovery: the peer node talks to the
 // shell in-process.
 #include <gtest/gtest.h>
+#include <rcutils/time.h>
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -11,12 +13,27 @@
 #include <limits>
 #include <memory>
 #include <rosgraph_msgs/msg/clock.hpp>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "lhr_control/pursuit_shell.hpp"
 #include "lhr_vehicle/vehicle.hpp"
+
+// The log throttles read the steady clock through a function of librcutils. The definition in the
+// test program replaces it, so a test can move the clock on and does not have to wait.
+namespace
+{
+std::atomic<std::int64_t> skipped_ns{0};
+void skip(std::chrono::nanoseconds time) { skipped_ns += time.count(); }
+}  // namespace
+rcutils_ret_t rcutils_steady_time_now(rcutils_time_point_value_t * now)
+{
+  *now = std::chrono::nanoseconds(std::chrono::steady_clock::now().time_since_epoch()).count();
+  *now += skipped_ns;
+  return RCUTILS_RET_OK;
+}
 
 namespace lhr_control
 {
@@ -45,7 +62,7 @@ protected:
   static void TearDownTestSuite() { rclcpp::shutdown(); }
 };
 
-TEST_F(PursuitShellTest, DeclaresThePythonParametersWithTheirTypesAndDefaults)
+TEST_F(PursuitShellTest, DeclaresItsParametersAndNoOthers)
 {
   PursuitShell shell(rclcpp::NodeOptions{});
   const auto vehicle = lhr_vehicle::load_vehicle();
@@ -72,6 +89,22 @@ TEST_F(PursuitShellTest, DeclaresThePythonParametersWithTheirTypesAndDefaults)
   EXPECT_EQ(shell.get_parameter("target_speed").as_double(), 5.0);
   EXPECT_EQ(shell.config().wheelbase, vehicle.wheelbase_m);
   EXPECT_EQ(shell.config().max_steer, vehicle.max_steer_rad);
+  std::set<std::string> declared;
+  for (const auto & name : shell.list_parameters({}, 0).names) {
+    // Every rclcpp node declares these two, and the QoS overrides of its own
+    // /clock and /parameter_events.
+    if (
+      name != "use_sim_time" && name != "start_type_description_service" &&
+      name.rfind("qos_overrides.", 0) != 0) {
+      declared.insert(name);
+    }
+  }
+  EXPECT_EQ(
+    declared, (std::set<std::string>{
+                "lookahead_dist", "lookahead_min", "lookahead_curvature_gain", "max_steer",
+                "wheelbase", "control_hz", "closed_path", "path_timeout_sec", "wait_for_mission",
+                "a_lat_max", "v_min", "v_max", "kappa_eps", "curvature_window", "max_accel",
+                "max_decel", "target_speed", "trace_replay_lineage"}));
 }
 
 TEST_F(PursuitShellTest, PassesOverridesToTheCore)
@@ -323,21 +356,30 @@ TEST_F(PursuitShellTest, TurnsMessagesIntoCommandsOnTheTimer)
   ASSERT_EQ(io.speeds.size(), 1U);
   EXPECT_EQ(io.speeds.front(), static_cast<float>(want->speed));
 
+  // Completion alone brakes, still on the path.
   Bool done;
   done.data = true;
   io.complete->publish(done);
-  String ready;
-  ready.data = "READY";
-  io.status->publish(ready);
+  io.spin();
   io.tick(100'000'000);
   ASSERT_EQ(io.commands.size(), 2U);
   EXPECT_EQ(io.commands.back().drive.speed, 0.0F);
+  EXPECT_NE(io.commands.back().drive.steering_angle, 0.0F);
+  EXPECT_EQ(io.markers.size(), 2U);
+
+  String ready;
+  ready.data = "READY";
+  io.status->publish(ready);
+  io.spin();
+  io.tick(150'000'000);
+  ASSERT_EQ(io.commands.size(), 3U);
+  EXPECT_EQ(io.commands.back().drive.speed, 0.0F);
   // A stop holds the last steering angle, which is not zero here.
-  EXPECT_EQ(io.commands.back().drive.steering_angle, io.commands.front().drive.steering_angle);
+  EXPECT_EQ(io.commands.back().drive.steering_angle, io.commands[1].drive.steering_angle);
   // A stop publishes no goal point and no debug values.
-  EXPECT_EQ(io.markers.size(), 1U);
-  EXPECT_EQ(io.curvatures.size(), 1U);
-  EXPECT_EQ(io.speeds.size(), 1U);
+  EXPECT_EQ(io.markers.size(), 2U);
+  EXPECT_EQ(io.curvatures.size(), 2U);
+  EXPECT_EQ(io.speeds.size(), 2U);
 }
 
 TEST_F(PursuitShellTest, PublishesNothingForANanPoseUntilAFiniteOneArrives)
@@ -359,16 +401,34 @@ TEST_F(PursuitShellTest, PublishesNothingForANanPoseUntilAFiniteOneArrives)
   io.odom->publish(odom);
   io.status->publish(driving);
   io.spin();
+  ::testing::internal::CaptureStdout();
+  ::testing::internal::CaptureStderr();
   io.tick(50'000'000);
   io.tick(100'000'000);
+  skip(std::chrono::seconds{4});
+  io.tick(150'000'000);
+  const auto log =
+    ::testing::internal::GetCapturedStderr() + ::testing::internal::GetCapturedStdout();
   // #554: this was full left lock at v_min.
   EXPECT_TRUE(io.commands.empty());
   EXPECT_TRUE(io.markers.empty());
+  // Three ticks sent nothing, but the throttle of 5 s lets only the first one warn.
+  const std::string warning = "Sent no drive command: the odom input has a NaN or an infinity.";
+  const auto first = log.find(warning);
+  ASSERT_NE(first, std::string::npos) << log;
+  EXPECT_EQ(log.find(warning, first + warning.size()), std::string::npos) << log;
+  skip(std::chrono::seconds{2});
+  ::testing::internal::CaptureStdout();
+  ::testing::internal::CaptureStderr();
+  io.tick(200'000'000);
+  const auto later =
+    ::testing::internal::GetCapturedStderr() + ::testing::internal::GetCapturedStdout();
+  EXPECT_NE(later.find(warning), std::string::npos) << later;
 
   odom.pose.pose.position.x = 2.0;
   io.odom->publish(odom);
   io.spin();
-  io.tick(150'000'000);
+  io.tick(250'000'000);
   ASSERT_EQ(io.commands.size(), 1U);
   EXPECT_EQ(io.commands.front().drive.steering_angle, 0.0F);
   EXPECT_GT(io.commands.front().drive.speed, 0.0F);

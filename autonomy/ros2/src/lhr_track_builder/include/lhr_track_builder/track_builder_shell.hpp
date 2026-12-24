@@ -49,6 +49,8 @@ public:
   void on_odom(const nav_msgs::msg::Odometry::ConstSharedPtr & msg);
   // The timer's work. Returns the path it published, or nullopt for none.
   std::optional<nav_msgs::msg::Path> publish_centerline();
+  // The cones that the callbacks stored, for the tests.
+  const TrackBuilderCore & core() const { return core_; }
 
 private:
   TrackBuilderConfig config_;

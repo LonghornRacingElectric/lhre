@@ -1,25 +1,27 @@
 """
-safety_node's parity adapter: both SafetyCores on the node's recorded inputs.
+safety_node's parity adapter: the SafetyCore on the node's recorded inputs.
 
 ``ros2 run lhr_cpp parity --adapter lhr_safety.parity:SafetyAdapter --sim-time``
-replays gate and fault-matrix bags through the Python SafetyCore and the C++
-one in lockstep and compares every tick: the emergency, the heartbeat, the
-fault shown and live, and the status text (lhr_cpp's README, "Parity
-harness"). The node subscribes to what its parameters say, so the adapter
-does too: give the run's parameters with ``--params`` (the README says how
-for gate bags). /lhr/mission/reset is not an input, since gated runs never
-publish it and the harness refuses a bag without an input topic; the unit
-tests cover reset on both cores.
+replays gate and fault-matrix bags through the core and compares every tick
+with an earlier build's: the emergency, the heartbeat, the fault shown and
+live, and the status text (lhr_cpp's README, "Parity harness"). The node
+subscribes to what its parameters say, so the adapter does too: give the
+run's parameters with ``--params`` (the README says how for gate bags).
+/lhr/mission/reset is not an input, since gated runs never publish it and
+the harness refuses a bag without an input topic; the unit tests cover reset.
 """
 
-import dataclasses
-
-from lhr_safety import safety_core
-import lhr_safety_core
+from lhr_safety_core import SafetyConfig, SafetyCore, status_fields
 from lhr_vehicle import load_vehicle
 from visualization_msgs.msg import Marker
 
-# The node's topic parameters and their defaults (safety_node.py).
+# SafetyConfig's fields that come from the vehicle files; every other one is
+# a node parameter of the same name, here in the order that the core has them.
+VEHICLE_FIELDS = ('wheelbase_m', 'max_speed_mps', 'max_steer_rate_rad_s', 'max_steer_rad')
+PARAMETERS = tuple(name for name in vars(SafetyConfig)
+                   if not name.startswith('_') and name not in VEHICLE_FIELDS)
+
+# The node's topic parameters and their defaults (safety_shell.cpp).
 TOPIC_DEFAULTS = {
     'lidar_topic': '/lhr/lidar/points',
     'cone_topic': '/lhr/sensor/cones_detected',
@@ -27,6 +29,23 @@ TOPIC_DEFAULTS = {
     'wheel_topic': '/lhr/sensor/wheel_speeds',
     'steering_measured_topic': '/lhr/vehicle/steering_measured',
 }
+
+
+def config_from_params(params, vehicle):
+    """
+    Return the SafetyConfig that safety_node runs with.
+
+    ``params`` maps parameter names to values, the defaults filling any that
+    are missing; ``vehicle`` is lhr_vehicle's Vehicle.
+    """
+    numbers = {name: getattr(vehicle, name) for name in VEHICLE_FIELDS}
+    defaults = SafetyConfig(**numbers)
+    values = {}
+    for name in PARAMETERS:
+        default = getattr(defaults, name)
+        value = params.get(name, default)
+        values[name] = bool(value) if isinstance(default, bool) else float(value)
+    return SafetyConfig(**numbers, **values)
 
 
 def newest_cone_stamp(msg):
@@ -37,14 +56,13 @@ def newest_cone_stamp(msg):
 
 
 class _Node:
-    """One SafetyCore fed the way safety_node feeds it."""
+    """A SafetyCore fed the way safety_node feeds it."""
 
-    def __init__(self, core, config, status_fields):
+    def __init__(self, config):
         # The node is built before Gazebo's first /clock, when sim time reads 0.
-        self.core = core(config, 0.0)
-        self.status_fields = status_fields
+        self.core = SafetyCore(config, 0.0)
         # Each input's handler, looked up once, so the timing harness times
-        # the call and not the lookup (a fresh binding wrapper for the C++
+        # the call and not the lookup (a fresh binding wrapper for the
         # monitor on every message).
         monitor = self.core.monitor
         self._handlers = {
@@ -65,7 +83,7 @@ class _Node:
     def tick(self, stamp_ns):
         tick = self.core.tick(stamp_ns * 1e-9)
         decision = tick.decision
-        level, message, values = self.status_fields(tick)
+        level, message, values = status_fields(tick)
         return {
             'emergency': decision.emergency,
             'heartbeat': decision.heartbeat,
@@ -78,12 +96,12 @@ class _Node:
 
 
 class SafetyAdapter:
-    """Feeds both SafetyCores what safety_node would receive and compares its ticks."""
+    """Feeds a SafetyCore what safety_node would receive and returns its ticks."""
 
     node_name = 'safety_node'
 
     def __init__(self, params):
-        self.config = safety_core.config_from_params(params, load_vehicle())
+        self.config = config_from_params(params, load_vehicle())
         topics = {name: params.get(name, default) for name, default in TOPIC_DEFAULTS.items()}
         # What the node subscribes to with these parameters.
         self.inputs = {
@@ -100,7 +118,7 @@ class SafetyAdapter:
             self.inputs['imu'] = topics['imu_topic']
         if self.config.monitor_wheels:
             self.inputs['wheels'] = topics['wheel_topic']
-        # rclpy's create_timer truncates the period to whole nanoseconds.
+        # The shell's timer truncates the period to whole nanoseconds.
         self.tick_period_ns = int(1.0 / float(params.get('rate_hz', 20.0)) * 1e9)
 
     def decode(self, name, msg):
@@ -114,7 +132,7 @@ class SafetyAdapter:
             return msg.drive.steering_angle
         if name == 'steering':
             if not msg.position:
-                # The node feeds nothing for it, so neither core sees it.
+                # The node feeds nothing for it, so the core does not see it.
                 raise ValueError('measured steering message without a position')
             return msg.position[0]
         if name == 'odom':
@@ -125,9 +143,5 @@ class SafetyAdapter:
             return msg.data
         raise ValueError(f'unknown input {name}')
 
-    def python(self):
-        return _Node(safety_core.SafetyCore, self.config, safety_core.status_fields)
-
-    def cpp(self):
-        config = lhr_safety_core.SafetyConfig(**dataclasses.asdict(self.config))
-        return _Node(lhr_safety_core.SafetyCore, config, lhr_safety_core.status_fields)
+    def core(self):
+        return _Node(self.config)

@@ -3,13 +3,12 @@ The distance to the end of an open path, and the stop at that end (#617).
 
 Before the fix, the distance from the car to the closest path point was added
 also when that point was behind the car. The braking then started late.
-test_cpp_core.py runs these cases on the C++ core too.
 """
 
 import math
 import random
 
-from lhr_control.pursuit import (
+from lhr_control_core import (
     closest_index, PursuitConfig, PursuitCore, remaining_distance)
 from lhr_vehicle import load_vehicle
 import pytest

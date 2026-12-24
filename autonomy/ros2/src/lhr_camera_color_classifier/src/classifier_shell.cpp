@@ -66,7 +66,7 @@ void ClassifierShell::on_image(const sensor_msgs::msg::Image::ConstSharedPtr & m
   try {
     output = debug_message(*msg, config_);
   } catch (const std::invalid_argument & error) {
-    // rclpy throttles on the system clock.
+    // The throttle is on the system clock, so sim time does not change it.
     RCLCPP_WARN_THROTTLE(get_logger(), log_clock_, 5000, "%s", error.what());
     return;
   }

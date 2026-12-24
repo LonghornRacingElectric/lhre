@@ -8,7 +8,7 @@ Why it exists: it lets planning and control run without a point cloud or a
 renderer, so the kinematic stack works headless, on any OS, and in CI.
 
 What it costs: it hands out cone positions directly, so `perception:=sim`
-never exercises `lhr_perception/lidar_cone_detector`. `perception:=lidar`
+never exercises `lhr_lidar_cone_detector`. `perception:=lidar`
 swaps it for [`lhr_lidar_sim`](../lhr_lidar_sim/README.md) and the real
 detector. This package is a shortcut with a name, kept because the
 `perception:=sim` baseline needs a cone source with no point cloud.

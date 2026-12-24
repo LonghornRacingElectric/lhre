@@ -1,17 +1,21 @@
-"""Recorded messages exercise both detector cores and expose deliberate drift."""
+"""Recorded messages give the recorded detector outputs and expose deliberate drift."""
 
-import importlib.util
+import dataclasses
 import math
 from pathlib import Path
 
 from geometry_msgs.msg import TransformStamped
-from lhr_cpp import bags, parity
+import ground_scenes
+from ground_scenes import CONES_XY, Scene
+from lhr_cpp import bags, component, parity
+from lhr_lidar_cone_detector import replay
 from lhr_lidar_cone_detector.parity import DetectorAdapter
-from lhr_perception.transforms import rpy_quaternion
+import lhr_lidar_cone_detector_core as core
 from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry
 import numpy as np
 import pytest
+from scipy.spatial.transform import Rotation
 from sensor_msgs.msg import PointField
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header
@@ -19,6 +23,20 @@ from tf2_msgs.msg import TFMessage
 
 TOLERANCES = parity.Tolerances.from_yaml(
     Path(__file__).parents[1] / 'parity_tolerances.yaml')
+# What the Python core gave on these bags before its removal (#382).
+GOLDEN = Path(__file__).with_name('parity_golden.json')
+# The numbers of vehicle/ on 2026-12-23. They are fixed here, so an edit of
+# the vehicle does not change the golden.
+VEHICLE = dataclasses.replace(
+    load_vehicle(), wheelbase_m=1.5494, track_m=1.212221534912, wheel_radius_m=0.2045,
+    wheel_width_m=0.15, body_length_m=2.9208, body_center_x_m=1.0940,
+    lidar_position_m=(0.609, 0.0, 1.06))
+
+
+@pytest.fixture(autouse=True)
+def _fixed_vehicle(monkeypatch):
+    for module in (replay, ground_scenes):
+        monkeypatch.setattr(module, 'load_vehicle', lambda: VEHICLE)
 
 
 def _transform(parent, child, sec, x=0., nanosec=0, z=0., yaw=0., roll=0.):
@@ -28,7 +46,8 @@ def _transform(parent, child, sec, x=0., nanosec=0, z=0., yaw=0., roll=0.):
     translation = transform.transform.translation
     translation.x, translation.z = x, z
     rotation = transform.transform.rotation
-    rotation.x, rotation.y, rotation.z, rotation.w = rpy_quaternion(roll, 0., yaw)
+    rotation.x, rotation.y, rotation.z, rotation.w = (
+        Rotation.from_euler('xyz', (roll, 0., yaw)).as_quat().tolist())
     return transform
 
 
@@ -48,18 +67,13 @@ def _cloud(points, sec, nanosec=0):
     return point_cloud2.create_cloud_xyz32(header, np.asarray(points, dtype=np.float32))
 
 
-def _replay(implementation, adapter, bag):
-    """Feed one bag to one implementation, as parity.run does, and return its outputs."""
-    outputs = []
-    for event in parity.replay_events(adapter, bag):
-        if event[0] == 'tick':
-            output = implementation.tick(event[1])
-            if output is not None:
-                outputs.append(output)
-        else:
-            _, name, message, stamp = event
-            implementation.feed(name, adapter.decode(name, message), stamp)
-    return outputs
+def _run(params, bag):
+    """Return the outputs of the scans that one bag gives."""
+    return parity.record(DetectorAdapter(params), [bag]).outputs()
+
+
+def _check(name, outputs):
+    return parity.check_golden(GOLDEN, name, outputs, TOLERANCES)
 
 
 @pytest.fixture
@@ -79,19 +93,16 @@ def bag(tmp_path):
     return path
 
 
-def test_bag_parity_uses_scan_time_transforms_after_delayed_pose(bag):
-    adapter = DetectorAdapter({'min_cluster_points': 1, 'classify_sides': False})
-    report = parity.run(adapter, [bag], TOLERANCES)
-    assert report.passed, report.summary()
-    assert report.outputs == 1
-    for implementation in (adapter.python(), adapter.cpp()):
-        outputs = _replay(implementation, adapter, bag)
-        assert outputs[0]['map'] == [
-            {'x': 5., 'y': 2., 'count': 1}, {'x': 5., 'y': -2., 'count': 1}]
-        assert outputs[0]['last_scan_ns'] == 10_500_000_000
-        # The map names its scan by receive time, not by the tick that processed it.
-        assert outputs[0]['scan_received'] == [
-            {'stamp': {'sec': 10, 'nanosec': 200_000_000}, 'frame_id': ''}]
+def test_bag_replay_uses_scan_time_transforms_after_delayed_pose(bag):
+    outputs = _run({'min_cluster_points': 1, 'classify_sides': False}, bag)
+    assert not _check('delayed_pose', outputs)
+    assert len(outputs) == 1
+    assert outputs[0]['map'] == [
+        {'x': 5., 'y': 2., 'count': 1}, {'x': 5., 'y': -2., 'count': 1}]
+    assert outputs[0]['last_scan_ns'] == 10_500_000_000
+    # The map names its scan by receive time, not by the tick that processed it.
+    assert outputs[0]['scan_received'] == [
+        {'stamp': {'sec': 10, 'nanosec': 200_000_000}, 'frame_id': ''}]
 
 
 def test_bag_without_tf_uses_static_mount_and_odometry(tmp_path):
@@ -105,17 +116,15 @@ def test_bag_without_tf_uses_static_mount_and_odometry(tmp_path):
         ('/lhr/vehicle/odom', _odom(11, 2.), 10**10 + 3 * 10**8),
         ('/lhr/vehicle/odom', _odom(12, 20.), 10**10 + 5 * 10**8),
     ])
-    adapter = DetectorAdapter({'min_cluster_points': 1, 'classify_sides': False})
-    report = parity.run(adapter, [path], TOLERANCES)
-    assert report.passed, report.summary()
-    assert report.outputs == 1
-    for implementation in (adapter.python(), adapter.cpp()):
-        assert _replay(implementation, adapter, path)[0]['map'] == [
-            {'x': 5., 'y': 2., 'count': 1}, {'x': 5., 'y': -2., 'count': 1}]
+    outputs = _run({'min_cluster_points': 1, 'classify_sides': False}, path)
+    assert not _check('no_tf', outputs)
+    assert len(outputs) == 1
+    assert outputs[0]['map'] == [
+        {'x': 5., 'y': 2., 'count': 1}, {'x': 5., 'y': -2., 'count': 1}]
 
 
-def test_rotated_track_matches_within_tolerances(tmp_path):
-    """Compare 40 scans of a turning car through tilted mounts, with side classification on."""
+def test_rotated_track_gives_the_recorded_map(tmp_path):
+    """Replay 40 scans of a turning car through tilted mounts, with side classification on."""
     rng = np.random.default_rng(372)
     cones = [(x, side * 1.7 + .1 * math.sin(x)) for x in np.arange(1., 30., 2.7)
              for side in (1., -1.)]
@@ -139,18 +148,17 @@ def test_rotated_track_matches_within_tolerances(tmp_path):
         messages.append(('/lhr/lidar/points', _cloud(points, sec, nanosec), stamp + 2 * 10**7))
     path = tmp_path / 'rotated'
     bags.write_messages(path, messages)
-    adapter = DetectorAdapter({})
-    report = parity.run(adapter, [path], TOLERANCES)
-    assert report.passed, report.summary()
-    assert report.outputs == 39
-    # Parity compares side labels only if the run makes some.
-    assert any(_replay(adapter.python(), adapter, path)[-1]['sides'])
+    outputs = _run({}, path)
+    assert not _check('rotated', outputs)
+    assert len(outputs) == 39
+    # The golden file holds side labels only if the run makes some.
+    assert any(outputs[-1]['sides'])
 
 
 @pytest.mark.parametrize('stamp_offset_ns', [
     -10**8, 0], ids=['stamped at first point', 'stamped at last point'])
-def test_timed_moving_scans_match_within_tolerances(tmp_path, stamp_offset_ns):
-    """Compare deskewed scans of a car at 10 m/s and 1 rad/s."""
+def test_timed_moving_scans_give_the_recorded_map(tmp_path, stamp_offset_ns):
+    """Replay deskewed scans of a car at 10 m/s and 1 rad/s."""
     fields = [PointField(name=name, offset=4 * index, datatype=PointField.FLOAT32, count=1)
               for index, name in enumerate('xyz')]
     fields.append(PointField(name='timestamp', offset=12, datatype=PointField.FLOAT64, count=1))
@@ -186,29 +194,18 @@ def test_timed_moving_scans_match_within_tolerances(tmp_path, stamp_offset_ns):
     messages.sort(key=lambda message: message[2])
     path = tmp_path / 'timed'
     bags.write_messages(path, messages)
-    adapter = DetectorAdapter({'classify_sides': False, 'ground_model': 'band'})
-    report = parity.run(adapter, [path], TOLERANCES)
-    assert report.passed, report.summary()
-    assert report.outputs >= 4
-    mapped = np.array([[cone['x'], cone['y']]
-                       for cone in _replay(adapter.cpp(), adapter, path)[-1]['map']])
+    outputs = _run({'classify_sides': False, 'ground_model': 'band'}, path)
+    assert not _check('timed_first_point' if stamp_offset_ns else 'timed_last_point', outputs)
+    assert len(outputs) >= 4
+    mapped = np.array([[cone['x'], cone['y']] for cone in outputs[-1]['map']])
     assert len(mapped) == len(cones)
     for cone in cones:
         assert np.linalg.norm(mapped - cone, axis=1).min() < .05
 
 
-def _ground_scenes():
-    path = Path(__file__).parents[2] / 'lhr_perception' / 'test' / 'ground_scenes.py'
-    spec = importlib.util.spec_from_file_location('ground_scenes_for_parity', path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_tilted_ground_plane_fit_matches_within_tolerances(tmp_path):
-    """Compare scans of a rolled and pitched body, where the default plane fit cuts heights."""
-    scenes = _ground_scenes()
-    mount = load_vehicle().lidar_position_m
+def test_tilted_ground_plane_fit_gives_the_recorded_map(tmp_path):
+    """Replay scans of a rolled and pitched body, where the default plane fit cuts heights."""
+    mount = VEHICLE.lidar_position_m
     messages = [('/tf_static', TFMessage(transforms=[_transform(
         'base_link', 'mount', 10, mount[0], z=mount[2])]), 10**10)]
     for scan in range(6):
@@ -217,48 +214,44 @@ def test_tilted_ground_plane_fit_matches_within_tolerances(tmp_path):
         messages.append(('/tf', TFMessage(transforms=[_transform(
             'mount', 'lidar', sec, nanosec=nanosec)]), stamp))
         messages.append(('/lhr/vehicle/odom', _odom(sec, 0., nanosec), stamp + 1))
-        ground, cones, _ = scenes.scan(scenes.Scene(roll_deg=1., pitch_deg=1.5, seed=scan + 1))
+        ground, cones, _ = ground_scenes.scan(
+            Scene(roll_deg=1., pitch_deg=1.5, seed=scan + 1))
         points = np.concatenate([ground, cones]) - [mount[0], 0., mount[2]]
         messages.append(('/lhr/lidar/points', _cloud(points, sec, nanosec), stamp + 2 * 10**7))
     path = tmp_path / 'tilted'
     bags.write_messages(path, messages)
-    adapter = DetectorAdapter({})
-    report = parity.run(adapter, [path], TOLERANCES)
-    assert report.passed, report.summary()
+    outputs = _run({}, path)
+    assert not _check('tilted', outputs)
     # The last scan arrives after the last timer tick.
-    assert report.outputs == 5
-    python = adapter.python()
-    _replay(python, adapter, path)
-    assert python.node._ground_record['reason'] == 'ok'
-    assert python.node._ground_record['frames'] == 5
-    assert len(python.node._cone_map) >= len(scenes.CONES_XY)
+    assert len(outputs) == 5
+    assert outputs[-1]['ground']['reason'] == 'ok'
+    assert outputs[-1]['ground']['frames'] == 5
+    assert len(outputs[-1]['map']) >= len(CONES_XY)
 
 
-def test_drift_in_real_cpp_core_fails_parity(bag):
-    class Drifted(DetectorAdapter):
-        def cpp(self):
-            implementation = super().cpp()
-            implementation.node._max_range = 2.
-            return implementation
-
-    report = parity.run(Drifted({'min_cluster_points': 1}), [bag], TOLERANCES)
-    assert not report.passed
-    assert report.mismatched > 0
-    assert any(problem['path'] == 'map' for problem in report.problems)
+def test_a_core_that_drifts_fails_on_the_map(bag, monkeypatch):
+    # Compares even while the golden file is recorded.
+    monkeypatch.delenv(parity.RECORD_GOLDEN, raising=False)
+    params = {'min_cluster_points': 1, 'classify_sides': False, 'max_range': 2.}
+    (problem,) = _check('delayed_pose', _run(params, bag))
+    # Both cones are beyond the range, so the map has none of their fields.
+    assert 'map[*].x' in problem[1]
 
 
-def test_binding_defaults_match_original_node():
+def test_binding_defaults_match_the_node():
     """The adapter's publish_hz default is the core's, so the two must agree."""
-    import lhr_lidar_cone_detector_core as core
-
-    replay = DetectorAdapter({}).python()
+    declared = component.start('lhr_lidar_cone_detector').parameters
     config = core.DetectorConfig()
-    for name, parameter in replay.node.get_parameters_by_prefix('').items():
-        if name in ('use_sim_time', 'start_type_description_service'):
-            continue  # rclpy declares these on every node
+    checked = 0
+    for name, value in declared.items():
+        if (name in ('use_sim_time', 'start_type_description_service', 'trace_replay_lineage')
+                or name.startswith('qos_overrides.')):
+            continue  # the core has no such value
         fit_field = name.removeprefix('ground_fit_')
         owner = config.ground_fit if fit_field != name else config
-        assert getattr(owner, fit_field) == parameter.value, name
+        assert getattr(owner, fit_field) == value, name
+        checked += 1
+    assert checked == 36
 
 
 @pytest.mark.parametrize('name, value', [
@@ -270,4 +263,4 @@ def test_binding_defaults_match_original_node():
 ])
 def test_replay_rejects_invalid_parameters(name, value):
     with pytest.raises(ValueError):
-        DetectorAdapter({name: value}).python()
+        DetectorAdapter({name: value}).core()

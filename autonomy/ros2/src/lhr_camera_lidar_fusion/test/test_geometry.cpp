@@ -195,7 +195,7 @@ TEST(Settings, DefaultsMatchFusionDefaults)
   EXPECT_NO_THROW(validate_settings(config));
 }
 
-TEST(Settings, InvalidValuesFailWithPythonMessages)
+TEST(Settings, InvalidValuesFailWithTheirMessages)
 {
   const std::vector<std::pair<std::function<void(FusionConfig &)>, std::string>> cases{
     {[](auto & c) { c.process_hz = kNan; }, "process_hz: invalid fusion setting"},

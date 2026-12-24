@@ -59,6 +59,7 @@ void VehicleEkf::predict(double dt, double accel_x)
   transition(kY, kV) = sin_yaw * dt;
   transition(kYaw, kYawRate) = dt;
 
+  // White acceleration noise, mapped into every state that it moves over dt.
   using NoiseMap = Eigen::Matrix<double, kStateDim, 2>;
   NoiseMap noise_map = NoiseMap::Zero();
   noise_map(kX, 0) = 0.5 * cos_yaw * dt * dt;
@@ -89,7 +90,8 @@ void VehicleEkf::update_scalar(Eigen::Index index, double measurement, double va
   state_ += gain * (measurement - state_(index));
   state_(kYaw) = wrap_angle(state_(kYaw));
 
-  // The Joseph form preserves covariance under rounding error.
+  // The Joseph form keeps the covariance symmetric and positive definite, also
+  // with rounding errors and bad tuning.
   const Covariance residual = Covariance::Identity() - gain * selector.transpose();
   const Covariance corrected =
     residual * covariance_ * residual.transpose() + gain * gain.transpose() * variance;

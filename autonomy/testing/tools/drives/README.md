@@ -30,7 +30,8 @@ for recordings.
 ## Install
 
 The scripts need Python 3.12, NumPy, OpenCV and `zstandard`. They do not
-need ROS. With [uv](https://docs.astral.sh/uv/), start each command with:
+need ROS, except [`score.py colors`](#score-the-color-classifier).
+With [uv](https://docs.astral.sh/uv/), start each command with:
 
 ```bash
 uv run --no-project --with numpy --with opencv-python-headless --with zstandard python score.py ...
@@ -118,12 +119,16 @@ size. Numbers alone do not show every fault.
 
 ## Score the color classifier
 
+This part runs the C++ classifier of the car, so it needs a computer with the
+[workspace built](../../../ros2/GETTING-STARTED.md). Source the workspace first:
+
 ```bash
-python score.py colors <drive>... [--every 5]
+source ../../../ros2/install/setup.bash
+python3 score.py colors <drive>... [--every 5]
 ```
 
-It runs
-[`cone_color.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_perception/lhr_perception/cone_color.py)
+It calls the core in
+[`cone_color.cpp`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_perception_common/src/cone_color.cpp)
 with its default thresholds on the left images. A region belongs to a cone
 when more than half of it is in the box of the cone. The color with the most
 pixels is the answer for that cone. The table shows right and wrong answers

@@ -1,5 +1,6 @@
 // The mission manager and skidpad planner share this timed-lap count.
-// It follows SkidpadLaps in lhr_trackgen.skidpad_geometry (D.10.1.8).
+// It gives the same count as SkidpadLaps in lhr_trackgen.skidpad_geometry
+// (D.10.1.8). test/test_cpp_skidpad.py compares the two.
 #pragma once
 
 #include <array>
@@ -31,7 +32,8 @@ struct Pose
   double yaw = 0.0;
 };
 
-// An angle wrapped into [-pi, pi] the way skidpad_geometry does it.
+// An angle wrapped into [-pi, pi], with the same rounding as
+// lhr_trackgen.skidpad_geometry.
 double wrap(double angle);
 
 // A map pose expressed in the frame of the layout pose.

@@ -140,7 +140,7 @@ protected:
   static void TearDownTestSuite() { rclcpp::shutdown(); }
 };
 
-TEST_F(ClassifierShellTest, DeclaresAllPythonDefaultsAndTypes)
+TEST_F(ClassifierShellTest, DeclaresAllDefaultsAndTypes)
 {
   const ClassifierShell shell(rclcpp::NodeOptions{});
   EXPECT_EQ(shell.get_name(), std::string("camera_color_classifier"));
@@ -185,7 +185,7 @@ TEST_F(ClassifierShellTest, AppliesOverrides)
     (lhr_perception_common::HsvBounds{2, 90, 40, 19, 255, 255}));
 }
 
-TEST_F(ClassifierShellTest, RejectsInvalidParametersWithPythonMessages)
+TEST_F(ClassifierShellTest, RejectsInvalidParametersWithTheirMessages)
 {
   const std::vector<std::pair<rclcpp::Parameter, std::string>> cases{
     {{"min_region_area", 0}, "min_region_area must be a positive integer"},

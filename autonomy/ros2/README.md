@@ -13,26 +13,27 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_trackgen` | Publishes a synthetic cone track (`/lhr/track/cones`) and cone IDs (left: 0..N-1, right: 10000..10000+N-1) |
 | `lhr_sensor_sim` | FOV-limited sensor simulation — filters cones by vehicle pose, accumulates detections. `inertial_sim` does the same job for the IMU and wheel speeds |
 | `lhr_lidar_sim` | Simulated Livox Mid-360: ray-casts the vendor beam table against cones and ground onto `/lhr/lidar/points`. Kinematic stack only, with `lidar:=true` or `perception:=lidar`. See [its README](src/lhr_lidar_sim/README.md) |
-| `lhr_track_builder` | Builds an ordered centerline using nearest-neighbor, one-to-one classified, or Delaunay boundary pairing. C++ (`track_builder_cpp`, the default) and Python (`track_builder_impl:=python`). See [its README](src/lhr_track_builder/README.md) |
+| `lhr_track_builder` | Builds an ordered centerline using nearest-neighbor, one-to-one classified, or Delaunay boundary pairing. Runs as `track_builder_cpp`. See [its README](src/lhr_track_builder/README.md) |
 | [`lhr_skidpad_planner`](src/lhr_skidpad_planner/README.md) | Fits the skidpad cone layout and plans the four timed laps in C++ |
 | `lhr_sim_kinematic` | Kinematic bicycle-model vehicle simulator (lightweight, no Gazebo needed) |
 | `lhr_sim_bobsim` | BobSim's 3 DOF dynamics as the optional kinematic-stack plant (`plant:=bobsim`), behind the same odometry, TF and clock interface as `lhr_sim_kinematic`. See [its README](src/lhr_sim_bobsim/README.md) |
-| `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning. C++ (`pursuit_node_cpp`, the default) and Python (`pursuit_impl:=python`). See [its README](src/lhr_control/README.md) |
-| `lhr_mission_manager` | FSAE driverless state machine (Off → Ready → Driving → Finished → Emergency). C++ (`mission_manager_cpp`, the default) and Python (`mission_impl:=python`). See [its README](src/lhr_mission_manager/README.md) |
+| `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning. Runs as `pursuit_node_cpp`. See [its README](src/lhr_control/README.md) |
+| `lhr_mission_manager` | FSAE driverless state machine (Off → Ready → Driving → Finished → Emergency). Runs as `mission_manager_cpp`. See [its README](src/lhr_mission_manager/README.md) |
 | `lhr_metrics` | Cross-track error, off-track count, and lap detection (CSV output) |
-| `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence and steering checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. C++ (`safety_node_cpp`, the default) and Python (`safety_impl:=python`). Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
+| `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence and steering checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. Runs as `safety_node_cpp`. Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
 | `lhr_gazebo` | Gazebo Harmonic physics simulation: vehicle with direct joint control, ground-truth odometry, LiDAR sensor, Foxglove viewer topics |
-| `lhr_perception` | LiDAR pointcloud clustering, timestamp-aligned persistent mapping, and geometry-based track-side inference |
-| `lhr_lidar_cone_detector` | The C++ port of `lidar_cone_detector` ([#372](https://github.com/LonghornRacingElectric/lhre/issues/372)): core, shell, binding and parity adapter. C++ is the default. Set `detector_impl:=python` to select Python. See [its README](src/lhr_lidar_cone_detector/README.md) |
-| `lhr_camera_lidar_fusion` | The C++ port of `camera_lidar_fusion` ([#373](https://github.com/LonghornRacingElectric/lhre/issues/373)): core, shell, binding and parity adapter. C++ is the default. Set `fusion_impl:=python` to select Python. See [its README](src/lhr_camera_lidar_fusion/README.md) |
-| `lhr_camera_color_classifier` | The C++ port of `camera_color_classifier` ([#374](https://github.com/LonghornRacingElectric/lhre/issues/374)): core, shell, binding and parity adapter. C++ is the default. Set `color_classifier_impl:=python` to select Python. See [its README](src/lhr_camera_color_classifier/README.md) |
-| `lhr_perception_common` | The C++ cone-map association, side classification, color segmentation and rigid transforms that the C++ perception nodes share, with a binding for tests. See [its README](src/lhr_perception_common/README.md) |
-| `lhr_state_estimation` | EKF fusing IMU and wheel speeds into `/lhr/vehicle/odom` + `map → base_link`, replacing ground-truth odometry. C++ is the default. Set `ekf_impl:=python` to select Python. See [its README](src/lhr_state_estimation/README.md) |
+| `lhr_perception` | The perception contract, the launch that loads each perception path into its own component container, and the offline tools: `evaluate_recordings` scores recordings and `mount_check` checks the LiDAR mount. No node. See [its README](src/lhr_perception/README.md) |
+| `lhr_lidar_cone_detector` | `lidar_cone_detector`: LiDAR pointcloud clustering, timestamp-aligned persistent mapping, and geometry-based track-side inference. See [its README](src/lhr_lidar_cone_detector/README.md) |
+| `lhr_camera_lidar_fusion` | `camera_lidar_fusion`: gives the LiDAR cones their measured color from the stereo camera. See [its README](src/lhr_camera_lidar_fusion/README.md) |
+| `lhr_camera_color_classifier` | `camera_color_classifier`: outlines the cone-colored regions of an image, to tune the color thresholds. See [its README](src/lhr_camera_color_classifier/README.md) |
+| `lhr_perception_common` | The C++ cone-map association, side classification, color segmentation and rigid transforms that the C++ perception nodes share, with a binding for tests and offline tools. See [its README](src/lhr_perception_common/README.md) |
+| `lhr_state_estimation` | EKF fusing IMU and wheel speeds into `/lhr/vehicle/odom` + `map → base_link`, replacing ground-truth odometry. Runs as `ekf_node_cpp`. See [its README](src/lhr_state_estimation/README.md) |
 | `lhr_demo` | Launch file that starts the full kinematic stack in one command |
 | `lhr_jetson` | Tools for the Jetson car computer. `jetperf` pins its clocks only while a run or a mission needs them, instead of `jetson_clocks` holding them at max (about 4 W) all the time. Not a ROS node. See [its README](src/lhr_jetson/README.md) |
 | `lhr_vehicle` | Orion's physical parameters (`vehicle/vehicle.yml` and `vehicle/autonomy.yml`) and their Python and C++ loaders, the single source for wheelbase, track, steering limits, masses and sensor mounts. See [its README](src/lhr_vehicle/README.md) |
-| `lhr_cpp` | Shared CMake helpers for C++ node packages (core, component shell, binding, gtest, lint, sanitizers), the launch switch that picks a node's Python or C++ version, the parity harness (`ros2 run lhr_cpp parity`) that proves the two match on recorded data, and the timing harness (`ros2 run lhr_cpp timing`) that measures both per message. See [its README](src/lhr_cpp/README.md) |
-| `lhr_cpp_example` | The template C++ node package: a small range-count node as a Python node and its C++ port, with core, shell, binding, parity adapter, launch switch and their tests. Built and tested, never launched on the car. See [its README](src/lhr_cpp_example/README.md) |
+| `lhr_vehicle_viz` | The Python viewer nodes that draw Orion in Foxglove, for the sims and for bags. Not for the car. See [its README](src/lhr_vehicle_viz/README.md) |
+| `lhr_cpp` | Shared CMake helpers for C++ node packages (core, component shell, binding, gtest, lint, sanitizers), the parity harness (`ros2 run lhr_cpp parity`) that shows whether a change moves a core's outputs on recorded data, and the timing harness (`ros2 run lhr_cpp timing`) that measures a node per message. See [its README](src/lhr_cpp/README.md) |
+| `lhr_cpp_example` | The template C++ node package: a small range-count node with its core, shell, binding, parity adapter and their tests. Built and tested, never launched on the car. See [its README](src/lhr_cpp_example/README.md) |
 
 ## Data flow
 
@@ -149,7 +150,7 @@ remains experimental on autocross.
 
 To bypass the sensor sim and use all cones directly (god-mode), override the cone topic:
 ```bash
-ros2 run lhr_track_builder track_builder --ros-args -p cone_topic:=/lhr/track/cones
+ros2 run lhr_track_builder track_builder_cpp --ros-args -p cone_topic:=/lhr/track/cones
 ```
 
 ## Prerequisites
@@ -215,15 +216,13 @@ unit tests, and generated-track regressions for the LiDAR centerline. These
 regressions use idealized cone visibility; they do not establish that the
 vehicle completes a live Gazebo autocross lap.
 
-`lhr_safety`, `lhr_state_estimation`, `lhr_control`, `lhr_mission_manager`
-and `lhr_track_builder` build with `ament_cmake`, so each node's C++ core and
-shell can join its package
-([ADR-020](../../docs/architecture/020-cpp-node-packages.md)). Their Python
-still installs, through `ament_cmake_python`, and with `--symlink-install` an
-edit needs no rebuild. Each executable is a launcher in `scripts/`, so a new
-one needs a launcher and an `install(PROGRAMS ...)` line in `CMakeLists.txt`
-rather than a `setup.py` entry point. `CMakeLists.txt` runs the whole `test/`
-folder through pytest, so a new test file needs no CMake change.
+The packages of the on-car nodes build with `ament_cmake`: each has a C++ core,
+a shell and a binding
+([ADR-020](../../docs/architecture/020-cpp-node-packages.md)). Their Python is
+for tests and offline tools. It installs through `ament_cmake_python`, and with
+`--symlink-install` an edit of it needs no rebuild. An edit of the C++ needs one.
+`CMakeLists.txt` runs the whole `test/` folder through pytest, so a new Python
+test file needs no CMake change. A new gtest needs an `lhr_add_gtest` line.
 `lhr_vehicle` builds the same way, for the C++ loader the shells read
 vehicle numbers through ([its README](src/lhr_vehicle/README.md#c)).
 
@@ -657,7 +656,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/scene/clutter` | `visualization_msgs/MarkerArray` | Latched trackside clutter boxes the caster hits, from `lhr_lidar_sim` with `clutter_profile:=trackside` |
 | `/lhr/vehicle/body` | `visualization_msgs/MarkerArray` | Latched car body for viewers, from `vehicle_viz` (kinematic stack, and Gazebo `foxglove:=true` on its own plant) |
 | `/lhr/vehicle/joint_states` | `sensor_msgs/JointState` | FMU body heave, roll and pitch, front steer, wheel spin and spring travel at every accepted step, at true scale; travel only when the artifact has spring lengths. See [body and wheel motion](src/lhr_sim_fmu/README.md#body-and-wheel-motion) |
-| `/lhr/vehicle/scene` | `foxglove_msgs/SceneUpdate` | Latched CAD parts (body, uprights, wheels, suspension links; the driver with `show_driver:=true`) with their meshes embedded, one `orion_*` TF frame each, from `vehicle_scene` (every `plant:=fmu` run, so the gate and fault bags hold it). See [moving parts](src/lhr_vehicle/README.md#moving-parts-in-foxglove) |
+| `/lhr/vehicle/scene` | `foxglove_msgs/SceneUpdate` | Latched CAD parts (body, uprights, wheels, suspension links; the driver with `show_driver:=true`) with their meshes embedded, one `orion_*` TF frame each, from `vehicle_scene` (every `plant:=fmu` run, so the gate and fault bags hold it). See [moving parts](src/lhr_vehicle_viz/README.md#moving-parts-in-foxglove) |
 | `/lhr/sim/body_pose` | `nav_msgs/Odometry` | FMU truth pose carried by the body's roll, pitch and heave, at every accepted step. Gazebo's sensor rig and the Mid-360 caster ride it. See [body pose](src/lhr_sim_fmu/README.md#body-pose-for-the-sensors) |
 | `/lhr/sim/provenance` | `std_msgs/String` | Latched BobSim/vehicle identity; FMU mode also records the artifact manifest |
 | `/lhr/sim/fmu_step_timing` | `std_msgs/String` | Accepted FMU call duration, simulation interval and speed |
@@ -841,8 +840,7 @@ validation, tuning, and a startup example.
 ### lhr_mission_manager (mission_manager)
 
 Implements the FSAE driverless state machine (DO.1.1). Controls when the vehicle is allowed to drive.
-Both demo launches run the C++ port, `mission_manager_cpp`, with the same node name, topics
-and parameters; `mission_impl:=python` runs the Python node until #382 removes it.
+Both demo launches run it as `mission_manager_cpp`.
 
 | Param | Default | Description |
 |-------|---------|-------------|
@@ -997,7 +995,7 @@ Sim-only, started by `fault:=<kind>` on the Gazebo launch to test `lhr_safety` (
 | `fault_duration_s` | `0.0` | How long the fault lasts; `0` is until shutdown |
 | `fault_min_speed_mps` | `0.0` | Also wait until the plant odometry (`/lhr/sim/plant_odom`, wired by the launch) reads at least this speed; `0` is any speed. NaN, infinite or negative values fail at startup |
 
-### lhr_perception (lidar_cone_detector)
+### lhr_lidar_cone_detector (lidar_cone_detector)
 
 Processes clouds using full scan-time transforms, with height and vehicle
 filters in `base_link`. See [perception](src/lhr_perception/README.md). Pipeline: ground removal → range filter → scan-time map registration → bounded cloud stacking → connected-component clustering → cone validation → spatial dedup.
@@ -1168,8 +1166,7 @@ for the contact model and off-track-distance uncertainty.
 
 ### lhr_safety (safety_node)
 
-`safety_node_cpp` (the C++ port, the Gazebo launch's default) and the Python
-`safety_node` take the same parameters.
+The executable is `safety_node_cpp`, and its node name is `safety_node`.
 
 | Param | Default | Description |
 |-------|---------|-------------|

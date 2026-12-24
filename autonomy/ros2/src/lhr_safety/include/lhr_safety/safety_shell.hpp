@@ -1,6 +1,6 @@
-// safety_node's C++ shell: the Python node's name, topics, QoS and
-// parameters around SafetyCore (#380, ADR-020). Messages in, core calls, the
-// tick's emergency, heartbeat and status out; the logic is all in the core.
+// safety_node: topics, QoS and parameters around SafetyCore (ADR-020).
+// Messages in, core calls, the tick's emergency, heartbeat and status out; the
+// logic is all in the core.
 #pragma once
 
 #include <ackermann_msgs/msg/ackermann_drive_stamped.hpp>
@@ -28,7 +28,7 @@ namespace lhr_safety
 // cone, so it doesn't count.
 std::optional<double> newest_cone_stamp(const visualization_msgs::msg::MarkerArray & map);
 
-// The status message for one tick, as the Python node fills it.
+// The status message for one tick.
 diagnostic_msgs::msg::DiagnosticStatus status_message(const Tick & tick);
 
 class SafetyShell : public rclcpp::Node

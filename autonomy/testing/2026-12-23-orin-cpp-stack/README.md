@@ -307,7 +307,10 @@ on the start time of the node, so it may change from one start to the next.
 
 ## Repeat the campaign
 
-1. Build the commit under test on jet-sone with `ros2/scripts/build.sh`.
+1. Build the commit under test on jet-sone with `ros2/scripts/build.sh`. Use a
+   commit from before
+   [#382](https://github.com/LonghornRacingElectric/lhre/issues/382), because
+   the scripts pass the `*_impl` arguments that it removed.
 2. Check that no teammate uses jet-sone.
 3. Set the power mode, reboot, and check it with `nvpmodel -q --verbose`. See
    the [power-mode

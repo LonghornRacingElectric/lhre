@@ -1,9 +1,9 @@
 """mission_manager's parity adapter, end to end on recorded sim-time bags."""
 
 import copy
-import dataclasses
 import math
 from operator import attrgetter
+from pathlib import Path as FilePath
 
 from geometry_msgs.msg import PoseStamped
 from lhr_cpp import bags, parity
@@ -14,6 +14,8 @@ from rosgraph_msgs.msg import Clock
 from std_msgs.msg import Bool, UInt32
 
 MS = 1_000_000
+# What the Python core gave on these runs before its removal (#382).
+GOLDEN = FilePath(__file__).with_name('parity_golden.json')
 
 
 def _clock(ns):
@@ -108,17 +110,10 @@ def _skidpad():
     return messages
 
 
-def _ticks(adapter, bag):
-    """Return the Python core's tick outputs, to check what the run went through."""
-    python = adapter.python()
-    out = []
-    for step in parity.replay_events(adapter, bag, sim_time=True):
-        if step[0] == 'tick':
-            out.append(python.tick(step[1]))
-        else:
-            _, name, msg, stamp = step
-            python.feed(name, adapter.decode(name, msg), stamp)
-    return out
+def _run(adapter, bag):
+    """Return a run's recording and its tick outputs alone."""
+    recording = parity.record(adapter, [bag], sim_time=True)
+    return recording, [step.output for step in recording.steps if step.source == 'tick']
 
 
 ACCEL = {'mission': 'acceleration', 'require_safety_heartbeat': True, 'safety_settle_s': 2.0,
@@ -146,52 +141,47 @@ def skidpad(tmp_path):
     return path
 
 
-def test_both_cores_agree_on_every_tick_of_an_acceleration_run(accel):
-    adapter = MissionAdapter(ACCEL)
-    report = parity.run(adapter, [accel], sim_time=True)
-    assert report.passed, report.summary()
+def test_an_acceleration_run_gives_the_recorded_ticks(accel):
+    run, ticks = _run(MissionAdapter(ACCEL), accel)
+    assert not parity.check_golden(GOLDEN, 'acceleration', run.outputs())
     # A tick every 100 ms of the bag's clock, after the first one.
-    assert report.ticks == (19990 - 500) // 100
-    states = [t['state'] for t in _ticks(adapter, accel)]
+    assert run.ticks == len(ticks) == (19990 - 500) // 100
+    states = [t['state'] for t in ticks]
     assert states[0] == 'OFF' and states[-1] == 'FINISHED'
     assert 'READY' in states and 'DRIVING' in states
 
 
-def test_both_cores_agree_through_a_trip(tripped):
-    adapter = MissionAdapter(ACCEL)
-    report = parity.run(adapter, [tripped], sim_time=True)
-    assert report.passed, report.summary()
-    ticks = _ticks(adapter, tripped)
+def test_a_trip_gives_the_recorded_ticks(tripped):
+    run, ticks = _run(MissionAdapter(ACCEL), tripped)
+    assert not parity.check_golden(GOLDEN, 'trip', run.outputs())
     assert ticks[-1]['state'] == 'EMERGENCY' and not ticks[-1]['complete']
 
 
-@pytest.mark.parametrize('silent_ms, states', [
+@pytest.mark.parametrize('entry, silent_ms, states', [
     # Silent in READY, then back: the wait and the hold start again.
-    ((4000, 4500), ['OFF', 'READY', 'OFF', 'READY', 'DRIVING']),
+    ('silent_in_ready', (4000, 4500), ['OFF', 'READY', 'OFF', 'READY', 'DRIVING']),
     # Silent in DRIVING with no emergency, then back: no new drive.
-    ((8000, 8300), ['OFF', 'READY', 'DRIVING', 'EMERGENCY']),
+    ('silent_in_driving', (8000, 8300), ['OFF', 'READY', 'DRIVING', 'EMERGENCY']),
 ])
-def test_both_cores_agree_when_only_the_heartbeat_stops(tmp_path, silent_ms, states):
+def test_a_heartbeat_that_stops_gives_the_recorded_ticks(tmp_path, entry, silent_ms, states):
     bag = tmp_path / 'silent'
     bags.write_messages(bag, _acceleration(silent_ms=silent_ms))
-    adapter = MissionAdapter(ACCEL)
-    report = parity.run(adapter, [bag], sim_time=True)
-    assert report.passed, report.summary()
-    seen = [t['state'] for t in _ticks(adapter, bag)]
+    run, ticks = _run(MissionAdapter(ACCEL), bag)
+    assert not parity.check_golden(GOLDEN, entry, run.outputs())
+    seen = [tick['state'] for tick in ticks]
     assert [s for s, before in zip(seen, [None, *seen]) if s != before] == states
 
 
-def test_both_cores_agree_on_a_skidpad_run(skidpad):
+def test_a_skidpad_run_gives_the_recorded_ticks(skidpad):
     adapter = MissionAdapter({'mission': 'skidpad', 'ready_hold_sec': 0.5})
     assert set(adapter.inputs) == {'emergency', 'centerline', 'odom', 'lap_complete', 'layout'}
-    report = parity.run(adapter, [skidpad], sim_time=True)
-    assert report.passed, report.summary()
-    ticks = _ticks(adapter, skidpad)
+    run, ticks = _run(adapter, skidpad)
+    assert not parity.check_golden(GOLDEN, 'skidpad', run.outputs())
     assert ticks[-1]['laps'] == ['right', 'right', 'left', 'left']
     assert ticks[-1]['state'] == 'FINISHED'
 
 
-def test_both_cores_agree_with_non_finite_odometry(tmp_path):
+def test_non_finite_odometry_gives_the_recorded_ticks(tmp_path):
     """Every 7th sample is bad, one field at a time. The laps are the clean run's."""
     messages = _skidpad()
     fields = [('pose.pose.position', 'x'), ('pose.pose.position', 'y'),
@@ -213,26 +203,19 @@ def test_both_cores_agree_with_non_finite_odometry(tmp_path):
     bag = tmp_path / 'mixed'
     bags.write_messages(bag, mixed)
     adapter = MissionAdapter({'mission': 'skidpad', 'ready_hold_sec': 0.5})
-    report = parity.run(adapter, [bag], sim_time=True)
-    assert report.passed, report.summary()
-    ticks = _ticks(adapter, bag)
+    run, ticks = _run(adapter, bag)
+    assert not parity.check_golden(GOLDEN, 'skidpad_bad_odom', run.outputs())
     assert ticks[-1]['laps'] == ['right', 'right', 'left', 'left']
     assert ticks[-1]['state'] == 'FINISHED'
 
 
-def test_a_core_that_drifts_fails_on_the_field(accel):
-    class Drifted(MissionAdapter):
-        def cpp(self):
-            honest = self.config
-            self.config = dataclasses.replace(honest, ready_hold_sec=honest.ready_hold_sec + 0.5)
-            try:
-                return super().cpp()
-            finally:
-                self.config = honest
-
-    report = parity.run(Drifted(ACCEL), [accel], sim_time=True)
-    assert not report.passed
-    assert {p['path'] for p in report.problems} & {'state', 'state_num', 'notes'}
+def test_a_core_that_drifts_fails_on_the_field(accel, monkeypatch):
+    # Never write these outputs over the entry of the acceleration run.
+    monkeypatch.delenv(parity.RECORD_GOLDEN, raising=False)
+    drifted = {**ACCEL, 'ready_hold_sec': ACCEL['ready_hold_sec'] + 0.5}
+    run, _ = _run(MissionAdapter(drifted), accel)
+    problems = parity.check_golden(GOLDEN, 'acceleration', run.outputs())
+    assert {'state.exact', 'state_num.sums'} <= {path for path, *_ in problems}
 
 
 def test_inputs_follow_the_parameters():

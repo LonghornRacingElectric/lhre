@@ -12,11 +12,12 @@
 
 #include "lhr_perception_common/cone_color.hpp"
 
-// The port of lhr_perception/camera_lidar_geometry.py.
+// Projects mapped cones into the image and collects conservative color evidence from the camera.
 namespace lhr_camera_lidar_fusion
 {
 
-// FUSION_DEFAULTS, then the color parameters of the Python node.
+// The node parameters and their defaults. The binding gives all but the color parameters to
+// Python as FUSION_DEFAULTS, and the Gazebo launch file reads them there.
 struct FusionConfig
 {
   double process_hz = 10.0;
@@ -34,7 +35,8 @@ struct FusionConfig
     lhr_perception_common::default_color_thresholds();
 };
 
-// Throws std::invalid_argument with the messages of validate_settings, in its order.
+// Throws std::invalid_argument for the first bad setting, so the node stops before it
+// subscribes.
 void validate_settings(const FusionConfig & config);
 
 struct RegionOfInterest
@@ -59,41 +61,55 @@ struct CameraCalibration
   RegionOfInterest roi;
 };
 
+// Accepts only an ideal, full-image, rectified left pinhole CameraInfo. Throws
+// std::invalid_argument for all others, because fusion never guesses the optics.
 void validate_calibration(const CameraCalibration & info);
 
 using ConeId = std::int32_t;
 using Point3 = std::array<double, 3>;
-// Map order is kept: the Python node iterates its cones in insertion order.
+// Cones keep the order of the map message, and so do the output markers.
 using ConePositions = std::vector<std::pair<ConeId, Point3>>;
 using Pixels = std::vector<std::pair<ConeId, std::pair<double, double>>>;
 using ConeColors = std::map<ConeId, std::string>;
 using Generations = std::map<ConeId, std::int64_t>;
 
+// The pixel of each visible cone, sampled sample_height_m above its map position.
 Pixels project_cones(
   const ConePositions & cones, const Eigen::Matrix4d & map_to_optical,
   const CameraCalibration & info, double sample_height_m, double max_range_m);
 
+// Gives a cone a color only if the match is unique on both sides: the cone is in one region, and
+// that region holds one cone.
 ConeColors associate_regions(
   const Pixels & pixels, const std::vector<lhr_perception_common::ColorRegion> & regions,
   double pixel_margin);
 
+// Blue and yellow from the camera set the side. Orange or no color keeps the side that the LiDAR
+// geometry gives, because orange does not say left or right.
 std::string resolve_cone_namespace(
   const std::optional<std::string> & camera_color, const std::string & lidar_namespace);
 
-// Python's math.dist (CPython 3.12 vector_norm), so ID reuse resets at the same distance.
+// The Euclidean distance with the algorithm of Python's math.dist (CPython 3.12). A square root
+// of the summed squares can differ in the last bit, and it can overflow.
 double python_dist(const Point3 & p, const Point3 & q);
 
-// Python's exact int <= float comparison. A cast of value to double can round.
+// An exact value <= limit. A cast of value to double can round above 2^53 ns.
 bool at_most(std::int64_t value, double limit);
 
+// The color votes of each cone ID. A window bounds the votes. An ID that leaves the map, or that
+// moves more than the reset distance, starts again without votes, because it can be another cone.
 class ColorEvidence
 {
 public:
   ColorEvidence(
     std::int64_t vote_window, std::int64_t min_votes, double min_fraction, double reset_distance);
+  // Returns the generation of each ID in this snapshot. A vote must bring the same generation.
   Generations update_map(const ConePositions & positions);
+  // Votes once for each newer image stamp, and only for IDs of the current generation.
   void observe(const ConeColors & colors, std::int64_t stamp_ns, const Generations & generations);
+  // The confirmed colors. An ID without enough votes, or with a conflict, has no color.
   std::map<ConeId, std::optional<std::string>> labels() const;
+  // The confirmed colors that the last image also shows, if that image is fresh.
   ConeColors visible_labels(std::int64_t now_ns, double max_age_ns) const;
 
 private:

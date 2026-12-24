@@ -98,7 +98,10 @@ mapfile -t args < <(tail -n +5 "$input/args.txt" | grep -v '^output_csv:=')
 ```
 
 On a later revision, where C++ is the default detector and fusion node, also
-add `detector_impl:=python fusion_impl:=python`.
+add `detector_impl:=python fusion_impl:=python`. After
+[#382](https://github.com/LonghornRacingElectric/lhre/issues/382),
+no Python node is left. The launch then ignores these arguments without a
+warning and runs the C++ nodes.
 
 Set `label` to `MAXN-python` or `30W-python` before each run.
 Use the [power-mode instructions](../2026-12-05-orin-headroom/README.md#how-to-rerun)
@@ -253,6 +256,11 @@ latency.
    `/livox_lidar_publisher` as the publisher. Capture a steady interval for
    each `intra_process` setting.
 
+This command is for the revision of this capture. Since
+[#382](https://github.com/LonghornRacingElectric/lhre/issues/382),
+use `fusion:=false` in place of `fusion_impl:=off`, and leave out
+`lidar_impl`, `lidar_package` and `lidar_plugin`.
+
 Set `livox_params` to the absolute path of the Livox ROS parameter file.
 Set `ipc` to `true` or `false` before each capture.
 
@@ -332,7 +340,9 @@ Build a revision that includes [#549](https://github.com/LonghornRacingElectric/
 and the C++ fusion port
 ([#534](https://github.com/LonghornRacingElectric/lhre/pull/534)) before you use
 this recipe. `trace_replay_lineage` requires #549, and `fusion_impl:=cpp`
-requires #534. From the repository root, print the matched commands.
+requires #534. Use a revision from before
+[#382](https://github.com/LonghornRacingElectric/lhre/issues/382), which
+removed the Python nodes. From the repository root, print the matched commands.
 
 ```sh
 tools=autonomy/testing/tools/perception_zero_copy

@@ -1,6 +1,7 @@
 // Pure pursuit steering and curvature-based speed planning, with no ROS
-// (ADR-020). The names and arguments match lhr_control/pursuit.py. SI units.
-// Yaw, steering and curvature are positive counterclockwise (REP-103).
+// (ADR-020). SI units: metres, radians, seconds and m/s. Yaw, steering and
+// curvature are positive counterclockwise (REP-103), so a positive value
+// turns left.
 #pragma once
 
 #include <cstddef>
@@ -68,7 +69,8 @@ struct PursuitCommand
 
 [[nodiscard]] double yaw_from_quaternion(double x, double y, double z, double w) noexcept;
 
-// math.hypot of CPython 3.12, which rounds differently from std::hypot.
+// math.hypot of CPython 3.12, which rounds differently from std::hypot in the
+// last bit. The port (#377) used it to match the Python node to the bit.
 [[nodiscard]] double python_hypot(double x, double y) noexcept;
 
 // The index of the point closest to (x, y), or 0 for no path.
@@ -105,11 +107,15 @@ public:
   // 0 <= v_min <= v_max.
   explicit PursuitCore(const PursuitConfig & config);
 
+  // stamp_ns is when the path arrived. An open path expires from then.
   void centerline(std::span<const Point> points, std::int64_t stamp_ns);
   // Swaps buffers, so the caller gets the old path's to reuse.
   void swap_centerline(std::vector<Point> & points, std::int64_t stamp_ns) noexcept;
   void odom(double x, double y, double qx, double qy, double qz, double qw) noexcept;
+  // The mission manager's state name. The car then moves only on "DRIVING".
+  // An empty name means that there is no manager.
   void mission_status(std::string_view status) noexcept;
+  // True once the mission is past its finish.
   void mission_complete(bool complete) noexcept;
   // The command for one control period, or nullopt to publish nothing. A
   // NaN or an infinity in the pose, the path or previous_speed gives nullopt
@@ -117,6 +123,7 @@ public:
   [[nodiscard]] std::optional<PursuitCommand> tick(std::int64_t stamp_ns);
 
   [[nodiscard]] const PursuitConfig & config() const noexcept { return config_; }
+  // The adaptive lookahead distance of the last tick, in metres.
   [[nodiscard]] double lookahead() const noexcept { return lookahead_; }
   // The last commanded speed, which the rate limits start from.
   [[nodiscard]] double previous_speed() const noexcept { return previous_speed_; }

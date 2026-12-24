@@ -1,3 +1,5 @@
+// pure_pursuit's C++ shell: topics, parameters and the control timer around
+// PursuitCore (ADR-020). The steering and speed logic is in the core.
 #pragma once
 
 #include <ackermann_msgs/msg/ackermann_drive_stamped.hpp>

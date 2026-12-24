@@ -1,6 +1,6 @@
 """State machine transitions around emergency and reset."""
 
-from lhr_mission_manager.mission_core import MissionConfig, MissionCore
+from lhr_mission_manager_core import MissionConfig, MissionCore
 
 
 def _core():
@@ -208,7 +208,7 @@ def test_ticks_report_state_completion_and_notes():
 
 
 def test_unknown_mission_never_drives():
-    # The nodes refuse the name at startup. The core alone stays in OFF.
+    # The node refuses the name at startup. The core alone stays in OFF.
     mm = MissionCore(MissionConfig(mission='rally', ready_hold_sec=0.0))
     assert not mm.known_mission and not mm.driven_mission
     mm.on_centerline(1)

@@ -18,12 +18,11 @@ install(TARGETS skidpad_laps EXPORT ${PROJECT_NAME}Targets ARCHIVE DESTINATION l
 ament_export_targets(${PROJECT_NAME}Targets)
 
 lhr_add_core(mission_core SOURCES src/mission_core.cpp LINK skidpad_laps)
-# Python rounds the multiplication and addition separately.
+# Keep GCC from fusing a multiply and an add into one FMA (aarch64 has them),
+# so the Jetson and the PCs give the same outputs.
 target_compile_options(mission_core PRIVATE -ffp-contract=off)
 
-# The ROS side, with the Python node's name, topics, QoS and parameters. The
-# executable is the Python one's name plus _cpp; the launch switch picks
-# between them (lhr_cpp.impl_switch).
+# The ROS side: topics, QoS and parameters.
 lhr_add_shell(mission_shell
   PLUGIN lhr_mission_manager::MissionShell
   EXECUTABLE mission_manager_cpp
@@ -36,10 +35,8 @@ lhr_add_binding(lhr_mission_manager_core
   CORE mission_core
   SOURCES src/binding.cpp)
 
-# The Python node stays installed and runnable until #382 removes it.
+# The parity adapter (lhr_mission_manager.parity).
 ament_python_install_package(${PROJECT_NAME})
-install(PROGRAMS scripts/mission_manager.py
-  DESTINATION lib/${PROJECT_NAME} RENAME mission_manager)
 
 if(BUILD_TESTING)
   lhr_add_lint_tests()

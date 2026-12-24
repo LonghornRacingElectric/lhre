@@ -2,7 +2,7 @@
 
 import math
 
-from lhr_track_builder.track_builder_core import (
+from lhr_track_builder_core import (
     ConePair, LEFT, RIGHT, split_long_steps, TrackBuilderConfig, TrackBuilderCore, UNKNOWN,
 )
 import pytest

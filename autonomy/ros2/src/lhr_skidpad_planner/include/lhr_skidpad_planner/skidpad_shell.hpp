@@ -30,6 +30,7 @@ DecodedCones decode_cones(const visualization_msgs::msg::MarkerArray & message, 
 visualization_msgs::msg::MarkerArray layout_markers(
   const Pose & layout, const std_msgs::msg::Header & header);
 
+// The ROS side of SkidpadCore: parameters, topics, timers and logs.
 class SkidpadShell : public rclcpp::Node
 {
 public:

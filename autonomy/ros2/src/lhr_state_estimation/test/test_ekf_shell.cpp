@@ -9,6 +9,7 @@
 #include <memory>
 #include <numbers>
 #include <rosgraph_msgs/msg/clock.hpp>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <tf2_msgs/msg/tf_message.hpp>
@@ -35,7 +36,7 @@ protected:
   static void TearDownTestSuite() { rclcpp::shutdown(); }
 };
 
-TEST_F(EkfShellTest, DeclaresThePythonParameters)
+TEST_F(EkfShellTest, DeclaresItsParametersAndNoOthers)
 {
   EkfShell shell(rclcpp::NodeOptions{});
   const EkfConfig defaults;
@@ -61,6 +62,22 @@ TEST_F(EkfShellTest, DeclaresThePythonParameters)
   EXPECT_DOUBLE_EQ(shell.get_parameter("speed_variance").as_double(), defaults.speed_variance);
   EXPECT_DOUBLE_EQ(
     shell.get_parameter("yaw_rate_variance").as_double(), defaults.yaw_rate_variance);
+  std::set<std::string> declared;
+  for (const auto & name : shell.list_parameters({}, 0).names) {
+    // Every rclcpp node declares these two, and the QoS overrides of its own
+    // /clock and /parameter_events.
+    if (
+      name != "use_sim_time" && name != "start_type_description_service" &&
+      name.rfind("qos_overrides.", 0) != 0) {
+      declared.insert(name);
+    }
+  }
+  EXPECT_EQ(
+    declared,
+    (std::set<std::string>{
+      "imu_topic", "wheel_topic", "odom_topic", "init_pose_topic", "publish_hz", "frame_id",
+      "child_frame_id", "publish_tf", "rear_wheel_names", "wheel_radius", "init_x", "init_y",
+      "init_yaw", "sigma_accel", "sigma_yaw_accel", "speed_variance", "yaw_rate_variance"}));
 }
 
 TEST_F(EkfShellTest, AcceptsTypedOverrides)

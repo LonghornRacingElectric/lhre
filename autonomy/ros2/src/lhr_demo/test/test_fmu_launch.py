@@ -92,12 +92,12 @@ def test_the_fmu_plant_draws_and_records_the_moving_car(plant, driver):
              if isinstance(a, Node) and a.node_executable == 'vehicle_scene']
     assert len(scene) == fmu
     if fmu:
-        assert scene[0].node_package == 'lhr_vehicle'
+        assert scene[0].node_package == 'lhr_vehicle_viz'
         params = evaluate_parameters(context, scene[0]._Node__parameters)[0]
         # The driver is off unless asked for (#449), and reaches the node as a
         # bool. No use_sim_time: the node reads no clock, and /clock costs CPU.
         assert params == {'show_driver': driver == 'true'}
-        from lhr_vehicle.vehicle_scene_node import VehicleSceneNode
+        from lhr_vehicle_viz.vehicle_scene_node import VehicleSceneNode
         flag = json.dumps(params['show_driver'])
         rclpy.init(args=['--ros-args', '-p', f'show_driver:={flag}'])
         node = None

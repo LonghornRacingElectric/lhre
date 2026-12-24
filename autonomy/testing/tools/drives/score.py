@@ -6,9 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
-from drive_data import Frames, HERE, image, labels, load, ros_bag
+from drive_data import Frames, image, labels, ros_bag
 
-CONE_COLOR = HERE.parents[2] / 'ros2/src/lhr_perception/lhr_perception/cone_color.py'
 COLOURS = ('blue', 'yellow', 'orange')
 DISTANCES_M = (5, 10, 15, 25)
 MIN_VISIBLE_PX = 25  # cone_color_min_region_area: no smaller cone can give a region.
@@ -70,8 +69,14 @@ def score_frame(regions, cones):
 
 
 def classify(picture):
-    """Run the color classifier of the car on a BGR image, with its defaults."""
-    return load('lhr_cone_color', CONE_COLOR).classify_regions(picture[:, :, ::-1].copy())
+    """Run the color classifier of the car, its C++ core, on a BGR image, with its defaults."""
+    # The only part of these tools that needs the workspace, so the import is here.
+    try:
+        import lhr_perception_common_core
+    except ModuleNotFoundError as err:
+        raise SystemExit('score.py colors runs the C++ color classifier of the car. Build autonomy/ros2, '
+                         'then source its install/setup.bash in this shell.') from err
+    return lhr_perception_common_core.classify_regions(picture[:, :, ::-1].copy())
 
 
 def colour_rows(drive, side='left', classifier=classify, every=1):
