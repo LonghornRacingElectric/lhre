@@ -794,7 +794,7 @@ TEST_F(DetectorShellTest, RejectsMissingTimestampAndFrame)
 
 TEST_F(DetectorShellTest, ANegativeStampDropsOnlyItsOwnCloud)
 {
-  DetectorShell shell(rclcpp::NodeOptions{});
+  DetectorShell shell(one_sighting());
   mount(shell);
   shell.on_odom(odom(1));
   shell.on_cloud(cloud(1));
@@ -878,9 +878,11 @@ TEST_F(DetectorShellTest, APoseFromBeforeAStepBackPlacesNoScanAfterIt)
     auto result = odom(seconds);
     result.header.stamp.nanosec = nanosec;
     result.pose.pose.position.x = x;
+    // The speed explains each move, so only the rule for the stamp can drop the old poses.
+    result.twist.twist.linear.x = 5.0;
     return result;
   };
-  DetectorShell shell(rclcpp::NodeOptions{});
+  DetectorShell shell(one_sighting());
   mount(shell);
   shell.on_odom(pose(10, 0, 50.0));
   shell.on_odom(pose(11, 0, 55.0));
