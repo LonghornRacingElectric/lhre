@@ -10,14 +10,16 @@ public final class FakeBevo {
     public var reason = StopReason.boot
     public var epoch: UInt32 = 1000
     public var maxAgeMs: UInt16 = 300
-    /// Whether the link is steady. A car that drives also blocks the ARM.
+    /// Whether the link is steady. A car that drives and a closed relay also block the ARM.
     public var canArm = true
     /// Whether the phone under test is the active phone.
     public var active = false
     public var stateBy = ""
     public var stateByYou = false
     public var stopCount: UInt8 = 0
-    public var mission = Mission.unknown
+    public var mission = Mission.unknown {
+        didSet { readySince = mission == .ready ? readySince ?? clock() : nil }
+    }
     public var fault = Wire.unknown8
     public var relay = Relay.unknown
     public var orinAgeMs = Wire.unknown16
@@ -28,17 +30,27 @@ public final class FakeBevo {
     public private(set) var receivedAt: [Nanoseconds] = []
 
     private var challenge: UInt64 = 0
+    /// The relay closed after the ARM, or there is a GO.
+    private var mustStayClosed = false
+    /// The time of a GO that did not start a drive yet.
+    private var goSince: Nanoseconds?
+    private var readySince: Nanoseconds?
+    /// The limits of the page, `go_ms` and `ready_ms`.
+    private static let goTime = Nanoseconds.ms(5000), readyTime = Nanoseconds.ms(5000)
+    private let clock: () -> Nanoseconds
     /// The last Stop press that it did, for each session. A new start of the app counts
     /// its presses from 1 again, so one list for all of them would lose a Stop.
     private var stops: [UInt32: UInt32] = [:]
 
-    public init() {}
+    public init(clock: @escaping () -> Nanoseconds = PhoneLink.clock) { self.clock = clock }
 
     /// Another phone, a lost link or a restart stops the car.
     public func stopCar(_ reason: StopReason, by name: String = "") {
         state = .stopped
         self.reason = reason
         active = false
+        mustStayClosed = false
+        goSince = nil
         stateBy = name
         stateByYou = false
         stopCount = reason == .stop ? 1 : 0
@@ -49,6 +61,8 @@ public final class FakeBevo {
     public func hold(_ state: CarState, by name: String) {
         self.state = state
         active = false
+        mustStayClosed = false
+        goSince = nil
         stateBy = name
         stateByYou = false
         stopCount = 0
@@ -59,16 +73,23 @@ public final class FakeBevo {
     public func answer(_ data: Data) -> StatusPacket? {
         guard let packet = try? PhonePacket(parsing: data) else { return nil }
         received.append(packet)
-        receivedAt.append(PhoneLink.clock())
+        let now = clock()
+        receivedAt.append(now)
+        if let goSince, now - goSince > Self.goTime { stopCar(.goUnused) }
+        if mission == .driving { goSince = nil }
         if state == .armed, mission == .driving { stopCar(.noGo) }
-        let refusal = act(on: packet)
+        if state != .stopped, relay == .closed { mustStayClosed = true }
+        if mustStayClosed, relay == .open { stopCar(.relayOpened) }
+        let refusal = act(on: packet, at: now)
         challenge &+= 1
         var status = StatusPacket(
             state: state, reason: reason, phoneID: packet.phoneID, session: packet.session,
             seq: packet.seq, epoch: epoch, maxAgeMs: maxAgeMs, challenge: challenge)
         status.refusal = refusal
         if active { status.flags.insert(.active) }
-        if state == .stopped, canArm, mission != .driving { status.flags.insert(.canArm) }
+        if state == .stopped, canArm, mission != .driving, relay != .closed {
+            status.flags.insert(.canArm)
+        }
         if stateByYou { status.flags.insert(.stateByYou) }
         status.stateBy = stateBy
         status.stopCount = stopCount
@@ -79,7 +100,7 @@ public final class FakeBevo {
         return status
     }
 
-    private func act(on packet: PhonePacket) -> Refusal {
+    private func act(on packet: PhonePacket, at now: Nanoseconds) -> Refusal {
         switch packet.kind {
         case .stop where stops[packet.session].map { packet.action > $0 } ?? true:
             stops[packet.session] = packet.action
@@ -89,6 +110,7 @@ public final class FakeBevo {
             if refuseWith != .none { return refuseWith }
             if packet.epoch != epoch { return .epoch }
             if mission == .driving { return .driving }
+            if relay == .closed { return .relayClosed }
             state = .armed
             active = true
             stateBy = "ana"
@@ -100,8 +122,11 @@ public final class FakeBevo {
         case .go where state == .armed:
             if refuseWith != .none { return refuseWith }
             if packet.epoch != epoch { return .epoch }
-            if mission != .ready { return .notReady }
+            guard let readySince, now - readySince >= Self.readyTime else { return .notReady }
+            if relay == .open { return .relayOpen }
             state = .go
+            mustStayClosed = true
+            goSince = now
             epoch &+= 1
         default: break
         }

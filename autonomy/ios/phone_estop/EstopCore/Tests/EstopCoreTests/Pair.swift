@@ -6,7 +6,7 @@ import Foundation
 final class Pair {
     static let signer = try! PhoneSigner(stored: Data(repeating: 7, count: 32))
 
-    let bevo = FakeBevo()
+    private(set) lazy var bevo = FakeBevo { [unowned self] in now }
     var phone = PhoneLogic(signer: Pair.signer, session: 77, now: 0)
     var ms = 0
     var isLinked = true
@@ -47,9 +47,18 @@ final class Pair {
         precondition(phone.mode == .holding)
     }
 
+    /// Wait until the car was READY for long enough.
+    func waitForGo() {
+        if bevo.relay == .open { bevo.relay = .closed }
+        run(50)
+        run(Int((phone.goWait(at: now)! + .ms(1) - 1) / .ms(1)))
+        precondition(phone.canGo(at: now))
+    }
+
     func go() {
         bevo.mission = .ready
         arm()
+        waitForGo()
         precondition(pressGo())
         run(50)
         precondition(phone.status?.state == .go)

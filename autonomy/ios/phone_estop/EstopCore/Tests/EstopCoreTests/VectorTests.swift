@@ -70,7 +70,7 @@ struct VectorTests {
     }
 
     @Test func statusPackets() throws {
-        #expect(vectors.statusPackets.count == 5)
+        #expect(vectors.statusPackets.count == 9)
         for vector in vectors.statusPackets {
             let bytes = Data(hex: vector.bytes)
             let status = try StatusPacket(parsing: bytes)
@@ -114,7 +114,7 @@ struct VectorTests {
                 replies += 1
             }
         }
-        #expect(packets > 10 && replies > 10)
+        #expect(vectors.transcript.steps.count == 68 && packets > 10 && replies > 10)
     }
 
     private func publicKey(_ index: Int) throws -> P256.Signing.PublicKey {

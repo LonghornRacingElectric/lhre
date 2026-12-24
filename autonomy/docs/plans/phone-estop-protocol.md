@@ -685,7 +685,8 @@ states in capitals, and in some places with other words.
   `Look at Orion before you arm.`
 - If BEVO does not accept an Arm from this phone (`flags`, bit 1), say why. The link
   must be steady for `settle_ms`, or the car reported `DRIVING` and then became
-  silent. Give only the reason that applies.
+  silent. Give only the reason that applies. A car that drives or a closed relay has
+  [its own headline](#the-headline-after-a-stop).
 - Below the Stop button, show whether BEVO answers now. If it does not answer, a
   Stop may not arrive.
 - If a packet cannot leave the phone, show the reason. A Stop that did not leave

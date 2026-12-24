@@ -10,7 +10,9 @@ final class OperatorTests: AppTestCase {
         expectState("Armed")
         expect(note, "Waiting for Orion to be ready.")
         bevo.change { $0.mission = .ready }
-        XCTAssert(go.waitForExistence(timeout: 5))
+        XCTAssert(goIn.waitForExistence(timeout: 2))
+        XCTAssertFalse(go.exists)
+        waitForGo()
         go.press(forDuration: 1.4)
         expectState("Go")
         XCTAssertFalse(app.buttons["setup"].exists, "Setup opens during a hold")
@@ -45,7 +47,7 @@ final class OperatorTests: AppTestCase {
         XCTAssertEqual(kinds, [.hello])
         bevo.change { $0.mission = .ready }
         slideArm()
-        XCTAssert(go.waitForExistence(timeout: 5))
+        waitForGo()
         go.tap()
         go.press(forDuration: 0.5)
         sleep(1)
@@ -116,7 +118,38 @@ final class OperatorTests: AppTestCase {
         expect(note, "Waiting for the relay to close.")
         XCTAssertFalse(go.exists)
         bevo.change { $0.relay = .closed }
-        XCTAssert(go.waitForExistence(timeout: 5))
+        waitForGo()
+    }
+
+    /// A finger that waits on the place of the Go must not start the car. The Go stands at
+    /// the same place as the seconds before it, so nothing moves under the finger.
+    func testAFingerThatWaitsForTheGoSendsNothing() {
+        launch()
+        slideArm()
+        expectState("Armed")
+        bevo.change { $0.mission = .ready }
+        XCTAssert(goIn.waitForExistence(timeout: 2))
+        let place = goIn.frame
+        while goIn.exists, goIn.label > "Go in 3 s" { sleep(0.05) }
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: place.midX, dy: place.midY)).press(forDuration: 5)
+        waitForGo()
+        XCTAssertEqual(go.frame.minY, place.minY, accuracy: 0.1)
+        XCTAssertEqual(go.frame.height, place.height, accuracy: 0.1)
+        XCTAssertEqual(go.frame.width, place.width, accuracy: 0.1)
+        sleep(1.5)
+        XCTAssertEqual(kinds, [.hello, .arm, .heartbeat])
+        go.press(forDuration: 1.4)
+        expectState("Go")
+    }
+
+    /// The Orin can lose the Go. BEVO stops the car, and the operator must see why.
+    func testAGoThatStartsNoDrive() {
+        launch()
+        armAndGo()
+        expect(line, "Orion did not start in time.", within: 8)
+        expectState("Stopped")
+        XCTAssertFalse(goIn.exists || go.exists)
     }
 
     /// A Stop leaves the mission in EMERGENCY, and Arm does not reset it.
@@ -162,7 +195,7 @@ final class OperatorTests: AppTestCase {
         XCTAssertGreaterThanOrEqual(stop.frame.minY - arm.frame.maxY, 48)
         bevo.change { $0.mission = .ready }
         slideArm()
-        XCTAssert(go.waitForExistence(timeout: 5))
+        waitForGo()
         XCTAssertGreaterThanOrEqual(stop.frame.minY - go.frame.maxY, 48)
         XCTAssertGreaterThan(stop.frame.height, 2.5 * go.frame.height)
     }
@@ -301,10 +334,12 @@ final class OperatorTests: AppTestCase {
     func testTheRate() {
         launch()
         armAndGo()
+        bevo.change { $0.mission = .driving }
         sleep(1)
         let start = PhoneLink.clock()
         sleep(20)
         let times = bevo.change { $0.receivedAt }.filter { $0 > start }
+        expectState("Driving")
         let gaps = zip(times.dropFirst(), times).map { $0 - $1 }.sorted()
         let text = [0.5, 0.95, 1].map { part in
             String(format: "%.1f", Double(gaps[Int(Double(gaps.count - 1) * part)]) / 1e6)

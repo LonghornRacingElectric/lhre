@@ -60,7 +60,7 @@ struct PhoneLogicTests {
     func aPressWithoutAnAnswerEndsAfter2Seconds(kind: Kind) {
         pair.bevo.maxAgeMs = 5000
         pair.bevo.mission = .ready
-        if kind == .arm { pair.run(200); pair.slideArm() } else { pair.arm(); pair.pressGo() }
+        if kind == .arm { pair.run(200); pair.slideArm() } else { pair.arm(); pair.waitForGo(); pair.pressGo() }
         pair.isLinked = false
         let kinds = pair.run(3000).map(\.kind)
         #expect(kinds.count { $0 == kind } == 41)
@@ -82,6 +82,7 @@ struct PhoneLogicTests {
     @Test func aRefusedGoKeepsTheHold() {
         pair.bevo.mission = .ready
         pair.arm()
+        pair.waitForGo()
         #expect(pair.pressGo())
         pair.bevo.mission = .off  // the news is on its way
         #expect(pair.exchange().kind == .go)
@@ -92,6 +93,7 @@ struct PhoneLogicTests {
     @Test func goThenHeartbeat() {
         pair.bevo.mission = .ready
         pair.arm()
+        pair.waitForGo()
         let epoch = pair.phone.status!.epoch
         #expect(pair.pressGo())
         let go = pair.exchange()
@@ -165,7 +167,7 @@ struct PhoneLogicTests {
         #expect(pair.phone.mode == .arming)
     }
 
-    @Test(arguments: [StopReason.stop, .linkLost, .boot, .clock, .noGo])
+    @Test(arguments: StopReason.allCases)
     func whenBevoStopsTheCarTheHoldEnds(reason: StopReason) {
         pair.go()
         pair.bevo.stopCar(reason, by: "sam")
@@ -205,6 +207,7 @@ struct PhoneLogicTests {
         #expect(!pair.slideArm())
         pair.bevo.mission = .ready
         pair.arm()
+        pair.waitForGo()
         pair.ms += 301
         #expect(!pair.pressGo())
     }
@@ -214,17 +217,166 @@ struct PhoneLogicTests {
             let pair = Pair()
             pair.bevo.mission = mission
             pair.arm()
+            pair.run(6000)
             #expect(pair.pressGo() == (mission == .ready), "\(mission)")
         }
     }
 
-    /// The car did not obey the last Stop. BEVO refuses the ARM too.
-    @Test func armNeedsACarThatShowsTheStop() {
-        pair.bevo.relay = .closed
+    // MARK: - The 5 s in READY before a Go (DD.3.2)
+
+    /// The first status with READY starts the time, and BEVO accepts the first Go after it.
+    @Test func goNeedsACarThatIsReadyFor5Seconds() {
+        pair.arm()
+        pair.run(6000)
+        pair.bevo.mission = .ready
+        #expect(pair.phone.goWait(at: pair.now) == nil, "no status showed it yet")
+        pair.exchange()
+        let end = pair.now + .ms(5000), epoch = pair.phone.status!.epoch
+        #expect(pair.phone.goWait(at: pair.now) == .ms(5000))
+        pair.run(4999)
+        #expect(pair.phone.goWait(at: end - 1) == 1 && !pair.pressGo())
+        let early = pair.phone.pressGo(shownEpoch: epoch, at: end - 1)
+        #expect(!early && pair.run(0).isEmpty && pair.phone.mode == .holding)
+        pair.ms += 1
+        #expect(pair.now == end && pair.pressGo())
+        #expect(pair.exchange().kind == .go)
+        #expect(pair.phone.status?.state == .go)
+    }
+
+    /// Nobody knows what the car did while no status showed READY.
+    @Test(arguments: ["OFF", "UNKNOWN", "NO LINK", "a new start of the app"])
+    func theTimeInReadyStartsAgain(after what: String) {
+        pair.bevo.mission = .ready
+        pair.arm()
+        pair.run(4000)
+        switch what {
+        case "OFF": pair.bevo.mission = .off; pair.exchange()
+        case "UNKNOWN": pair.bevo.mission = .unknown; pair.exchange()
+        case "NO LINK": pair.isLinked = false; pair.run(400)
+        default: pair.phone = PhoneLogic(signer: Pair.signer, session: 78, now: pair.now)
+        }
+        #expect(pair.phone.goWait(at: pair.now) == nil)
+        pair.isLinked = true
+        pair.bevo.mission = .ready
+        pair.exchange()
+        if pair.phone.mode == .idle {
+            pair.phone.pressStop(at: pair.now)
+            pair.arm()
+            #expect(pair.phone.goWait(at: pair.now)! >= .ms(4700))
+        } else {
+            #expect(pair.phone.goWait(at: pair.now) == .ms(5000))
+        }
+    }
+
+    /// The rule is about the car. A Stop and a new Arm change nothing in READY, and an open
+    /// relay or a short hole in the link also not.
+    @Test func theTimeInReadyGoesOn() {
+        pair.bevo.mission = .ready
+        pair.arm()
+        pair.run(1000)
+        pair.isLinked = false
         pair.run(200)
-        #expect(pair.phone.status?.flags.contains(.canArm) == true && !pair.slideArm())
+        pair.isLinked = true
+        pair.bevo.relay = .open
+        pair.run(1000)
+        #expect(pair.phone.goWait(at: pair.now) == nil && !pair.pressGo())
+        pair.bevo.relay = .closed
+        pair.run(50)
+        let wait = pair.phone.goWait(at: pair.now)!
+        #expect(wait > .ms(2400) && wait < .ms(2800))
+        pair.phone.pressStop(at: pair.now)
+        pair.bevo.relay = .open
+        pair.run(3000)
+        pair.arm()
+        pair.bevo.relay = .closed
+        pair.run(50)
+        #expect(pair.pressGo(), "the car was READY for more than 5 s")
+        #expect(pair.exchange().kind == .go && pair.phone.status?.state == .go)
+    }
+
+    /// BEVO can see a break that no status showed. The app says so and offers Go again.
+    @Test func bevoCanRefuseAGoForItsOwnTime() {
+        pair.bevo.mission = .ready
+        pair.arm()
+        pair.waitForGo()
+        pair.bevo.mission = .off
+        pair.bevo.mission = .ready
+        #expect(pair.pressGo())
+        pair.exchange()
+        #expect(pair.phone.mode == .holding && pair.phone.notice == .refused(.go, .notReady))
+        #expect(pair.phone.canGo(at: pair.now))
+        pair.run(5000)
+        #expect(pair.pressGo())
+        pair.exchange()
+        #expect(pair.phone.status?.state == .go)
+    }
+
+    /// The Orin can lose the Go. A drive ends the limit, also a long one.
+    @Test func aGoThatStartsNoDriveEndsTheHold() {
+        pair.go()
+        pair.run(4900)
+        #expect(pair.phone.mode == .holding && pair.phone.status?.state == .go)
+        pair.run(200)
+        #expect(pair.phone.mode == .idle && pair.phone.status?.reason == .goUnused)
+        pair.phone.pressStop(at: pair.now)
+        pair.go()
+        pair.bevo.mission = .driving
+        pair.run(20_000)
+        #expect(pair.phone.mode == .holding && pair.phone.status?.state == .go)
+    }
+
+    /// The car cannot follow a Go with an open relay. Until BEVO reads the relay, it is
+    /// unknown, and that is no reason to refuse.
+    @Test(arguments: [(Relay.unknown, true), (.open, false), (.closed, true)])
+    func goNeedsARelayThatDoesNotReadOpen(relay: Relay, isOffered: Bool) {
+        pair.bevo.mission = .ready
+        pair.arm()
+        pair.run(6000)
+        pair.bevo.relay = relay
+        pair.run(50)
+        #expect(pair.pressGo() == isOffered)
+    }
+
+    /// The news about the relay is on its way when the operator presses.
+    @Test func bevoRefusesAPressThatTheRelayDoesNotAllow() {
+        pair.run(200)
+        #expect(pair.slideArm())
+        pair.bevo.relay = .closed
+        pair.exchange()
+        #expect(pair.phone.mode == .idle && pair.phone.notice == .refused(.arm, .relayClosed))
+        pair.bevo.relay = .unknown
+        pair.bevo.mission = .ready
+        pair.arm()
+        pair.waitForGo()
+        #expect(pair.pressGo())
+        pair.bevo.relay = .open
+        pair.exchange()
+        #expect(pair.phone.mode == .holding && pair.phone.notice == .refused(.go, .relayOpen))
+        #expect(pair.bevo.state == .armed)
+    }
+
+    @Test func aRelayThatOpensAgainEndsTheHold() {
+        pair.arm()
+        pair.bevo.relay = .closed
+        pair.run(50)
+        #expect(pair.phone.mode == .holding)
         pair.bevo.relay = .open
         pair.run(50)
+        #expect(pair.phone.mode == .idle && pair.phone.status?.reason == .relayOpened)
+    }
+
+    /// The car did not obey the last Stop. BEVO refuses the ARM too.
+    @Test func armNeedsACarThatShowsTheStop() throws {
+        pair.bevo.relay = .closed
+        pair.run(200)
+        #expect(pair.phone.status?.flags.contains(.canArm) == false && !pair.slideArm())
+        // The app also looks at the relay itself, whatever BEVO allows.
+        var status = try #require(pair.bevo.answer(try pair.phone.nextPacket(at: pair.now)))
+        status.flags.insert(.canArm)
+        pair.phone.receive(status.bytes, at: pair.now)
+        #expect(pair.phone.status?.flags.contains(.canArm) == true && !pair.slideArm())
+        pair.bevo.relay = .open
+        pair.exchange()
         #expect(pair.slideArm())
         pair.bevo.mission = .driving  // the news is on its way
         pair.exchange()

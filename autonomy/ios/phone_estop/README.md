@@ -24,7 +24,7 @@ this page also use BEVO, the computer on Orion that stops the car.
 | --- | --- |
 | STOP | Acts when the finger lands, not when it lifts. It repeats until BEVO confirms it |
 | Slide to arm | Slide to the end, then release. To release earlier does nothing |
-| Hold for Go | Hold for 1 s. To release earlier does nothing. The app offers it only when the mission is Ready and the relay is not Open |
+| Hold for Go | Hold for 1 s. To release earlier does nothing. The app offers it only when the car reports Ready for at least 5 s and the relay is not Open |
 
 If somebody else changes the state during a slide or a hold, that gesture
 sends nothing. An empty space of 48 points or more separates these controls from
@@ -53,7 +53,10 @@ symbol.
 | `Stop the car another way.` | A Stop shows no effect after 1 s, it did not leave the phone, or the link broke while the car could move |
 | `Press STOP too.` | The link broke while the car was armed or in Go. The app repeats a Stop until BEVO answers, so it can still arrive |
 | `Orion should stop by itself, but this phone cannot see it.` | This phone had control, and BEVO cannot have a new proof from it. It does not say that the car stopped |
-| `Orion drove without a Go from a phone.` | The car started to drive in Armed, and no phone gave Go. BEVO stopped it |
+| `Orion drove without a Go from a phone.` | The car started to drive, and no phone gave a Go for that drive. BEVO stopped it |
+| `The relay opened.` | The relay opened while a phone had control. BEVO stops the car, so that it cannot move when the relay closes again |
+| `Orion did not start in time.` | The car did not report Driving in the 5 s after a Go. BEVO stopped it. If the car is silent, the app says `Orion reported no start in time.` |
+| `Go in 3 s` | The rules allow a Go only after 5 s in Ready ([why](../../docs/plans/phone-estop-protocol.md#the-time-in-ready-before-a-go)). The time starts again after another mission, after an unknown mission and after a lost link. An Arm does not start it again |
 | `Waiting for the relay to close.` | The mission is Ready, but the car cannot move while the relay is Open |
 | `Reset Orion before you arm.` | The mission is Emergency. BEVO accepts an Arm, but the mission manager waits for a reset. So the slider stays |
 | `Look at Orion before you arm.` | The car does not report its mission or its relay. Nobody measured whether it stands still |
@@ -162,8 +165,10 @@ nothing. It needs Python 3.10 or newer with `cryptography`.
 3. On the phone, open the setup screen. Enter the same address and port.
 4. Send the public key from the setup screen to the computer. Type
    `pair <your name> <key>` in the bench.
-5. Slide to arm. Type `mission READY` for Go. The start of the script lists the
-   other commands: lose the link, restart, stop from a second phone.
+5. Slide to arm. Type `mission READY`. The app offers Go 5 s later. Type
+   `mission DRIVING` at most 5 s after the Go, or the bench stops the car. The start
+   of the script lists the other commands: lose the link, restart, stop from a
+   second phone.
 
 500 ms is a value for this bench only.
 [#200](https://github.com/LonghornRacingElectric/lhre/issues/200) decides the

@@ -51,6 +51,9 @@ public struct PhoneLogic {
     public static let burstPeriod = Nanoseconds.ms(20)
     /// An ARM or a GO without an answer ends after this.
     public static let pressLimit = Nanoseconds.ms(2000)
+    /// How long the car must be READY before the screen offers Go (DD.3.2). A status does
+    /// not carry the time of BEVO. If BEVO uses a longer `ready_ms`, change this also.
+    public static let readyTime = Nanoseconds.ms(5000)
     /// The time that a Stop has to show its effect, before the screen warns.
     static let stopPatience = Nanoseconds.ms(1000)
     /// Send times that the phone remembers, about 50 s.
@@ -71,6 +74,7 @@ public struct PhoneLogic {
     private let signer: any PacketSigner
     private let phoneID: UInt64
     private let start: Nanoseconds
+    private let readyTime: Nanoseconds
     private var seq: UInt32 = 0
     private var action: UInt32 = 0
     private var pressEpoch: UInt32 = 0
@@ -87,14 +91,19 @@ public struct PhoneLogic {
     private(set) var lastMission = Mission.unknown
     /// When this phone first saw the present STOPPED.
     private var stoppedSince: Nanoseconds?
+    /// When this phone first saw the present READY.
+    private var readySince: Nanoseconds?
     private var noticeEpoch: UInt32?
 
-    /// `session` must be random and new at each start of the app.
-    public init(signer: any PacketSigner, session: UInt32, now: Nanoseconds) {
+    /// `session` must be random and new at each start of the app. Only a test changes
+    /// `readyTime`.
+    public init(signer: any PacketSigner, session: UInt32, now: Nanoseconds,
+                readyTime: Nanoseconds = Self.readyTime) {
         self.signer = signer
         self.session = session
         phoneID = signer.phoneID
         start = now
+        self.readyTime = readyTime
         due = now
         pressTime = now
     }
@@ -127,9 +136,17 @@ public struct PhoneLogic {
             && !carMayMove
     }
 
-    /// BEVO refuses a Go in every other mission state, so the app does not offer one.
-    public func canGo(at now: Nanoseconds) -> Bool {
-        mode == .holding && isLive(at: now) && status!.state == .armed && status!.mission == .ready
+    public func canGo(at now: Nanoseconds) -> Bool { goWait(at: now) == 0 }
+
+    /// The time until the screen offers Go, or nil if more than time is missing.
+    ///
+    /// BEVO refuses a Go in every other mission state and with an open relay. The car does
+    /// not report its relay yet, so "unknown" is no reason. The phone sees READY after BEVO.
+    /// So only a break that no status showed can make a Go of the app too early.
+    public func goWait(at now: Nanoseconds) -> Nanoseconds? {
+        guard mode == .holding, isLive(at: now), status!.state == .armed, status!.relay != .open,
+              let readySince else { return nil }
+        return max(0, readySince + readyTime - now)
     }
 
     /// Block or unblock this phone. A block ends the hold at once, and the end of
@@ -200,6 +217,12 @@ public struct PhoneLogic {
         log(new, at: now, asked: asked)
         stoppedSince = new.state == .stopped ? stoppedSince ?? now : nil
         if new.mission != .unknown { lastMission = new.mission }
+        if new.mission != .ready {
+            readySince = nil
+        } else if readySince == nil || !isLive(at: now) {
+            // Also after a lost link: the car can enter READY again in that time.
+            readySince = now
+        }
         status = new
         statusArrival = now
         statusAsked = asked

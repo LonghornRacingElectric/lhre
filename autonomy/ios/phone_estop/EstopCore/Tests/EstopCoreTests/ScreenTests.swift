@@ -210,6 +210,8 @@ struct ScreenTests {
         (.clock, "sam", false, 1, "Orion had a clock error. sam also pressed STOP."),
         (.clock, "sam", false, 3, "Orion had a clock error. sam and 2 more also pressed STOP."),
         (.noGo, "", false, 0, "Orion drove without a Go from a phone."),
+        (.relayOpened, "", false, 0, "The relay opened."),
+        (.goUnused, "", false, 0, "Orion did not start in time."),
     ])
     func theStoppedScreen(reason: StopReason, name: String, you: Bool, count: Int, line: String) {
         pair.bevo.mission = .emergency
@@ -232,8 +234,27 @@ struct ScreenTests {
         case .stop where you && count == 1: ""
         default: line + " "
         }
-        #expect(pair.screen().line == why + "The relay is still closed.")
+        #expect(pair.screen().line == (reason == .relayOpened
+            ? "The relay opened, then closed again." : why + "The relay is still closed."))
+        #expect(pair.screen().title == "Stopping" && pair.screen().action == .note(Self.watch))
         #expect(pair.screen().hint == nil, "there is no slider")
+    }
+
+    /// A car that became silent after the Go can have started, and a late start is a drive.
+    @Test func aGoThatStartedNoDrive() {
+        pair.go()
+        pair.bevo.mission = .unknown
+        pair.bevo.relay = .unknown
+        pair.run(5100)
+        #expect(pair.screen().title == "Stop is on")
+        #expect(pair.screen().line == "Orion reported no start in time. Look at the car.")
+        pair.bevo.mission = .driving
+        pair.run(50)
+        #expect(pair.screen().title == "Stopping" && pair.screen().look == .stopping)
+        #expect(pair.screen().line == "Orion did not start in time, but now it reports driving.")
+        pair.bevo.mission = .ready
+        pair.run(50)
+        #expect(pair.screen().title == "Stopped" && pair.screen().line == "Orion did not start in time.")
     }
 
     // MARK: - The headline after a Stop
@@ -385,7 +406,9 @@ struct ScreenTests {
         pair.run(50)
         #expect(pair.screen().note?.title == "Waiting for Orion to be ready." && !pair.pressGo())
         pair.bevo.mission = .ready
-        pair.run(50)
+        pair.exchange()
+        #expect(pair.screen().action == .goIn(seconds: 5))
+        pair.run(5000)
         #expect(pair.screen().action == .go(epoch: pair.bevo.epoch))
         pair.pressGo()
         #expect(pair.screen().note?.title == "Waiting for Orion to start.")
@@ -396,12 +419,38 @@ struct ScreenTests {
         #expect(pair.screen().note?.title == "Watch the car.")
     }
 
+    /// The time that is left, rounded up. 0 is the Go itself.
+    @Test func itCountsTheSecondsToTheGo() {
+        pair.arm()
+        pair.bevo.mission = .ready
+        pair.exchange()
+        let start = pair.ms
+        for (ms, seconds) in [(0, 5), (1, 5), (999, 5), (1000, 4), (2001, 3), (4000, 1), (4999, 1)] {
+            pair.run(start + ms - pair.ms)
+            #expect(pair.screen().action == .goIn(seconds: seconds), "after \(ms) ms")
+            #expect(pair.screen().title == "Armed" && pair.screen().line == "This phone has control.")
+        }
+        #expect(pair.screen(after: 1).action == .go(epoch: pair.bevo.epoch))
+        // Without a link, the screen counts nothing.
+        #expect(pair.screen(after: 400).title == "No link" && pair.screen(after: 400).note != nil)
+        // More than time is missing.
+        pair.bevo.relay = .open
+        pair.run(50)
+        #expect(pair.screen().note?.title == "Waiting for the relay to close.")
+        pair.bevo.relay = .unknown
+        pair.bevo.mission = .off
+        pair.run(50)
+        #expect(pair.screen().note == Screen.Message(
+            "Waiting for Orion to be ready.", "You can start it 5 s after the mission is Ready."))
+    }
+
     /// The car cannot follow a Go with an open relay. Until BEVO reads the relay, it is
     /// unknown, and then the operator can still start the car.
     @Test(arguments: [(Relay.unknown, true), (.open, false), (.closed, true)])
     func goNeedsARelayThatIsNotOpen(relay: Relay, isOffered: Bool) {
         pair.bevo.mission = .ready
         pair.arm()
+        pair.run(6000)
         pair.bevo.relay = relay
         pair.run(50)
         #expect(pair.screen().values[1].isBad == !isOffered)
@@ -505,6 +554,12 @@ struct ScreenTests {
             let banner = try #require(Screen.banner(.refused(.go, refusal)))
             #expect(banner.title == "Orion did not start." && !banner.detail.isEmpty)
         }
+        #expect(Screen.banner(.refused(.arm, .relayClosed)) == Screen.Message(
+            "Orion did not arm.", "The relay is still closed. Look at the car."))
+        #expect(Screen.banner(.refused(.go, .relayOpen)) == Screen.Message(
+            "Orion did not start.", "The relay is still open. Wait, then try again."))
+        #expect(Screen.banner(.refused(.go, .notReady)) == Screen.Message(
+            "Orion did not start.", "The mission was not Ready for 5 s."))
     }
 
     /// BEVO can have the Go. Only its answer is missing.

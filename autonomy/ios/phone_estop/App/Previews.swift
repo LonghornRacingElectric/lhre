@@ -71,7 +71,7 @@ extension Screen {
     Sample(screen: Screen(
         look: .armed, title: "Armed", line: "This phone has control.", mission: "Off", relay: "Closed",
         action: .note(.init("Waiting for Orion to be ready.",
-                            "You can start it when the mission is Ready.")),
+                            "You can start it 5 s after the mission is Ready.")),
         holdsCar: true))
 }
 
@@ -82,6 +82,12 @@ extension Screen {
         action: .note(.init("Waiting for the relay to close.",
                             "You can start Orion when the relay is Closed.")),
         holdsCar: true))
+}
+
+#Preview("Armed, Go in 3 s") {
+    Sample(screen: Screen(
+        look: .armed, title: "Armed", line: "This phone has control.", mission: "Ready",
+        relay: "Closed", action: .goIn(seconds: 3), holdsCar: true))
 }
 
 #Preview("Armed") { Sample(screen: .armed) }

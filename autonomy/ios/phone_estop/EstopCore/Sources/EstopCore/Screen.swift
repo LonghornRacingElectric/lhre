@@ -21,6 +21,8 @@ public struct Screen: Equatable, Sendable {
     public enum Action: Equatable, Sendable {
         case arm(epoch: UInt32)
         case go(epoch: UInt32)
+        /// Only time is missing for the Go. It is the time that is left, rounded up.
+        case goIn(seconds: Int)
         case note(Message)
     }
 
@@ -165,6 +167,10 @@ public struct Screen: Equatable, Sendable {
                 return isDriving ? "Orion still reports driving." : "The relay is still closed."
             }
             if status.reason == .noGo, isDriving { return why + " It still reports driving." }
+            if status.reason == .relayOpened, !isDriving { return "The relay opened, then closed again." }
+            if status.reason == .goUnused, isDriving {
+                return "Orion did not start in time, but now it reports driving."
+            }
             return why + (isDriving ? " Orion still reports driving." : " The relay is still closed.")
         }
         guard isUnseen(status) else { return why }
@@ -192,6 +198,11 @@ public struct Screen: Equatable, Sendable {
         // This phone reads a new status, so its own link is back.
         case .linkLost: return isYou ? "The link was lost. It is back now." : "\(name) lost the link."
         case .noGo: return "Orion drove without a Go from a phone."
+        case .relayOpened: return "The relay opened."
+        case .goUnused:
+            // A car that became silent after the Go can have started.
+            return status.mission == .unknown
+                ? "Orion reported no start in time." : "Orion did not start in time."
         case .boot, .clock:
             let why = status.reason == .boot
                 ? "The computer on Orion restarted." : "Orion had a clock error."
@@ -299,16 +310,14 @@ public struct Screen: Equatable, Sendable {
             if logic.canArm(at: now) { return .arm(epoch: status.epoch) }
             return .note(noArmNote(logic, status))
         case (.holding, .armed):
-            guard logic.canGo(at: now) else {
-                return .note(Message(title: "Waiting for Orion to be ready.",
-                                     detail: "You can start it when the mission is Ready."))
+            if let wait = logic.goWait(at: now) {
+                return wait == 0 ? .go(epoch: status.epoch) : .goIn(seconds: wholeSeconds(wait))
             }
-            // The car cannot follow a Go while the relay is open.
-            if status.relay == .open {
-                return .note(Message(title: "Waiting for the relay to close.",
-                                     detail: "You can start Orion when the relay is Closed."))
-            }
-            return .go(epoch: status.epoch)
+            return .note(status.mission == .ready
+                ? Message(title: "Waiting for the relay to close.",
+                          detail: "You can start Orion when the relay is Closed.")
+                : Message(title: "Waiting for Orion to be ready.",
+                          detail: "You can start it 5 s after the mission is Ready."))
         case (.holding, .go): return .note(goNote(status.mission))
         default: return .note(watchNote(status))
         }
@@ -424,9 +433,11 @@ public struct Screen: Equatable, Sendable {
         case .notSteady: "The link is too new. Wait 2 s, then try again."
         case .otherPhone: "Another phone has control."
         case .notArmed: "The car is not armed."
-        case .notReady: "The mission is not Ready."
+        case .notReady: "The mission was not Ready for 5 s."
         case .stopHeld: "Another phone must release its Stop."
         case .driving: "The car still drives. Look at it."
+        case .relayClosed: "The relay is still closed. Look at the car."
+        case .relayOpen: "The relay is still open. Wait, then try again."
         }
     }
 
@@ -441,10 +452,14 @@ public struct Screen: Equatable, Sendable {
         return "App ends \(english.shortWeekdaySymbols[calendar.component(.weekday, from: end) - 1])"
     }
 
+    private static func wholeSeconds(_ time: Nanoseconds) -> Int {
+        Int((Double(time) / 1e9).rounded(.up))
+    }
+
     /// Whole seconds, then minutes, both rounded up. An old state must not look newer
     /// than it is.
     static func duration(_ time: Nanoseconds) -> String {
-        let seconds = Int((Double(time) / 1e9).rounded(.up))
+        let seconds = wholeSeconds(time)
         // A line break inside the time would be hard to read.
         return seconds < 120 ? "\(seconds)\u{A0}s" : "\((seconds + 59) / 60)\u{A0}min"
     }

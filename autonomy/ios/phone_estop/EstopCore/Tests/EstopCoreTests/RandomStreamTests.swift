@@ -21,7 +21,7 @@ struct RandomStreamTests {
                      "go confirmed", "refused", "no answer", "old status", "status not for it",
                      "arm on an old screen", "go on an old screen", "block while holding",
                      "block while stopping", "stop while holding", "hold ended by BEVO",
-                     "the car may move", "a Stop fails"] {
+                     "the car may move", "a Stop fails", "go too early", "READY starts again"] {
             #expect(count[what, default: 0] >= 100, "\(what): \(count[what, default: 0])")
         }
     }
@@ -57,7 +57,9 @@ private struct World {
 
     init(seed: UInt64) {
         random = Seeded(state: seed)
-        phone = PhoneLogic(signer: NoSigner(), session: 9, now: 0)
+        // The real 5 s are too long for a stream with many lost links.
+        monitor.readyTime = .ms([100, 400, 1500].randomElement(using: &random)!)
+        phone = PhoneLogic(signer: NoSigner(), session: 9, now: 0, readyTime: monitor.readyTime)
     }
 
     mutating func step() {
@@ -105,8 +107,8 @@ private struct World {
         if isHeld != chance(0.02) { status.flags.insert(.active) }
         if chance(0.7) { status.flags.insert(.canArm) }
         if chance(0.12) { status.refusal = Refusal.allCases.randomElement(using: &random)! }
-        status.mission = chance(0.9) ? .ready : Mission.allCases.randomElement(using: &random)!
-        status.relay = chance(0.9) ? .open : Relay.allCases.randomElement(using: &random)!
+        status.mission = chance(0.97) ? .ready : Mission.allCases.randomElement(using: &random)!
+        status.relay = chance(0.9) ? (isHeld ? .closed : .open) : Relay.allCases.randomElement(using: &random)!
         // Sometimes a car does not obey for a long time.
         if (epoch / 4) % 5 == 0, !isHeld { status.mission = .driving }
         if chance(0.02) { status.session = 8 }
@@ -130,6 +132,8 @@ private struct World {
             monitor.pressed(.go, shown: shown, at: now)
         } else if phone.notice == .screenChanged {
             monitor.count["go on an old screen", default: 0] += 1
+        } else if phone.goWait(at: now) != nil {
+            monitor.count["go too early", default: 0] += 1
         }
     }
 
@@ -146,6 +150,7 @@ private struct World {
 private struct Monitor {
     var broken: String?
     var count: [String: Int] = [:]
+    var readyTime: Nanoseconds = 0
     var lastSeq: UInt32?
     var wantsTheCar: Bool { holds || press?.kind == .arm }
     var waits: Bool { press != nil }
@@ -155,6 +160,8 @@ private struct Monitor {
     private var newest: StatusPacket?
     private var arrival: Nanoseconds = 0
     private var stopSeen: Nanoseconds?
+    /// The arrival of each READY in a row, with no lost link between them.
+    private var ready: [Nanoseconds] = []
     /// The press that waits for an answer.
     private var press: (kind: Kind, epoch: UInt32, seq: UInt32, at: Nanoseconds, packets: Int)?
     private var action: UInt32 = 0
@@ -171,6 +178,9 @@ private struct Monitor {
             rule(isLive(at: now), "\(kind) on an old screen")
             rule(press == nil && holds == (kind == .go), "\(kind) in the wrong mode")
             rule(kind == .arm || newest?.mission == .ready, "go for a car that is not ready")
+            rule(kind == .arm || ready.first.map { now - $0 >= readyTime } ?? false,
+                 "go for a car that is not ready for long enough")
+            rule(kind == .arm || newest?.relay != .open, "go with an open relay")
             rule(kind == .go || !carMayMove, "arm for a car that may move")
         }
         action += 1
@@ -198,6 +208,11 @@ private struct Monitor {
             count["old status", default: 0] += 1
             return
         }
+        if status.mission != .ready || !isLive(at: now) {
+            if !ready.isEmpty { count["READY starts again", default: 0] += 1 }
+            ready = []
+        }
+        if status.mission == .ready { ready.append(now) }
         newest = status
         arrival = now
         if status.state != .stopped { stopSeen = nil } else if stopSeen == nil { stopSeen = now }

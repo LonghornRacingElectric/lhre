@@ -54,13 +54,19 @@ final class ScreenshotTests: AppTestCase {
         bevo.change { $0.refuseWith = .none; $0.fault = 0; $0.mission = .off }
         slideArm()
         expectState("Armed")
-        bevo.change { $0.relay = .closed }
-        try shot("08_armed")
+        // The relay closes a moment after the Arm. If it opens after that, BEVO stops the car.
         bevo.change { $0.mission = .ready; $0.relay = .open }
         expect(note, "Waiting for the relay to close.")
         try shot("08_armed_relay-open")
-        bevo.change { $0.relay = .closed }
-        XCTAssert(go.waitForExistence(timeout: 5))
+        bevo.change { $0.mission = .off; $0.relay = .closed }
+        expect(note, "Waiting for Orion to be ready.")
+        try shot("08_armed")
+        bevo.change { $0.mission = .ready }
+        XCTAssert(goIn.waitForExistence(timeout: 2))
+        try checkFrames(isMain: true, "09_go-in-3-s")
+        while goIn.exists, goIn.label != "Go in 3 s" { sleep(0.05) }
+        try save(XCUIScreen.main.screenshot(), "09_go-in-3-s")
+        waitForGo()
         try shot("09_go-offered")
         try shot("10_go-held", during: 0.75) { go.press(forDuration: 1.5) }
         expectState("Go")
@@ -112,9 +118,22 @@ final class ScreenshotTests: AppTestCase {
         bevo.change { $0.stopCar(.noGo); $0.mission = .driving; $0.relay = .open }
         expectState("Stopping")
         try shot("17_drove-without-a-go")
-        bevo.change { $0.mission = .emergency }
+        bevo.change { $0.stopCar(.relayOpened); $0.mission = .emergency; $0.canArm = true }
+        expect(line, "The relay opened.")
+        try shot("17_relay-opened")
+        bevo.change { $0.stopCar(.goUnused); $0.mission = .ready }
+        expect(line, "Orion did not start in time.")
+        try shot("17_go-unused")
+        bevo.change { $0.refuseWith = .relayClosed }
+        slideArm()
+        expect(banner, "Orion did not arm.")
+        try shot("17_arm-refused_relay-closed")
         // BEVO accepts an Arm again when the link is steady for 2 s.
-        bevo.change { $0.stopCar(.clock); $0.fault = 200 }
+        bevo.change { bevo in
+            bevo.stopCar(.clock)
+            (bevo.refuseWith, bevo.canArm) = (.none, false)
+            (bevo.mission, bevo.fault) = (.emergency, 200)
+        }
         expect(line, "Orion had a clock error.")
         try shot("18_clock-error")
         bevo.change { $0.canArm = true }

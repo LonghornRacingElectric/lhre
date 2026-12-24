@@ -27,18 +27,21 @@ struct EndToEndTests {
             "You cannot arm yet.", "The link must be steady for 2 s first."))
         try arm()
         #expect(link.screen().note?.title == "Waiting for Orion to be ready.")
-        try wait("a second of heartbeats", 1) { false }
+        pass(1)
         #expect(link.screen().title == "Armed")
 
         try bench.control("mission READY")
-        try wait("the offer of Go") { link.screen().action == .go(epoch: link.logic.status!.epoch) }
+        try wait("the count") { link.screen().action == .goIn(seconds: 5) }
+        try waitForGo()
         try bench.control("mission OFF")
         link.pressGo(shownEpoch: link.logic.status!.epoch)
         try wait("the refusal") { link.logic.notice == .refused(.go, .notReady) }
+        // The app counts 5 s from the first READY that it sees. BEVO takes the first Go then.
         try bench.control("mission READY")
-        try wait("the offer of Go") { link.screen().action == .go(epoch: link.logic.status!.epoch) }
+        try waitForGo()
         link.pressGo(shownEpoch: link.logic.status!.epoch)
         try wait("GO") { link.screen().title == "Go" }
+        #expect(link.logic.notice == nil)
         #expect(link.screen().holdsCar)
 
         link.pressStop()
@@ -51,17 +54,18 @@ struct EndToEndTests {
     @Test func aCarThatStillDrivesCannotBeArmed() throws {
         try bench.control("mission READY")
         try arm()
+        try waitForGo()
         link.pressGo(shownEpoch: link.logic.status!.epoch)
         try wait("GO") { link.screen().title == "Go" }
         try bench.control("mission DRIVING")
-        try wait("the drive", 0.5) { false }
+        pass(0.5)
         #expect(link.screen().title == "Driving")
 
         link.pressStop()
         try wait("the confirmed Stop") { link.logic.mode == .idle }
         #expect(link.screen().title == "Stopping" && link.screen().stopNote == "Stop received")
         try wait("the warning") { link.screen().note == ScreenTests.warning }
-        try wait("the settle time", 2) { false }
+        pass(2)
         #expect(!link.logic.canArm(at: link.now))
         #expect(link.logic.status?.flags.contains(.canArm) == false)
         try bench.control("mission UNKNOWN")
@@ -82,6 +86,40 @@ struct EndToEndTests {
                 == "Orion drove without a Go from a phone. It still reports driving.")
     }
 
+    @Test func aGoThatStartsNoDriveStopsTheCar() throws {
+        try bench.control("mission READY")
+        try arm()
+        try waitForGo()
+        link.pressGo(shownEpoch: link.logic.status!.epoch)
+        try wait("GO") { link.screen().title == "Go" }
+        try wait("the latch") { link.logic.status?.reason == .goUnused }
+        #expect(link.logic.mode == .idle && link.screen().title == "Stopped")
+        #expect(link.screen().line == "Orion did not start in time.")
+        // The car was READY all the time, so the next Go needs no new 5 s.
+        try arm()
+        #expect(link.logic.canGo(at: link.now))
+    }
+
+    @Test func theRelayDecidesWithTheChecker() throws {
+        try bench.control("relay CLOSED")
+        try wait("a closed relay after a Stop") { link.screen().title == "Stopping" }
+        pass(2.5)
+        #expect(link.logic.status?.flags.contains(.canArm) == false)
+        #expect(link.screen().note == ScreenTests.warning)
+        try bench.control("relay OPEN")
+        try bench.control("mission READY")
+        try arm()
+        try wait("an open relay") { link.screen().note?.title == "Waiting for the relay to close." }
+        pass(5.5)
+        #expect(link.logic.mode == .holding && !link.logic.canGo(at: link.now))
+        try bench.control("relay CLOSED")
+        try wait("the offer of Go", 1) { link.logic.canGo(at: link.now) }
+        try bench.control("relay OPEN")
+        try wait("the latch") { link.logic.status?.reason == .relayOpened }
+        #expect(link.logic.mode == .idle && link.screen().title == "Stopped")
+        #expect(link.screen().line == "The relay opened.")
+    }
+
     @Test func aLostLinkStopsTheCarAndNeedsANewArm() throws {
         try arm()
         try bench.control("mute 1.5")
@@ -93,7 +131,7 @@ struct EndToEndTests {
         try wait("the link") { link.screen().title == "Stopped" }
         #expect(link.screen().line == "The link was lost. It is back now.")
         #expect(link.logic.mode == .idle)
-        try wait("a second of nothing", 1) { false }
+        pass(1)
         #expect(link.screen().title == "Stopped")
         try arm()
         report("No link \(noLink / .ms(1)) ms after the link failed")
@@ -120,7 +158,7 @@ struct EndToEndTests {
 
     @Test func aCheckerOfAnotherVersionNeverAnswers() throws {
         try bench.control("version 2")
-        try wait("nothing", 3) { false }
+        pass(3)
         #expect(link.logic.status == nil)
         #expect(link.screen().title == "No link" && link.screen().note != nil)
         link.pressStop()
@@ -144,17 +182,28 @@ struct EndToEndTests {
         try wait("ARMED") { link.logic.mode == .holding }
     }
 
-    /// Run the link like the app does, until `done`. A time with no `done` just passes.
-    private func wait(_ what: String, _ seconds: Double = 5, until done: () -> Bool) throws {
+    private func waitForGo() throws {
+        try wait("the offer of Go") { link.screen().action == .go(epoch: link.logic.status!.epoch) }
+    }
+
+    /// Run the link like the app does, until `done`.
+    private func wait(_ what: String, _ seconds: Double = 8, until done: () -> Bool) throws {
+        let isDone = run(seconds, until: done)
+        try #require(isDone, "waited \(seconds) s for \(what): \(link.screen())")
+    }
+
+    private func pass(_ seconds: Double) {
+        _ = run(seconds) { false }
+    }
+
+    private func run(_ seconds: Double, until done: () -> Bool) -> Bool {
         let end = link.now + Nanoseconds(seconds * 1e9)
         while !done() {
-            if link.now > end {
-                try #require(seconds != 5, "waited 5 s for \(what): \(link.screen())")
-                return
-            }
+            if link.now > end { return false }
             link.tick()
             Thread.sleep(forTimeInterval: 0.001)
         }
+        return true
     }
 
     private func report(_ what: String) {

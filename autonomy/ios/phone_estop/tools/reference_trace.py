@@ -18,16 +18,17 @@ sys.path[:0] = [str(PACKAGE), str(PACKAGE / 'test')]
 
 import test_random_streams as streams  # noqa: E402
 from lhr_phone_estop.packets import SIGNED_BYTES  # noqa: E402
-from lhr_phone_estop.phone import MS, PhoneApp  # noqa: E402
+from lhr_phone_estop.phone import MS, PhoneApp, READY_MS  # noqa: E402
 
 traces = []
 
 
 class Traced(PhoneApp):
 
-    def __init__(self, sign, phone_id, session, now_ns):
-        super().__init__(sign, phone_id, session, now_ns)
-        self.trace = [{'t': now_ns, 'do': 'start', 'data': phone_id.hex(), 'session': session}]
+    def __init__(self, sign, phone_id, session, now_ns, ready_ms):
+        super().__init__(sign, phone_id, session, now_ns, ready_ms)
+        self.trace = [{'t': now_ns, 'do': 'start', 'data': phone_id.hex(), 'session': session,
+                       'ready_ms': ready_ms, 'default_ready_ms': READY_MS}]
         traces.append(self.trace)
 
     def _add(self, now_ns, do, data=None, ok=None):
@@ -40,7 +41,8 @@ class Traced(PhoneApp):
         return {'after': after_ns, 'headline': self.headline(now_ns),
                 'warns': bool(self.warning(now_ns)), 'feed_is_over': self.feed_is_over(now_ns),
                 'stop_ready': self.stop_ready(now_ns),
-                'age': self.status and self.status_age_ns(now_ns)}
+                'age': self.status and self.status_age_ns(now_ns),
+                'go_wait': self.go_wait_ns(now_ns)}
 
     def press_stop(self, now_ns):
         super().press_stop(now_ns)

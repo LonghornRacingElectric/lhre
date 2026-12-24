@@ -14,6 +14,7 @@ struct ReferenceTests {
         let `do`: String
         let data: String?
         let session: UInt32?
+        let readyMs, defaultReadyMs: Int?
         let ok: Bool?
         let mode: String?
         let live: Bool?
@@ -28,6 +29,7 @@ struct ReferenceTests {
         let headline: String
         let warns, feedIsOver, stopReady: Bool
         let age: Nanoseconds?
+        let goWait: Nanoseconds?
 
         init(_ phone: PhoneLogic, at now: Nanoseconds, after: Nanoseconds) {
             let screen = Screen(phone, sendError: nil, sentSincePress: true, link: nil,
@@ -38,6 +40,7 @@ struct ReferenceTests {
             feedIsOver = phone.feedIsOver(at: now + after)
             stopReady = screen.stopReady
             age = phone.statusAge(at: now + after)
+            goWait = phone.goWait(at: now + after)
         }
 
         /// The headline of phone.py for the same screen. The app has its own words, and
@@ -66,7 +69,9 @@ struct ReferenceTests {
         for (number, line) in traces.enumerated() {
             let trace = try decoder.decode([Call].self, from: line)
             var phone = PhoneLogic(signer: ReferenceID(phoneID: UInt64(trace[0].data!, radix: 16)!),
-                                   session: trace[0].session!, now: trace[0].t)
+                                   session: trace[0].session!, now: trace[0].t,
+                                   readyTime: .ms(trace[0].readyMs!))
+            #expect(PhoneLogic.readyTime == .ms(trace[0].defaultReadyMs!))
             for (index, call) in trace.enumerated().dropFirst() {
                 let at = "trace \(number), call \(index): \(call)"
                 let shown = phone.status?.epoch ?? 0
@@ -91,13 +96,15 @@ struct ReferenceTests {
                     try #require(Shown(phone, at: call.t, after: shown.after) == shown, "\(at)")
                     count[shown.headline, default: 0] += 1
                     if shown.warns { count["warning", default: 0] += 1 }
+                    if let wait = shown.goWait { count[wait == 0 ? "Go now" : "Go later", default: 0] += 1 }
                 }
                 count[call.mode!, default: 0] += 1
                 calls += 1
             }
         }
         for what in ["IDLE", "ARMING", "HOLDING", "GOING", "STOPPING", "ARMED", "GO", "NO LINK",
-                     "STOP SENT, NOT CONFIRMED", "STOPPED", "STOP IS ON", "warning"] {
+                     "STOP SENT, NOT CONFIRMED", "STOPPED", "STOP IS ON", "warning", "Go now",
+                     "Go later"] {
             #expect(count[what, default: 0] > 100, "\(what): \(count)")
         }
         print("compared \(calls) calls of \(traces.count) phones: \(count)")

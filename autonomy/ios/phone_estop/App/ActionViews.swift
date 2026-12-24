@@ -17,6 +17,8 @@ struct ActionView: View {
             place(SlideToArm { arm(epoch) }.id(epoch))
         case .go(let epoch):
             place(HoldToGo { go(epoch) }.id(epoch))
+        case .goIn(let seconds):
+            place(GoIn(seconds: seconds))
         case .note(let message):
             NoteView(message: message)
         }
@@ -124,6 +126,28 @@ private struct SlideToArm: View {
             .foregroundStyle(isAtEnd ? .white : Theme.ink)
             .frame(width: isLeft ? left : right)
             .frame(maxWidth: .infinity, alignment: isLeft ? .leading : .trailing)
+    }
+}
+
+/// The place of the Go before its time. A finger on it does nothing, and the finger must
+/// lift before it can hold the Go.
+private struct GoIn: View {
+    let seconds: Int
+    @Environment(\.scale) private var k
+
+    var body: some View {
+        Text(title: "Go in \(seconds)\u{A0}s", 21 * k, Face.close)
+            .monospacedDigit()
+            .foregroundStyle(Theme.ink)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                Capsule(style: .circular).fill(Theme.mist)
+                Capsule(style: .circular).strokeBorder(Theme.outline, lineWidth: 2 * k)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Go in \(seconds) s")
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityIdentifier("go_in")
     }
 }
 

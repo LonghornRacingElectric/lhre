@@ -12,6 +12,8 @@ class AppTestCase: XCTestCase {
     var state: XCUIElement { app.staticTexts["state"] }
     var arm: XCUIElement { app.buttons["arm"] }
     var go: XCUIElement { app.buttons["go"] }
+    /// The place of the Go before the car was Ready for 5 s.
+    var goIn: XCUIElement { app.staticTexts["go_in"] }
     /// Why the car is in this state.
     var line: XCUIElement { app.staticTexts["line"] }
     /// What to do now, if there is nothing to slide or to hold.
@@ -105,11 +107,16 @@ class AppTestCase: XCTestCase {
                    withVelocity: .fast, thenHoldForDuration: 0.2)
     }
 
+    /// The app offers Go when the car was Ready for 5 s.
+    func waitForGo(line: UInt = #line) {
+        XCTAssert(go.waitForExistence(timeout: 9), line: line)
+    }
+
     func armAndGo() {
         bevo.change { $0.mission = .ready }
         slideArm()
         expectState("Armed")
-        XCTAssert(go.waitForExistence(timeout: 5))
+        waitForGo()
         go.press(forDuration: 1.4)
         expectState("Go")
     }

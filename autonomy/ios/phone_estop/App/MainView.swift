@@ -191,7 +191,7 @@ private struct PhoneWarning: View {
 
     var body: some View {
         if !lines.isEmpty {
-            HStack(spacing: 8 * k) {
+            HStack(spacing: 6 * k) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 17 * k))
                     .foregroundStyle(Theme.warning)
@@ -202,8 +202,8 @@ private struct PhoneWarning: View {
                     .fixedSize()
                     .accessibilityIdentifier("phone")
             }
-            .padding(.leading, 10 * k)
-            .padding(.trailing, 12 * k)
+            .padding(.leading, 9 * k)
+            .padding(.trailing, 10 * k)
             // The font has more empty space above its letters than below them.
             .padding(.top, 4 * k)
             .padding(.bottom, 7 * k)
