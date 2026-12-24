@@ -60,6 +60,18 @@ def test_process_refuses_invalid_transforms(matrix):
             np.zeros((0, 3), dtype=np.float32), 1, matrix)
 
 
+@pytest.mark.parametrize('deskew', [
+    {'times': np.zeros(1)},
+    {'motion': (0, None, 1, None)},
+    {'times': np.zeros(1, dtype=np.float32), 'motion': (0, None, 1, None)},
+    {'times': np.zeros(2), 'motion': (0, None, 1, None)},
+])
+def test_process_refuses_incomplete_deskew(deskew):
+    with pytest.raises(ValueError):
+        core.DetectorCore(core.DetectorConfig()).process(
+            np.zeros((1, 3), dtype=np.float32), 1, **deskew)
+
+
 def test_stack_cluster_and_cone_checks_keep_array_values():
     detector = core.DetectorCore(core.DetectorConfig())
     points = np.array([[4., 2., .25], [4.1, 2., .25], [4.2, 2., .25]])

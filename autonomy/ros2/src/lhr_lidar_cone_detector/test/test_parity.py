@@ -12,6 +12,7 @@ from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry
 import numpy as np
 import pytest
+from sensor_msgs.msg import PointField
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header
 from tf2_msgs.msg import TFMessage
@@ -144,6 +145,56 @@ def test_rotated_track_matches_within_tolerances(tmp_path):
     assert report.outputs == 39
     # Parity compares side labels only if the run makes some.
     assert any(_replay(adapter.python(), adapter, path)[-1]['sides'])
+
+
+@pytest.mark.parametrize('stamp_offset_ns', [
+    -10**8, 0], ids=['stamped at first point', 'stamped at last point'])
+def test_timed_moving_scans_match_within_tolerances(tmp_path, stamp_offset_ns):
+    """Compare deskewed scans of a car at 10 m/s and 1 rad/s."""
+    fields = [PointField(name=name, offset=4 * index, datatype=PointField.FLOAT32, count=1)
+              for index, name in enumerate('xyz')]
+    fields.append(PointField(name='timestamp', offset=12, datatype=PointField.FLOAT64, count=1))
+    rng = np.random.default_rng(478)
+    cones = [(x, side * 1.7) for x in np.arange(4., 16., 3.) for side in (1., -1.)]
+
+    def pose(time_s):
+        yaw = time_s
+        return 10. * math.sin(yaw), 10. * (1. - math.cos(yaw)), yaw
+
+    messages = [('/tf_static', TFMessage(transforms=[_transform('base_link', 'lidar', 10)]),
+                 10**10)]
+    for step in range(-10, 52):
+        stamp = 10**10 + step * 10**7
+        x, y, yaw = pose(step / 100)
+        sec, nanosec = divmod(stamp, 10**9)
+        messages.append(('/lhr/vehicle/odom', _odom(sec, x, nanosec, y, yaw), stamp))
+    for scan in range(1, 6):
+        end = 10**10 + scan * 10**8
+        rows = []
+        for cone_x, cone_y in cones:
+            for time_s in np.sort(rng.uniform(scan / 10 - .1, scan / 10, 8)):
+                x, y, yaw = pose(time_s)
+                dx = cone_x + rng.normal(0., .04) - x
+                dy = cone_y + rng.normal(0., .04) - y
+                rows.append((math.cos(yaw) * dx + math.sin(yaw) * dy,
+                             -math.sin(yaw) * dx + math.cos(yaw) * dy, .25,
+                             10**10 + time_s * 1e9))
+        header = Header(frame_id='lidar')
+        header.stamp.sec, header.stamp.nanosec = divmod(end + stamp_offset_ns, 10**9)
+        messages.append(('/lhr/lidar/points', point_cloud2.create_cloud(header, fields, rows),
+                         end + 2 * 10**7))
+    messages.sort(key=lambda message: message[2])
+    path = tmp_path / 'timed'
+    bags.write_messages(path, messages)
+    adapter = DetectorAdapter({'classify_sides': False, 'ground_model': 'band'})
+    report = parity.run(adapter, [path], TOLERANCES)
+    assert report.passed, report.summary()
+    assert report.outputs >= 4
+    mapped = np.array([[cone['x'], cone['y']]
+                       for cone in _replay(adapter.cpp(), adapter, path)[-1]['map']])
+    assert len(mapped) == len(cones)
+    for cone in cones:
+        assert np.linalg.norm(mapped - cone, axis=1).min() < .05
 
 
 def _ground_scenes():

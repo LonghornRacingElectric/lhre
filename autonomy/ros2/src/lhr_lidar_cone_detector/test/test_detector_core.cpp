@@ -6,6 +6,7 @@
 
 #include "lhr_lidar_cone_detector/detector.hpp"
 
+using lhr_lidar_cone_detector::Deskew;
 using lhr_lidar_cone_detector::DetectorConfig;
 using lhr_lidar_cone_detector::DetectorCore;
 
@@ -102,6 +103,24 @@ TEST(Detector, RejectsIncompletePointTriples)
   const std::vector<float> bad{1.F, 2.F};
   EXPECT_THROW(
     core.process(bad, 1, Eigen::Isometry3d::Identity(), Eigen::Isometry3d::Identity()),
+    std::invalid_argument);
+}
+
+TEST(Detector, RejectsDeskewWithoutOneTimePerPointOrWithReversedTimes)
+{
+  DetectorCore core(DetectorConfig{});
+  const auto identity = Eigen::Isometry3d::Identity();
+  const std::vector<float> point{3.F, 0.F, .25F};
+  const std::vector<double> two_times{1.0, 2.0};
+  const std::vector<double> one_time{1.0};
+  EXPECT_THROW(
+    core.process(point, 1, identity, identity, Deskew{two_times, 1, identity, 2, identity}),
+    std::invalid_argument);
+  EXPECT_THROW(
+    core.process(point, 1, identity, identity, Deskew{one_time, 2, identity, 1, identity}),
+    std::invalid_argument);
+  EXPECT_THROW(
+    core.process(point, 1, identity, identity, Deskew{one_time, -1, identity, 1, identity}),
     std::invalid_argument);
 }
 

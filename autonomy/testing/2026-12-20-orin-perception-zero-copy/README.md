@@ -95,8 +95,8 @@ mapfile -t args < <(tail -n +5 "$input/args.txt" | grep -v '^output_csv:=')
   track_builder_impl:=python pursuit_impl:=python
 ```
 
-On a later revision, where C++ is the default detector, also add
-`detector_impl:=python`.
+On a later revision, where C++ is the default detector and fusion node, also
+add `detector_impl:=python fusion_impl:=python`.
 
 Set `label` to `MAXN-python` or `30W-python` before each run.
 Use the [power-mode instructions](../2026-12-05-orin-headroom/README.md#how-to-rerun)

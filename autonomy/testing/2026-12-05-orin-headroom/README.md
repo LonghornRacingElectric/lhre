@@ -355,9 +355,15 @@ header stamps, which are capture times, so a bag recorded at 0.3x real time
 still plays at 1x. It overwrites each stamp with the wall-clock time it is
 due (it goes out within 1 to 5 ms of that), so freshness checks and
 scan-time TF lookups see live data and an image keeps its camera_info's
-stamp. A real driver publishes some time after capture; the player does
-not model that delay. It publishes the raw bytes without deserializing
-them. The recorder kept only 23% (autocross) and 16% (skidpad) of the
+stamp. A cloud's point times move with its stamp, because the detector's
+[deskew](../../ros2/src/lhr_perception/README.md#deskew) drops a cloud whose
+point times are more than 1 s from its stamp. A real driver publishes some
+time after capture; the player does not model that delay. A 10/4 cloud is
+stamped at its first point, so the player sends it about 100 ms before its
+last point time. The detector then holds it until the odometry passes that
+time. The runs in this campaign were made before the deskew. The player
+deserializes only the clouds and publishes the raw bytes of everything else.
+The recorder kept only 23% (autocross) and 16% (skidpad) of the
 30 Hz frames under rendering load, so the player sends the newest recorded
 frame at a steady 30 Hz; a repeated frame costs fusion as much as a new
 one. `/lhr/vehicle/odom_truth` goes out for the first second only, to seed

@@ -41,9 +41,54 @@ outright: the timer runs apart from the scans, and when it fired just after
 each scan, before that scan's pose, a single pending slot dropped every scan
 ([#402](https://github.com/LonghornRacingElectric/lhre/issues/402)). With
 that timing each cloud is now processed one tick late. Nonfinite returns and
-clouds without a frame or timestamp are rejected.
+clouds without a frame or timestamp are rejected. tf2 discards a pose with a
+NaN, and a cloud whose pose has an infinity counts as a cloud with no TF. So a
+bad EKF pose cannot put a NaN cone on the cone topic.
 The cloud subscription accepts best-effort sensor publishers as well as
 reliable publishers.
+
+## Deskew
+
+A Mid-360 frame covers 100 ms. At 10 m/s the car moves 1 m in that time,
+and at 1 rad/s it turns about 6°. Without a time for each point, the
+detector registers the whole cloud with the pose at its stamp. The returns
+of one cone then spread over up to 1 m in `map`, so the cluster fails the
+`max_cluster_extent` check or moves.
+
+The detector deskews a cloud that has a `timestamp` field. That is the
+field of the real Mid-360 driver (`livox_ros_driver2` with `xfer_format`
+0): one float64 for each point, in ns, on the clock of the header stamp.
+The driver stamps the header at the first point of the frame.
+`lhr_lidar_sim` gives the field in `motion_distortion` mode, where the
+stamp is at the last point.
+
+1. The detector reads the earliest and the latest point time. It waits for
+   the `map <- base_link` pose at both times, as it waits for the pose at
+   the stamp. A driver cloud therefore waits about 100 ms more, until
+   odometry passes its last point.
+2. The height filter, the car box and the range filter work in `base_link`
+   at the time of each point. The car and the ground move with
+   `base_link`, so these filters do not change.
+3. Each point goes to `map` with the pose at its own time. Between the two
+   poses, the pose moves at a constant rate: in a straight line, and about
+   one rotation axis.
+
+A cloud without the field is processed as before. A point whose time is
+not finite is dropped. A cloud with a point time more than 1 s from its
+stamp is dropped with a warning, because its clock does not agree with its
+stamp. The C++ detector does the same steps
+([lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md)).
+
+Limits:
+
+- Two poses cannot follow a curve. On a 10 m radius at 10 m/s, the straight
+  line between the poses at the ends of a frame is up to 1.25 cm from the
+  arc at mid-frame.
+- The deskew is only as good as the odometry and TF. A pose error during
+  the frame goes into each point.
+- The gyro is not used. Odometry gives the rotation.
+- In the sim, each point has the time of its beam group (10 groups of
+  10 ms). The real driver gives a time for each point.
 
 ## Pipeline and contract
 
@@ -255,8 +300,9 @@ clutter annotations and moving bags are still required for full validation. See 
 Each scan is registered before accumulation; duplicating one stamped scan
 cannot satisfy the point threshold. Empty scans expire old evidence. A
 backward scan timestamp clears history and the persistent map for replay
-restarts. Stacking compensates motion between scans, but does not deskew
-individual points within a scan. Accuracy depends on odometry and TF;
+restarts. Stacking compensates motion between scans. A cloud with point
+times is also deskewed within the scan (see [deskew](#deskew)). Accuracy
+depends on odometry and TF;
 the default `estimator:=truth` supplies ground truth, and `estimator:=ekf`
 registers scans with the EKF estimate instead.
 
@@ -544,6 +590,11 @@ tests do not establish accuracy on live Gazebo frames or physical footage.
 
 ## Camera–LiDAR inspection map
 
+Gazebo and the live sensor bench run the C++ port of this node
+([lhr_camera_lidar_fusion](../lhr_camera_lidar_fusion/README.md)) by default.
+Set `fusion_impl:=python` to run the Python node in this package. Both behave
+as this section describes.
+
 `camera_lidar_fusion` projects the persistent LiDAR map into the raw rectified
 left camera image and reuses the HSV region classifier. It publishes a complete
 colored `MarkerArray` on `/lhr/perception/cones_fused`, using reliable,
@@ -599,8 +650,14 @@ camera observations. All cones publish even without camera data.
 Input is a complete map snapshot in `map`, with ADD markers in `cones`,
 `left_cones`, or `right_cones`. Namespace DELETEs beside an ADD are transitions;
 absence from the next snapshot removes an ID. Empty snapshots and DELETEALL
-clear state. Mixed frames/timestamps, nonfinite positions, and conflicting ADDs
-for an ID are rejected atomically. Label changes/removals delete the old output
+clear state. Mixed frames/timestamps and conflicting ADDs for an ID are
+rejected atomically. A cone with a NaN or an infinite position is dropped
+alone, as in the track builder, and the rest of the snapshot is used
+([#564](https://github.com/LonghornRacingElectric/lhre/issues/564)). The node
+logs the count at most once in 5 s. A dropped cone loses its color votes, as a
+removed ID does. If no cone in a snapshot is finite, fusion keeps the last
+map. Its stamp then stands still, so `safety_node` can trip on
+`PERCEPTION_STALE` while the car drives. Label changes/removals delete the old output
 namespace. Output ADDs retain the source map timestamp, pose, type, and scale;
 the timestamp describes map positions, not camera exposure. Images older than
 the last received image are dropped without changing the map, votes, orange

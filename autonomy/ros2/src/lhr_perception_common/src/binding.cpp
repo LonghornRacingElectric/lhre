@@ -1,11 +1,19 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
+#include <opencv2/core/version.hpp>
+#include <span>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
+#include "lhr_perception_common/cone_color.hpp"
 #include "lhr_perception_common/perception.hpp"
+#include "lhr_perception_common/transforms.hpp"
 
 namespace py = pybind11;
 namespace common = lhr_perception_common;
@@ -80,11 +88,55 @@ common::Pose2D pose_from(const py::object & pose)
     py::cast<double>(pose.attr("y")), py::cast<double>(pose.attr("yaw"))};
 }
 
+// Python's validate_config checks types the C++ signature enforces. Run them here, entry by
+// entry, so the first bad entry raises the same message as in Python.
+common::ColorThresholds thresholds_from(const py::object & thresholds, const py::object & min_area)
+{
+  if (!py::isinstance<py::int_>(min_area) || py::isinstance<py::bool_>(min_area)) {
+    throw std::invalid_argument("min_region_area must be a positive integer");
+  }
+  const auto area = min_area.cast<std::int64_t>();
+  common::validate_color_config({}, area);
+  auto defaults = common::default_color_thresholds();
+  if (thresholds.is_none()) {
+    return defaults;
+  }
+  common::ColorThresholds result;
+  for (const auto item : thresholds.cast<py::dict>()) {
+    const auto name = py::str(item.first).cast<std::string>();
+    const auto known = py::isinstance<py::str>(item.first) &&
+                       std::any_of(defaults.begin(), defaults.end(), [&](const auto & entry) {
+                         return entry.first == name;
+                       });
+    const auto bounds = py::reinterpret_borrow<py::object>(item.second);
+    if (
+      !known || !(py::isinstance<py::list>(bounds) || py::isinstance<py::tuple>(bounds)) ||
+      py::len(bounds) != 6) {
+      throw std::invalid_argument(name + ": expected six HSV bounds");
+    }
+    common::HsvBounds values{};
+    for (std::size_t index = 0; index < values.size(); ++index) {
+      const auto value = bounds[py::int_(index)];
+      // Short-circuit so NumPy loads only for a value that is not a Python int.
+      if (
+        !py::isinstance<py::int_>(value) &&
+        !py::isinstance(value, py::module_::import("numpy").attr("integer"))) {
+        throw std::invalid_argument(name + ": HSV bounds must be integers");
+      }
+      values.at(index) = value.cast<std::int64_t>();
+    }
+    result.emplace_back(name, values);
+    common::validate_color_config({result.back()}, area);
+  }
+  return result;
+}
+
 }  // namespace
 
 PYBIND11_MODULE(lhr_perception_common_core, module)
 {
-  module.doc() = "Shared cone mapping and side classification without ROS.";
+  module.doc() =
+    "Shared cone mapping, side classification, color segmentation and transforms without ROS.";
   module.attr("UNKNOWN") = 0;
   module.attr("LEFT") = 1;
   module.attr("RIGHT") = -1;
@@ -150,4 +202,83 @@ PYBIND11_MODULE(lhr_perception_common_core, module)
     py::arg("cone_positions"), py::arg("side_votes"), py::arg("link_distance") = 3.,
     py::arg("gap_distance") = 3.3, py::arg("max_gap_angle") = .6981317007977318,
     py::arg("fresh_votes") = py::none());
+  py::class_<common::ColorRegion>(module, "ColorRegion")
+    .def_readonly("color", &common::ColorRegion::color)
+    .def_readonly("x", &common::ColorRegion::x)
+    .def_readonly("y", &common::ColorRegion::y)
+    .def_readonly("width", &common::ColorRegion::width)
+    .def_readonly("height", &common::ColorRegion::height)
+    .def_readonly("area", &common::ColorRegion::area);
+  module.attr("DEFAULT_MIN_AREA") = common::kDefaultMinRegionArea;
+  // Parity holds against Python only when both use the same OpenCV build.
+  module.attr("OPENCV_VERSION") = CV_VERSION;
+  module.def(
+    "validate_config",
+    [](const py::object & thresholds, const py::object & min_area) {
+      thresholds_from(thresholds, min_area);
+    },
+    py::arg("thresholds"), py::arg("min_area"));
+  module.def(
+    "decode_image",
+    [](
+      const py::buffer & data, std::int64_t width, std::int64_t height, std::int64_t step,
+      const std::string & encoding) {
+      const auto info = data.request();
+      if (!row_major(info)) {
+        throw std::invalid_argument("Image data must be contiguous");
+      }
+      const auto rgb = common::decode_image(
+        {{static_cast<const std::uint8_t *>(info.ptr),
+          static_cast<std::size_t>(info.size * info.itemsize)},
+         width,
+         height,
+         step,
+         encoding});
+      // A memoryview of shape (height, width, 3) needs no NumPy headers and is a buffer the
+      // other functions accept.
+      return py::module_::import("builtins")
+        .attr("memoryview")(py::bytes(reinterpret_cast<const char *>(rgb.data()), rgb.size()))
+        .attr("cast")("B", py::make_tuple(height, width, 3));
+    },
+    py::arg("data"), py::arg("width"), py::arg("height"), py::arg("step"), py::arg("encoding"));
+  module.def(
+    "classify_regions",
+    [](const py::buffer & rgb, const py::object & thresholds, const py::object & min_area) {
+      const auto config = thresholds_from(thresholds, min_area);
+      const auto info = rgb.request();
+      if (
+        info.format != py::format_descriptor<std::uint8_t>::format() || info.ndim != 3 ||
+        info.shape[2] != 3 || !row_major(info)) {
+        throw std::invalid_argument("Expected a contiguous uint8 RGB image");
+      }
+      return common::classify_regions(
+        {{static_cast<const std::uint8_t *>(info.ptr), static_cast<std::size_t>(info.size)},
+         info.shape[1],
+         info.shape[0],
+         info.shape[1] * 3,
+         "rgb8"},
+        config, min_area.cast<std::int64_t>());
+    },
+    py::arg("rgb"), py::arg("thresholds") = py::none(),
+    py::arg("min_area") = common::kDefaultMinRegionArea);
+  module.def(
+    "rigid_transform_matrix",
+    [](const py::object & transform) {
+      const auto rotation = transform.attr("rotation");
+      const auto translation = transform.attr("translation");
+      const auto matrix = common::rigid_transform_matrix(
+        {py::cast<double>(rotation.attr("x")), py::cast<double>(rotation.attr("y")),
+         py::cast<double>(rotation.attr("z")), py::cast<double>(rotation.attr("w"))},
+        {py::cast<double>(translation.attr("x")), py::cast<double>(translation.attr("y")),
+         py::cast<double>(translation.attr("z"))});
+      std::array<std::array<double, 4>, 4> rows{};
+      for (std::size_t row = 0; row < rows.size(); ++row) {
+        for (std::size_t column = 0; column < rows.size(); ++column) {
+          rows.at(row).at(column) =
+            matrix(static_cast<Eigen::Index>(row), static_cast<Eigen::Index>(column));
+        }
+      }
+      return rows;
+    },
+    py::arg("transform"));
 }
