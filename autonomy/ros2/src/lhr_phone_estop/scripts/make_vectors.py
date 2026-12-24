@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""
+Write vectors/v1.json, the fixed bytes that the iOS app and the BEVO port check.
+
+The two keys are PUBLISHED TEST KEYS from RFC 6979 and RFC 5903. Everybody has
+their private halves, so the key list loader refuses them.
+
+Run it only when the format changes, which needs a new version number. It
+needs cryptography 43 or later for signatures that are the same in each run
+(RFC 6979). The tests only read the file, so they run on the older version in
+Ubuntu 24.04.
+"""
+
+import json
+from pathlib import Path
+import sys
+
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from lhr_phone_estop.checker import Checker, Config  # noqa: E402,I100
+from lhr_phone_estop.keys import phone_id  # noqa: E402
+from lhr_phone_estop.packets import (  # noqa: E402
+    Car, Kind, Mission, NO_CHALLENGE, parse_status, PhonePacket, Reason, Refusal, Relay,
+    State, StatusPacket)
+from lhr_phone_estop.sender import public_bytes  # noqa: E402
+
+OUT = ROOT / 'vectors' / 'v1.json'
+N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+MS = 1_000_000
+
+KEYS = {
+    'rfc6979': ('RFC 6979, A.2.5',
+                'C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721'),
+    'rfc5903': ('RFC 5903, 8.1, initiator',
+                'C88F01F510D9AC3F70A292DAA2316DE544E9AAB8AFE84049C62A9C57862D1433'),
+}
+
+
+class Key:
+
+    def __init__(self, private_hex):
+        self.private = ec.derive_private_key(int(private_hex, 16), ec.SECP256R1())
+        self.public = public_bytes(self.private)
+        self.id = phone_id(self.public)
+
+    def sign(self, data):
+        r, s = decode_dss_signature(self.private.sign(
+            data, ec.ECDSA(hashes.SHA256(), deterministic_signing=True)))
+        return r.to_bytes(32, 'big') + s.to_bytes(32, 'big')
+
+    def packet(self, kind, seq, session=0x01020304, **fields):
+        data = PhonePacket(kind, self.id, session, seq, **fields).signed_bytes()
+        return data + self.sign(data)
+
+
+def high_s(signature):
+    """Return the other correct signature of the same data: (r, n - s)."""
+    s = int.from_bytes(signature[32:], 'big')
+    return signature[:32] + (N - s).to_bytes(32, 'big')
+
+
+def signature_checks(a, b):
+    good = a.sign(b'sample')
+    return [
+        {'name': 'the RFC 6979 answer for "sample"', 'signature': good.hex(), 'correct': True},
+        {'name': 'the same with n - s, which is correct too',
+         'signature': high_s(good).hex(), 'correct': True},
+        {'name': 's then r', 'signature': (good[32:] + good[:32]).hex(), 'correct': False},
+        {'name': 'signed by another key', 'signature': b.sign(b'sample').hex(),
+         'correct': False},
+        {'name': 'all zeros', 'signature': bytes(64).hex(), 'correct': False},
+    ]
+
+
+def phone_packets(a):
+    challenge = bytes.fromhex('1122334455667788')
+    rows = [
+        ('hello without a challenge', Kind.HELLO, {'seq': 0}),
+        ('heartbeat', Kind.HEARTBEAT, {'seq': 7, 'action': 1, 'challenge': challenge,
+                                       'phone_ms': 350, 'hold_ms': 12}),
+        ('stop without a challenge', Kind.STOP, {'seq': 8, 'action': 2, 'phone_ms': 400}),
+        ('arm', Kind.ARM, {'seq': 60, 'epoch': 0xA0B0C0D0, 'action': 3,
+                           'challenge': challenge, 'phone_ms': 3000, 'hold_ms': 25}),
+        ('go, with every field at its largest', Kind.GO, {
+            'seq': 0xFFFFFFFF, 'session': 0xFFFFFFFF, 'epoch': 0xFFFFFFFF,
+            'action': 0xFFFFFFFF, 'challenge': b'\xff' * 8, 'phone_ms': 0xFFFFFFFF,
+            'hold_ms': 0xFFFFFFFF}),
+    ]
+    result = []
+    for name, kind, fields in rows:
+        data = a.packet(kind, **fields)
+        full = {'session': 0x01020304, 'epoch': 0, 'action': 0, 'challenge': NO_CHALLENGE,
+                'phone_ms': 0, 'hold_ms': 0, **fields}
+        full['challenge'] = full['challenge'].hex()
+        result.append({'name': name, 'kind': kind.name, 'phone_id': a.id.hex(), **full,
+                       'bytes': data.hex()})
+    return result
+
+
+def dropped_packets(a, b):
+    good = a.packet(Kind.STOP, 9, action=2)
+
+    def signed(offset, value):
+        data = bytearray(good[:48])
+        data[offset] = value
+        return bytes(data) + a.sign(bytes(data))
+
+    return [{'name': name, 'bytes': data.hex(), 'reason': reason} for name, data, reason in [
+        ('empty', b'', 'LENGTH'),
+        ('one byte short', good[:-1], 'LENGTH'),
+        ('one byte long', good + b'\0', 'LENGTH'),
+        ('wrong magic', signed(0, 0x4D), 'MAGIC'),
+        ('version 0', signed(4, 0), 'VERSION'),
+        ('version 2', signed(4, 2), 'VERSION'),
+        ('kind 0', signed(5, 0), 'KIND'),
+        ('kind 6, which is reserved', signed(5, 6), 'KIND'),
+        ('reserved bytes not 0', signed(7, 1), 'RESERVED'),
+        ('a key that is not paired', b.packet(Kind.STOP, 9, action=2), 'UNKNOWN_PHONE'),
+        ('kind changed after the signature', good[:5] + b'\x02' + good[6:], 'SIGNATURE'),
+        ('signature of another packet', good[:48] + a.packet(Kind.STOP, 10, action=2)[48:],
+         'SIGNATURE'),
+    ]]
+
+
+def status_fields(status):
+    return {
+        'state': status.state.name, 'reason': status.reason.name,
+        'phone_id': status.phone_id.hex(), 'session': status.session, 'seq': status.seq,
+        'epoch': status.epoch, 'max_age_ms': status.max_age_ms,
+        'refusal': status.refusal.name, 'flags': status.flags,
+        'challenge': status.challenge.hex(), 'age_ms': status.age_ms,
+        'mission': status.car.mission.name, 'fault': status.car.fault,
+        'orin_age_ms': status.car.orin_age_ms, 'relay': status.car.relay.name,
+        'stop_count': status.stop_count, 'stopped_by': status.stopped_by}
+
+
+def status_packets(a):
+    rows = [
+        ('after a restart, with nothing known about the car', StatusPacket(
+            State.STOPPED, Reason.BOOT, a.id, 0x01020304, 0, 0xA0B0C0D0, 800,
+            bytes.fromhex('1122334455667788'))),
+        ('two phones pressed Stop, an old Arm is refused', StatusPacket(
+            State.STOPPED, Reason.STOP, a.id, 0x01020304, 61, 0xA0B0C0D3, 800,
+            bytes.fromhex('99aabbccddeeff00'), Refusal.EPOCH, 2, 0xFFFF,
+            Car(Mission.EMERGENCY, 1, 60, Relay.OPEN), 2, 'sixteen-letters_')),
+        ('driving', StatusPacket(
+            State.GO, Reason.LINK_LOST, a.id, 0x01020304, 900, 0xA0B0C0D5, 800,
+            bytes.fromhex('0102030405060708'), Refusal.NONE, 1, 47,
+            Car(Mission.DRIVING, 0, 20, Relay.CLOSED))),
+    ]
+    return [{'name': name, **status_fields(status), 'bytes': status.to_bytes().hex()}
+            for name, status in rows]
+
+
+class Transcript:
+    """Drive the checker and write down each input and each output."""
+
+    def __init__(self, a, b, max_age_ms, settle_ms):
+        self.config = {'max_age_ms': max_age_ms, 'settle_ms': settle_ms, 'start_ns': 0}
+        self.random = []
+        self.steps = []
+        self.status = {}  # phone -> its newest status
+        self.seq = 0
+        self.checker = Checker(
+            {'rfc6979': a.public, 'rfc5903': b.public}, Config(max_age_ms, settle_ms), 0,
+            self._random)
+
+    def _random(self, count):
+        # A plain pattern. A real checker needs a secure random source.
+        data = bytes((17 * len(self.random) + 31 * i + 1) % 256 for i in range(count))
+        self.random.append(data.hex())
+        return data
+
+    def send(self, t_ns, note, key, kind, mission=None, **fields):
+        status = self.status.get(key)
+        fields.setdefault('challenge', status.challenge if status else NO_CHALLENGE)
+        self.seq += 1
+        self.step(t_ns, note, key.packet(kind, self.seq, **fields), key, mission)
+
+    def step(self, t_ns, note, data, key=None, mission=None):
+        if mission is not None:
+            self.checker.car = Car(mission=mission)
+        reply = None if data is None else self.checker.handle(data, 'vectors', t_ns)
+        decision = self.checker.poll(t_ns)
+        if reply is not None:
+            self.status[key] = parse_status(reply)
+        self.steps.append({
+            'note': note, 't_ns': t_ns, 'mission': self.checker.car.mission.name,
+            'packet': data.hex() if data is not None else None,
+            'reply': reply.hex() if reply is not None else None,
+            'refusal': self.status[key].refusal.name if reply is not None else None,
+            'feed': decision.feed, 'go': decision.go, 'state': decision.state.name,
+            'reason': decision.reason.name, 'epoch': decision.epoch})
+
+    def epoch(self, key):
+        return self.status[key].epoch
+
+
+def transcript(a, b):
+    t = Transcript(a, b, max_age_ms=300, settle_ms=200)
+    t.step(0, 'the checker starts', None)
+    t.send(10 * MS, 'first contact: no challenge yet', a, Kind.HELLO)
+    t.send(60 * MS, 'the first proof', a, Kind.HELLO)
+    t.send(110 * MS, 'an Arm before the link is steady', a, Kind.ARM, action=1,
+           epoch=t.epoch(a))
+    for ms in (160, 210, 260):
+        t.send(ms * MS, 'the link gets steady', a, Kind.HELLO, action=1)
+    t.send(265 * MS, 'the other phone says hello', b, Kind.HELLO)
+    t.send(310 * MS, 'an Arm for an old epoch', a, Kind.ARM, action=2, epoch=t.epoch(a) - 1)
+    t.send(330 * MS, 'an Arm', a, Kind.ARM, action=3, epoch=t.epoch(a))
+    t.send(350 * MS, 'a Go while the mission is unknown', a, Kind.GO, action=4,
+           epoch=t.epoch(a))
+    t.send(370 * MS, 'a Go from the phone that is not active', b, Kind.GO, action=1,
+           epoch=t.epoch(a), mission=Mission.READY)
+    t.send(390 * MS, 'a Go', a, Kind.GO, action=5, epoch=t.epoch(a))
+    t.send(440 * MS, 'a heartbeat', a, Kind.HEARTBEAT, action=5, mission=Mission.DRIVING)
+    stop = b.packet(Kind.STOP, 200, action=2)
+    t.step(450 * MS, 'a Stop from the other phone, with no challenge', stop, b)
+    t.step(460 * MS, 'a copy of that Stop: the epoch stays', stop, b)
+    t.send(470 * MS, 'a heartbeat does not release the latch', a, Kind.HEARTBEAT, action=5)
+    t.send(480 * MS, 'a Stop from the first phone too: it still sees the other name', a,
+           Kind.STOP, action=6, mission=Mission.EMERGENCY)
+    t.send(530 * MS, 'an Arm that quotes the newest epoch', a, Kind.ARM, action=7,
+           epoch=t.epoch(a))
+    t.step(540 * MS, 'the copy of the Stop again: it is done, so nothing changes', stop, b)
+    t.send(580 * MS, 'the last heartbeat', a, Kind.HEARTBEAT, action=7)
+    # Its challenge came with the reply at 530 ms.
+    t.step(830 * MS, 'the proof is exactly max_age_ms old', None)
+    t.step(830 * MS + 1, 'one nanosecond more', None)
+    t.step(900 * MS, 'the clock runs', None)
+    t.step(899 * MS, 'the clock goes back', None)
+    return {'config': t.config, 'random': t.random, 'steps': t.steps}
+
+
+def main():
+    keys = {name: Key(private) for name, (_, private) in KEYS.items()}
+    a, b = keys['rfc6979'], keys['rfc5903']
+    OUT.write_text(json.dumps({
+        'about': 'Fixed bytes of the phone e-stop, version 1. '
+                 'Made by scripts/make_vectors.py. See README.md.',
+        'warning': 'THESE ARE PUBLISHED TEST KEYS. NEVER PUT ONE IN A KEY LIST.',
+        'keys': [{'name': name, 'source': KEYS[name][0], 'private': KEYS[name][1].lower(),
+                  'public': key.public.hex(), 'phone_id': key.id.hex()}
+                 for name, key in keys.items()],
+        'signature_checks': signature_checks(a, b),
+        'phone_packets': phone_packets(a),
+        'dropped_packets': dropped_packets(a, b),
+        'status_packets': status_packets(a),
+        'transcript': transcript(a, b),
+    }, indent=1) + '\n', encoding='ascii', newline='\n')
+    print(f'wrote {OUT}')
+
+
+if __name__ == '__main__':
+    main()

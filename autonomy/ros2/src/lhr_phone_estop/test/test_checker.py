@@ -1,0 +1,530 @@
+"""Each row of the state table and each case of the protocol page."""
+
+from estop_bench import Bench, MS
+from lhr_phone_estop.checker import Checker, Config
+from lhr_phone_estop.packets import (
+    Car, FLAG_ACTIVE, FLAG_CAN_ARM, FLAG_STOPPED_BY_YOU, Kind, Mission, NO_CHALLENGE, Reason,
+    Refusal, State, U16_UNKNOWN)
+import pytest
+
+READY = Car(mission=Mission.READY)
+
+
+# ----------------------------------------------------------------------
+# Start and arm
+# ----------------------------------------------------------------------
+def test_it_starts_stopped():
+    decision = Bench().poll()
+    assert (decision.feed, decision.go) == (False, False)
+    assert (decision.state, decision.reason) == (State.STOPPED, Reason.BOOT)
+
+
+def test_arm_feeds_and_go_starts():
+    bench = Bench()
+    first = bench.poll().epoch
+    status = bench.arm()
+    assert (status.state, status.refusal) == (State.ARMED, Refusal.NONE)
+    assert status.flags == FLAG_ACTIVE
+    decision = bench.poll()
+    assert (decision.feed, decision.go, decision.epoch) == (True, False, first + 1)
+    bench.checker.car = READY
+    assert bench.send('ana', Kind.GO).state == State.GO
+    decision = bench.poll()
+    assert (decision.feed, decision.go, decision.epoch) == (True, True, first + 2)
+
+
+def test_a_repeat_of_a_command_that_worked_is_not_refused():
+    # The first answer can get lost. The app must not take a refusal for its own Arm.
+    bench = Bench()
+    epoch = bench.arm().epoch - 1
+    for _ in range(3):
+        assert bench.send('ana', Kind.ARM, epoch=epoch).refusal == Refusal.NONE
+    bench.checker.car = READY
+    for _ in range(3):
+        assert bench.send('ana', Kind.GO, epoch=epoch + 1).refusal == Refusal.NONE
+    assert bench.poll().epoch == epoch + 2  # each command worked once
+
+
+def test_heartbeats_never_arm_and_never_give_go():
+    bench = Bench()
+    bench.checker.car = READY
+    bench.settle('ana')
+    # Everything else about these heartbeats is correct, the epoch too.
+    for _ in range(100):
+        bench.now += 50
+        bench.send('ana', Kind.HEARTBEAT, epoch=bench.poll().epoch)
+        assert bench.poll().state == State.STOPPED
+    bench.send('ana', Kind.ARM)
+    for _ in range(100):
+        bench.now += 50
+        bench.send('ana', Kind.HEARTBEAT, epoch=bench.poll().epoch)
+        assert bench.poll().state == State.ARMED
+
+
+def test_an_arm_needs_a_steady_link():
+    bench = Bench()
+    bench.send('ana', Kind.HELLO, at=1000)
+    assert bench.send('ana', Kind.ARM, at=1050).refusal == Refusal.NOT_STEADY
+    status = bench.send('ana', Kind.HELLO, at=1249)
+    assert not status.flags & FLAG_CAN_ARM
+    assert bench.send('ana', Kind.ARM, at=1249).refusal == Refusal.NOT_STEADY
+    assert bench.send('ana', Kind.HELLO, at=1250).flags & FLAG_CAN_ARM
+    assert bench.send('ana', Kind.ARM, at=1250).state == State.ARMED
+
+
+def test_a_gap_starts_the_steady_time_again():
+    bench = Bench()
+    bench.settle('ana')
+    challenge = bench.status['ana'].challenge
+    bench.now += 301
+    # The path held this packet. It carries an answer that is too old.
+    assert bench.send('ana', Kind.ARM, challenge=challenge).refusal == Refusal.STALE
+    bench.now += 10
+    assert bench.send('ana', Kind.ARM).refusal == Refusal.NOT_STEADY
+    bench.settle('ana')
+    assert bench.send('ana', Kind.ARM).state == State.ARMED
+
+
+def test_an_arm_needs_the_current_epoch():
+    bench = Bench()
+    bench.settle('ana')
+    epoch = bench.status['ana'].epoch
+    for wrong in (epoch - 1, epoch + 1, 0):
+        assert bench.send('ana', Kind.ARM, epoch=wrong % 2**32).refusal == Refusal.EPOCH
+    assert bench.send('ana', Kind.ARM, epoch=epoch).state == State.ARMED
+
+
+@pytest.mark.parametrize('challenge', [NO_CHALLENGE, b'12345678'])
+def test_an_arm_and_a_go_need_a_known_challenge(challenge):
+    bench = Bench()
+    bench.settle('ana')
+    assert bench.send('ana', Kind.ARM, challenge=challenge).refusal == Refusal.STALE
+    bench.send('ana', Kind.ARM)
+    bench.checker.car = READY
+    assert bench.send('ana', Kind.GO, challenge=challenge).refusal == Refusal.STALE
+    assert bench.poll().state == State.ARMED
+
+
+@pytest.mark.parametrize('mission', [m for m in Mission if m != Mission.READY])
+def test_go_is_refused_unless_the_car_reports_ready(mission):
+    bench = Bench()
+    bench.arm()
+    bench.checker.car = Car(mission=mission)
+    assert bench.send('ana', Kind.GO).refusal == Refusal.NOT_READY
+    assert not bench.poll().go
+    bench.checker.car = READY  # the refused Go must not wait for this
+    assert not bench.poll().go
+    bench.send('ana', Kind.HEARTBEAT)
+    assert not bench.poll().go
+
+
+def test_a_go_from_an_earlier_arming_is_refused():
+    bench = Bench()
+    bench.arm()
+    bench.checker.car = READY
+    first = bench.status['ana'].epoch
+    bench.send('ana', Kind.STOP, action=1)
+    bench.settle('ana')
+    bench.send('ana', Kind.ARM)
+    # The app still repeats the first Go, with a fresh challenge.
+    assert bench.send('ana', Kind.GO, epoch=first).refusal == Refusal.EPOCH
+    assert not bench.poll().go
+
+
+def test_go_is_refused_while_stopped():
+    bench = Bench()
+    bench.checker.car = READY
+    bench.settle('ana')
+    assert bench.send('ana', Kind.GO).refusal == Refusal.NOT_ARMED
+    assert not bench.poll().feed
+
+
+# ----------------------------------------------------------------------
+# The age limit
+# ----------------------------------------------------------------------
+def test_the_age_counts_from_the_issue_of_the_challenge():
+    bench = Bench()
+    status = bench.arm()
+    issued = bench.now
+    # This heartbeat needs 200 ms to arrive. The feed ends 300 ms after BEVO
+    # issued the challenge, not after the arrival.
+    heartbeat = bench.packet('ana', Kind.HEARTBEAT, challenge=status.challenge)
+    bench.give(heartbeat, at=issued + 200)
+    assert bench.poll(issued + 300).feed
+    decision = bench.checker.poll((issued + 300) * MS + 1)
+    assert (decision.feed, decision.reason) == (False, Reason.LINK_LOST)
+
+
+def test_a_steady_stream_of_old_packets_is_not_alive():
+    bench = Bench()
+    bench.go()
+    start = bench.now
+    # A queue of 2 s: the packets come at 20 Hz, but each one is old.
+    queue = [bench.packet('ana', Kind.HEARTBEAT) for _ in range(40)]
+    for i, packet in enumerate(queue):
+        bench.give(packet, at=start + i * 50)
+    assert bench.poll().reason == Reason.LINK_LOST
+    stopped = [r['t_ns'] for r in bench.events('state')][-1]
+    assert stopped <= (start + 350) * MS
+
+
+def test_a_late_packet_cannot_repair_a_lost_link():
+    bench = Bench()
+    bench.arm()
+    armed = bench.now
+    challenge = bench.send('ana', Kind.HELLO, at=armed + 250).challenge
+    # Nobody polled at 300 ms. This proof is only 100 ms old, but the feed
+    # had to end before it arrived.
+    bench.send('ana', Kind.HEARTBEAT, at=armed + 350, challenge=challenge)
+    assert bench.poll().reason == Reason.LINK_LOST
+
+
+def test_a_lost_link_latches():
+    bench = Bench()
+    bench.go()
+    bench.now += 301
+    for _ in range(50):
+        bench.now += 50
+        bench.send('ana', Kind.HEARTBEAT)
+        assert not bench.poll().feed
+    status = bench.status['ana']
+    assert (status.state, status.reason) == (State.STOPPED, Reason.LINK_LOST)
+    assert (status.stopped_by, status.stop_count) == ('ana', 0)
+    assert status.flags == FLAG_CAN_ARM | FLAG_STOPPED_BY_YOU
+    # The other phone sees who lost the link too.
+    other = bench.send('ben', Kind.HELLO)
+    assert (other.stopped_by, other.flags) == ('ana', 0)
+    assert bench.send('ana', Kind.ARM).state == State.ARMED
+
+
+@pytest.mark.parametrize('kind, holds', [
+    (Kind.HELLO, False), (Kind.HEARTBEAT, True), (Kind.ARM, True), (Kind.GO, True)])
+def test_which_kinds_hold_the_car(kind, holds):
+    bench = Bench()
+    bench.arm()
+    for _ in range(10):
+        bench.now += 50
+        bench.send('ana', kind)
+    assert bench.poll().feed is holds
+
+
+def test_the_other_phone_does_not_hold_the_car():
+    bench = Bench()
+    bench.arm()
+    for _ in range(10):
+        bench.now += 50
+        bench.send('ben', Kind.HEARTBEAT)
+    assert bench.poll().reason == Reason.LINK_LOST
+
+
+def test_an_older_proof_changes_nothing():
+    bench = Bench()
+    bench.arm()
+    old = bench.packet('ana', Kind.HEARTBEAT)
+    armed = bench.now
+    bench.send('ana', Kind.HEARTBEAT, at=armed + 100)  # gets a challenge from +100
+    bench.send('ana', Kind.HEARTBEAT, at=armed + 150)  # returns it
+    bench.give(old, at=armed + 160)
+    bench.give(old, at=armed + 170)
+    assert bench.poll(armed + 400).feed
+    assert not bench.poll(armed + 401).feed
+
+
+# ----------------------------------------------------------------------
+# Stop
+# ----------------------------------------------------------------------
+@pytest.mark.parametrize('name', ['ana', 'ben'])
+@pytest.mark.parametrize('challenge', [NO_CHALLENGE, b'whatever'])
+def test_a_stop_from_any_paired_phone_needs_no_fresh_challenge(name, challenge):
+    bench = Bench()
+    bench.go()
+    status = bench.send(name, Kind.STOP, action=5, challenge=challenge)
+    assert (status.state, status.reason) == (State.STOPPED, Reason.STOP)
+    assert (status.stopped_by, status.stop_count) == (name, 1)
+    decision = bench.poll()
+    assert (decision.feed, decision.go) == (False, False)
+
+
+def test_a_stop_that_waited_in_a_queue_still_stops():
+    bench = Bench()
+    bench.go()
+    stop = bench.packet('ben', Kind.STOP, action=1)
+    for _ in range(130):
+        bench.now += 50
+        bench.send('ana', Kind.HEARTBEAT)
+    assert bench.poll().feed
+    assert bench.give(stop).state == State.STOPPED
+
+
+def test_copies_of_a_done_stop_do_not_stop_the_car_again():
+    bench = Bench()
+    bench.arm()
+    burst = [bench.packet('ben', Kind.STOP, action=1) for _ in range(10)]
+    bench.give(burst[0])
+    epoch = bench.poll().epoch
+    bench.give(burst[1])
+    assert bench.poll().epoch == epoch
+    bench.settle('ana', 'ben')
+    bench.send('ana', Kind.ARM)
+    for packet in burst:
+        bench.give(packet)
+        assert bench.poll().feed
+    # The next press is a new Stop. So is a press after the app restarts.
+    bench.send('ben', Kind.STOP, action=2)
+    assert not bench.poll().feed
+    bench.send('ana', Kind.ARM, epoch=bench.poll().epoch)
+    assert bench.poll().feed
+    bench.send('ben', Kind.STOP, action=1, session=2)
+    assert not bench.poll().feed
+
+
+def test_one_phone_cannot_use_up_the_stop_of_another():
+    bench = Bench()
+    bench.arm()
+    bench.send('ben', Kind.STOP, action=7)
+    bench.settle('ana')
+    bench.send('ana', Kind.ARM)
+    bench.send('ana', Kind.STOP, action=1)
+    assert not bench.poll().feed
+
+
+def test_a_forgotten_session_stops_the_car_rather_than_not():
+    bench = Bench()
+    bench.arm()
+    first = bench.packet('ben', Kind.STOP, action=1, session=100)
+    bench.give(first)
+    for session in range(101, 109):
+        bench.send('ben', Kind.STOP, action=1, session=session)
+    bench.settle('ana')
+    bench.send('ana', Kind.ARM)
+    assert bench.poll().feed
+    bench.give(first)
+    assert not bench.poll().feed
+
+
+def test_an_arm_on_its_way_cannot_release_a_stop_that_nobody_saw():
+    bench = Bench()
+    bench.arm()
+    bench.send('ana', Kind.STOP, action=1)
+    bench.settle('ana', 'ben')
+    seen = bench.status['ana'].epoch
+    bench.send('ben', Kind.STOP, action=1)
+    # The app repeats the Arm with fresh challenges and the epoch of the press.
+    for _ in range(5):
+        bench.now += 50
+        assert bench.send('ana', Kind.ARM, epoch=seen).refusal == Refusal.EPOCH
+    assert bench.status['ana'].stopped_by == 'ben'
+    assert bench.send('ana', Kind.ARM).state == State.ARMED
+
+
+def test_the_status_names_the_other_person_first():
+    bench = Bench(phones=('ana', 'ben', 'cy'))
+    bench.arm()
+    bench.send('ben', Kind.STOP, action=1)
+    ana = bench.send('ana', Kind.STOP, action=1)
+    assert (ana.stopped_by, ana.stop_count, ana.flags & FLAG_STOPPED_BY_YOU) == ('ben', 2, 0)
+    ben = bench.send('ben', Kind.HELLO)
+    assert (ben.stopped_by, ben.stop_count) == ('ana', 2)
+    # Ben again: the newest is Ben, and the count is of phones, not presses.
+    bench.send('ben', Kind.STOP, action=2)
+    cy = bench.send('cy', Kind.HELLO)
+    assert (cy.stopped_by, cy.stop_count) == ('ben', 2)
+    bench.settle('ana')
+    armed = bench.send('ana', Kind.ARM)
+    assert (armed.state, armed.stopped_by, armed.stop_count) == (State.ARMED, '', 0)
+
+
+def test_boot_and_clock_name_nobody_but_keep_a_stop():
+    bench = Bench()
+    status = bench.send('ana', Kind.HELLO)
+    assert (status.reason, status.stopped_by, status.stop_count) == (Reason.BOOT, '', 0)
+    bench.arm()
+    bench.poll(bench.now - 1)
+    status = bench.send('ana', Kind.HELLO)
+    assert (status.reason, status.stopped_by, status.stop_count) == (Reason.CLOCK, '', 0)
+    bench.send('ben', Kind.STOP, action=1)
+    bench.poll(bench.now - 1)
+    status = bench.send('ana', Kind.HELLO)
+    assert (status.reason, status.stopped_by, status.stop_count) == (Reason.CLOCK, 'ben', 1)
+
+
+# ----------------------------------------------------------------------
+# Two phones, restarts, strangers
+# ----------------------------------------------------------------------
+def test_only_the_active_phone_can_give_go_and_only_one_phone_is_active():
+    bench = Bench()
+    bench.arm()
+    bench.checker.car = READY
+    assert bench.send('ben', Kind.GO, epoch=bench.poll().epoch).refusal == Refusal.OTHER_PHONE
+    assert bench.send('ben', Kind.ARM, epoch=bench.poll().epoch).refusal == Refusal.OTHER_PHONE
+    assert bench.poll().state == State.ARMED
+    # Ben takes over only through a Stop.
+    bench.send('ben', Kind.STOP, action=1)
+    bench.settle('ana', 'ben')
+    assert bench.send('ben', Kind.ARM).flags & FLAG_ACTIVE
+    assert bench.send('ana', Kind.GO, epoch=bench.poll().epoch).refusal == Refusal.OTHER_PHONE
+    assert bench.send('ben', Kind.GO, epoch=bench.poll().epoch).state == State.GO
+
+
+def test_nothing_from_before_a_restart_counts():
+    before = Bench()
+    before.go()
+    packets = [before.packet('ana', kind) for kind in (Kind.HEARTBEAT, Kind.ARM, Kind.GO)]
+    after = Bench(seed=2)
+    after.checker.car = READY
+    after.settle('ana')
+    for packet in packets:
+        assert after.give(packet) is not None  # the phone still gets a status
+        assert after.poll().state == State.STOPPED
+    # The app repeats its Arm with a fresh challenge and the old epoch.
+    old = before.status['ana'].epoch
+    assert after.send('ana', Kind.ARM, epoch=old).refusal == Refusal.EPOCH
+
+
+def test_a_restarted_app_can_arm_again():
+    bench = Bench()
+    bench.arm()
+    # The packet numbers of the new session start at 0 again.
+    for seq in range(20):
+        bench.send('ana', Kind.HELLO, at=bench.now + 50, session=2, seq=seq)
+    assert bench.poll().reason == Reason.LINK_LOST
+    assert bench.send('ana', Kind.ARM, session=2, seq=20).state == State.ARMED
+    for seq in range(21, 40):
+        bench.send('ana', Kind.HEARTBEAT, at=bench.now + 50, session=2, seq=seq)
+        assert bench.poll().feed
+
+
+def test_a_new_address_changes_nothing():
+    bench = Bench()
+    bench.arm()
+    for port in range(20):
+        bench.now += 50
+        packet = bench.packet('ana', Kind.HEARTBEAT)
+        assert bench.give(packet, source=('100.64.0.7', port)) is not None
+        bench.status['ana'] = bench.give(packet, source=('100.64.0.8', port))
+    assert bench.poll().feed
+
+
+def test_a_stranger_gets_no_reply_and_stops_nothing():
+    bench = Bench()
+    bench.arm()
+    for kind in Kind:
+        assert bench.send('mallory', kind, action=1) is None
+    forged = bytearray(bench.packet('mallory', Kind.STOP, action=1))
+    forged[8:16] = bench.keys['ana'].id
+    assert bench.give(bytes(forged)) is None
+    assert bench.poll().feed
+    assert [r['bad'] for r in bench.events('dropped')] == ['UNKNOWN_PHONE', 'SIGNATURE']
+
+
+def test_a_revoked_phone_is_a_stranger_after_the_restart():
+    bench = Bench(phones=('ana',))
+    bench.keys['ben'] = Bench().keys['ben']
+    bench.arm('ana', others=())
+    assert bench.send('ben', Kind.STOP, action=1) is None
+    assert bench.poll().feed
+
+
+def test_no_paired_phone_means_no_feed():
+    checker = Checker({}, Config(300), 0, bytes)
+    assert not checker.poll(10**12).feed
+
+
+# ----------------------------------------------------------------------
+# The clock, the memory and the log
+# ----------------------------------------------------------------------
+def test_a_clock_that_goes_back_latches():
+    bench = Bench()
+    bench.go()
+    assert bench.poll(bench.now).feed
+    decision = bench.checker.poll(bench.now * MS - 1)
+    assert (decision.feed, decision.reason) == (False, Reason.CLOCK)
+    # The old challenges are gone, so the link must get steady again.
+    assert bench.send('ana', Kind.ARM, epoch=decision.epoch).refusal == Refusal.STALE
+
+
+def test_a_flood_of_bad_packets_leaves_no_state_and_few_records():
+    bench = Bench()
+    bench.go()
+    bench.checker.records.clear()
+    for i in range(5000):
+        bench.now += 0.01
+        bench.give(bench.random.randbytes(bench.random.choice((0, 40, 111, 112, 113, 1400))),
+                   source=('100.64.0.9', i))
+    assert bench.poll().feed
+    assert len(bench.checker.records) <= 2
+    assert len(bench.checker._challenges) <= 32
+
+
+def test_a_flood_of_good_packets_cannot_push_out_a_challenge():
+    bench = Bench()
+    status = bench.arm()
+    hello = bench.packet('ben', Kind.HELLO)
+    for _ in range(2900):
+        bench.now += 0.1
+        bench.give(hello)
+    assert len(bench.checker._challenges) <= 300 // 10 + 1
+    bench.send('ana', Kind.HEARTBEAT, challenge=status.challenge)
+    assert bench.checker.records[-1]['age_ms'] == pytest.approx(290)
+
+
+def test_dropped_packets_are_counted_once_a_second():
+    bench = Bench()
+    for ms in range(2500):
+        bench.give(b'x', at=ms)
+    assert [r['packets'] for r in bench.events('dropped')] == [1, 1000, 1000]
+
+
+def test_the_log_has_the_numbers_for_200():
+    bench = Bench()
+    status = bench.send('ana', Kind.HELLO, at=1000, seq=1)
+    bench.send('ana', Kind.HELLO, at=1070, seq=2, hold_ms=25)
+    bench.status['ana'] = status  # two status packets are lost
+    bench.send('ana', Kind.HEARTBEAT, at=1220, seq=5, hold_ms=100, phone_ms=77)
+    first, second, third = bench.events('packet')
+    assert (first['gap_ms'], first['age_ms'], first['peak_age_ms'], first['rtt_ms'],
+            first['lost']) == (None, None, None, None, None)
+    assert (second['gap_ms'], second['age_ms'], second['rtt_ms'], second['lost']) == (
+        70, 70, 45, 0)
+    assert third == {
+        't_ns': 1220 * MS, 'event': 'packet', 'phone': 'ana', 'kind': 'HEARTBEAT',
+        'session': 1, 'seq': 5, 'action': 0, 'source': "('127.0.0.1', 1)", 'phone_ms': 77,
+        'gap_ms': 150, 'age_ms': 220, 'peak_age_ms': 220, 'rtt_ms': 120, 'lost': 2}
+
+
+def test_the_status_shows_the_age_of_the_active_phone():
+    bench = Bench()
+    assert bench.send('ana', Kind.HELLO).age_ms == U16_UNKNOWN
+    bench.arm()
+    armed = bench.now
+    # The Arm returned a challenge that BEVO issued in the same millisecond.
+    assert bench.status['ana'].age_ms == 0
+    assert bench.send('ben', Kind.HELLO, at=armed + 100).age_ms == 100
+
+
+def test_the_epoch_wraps():
+    checker = Bench().checker
+    checker._epoch = 0xFFFFFFFF
+    checker.poll(-1)  # any latch
+    assert checker.poll(0).epoch == 0
+
+
+def test_a_random_source_that_gives_zero_is_asked_again():
+    numbers = iter([bytes(4), bytes(8), bytes(8), b'12345678'])
+    bench = Bench()
+    bench.checker = Checker({'ana': bench.keys['ana'].public}, Config(300), 0,
+                            lambda count: next(numbers))
+    assert bench.send('ana', Kind.HELLO).challenge == b'12345678'
+
+
+@pytest.mark.parametrize('field', ['max_age_ms', 'settle_ms'])
+@pytest.mark.parametrize('value', [0, -1, 10_001, 0.5, 300.0, float('nan'), True, None, '300'])
+def test_a_bad_config_is_refused(field, value):
+    with pytest.raises(ValueError, match=field):
+        Config(**{'max_age_ms': 300, field: value})
+
+
+def test_the_age_limit_has_no_default():
+    # #200 picks it. A default here would become the car's number by accident.
+    with pytest.raises(TypeError):
+        Config()
