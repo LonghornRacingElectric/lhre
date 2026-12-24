@@ -113,7 +113,7 @@ final class ScreenshotTests: AppTestCase {
         for page in 1...20 {
             scrollSetup(from: 0.62, to: 0.08)
             try shot("22_setup-page-\(page < 10 ? "0" : "")\(page)")
-            if app.buttons["debug"].isHittable { break }
+            if isClear(app.buttons["debug"]) { break }
         }
         app.buttons["debug"].tap()
         app.buttons["measure"].tap()

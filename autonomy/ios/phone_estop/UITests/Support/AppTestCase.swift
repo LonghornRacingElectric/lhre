@@ -64,15 +64,21 @@ class AppTestCase: XCTestCase {
                     thenHoldForDuration: 0.05)
     }
 
+    /// Whether an operator can see and tap it. XCUITest also calls a button hittable
+    /// that lies behind STOP, because STOP is in its own window. The tap then hits STOP.
+    func isClear(_ element: XCUIElement) -> Bool {
+        element.isHittable && element.frame.maxY <= stop.frame.minY
+    }
+
     /// Move the setup screen in small steps until the element is free. The screen
     /// goes on a little after each step, so it can go past the element and back.
     func scroll(to element: XCUIElement, line: UInt = #line) {
         let top = app.scrollViews.firstMatch.frame.minY
-        for _ in 0..<40 where !element.isHittable {
+        for _ in 0..<40 where !isClear(element) {
             let isAbove = element.exists && element.frame.minY < top
             scrollSetup(from: isAbove ? 0.4 : 0.7, to: isAbove ? 0.6 : 0.3)
         }
-        XCTAssert(element.isHittable, "cannot reach \(element) in \(app.debugDescription)", line: line)
+        XCTAssert(isClear(element), "cannot reach \(element) in \(app.debugDescription)", line: line)
     }
 
     /// The list goes on behind Stop, so begin well above it. Drag at the edge of the
