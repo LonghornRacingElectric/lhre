@@ -171,6 +171,64 @@ with its next two sightings.
 A cone takes its side votes with it. Fusion drops the color votes of an ID
 that is no longer in the map.
 
+### Evidence for the map rules
+
+The numbers come from two sources. One is 27 outdoor Mid-360 recordings of
+10 s or 20 s, with the sensor 0.63 m above the ground. In 25 of them, one
+cone stands at 1.3 m to 17.7 m. The other is the Mid-360 simulator on a lap of
+four generated courses with 746 cones, with two sensor models. The clean
+model has 2 cm range noise. The noisy model also loses 10 % of the returns
+and adds 0.5 % distance drift, 0.5 degrees of yaw drift and 0.8 degrees of
+body roll and pitch.
+
+**`min_cone_sightings`.** Eight closed-loop laps for each value, on four courses
+with 5 cm range noise, 10 % lost returns and 30 % missed cones:
+
+| Sightings | Laps that pass | False cones at the end | First path | `READY` |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 7 of 8, one hits a cone | 46 | 0.05 s | 0.07 s |
+| 2 | 8 of 8 | 2 | 0.25 s | 0.27 s |
+| 3 | 8 of 8 | 1 | 0.65 s | 0.47 s |
+
+A third sighting removes one more false cone, and the first path comes later.
+
+**`max_empty_scans`.** In the recordings, no beam passed through the place of
+the true cone in any scan. On the simulated laps we counted the empty scans at
+each cone of the map, and at 600 made-up places near the lane where no cone
+stands:
+
+| Empty scans | True cones that leave, clean | True cones that leave, noisy | False places that go, clean | False places that go, noisy | Median time to go |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 2 of 745 | 38 of 742 | 599 of 600 | 597 of 600 | 1.0 s |
+| 8 | 0 | 1 | 597 | 591 | 1.5 s |
+| 10 | 0 | 1 | 595 | 587 | 1.8 s |
+| 15 | 0 | 1 | 539 | 507 | 2.4 to 2.5 s |
+
+10 leaves a margin, because the longest run of the other true cones is 7 in
+both models. The one cone of the noisy model was no longer at its mapped
+place, because the odometry had drifted 0.8 m at the end of the lap. With 10
+scans, 90 % of the false places that go are gone in 2.9 s.
+
+In 126 closed-loop laps with the simulator on 14 courses, no true cone left
+the map. 98 of them had noise, lost returns, missed cones or drift. One cone
+did leave in the laps with one sighting. Two cones 0.8 m apart shared one map
+entry there, because `dedup_radius` was 1.5 m. The entry stood in the gap
+between them, so beams passed through its place while no scan saw a cone. It
+left the map 10.8 m ahead of the car and came back 0.3 s later.
+
+In the recordings, where the sensor stands still, 10 empty scans at a free
+place take 1.0 s at the median up to 10 m, and 2.0 s to 3.6 s from 10 m to
+15 m.
+
+**The limit of 15 m.** In the recordings, a beam passes through a free place
+in all scans at 4 m, in 65 % at 8 m, 36 % at 10 m and 8 % at 15 m. Farther
+away the scans show little. An error of 0.2 degrees also moves the beam 5 cm
+there. So a false cone at more than 15 m stays until the car comes nearer.
+
+**The odometry limits.** In 314,309 odometry messages of 108 recorded
+simulator runs, the largest step that the speed did not explain was 0.0043 m
+and 0.0026 rad.
+
 ## Parameters
 
 | Parameter | Default | Meaning |
