@@ -168,7 +168,7 @@ one alone. So nobody can use BEVO to flood a third device.
 version. Any other change to the bytes, or to their meaning, needs a new
 version number. BEVO drops a version that it does not know, and does not
 reply, because it cannot check the signature. Both ends must have the same
-version. A phone with the wrong version shows `NO LINK` and can never arm.
+version. A phone with the wrong version shows `No link` and can never arm.
 
 The number stays 1 while this page is a draft, because no phone and no BEVO uses
 the format yet.
@@ -404,7 +404,7 @@ later change needs no new layout.
 | New IP address or port of the phone | No effect. The key identifies the phone, and the reply goes to the newest address |
 | Two phones | Each gets its own replies. The second `ARM` gets `OTHER_PHONE` or `EPOCH`. To change the active phone, press Stop, then arm on the other phone |
 | Two people press Stop at the same moment | One latch. `stop_count` is 2, and each phone sees the other's name |
-| Revoked key, or a phone that was never paired | Dropped, no reply, counted in the log. Its screen shows `NO LINK` |
+| Revoked key, or a phone that was never paired | Dropped, no reply, counted in the log. Its screen shows `No link` |
 | `mission_manager` missed the Stop, or it stopped after `DRIVING` | The relay is open. Each Arm gets `DRIVING` until the car reports another mission |
 | Unknown version or kind, wrong length, `reserved` not 0 | Dropped, no reply, counted in the log |
 | Flood of bad packets | No stored state and at most one log record each second for each reason. If the CPU cannot check them all, good heartbeats go missing and the car stops. The tailnet access rules must let only the phones reach this port |
@@ -498,6 +498,11 @@ Stop. The last good list stays on BEVO's disk.
 
 ## What the app must do
 
+The words in this section are the words of the
+[iPhone app](../../ios/phone_estop/README.md). The reference phone shows the same
+states in capitals, and in some places with other words. It does not look at the
+relay before a Go.
+
 | Phone mode | Sends |
 | --- | --- |
 | Open, does not hold the car | `HELLO` |
@@ -507,23 +512,30 @@ Stop. The last good list stays on BEVO's disk.
 | Operator presses Stop | `STOP` only. The heartbeat ends. After a confirmed Stop, `HELLO` |
 
 - A Stop is confirmed when a status shows `STOPPED` and copies the `seq` of a
-  packet of the last press. Until then, show `STOP SENT, NOT CONFIRMED` and
+  packet of the last press. Until then, show `Stop sent` and `Not confirmed`, and
   continue to send. An earlier press does not count.
 - In the same way, a refusal ends an Arm or a Go only if it answers a packet of
   that press. An older status says nothing about it.
 - On the arm screen, show the reason, `state_by` and `stop_count`. For
-  example: `STOPPED BY sam. 2 phones pressed Stop.` An Arm quotes the epoch
+  example: `Stopped`, `sam and 1 more phone pressed STOP.` An Arm quotes the epoch
   of that screen, not a newer one **(c)**.
 - For a slide or a long press, take the epoch when the finger lands. If the state
   changes before the end of the gesture, send nothing and say so.
-- Offer Go only when the car reports `READY`.
-- In `ARMED` and `GO`, show `state_by`, for example `sam HAS CONTROL`. If BEVO
+- Offer Go only when the car reports `READY`. Do not offer it while the car reports
+  an open relay, because the car cannot follow it. An unknown relay does not block Go.
+- In `ARMED` and `GO`, show `state_by`, for example `sam has control.` If BEVO
   names this phone but the app does not hold the car, say that this phone gave up
   control. That occurs after a restart of the app.
+- If the car reports `EMERGENCY` in `ARMED` or `GO`, the headline is `Emergency`, not
+  `Armed` or `Go`. Show `Press STOP. Orion needs a reset before the next run.` The
+  mission stays `EMERGENCY` after a Stop, so the right order is Stop, reset, Arm, Go.
+  An Arm before the reset shows this headline.
 - Below the Stop button, show whether BEVO answers now. If it does not answer, a
   Stop may not arrive.
 - If a packet cannot leave the phone, show the reason. A Stop that did not leave
-  shows `STOP NOT SENT`, not `STOP SENT`.
+  shows `Not sent`, not `Stop sent`.
+- If an Arm or a Go gets no answer in 2 s, say only that the answer is missing.
+  BEVO can have it.
 - Send heartbeats from the same thread that handles the Stop button. If the
   screen freezes, the heartbeat must stop also.
 - End the hold when the app is not in front of the operator, or when a call
@@ -550,9 +562,9 @@ time since the phone sent that packet.
 
 | Status age | The screen shows |
 | --- | --- |
-| At most `max_age_ms` | The state, the reason, the car's mission and fault, and the link numbers |
-| More than `max_age_ms` | `NO LINK`. The last state is grey, with its age. Never show it as current |
-| `max_age_ms` after the last status arrived | On the active phone also: `BEVO HAS STOPPED THE FEED`. BEVO cannot have a newer proof by then. Do not show "the car has stopped", because the phone cannot know that |
+| At most `max_age_ms` | The state, the reason, and the car's mission, relay and fault. The link numbers can be on another screen |
+| More than `max_age_ms` | `No link`, and one line with the last state and its age, for example `Last seen driving, 3 s ago.` The mission and the relay are `Unknown`. Never show an old value as current |
+| `max_age_ms` after the last status arrived | On the active phone also: `Orion should stop by itself, but this phone cannot see it.` BEVO cannot have a newer proof by then. Do not show "the car has stopped", because the phone cannot know that |
 
 When the link returns, the status shows `STOPPED`, `LINK_LOST`. The operator
 must arm again **(a)**.
@@ -568,16 +580,16 @@ the headline also looks at the mission and the relay:
 
 | The status shows `STOPPED`, and | Headline |
 | --- | --- |
-| The mission is `DRIVING`, or the relay is closed | `STOPPING`. Mark the value that disagrees. Do not offer Arm |
-| The mission and the relay are both unknown | `STOP IS ON`. BEVO does not feed the timer, but nobody measured the car. Say that the operator must look at the car |
-| Anything else | `STOPPED` |
+| The mission is `DRIVING`, or the relay is closed | `Stopping`. Mark the value that disagrees. Do not offer Arm |
+| The mission and the relay are both unknown | `Stop is on`. BEVO does not feed the timer, but nobody measured the car. Say that the operator must look at the car |
+| Anything else | `Stopped` |
 
-- After a confirmed Stop, show `STOP CONFIRMED` with each of these headlines,
+- After a confirmed Stop, show `Stop received` with each of these headlines,
   until the state changes.
-- Show `THE CAR MAY STILL MOVE. Use another way to stop the car.` in two cases:
+- Show `Stop the car another way. The car may still move.` in two cases:
   - A Stop is not confirmed 1 s after the press. If it did not leave the phone,
     do not wait.
-  - The headline is `STOPPING`, and the phone first saw `STOPPED` 1 s ago or
+  - The headline is `Stopping`, and the phone first saw `STOPPED` 1 s ago or
     earlier. A second Stop does not start this time again.
 - The car needs some time to stop after the relay opens. No headline says that the
   wheels stand still.

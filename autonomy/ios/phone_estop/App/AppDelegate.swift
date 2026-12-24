@@ -41,7 +41,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         stop.isHidden = false
         self.stop = stop
         controller.display = scene.screen
-        controller.showTheme()
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) { controller.phase = .inFront }
@@ -60,6 +59,19 @@ private final class ContentController: UIHostingController<RootView> {
     }
 
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .bottom }
+    override var preferredStatusBarStyle: UIStatusBarStyle { statusBarStyle }
+
+    /// UIKit runs this again when the state of the car changes.
+    override func updateProperties() {
+        super.updateProperties()
+        _ = statusBarStyle
+        setNeedsStatusBarAppearanceUpdate()
+    }
+}
+
+/// Dark digits on orange and on the light field of another phone.
+@MainActor private var statusBarStyle: UIStatusBarStyle {
+    Field(EstopController.shared.screen).isLight ? .darkContent : .lightContent
 }
 
 private final class StopController: UIViewController {
@@ -79,6 +91,13 @@ private final class StopController: UIViewController {
 
     /// Without this, iOS waits for a swipe from the edge before it gives the touch.
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .bottom }
+    override var preferredStatusBarStyle: UIStatusBarStyle { statusBarStyle }
+
+    override func updateProperties() {
+        super.updateProperties()
+        _ = statusBarStyle
+        setNeedsStatusBarAppearanceUpdate()
+    }
 }
 
 /// Lets every touch outside Stop fall through to the window below.

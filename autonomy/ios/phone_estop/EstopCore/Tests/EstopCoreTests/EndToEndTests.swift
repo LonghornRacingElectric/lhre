@@ -21,13 +21,13 @@ struct EndToEndTests {
     }
 
     @Test func armGoAndStop() throws {
-        try wait("the first answer") { link.screen().lines == ["BEVO RESTARTED"] }
-        #expect(link.screen().title == "STOPPED")
-        #expect(link.screen().action == .wait("ARM WAITS FOR BEVO"))
+        try wait("the first answer") { link.screen().line == "BEVO on the car restarted." }
+        #expect(link.screen().title == "Stopped")
+        #expect(link.screen().note?.title == "You cannot arm yet.")
         try arm()
-        #expect(link.screen().action == .wait("GO WAITS FOR MISSION READY"))
+        #expect(link.screen().note?.title == "Waiting for Orion to be ready.")
         try wait("a second of heartbeats", 1) { false }
-        #expect(link.screen().title == "ARMED")
+        #expect(link.screen().title == "Armed")
 
         try bench.control("mission READY")
         try wait("the offer of Go") { link.screen().action == .go(epoch: link.logic.status!.epoch) }
@@ -37,12 +37,12 @@ struct EndToEndTests {
         try bench.control("mission READY")
         try wait("the offer of Go") { link.screen().action == .go(epoch: link.logic.status!.epoch) }
         link.pressGo(shownEpoch: link.logic.status!.epoch)
-        try wait("GO") { link.screen().title == "GO" }
+        try wait("GO") { link.screen().title == "Go" }
         #expect(link.screen().holdsCar)
 
         link.pressStop()
-        try wait("the confirmed Stop") { link.screen().title == "STOPPED" }
-        #expect(link.screen().lines == ["BY ana\u{A0}(YOU)"])
+        try wait("the confirmed Stop") { link.screen().title == "Stopped" }
+        #expect(link.screen().line == "You pressed STOP.")
         report("arm, Go, Stop")
     }
 
@@ -51,20 +51,20 @@ struct EndToEndTests {
         try bench.control("mission READY")
         try arm()
         link.pressGo(shownEpoch: link.logic.status!.epoch)
-        try wait("GO") { link.screen().title == "GO" }
+        try wait("GO") { link.screen().title == "Go" }
         try bench.control("mission DRIVING")
         try wait("the drive", 0.5) { false }
-        #expect(link.screen().title == "GO")
+        #expect(link.screen().title == "Driving")
 
         link.pressStop()
         try wait("the confirmed Stop") { link.logic.mode == .idle }
-        #expect(link.screen().title == "STOPPING" && link.screen().alert == "STOP CONFIRMED")
-        try wait("the warning") { link.screen().message == ScreenTests.warning }
+        #expect(link.screen().title == "Stopping" && link.screen().stopNote == "Stop received")
+        try wait("the warning") { link.screen().note == ScreenTests.warning }
         try wait("the settle time", 2) { false }
         #expect(!link.logic.canArm(at: link.now))
         #expect(link.logic.status?.flags.contains(.canArm) == false)
         try bench.control("mission UNKNOWN")
-        try wait("STOP IS ON") { link.screen().title == "STOP IS ON" }
+        try wait("Stop is on") { link.screen().title == "Stop is on" }
         #expect(link.logic.status?.flags.contains(.canArm) == false)
         try bench.control("mission EMERGENCY")
         try arm()
@@ -73,32 +73,34 @@ struct EndToEndTests {
     @Test func aDriveWithoutAGoStopsTheCar() throws {
         try arm()
         try bench.control("mission DRIVING")
-        try wait("the latch") { link.screen().lines == ["THE CAR DROVE WITHOUT\u{A0}A\u{A0}GO"] }
-        #expect(link.logic.mode == .idle && link.screen().title == "STOPPING")
+        try wait("the latch") { link.logic.status?.reason == .noGo }
+        #expect(link.logic.mode == .idle && link.screen().title == "Stopping")
+        #expect(link.screen().line
+                == "Orion drove without a Go from a phone. It still reports driving.")
     }
 
     @Test func aLostLinkStopsTheCarAndNeedsANewArm() throws {
         try arm()
         try bench.control("mute 1.5")
         let start = link.now
-        try wait("NO LINK") { link.screen().title == "NO LINK" }
+        try wait("no link") { link.screen().title == "No link" }
         let noLink = link.now - start
-        try wait("the end of the feed") { link.screen().alert == "BEVO HAS STOPPED THE FEED" }
+        try wait("the end of the feed") { link.screen().note == ScreenTests.feedIsOver }
         #expect(link.logic.mode == .holding)  // it cannot know more, so it goes on
-        try wait("the link") { link.screen().title == "STOPPED" }
-        #expect(link.screen().lines == ["LINK WAS LOST: ana\u{A0}(YOU)"])
+        try wait("the link") { link.screen().title == "Stopped" }
+        #expect(link.screen().line == "This phone lost the link.")
         #expect(link.logic.mode == .idle)
         try wait("a second of nothing", 1) { false }
-        #expect(link.screen().title == "STOPPED")
+        #expect(link.screen().title == "Stopped")
         try arm()
-        report("NO LINK \(noLink / .ms(1)) ms after the link failed")
+        report("No link \(noLink / .ms(1)) ms after the link failed")
         #expect(noLink < .ms(Self.maxAgeMs + 60))
     }
 
     @Test func aRestartOfTheCheckerLatchesStop() throws {
         try arm()
         try bench.control("restart")
-        try wait("STOPPED") { link.screen().lines == ["BEVO RESTARTED"] }
+        try wait("the restart") { link.screen().line == "BEVO on the car restarted." }
         #expect(link.logic.mode == .idle)
         try arm()
     }
@@ -106,29 +108,29 @@ struct EndToEndTests {
     @Test func aSecondPhoneStopsTheCar() throws {
         try arm()
         try bench.control("stop")
-        try wait("the other Stop") { link.screen().lines == ["BY sam"] }
+        try wait("the other Stop") { link.screen().line == "sam pressed STOP." }
         #expect(link.logic.mode == .idle)
         // Both press now. This phone must still see the other name.
         link.pressStop()
-        try wait("two Stops") { link.screen().lines == ["BY sam", "2 phones pressed Stop"] }
+        try wait("two Stops") { link.screen().line == "sam and 1 more phone pressed STOP." }
     }
 
     @Test func aCheckerOfAnotherVersionNeverAnswers() throws {
         try bench.control("version 2")
         try wait("nothing", 3) { false }
         #expect(link.logic.status == nil)
-        #expect(link.screen().title == "NO LINK" && link.screen().action == .none)
+        #expect(link.screen().title == "No link" && link.screen().note != nil)
         link.pressStop()
-        #expect(link.screen().title == "STOP SENT, NOT CONFIRMED")
+        #expect(link.screen().title == "Stop sent")
         try bench.control("version 1")
-        try wait("the confirmed Stop") { link.screen().title == "STOPPED" }
+        try wait("the confirmed Stop") { link.screen().title == "Stopped" }
     }
 
     @Test func aPhoneThatIsNotPairedGetsNoAnswer() throws {
         let stranger = PhoneLink(signer: try PhoneSigner(), session: 1, transport:
             try UDPTransport(address: "127.0.0.1", port: bench.port))
         for _ in 0..<200 { stranger.tick(); Thread.sleep(forTimeInterval: 0.002) }
-        #expect(stranger.screen().title == "NO LINK" && stranger.logic.status == nil)
+        #expect(stranger.screen().title == "No link" && stranger.logic.status == nil)
     }
 
     // MARK: -

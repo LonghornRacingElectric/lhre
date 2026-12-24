@@ -15,7 +15,7 @@ struct StopIntent: AppIntent {
     func perform() async throws -> some ReturnsValue<Bool> & ProvidesDialog {
         let isConfirmed = await EstopController.shared.stopFromIntent()
         return .result(value: isConfirmed, dialog: isConfirmed ? "BEVO confirmed the Stop."
-                       : "STOP NOT CONFIRMED. BEVO does not answer. Open the app.")
+                       : "Stop is not confirmed. BEVO does not answer. Open the app.")
     }
 }
 

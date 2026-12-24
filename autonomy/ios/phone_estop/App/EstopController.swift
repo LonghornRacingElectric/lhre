@@ -36,7 +36,6 @@ final class EstopController {
         screen = link.screen()
     }
 
-    var isLight: Bool { settings.isLight }
     /// While a phone has the car armed, each phone shows the car and keeps its address.
     /// Setup opens while a Stop is not confirmed, because a wrong address can be the
     /// reason.
@@ -80,20 +79,10 @@ final class EstopController {
     }
 
     func save(_ new: Settings) {
-        let isSameBevo = new.address == settings.address && new.port == settings.port
+        guard new != settings else { return }
         settings = new
         new.save()
-        showTheme()
-        if !isSameBevo { connect() }
-    }
-
-    /// Black or white, for each window and also for the share sheet.
-    func showTheme() {
-        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-            for window in scene.windows {
-                window.overrideUserInterfaceStyle = isLight ? .light : .dark
-            }
-        }
+        connect()
     }
 
     // MARK: - The link

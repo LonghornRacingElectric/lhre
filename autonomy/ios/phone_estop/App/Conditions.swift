@@ -23,24 +23,32 @@ struct Conditions: Equatable {
     }
 
     var batteryText: String { battery.map { "\($0)%" } ?? "?" }
-    var batterySymbol: String {
-        "battery.\(((battery ?? 0) + 12) / 25 * 25)percent"
-    }
     var batteryIsLow: Bool { battery.map { $0 < 30 && !isCharging } ?? false }
     var heatText: String {
         switch heat {
-        case .nominal: "HEAT OK"
-        case .fair: "WARM"
-        case .serious: "HOT"
-        case .critical: "TOO HOT"
-        @unknown default: "HEAT ?"
+        case .nominal: "OK"
+        case .fair: "warm"
+        case .serious: "hot"
+        case .critical: "too hot"
+        @unknown default: "unknown"
         }
     }
     var isHot: Bool { heat == .serious || heat == .critical }
 
+    /// For the main screen: at most two short lines, or nothing if the phone is good. It
+    /// says "Phone", so that nobody reads it as the battery or the heat of the car.
+    var warning: [String] {
+        let rest = [batteryIsLow ? batteryText : nil, isLowPower ? "low power" : nil].compactMap(\.self)
+        if isHot {
+            return ["Phone \(heatText)"] + (rest.isEmpty ? [] : [rest.joined(separator: ", ")])
+        }
+        if batteryIsLow { return ["Phone \(batteryText)"] + (isLowPower ? ["Low power"] : []) }
+        return isLowPower ? ["Phone in", "low power"] : []
+    }
+
     /// For the log. It leaves out the battery, which changes too often.
     var summary: String {
-        var parts = [heatText, hasTailscale ? "tunnel" : "no tunnel"]
+        var parts = ["phone \(heatText)", hasTailscale ? "tunnel" : "no tunnel"]
         if isLowPower { parts.append("low power mode") }
         if isGuidedAccess { parts.append("guided access") }
         if isOnCall { parts.append("on a call") }

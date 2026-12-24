@@ -8,3 +8,6 @@ BUNDLE_ID = org.lhre.phone-estop
 
 MARKETING_VERSION = 0.1
 CURRENT_PROJECT_VERSION = 1
+
+// The app has one look. This is also the look of the share sheet of iOS.
+INFOPLIST_KEY_UIUserInterfaceStyle = Light

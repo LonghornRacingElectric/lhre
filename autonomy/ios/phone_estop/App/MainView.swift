@@ -10,11 +10,12 @@ struct RootView: View {
             if isInSetup {
                 SetupView(controller: controller) { isInSetup = false }
             } else {
-                MainView(controller: controller) { isInSetup = true }
+                MainView(screen: controller.screen, conditions: controller.conditions,
+                         openSetup: controller.canOpenSetup ? { isInSetup = true } : nil,
+                         arm: controller.slideArm, go: controller.pressGo)
             }
         }
         .foregroundStyle(Theme.ink)
-        .background(Theme.paper)
         // After a Stop, the operator must see if BEVO confirms it.
         .onChange(of: controller.stopPresses) { isInSetup = false }
         .onChange(of: controller.canOpenSetup) { _, canOpen in if !canOpen { isInSetup = false } }
@@ -24,172 +25,248 @@ struct RootView: View {
 
 /// The screen for a run: the state of the car, then the one thing to do next.
 /// Stop is not here. It has its own window (see `SceneDelegate`).
+///
+/// Each part has a fixed place. Only the colors, the words and the control change. The
+/// view draws plain values, so a preview needs no link.
 struct MainView: View {
-    let controller: EstopController
-    let openSetup: () -> Void
+    let screen: Screen
+    let conditions: Conditions
+    let openSetup: (() -> Void)?
+    let arm: (UInt32) -> Void
+    let go: (UInt32) -> Void
 
     var body: some View {
         GeometryReader { proxy in
-            VStack(spacing: 8) {
-                PhoneBar(conditions: controller.conditions,
-                         openSetup: controller.canOpenSetup ? openSetup : nil)
-                // Always the largest text that fits, at each text size of iOS. Nothing
-                // here scrolls.
-                ViewThatFits(in: .vertical) {
-                    content().dynamicTypeSize(.accessibility2)
-                    content().dynamicTypeSize(.xxxLarge)
-                    content().dynamicTypeSize(.large)
-                    content(hasLinkRow: false).dynamicTypeSize(.large)
-                    content(hasLinkRow: false).dynamicTypeSize(.xSmall)
-                }
-                .frame(maxHeight: .infinity)
-                ActionView(action: controller.screen.action, controller: controller)
+            let size = proxy.size, k = Theme.scale(size), field = Field(screen)
+            ZStack(alignment: .topLeading) {
+                // An overlay, because the car is wider than the screen.
+                FieldView(field: field)
+                    .overlay(alignment: .topLeading) { CarImage(isGhost: field == .noLink) }
+                Header(conditions: conditions, openSetup: openSetup)
+                Headline(text: screen.title, width: size.width / k - 44)
+                Facts(screen: screen)
+                    .frame(width: size.width - 44 * k, alignment: .leading)
+                    .offset(x: Theme.margin * k, y: Theme.lineTop * k)
+                Card(banner: screen.banner, fault: screen.fault)
+                    .frame(width: size.width - 2 * Theme.card.x * k)
+                    .offset(x: Theme.card.x * k, y: Theme.card.y * k)
+                sheet(size, k)
             }
-            .padding(.horizontal, 12)
-            // About 6 mm on a small phone and 11 mm on a tall one. A finger that misses
-            // Stop must not land on Go.
-            .padding(.bottom, proxy.size.height < 550 ? 40 : 68)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .foregroundStyle(field.ink)
+            .environment(\.scale, k)
         }
+        .ignoresSafeArea()
     }
 
-    private func content(hasLinkRow: Bool = true) -> some View {
-        let screen = controller.screen
-        return VStack(spacing: 8) {
-            StatePanel(screen: screen)
-            ValueGrid(values: screen.values, hasLinkRow: hasLinkRow)
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            Spacer(minLength: 0)
-            if let message = screen.message { MessageView(message: message) }
+    /// It goes on below STOP, so that it also fills the round corners of STOP.
+    private func sheet(_ size: CGSize, _ k: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            UnevenRoundedRectangle(topLeadingRadius: Theme.corner * k,
+                                   topTrailingRadius: Theme.corner * k, style: .circular)
+                .fill(Theme.paper)
+                .shadow(color: .black.opacity(0.09), radius: 13 * k, y: -6 * k)
+            ActionView(action: screen.action, arm: arm, go: go)
+                .padding(.leading, Theme.margin * k)
+                .padding(.top, Theme.controlTop * k)
         }
+        .foregroundStyle(Theme.ink)
+        .frame(width: size.width, height: size.height - Theme.sheetTop * k)
+        .offset(y: Theme.sheetTop * k)
     }
 }
 
-/// What the phone reports about itself.
-private struct PhoneBar: View {
+private struct FieldView: View {
+    let field: Field
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size, colors = field.colors
+            ZStack {
+                LinearGradient(stops: [.init(color: colors[0], location: 0),
+                                       .init(color: colors[1], location: 0.38),
+                                       .init(color: colors[2], location: 0.7)],
+                               startPoint: .top, endPoint: .bottom)
+                EllipticalGradient(colors: [field.glow, field.glow.opacity(0)])
+                    .frame(width: 2.4 * size.width, height: 0.54 * size.height)
+                    .position(x: 0.58 * size.width, y: 0.21 * size.height)
+            }
+        }
+        // A Stop shows at once. In each case, the words do not wait for the color.
+        .animation(reduceMotion || field == .stopped || field == .stopping
+                   ? nil : .easeOut(duration: 0.2), value: field)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct CarImage: View {
+    /// Nobody can see the car now.
+    let isGhost: Bool
+    @Environment(\.scale) private var k
+
+    var body: some View {
+        Image("Car")
+            .resizable()
+            .frame(width: Theme.car.width * k, height: Theme.car.height * k)
+            .grayscale(isGhost ? 1 : 0)
+            .brightness(isGhost ? 0.12 : 0)
+            .opacity(isGhost ? 0.34 : 1)
+            .offset(x: Theme.car.minX * k, y: Theme.car.minY * k)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct Header: View {
     let conditions: Conditions
     let openSetup: (() -> Void)?
+    @Environment(\.scale) private var k
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            row(isTall: false).dynamicTypeSize(.xxLarge)
-            row(isTall: false).dynamicTypeSize(.medium)
-            row(isTall: true).dynamicTypeSize(.medium)
-        }
-        .frame(minHeight: 44)
-    }
-
-    private func row(isTall: Bool) -> some View {
-        HStack(spacing: 6) {
-            // Without this word, the numbers look like the battery and heat of the car.
-            Text("PHONE").font(.subheadline.weight(.heavy)).foregroundStyle(Theme.dim).fixedSize()
-            if isTall {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) { batteryAndHeat }
-                    lowPower
-                }
-            } else {
-                batteryAndHeat
-                lowPower
-            }
-            Spacer(minLength: 0)
+        ZStack(alignment: .topLeading) {
+            Image("Logo")
+                .resizable()
+                .frame(width: Theme.logo.width * k, height: Theme.logo.height * k)
+                .offset(x: Theme.logo.minX * k, y: Theme.logo.minY * k)
+                .accessibilityHidden(true)
+            atRight(Theme.phoneRight) { PhoneWarning(lines: conditions.warning) }
             if let openSetup {
-                Button("SETUP", action: openSetup)
-                    .font(.headline.weight(.heavy))
-                    .fixedSize()
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .background(Theme.blue, in: .rect(cornerRadius: 10))
+                atRight(Theme.margin) {
+                    Button(action: openSetup) {
+                        Sliders()
+                            .stroke(style: StrokeStyle(lineWidth: 2 * k, lineCap: .round))
+                            .frame(width: 22 * k, height: 22 * k)
+                            .frame(width: Theme.headerHeight * k, height: Theme.headerHeight * k)
+                            .background(.white.opacity(0.16), in: .circle)
+                            .contentShape(.circle)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Setup")
                     .accessibilityIdentifier("setup")
+                }
             }
         }
     }
 
-    @ViewBuilder private var batteryAndHeat: some View {
-        Chip(text: conditions.batteryText, symbol: conditions.batterySymbol,
-             isBad: conditions.batteryIsLow)
-            .accessibilityLabel("Battery \(conditions.batteryText)")
-        Chip(text: conditions.heatText, symbol: "thermometer.medium", isBad: conditions.isHot)
+    private func atRight(_ space: CGFloat, @ViewBuilder _ view: () -> some View) -> some View {
+        view()
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.trailing, space * k)
+            .padding(.top, Theme.headerTop * k)
     }
+}
 
-    @ViewBuilder private var lowPower: some View {
-        if conditions.isLowPower {
-            Chip(text: "LOW POWER", symbol: "exclamationmark.triangle.fill", isBad: true)
+/// The symbol of the setup button.
+private struct Sliders: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        for (y, knob) in [(6.5, 14.0), (15.5, 8.0)] {
+            path.move(to: CGPoint(x: 2, y: y))
+            path.addLine(to: CGPoint(x: knob - 3, y: y))
+            path.move(to: CGPoint(x: knob + 3, y: y))
+            path.addLine(to: CGPoint(x: 20, y: y))
+            path.addEllipse(in: CGRect(x: knob - 2.8, y: y - 2.8, width: 5.6, height: 5.6))
+        }
+        return path.applying(CGAffineTransform(scaleX: rect.width / 22, y: rect.height / 22))
+    }
+}
+
+/// What can end the control of this phone soon. It shows only if something is wrong.
+private struct PhoneWarning: View {
+    let lines: [String]
+    @Environment(\.scale) private var k
+
+    var body: some View {
+        if !lines.isEmpty {
+            HStack(spacing: 8 * k) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 17 * k))
+                    .foregroundStyle(Theme.warning)
+                    .accessibilityHidden(true)
+                Text(lines.joined(separator: "\n"))
+                    .font(Face.text.fixed(18 * k))
+                    .lineSpacing(-1.6 * k)
+                    .fixedSize()
+                    .accessibilityIdentifier("phone")
+            }
+            .padding(.leading, 10 * k)
+            .padding(.trailing, 12 * k)
+            .frame(height: Theme.headerHeight * k)
+            .foregroundStyle(Theme.ink)
+            .background(Theme.paper, in: .rect(cornerRadius: 15 * k))
         }
     }
 }
 
-private struct Chip: View {
+private struct Headline: View {
     let text: String
-    let symbol: String
-    let isBad: Bool
+    /// Without the scale.
+    let width: CGFloat
+    @Environment(\.scale) private var k
 
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbol)
-            Text(text)
+        // A long word gets smaller, and its letters stay on the same line.
+        let font = Face.title.uiFont(Theme.headlineSize)
+        let full = NSAttributedString(string: text, attributes: [
+            .font: font, .kern: Theme.headlineSize * Face.tightest]).size().width
+        let part = min(1, width / full)
+        Text(title: text, Theme.headlineSize * part * k, Face.tightest)
+            .fixedSize()
+            .offset(y: (Theme.headlineBaseline - Theme.headlineTop - font.ascender * part) * k)
+            // The font has a lot of empty space above and below its letters.
+            .frame(height: Theme.headlineHeight * k, alignment: .top)
+            .contentShape(.accessibility, .rect)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("state")
+            .offset(x: (Theme.margin - inset * part) * k, y: Theme.headlineTop * k)
+    }
+
+    /// The first letter has some space on its left. Without this number, the headline
+    /// does not begin exactly above the text below it.
+    private var inset: CGFloat {
+        switch text.first {
+        case "A": 1
+        case "S": 4
+        default: 6
         }
-        .font(.subheadline.weight(.bold))
-        .fixedSize()
-        .padding(.horizontal, isBad ? 8 : 2)
-        .padding(.vertical, 6)
-        .foregroundStyle(isBad ? Theme.paper : Theme.ink)
-        .background(isBad ? Theme.ink : .clear, in: .rect(cornerRadius: 8))
-        .accessibilityElement(children: .combine)
     }
 }
 
-private struct StatePanel: View {
+/// Who or what caused the state, and what the car reports.
+private struct Facts: View {
     let screen: Screen
+    @Environment(\.scale) private var k
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 12) {
-                Image(systemName: symbol).accessibilityHidden(true)
-                Text(screen.title)
-                    .multilineTextAlignment(.leading)
+        VStack(alignment: .leading, spacing: 12 * k) {
+            HStack(alignment: .top, spacing: 9 * k) {
+                Image(systemName: symbol)
+                    .font(.system(size: 18 * k, weight: .semibold))
+                    .frame(width: 21 * k, height: 26 * k)
+                    .accessibilityHidden(true)
+                Text(screen.line)
+                    .font(Face.text.fixed(21 * k))
+                    .lineSpacing(0.8 * k)
                     .lineLimit(2)
-                    .minimumScaleFactor(0.5)
-                    .accessibilityIdentifier("state")
+                    .minimumScaleFactor(0.85)
+                    .accessibilityIdentifier("line")
             }
-            .font(.system(size: size, weight: .black))
-            if let alert = screen.alert {
-                Text(alert)
-                    .font(.title3.weight(.black))
-                    // One line. A break after STOPPED would change what it seems to say.
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.4)
-                    .padding(8)
-                    .frame(maxWidth: .infinity)
-                    .foregroundStyle(fill)
-                    .background(ink, in: .rect(cornerRadius: 8))
-                    .accessibilityIdentifier("alert")
+            HStack(spacing: 22 * k) {
+                ForEach(screen.values) { value in
+                    HStack(spacing: 6 * k) {
+                        if value.isBad {
+                            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 17 * k))
+                        }
+                        Text(value.name).font(Face.text.fixed(19.5 * k))
+                        Text(value.text).font(Face.strong.fixed(19.5 * k))
+                    }
+                    .fixedSize()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(value.name)
+                    .accessibilityValue(value.isBad ? "\(value.text), warning" : value.text)
+                    .accessibilityIdentifier(value.name)
+                }
             }
-            ForEach(screen.lines, id: \.self) { line in
-                Text(line)
-                    .font(.title3.weight(.bold))
-                    .multilineTextAlignment(.center)
-                    .minimumScaleFactor(0.7)
-                    .opacity(screen.look == .noLink && screen.isOld ? 0.75 : 1)
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity)
-        .fixedSize(horizontal: false, vertical: true)
-        .foregroundStyle(ink)
-        .background(fill, in: .rect(cornerRadius: 16))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(edge, style: StrokeStyle(lineWidth: border, dash: dash))
-        }
-    }
-
-    /// "STOP IS ON" gets one line on each phone, and "STOP SENT, NOT CONFIRMED" two.
-    private var size: CGFloat {
-        switch screen.title.count {
-        case ..<10: 54
-        case 10: 42
-        default: 34
         }
     }
 
@@ -197,107 +274,57 @@ private struct StatePanel: View {
         switch screen.look {
         case .stopped: "octagon.fill"
         case .armed: "pause.fill"
-        case .go: "arrow.up"
-        case .noLink: "antenna.radiowaves.left.and.right.slash"
-        case .unconfirmed, .stopping: "exclamationmark.triangle.fill"
+        case .go: "play.fill"
+        case .finished: "flag.pattern.checkered"
+        case .noLink: "wifi.slash"
+        case .unconfirmed, .stopping, .emergency: "exclamationmark.triangle.fill"
         }
     }
-
-    /// The panel is filled only if this phone has control, or if something is wrong.
-    private var fill: Color {
-        switch screen.look {
-        case .stopped: Theme.paper
-        case .armed: screen.holdsCar ? Theme.orange : Theme.paper
-        case .go: screen.holdsCar ? Theme.green : Theme.paper
-        case .noLink: Theme.ink
-        case .unconfirmed, .stopping: Color(uiColor: Theme.stopRed)
-        }
-    }
-
-    private var ink: Color {
-        switch screen.look {
-        case .stopped: Theme.ink
-        case .armed, .go: screen.holdsCar ? .black : Theme.ink
-        case .noLink: Theme.paper
-        case .unconfirmed, .stopping: .white
-        }
-    }
-
-    private var edge: Color {
-        switch screen.look {
-        case .armed: Theme.orange
-        case .go: Theme.green
-        default: Theme.ink
-        }
-    }
-
-    private var border: CGFloat {
-        [.stopped, .stopping, .unconfirmed].contains(screen.look) ? 5 : 9
-    }
-    private var dash: [CGFloat] { screen.look == .unconfirmed ? [14, 8] : [] }
 }
 
-private struct ValueGrid: View {
-    let values: [Screen.Value]
-    let hasLinkRow: Bool
+/// The result of a press and the fault of the car. It lies over the picture of the car.
+private struct Card: View {
+    let banner: Screen.Message?
+    let fault: Screen.Fault?
+    @Environment(\.scale) private var k
 
     var body: some View {
-        // The car in the first row, the link in the second.
-        VStack(spacing: 6) {
-            row(values.prefix(3))
-            if hasLinkRow { row(values.dropFirst(3)) }
-        }
-    }
-
-    private func row(_ values: ArraySlice<Screen.Value>) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            ForEach(values) { value in
-                VStack(spacing: 0) {
-                    HStack(spacing: 4) {
-                        if value.isBad { Image(systemName: "exclamationmark.triangle.fill") }
-                        Text(value.name).lineLimit(1)
+        if banner != nil || fault != nil {
+            HStack(alignment: .top, spacing: 12 * k) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 20 * k))
+                    .foregroundStyle(Theme.warning)
+                    .frame(width: 24 * k, height: 24 * k)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2 * k) {
+                    if let banner {
+                        Text(title: banner.title, 20 * k, -0.03).accessibilityIdentifier("banner")
+                        Text(banner.detail).font(detail).foregroundStyle(Theme.soft)
+                        if let fault {
+                            Theme.line.frame(height: 1.5 * k).padding(.vertical, 6 * k)
+                            Text(fault.sentence).font(detail).accessibilityIdentifier("fault")
+                        }
+                    } else if let fault {
+                        Text(title: fault.words + ".", 20 * k, -0.03).accessibilityIdentifier("fault")
+                        Text("Fault \(fault.name)").font(detail).foregroundStyle(Theme.soft)
                     }
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(value.isBad ? Theme.paper : Theme.dim)
-                    // A long name such as PERCEPTION_STALE gets two lines. iOS would
-                    // add a hyphen, which looks like a part of the name.
-                    Text(value.text.replacing("_", with: "_\n", maxReplacements: 1))
-                        .font(.title3.weight(.heavy))
-                        .foregroundStyle(value.isBad ? Theme.paper : Theme.ink)
-                        .lineLimit(value.text.contains("_") ? 2 : 1)
-                        .multilineTextAlignment(.center)
                 }
-                .minimumScaleFactor(0.5)
-                .padding(.vertical, 3)
-                .padding(.horizontal, value.isBad ? 5 : 0)
-                .frame(maxWidth: .infinity)
-                .background(value.isBad ? Theme.ink : .clear, in: .rect(cornerRadius: 8))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(value.name)
-                .accessibilityValue(value.text)
-                .accessibilityIdentifier(value.name)
+                .lineSpacing(0.6 * k)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.top, 13 * k)
+            .padding(.bottom, 14 * k)
+            .padding(.leading, 16 * k)
+            .padding(.trailing, 18 * k)
+            .foregroundStyle(Theme.ink)
+            .background {
+                RoundedRectangle(cornerRadius: 20 * k)
+                    .fill(Theme.paper)
+                    .shadow(color: Theme.ink.opacity(0.28), radius: 14 * k, y: 10 * k)
             }
         }
     }
-}
 
-private struct MessageView: View {
-    let message: Screen.Message
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Text(message.title).font((message.isLoud ? Font.title : .title3).weight(.black))
-                .accessibilityIdentifier("message")
-            Text(message.detail).font((message.isLoud ? Font.title3 : .body).weight(.bold))
-        }
-        .lineLimit(message.isLoud ? 1 : nil)
-        .minimumScaleFactor(0.4)
-        .multilineTextAlignment(.center)
-        .foregroundStyle(message.isLoud ? Theme.paper : Theme.ink)
-        .padding(8)
-        .frame(maxWidth: .infinity)
-        .fixedSize(horizontal: false, vertical: true)
-        .background(message.isLoud ? Theme.ink : .clear, in: .rect(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.ink, lineWidth: 2))
-    }
+    private var detail: Font { Face.text.fixed(19.5 * k) }
 }

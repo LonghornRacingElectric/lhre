@@ -3,29 +3,25 @@ import Foundation
 /// Everything that the main screen says, as plain values. The views only draw it,
 /// so the tests can check the rules of the protocol page without a phone.
 public struct Screen: Equatable, Sendable {
-    /// The shape and the color of the state panel.
+    /// The color and the symbol of the state.
     public enum Look: Sendable {
         case stopped, armed, go, noLink
+        /// The state is still GO, but the car reports the end of the run.
+        case finished
         /// BEVO did not confirm a Stop.
         case unconfirmed
         /// BEVO confirmed it, but the car does not show it yet.
         case stopping
+        /// A phone has control, and the car reports an emergency.
+        case emergency
     }
 
-    /// What the operator can do now, apart from Stop. The epoch is the one on this
-    /// screen, and an Arm or a Go must carry it.
+    /// The one thing to do now, apart from Stop. The epoch is the one on this screen,
+    /// and an Arm or a Go must carry it.
     public enum Action: Equatable, Sendable {
         case arm(epoch: UInt32)
         case go(epoch: UInt32)
-        case wait(String)
-        case none
-    }
-
-    public struct Value: Equatable, Identifiable, Sendable {
-        public let name: String
-        public let text: String
-        public var isBad = false
-        public var id: String { name }
+        case note(Message)
     }
 
     public struct Message: Equatable, Sendable {
@@ -35,96 +31,109 @@ public struct Screen: Equatable, Sendable {
         public var isLoud = false
     }
 
+    public struct Value: Equatable, Identifiable, Sendable {
+        public let name: String
+        public let text: String
+        public var isBad = false
+        public var id: String { name }
+    }
+
+    public struct Fault: Equatable, Sendable {
+        /// Plain words without a period.
+        public let words: String
+        /// The name in lhr_safety, for the person who looks for the cause.
+        public let name: String
+        public var sentence: String { "\(words) (\(name))." }
+    }
+
     public var look: Look
     public var title: String
-    public var lines: [String] = []
-    /// The one sentence that must not be missed, for example that the feed is over.
-    public var alert: String?
-    /// The car and the link. Empty without a link, so that nobody reads an old
-    /// `FAULT NONE` as a fact.
-    public var values: [Value] = []
-    /// The lines are from an old status. Show them grey.
-    public var isOld = false
-    public var message: Message?
-    public var action = Action.none
+    /// Who or what caused the state. At most two lines on each phone.
+    public var line: String
+    /// What the car reports. All are `Unknown` without a link, so that nobody reads an
+    /// old value as a fact.
+    public var values: [Value]
+    /// The result of the last press or the last hold.
+    public var banner: Message?
+    public var fault: Fault?
+    public var action: Action
     /// Whether BEVO answers this phone now. Until it does, a Stop may not arrive.
     public var stopReady: Bool
     public var stopNote: String
+    public var stopNoteIsBad: Bool
     /// This phone sends the proof that lets the car move.
     public var holdsCar: Bool
     /// A phone, this one or another one, armed the car.
     public var isArmed: Bool
     /// The car may move, or this phone still tries to stop it.
     public var keepsAwake: Bool
+    /// For the debug screen. Empty without a link.
+    public var link: [Value] = []
 
     init(_ logic: PhoneLogic, sendError: String?, sentSincePress: Bool,
-         link: LinkNumbers?, at now: Nanoseconds) {
+         link numbers: LinkNumbers?, at now: Nanoseconds) {
         let isLive = logic.isLive(at: now)
         let status = logic.status
+        let error = sendError.map { $0 + "." }
         stopReady = isLive
-        // Not "READY", which is a state of the mission.
-        stopNote = isLive ? "LINK OK" : "NO LINK"
         holdsCar = logic.mode == .holding || logic.mode == .going
         isArmed = holdsCar || (isLive && status?.state != .stopped)
         keepsAwake = holdsCar || logic.mode == .stopping
             || logic.carMayMove || (status.map { $0.state != .stopped } ?? false)
+        values = Self.values(isLive ? status : nil)
 
         if logic.mode == .stopping {
             look = .unconfirmed
-            stopNote = sentSincePress ? "NOT CONFIRMED" : "NOT SENT"
-            title = sentSincePress ? "STOP SENT, NOT CONFIRMED" : "STOP NOT SENT"
+            title = sentSincePress ? "Stop sent" : "Not sent"
+            line = error ?? (sentSincePress ? "Orion has not confirmed it." : "This phone tries again.")
         } else if let status, isLive {
-            look = switch status.state {
-            case .stopped: logic.carMayMove ? .stopping : .stopped
-            case .armed: .armed
-            case .go: .go
-            }
-            title = Self.title(status, carMayMove: logic.carMayMove)
+            (look, title) = Self.headline(status, carMayMove: logic.carMayMove)
+            line = look == .emergency
+                ? Self.fault(status.fault)?.sentence ?? "Orion reports an emergency, but no fault."
+                : Self.line(status, holds: holdsCar, carMayMove: logic.carMayMove)
         } else {
             look = .noLink
-            title = "NO LINK"
+            title = "No link"
+            let seen = status.map {
+                Self.lastSeen($0, carMayMove: logic.carMayMove, age: logic.statusAge(at: now) ?? 0)
+            }
+            line = [error, seen].compactMap(\.self).joined(separator: " ")
+            if line.isEmpty { line = "Orion has not answered yet." }
         }
 
-        if let sendError { lines.append(sendError + ".") }
-        if let status {
-            if isLive { values = Self.values(status, link: link) }
-            if !isLive {
-                isOld = true
-                let age = "\(Self.duration(logic.statusAge(at: now) ?? 0)) OLD"
-                // A line break inside the time would be hard to read.
-                    .replacing(" ", with: "\u{A0}")
-                lines.append("LAST STATE: \(status.state.wireName), \(age)")
-            } else if logic.mode == .stopping {
-                lines.append("BEVO SHOWS \(status.state.wireName)")
-            } else {
-                lines += Self.lines(status, holds: holdsCar)
-            }
-        } else if sendError == nil {
-            // BEVO does not answer a phone that it does not know, for example after a new
-            // installation of the app made a new key.
-            lines.append("BEVO has not answered. Check the address and the\u{A0}pairing.")
-        }
-        // The page's words. They do not say that the car stopped: nobody here knows.
-        if !isLive, logic.feedIsOver(at: now) { alert = "BEVO HAS STOPPED THE FEED" }
-        if isLive, case .stopConfirmed = logic.notice {
-            alert = "STOP CONFIRMED"
+        // The emergency line already says the fault.
+        if let status, isLive, look != .emergency { fault = Self.fault(status.fault) }
+        if let status, isLive { link = Self.link(status, numbers) }
+        banner = logic.notice.flatMap(Self.banner)
+        action = Self.action(logic, look: look, sendError: sendError, sentSincePress: sentSincePress, now)
+
+        // Whether a press now can arrive, or what BEVO said about the last one.
+        if logic.mode == .stopping {
+            stopNote = sentSincePress ? "Not confirmed" : "STOP did not leave this phone"
+        } else if !isLive {
+            stopNote = sendError == nil ? "May not reach Orion" : "STOP cannot leave this phone"
+        } else if case .stopConfirmed = logic.notice {
+            // The words do not say that the car stopped. Nobody here knows.
+            stopNote = "Stop received"
         } else {
-            message = logic.notice.flatMap(Self.message)
+            stopNote = "Connected to Orion"
         }
-        // BEVO cannot confirm a Stop that did not leave the phone, so do not wait for it.
-        if logic.stopFails(at: now) || (logic.mode == .stopping && !sentSincePress) {
-            message = Message(title: "THE CAR MAY STILL MOVE",
-                              detail: "Use another way to stop the car.", isLoud: true)
-        }
-        action = Self.action(logic, isLive: isLive, now)
+        stopNoteIsBad = !isLive || logic.mode == .stopping
     }
 
-    // MARK: - The parts
+    // MARK: - The headline and its sentence
 
-    /// A person reads STOPPED as "the car stands still", but it is the state of BEVO.
-    private static func title(_ status: StatusPacket, carMayMove: Bool) -> String {
-        if carMayMove { return "STOPPING" }
-        return isUnseen(status) ? "STOP IS ON" : status.state.wireName
+    /// `STOPPED` is only the state of BEVO, but a person reads it as "the car stands still".
+    private static func headline(_ status: StatusPacket, carMayMove: Bool) -> (Look, String) {
+        switch (status.state, status.mission) {
+        case (.stopped, _) where carMayMove: (.stopping, "Stopping")
+        case (.stopped, _): (.stopped, isUnseen(status) ? "Stop is on" : "Stopped")
+        case (_, .emergency): (.emergency, "Emergency")
+        case (.armed, _): (.armed, "Armed")
+        case (.go, .driving): (.go, "Driving")
+        case (.go, .finished): (.finished, "Finished")
+        case (.go, _): (.go, "Go")
+        }
     }
 
     /// BEVO stops the car, but nobody measured it.
@@ -132,72 +141,240 @@ public struct Screen: Equatable, Sendable {
         status.state == .stopped && status.mission == .unknown && status.relay == .unknown
     }
 
-    private static func lines(_ status: StatusPacket, holds: Bool) -> [String] {
+    private static func line(_ status: StatusPacket, holds: Bool, carMayMove: Bool) -> String {
         guard status.state == .stopped else {
-            if holds { return ["THIS PHONE HAS CONTROL"] }
-            // For example after a restart of the app. BEVO stops the car soon.
-            if status.flags.contains(.active) { return ["THIS PHONE GAVE UP CONTROL"] }
-            return ["\(status.stateBy) HAS CONTROL"]
+            guard holds else { return control(status) }
+            if status.state == .armed || status.mission == .driving { return "This phone has control." }
+            return switch status.mission {
+            case .unknown: "Orion does not report. Look at the car."
+            case .finished: "Orion reports the end of the run."
+            default: "Waiting for Orion to drive."
+            }
         }
-        let name = status.stateBy + (status.flags.contains(.stateByYou) ? "\u{A0}(YOU)" : "")
-        var lines: [String]
-        switch status.reason {
-        case .boot: lines = ["BEVO RESTARTED"]
-        case .clock: lines = ["CLOCK ERROR ON BEVO"]
-        case .linkLost: lines = ["LINK WAS LOST: \(name)"]
-        case .noGo: lines = ["THE CAR DROVE WITHOUT\u{A0}A\u{A0}GO"]
-        case .stop: lines = ["BY \(name)"]
+        let why = reason(status)
+        if carMayMove {
+            let isDriving = status.mission == .driving
+            // The operator knows about the own press, so the car comes first.
+            if status.reason == .stop, status.flags.contains(.stateByYou), status.stopCount < 2 {
+                return isDriving ? "Orion still reports driving." : "The relay is still closed."
+            }
+            if status.reason == .noGo, isDriving { return why + " It still reports driving." }
+            return why + (isDriving ? " Orion still reports driving." : " The relay is still closed.")
         }
-        // After a CLOCK, BEVO can still name a phone that pressed Stop before it.
-        if status.reason != .stop, status.stopCount > 0 { lines.append("STOP ALSO BY \(name)") }
-        if status.stopCount > 1 { lines.append("\(status.stopCount) phones pressed Stop") }
-        if isUnseen(status) { lines.append("The car does not report. Look at it.") }
-        return lines
+        guard isUnseen(status) else { return why }
+        // The line has space for about 70 characters. The headline and the two unknown
+        // values also say that the car does not report.
+        return [why + " Orion does not report. Look at the car.", why + " Look at the car."]
+            .first { $0.count <= 65 } ?? why
     }
 
-    private static func values(_ status: StatusPacket, link: LinkNumbers?) -> [Value] {
+    /// Who armed the car, if this phone does not hold it.
+    private static func control(_ status: StatusPacket) -> String {
+        // For example after a restart of the app. BEVO stops the car soon.
+        status.flags.contains(.active)
+            ? "This phone gave up control." : "\(status.stateBy) has control."
+    }
+
+    private static func reason(_ status: StatusPacket) -> String {
+        let isYou = status.flags.contains(.stateByYou)
+        // BEVO names the first phone and counts all of them.
+        let more = status.stopCount < 2 ? "" : " and \(status.stopCount - 1) more"
+        let phones = more.isEmpty ? "" : status.stopCount == 2 ? " phone" : " phones"
+        let name = isYou ? "You" : status.stateBy
+        switch status.reason {
+        case .stop: return "\(name)\(more)\(phones) pressed STOP."
+        case .linkLost: return isYou ? "This phone lost the link." : "\(name) lost the link."
+        case .noGo: return "Orion drove without a Go from a phone."
+        case .boot, .clock:
+            let why = status.reason == .boot ? "BEVO on the car restarted." : "BEVO had a clock error."
+            // BEVO can still name a phone that pressed Stop before it.
+            return status.stopCount == 0 ? why : "\(why) \(name)\(more) also pressed STOP."
+        }
+    }
+
+    private static func lastSeen(_ status: StatusPacket, carMayMove: Bool,
+                                 age: Nanoseconds) -> String {
+        let what = switch headline(status, carMayMove: carMayMove).0 {
+        case .stopped: "with Stop on"
+        case .stopping: "stopping"
+        case .armed: "armed"
+        case .emergency: "in emergency"
+        case .finished: "finished"
+        default: status.mission == .driving ? "driving" : "in Go"
+        }
+        return "Last seen \(what), \(duration(age)) ago."
+    }
+
+    // MARK: - What the car reports
+
+    private static func values(_ status: StatusPacket?) -> [Value] {
+        guard let status else {
+            return [Value(name: "Mission", text: "Unknown"), Value(name: "Relay", text: "Unknown")]
+        }
         let runs = status.state != .stopped
         return [
-            Value(name: "MISSION", text: status.mission.wireName,
-                  isBad: status.mission == .emergency || (!runs && status.mission == .driving)),
-            Value(name: "FAULT", text: faultName(status.fault),
-                  isBad: status.fault != 0 && status.fault != Wire.unknown8),
-            Value(name: "RELAY", text: status.relay.wireName,
+            Value(name: "Mission", text: status.mission.wireName.capitalized,
+                  isBad: status.mission == .emergency
+                    || (status.state != .go && status.mission == .driving)),
+            Value(name: "Relay", text: status.relay.wireName.capitalized,
                   isBad: status.relay == (runs ? .open : .closed)),
-            Value(name: "LINK AGE", text: milliseconds(link?.age)),
-            Value(name: "ROUND TRIP", text: milliseconds(link?.roundTrip)),
         ]
     }
 
-    private static func action(_ logic: PhoneLogic, isLive: Bool, _ now: Nanoseconds) -> Action {
-        guard let status = logic.status, isLive else { return .none }
+    private static func link(_ status: StatusPacket, _ numbers: LinkNumbers?) -> [Value] {
+        func text(_ time: Nanoseconds?) -> String { time.map { "\($0 / .ms(1)) ms" } ?? "Unknown" }
+        return [Value(name: "Link age", text: text(numbers?.age)),
+                Value(name: "Round trip", text: text(numbers?.roundTrip)),
+                Value(name: "Fault", text: faultName(status.fault), isBad: fault(status.fault) != nil)]
+    }
+
+    /// The names of `Fault` in lhr_safety, and what each one means. A test compares the
+    /// names.
+    static let faults = [
+        ("NONE", ""),
+        ("ODOM_STALE", "The position and speed are missing"),
+        ("EKF_DIVERGED", "The position estimate is wrong"),
+        ("LIDAR_STALE", "The LiDAR sends no data"),
+        ("GEOFENCE", "Orion left its test area"),
+        ("STEER_TRACKING", "The steering does not follow"),
+        ("CMD_STALE", "The controller is silent"),
+        ("CMD_INVALID", "The controller sent a bad command"),
+        ("IMU_STALE", "The IMU sends no data"),
+        ("WHEEL_STALE", "The wheel speeds are missing"),
+        ("MISSION_STALE", "The mission manager is silent"),
+        ("PERCEPTION_STALE", "The planner gets no new cones"),
+    ]
+
+    static func faultName(_ code: UInt8) -> String {
+        if code == Wire.unknown8 { return "UNKNOWN" }
+        return Int(code) < faults.count ? faults[Int(code)].0 : "CODE \(code)"
+    }
+
+    static func fault(_ code: UInt8) -> Fault? {
+        guard code != 0, code != Wire.unknown8 else { return nil }
+        let words = Int(code) < faults.count ? faults[Int(code)].1 : "Orion reports a fault"
+        return Fault(words: words, name: faultName(code))
+    }
+
+    // MARK: - What to do now
+
+    /// A Stop did not leave the phone, or it shows no effect after 1 s.
+    static let warning = Message(title: "Stop the car another way.", detail: "The car may still move.",
+                                 isLoud: true)
+
+    private static func action(_ logic: PhoneLogic, look: Look, sendError: String?,
+                               sentSincePress: Bool, _ now: Nanoseconds) -> Action {
+        // BEVO cannot confirm a Stop that did not leave the phone, so do not wait for it.
+        if logic.stopFails(at: now) || (logic.mode == .stopping && !sentSincePress) {
+            return .note(warning)
+        }
+        guard let status = logic.status, logic.isLive(at: now) else {
+            return .note(noLinkNote(logic, sendError: sendError, now))
+        }
+        if logic.mode == .stopping { return .note(repeats) }
+        if look == .stopping {
+            return .note(Message(title: "Watch the car.",
+                                 detail: "If it keeps going, stop it another way."))
+        }
+        if look == .emergency {
+            return .note(Message(title: "Press STOP.", detail: (logic.holds ? "" : control(status) + " ")
+                                 + "Orion needs a reset before the next run."))
+        }
         switch (logic.mode, status.state) {
-        case (.arming, _): return .wait("ARM SENT")
-        case (.going, _): return .wait("GO SENT")
-        case (.idle, .stopped):
+        case (.arming, _): return .note(Message(title: "Waiting for Orion to arm."))
+        case (.going, _): return .note(Message(title: "Waiting for Orion to start."))
+        case (_, .stopped):
             if logic.canArm(at: now) { return .arm(epoch: status.epoch) }
-            if logic.block == .onCall { return .wait("END THE CALL TO ARM") }
-            return .wait(logic.carMayMove ? "ARM WAITS FOR THE CAR" : "ARM WAITS FOR BEVO")
+            return .note(logic.block == .onCall
+                ? Message(title: "End the call to arm.", detail: "A phone on a call cannot have control.")
+                : Message(title: "You cannot arm yet.",
+                          detail: "Orion needs a steady link and must not be driving."))
         case (.holding, .armed):
-            if logic.canGo(at: now) { return .go(epoch: status.epoch) }
-            return .wait("GO WAITS FOR MISSION READY")
-        default: return .none
+            guard logic.canGo(at: now) else {
+                return .note(Message(title: "Waiting for Orion to be ready.",
+                                     detail: "You can start it when the mission is Ready."))
+            }
+            // The car cannot follow a Go while the relay is open.
+            if status.relay == .open {
+                return .note(Message(title: "Waiting for the relay to close.",
+                                     detail: "You can start Orion when the relay is Closed."))
+            }
+            return .go(epoch: status.epoch)
+        case (.holding, .go): return .note(goNote(status.mission))
+        default: return .note(watchNote(status))
         }
     }
 
-    static func message(_ notice: Notice) -> Message? {
+    private static let repeats = Message(title: "Watch the car.",
+                                         detail: "This phone repeats STOP until Orion answers.")
+
+    /// This phone sent a Go and BEVO took it.
+    private static func goNote(_ mission: Mission) -> Message {
+        switch mission {
+        case .finished: Message(title: "Press STOP to end the run.", detail: "For the next run, arm again.")
+        case .driving, .unknown: Message(title: "Keep this app open.", detail: "If you leave it, Orion stops.")
+        default: Message(title: "Orion can drive off now.",
+                         detail: "If it does not, press STOP and arm it again.")
+        }
+    }
+
+    /// Another phone has control, or this phone gave it up.
+    private static func watchNote(_ status: StatusPacket) -> Message {
+        if status.flags.contains(.active) {
+            return Message(title: "Watch the car.",
+                           detail: "Orion should stop soon. If it does not, press STOP.")
+        }
+        let start = status.state == .armed ? "Another phone can start it. " : ""
+        return Message(title: "Watch the car.", detail: start + "You can press STOP at any time.")
+    }
+
+    private static func noLinkNote(_ logic: PhoneLogic, sendError: String?,
+                                   _ now: Nanoseconds) -> Message {
+        if let sendError {
+            // The words of NoTransport.
+            if sendError == "No BEVO address" {
+                return Message(title: "Enter the address of BEVO.",
+                               detail: "Open the setup screen at the top right.")
+            }
+            return Message(title: "STOP cannot leave this phone.",
+                           detail: "Use another way to stop the car.", isLoud: true)
+        }
+        guard let status = logic.status else {
+            // BEVO does not answer a phone that it does not know, for example after a new
+            // installation of the app made a new key.
+            return logic.mode == .stopping ? repeats
+                : Message(title: "Check the address and the key.",
+                          detail: "Open the setup screen at the top right.")
+        }
+        guard status.state != .stopped || logic.carMayMove else {
+            return logic.mode == .stopping ? repeats
+                : Message(title: "STOP may not get through.",
+                          detail: "If the car moves, stop it another way.")
+        }
+        // BEVO cannot feed for this phone any more. That is not a proof that the car stops.
+        return Message(title: "Stop the car another way.", detail: logic.feedIsOver(at: now)
+            ? "Orion should stop by itself, but this phone cannot see it."
+            : "STOP may not get through.", isLoud: true)
+    }
+
+    // MARK: - The result of a press
+
+    static func banner(_ notice: Notice) -> Message? {
         switch notice {
         case .refused(let kind, let refusal):
-            Message(title: "\(kind.wireName) REFUSED: \(refusal.wireName)", detail: why(refusal))
+            Message(title: kind == .arm ? "Orion did not arm." : "Orion did not start.",
+                    detail: why(refusal))
         case .noAnswer(let kind):
-            Message(title: "\(kind.wireName): NO ANSWER", detail: "BEVO did not answer in 2 s.")
+            // Only the answer is missing. BEVO can have the Arm or the Go.
+            Message(title: "Orion did not answer.",
+                    detail: "Your \(kind == .arm ? "Arm" : "Go") ended after 2 s. Look at the car.")
         case .screenChanged:
-            Message(title: "NOT SENT", detail: "The state changed. Look, then try again.")
+            Message(title: "Nothing was sent.", detail: "The state changed. Look, then try again.")
         case .holdEnded(.notInFront):
-            Message(title: "CONTROL ENDED", detail: "The app was not in front.")
+            Message(title: "Your control ended.", detail: "The app was not in front.")
         case .holdEnded(.onCall):
-            Message(title: "CONTROL ENDED", detail: "The phone was on a call.")
-        case .stopConfirmed: nil  // the alert says it
+            Message(title: "Your control ended.", detail: "The phone was on a call.")
+        case .stopConfirmed: nil  // the note below STOP says it
         }
     }
 
@@ -206,36 +383,54 @@ public struct Screen: Equatable, Sendable {
         case .none: ""
         case .stale: "The link was too old. Try again."
         case .epoch: "The state changed. Look, then try again."
-        case .notSteady: "The link is too new. Wait 2 s."
+        case .notSteady: "The link is too new. Wait 2 s, then try again."
         case .otherPhone: "Another phone has control."
         case .notArmed: "The car is not armed."
-        case .notReady: "The car is not READY."
+        case .notReady: "The mission is not Ready."
         case .stopHeld: "Another phone must release its Stop."
         case .driving: "The car still drives. Look at it."
         }
     }
 
-    /// The names of `Fault` in lhr_safety. A test compares the two lists.
-    static let faultNames = [
-        "NONE", "ODOM_STALE", "EKF_DIVERGED", "LIDAR_STALE", "GEOFENCE", "STEER_TRACKING",
-        "CMD_STALE", "CMD_INVALID", "IMU_STALE", "WHEEL_STALE", "MISSION_STALE",
-        "PERCEPTION_STALE",
-    ]
-
-    static func faultName(_ code: UInt8) -> String {
-        if code == Wire.unknown8 { return "UNKNOWN" }
-        return Int(code) < faultNames.count ? faultNames[Int(code)] : "CODE \(code)"
-    }
-
-    private static func milliseconds(_ time: Nanoseconds?) -> String {
-        time.map { "\($0 / .ms(1)) ms" } ?? "UNKNOWN"
-    }
-
-    /// Below 10 s with two digits, then whole seconds, then minutes.
+    /// Whole seconds, then minutes, both rounded up. An old state must not look newer
+    /// than it is.
     static func duration(_ time: Nanoseconds) -> String {
-        let seconds = Double(time) / 1e9
-        if seconds < 10 { return String(format: "%.2f s", seconds) }
-        if seconds < 120 { return "\(Int(seconds)) s" }
-        return "\(Int(seconds / 60)) min"
+        let seconds = Int((Double(time) / 1e9).rounded(.up))
+        // A line break inside the time would be hard to read.
+        return seconds < 120 ? "\(seconds)\u{A0}s" : "\((seconds + 59) / 60)\u{A0}min"
     }
 }
+
+private extension PhoneLogic {
+    var holds: Bool { mode == .holding || mode == .going }
+}
+
+#if DEBUG
+extension Screen {
+    /// For the previews of the views, which have no link.
+    public init(look: Look, title: String, line: String, mission: String = "Unknown",
+                relay: String = "Unknown", badValues: Set<String> = [], banner: Message? = nil,
+                fault: Fault? = nil, action: Action, stopNote: String = "Connected to Orion",
+                holdsCar: Bool = false) {
+        (self.look, self.title, self.line) = (look, title, line)
+        values = [Value(name: "Mission", text: mission, isBad: badValues.contains("Mission")),
+                  Value(name: "Relay", text: relay, isBad: badValues.contains("Relay"))]
+        (self.banner, self.fault, self.action) = (banner, fault, action)
+        stopReady = look != .noLink
+        self.stopNote = stopNote
+        stopNoteIsBad = [.noLink, .unconfirmed].contains(look)
+        self.holdsCar = holdsCar
+        (isArmed, keepsAwake) = (holdsCar, holdsCar)
+    }
+}
+
+extension Screen.Message {
+    public init(_ title: String, _ detail: String = "", isLoud: Bool = false) {
+        (self.title, self.detail, self.isLoud) = (title, detail, isLoud)
+    }
+}
+
+extension Screen.Fault {
+    public init(_ words: String, _ name: String) { (self.words, self.name) = (words, name) }
+}
+#endif

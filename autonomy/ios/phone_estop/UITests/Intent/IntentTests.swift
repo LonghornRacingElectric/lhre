@@ -16,7 +16,7 @@ final class IntentTests: AppTestCase {
         armAndGo()
         let isConfirmed = try await runStop("in front")
         XCTAssert(isConfirmed)
-        expectState("STOPPED")
+        expectState("Stopped")
         XCTAssertEqual(kinds.suffix(2), [.stop, .hello])
     }
 

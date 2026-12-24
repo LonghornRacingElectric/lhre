@@ -5,19 +5,19 @@ import XCTest
 final class OperatorTests: AppTestCase {
     func testArmGoAndStop() {
         launch()
-        expectState("STOPPED")
+        expectState("Stopped")
         slideArm()
-        expectState("ARMED")
-        expect(app.staticTexts["wait"], "GO WAITS FOR MISSION READY")
+        expectState("Armed")
+        expect(note, "Waiting for Orion to be ready.")
         bevo.change { $0.mission = .ready }
         XCTAssert(go.waitForExistence(timeout: 5))
         go.press(forDuration: 1.4)
-        expectState("GO")
+        expectState("Go")
         XCTAssertFalse(app.buttons["setup"].exists, "Setup opens during a hold")
         stop.tap()
-        expectState("STOPPED")
-        XCTAssert(app.staticTexts["BY ana\u{A0}(YOU)"].exists)
-        expect(app.staticTexts["alert"], "STOP CONFIRMED")
+        expectState("Stopped")
+        expect(line, "You pressed STOP.")
+        expectStopNote("Stop received")
         sleep(1)
         XCTAssertEqual(kinds, [.hello, .arm, .heartbeat, .go, .heartbeat, .stop, .hello])
     }
@@ -56,16 +56,20 @@ final class OperatorTests: AppTestCase {
         launch()
         armAndGo()
         bevo.setAnswers(false)
-        expectState("NO LINK")
-        expect(app.staticTexts["alert"], "BEVO HAS STOPPED THE FEED")
+        expectState("No link")
+        expect(note, "Stop the car another way.")
+        expect(detail, "Orion should stop by itself, but this phone cannot see it.")
+        expectStopNote("May not reach Orion")
         XCTAssertFalse(arm.exists || go.exists)
         stop.tap()
-        expectState("STOP SENT, NOT CONFIRMED")
+        expectState("Stop sent")
+        expectStopNote("Not confirmed")
         sleep(3)
-        expectState("STOP SENT, NOT CONFIRMED")
+        expectState("Stop sent")
+        expect(note, "Stop the car another way.")
         bevo.setAnswers(true)
-        expectState("STOPPED")
-        expect(app.staticTexts["alert"], "STOP CONFIRMED")
+        expectState("Stopped")
+        expectStopNote("Stop received")
     }
 
     /// The car misses the Stop.
@@ -73,18 +77,18 @@ final class OperatorTests: AppTestCase {
         launch()
         armAndGo()
         bevo.change { $0.mission = .driving; $0.relay = .closed }
-        sleep(0.3)
-        XCTAssertEqual(state.label, "GO")
+        expectState("Driving")
         stop.tap()
-        expectState("STOPPING")
-        expect(app.staticTexts["alert"], "STOP CONFIRMED")
-        expect(app.staticTexts["message"], "THE CAR MAY STILL MOVE")
+        expectState("Stopping")
+        expect(line, "Orion still reports driving.")
+        expectStopNote("Stop received")
+        expect(note, "Stop the car another way.")
+        expect(detail, "The car may still move.")
         XCTAssertFalse(arm.exists)
-        expect(app.staticTexts["wait"], "ARM WAITS FOR THE CAR")
         bevo.change { $0.mission = .emergency; $0.relay = .open }
-        expectState("STOPPED")
+        expectState("Stopped")
         XCTAssert(arm.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["message"].exists)
+        XCTAssertFalse(note.exists)
     }
 
     /// A screen that changed under the finger must not arm the car.
@@ -99,25 +103,88 @@ final class OperatorTests: AppTestCase {
         start.press(forDuration: 0.05,
                     thenDragTo: arm.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)),
                     withVelocity: .fast, thenHoldForDuration: 3)
-        XCTAssert(app.staticTexts["BY sam"].waitForExistence(timeout: 5))
+        expect(line, "sam pressed STOP.")
         XCTAssertEqual(kinds, [.hello])
+    }
+
+    /// The car cannot follow a Go while its relay is open.
+    func testGoWaitsForTheRelay() {
+        launch()
+        slideArm()
+        expectState("Armed")
+        bevo.change { $0.mission = .ready; $0.relay = .open }
+        expect(note, "Waiting for the relay to close.")
+        XCTAssertFalse(go.exists)
+        bevo.change { $0.relay = .closed }
+        XCTAssert(go.waitForExistence(timeout: 5))
     }
 
     // MARK: - Stop is everywhere
 
+    /// A finger that misses STOP must not land on Arm or Go.
+    func testTheControlsAreFarFromStopAndFromTheEdge() {
+        launch()
+        XCTAssert(arm.waitForExistence(timeout: 5))
+        for control in [arm, app.buttons["setup"]] {
+            XCTAssertGreaterThanOrEqual(control.frame.minX, 16)
+            XCTAssertLessThanOrEqual(control.frame.maxX, app.frame.width - 16)
+        }
+        XCTAssertGreaterThanOrEqual(stop.frame.minY - arm.frame.maxY, 48)
+        bevo.change { $0.mission = .ready }
+        slideArm()
+        XCTAssert(go.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(stop.frame.minY - go.frame.maxY, 48)
+        XCTAssertGreaterThan(stop.frame.height, 2.5 * go.frame.height)
+    }
+
+    /// The round corners are only a picture. The whole rectangle is STOP.
+    func testTheCornersOfStopAlsoStop() {
+        launch()
+        for corner in [CGVector(dx: 0.005, dy: 0.01), CGVector(dx: 0.995, dy: 0.01)] {
+            armAndGo()
+            stop.coordinate(withNormalizedOffset: corner).tap()
+            expectState("Stopped")
+        }
+    }
+
+    /// The new start counts its presses from 1 again. BEVO must not take them for copies.
+    func testStopWorksAfterARestartOfTheApp() {
+        for _ in 1...2 {
+            launch()
+            armAndGo()
+            stop.tap()
+            expectState("Stopped")
+            expectStopNote("Stop received")
+            app.terminate()
+        }
+    }
+
     func testStopIsOnEachScreenInTheSamePlace() {
         launch()
-        expectState("STOPPED")
+        expectState("Stopped")
         let place = stop.frame
         XCTAssertEqual(place.maxY, app.frame.maxY)
         XCTAssertEqual(place.width, app.frame.width)
+        for look in ["Armed", "Driving", "Stopping", "No link"] {
+            switch look {
+            case "Armed": bevo.change { $0.hold(.armed, by: "sam") }
+            case "Driving": bevo.change { $0.hold(.go, by: "sam"); $0.mission = .driving }
+            case "Stopping": bevo.change { $0.stopCar(.stop, by: "sam") }
+            default: bevo.setAnswers(false)
+            }
+            expectState(look)
+            XCTAssertEqual(stop.frame, place, look)
+        }
+        bevo.change { $0.mission = .off }
+        bevo.setAnswers(true)
+        expectState("Stopped")
 
         app.buttons["setup"].tap()
-        app.buttons["ADDRESS"].tap()
+        app.buttons["address"].tap()
         XCTAssert(app.buttons["key 1"].waitForExistence(timeout: 2))
         XCTAssertEqual(stop.frame, place)
         stop.tap()
-        expectState("STOPPED")  // The app returns to the main screen.
+        expectState("Stopped")  // The app returns to the main screen.
         XCTAssertEqual(kinds, [.hello, .stop, .hello])
 
         app.buttons["setup"].tap()
@@ -134,23 +201,23 @@ final class OperatorTests: AppTestCase {
 
     func testSetupClosesWhenAnotherPhoneArms() {
         launch()
-        expectState("STOPPED")
+        expectState("Stopped")
         app.buttons["setup"].tap()
         XCTAssert(app.buttons["done"].waitForExistence(timeout: 5))
         bevo.change { $0.hold(.armed, by: "sam") }
-        expectState("ARMED")
-        XCTAssert(app.staticTexts["sam HAS CONTROL"].exists)
+        expectState("Armed")
+        expect(line, "sam has control.")
         XCTAssertFalse(app.buttons["done"].exists)
         XCTAssertFalse(app.buttons["setup"].exists)
     }
 
     func testSetupClosesWhenAStoppedCarDrives() {
         launch()
-        expectState("STOPPED")
+        expectState("Stopped")
         app.buttons["setup"].tap()
         XCTAssert(app.buttons["done"].waitForExistence(timeout: 5))
         bevo.change { $0.mission = .driving }
-        expectState("STOPPING")
+        expectState("Stopping")
         XCTAssertFalse(app.buttons["done"].exists)
         // The logs and the address stay in reach, also if the relay stays closed.
         XCTAssert(app.buttons["setup"].exists)
@@ -161,7 +228,7 @@ final class OperatorTests: AppTestCase {
     func testTheHoldEndsWhenTheAppIsNotInFront() {
         launch()
         slideArm()
-        expectState("ARMED")
+        expectState("Armed")
         XCUIDevice.shared.press(.home)
         sleep(1)
         let count = bevo.change { $0.received.count }
@@ -169,8 +236,7 @@ final class OperatorTests: AppTestCase {
         XCTAssertEqual(bevo.change { $0.received.count }, count, "the app sends in the background")
         // BEVO still shows the hold. The phone must not take it back on its own.
         app.activate()
-        let letGo = "THIS PHONE GAVE UP CONTROL"
-        expect(app.staticTexts[letGo], letGo)
+        expect(line, "This phone gave up control.")
         sleep(1)
         let after = bevo.change { $0.received.dropFirst(count) }
         XCTAssertGreaterThan(after.count, 10)
@@ -212,7 +278,7 @@ final class OperatorTests: AppTestCase {
         app.terminate()
         app.launchArguments = []
         app.launch()
-        expectState("STOPPED")
+        expectState("Stopped")
     }
 
     func testTheKeyStaysTheSame() {
@@ -232,23 +298,25 @@ final class OperatorTests: AppTestCase {
     /// The main screen says it, because an operator in Guided Access may never open Setup.
     func testAPhoneWithNoKeySaysSo() {
         launch(environment: ["ESTOP_NO_KEY": "1"])
-        let why = app.staticTexts["This phone has no key. Start the app again (keychain\u{A0}-25308)."]
-        XCTAssert(why.waitForExistence(timeout: 5))
-        XCTAssertEqual(state.label, "NO LINK")
+        let why = "This phone has no key. Start the app again (keychain\u{A0}-25308)."
+        expect(line, why)
+        XCTAssertEqual(state.label, "No link")
+        expectStopNote("STOP cannot leave this phone")
         stop.tap()
-        expectState("STOP NOT SENT")
-        XCTAssert(why.exists)
-        XCTAssertEqual(app.staticTexts["message"].label, "THE CAR MAY STILL MOVE")
+        expectState("Not sent")
+        XCTAssertEqual(line.label, why)
+        XCTAssertEqual(note.label, "Stop the car another way.")
+        expectStopNote("STOP did not leave this phone")
         XCTAssertEqual(kinds, [])
     }
 
     func testWithNoAddressAStopWaits() {
         launch(address: "", port: 0)
-        XCTAssert(app.staticTexts["No BEVO address."].exists)
+        expect(line, "No BEVO address.")
         stop.tap()
-        expectState("STOP NOT SENT")
+        expectState("Not sent")
         // The Stop goes on when the operator corrects the address.
         type(address: "127.0.0.1")
-        expect(app.staticTexts["alert"], "STOP CONFIRMED")
+        expectStopNote("Stop received")
     }
 }

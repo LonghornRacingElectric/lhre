@@ -1,29 +1,34 @@
 import EstopCore
 import SwiftUI
 
-/// Numbers that only a real phone can give: how long its Secure Enclave needs for a
-/// signature, and how late the main thread sends.
+/// The numbers of the link, which the main screen leaves out. Then the numbers that only
+/// a real phone can give: how long its Secure Enclave needs for a signature, and how late
+/// the main thread sends.
 struct DebugView: View {
     let controller: EstopController
     @State private var signing = "Not measured"
 
     var body: some View {
-        Panel("SIGNING") {
-            Text("Each packet needs one signature. A packet leaves every 50 ms.")
-            Button("MEASURE 200 SIGNATURES", action: measure)
-                .buttonStyle(BlockButtonStyle())
+        Panel("Link") {
+            if controller.screen.link.isEmpty { Hint("No link") }
+            ForEach(controller.screen.link) { Row(name: $0.name, value: $0.text) }
+        }
+        Panel("Signing") {
+            Hint("Each packet needs one signature. A packet leaves every 50 ms.")
+            Button("Measure 200 signatures", action: measure)
+                .buttonStyle(PillStyle())
                 .accessibilityIdentifier("measure")
                 .disabled(controller.screen.look == .unconfirmed)
-            Text(signing).fontWeight(.bold).accessibilityIdentifier("signing")
-            Text("Key: \(PhoneSigner.keyPlace)").foregroundStyle(Theme.dim)
+            Hint(signing).accessibilityIdentifier("signing")
+            Hint("Key: \(PhoneSigner.keyPlace)")
         }
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             let late = controller.lateness
-            Panel("PACKETS") {
-                Text("How late the last \(late.count) packets left:")
+            Panel("Packets") {
+                Hint("How late the last \(late.count) packets left:")
                 Row(name: "Median", value: text(late, 0.5))
                 Row(name: "95%", value: text(late, 0.95))
-                Row(name: "Greatest", value: text(late, 1))
+                Row(name: "Largest", value: text(late, 1))
             }
         }
     }
@@ -40,7 +45,7 @@ struct DebugView: View {
                 times.append(PhoneLink.clock() - start)
             }
             signing = "Median \(text(times, 0.5)), 95% \(text(times, 0.95)), "
-                + "greatest \(text(times, 1))"
+                + "largest \(text(times, 1))"
         } catch {
             signing = "Cannot sign: \(error)"
         }

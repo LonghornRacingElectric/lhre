@@ -12,6 +12,13 @@ class AppTestCase: XCTestCase {
     var state: XCUIElement { app.staticTexts["state"] }
     var arm: XCUIElement { app.buttons["arm"] }
     var go: XCUIElement { app.buttons["go"] }
+    /// Why the car is in this state.
+    var line: XCUIElement { app.staticTexts["line"] }
+    /// What to do now, if there is nothing to slide or to hold.
+    var note: XCUIElement { app.staticTexts["note"] }
+    var detail: XCUIElement { app.staticTexts["note_detail"] }
+    /// What happened to the last press.
+    var banner: XCUIElement { app.staticTexts["banner"] }
 
     override func setUp() async throws {
         continueAfterFailure = false
@@ -30,16 +37,16 @@ class AppTestCase: XCTestCase {
     /// Start with no address and enter it by hand, so that the app saves it.
     func enterAddress() {
         launch(address: "", port: 0)
-        expectState("NO LINK")
+        expectState("No link")
         type(address: "127.0.0.1")
-        expectState("STOPPED")
+        expectState("Stopped")
     }
 
     func type(address: String) {
         app.buttons["setup"].tap()
-        app.buttons["ADDRESS"].tap()
+        app.buttons["address"].tap()
         for key in address { app.buttons["key \(key)"].tap() }
-        app.buttons["PORT"].tap()
+        app.buttons["port"].tap()
         for key in "\(bevo.port)" { app.buttons["key \(key)"].tap() }
         app.buttons["save"].tap()
         app.buttons["done"].tap()
@@ -55,7 +62,14 @@ class AppTestCase: XCTestCase {
                   "expected \(text), got \(element.exists ? element.label : "nothing")", line: line)
     }
 
-    /// Slide the knob this part of the way.
+    /// The line below STOP: what BEVO said about it, or whether it can arrive.
+    func expectStopNote(_ text: String, within seconds: Double = 5, line: UInt = #line) {
+        let end = Date.now + seconds
+        while stop.value as? String != text, Date.now < end { sleep(0.05) }
+        XCTAssertEqual(stop.value as? String, text, line: line)
+    }
+
+    /// Slide the thumb this part of the way.
     func slideArm(_ part: Double = 1) {
         XCTAssert(arm.waitForExistence(timeout: 5))
         let start = arm.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
@@ -76,7 +90,7 @@ class AppTestCase: XCTestCase {
         let top = app.scrollViews.firstMatch.frame.minY
         for _ in 0..<40 where !isClear(element) {
             let isAbove = element.exists && element.frame.minY < top
-            scrollSetup(from: isAbove ? 0.4 : 0.7, to: isAbove ? 0.6 : 0.3)
+            scrollSetup(from: isAbove ? 0.3 : 0.6, to: isAbove ? 0.6 : 0.2)
         }
         XCTAssert(isClear(element), "cannot reach \(element) in \(app.debugDescription)", line: line)
     }
@@ -94,10 +108,10 @@ class AppTestCase: XCTestCase {
     func armAndGo() {
         bevo.change { $0.mission = .ready }
         slideArm()
-        expectState("ARMED")
+        expectState("Armed")
         XCTAssert(go.waitForExistence(timeout: 5))
         go.press(forDuration: 1.4)
-        expectState("GO")
+        expectState("Go")
     }
 
     /// The kinds of the packets that BEVO got, without repeats.

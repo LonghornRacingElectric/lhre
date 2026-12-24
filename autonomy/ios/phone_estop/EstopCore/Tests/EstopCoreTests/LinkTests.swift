@@ -36,7 +36,7 @@ struct LinkTests {
         #expect(script.sent.map(\.kind) == [.hello])
         link.pressStop()
         #expect(script.sent.map(\.kind) == [.hello, .stop])
-        #expect(link.screen().title == "STOP SENT, NOT CONFIRMED")
+        #expect(link.screen().title == "Stop sent")
     }
 
     /// The heartbeat comes from `tick`. A frozen thread calls no `tick`.
@@ -52,22 +52,23 @@ struct LinkTests {
     @Test func aFailedSendIsNotCalledSent() {
         script.error = SendError("Network is down")
         link.pressStop()
-        #expect(link.screen().title == "STOP NOT SENT")
-        #expect(link.screen().lines == ["Network is down."])
+        #expect(link.screen().title == "Not sent")
+        #expect(link.screen().line == "Network is down.")
         script.error = nil
         clock.now += .ms(20)
         link.tick()
-        #expect(link.screen().title == "STOP SENT, NOT CONFIRMED")
+        #expect(link.screen().title == "Stop sent")
         #expect(link.takeRecords().map(\.event) == [.press, .sendFailed])
     }
 
     @Test func withNoAddressEachSendFails() {
         let link = PhoneLink(signer: Pair.signer, session: 5, transport: NoTransport())
         link.tick()
-        #expect(link.screen().title == "NO LINK")
-        #expect(link.screen().lines == ["No BEVO address."])
+        #expect(link.screen().title == "No link")
+        #expect(link.screen().line == "No BEVO address.")
+        #expect(link.screen().note?.title == "Enter the address of BEVO.")
         link.pressStop()
-        #expect(link.screen().title == "STOP NOT SENT")
+        #expect(link.screen().title == "Not sent")
     }
 
     /// The screen shows the worst numbers of a second, and changes once in a second.
@@ -102,7 +103,7 @@ struct LinkTests {
         server.change { $0.mission = .off }
         let transport = try UDPTransport(address: "127.0.0.1", port: server.port)
         let link = PhoneLink(signer: Pair.signer, session: 6, transport: transport)
-        run(link, until: { link.screen().title == "STOPPED" })
+        run(link, until: { link.screen().title == "Stopped" })
         link.slideArm(shownEpoch: link.logic.status!.epoch)
         run(link, until: { link.logic.mode == .holding })
         transport.reopen()  // a new port, as after a change of network

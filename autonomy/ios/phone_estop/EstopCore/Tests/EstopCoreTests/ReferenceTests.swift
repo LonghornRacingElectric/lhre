@@ -33,11 +33,27 @@ struct ReferenceTests {
             let screen = Screen(phone, sendError: nil, sentSincePress: true, link: nil,
                                 at: now + after)
             self.after = after
-            headline = screen.title
-            warns = screen.message == ScreenTests.warning
+            headline = Self.headline(screen, phone.status)
+            warns = screen.note == ScreenTests.warning
             feedIsOver = phone.feedIsOver(at: now + after)
             stopReady = screen.stopReady
             age = phone.statusAge(at: now + after)
+        }
+
+        /// The headline of phone.py for the same screen. The app has its own words, and
+        /// more of them in ARMED and GO. So the look and the title must fit the state.
+        private static func headline(_ screen: Screen, _ status: StatusPacket?) -> String {
+            switch (screen.look, screen.title, status?.state) {
+            case (.unconfirmed, "Stop sent", _): "STOP SENT, NOT CONFIRMED"
+            case (.noLink, "No link", _): "NO LINK"
+            case (.stopping, "Stopping", .stopped): "STOPPING"
+            case (.stopped, "Stop is on", .stopped): "STOP IS ON"
+            case (.stopped, "Stopped", .stopped): "STOPPED"
+            case (.armed, "Armed", .armed), (.emergency, "Emergency", .armed): "ARMED"
+            case (.go, "Go", .go), (.go, "Driving", .go), (.finished, "Finished", .go),
+                 (.emergency, "Emergency", .go): "GO"
+            case (let look, let title, let state): "\(look), \(title), \(state as Any)"
+            }
         }
     }
 

@@ -5,72 +5,96 @@ import SwiftUI
 /// Go is a hold, so that one gesture can never do both.
 struct ActionView: View {
     let action: Screen.Action
-    let controller: EstopController
+    let arm: (UInt32) -> Void
+    let go: (UInt32) -> Void
+    @Environment(\.scale) private var k
 
     var body: some View {
-        Group {
-            switch action {
-            // A new epoch makes a new control. A gesture that began on the old
-            // screen ends there and cannot arm the new one.
-            case .arm(let epoch):
-                SlideToArm { controller.slideArm(shownEpoch: epoch) }.id(epoch)
-            case .go(let epoch):
-                HoldToGo { controller.pressGo(shownEpoch: epoch) }.id(epoch)
-            case .wait(let text):
-                Text(text)
-                    .font(.title2.weight(.heavy))
-                    .minimumScaleFactor(0.6)
-                    .foregroundStyle(Theme.dim)
-                    .padding(.horizontal, 12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay(RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(Theme.line, lineWidth: 2))
-                    .accessibilityIdentifier("wait")
-            case .none:
-                Color.clear
-            }
+        switch action {
+        // A new epoch makes a new control. A gesture that began on the old
+        // screen ends there and cannot arm the new one.
+        case .arm(let epoch):
+            place(SlideToArm { arm(epoch) }.id(epoch))
+        case .go(let epoch):
+            place(HoldToGo { go(epoch) }.id(epoch))
+        case .note(let message):
+            NoteView(message: message)
         }
-        .lineLimit(1)
-        .frame(height: 76)
-        .dynamicTypeSize(.xxxLarge)
+    }
+
+    private func place(_ control: some View) -> some View {
+        control
+            .lineLimit(1)
+            .frame(height: Theme.controlHeight * k)
+            .padding(.trailing, Theme.margin * k)
     }
 }
 
-/// Drag the knob to the end, then lift the finger. To lift earlier does nothing.
+/// What to do when there is nothing to slide or to hold.
+private struct NoteView: View {
+    let message: Screen.Message
+    @Environment(\.scale) private var k
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5 * k) {
+            Text(title: message.title, 23 * k)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .foregroundStyle(message.isLoud ? Theme.warning : Theme.ink)
+                .accessibilityIdentifier("note")
+            if !message.detail.isEmpty {
+                Text(message.detail)
+                    .font(Face.text.fixed(19.5 * k))
+                    .lineSpacing(0.6 * k)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(Theme.soft)
+                    .accessibilityIdentifier("note_detail")
+            }
+        }
+        .padding(.top, 4 * k)
+        .padding(.trailing, 20 * k)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Drag the thumb to the end, then lift the finger. To lift earlier does nothing.
 private struct SlideToArm: View {
     let arm: () -> Void
     @GestureState private var distance: CGFloat = 0
+    @Environment(\.scale) private var k
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { proxy in
-            let knob = proxy.size.height * 1.3
-            let travel = proxy.size.width - knob
+            let inset = Theme.thumbInset * k
+            let thumb = Theme.thumb.width * k
+            let knob = inset + thumb
+            let travel = proxy.size.width - knob - inset
             let isAtEnd = distance >= travel * 0.95
+            let offset = min(max(0, distance), travel)
             ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 16).fill(isAtEnd ? Theme.orange : .clear)
-                RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.orange, lineWidth: 4)
-                Text(isAtEnd ? "RELEASE TO ARM" : "SLIDE TO ARM")
-                    .font(.title2.weight(.black))
-                    .minimumScaleFactor(0.5)
-                    .foregroundStyle(isAtEnd ? .black : Theme.ink)
-                    .padding(.horizontal, 12)
-                    .frame(width: travel)
-                    .offset(x: isAtEnd ? 0 : knob)
-                Image(systemName: "chevron.right.2")
-                    .font(.system(size: 34, weight: .black))
-                    .foregroundStyle(.black)
-                    .frame(width: knob, height: proxy.size.height)
+                Capsule(style: .circular).fill(isAtEnd ? Theme.blue : Theme.mist)
+                if offset > 0, !isAtEnd {
+                    Capsule(style: .circular).fill(Theme.trail).frame(width: knob + inset + offset)
+                }
+                label(isAtEnd: isAtEnd, left: inset + offset, right: proxy.size.width - knob - offset)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 29 * k, weight: .medium))
+                    .foregroundStyle(isAtEnd ? Theme.blue : .white)
+                    .frame(width: thumb, height: Theme.thumb.height * k)
                     .background {
-                        RoundedRectangle(cornerRadius: isAtEnd ? 11 : 16)
-                            .fill(isAtEnd ? .white : Theme.orange)
-                            .padding(isAtEnd ? 5 : 0)
+                        Capsule(style: .circular)
+                            .fill(isAtEnd ? AnyShapeStyle(.white) : AnyShapeStyle(Theme.blueShade))
+                            .shadow(color: Theme.ink.opacity(0.32), radius: 4 * k, y: 3 * k)
                     }
-                    .offset(x: min(max(0, distance), travel))
+                    .offset(x: inset + offset)
+                    // The thumb goes back by itself, but it follows the finger at once.
+                    .animation(offset == 0 && !reduceMotion ? .spring(duration: 0.25) : nil, value: offset)
             }
             .contentShape(.rect)
             .gesture(DragGesture(minimumDistance: 0)
                 .updating($distance) { value, distance, _ in
-                    // The slide must begin on the knob.
+                    // The slide must begin on the thumb.
                     if value.startLocation.x <= knob { distance = value.translation.width }
                 }
                 .onEnded { value in
@@ -85,6 +109,19 @@ private struct SlideToArm: View {
         .accessibilityAction(.default, arm)
         .accessibilityIdentifier("arm")
     }
+
+    /// The words are in the larger free part of the track, so the thumb never covers them.
+    private func label(isAtEnd: Bool, left: CGFloat, right: CGFloat) -> some View {
+        let isMoving = left > Theme.thumbInset * k
+        let isLeft = left > right
+        let isTight = isMoving && !isAtEnd
+        return Text(title: isAtEnd ? "Release to arm" : isMoving ? "Keep sliding" : "Slide to arm",
+                    (isTight ? 20 : 21) * k, isTight ? Face.tight : Face.close)
+            .fixedSize()
+            .foregroundStyle(isAtEnd ? .white : Theme.ink)
+            .frame(width: isLeft ? left : right)
+            .frame(maxWidth: .infinity, alignment: isLeft ? .leading : .trailing)
+    }
 }
 
 /// Hold for one second. To lift earlier does nothing.
@@ -92,22 +129,19 @@ private struct HoldToGo: View {
     let go: () -> Void
     @GestureState private var isHeld = false
     @State private var progress: CGFloat = 0
+    @Environment(\.scale) private var k
 
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Rectangle().fill(isHeld ? .white : Theme.green)
-                Rectangle().fill(Theme.green).frame(width: proxy.size.width * progress)
-                Label(isHeld ? "KEEP HOLDING" : "HOLD 1 s FOR GO", systemImage: "arrow.up")
-                    .font(.title2.weight(.black))
-                    .minimumScaleFactor(0.5)
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 12)
+                Theme.inkShade
+                Capsule(style: .circular).fill(Theme.greenShade).frame(width: proxy.size.width * progress)
+                Text(title: isHeld ? "Keep holding" : "Hold 1 s to start", 21 * k, Face.close)
+                    .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
-                RoundedRectangle(cornerRadius: 16)
-                    .strokeBorder(Theme.green, lineWidth: 5)
             }
-            .clipShape(.rect(cornerRadius: 16))
+            .clipShape(.capsule(style: .circular))
+            .background(Capsule(style: .circular).shadow(color: Theme.ink.opacity(0.26), radius: 6 * k, y: 4 * k))
             .contentShape(.rect)
             .gesture(DragGesture(minimumDistance: 0)
                 .updating($isHeld) { value, isHeld, _ in
