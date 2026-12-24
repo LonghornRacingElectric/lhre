@@ -73,8 +73,8 @@ struct Canvas
   ImageView view() const { return {rgb, width, height, width * 3, "rgb8"}; }
 };
 
-// The frame of test_classifies_regions_and_rejects_noise_and_neutral_background.
-Canvas python_frame()
+// The frame of test_classified_regions_are_drawn_on_a_copy in test_debug_image.py.
+Canvas colored_frame()
 {
   Canvas canvas(120, 80, kGrey);
   canvas.paint(10, 10, 25, 30, kBlue);
@@ -117,11 +117,11 @@ std::string message(const std::function<void()> & call)
 
 TEST(DebugImage, BoxesAndLabelsColorRegionsAndKeepsTheRest)
 {
-  const auto canvas = python_frame();
+  const auto canvas = colored_frame();
   const auto output = debug_image(canvas.view(), ClassifierConfig{});
   ASSERT_EQ(output.size(), canvas.rgb.size());
   EXPECT_NE(output, canvas.rgb);
-  // Boxes are 2 px wide, in annotate_regions' colors, on the region's outer pixels.
+  // Boxes are 2 px wide, on the region's outer pixels.
   // The label can cover the top corners, so check the bottom ones.
   EXPECT_EQ(canvas.at(output, 10, 29), (Pixel{0, 128, 255}));
   EXPECT_EQ(canvas.at(output, 24, 29), (Pixel{0, 128, 255}));
@@ -151,7 +151,7 @@ TEST(DebugImage, NeutralFrameComesBackUnchanged)
 
 TEST(DebugImage, EveryEncodingAndRowPaddingGivesTheSameImage)
 {
-  const auto canvas = python_frame();
+  const auto canvas = colored_frame();
   const auto expected = debug_image(canvas.view(), ClassifierConfig{});
   for (const auto & [encoding, channels, blue_first] :
        {std::tuple{"rgb8", 3, false}, std::tuple{"bgr8", 3, true}, std::tuple{"rgba8", 4, false},
@@ -166,7 +166,7 @@ TEST(DebugImage, EveryEncodingAndRowPaddingGivesTheSameImage)
   }
 }
 
-TEST(DebugImage, PythonNodeFrameKeepsTheBlueCenter)
+TEST(DebugImage, AllBlueFrameKeepsTheBlueCenter)
 {
   // test_image_callback_preserves_header_and_drops_bad_frames: 20 x 20 bgr8 of BGR 255, 0, 0.
   Bytes data;
@@ -191,7 +191,7 @@ TEST(DebugImage, AreaCutoffIsInclusiveAndThresholdsAreConfigurable)
   EXPECT_EQ(debug_image(canvas.view(), config), canvas.rgb);
 }
 
-TEST(DebugImage, RejectsMalformedFramesWithPythonMessages)
+TEST(DebugImage, RejectsMalformedFramesWithTheirMessages)
 {
   const ClassifierConfig config;
   const Bytes one(1);
@@ -241,12 +241,12 @@ TEST(AnnotateRegions, RejectsUnknownColorsAndWrongBufferSizes)
   EXPECT_EQ(
     message([&] { annotate_regions(canvas.rgb, 0, 20, {}); }),
     "Expected packed RGB rows of height * width * 3 bytes");
-  // Boxes past the frame edge are clipped, as in OpenCV from Python.
+  // Boxes past the frame edge are clipped.
   annotate_regions(canvas.rgb, 20, 20, {{"orange", 15, 15, 10, 10, 100}});
   EXPECT_EQ(canvas.at(canvas.rgb, 15, 15), (Pixel{255, 128, 0}));
 }
 
-TEST(Config, DefaultsMatchThePythonNode)
+TEST(Config, DefaultsAreTheNodeParameters)
 {
   const ClassifierConfig config;
   EXPECT_EQ(config.min_region_area, 25);

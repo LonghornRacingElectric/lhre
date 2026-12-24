@@ -8,11 +8,12 @@
 
 #include "lhr_perception_common/cone_color.hpp"
 
-// The port of lhr_perception/camera_color_classifier.py and annotate_regions in cone_color.py.
+// Finds the blue, yellow and orange patches in a camera image and draws them on a debug image.
+// It only shows candidates. It never changes the LiDAR map.
 namespace lhr_camera_color_classifier
 {
 
-// The parameters of the Python node, with its defaults.
+// The node parameters and their defaults.
 struct ClassifierConfig
 {
   std::int64_t min_region_area = lhr_perception_common::kDefaultMinRegionArea;
@@ -20,13 +21,14 @@ struct ClassifierConfig
     lhr_perception_common::default_color_thresholds();
 };
 
-// Draws a box and a label for each region on packed RGB rows, as annotate_regions does.
+// Draws a box and a label for each region on packed RGB rows, in place.
+// Throws std::invalid_argument for an unknown color or a wrong buffer size.
 void annotate_regions(
   std::span<std::uint8_t> rgb, std::int64_t width, std::int64_t height,
   const std::vector<lhr_perception_common::ColorRegion> & regions);
 
 // The debug image of one frame: packed RGB rows, height * width * 3 bytes.
-// Throws std::invalid_argument with Python's message for a frame the node drops.
+// Throws std::invalid_argument for a frame the node drops. The node logs the message.
 std::vector<std::uint8_t> debug_image(
   const lhr_perception_common::ImageView & image, const ClassifierConfig & config);
 
