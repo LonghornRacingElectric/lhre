@@ -4,15 +4,20 @@
 #include <array>
 #include <bit>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <map>
 #include <memory>
 #include <numbers>
 #include <rclcpp/rclcpp.hpp>
+#include <rosgraph_msgs/msg/clock.hpp>
 #include <stdexcept>
 #include <string>
+#include <tf2_msgs/msg/tf_message.hpp>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "lhr_lidar_cone_detector/detector_shell.hpp"
@@ -253,6 +258,87 @@ TEST_F(DetectorShellTest, AppliesOverridesAndRejectsInvalidModes)
   EXPECT_THROW(DetectorShell{options}, std::invalid_argument);
 }
 
+TEST_F(DetectorShellTest, EveryParameterReachesTheCore)
+{
+  rclcpp::NodeOptions options;
+  // Not one of these is a default, so a parameter that the node drops shows.
+  options.parameter_overrides(
+    {{"sensor_transform_source", "vehicle_config"},
+     {"height_filter_frame", "sensor"},
+     {"max_range", 21.5},
+     {"min_range", 1.5},
+     {"ground_z_min", 0.15},
+     {"ground_z_max", 0.65},
+     {"ground_model", "band"},
+     {"ground_fit_max_points", 6000},
+     {"ground_fit_min_range", 1.25},
+     {"ground_fit_max_range", 16.5},
+     {"ground_fit_window", 0.4},
+     {"ground_fit_inlier_threshold", 0.09},
+     {"ground_fit_trim_passes", 3},
+     {"ground_fit_min_inliers", 150},
+     {"ground_fit_min_spread", 1.75},
+     {"ground_fit_max_tilt_deg", 6.5},
+     {"ground_fit_max_offset", 0.25},
+     {"stack_window_sec", 0.75},
+     {"stack_max_frames", 7},
+     {"transform_wait_sec", 0.625},
+     {"cluster_radius", 0.45},
+     {"min_cluster_points", 4},
+     {"max_cluster_extent", 0.55},
+     {"max_cluster_points", 400},
+     {"dedup_radius", 0.7},
+     {"publish_hz", 12.5},
+     {"classify_sides", false},
+     {"side_vote_max_range", 8.5},
+     {"side_vote_max_forward", 3.5},
+     {"side_vote_max_lateral", 5.5},
+     {"side_vote_deadband", 0.6},
+     {"side_update_distance", 1.125},
+     {"side_confirmations", 5},
+     {"boundary_link_distance", 3.25},
+     {"boundary_gap_distance", 3.375},
+     {"boundary_gap_angle_deg", 41.5}});
+  DetectorShell shell(options);
+  const auto & config = shell.core().config();
+  EXPECT_EQ(config.sensor_transform_source, "vehicle_config");
+  EXPECT_EQ(config.height_filter_frame, "sensor");
+  EXPECT_EQ(config.max_range, 21.5);
+  EXPECT_EQ(config.min_range, 1.5);
+  EXPECT_EQ(config.ground_z_min, 0.15);
+  EXPECT_EQ(config.ground_z_max, 0.65);
+  EXPECT_EQ(config.ground_model, "band");
+  EXPECT_EQ(config.ground_fit.max_points, 6000);
+  EXPECT_EQ(config.ground_fit.min_range, 1.25);
+  EXPECT_EQ(config.ground_fit.max_range, 16.5);
+  EXPECT_EQ(config.ground_fit.window, 0.4);
+  EXPECT_EQ(config.ground_fit.inlier_threshold, 0.09);
+  EXPECT_EQ(config.ground_fit.trim_passes, 3);
+  EXPECT_EQ(config.ground_fit.min_inliers, 150);
+  EXPECT_EQ(config.ground_fit.min_spread, 1.75);
+  EXPECT_EQ(config.ground_fit.max_tilt_deg, 6.5);
+  EXPECT_EQ(config.ground_fit.max_offset, 0.25);
+  EXPECT_EQ(config.stack_window_sec, 0.75);
+  EXPECT_EQ(config.stack_max_frames, 7);
+  EXPECT_EQ(config.transform_wait_sec, 0.625);
+  EXPECT_EQ(config.cluster_radius, 0.45);
+  EXPECT_EQ(config.min_cluster_points, 4);
+  EXPECT_EQ(config.max_cluster_extent, 0.55);
+  EXPECT_EQ(config.max_cluster_points, 400);
+  EXPECT_EQ(config.dedup_radius, 0.7);
+  EXPECT_EQ(config.publish_hz, 12.5);
+  EXPECT_FALSE(config.classify_sides);
+  EXPECT_EQ(config.side_vote_max_range, 8.5);
+  EXPECT_EQ(config.side_vote_max_forward, 3.5);
+  EXPECT_EQ(config.side_vote_max_lateral, 5.5);
+  EXPECT_EQ(config.side_vote_deadband, 0.6);
+  EXPECT_EQ(config.side_update_distance, 1.125);
+  EXPECT_EQ(config.side_confirmations, 5);
+  EXPECT_EQ(config.boundary_link_distance, 3.25);
+  EXPECT_EQ(config.boundary_gap_distance, 3.375);
+  EXPECT_EQ(config.boundary_gap_angle_deg, 41.5);
+}
+
 TEST_F(DetectorShellTest, RejectsInvalidTimerRatesBeforeDurationConversion)
 {
   const double boundary = 1e9 / static_cast<double>(std::numeric_limits<std::int64_t>::max());
@@ -462,14 +548,20 @@ TEST_F(DetectorShellTest, InfinitePoseAtTheLastPointCannotStopTheNode)
 
 TEST_F(DetectorShellTest, DropsACloudWithPointTimesOverOneSecondFromItsStamp)
 {
-  DetectorShell shell(rclcpp::NodeOptions{});
-  mount(shell);
-  shell.on_odom(odom(1));
-  shell.on_odom(odom(3));
-  shell.on_cloud(timed_cloud({{4.F, 2.F, .2F}}, {2.5e9}));
-  shell.process();
-  EXPECT_EQ(shell.pending_count(), 0U);
-  EXPECT_FALSE(shell.core().last_scan_ns.has_value());
+  // The point is 1.5 s after the stamp, then 1.5 s before it.
+  for (const auto & [stamp_sec, point_ns] : {std::pair{1, 2.5e9}, {3, 1.5e9}}) {
+    SCOPED_TRACE(stamp_sec);
+    DetectorShell shell(rclcpp::NodeOptions{});
+    mount(shell);
+    shell.on_odom(odom(1));
+    shell.on_odom(odom(3));
+    auto input = timed_cloud({{4.F, 2.F, .2F}}, {point_ns});
+    input->header.stamp.sec = stamp_sec;
+    shell.on_cloud(input);
+    shell.process();
+    EXPECT_EQ(shell.pending_count(), 0U);
+    EXPECT_FALSE(shell.core().last_scan_ns.has_value());
+  }
 }
 
 TEST_F(DetectorShellTest, KeepsCloudOwnershipAndProcessesNewestResolvableScan)
@@ -530,13 +622,14 @@ TEST_F(DetectorShellTest, RejectsMissingTimestampAndFrame)
 TEST_F(DetectorShellTest, ExpiresOnlyWhenNoScanResolves)
 {
   rclcpp::NodeOptions options;
-  options.parameter_overrides({{"use_sim_time", true}, {"transform_wait_sec", 0.5}});
+  // Not the default, so a wait that ignores the parameter shows.
+  options.parameter_overrides({{"use_sim_time", true}, {"transform_wait_sec", 0.75}});
   DetectorShell shell(options);
   ASSERT_EQ(rcl_enable_ros_time_override(shell.get_clock()->get_clock_handle()), RCL_RET_OK);
   set_time(shell, 1000000000LL);
   mount(shell);
   shell.on_cloud(cloud(1));
-  set_time(shell, 1500000000LL);
+  set_time(shell, 1750000000LL);
   shell.process();
   EXPECT_EQ(shell.pending_count(), 1U);
   set_time(shell, 2000000000LL);
@@ -544,7 +637,7 @@ TEST_F(DetectorShellTest, ExpiresOnlyWhenNoScanResolves)
   shell.process();
   EXPECT_EQ(*shell.core().last_scan_ns, 1000000000LL);
   shell.on_cloud(cloud(3));
-  set_time(shell, 2600000000LL);
+  set_time(shell, 2800000000LL);
   shell.process();
   EXPECT_EQ(shell.pending_count(), 0U);
   EXPECT_EQ(*shell.core().last_scan_ns, 1000000000LL);
@@ -745,6 +838,264 @@ TEST_F(DetectorShellTest, PublishesDebugMarkersToASubscriber)
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   EXPECT_EQ(received, 1);
+}
+
+constexpr char kPrefix[] = "/detector_shell_test";
+
+std::string topic(const char * name) { return std::string(kPrefix) + name; }
+
+// The real node and a peer on its topics, on sim time. Both use intra-process messages, so
+// spin_all() delivers everything without a wait for DDS discovery.
+class DetectorShellIo
+{
+public:
+  using MarkerArray = visualization_msgs::msg::MarkerArray;
+
+  DetectorShellIo()
+  : shell_(std::make_shared<DetectorShell>(options())),
+    peer_(std::make_shared<rclcpp::Node>(
+      "detector_shell_test_peer",
+      rclcpp::NodeOptions{}.use_global_arguments(false).use_intra_process_comms(true)))
+  {
+    cloud_ = peer_->create_publisher<sensor_msgs::msg::PointCloud2>(
+      topic("/lhr/lidar/points"), rclcpp::SensorDataQoS());
+    odom_ = peer_->create_publisher<nav_msgs::msg::Odometry>(topic("/lhr/vehicle/odom"), 10);
+    tf_ = peer_->create_publisher<tf2_msgs::msg::TFMessage>(topic("/tf"), 100);
+    clock_ =
+      peer_->create_publisher<rosgraph_msgs::msg::Clock>(topic("/clock"), rclcpp::ClockQoS());
+    const auto all = rclcpp::QoS(100).reliable().transient_local();
+    map_sub_ = peer_->create_subscription<MarkerArray>(
+      topic("/lhr/sensor/cones_detected"), all,
+      [this](const MarkerArray & msg) { maps.push_back(msg); });
+    scan_sub_ = peer_->create_subscription<std_msgs::msg::Header>(
+      topic("/lhr/sensor/cones_detected/scan_received"), all,
+      [this](const std_msgs::msg::Header & msg) {
+        scans_received_ns.push_back(rclcpp::Time(msg.stamp).nanoseconds());
+      });
+    ground_sub_ = peer_->create_subscription<std_msgs::msg::String>(
+      topic("/lhr/perception/ground_plane"), 100,
+      [this](const std_msgs::msg::String & msg) { ground_records.push_back(msg.data); });
+    executor_.add_node(shell_);
+    executor_.add_node(peer_);
+  }
+
+  void send(const sensor_msgs::msg::PointCloud2 & msg) { publish(*cloud_, msg); }
+  void send(const nav_msgs::msg::Odometry & msg) { publish(*odom_, msg); }
+  void send(const tf2_msgs::msg::TFMessage & msg) { publish(*tf_, msg); }
+  void set_time(std::int64_t now_ns)
+  {
+    publish(*clock_, rosgraph_msgs::msg::Clock().set__clock(rclcpp::Time(now_ns)));
+  }
+
+  std::vector<MarkerArray> maps;
+  std::vector<std::int64_t> scans_received_ns;
+  std::vector<std::string> ground_records;
+
+private:
+  static rclcpp::NodeOptions options()
+  {
+    rclcpp::NodeOptions result;
+    // Two timer ticks for each 100 ms scan.
+    result.parameter_overrides({{"use_sim_time", true}, {"publish_hz", 20.0}});
+    result.use_global_arguments(false).use_intra_process_comms(true).use_clock_thread(false);
+    std::vector<std::string> args{"--ros-args"};
+    for (const char * name :
+         {"/clock", "/tf", "/lhr/lidar/points", "/lhr/vehicle/odom", "/lhr/sensor/cones_detected",
+          "/lhr/sensor/cones_detected/scan_received", "/lhr/perception/ground_plane"}) {
+      args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
+    }
+    result.arguments(args);
+    return result;
+  }
+
+  template <typename MessageT>
+  void publish(rclcpp::Publisher<MessageT> & publisher, const MessageT & msg)
+  {
+    publisher.publish(msg);
+    executor_.spin_all(std::chrono::nanoseconds{0});
+  }
+
+  std::shared_ptr<DetectorShell> shell_;
+  rclcpp::Node::SharedPtr peer_;
+  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_;
+  rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom_;
+  rclcpp::Publisher<tf2_msgs::msg::TFMessage>::SharedPtr tf_;
+  rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_;
+  rclcpp::Subscription<MarkerArray>::SharedPtr map_sub_;
+  rclcpp::Subscription<std_msgs::msg::Header>::SharedPtr scan_sub_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr ground_sub_;
+  rclcpp::executors::SingleThreadedExecutor executor_;
+};
+
+// The number behind a key of a ground record.
+double number(const std::string & record, const std::string & key)
+{
+  const auto at = record.find("\"" + key + "\": ");
+  EXPECT_NE(at, std::string::npos) << key << " in " << record;
+  return at == std::string::npos ? std::numeric_limits<double>::quiet_NaN()
+                                 : std::stod(record.substr(at + key.size() + 4));
+}
+
+TEST_F(DetectorShellTest, MapsConesWithTheirSidesFromTopicsTfAndTheTimer)
+{
+  // A car at 12 m/s that turns between two rows of cones, on ground that rises ahead. Each
+  // return has its own time in the 100 ms scan. The driver stamps a scan at its first return.
+  struct Cone
+  {
+    std::string ns;
+    Eigen::Vector2d at;  // in map
+  };
+  const std::vector<Cone> cones{{"left_cones", {3., 1.8}},   {"left_cones", {5., 1.8}},
+                                {"left_cones", {7., 1.8}},   {"right_cones", {3., -1.8}},
+                                {"right_cones", {5., -1.8}}, {"right_cones", {7., -1.8}},
+                                {"cones", {12., 0.}}};  // too far ahead for a side
+  constexpr int kScans = 4;
+  constexpr std::int64_t kScanNs = 100'000'000;
+  constexpr double kSlopeX = 0.02;
+  constexpr double kSlopeY = -0.01;
+  constexpr double kGroundZ = -0.03;
+  const auto stamp_of = [](int scan) { return 10'000'000'000 + scan * kScanNs; };
+  // The base_link pose in map at a time in scans. The odometry has it at each whole scan. In
+  // between, the car moves in a line and turns at a constant rate.
+  const auto car = [](double scan) -> Eigen::Isometry3d {
+    const int whole = static_cast<int>(scan);
+    const double part = scan - whole;
+    const auto y = [](int at) { return 0.02 * at * at; };
+    return Eigen::Translation3d(1.2 * scan, y(whole) + part * (y(whole + 1) - y(whole)), 0.) *
+           Eigen::AngleAxisd(0.03 * scan, Eigen::Vector3d::UnitZ());
+  };
+  // The mount differs from scan to scan, so only the one at the scan stamp fits.
+  const auto sensor = [](int scan) -> Eigen::Isometry3d {
+    return Eigen::Translation3d(0.6, 0.1, 1.0) *
+           Eigen::AngleAxisd(0.3 + 0.05 * scan, Eigen::Vector3d::UnitZ()) *
+           Eigen::AngleAxisd(0.12, Eigen::Vector3d::UnitY());
+  };
+
+  DetectorShellIo io;
+  const auto send_poses = [&](int scan) {
+    const rclcpp::Time stamp(stamp_of(scan));
+    const Eigen::Quaterniond turn(sensor(scan).rotation());
+    const Eigen::Vector3d position = sensor(scan).translation();
+    geometry_msgs::msg::TransformStamped mounted;
+    mounted.header.frame_id = "base_link";
+    mounted.header.stamp = stamp;
+    mounted.child_frame_id = "lidar";
+    mounted.transform.translation.x = position.x();
+    mounted.transform.translation.y = position.y();
+    mounted.transform.translation.z = position.z();
+    mounted.transform.rotation.w = turn.w();
+    mounted.transform.rotation.x = turn.x();
+    mounted.transform.rotation.y = turn.y();
+    mounted.transform.rotation.z = turn.z();
+    io.send(tf2_msgs::msg::TFMessage().set__transforms({mounted}));
+    auto pose = odom(0);
+    pose.header.stamp = stamp;
+    pose.pose.pose.position.x = car(scan).translation().x();
+    pose.pose.pose.position.y = car(scan).translation().y();
+    pose.pose.pose.orientation.w = std::cos(0.015 * scan);
+    pose.pose.pose.orientation.z = std::sin(0.015 * scan);
+    io.send(pose);
+  };
+
+  std::map<std::pair<std::string, int>, visualization_msgs::msg::Marker> shown;
+  send_poses(0);
+  for (int scan = 0; scan < kScans; ++scan) {
+    SCOPED_TRACE(scan);
+    std::vector<Eigen::Vector3d> returns;  // in base_link, each at its own time
+    const auto total = static_cast<std::size_t>(scan == 0 ? 28 : 28 + 336);
+    const auto now = [&] {
+      return scan + static_cast<double>(returns.size()) / static_cast<double>(total - 1);
+    };
+    const auto add = [&](double x, double y, double height) {
+      returns.emplace_back(x, y, kSlopeX * x + kSlopeY * y + kGroundZ + height);
+    };
+    for (int quarter = 0; quarter < 4; ++quarter) {
+      const Eigen::Rotation2Dd around(quarter * std::numbers::pi / 2.0);
+      for (const auto & cone : cones) {
+        const Eigen::Vector2d surface = cone.at + around * Eigen::Vector2d(0.05, 0.);
+        const Eigen::Vector3d seen =
+          car(now()).inverse() * Eigen::Vector3d(surface.x(), surface.y(), 0.);
+        add(seen.x(), seen.y(), 0.15 + 0.05 * quarter);
+      }
+      // The first scan has no ground returns, so its heights are above base_link.
+      for (int ray = 0; scan > 0 && ray < 6; ++ray) {
+        const Eigen::Rotation2Dd turned((6 * quarter + ray) * std::numbers::pi / 12.0);
+        for (int range = 2; range < 16; ++range) {
+          const Eigen::Vector2d ground = turned * Eigen::Vector2d(range - 0.5, 0.);
+          add(ground.x(), ground.y(), 0.);
+        }
+      }
+    }
+    ASSERT_EQ(returns.size(), total);
+    std::vector<std::array<float, 3>> points;
+    std::vector<double> times;
+    for (std::size_t i = 0; i < returns.size(); ++i) {
+      const Eigen::Vector3f point = (sensor(scan).inverse() * returns[i]).cast<float>();
+      points.push_back({point.x(), point.y(), point.z()});
+      times.push_back(
+        static_cast<double>(stamp_of(scan)) +
+        static_cast<double>(kScanNs * static_cast<std::int64_t>(i)) /
+          static_cast<double>(total - 1));
+    }
+    auto msg = timed_cloud(points, times);
+    msg->header.stamp = rclcpp::Time(stamp_of(scan));
+
+    // The scan arrives after its last return, and the pose at that return comes one tick later.
+    const std::int64_t received_ns = stamp_of(scan + 1) + 10'000'000;
+    const std::int64_t published_ns = stamp_of(scan + 1) + 105'000'000;
+    const auto done = static_cast<std::size_t>(scan);
+    io.set_time(received_ns);
+    io.send(*msg);
+    io.set_time(stamp_of(scan + 1) + 55'000'000);
+    EXPECT_EQ(io.maps.size(), done);
+    send_poses(scan + 1);
+    EXPECT_EQ(io.maps.size(), done);
+    io.set_time(published_ns);
+    ASSERT_EQ(io.maps.size(), done + 1);
+    ASSERT_EQ(io.scans_received_ns.size(), done + 1);
+    ASSERT_EQ(io.ground_records.size(), done + 1);
+    EXPECT_EQ(io.scans_received_ns.back(), received_ns);
+
+    for (const auto & marker : io.maps.back().markers) {
+      EXPECT_EQ(marker.header.frame_id, "map");
+      EXPECT_EQ(rclcpp::Time(marker.header.stamp).nanoseconds(), published_ns);
+      if (marker.action == visualization_msgs::msg::Marker::ADD) {
+        shown[{marker.ns, marker.id}] = marker;
+      } else {
+        EXPECT_EQ(marker.action, visualization_msgs::msg::Marker::DELETE);
+        EXPECT_EQ(shown.erase({marker.ns, marker.id}), 1U) << marker.ns << " " << marker.id;
+      }
+    }
+    EXPECT_EQ(shown.size(), cones.size());
+
+    const auto & record = io.ground_records.back();
+    EXPECT_EQ(
+      record.find("{\"stamp_ns\": " + std::to_string(stamp_of(scan)) + ", \"reason\": "), 0U)
+      << record;
+    EXPECT_EQ(number(record, "frames"), scan + 1);
+    EXPECT_EQ(number(record, "fallbacks"), 1);
+    if (scan == 0) {
+      EXPECT_NE(record.find("\"too_few_points\""), std::string::npos) << record;
+    } else {
+      EXPECT_NE(record.find("\"ok\""), std::string::npos) << record;
+      EXPECT_NEAR(number(record, "roll_rad"), 0.01, 1e-4);
+      EXPECT_NEAR(number(record, "pitch_rad"), 0.02, 1e-4);
+      EXPECT_NEAR(number(record, "offset_m"), kGroundZ, 1e-4);
+    }
+  }
+  // What a subscriber of the map shows after the four messages.
+  for (const auto & cone : cones) {
+    EXPECT_EQ(
+      std::count_if(
+        shown.begin(), shown.end(),
+        [&cone](const auto & entry) {
+          const auto & position = entry.second.pose.position;
+          return entry.first.first == cone.ns &&
+                 (Eigen::Vector2d(position.x, position.y) - cone.at).norm() < 1e-3;
+        }),
+      1)
+      << cone.ns << " at " << cone.at.transpose();
+  }
 }
 
 TEST_F(DetectorShellTest, MalformedCloudCannotReachCore)
