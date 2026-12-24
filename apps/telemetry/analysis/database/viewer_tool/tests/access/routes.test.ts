@@ -30,7 +30,9 @@ beforeEach(() => {
   vi.stubEnv("CACHE_DIR", cacheDir);
   db.rules = [];
   db.down = false;
-  db.query.mockReset().mockImplementation(async (sql: string, params: unknown[] = []) => {
+  // Like pg, take the text and the values, or one object with both.
+  db.query.mockReset().mockImplementation(async (query: string | { text: string; values: unknown[] }, values: unknown[] = []) => {
+    const [sql, params] = typeof query === "string" ? [query, values] : [query.text, query.values];
     if (db.down) throw new Error('relation "access_rule" does not exist');
     if (sql.includes("FROM access_rule WHERE")) return { rows: db.rules.filter((r) => (params[0] as string[]).includes(r.subject)) };
     return { rows: [{ subject: params[0], permission: params[1], effect: params[2], changed_by: params[3], changed_at: "now" }] };

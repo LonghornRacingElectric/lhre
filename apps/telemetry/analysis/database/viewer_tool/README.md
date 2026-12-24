@@ -234,7 +234,8 @@ banner shows only for a person with `access.manage`.
   An existing server or local stack needs
   [step 3 of the proxy README](../../../stack/oauth2_proxy/README.md#configure).
 - **No database:** if the viewer cannot read `access_rule`, the default
-  matrix applies and `/api/me` sets `accessError`. The race plan and the dash
+  matrix applies and `/api/me` sets `accessError`. The viewer waits at most 2 s
+  for a connection and 2 s for the rules. The race plan and the dash
   libraries are files, so the telemetry team can still change them if
   Postgres stops at the track. A person outside the team still cannot. A
   deny row does not apply until the viewer can read the table again.

@@ -7,19 +7,25 @@ import pool from "@/lib/db-telemetry";
 import { accessUser, type AccessUser } from "@/lib/access";
 import { resolvePermissions, subjectsOf, type AccessRule, type Permission } from "@/lib/permissions";
 
+// pg accepts a time limit on one query, but its type does not have it. The other queries on this
+// pool can take longer than 2 s, so the limit is not on the pool.
+const QUERY_LIMIT = { query_timeout: 2000 };
+
 /**
- * What this person may do now. If Postgres or the access_rule table is not there, the default
- * matrix applies and `accessError` is set. The race plan and the dash libraries are files, so the
- * telemetry team can still change them when Postgres stops at the track. The defaults keep every
- * person outside the team away from the car. A deny row does not apply until Postgres is back.
+ * What this person may do now. If Postgres does not answer in time, or the access_rule table is not
+ * there, the default matrix applies and `accessError` is set. The race plan and the dash libraries
+ * are files, so the telemetry team can still change them when Postgres stops at the track. The
+ * defaults keep every person outside the team away from the car. A deny row does not apply until
+ * Postgres is back.
  */
 // ponytail: one small query for each write and each /api/me. Add a short cache if writes become frequent.
 export async function permissionsOf(user: AccessUser): Promise<{ permissions: Permission[]; accessError?: string }> {
   try {
-    const { rows } = await pool.query<AccessRule>(
-      "SELECT subject, permission, effect FROM access_rule WHERE subject = ANY($1)",
-      [subjectsOf(user)],
-    );
+    const { rows } = await pool.query<AccessRule>({
+      text: "SELECT subject, permission, effect FROM access_rule WHERE subject = ANY($1)",
+      values: [subjectsOf(user)],
+      ...QUERY_LIMIT,
+    });
     return { permissions: resolvePermissions(user, rows) };
   } catch (error) {
     console.error("Cannot read access_rule. The default matrix applies:", error);
