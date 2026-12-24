@@ -73,6 +73,74 @@ Other steering and speed parameters are listed in the
 The controller still assumes ideal vehicle state and actuation; closed-loop
 simulation does not validate hardware behavior.
 
+## Speed in corners
+
+The core keeps the lateral acceleration at `a_lat_max` or less from the entry
+to the exit of each corner
+([#617](https://github.com/LonghornRacingElectric/lhre/issues/617)). Before,
+the speed came from the curvature at the lookahead point only. Above about
+8 m/s the car then braked too late for a tight corner. At 5 m/s it accelerated
+in the last part of a tight turn, because the lookahead point was already on
+the straight.
+
+In each tick, `corner_speed()` drives a kinematic car from the pose of the
+real car along the path, in steps of 0.25 m. This preview steers as the tick
+does, with the same lookahead and the same goal points. At each step, `s`
+metres ahead, the speed of the car now must obey:
+
+```
+v^2 <= a_lat_max / |curvature| + 2 * max_decel * (s - late)
+late = 0.25 m + v * (1 / control_hz + 0.3 s)
+```
+
+- `curvature` is the curvature that the steering asks for at that step. The
+  first step is the steering command of this tick. So the car does not
+  accelerate before it steers out of the corner.
+- `late` keeps the error on the slow side. A corner can start anywhere in a
+  step. The car holds a command for one control period, and then follows it
+  late. In Gazebo, the car had the speed of a falling command 0.2 s later
+  (median), and 0.3 s later at the 90th percentile. Without the 0.3 s, it was
+  0.4 m/s above the command at the start of the tight corners of
+  `extreme_hairpin`, and the lateral acceleration was 3.3 m/s^2.
+  The term `s - late` is never less than 0.
+- `max_decel` is also the limit for the
+  [end of an open path](#stop-at-the-end-of-an-open-path).
+- The preview ends where the car can stop from its present speed. It also ends
+  after 100 m, and then the car must be able to stop there. At
+  `max_decel` 2 m/s^2 this limits the speed to about 19 m/s.
+- On a closed path the preview continues across the first point.
+- `v_min` is the lowest speed for a corner, as before.
+
+The preview uses the steering and not the curvature of the path, because the
+track builder makes a new path from noisy cones 5 times each second. We
+measured this on the recorded paths of 13 Gazebo laps. Each 0.4 s, we compared
+the speed limit on the recorded path with the limit on the reference line. This
+table gives the share of limits that were more than 0.5 m/s too low, for
+`v_max` 8 m/s:
+
+| Curvature from | FSG | FSI | Autocross seeds 1 to 5 | Six extreme courses |
+| --- | --- | --- | --- | --- |
+| Path points 2 m before and after each place | 53% | 66% | 0 to 6% | 1 to 2% |
+| Path points 4 m before and after each place | 16% | 22% | 0 to 3% | 0 to 1% |
+| The steering in the preview | 1% | 4% | 0 to 3% | 0 to 2% |
+
+With `v_max` 5 m/s, the preview gave no such limit on any of the 13 laps.
+
+These limits stay:
+
+- The 0.3 s comes from Gazebo. The delay of Orion is not known. The controller
+  does not read the measured speed, so a car with a longer delay goes above
+  `a_lat_max` at the start of a corner.
+- A new path can move the steering faster than `max_decel` can slow the car.
+  The car then brakes at `max_decel` until the speed is right.
+- A tick costs more than before. On recorded laps with `v_max` 5 m/s, the
+  [timing harness](../lhr_cpp/README.md#timing-harness) gave a median of 9 to
+  11 us, and 3 to 4 us before, on a laptop. We did not measure it on the
+  Jetson. The preview does not get longer with the path. But 1,000 repeated
+  points ahead of the car cost 0.5 ms.
+- `/lhr/debug/curvature` is still the path curvature at the lookahead point.
+  The speed does not use it.
+
 ## Stop at the end of an open path
 
 On an open path, the speed is not more than
@@ -284,11 +352,11 @@ The gtests also have these cases, which are not in the Python files:
 - An open path around an arc, to the left and to the right, in three map
   headings. The goal, the curvature and the steering angle must have their
   analytic values.
-- A corner ahead of the car near the end of an open path. The speed comes from
-  the corner, and the lookahead comes from the straight.
+- A corner ahead of the car near the end of an open path. The curvature at the
+  goal comes from the corner, and the lookahead comes from the straight.
 - An open path with no odometry yet. The car must not start.
 - The first speed after a stop with no path point ahead. It starts from 0.
-- A zigzag path, for `curvature_window` and the `v_min` floor.
+- A zigzag path, for the effect of `curvature_window` on the lookahead.
 - Two runs with a reset between them. The first ends at the finish and the
   second in an emergency.
 - A closed path that stays valid with no new centerline.
@@ -301,10 +369,11 @@ The gtests also have these cases, which are not in the Python files:
 | `test_stop_steering.py` | Each stop holds the last steering angle, and the angle is 0 before the first drive command |
 | `test_path_end.py` | The distance to the end of an open path, and the stop of a kinematic car at the end of a straight and of a curve |
 | `test_path_end.cpp` | The cases of `test_path_end.py` as gtests. Labeled `core` |
+| `test_speed_plan.cpp` | The [speed in corners](#speed-in-corners), most of it with a kinematic car: turns of 4.5 m and 6 m radius from entry to exit, two corners in one braking distance, the wrap point of a closed path, noisy straights, and short, repeated, crossing and very long paths. One test has a car that follows its commands late. The car must not lose more time than 1% and 0.3 s in each corner. Labeled `core` |
 | `test_pursuit_core.cpp` | The cases as gtests, with the modulo, hypot and index edges. Labeled `core`, so CI also runs it under ThreadSanitizer |
 | `test_pursuit_shell.cpp` | The node's parameters, overrides, refused types and rates, message decoding and encoding, reliable subscriptions, and the node on its topics with a simulated clock |
 | `test_binding.py` | `python_hypot` against `math.hypot`, the config fields, the [parameter checks](#parameter-checks) and the binding's argument checks |
-| `test_parity.py` | The core on a closed-loop sim-time bag and on 400 random runs, and `remaining_distance` on 20,000 random paths, against `parity_golden.json`, recorded from the Python core before its removal ([golden files](../lhr_cpp/README.md#golden-files)) |
+| `test_parity.py` | The core on a closed-loop sim-time bag and on 400 random runs, and `remaining_distance` on 20,000 random paths, against `parity_golden.json`, recorded from the Python core before its removal, or from this core where the [speed in corners](#speed-in-corners) changed the speed ([golden files](../lhr_cpp/README.md#golden-files)) |
 | `test_executable.py` | The installed `pursuit_node_cpp` with a refused `control_hz`. The test fails if the executable does not find the node in its library, which the build does not check |
 
 The topic tests in `test_pursuit_shell.cpp` use intra-process messages. They
