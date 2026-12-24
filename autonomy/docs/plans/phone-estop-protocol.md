@@ -575,7 +575,8 @@ the headline also looks at the mission and the relay:
 - After a confirmed Stop, show `STOP CONFIRMED` with each of these headlines,
   until the state changes.
 - Show `THE CAR MAY STILL MOVE. Use another way to stop the car.` in two cases:
-  - A Stop is not confirmed 1 s after the press.
+  - A Stop is not confirmed 1 s after the press. If it did not leave the phone,
+    do not wait.
   - The headline is `STOPPING`, and the phone first saw `STOPPED` 1 s ago or
     earlier. A second Stop does not start this time again.
 - The car needs some time to stop after the relay opens. No headline says that the
