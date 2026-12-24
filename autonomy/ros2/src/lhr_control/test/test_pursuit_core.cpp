@@ -686,5 +686,141 @@ TEST(NonFinite, StopsThatReadNoPoseStillGoOut)
   EXPECT_EQ(stale.non_finite_input(), "");
 }
 
+// A corner of 8 m radius that starts at the origin. Side 1 turns left and
+// side -1 turns right.
+std::vector<Point> corner(int side)
+{
+  std::vector<Point> points;
+  for (int a = 0; a < 13; ++a) {
+    points.push_back({8.0 * std::sin(a / 10.0), side * 8.0 * (1.0 - std::cos(a / 10.0))});
+  }
+  return points;
+}
+
+PursuitCore in_corner(int side, const PursuitConfig & c = open_config())
+{
+  PursuitCore core(c);
+  core.mission_status("DRIVING");
+  core.centerline(corner(side), 0);
+  set_pose(core);
+  return core;
+}
+
+struct StopCause
+{
+  const char * name;
+  void (*apply)(PursuitCore & core);
+};
+
+const std::vector<StopCause> kStopCauses{
+  {"off", [](PursuitCore & core) { core.mission_status("OFF"); }},
+  {"ready", [](PursuitCore & core) { core.mission_status("READY"); }},
+  {"finished", [](PursuitCore & core) { core.mission_status("FINISHED"); }},
+  {"emergency", [](PursuitCore & core) { core.mission_status("EMERGENCY"); }},
+  {"empty path", [](PursuitCore & core) { core.centerline({}, 0); }},
+  {"old path", [](PursuitCore & core) { core.centerline(corner(1), -2'000'000'000); }},
+  // The car faces away from the path.
+  {"no point ahead", [](PursuitCore & core) { set_pose(core, 0.0, 0.0, kPi); }}};
+
+TEST(StopSteering, EveryStopInACornerHoldsTheLastAngle)
+{
+  for (const auto & cause : kStopCauses) {
+    for (const int side : {1, -1}) {
+      SCOPED_TRACE(cause.name);
+      auto core = in_corner(side);
+      const auto drive = command(core);
+      ASSERT_TRUE(drive.target);
+      ASSERT_GT(side * drive.steering_angle, 0.1);
+      cause.apply(core);
+      for (int tick = 0; tick < 3; ++tick) {
+        const auto stop = command(core);
+        EXPECT_EQ(stop.speed, 0.0);
+        EXPECT_EQ(stop.steering_angle, drive.steering_angle);
+        EXPECT_FALSE(stop.target);
+        EXPECT_EQ(core.previous_speed(), 0.0);
+      }
+    }
+  }
+}
+
+TEST(StopSteering, BeforeTheFirstDriveCommandTheAngleIsZero)
+{
+  for (const auto & cause : kStopCauses) {
+    SCOPED_TRACE(cause.name);
+    auto core = in_corner(1);
+    cause.apply(core);
+    const auto stop = command(core);
+    EXPECT_EQ(stop.speed, 0.0);
+    EXPECT_EQ(stop.steering_angle, 0.0);
+    EXPECT_FALSE(stop.target);
+  }
+}
+
+TEST(StopSteering, AStopAfterTheFinishHoldsTheLastBrakeAngle)
+{
+  // On a closed path, only a car that brakes after the finish stops for these.
+  // One point at the car gives a goal at no distance.
+  const std::vector<std::vector<Point>> lost_paths{{}, {{0.0, -0.3}}};
+  for (const auto & path : lost_paths) {
+    SCOPED_TRACE(path.size());
+    auto core = in_corner(1, config());
+    const auto drive = command(core);
+    core.mission_complete(true);
+    set_pose(core, 0.0, -0.3);
+    const auto brake = command(core);
+    ASSERT_TRUE(brake.target);
+    ASSERT_NE(brake.steering_angle, drive.steering_angle);
+    core.centerline(path, 0);
+    const auto stop = command(core);
+    EXPECT_FALSE(stop.target);
+    EXPECT_EQ(stop.speed, 0.0);
+    EXPECT_EQ(stop.steering_angle, brake.steering_angle);
+  }
+}
+
+TEST(StopSteering, AResetHoldsTheAngleUntilTheNextDriveCommand)
+{
+  auto core = in_corner(1);
+  const auto drive = command(core);
+  for (const char * status : {"EMERGENCY", "OFF", "READY"}) {
+    core.mission_status(status);
+    EXPECT_EQ(command(core).steering_angle, drive.steering_angle) << status;
+  }
+  // The next run starts in a right corner, with nothing left of the last one.
+  core.mission_status("DRIVING");
+  core.centerline(corner(-1), 0);
+  auto fresh = in_corner(-1);
+  const auto want = command(fresh);
+  const auto got = command(core);
+  EXPECT_LT(got.steering_angle, -0.1);
+  EXPECT_EQ(got.steering_angle, want.steering_angle);
+  EXPECT_EQ(got.speed, want.speed);
+}
+
+TEST(StopSteering, APathThatComesBackSteersAgain)
+{
+  auto core = in_corner(1);
+  const auto drive = command(core);
+  core.centerline({}, 0);
+  EXPECT_EQ(command(core).steering_angle, drive.steering_angle);
+  core.centerline(corner(-1), 0);
+  auto fresh = in_corner(-1);
+  const auto want = command(fresh);
+  const auto got = command(core);
+  EXPECT_TRUE(got.target);
+  EXPECT_EQ(got.steering_angle, want.steering_angle);
+  EXPECT_EQ(got.speed, want.speed);
+}
+
+TEST(StopSteering, ATickThatSendsNothingKeepsTheHeldAngle)
+{
+  auto core = in_corner(1);
+  const auto drive = command(core);
+  set_odom(core, {kNan, kNan, 0.0, 0.0, 0.0, 1.0});
+  EXPECT_FALSE(core.tick(0).has_value());
+  core.mission_status("EMERGENCY");
+  EXPECT_EQ(command(core).steering_angle, drive.steering_angle);
+}
+
 }  // namespace
 }  // namespace lhr_control

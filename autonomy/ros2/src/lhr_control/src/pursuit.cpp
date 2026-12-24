@@ -289,7 +289,9 @@ void PursuitCore::mission_complete(bool complete) noexcept { complete_ = complet
 PursuitCommand PursuitCore::stop() noexcept
 {
   previous_speed_ = 0.0;
-  return {};
+  // The car still rolls after a stop. In a corner, straight wheels would take
+  // it over the outside cones (#606).
+  return {0.0, last_steering_, std::nullopt};
 }
 
 std::string_view PursuitCore::first_non_finite_input() const noexcept
@@ -393,6 +395,7 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
     v_cmd = std::max(floor, std::min(c.v_max, previous_speed_ + dv));
   }
   previous_speed_ = v_cmd;
+  last_steering_ = steer;
   return PursuitCommand{v_cmd, steer, PursuitTarget{goal->x, goal->y, kappa}};
 }
 

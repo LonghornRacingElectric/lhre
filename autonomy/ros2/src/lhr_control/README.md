@@ -56,7 +56,8 @@ closed-path setting despite the same forward-prefix producer (left as is
 when [#92](https://github.com/LonghornRacingElectric/lhre/issues/92) closed).
 Open-path lookahead and curvature estimates do not wrap between
 the two endpoints. Targets behind the vehicle are rejected. Empty paths, expired local
-paths, or paths with no forward target produce a zero-speed command.
+paths, or paths with no forward target produce a zero-speed command. That
+command [holds the steering angle](#steering-while-the-car-stops).
 
 Open-path speeds respect acceleration limits from zero and decrease with the
 available stopping distance to the path end, even below `v_min`. A missing
@@ -87,6 +88,32 @@ The controller still assumes ideal vehicle state and actuation; closed-loop
 simulation does not validate hardware behavior.
 
 Node cleanup tolerates an already-stopped ROS context after launch shutdown.
+
+## Steering while the car stops
+
+Each stop command has speed 0 and the last steering angle that the node
+commanded ([#606](https://github.com/LonghornRacingElectric/lhre/issues/606)).
+A stop comes from a mission status that is not Driving, an empty path, an
+old open path, or a path with no point ahead. The car still rolls after the
+command. If a stop in a corner set the angle to 0, the car would leave the
+corner in a straight line and could hit the outside cones.
+
+| When | Steering angle |
+| --- | --- |
+| Before the first drive command, also after a restart of the node | 0 |
+| Braking past the finish, with a path | Follows the path |
+| Finished or Emergency | Holds the last angle |
+| Off and Ready after a reset | Holds the angle of the last run |
+| Driving again, or a path that comes back | Follows the path from the first tick. The speed starts from 0 |
+| A NaN or an infinite input | The node sends no command. The held angle does not change |
+
+After a reset the wheels stay where the last run left them, until the next
+drive command. `safety_node` compares the measured angle with this held
+angle. If a person turns the wheels by hand while the car is Off, it may
+report `STEER_TRACKING`.
+
+It is still open whether the steering motor keeps its power in an
+emergency. Without power, the motor cannot hold the angle.
 
 ## NaN and infinite inputs
 
@@ -221,7 +248,9 @@ stale/empty paths, forward targets and acceleration from rest.
 | File | What it checks |
 | --- | --- |
 | `test_mission_gate.py`, `test_open_path.py`, `test_pursuit_geometry.py` | The cases above, on the Python core |
-| `test_cpp_core.py` | The same three files again, unchanged, on the C++ core through the binding |
+| `test_non_finite.py` | NaN and infinite inputs give no command, on the Python core |
+| `test_stop_steering.py` | Each stop holds the last steering angle, and the angle is 0 before the first drive command, on the Python core |
+| `test_cpp_core.py` | The same five files again, unchanged, on the C++ core through the binding |
 | `test_pursuit_core.cpp` | The cases as gtests, with Python's modulo, hypot and index edges. Labeled `core`, so CI also runs it under ThreadSanitizer |
 | `test_pursuit_shell.cpp` | The C++ node's parameters, overrides, refused types and rates, message decoding and encoding, and one timer tick on a simulated clock |
 | `test_pursuit_node.py` | The Python node's parameters and message fields |

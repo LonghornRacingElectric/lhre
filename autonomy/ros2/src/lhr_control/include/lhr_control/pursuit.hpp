@@ -58,7 +58,7 @@ struct PursuitTarget
   double curvature;
 };
 
-// One drive command. A stop has no target.
+// One drive command. A stop has no target and holds the last steering angle.
 struct PursuitCommand
 {
   double speed = 0.0;
@@ -130,6 +130,7 @@ private:
   bool have_odom_ = false;
   double lookahead_;
   double previous_speed_ = 0.0;
+  double last_steering_ = 0.0;
   // No status at all means no mission manager: run freely.
   bool have_status_ = false;
   bool driving_ = false;
