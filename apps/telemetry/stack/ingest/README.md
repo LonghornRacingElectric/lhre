@@ -72,8 +72,9 @@ its password is correct or empty. So set the password on the server first.
    docker logs --tail 20 mosquitto
    ```
 
-3. On the car, install the new `publishd` through the
-   [updater](../../../BEVO/updater/README.md), and the new `dashd` by hand.
+3. On the car, do the steps in
+   [Start to use signatures on a car](../../../BEVO/updater/README.md#start-to-use-signatures-on-a-car).
+   The updater installs the new `publishd`. The bundle installs the new `dashd`.
 4. On the car, add the password to `/etc/default/bevo-telemetry` as
    `BEVO_MQTT_PASSWORD=<password>`. Let only root read the file:
    `sudo chmod 600 /etc/default/bevo-telemetry`.
