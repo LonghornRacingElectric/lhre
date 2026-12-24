@@ -111,6 +111,56 @@ def test_go_skips_the_hold():
     assert mm.state == 'DRIVING'
 
 
+def _wait_for_go(core):
+    """Run OFF -> READY and show that the car then waits there."""
+    core.on_centerline(1)
+    core.tick(0)
+    assert core.state == 'READY'
+    core.tick(0)
+    assert core.state == 'READY'
+
+
+def test_a_go_before_ready_does_not_start_the_car():
+    mm = MissionCore(MissionConfig(auto_go=False))
+    mm.on_go(True)
+    _wait_for_go(mm)
+    # The operator sends it again, now that the car is ready.
+    mm.on_go(True)
+    mm.tick(0)
+    assert mm.state == 'DRIVING'
+
+
+def test_a_second_go_does_not_start_the_car_after_a_reset():
+    mm = MissionCore(MissionConfig(auto_go=False))
+    _wait_for_go(mm)
+    mm.on_go(True)
+    mm.tick(0)
+    mm.on_go(True)
+    mm.tick(0)
+    assert mm.state == 'DRIVING'
+    mm.on_emergency(True)
+    mm.tick(0)
+    assert mm.state == 'EMERGENCY'
+    mm.on_go(True)
+    mm.on_reset(True)
+    mm.tick(0)
+    assert mm.state == 'OFF'
+    _wait_for_go(mm)
+
+
+def test_a_go_that_meets_an_emergency_does_not_start_the_car_after_a_reset():
+    mm = MissionCore(MissionConfig(auto_go=False))
+    _wait_for_go(mm)
+    mm.on_go(True)
+    mm.on_emergency(True)
+    mm.tick(0)
+    assert mm.state == 'EMERGENCY'
+    mm.on_reset(True)
+    mm.tick(0)
+    assert mm.state == 'OFF'
+    _wait_for_go(mm)
+
+
 def test_a_clock_that_goes_back_holds_ready():
     # Sim time restarting reads as a negative wait, never as the hold passed.
     mm = MissionCore(MissionConfig(ready_hold_sec=5.0))

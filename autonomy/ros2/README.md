@@ -636,7 +636,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/sensor/wheel_speeds` | `sensor_msgs/JointState` | Per-wheel speeds (rad/s), names `fl`/`fr`/`rl`/`rr`. From `inertial_sim` or the Gazebo FMU in EKF mode. |
 | `/lhr/control/lookahead` | `visualization_msgs/Marker` | Debug: lookahead target point |
 | `/lhr/mission/status` | `std_msgs/String` | Driverless system status (`OFF`, `READY`, `DRIVING`, `FINISHED`, `EMERGENCY`) |
-| `/lhr/mission/go` | `std_msgs/Bool` | Go signal — triggers Ready → Driving transition |
+| `/lhr/mission/go` | `std_msgs/Bool` | Go signal: triggers Ready → Driving. Ignored in every other state |
 | `/lhr/mission/complete` | `std_msgs/Bool` | Every tick: the mission is complete. The car brakes in Driving until it stops, then goes Finished |
 | `/lhr/mission/emergency` | `std_msgs/Bool` | Emergency stop: triggers Ready/Driving → Emergency. `safety_node` publishes it every tick while tripped |
 | `/lhr/safety/heartbeat` | `std_msgs/UInt32` | Counter that advances only while every safety check passes and no trip is latched |
@@ -894,7 +894,7 @@ The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/
 #### Sending commands (manual go/emergency/reset)
 
 ```bash
-# Go signal (when auto_go is false):
+# Go signal (when auto_go is false). Send it in READY, other states ignore it:
 ros2 topic pub --once /lhr/mission/go std_msgs/msg/Bool "{data: true}"
 
 # Emergency stop:

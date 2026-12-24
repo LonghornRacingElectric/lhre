@@ -166,6 +166,67 @@ TEST(StateMachine, ReadyWaitsForGoWithoutAutoGo)
   EXPECT_EQ(mm.state(), State::DRIVING);
 }
 
+// OFF -> READY, then the car waits there for a go.
+void wait_for_go(MissionCore & mm)
+{
+  mm.on_centerline(1);
+  mm.tick(0);
+  ASSERT_EQ(mm.state(), State::READY);
+  mm.tick(0);
+  ASSERT_EQ(mm.state(), State::READY);
+}
+
+MissionCore make_manual_go()
+{
+  MissionConfig config;
+  config.auto_go = false;
+  return MissionCore(config);
+}
+
+TEST(StateMachine, AGoBeforeReadyDoesNotStartTheCar)
+{
+  MissionCore mm = make_manual_go();
+  mm.on_go(true);
+  wait_for_go(mm);
+  // The operator sends it again, now that the car is ready.
+  mm.on_go(true);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::DRIVING);
+}
+
+TEST(StateMachine, ASecondGoDoesNotStartTheCarAfterAReset)
+{
+  MissionCore mm = make_manual_go();
+  wait_for_go(mm);
+  mm.on_go(true);
+  mm.tick(0);
+  mm.on_go(true);
+  mm.tick(0);
+  ASSERT_EQ(mm.state(), State::DRIVING);
+  mm.on_emergency(true);
+  mm.tick(0);
+  ASSERT_EQ(mm.state(), State::EMERGENCY);
+  mm.on_go(true);
+  mm.on_reset(true);
+  mm.tick(0);
+  ASSERT_EQ(mm.state(), State::OFF);
+  wait_for_go(mm);
+}
+
+TEST(StateMachine, AGoThatMeetsAnEmergencyDoesNotStartTheCarAfterAReset)
+{
+  MissionCore mm = make_manual_go();
+  wait_for_go(mm);
+  mm.on_go(true);
+  mm.on_emergency(true);
+  mm.tick(0);
+  ASSERT_EQ(mm.state(), State::EMERGENCY);
+  mm.on_reset(true);
+  mm.tick(0);
+  ASSERT_EQ(mm.state(), State::OFF);
+  wait_for_go(mm);
+}
+
 TEST(StateMachine, GoSkipsTheHold)
 {
   MissionCore mm = make("autocross", 5.0);
