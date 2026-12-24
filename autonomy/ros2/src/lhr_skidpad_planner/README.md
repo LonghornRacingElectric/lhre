@@ -10,6 +10,12 @@ Python planner's parameters, topics, and quality of service.
 The planner publishes the path and status every 50 ms.
 It reports acquisition progress every 5 s.
 
+The first fit starts from the staging rule: the foremost point of the car is
+15 m behind the timing line. `SkidpadShell` reads this point from the vehicle
+files. It is the front of the body or of the front wheels, whichever is
+further forward. The planner rejects a layout that is more than
+`fit_max_offset_m` (default 1.5 m) from this position.
+
 ## Run the C++ component
 
 From `autonomy/ros2`, build and test the package in the ROS 2 workspace.

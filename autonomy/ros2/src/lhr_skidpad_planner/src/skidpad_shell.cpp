@@ -116,9 +116,7 @@ SkidpadShell::SkidpadShell(const rclcpp::NodeOptions & options)
     declare_parameter("cone_topic", std::string("/lhr/sensor/cones_detected"));
   const auto color_topic = declare_parameter("color_topic", std::string{});
   const auto vehicle = lhr_vehicle::load_vehicle();
-  config.nose_m = std::max(
-    vehicle.chassis_center_x_m() + vehicle.body_length_m / 2.0,
-    vehicle.wheelbase_m + vehicle.wheel_radius_m);
+  config.nose_m = std::max(vehicle.body_front_x_m(), vehicle.wheelbase_m + vehicle.wheel_radius_m);
   core_ = std::make_unique<SkidpadCore>(config);
 
   using nav_msgs::msg::Odometry;
