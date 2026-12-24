@@ -5,9 +5,11 @@
 // discovery.
 #include <gtest/gtest.h>
 #include <rcl/time.h>
+#include <rcutils/time.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -25,6 +27,20 @@
 #include <vector>
 
 #include "lhr_mission_manager/mission_shell.hpp"
+
+// The log throttles read the steady clock through a function of librcutils. The definition in the
+// test program replaces it, so a test can move the clock on and does not have to wait.
+namespace
+{
+std::atomic<std::int64_t> skipped_ns{0};
+void skip(std::chrono::nanoseconds time) { skipped_ns += time.count(); }
+}  // namespace
+rcutils_ret_t rcutils_steady_time_now(rcutils_time_point_value_t * now)
+{
+  *now = std::chrono::nanoseconds(std::chrono::steady_clock::now().time_since_epoch()).count();
+  *now += skipped_ns;
+  return RCUTILS_RET_OK;
+}
 
 namespace lhr_mission_manager
 {
@@ -397,19 +413,24 @@ TEST_F(MissionShellTest, ANanKeepsThePoseOrTheSpeed)
   shell.on_odom(odom(1.0, 2.0, 0.5, 3.0, 4.0));
   EXPECT_EQ(warnings(testing::internal::GetCapturedStderr()), 0);
   const double nan = std::numeric_limits<double>::quiet_NaN();
-  // The second bad sample comes inside the 5 s of the throttle.
+  // The second bad sample comes 4 s after the first one, inside the 5 s of the throttle.
   testing::internal::CaptureStderr();
   shell.on_odom(odom(nan, 2.0, 0.5, 6.0));
   EXPECT_FALSE(shell.core().odom_finite());
   ASSERT_TRUE(shell.core().pose());
   EXPECT_EQ(shell.core().pose()->x, 1.0);
   EXPECT_EQ(shell.core().current_speed(), 6.0);
+  skip(std::chrono::seconds{4});
   shell.on_odom(odom(7.0, 2.0, 0.5, nan));
   EXPECT_FALSE(shell.core().odom_finite());
   EXPECT_EQ(shell.core().pose()->x, 7.0);
   EXPECT_EQ(shell.core().current_speed(), 6.0);
   shell.on_odom(odom(8.0, 2.0, 0.5, 1.0));
   EXPECT_TRUE(shell.core().odom_finite());
+  EXPECT_EQ(warnings(testing::internal::GetCapturedStderr()), 1);
+  skip(std::chrono::seconds{2});
+  testing::internal::CaptureStderr();
+  shell.on_odom(odom(nan, 2.0, 0.5, 1.0));
   EXPECT_EQ(warnings(testing::internal::GetCapturedStderr()), 1);
 }
 

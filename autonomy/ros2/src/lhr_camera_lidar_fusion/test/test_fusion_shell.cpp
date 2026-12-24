@@ -1,7 +1,9 @@
 #include <gtest/gtest.h>
+#include <rcutils/time.h>
 
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <limits>
@@ -15,6 +17,20 @@
 #include <vector>
 
 #include "lhr_camera_lidar_fusion/fusion_shell.hpp"
+
+// The log throttles read the system clock through a function of librcutils. The definition in the
+// test program replaces it, so a test can move the clock on and does not have to wait.
+namespace
+{
+std::atomic<std::int64_t> skipped_ns{0};
+void skip(std::chrono::nanoseconds time) { skipped_ns += time.count(); }
+}  // namespace
+rcutils_ret_t rcutils_system_time_now(rcutils_time_point_value_t * now)
+{
+  *now = std::chrono::nanoseconds(std::chrono::system_clock::now().time_since_epoch()).count();
+  *now += skipped_ns;
+  return RCUTILS_RET_OK;
+}
 
 namespace lhr_camera_lidar_fusion
 {
@@ -116,8 +132,8 @@ std::size_t count(const std::string & text, const std::string & word)
   return found;
 }
 
-// Keep this test first in the file. A throttle belongs to its log statement, so a test that logs
-// before this one would hide these warnings.
+// A throttle belongs to its log statement, so a test that logs before this one would hide these
+// warnings. This test moves the clock on first.
 TEST_F(FusionShellTest, DroppedConesAndOtherWarningsHaveTheirOwnThrottles)
 {
   FusionShell shell(sim_time());
@@ -129,10 +145,12 @@ TEST_F(FusionShellTest, DroppedConesAndOtherWarningsHaveTheirOwnThrottles)
   malformed->markers[0].header.frame_id = "base_link";
   auto no_frame = image(11);
   no_frame->header.frame_id.clear();
+  skip(std::chrono::seconds{6});
   ::testing::internal::CaptureStderr();
   shell.on_map(malformed);
   shell.on_map(dropped);
   // These come within the 5 s of both throttles.
+  skip(std::chrono::seconds{4});
   shell.on_image(no_frame);
   shell.on_map(malformed);
   shell.on_map(dropped);
@@ -140,6 +158,13 @@ TEST_F(FusionShellTest, DroppedConesAndOtherWarningsHaveTheirOwnThrottles)
   EXPECT_EQ(count(log, "Rejecting malformed LiDAR map snapshot"), 1U) << log;
   EXPECT_EQ(count(log, "Dropped 1 cones with a NaN or an infinite position."), 1U) << log;
   EXPECT_EQ(count(log, "Fusion requires positive image stamps"), 0U) << log;
+  skip(std::chrono::seconds{2});
+  ::testing::internal::CaptureStderr();
+  shell.on_map(malformed);
+  shell.on_map(dropped);
+  const auto later = ::testing::internal::GetCapturedStderr();
+  EXPECT_EQ(count(later, "Rejecting malformed LiDAR map snapshot"), 1U) << later;
+  EXPECT_EQ(count(later, "Dropped 1 cones with a NaN or an infinite position."), 1U) << later;
 }
 
 TEST_F(FusionShellTest, DeclaresAllDefaultsAndTypes)
