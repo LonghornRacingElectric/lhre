@@ -16,6 +16,7 @@
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
+  <test_depend>ament_index_python</test_depend>
   <!-- test_parity.py replays a bag with lhr_cpp.parity. -->
   <test_depend>lhr_cpp</test_depend>
   <test_depend>rosbag2_py</test_depend>

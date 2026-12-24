@@ -64,6 +64,13 @@ TEST(GroundPlane, RecoversSlopesAndOffset)
   EXPECT_NEAR(plane.height_above({4.0, 1.0, 0.08 - 0.01 + 0.05 + 0.3}), 0.3, 1e-3);
 }
 
+TEST(GroundPlane, HeightsAreNormalToThePlane)
+{
+  // A slope of 3 in 4: a point 1 m above it is 0.8 m from it.
+  const GroundPlane slope{0.75, 0.0, 0.0, 3, 3, GroundFitReason::ok};
+  EXPECT_NEAR(slope.height_above({4.0, 9.0, 4.0}), 0.8, 1e-12);
+}
+
 TEST(GroundPlane, EmptyAndSparseScansHaveNoCoefficients)
 {
   const auto empty = fit({});
@@ -75,13 +82,17 @@ TEST(GroundPlane, EmptyAndSparseScansHaveNoCoefficients)
   EXPECT_EQ(fit(ground(0.0, 0.0, 0.0, 5)).reason, GroundFitReason::too_few_points);
 }
 
-TEST(GroundPlane, CandidatesOnOneLineAreDegenerate)
+TEST(GroundPlane, CandidatesOnOneLineOrANarrowStripAreDegenerate)
 {
-  std::vector<Point> line;
-  for (int i = 0; i < 400; ++i) {
-    line.push_back({3.0 + 0.025 * i, 2.0, 0.0});
+  // A strip 0.2 m wide has a least-squares plane, but a few centimeters of noise can tilt it.
+  for (const double width : {0.0, 0.2}) {
+    SCOPED_TRACE(width);
+    std::vector<Point> strip;
+    for (int i = 0; i < 400; ++i) {
+      strip.push_back({3.0 + 0.025 * i, 2.0 + width * (i % 2), 0.0});
+    }
+    EXPECT_EQ(fit(strip).reason, GroundFitReason::degenerate);
   }
-  EXPECT_EQ(fit(line).reason, GroundFitReason::degenerate);
 }
 
 TEST(GroundPlane, TrimsLeaveTooFewInliersOnTwoLevels)
@@ -94,6 +105,24 @@ TEST(GroundPlane, TrimsLeaveTooFewInliersOnTwoLevels)
   EXPECT_EQ(fit(points).reason, GroundFitReason::too_few_inliers);
 }
 
+TEST(GroundPlane, OneTrimPassRemovesTheReturnsOfAWall)
+{
+  // The wall is at 10 m on one side. Its returns tilt the first fit, but not the second.
+  auto points = ground(0.0, 0.0, 0.0);
+  const auto on_ground = static_cast<std::int64_t>(points.size());
+  for (int i = 0; i < 40; ++i) {
+    points.push_back({10.0, -2.0 + 0.1 * i, 0.25});
+  }
+  GroundFitConfig config;
+  config.trim_passes = 1;
+  const auto plane = fit(points, config, kNoCar);
+  EXPECT_EQ(plane.reason, GroundFitReason::ok);
+  EXPECT_EQ(plane.candidates, on_ground + 40);
+  EXPECT_EQ(plane.inliers, on_ground);
+  EXPECT_NEAR(plane.slope_x, 0.0, 1e-12);
+  EXPECT_NEAR(plane.height, 0.0, 1e-12);
+}
+
 TEST(GroundPlane, RejectsImplausibleTiltAndOffsetAtTheirLimits)
 {
   GroundFitConfig wide;
@@ -102,6 +131,7 @@ TEST(GroundPlane, RejectsImplausibleTiltAndOffsetAtTheirLimits)
   EXPECT_EQ(tilted.reason, GroundFitReason::tilt);
   EXPECT_NEAR(tilted.pitch(), 8.0 * std::numbers::pi / 180.0, 1e-9);
   EXPECT_EQ(fit(ground(0.0, 0.0, 0.2)).reason, GroundFitReason::offset);
+  EXPECT_EQ(fit(ground(0.0, 0.0, -0.2)).reason, GroundFitReason::offset);
   EXPECT_EQ(fit(ground(0.0, 0.0, 0.14)).reason, GroundFitReason::ok);
   EXPECT_EQ(fit(ground(0.0, 0.0, -0.14)).reason, GroundFitReason::ok);
 }

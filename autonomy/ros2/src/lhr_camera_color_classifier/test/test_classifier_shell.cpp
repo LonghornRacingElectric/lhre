@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <rclcpp/rclcpp.hpp>
@@ -35,8 +36,8 @@ sensor_msgs::msg::Image::SharedPtr frame()
 }
 
 // Width, height and step all differ, and the padding is blue too, so a shell that mixes them up
-// changes the output. A blue block of 10 x 8 pixels is the only region.
-sensor_msgs::msg::Image::SharedPtr padded_frame()
+// changes the output. A blue block of 10 x 8 pixels is the only region. Without it, all is white.
+sensor_msgs::msg::Image::SharedPtr padded_frame(bool with_block = true)
 {
   auto msg = std::make_shared<sensor_msgs::msg::Image>();
   msg->header.frame_id = "zed2i_left_camera_optical_frame";
@@ -49,7 +50,7 @@ sensor_msgs::msg::Image::SharedPtr padded_frame()
   msg->is_bigendian = 1U;
   for (int row = 0; row < 24; ++row) {
     for (int column = 0; column < 43; ++column) {
-      const bool block = row >= 12 && row < 20 && column >= 6 && column < 16;
+      const bool block = with_block && row >= 12 && row < 20 && column >= 6 && column < 16;
       const std::uint8_t other = block || column >= 40 ? 0 : 255;
       msg->data.insert(msg->data.end(), {255, other, other});
     }
@@ -65,9 +66,11 @@ lhr_perception_common::ImageView padded_view(const sensor_msgs::msg::Image & msg
 
 constexpr char kImageTopic[] = "/classifier_shell_test/image_rect";
 constexpr char kDebugTopic[] = "/classifier_shell_test/debug_image";
+constexpr char kClockTopic[] = "/classifier_shell_test/clock";
 
 // The real node and a peer on its topics. Both use intra-process messages, so send() delivers
-// everything without a wait for DDS discovery.
+// everything without a wait for DDS discovery. The node is on sim time, as in Gazebo, and gets no
+// clock message. Its clock stays at 0, so a use of that clock shows.
 class ClassifierShellIo
 {
 public:
@@ -98,11 +101,13 @@ private:
   static rclcpp::NodeOptions options(const std::vector<rclcpp::Parameter> & parameters)
   {
     rclcpp::NodeOptions result;
-    result.use_global_arguments(false).use_intra_process_comms(true);
+    result.use_global_arguments(false).use_intra_process_comms(true).use_clock_thread(false);
     result.arguments(
       {"--ros-args", "-r", std::string("/lhr/sensor/zed2i/left/image_rect:=") + kImageTopic, "-r",
-       std::string("/lhr/perception/cone_colors/debug_image:=") + kDebugTopic});
+       std::string("/lhr/perception/cone_colors/debug_image:=") + kDebugTopic, "-r",
+       std::string("/clock:=") + kClockTopic});
     result.parameter_overrides(parameters);
+    result.append_parameter_override("use_sim_time", true);
     return result;
   }
 
@@ -125,7 +130,13 @@ std::size_t count(const std::string & text, const std::string & word)
 class ClassifierShellTest : public ::testing::Test
 {
 protected:
-  static void SetUpTestSuite() { rclcpp::init(0, nullptr); }
+  static void SetUpTestSuite()
+  {
+    // Another run of this file on the same ROS domain uses the same topics. Without discovery, the
+    // two processes do not find each other. Intra-process messages do not need it.
+    ASSERT_EQ(setenv("ROS_AUTOMATIC_DISCOVERY_RANGE", "OFF", 1), 0);
+    rclcpp::init(0, nullptr);
+  }
   static void TearDownTestSuite() { rclcpp::shutdown(); }
 };
 
@@ -269,8 +280,14 @@ TEST_F(ClassifierShellTest, PublishesTheCoresImageForEachFrame)
   EXPECT_EQ(io.received[0].encoding, "rgb8");
   EXPECT_EQ(io.received[0].is_bigendian, 0U);
   EXPECT_EQ(io.received[0].data, expected);
-  io.send(*msg);
-  EXPECT_EQ(io.received.size(), 2U);
+  // The next frame has its own header, and nothing of the frame before it stays.
+  const auto white = padded_frame(false);
+  white->header.frame_id = "next_frame";
+  white->header.stamp.sec = 124;
+  io.send(*white);
+  ASSERT_EQ(io.received.size(), 2U);
+  EXPECT_EQ(io.received[1].header, white->header);
+  EXPECT_EQ(io.received[1].data, std::vector<std::uint8_t>(40U * 24U * 3U, 255U));
 }
 
 TEST_F(ClassifierShellTest, ParametersChangeThePublishedImage)
@@ -294,6 +311,8 @@ TEST_F(ClassifierShellTest, ParametersChangeThePublishedImage)
 TEST_F(ClassifierShellTest, DropsMalformedFramesWithOneWarningAndKeepsRunning)
 {
   ClassifierShellIo io;
+  io.send(*frame());
+  ASSERT_EQ(io.received.size(), 1U);
   std::vector<std::string> errors;
   ::testing::internal::CaptureStderr();
   for (const auto & change : std::vector<std::function<void(sensor_msgs::msg::Image &)>>{
@@ -310,14 +329,21 @@ TEST_F(ClassifierShellTest, DropsMalformedFramesWithOneWarningAndKeepsRunning)
   }
   const auto log = ::testing::internal::GetCapturedStderr();
   ASSERT_EQ(errors.size(), 4U) << "a malformed frame was accepted";
-  EXPECT_TRUE(io.received.empty());
+  EXPECT_EQ(io.received.size(), 1U) << "a malformed frame gave an image";
   EXPECT_EQ(count(log, errors[0]), 1U) << log;
   // The next three come within the 5 s of the throttle.
   for (std::size_t i = 1; i < errors.size(); ++i) {
     EXPECT_EQ(count(log, errors[i]), 0U) << log;
   }
-  io.send(*frame());
-  EXPECT_EQ(io.received.size(), 1U);
+  // The next good frame has another size and content, so nothing of the frames before it can stay.
+  const auto next = padded_frame();
+  io.send(*next);
+  ASSERT_EQ(io.received.size(), 2U);
+  EXPECT_EQ(io.received[1].header, next->header);
+  EXPECT_EQ(io.received[1].width, 40U);
+  EXPECT_EQ(io.received[1].height, 24U);
+  EXPECT_EQ(io.received[1].step, 120U);
+  EXPECT_EQ(io.received[1].data, debug_image(padded_view(*next), ClassifierConfig{}));
 }
 
 }  // namespace
