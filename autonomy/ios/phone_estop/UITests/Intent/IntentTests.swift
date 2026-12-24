@@ -1,0 +1,66 @@
+import AppIntentsTesting
+import EstopCore
+import XCTest
+
+/// The Stop intent, which the Action Button runs. The simulator has no Action
+/// Button, so these tests start the intent like iOS does, without the button.
+/// They have their own target because AppIntentsTesting needs iOS 27.
+final class IntentTests: AppTestCase {
+    override func setUp() async throws {
+        try await super.setUp()
+        // An intent that starts the app has only the saved address.
+        enterAddress()
+    }
+
+    func testWithTheAppInFront() async throws {
+        armAndGo()
+        let isConfirmed = try await runStop("in front")
+        XCTAssert(isConfirmed)
+        expectState("STOPPED")
+        XCTAssertEqual(kinds.suffix(2), [.stop, .hello])
+    }
+
+    func testWithTheAppInTheBackground() async throws {
+        XCUIDevice.shared.press(.home)
+        sleep(5)
+        let isConfirmed = try await runStop("in the background")
+        XCTAssert(isConfirmed)
+        XCTAssertNotEqual(app.state, .runningForeground, "the intent opened the app")
+        XCTAssertEqual(kinds.last, .stop)
+    }
+
+    func testWithTheAppNotRunning() async throws {
+        app.terminate()
+        let isConfirmed = try await runStop("not running")
+        XCTAssert(isConfirmed)
+        XCTAssertNotEqual(app.state, .runningForeground, "the intent opened the app")
+        XCTAssertEqual(kinds.last, .stop)
+    }
+
+    /// The intent tells the operator, and the app goes on with the Stop.
+    func testWithNoAnswerFromBevo() async throws {
+        app.terminate()
+        bevo.setAnswers(false)
+        let isConfirmed = try await runStop("no answer")
+        XCTAssertFalse(isConfirmed)
+        bevo.setAnswers(true)
+        let state = bevo.change { $0.stopCar(.linkLost); return $0.epoch }
+        sleep(1)
+        XCTAssertGreaterThan(bevo.change { $0.epoch }, state, "no STOP after the intent")
+    }
+
+    private func runStop(_ name: String) async throws -> Bool {
+        let bundle = Bundle(for: Self.self).bundleIdentifier!.replacing(".intenttests", with: "")
+        let intent = IntentDefinitions(bundleIdentifier: bundle).intents["StopIntent"].makeIntent()
+        let start = PhoneLink.clock()
+        let result = try await intent.run()
+        let end = PhoneLink.clock()
+        let first = bevo.change { bevo in
+            zip(bevo.received, bevo.receivedAt).first { $0.0.kind == .stop && $0.1 > start }?.1
+        }
+        print("⏱ Stop intent, app \(name): the first STOP after "
+              + "\(first.map { "\(($0 - start) / .ms(1)) ms" } ?? "-"),"
+              + " the result after \((end - start) / .ms(1)) ms")
+        return try result.value
+    }
+}

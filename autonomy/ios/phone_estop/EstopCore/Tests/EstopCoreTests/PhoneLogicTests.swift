@@ -1,0 +1,313 @@
+import EstopCore
+import Foundation
+import Testing
+
+/// What the phone sends: the first table of "What the app must do" and its list.
+struct PhoneLogicTests {
+    let pair = Pair()
+
+    @Test func anOpenAppSendsHelloAt20Hz() {
+        let first = pair.exchange()
+        #expect(first.kind == .hello && first.challenge == Wire.noChallenge && first.holdMs == 0)
+        let packets = pair.run(1000)
+        #expect(packets.count == 20)
+        #expect(packets.allSatisfy { $0.kind == .hello && $0.epoch == 0 && $0.action == 0 })
+        #expect(packets.map(\.phoneMs) == (1...20).map { $0 * 50 })
+        #expect(packets.map(\.seq) == Array(1...20))
+        #expect(packets.allSatisfy { $0.holdMs == 50 && $0.session == 77 })
+    }
+
+    @Test func aLateTimerDoesNotLowerTheRate() {
+        pair.run(1000)
+        let before = pair.phone.due
+        _ = try? pair.phone.nextPacket(at: before + .ms(9))
+        #expect(pair.phone.due == before + .ms(50))
+        // After a long freeze it sends one packet, not all the missing ones.
+        _ = try? pair.phone.nextPacket(at: before + .ms(5000))
+        #expect(pair.phone.due == before + .ms(5050))
+    }
+
+    @Test func eachPacketReturnsTheNewestChallenge() {
+        pair.run(200)
+        let newest = pair.phone.status!.challenge
+        #expect(pair.exchange().challenge == newest)
+        #expect(pair.exchange().challenge == newest + 1)
+    }
+
+    @Test func armThenHeartbeat() {
+        pair.run(200)
+        let epoch = pair.phone.status!.epoch
+        #expect(pair.slideArm())
+        let arm = pair.exchange()
+        #expect(arm.kind == .arm && arm.epoch == epoch && arm.action == 1)
+        #expect(pair.phone.mode == .holding)
+        let packets = pair.run(500)
+        #expect(packets.allSatisfy { $0.kind == .heartbeat && $0.epoch == 0 && $0.action == 1 })
+        #expect(packets.count == 10)
+    }
+
+    @Test func armRepeatsWithTheEpochOfThePress() {
+        pair.run(200)
+        let epoch = pair.phone.status!.epoch
+        #expect(pair.slideArm())
+        pair.isLinked = false
+        let packets = pair.run(1000)
+        #expect(packets.allSatisfy { $0.kind == .arm && $0.epoch == epoch && $0.action == 1 })
+        #expect(packets.count == 21)
+    }
+
+    @Test(arguments: [Kind.arm, .go])
+    func aPressWithoutAnAnswerEndsAfter2Seconds(kind: Kind) {
+        pair.bevo.maxAgeMs = 5000
+        pair.bevo.mission = .ready
+        if kind == .arm { pair.run(200); pair.slideArm() } else { pair.arm(); pair.pressGo() }
+        pair.isLinked = false
+        let kinds = pair.run(3000).map(\.kind)
+        #expect(kinds.count { $0 == kind } == 41)
+        #expect(Set(kinds.dropFirst(41)) == [kind == .arm ? .hello : .heartbeat])
+        #expect(pair.phone.notice == .noAnswer(kind))
+    }
+
+    @Test(arguments: Refusal.allCases.filter { $0 != .none })
+    func aRefusalEndsTheArm(refusal: Refusal) {
+        pair.run(200)
+        pair.bevo.refuseWith = refusal
+        pair.slideArm()
+        pair.exchange()
+        #expect(pair.phone.mode == .idle)
+        #expect(pair.phone.notice == .refused(.arm, refusal))
+        #expect(pair.exchange().kind == .hello)
+    }
+
+    @Test func aRefusedGoKeepsTheHold() {
+        pair.arm()
+        pair.pressGo()  // the mission is unknown
+        #expect(pair.exchange().kind == .go)
+        #expect(pair.phone.notice == .refused(.go, .notReady))
+        #expect(pair.exchange().kind == .heartbeat)
+    }
+
+    @Test func goThenHeartbeat() {
+        pair.bevo.mission = .ready
+        pair.arm()
+        let epoch = pair.phone.status!.epoch
+        #expect(pair.pressGo())
+        let go = pair.exchange()
+        #expect(go.kind == .go && go.epoch == epoch && go.action == 2)
+        #expect(pair.phone.status?.state == .go)
+        #expect(pair.exchange().kind == .heartbeat)
+    }
+
+    @Test func aStopIsABurstAndThenGoesOn() {
+        pair.arm()
+        pair.isLinked = false
+        let start = pair.ms
+        pair.phone.pressStop(at: pair.now)
+        let packets = pair.run(1000)
+        #expect(packets.allSatisfy { $0.kind == .stop && $0.action == 2 && $0.epoch == 0 })
+        #expect(packets.prefix(12).map { Int($0.phoneMs) - start }
+                == [0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 230, 280])
+        #expect(pair.phone.mode == .stopping)
+        pair.isLinked = true
+        pair.run(100)
+        #expect(pair.phone.mode == .idle)
+        #expect(pair.phone.notice == .stopConfirmed(afterMs: 1030))
+        #expect(pair.exchange().kind == .hello)
+    }
+
+    @Test func aPressDoesNotWaitForTheNextPeriod() {
+        pair.arm()
+        pair.ms += 7
+        pair.phone.pressStop(at: pair.now)
+        #expect(pair.phone.due == pair.now)
+    }
+
+    @Test func stopWorksInEachModeAndWithNoStatus() {
+        for prepare in [{ _ in }, { $0.run(200) }, { $0.arm() }, { $0.go() }] as [(Pair) -> Void] {
+            let pair = Pair()
+            prepare(pair)
+            pair.phone.pressStop(at: pair.now)
+            #expect(pair.exchange().kind == .stop)
+            #expect(pair.bevo.state == .stopped && pair.bevo.reason == .stop)
+        }
+    }
+
+    @Test func aStatusFromBeforeThePressDoesNotConfirmTheStop() throws {
+        pair.run(300)  // the car is stopped already
+        let late = pair.bevo.answer(try pair.phone.nextPacket(at: pair.now))!
+        pair.phone.pressStop(at: pair.now)
+        pair.phone.receive(late.bytes, at: pair.now)
+        #expect(pair.phone.mode == .stopping)
+    }
+
+    @Test func onlyAStoppedStateConfirmsAStop() throws {
+        pair.arm()
+        pair.phone.pressStop(at: pair.now)
+        var status = pair.bevo.answer(try pair.phone.nextPacket(at: pair.now))!
+        status.state = .armed
+        pair.phone.receive(status.bytes, at: pair.now)
+        #expect(pair.phone.mode == .stopping)
+    }
+
+    @Test func aLateRefusalOfTheLastArmDoesNotEndTheNextOne() throws {
+        pair.run(200)
+        pair.bevo.refuseWith = .notSteady
+        pair.slideArm()
+        let first = pair.bevo.answer(try pair.phone.nextPacket(at: pair.now))!
+        pair.ms += 50
+        let second = pair.bevo.answer(try pair.phone.nextPacket(at: pair.now))!
+        pair.phone.receive(first.bytes, at: pair.now)
+        #expect(pair.phone.mode == .idle)
+        #expect(pair.slideArm())
+        pair.phone.receive(second.bytes, at: pair.now)
+        #expect(pair.phone.mode == .arming)
+    }
+
+    @Test(arguments: [StopReason.stop, .linkLost, .boot, .clock])
+    func whenBevoStopsTheCarTheHoldEnds(reason: StopReason) {
+        pair.go()
+        pair.bevo.stopCar(reason, by: "sam")
+        #expect(pair.exchange().kind == .heartbeat)
+        #expect(pair.phone.mode == .idle)
+        #expect(pair.run(1000).allSatisfy { $0.kind == .hello })
+    }
+
+    // MARK: - The epoch of the screen
+
+    @Test func aPressOnAnOldScreenSendsNothing() {
+        pair.run(200)
+        let shown = pair.phone.status!.epoch
+        pair.bevo.stopCar(.stop, by: "sam")
+        pair.run(50)
+        let started = pair.phone.slideArm(shownEpoch: shown, at: pair.now)
+        #expect(!started)
+        #expect(pair.phone.notice == .screenChanged)
+        #expect(pair.run(200).allSatisfy { $0.kind == .hello })
+    }
+
+    @Test func aStopFromSomebodyElseEndsAnArmOnItsWay() {
+        pair.run(200)
+        pair.slideArm()
+        pair.bevo.stopCar(.stop, by: "sam")
+        #expect(pair.exchange().epoch == pair.bevo.epoch - 1)
+        #expect(pair.phone.notice == .refused(.arm, .epoch))
+        #expect(pair.bevo.state == .stopped)
+    }
+
+    // MARK: - When a press is not offered
+
+    @Test func armAndGoNeedAFreshScreen() {
+        #expect(!pair.slideArm() && !pair.pressGo())
+        pair.run(200)
+        pair.ms += 301
+        #expect(!pair.slideArm())
+        pair.arm()
+        pair.ms += 301
+        #expect(!pair.pressGo())
+    }
+
+    @Test func armNeedsTheFlagFromBevo() {
+        pair.bevo.canArm = false
+        pair.run(200)
+        #expect(!pair.slideArm())
+    }
+
+    @Test func armAndGoNeedTheRightMode() {
+        pair.run(200)
+        #expect(!pair.pressGo())
+        pair.arm()
+        #expect(!pair.slideArm())
+        pair.phone.pressStop(at: pair.now)
+        #expect(!pair.slideArm() && !pair.pressGo())
+    }
+
+    // MARK: - The app is not in front, or the phone is on a call
+
+    @Test(arguments: [Block.notInFront, .onCall])
+    func aBlockEndsTheHoldAndItsEndDoesNotBringItBack(block: Block) {
+        pair.go()
+        pair.phone.setBlock(block, at: pair.now)
+        #expect(pair.phone.notice == .holdEnded(block))
+        #expect(pair.run(200).allSatisfy { $0.kind == .hello })
+        #expect(!pair.slideArm())
+        pair.phone.setBlock(nil, at: pair.now)
+        #expect(pair.run(200).allSatisfy { $0.kind == .hello })
+        #expect(pair.phone.notice == .holdEnded(block))
+    }
+
+    @Test func aBlockEndsAnArmOnItsWay() {
+        pair.run(200)
+        pair.slideArm()
+        pair.phone.setBlock(.notInFront, at: pair.now)
+        #expect(pair.exchange().kind == .hello)
+    }
+
+    @Test func aBlockDoesNotEndAStop() {
+        pair.arm()
+        pair.isLinked = false
+        pair.phone.pressStop(at: pair.now)
+        pair.phone.setBlock(.notInFront, at: pair.now)
+        #expect(pair.run(500).allSatisfy { $0.kind == .stop })
+        pair.phone.setBlock(.onCall, at: pair.now)
+        pair.phone.pressStop(at: pair.now)
+        #expect(pair.exchange().kind == .stop)
+    }
+
+    // MARK: - Which status counts
+
+    @Test func itIgnoresAStatusThatIsNotForIt() {
+        pair.run(200)
+        let good = pair.phone.status!
+        let changes: [(inout StatusPacket) -> Void] = [
+            { $0.phoneID ^= 1; $0.seq += 1 }, { $0.session += 1; $0.seq += 1 },
+            { _ in },  // the same again
+            { $0.seq -= 1 },  // an older one
+            { $0.seq += 50 },  // never sent
+        ]
+        _ = try? pair.phone.nextPacket(at: pair.now)  // so that seq + 1 exists
+        for change in changes {
+            var status = good
+            status.state = .go
+            status.flags = .active
+            change(&status)
+            pair.phone.receive(status.bytes, at: pair.now)
+            #expect(pair.phone.status == good)
+        }
+        pair.phone.receive(Data("junk".utf8), at: pair.now)
+        #expect(pair.phone.status == good)
+    }
+
+    @Test func itIgnoresAnotherVersion() throws {
+        pair.run(200)
+        var data = pair.bevo.answer(try pair.phone.nextPacket(at: pair.now))!.bytes
+        let good = pair.phone.status
+        data[4] = 2
+        pair.phone.receive(data, at: pair.now)
+        #expect(pair.phone.status == good)
+        #expect(throws: BadPacket.version) { try StatusPacket(parsing: data) }
+    }
+
+    @Test func aRestartedAppDoesNotHoldTheCar() {
+        pair.arm()
+        pair.phone = PhoneLogic(signer: Pair.signer, session: 78, now: pair.now)
+        let packets = pair.run(300)
+        #expect(packets.allSatisfy { $0.kind == .hello && $0.session == 78 })
+        #expect(pair.phone.status?.flags.contains(.active) == true)
+        #expect(pair.phone.mode == .idle)
+    }
+
+    // MARK: - The log for #200
+
+    @Test func theLogHasTheFieldsOfThePage() throws {
+        pair.arm()
+        pair.phone.pressStop(at: pair.now)
+        pair.run(100)
+        let records = pair.phone.records
+        #expect(records.filter { $0.event == .press }.map(\.kind) == ["ARM", "STOP"])
+        #expect(records.filter { $0.event == .confirmed }.map(\.kind) == ["ARM", "STOP"])
+        #expect(records.filter { $0.event == .confirmed }.allSatisfy { $0.afterMs == 0 })
+        let status = try #require(records.last { $0.event == .status })
+        #expect(status.rttMs == 0 && status.gapMs == 50 && status.session == 77)
+        #expect(status.seq == pair.phone.status?.seq)
+    }
+}

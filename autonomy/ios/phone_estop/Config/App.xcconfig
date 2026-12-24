@@ -1,0 +1,10 @@
+// Settings that every build of the app shares.
+
+// Your team and your own bundle id go in Local.xcconfig. Git ignores that file.
+// Local.example.xcconfig says how to make it.
+DEVELOPMENT_TEAM =
+BUNDLE_ID = org.lhre.phone-estop
+#include? "Local.xcconfig"
+
+MARKETING_VERSION = 0.1
+CURRENT_PROJECT_VERSION = 1

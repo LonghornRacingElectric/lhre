@@ -1,0 +1,287 @@
+import Foundation
+
+/// A time on the phone's own clock, in nanoseconds. The clock must also count
+/// while the phone sleeps. If it did not, an old status would look new after a sleep.
+public typealias Nanoseconds = Int64
+
+extension Nanoseconds {
+    public static func ms(_ value: some BinaryInteger) -> Nanoseconds { Int64(value) * 1_000_000 }
+    var inMs: Double { Double(self) / 1e6 }
+}
+
+public enum Mode: Sendable {
+    case idle, arming, holding, going, stopping
+
+    /// The kind of each packet in this mode.
+    public var kind: Kind {
+        switch self {
+        case .idle: .hello
+        case .arming: .arm
+        case .holding: .heartbeat
+        case .going: .go
+        case .stopping: .stop
+        }
+    }
+}
+
+/// Why this phone must not hold the car now, for a reason that BEVO cannot see.
+public enum Block: String, Sendable {
+    /// The app is not in front of the operator, so nobody can press Stop.
+    case notInFront = "NOT_IN_FRONT"
+    case onCall = "ON_CALL"
+}
+
+/// What the screen tells the operator about the last press or the last hold.
+public enum Notice: Equatable, Sendable {
+    case refused(Kind, Refusal)
+    case noAnswer(Kind)
+    /// The state changed between the look and the press, so nothing was sent.
+    case screenChanged
+    case holdEnded(Block)
+    case stopConfirmed(afterMs: Double)
+}
+
+/// What the phone sends and when, without a screen, a socket or a clock.
+///
+/// This is the app's half of the protocol page, and it follows `PhoneApp` in
+/// lhr_phone_estop/phone.py. The caller gives the time and sends each packet.
+public struct PhoneLogic {
+    public static let period = Nanoseconds.ms(50)
+    public static let burstPackets = 10
+    public static let burstPeriod = Nanoseconds.ms(20)
+    /// An ARM or a GO without an answer ends after this.
+    public static let pressLimit = Nanoseconds.ms(2000)
+    /// A Stop without an answer after this time needs another way to stop the car.
+    static let stopPatience = Nanoseconds.ms(1000)
+    /// Send times that the phone remembers, about 50 s.
+    static let sentKept: UInt32 = 1000
+
+    public private(set) var mode = Mode.idle
+    /// The newest status, and it stays until a newer one arrives.
+    public private(set) var status: StatusPacket?
+    public private(set) var notice: Notice?
+    public private(set) var block: Block?
+    /// When to call `nextPacket`.
+    public private(set) var due: Nanoseconds
+    public private(set) var roundTrip: Nanoseconds?
+    /// The caller takes these and empties the list.
+    public var records: [LogRecord] = []
+
+    public let session: UInt32
+    private let signer: any PacketSigner
+    private let phoneID: UInt64
+    private let start: Nanoseconds
+    private var seq: UInt32 = 0
+    private var action: UInt32 = 0
+    private var pressEpoch: UInt32 = 0
+    private(set) var pressTime: Nanoseconds
+    /// The first packet of the last press. An older status does not answer the press.
+    private var pressSeq: UInt32 = 0
+    private var burst = 0
+    private var sent: [UInt32: Nanoseconds] = [:]
+    /// When the newest status arrived, and when the packet that it answers left.
+    private var statusArrival: Nanoseconds?
+    private var statusAsked: Nanoseconds?
+    private var noticeEpoch: UInt32?
+
+    /// `session` must be random and new at each start of the app.
+    public init(signer: any PacketSigner, session: UInt32, now: Nanoseconds) {
+        self.signer = signer
+        self.session = session
+        phoneID = signer.phoneID
+        start = now
+        due = now
+        pressTime = now
+    }
+
+    // MARK: - The operator
+
+    /// Stop always works: in every mode, with no status, and while blocked.
+    public mutating func pressStop(at now: Nanoseconds) {
+        press(.stopping, epoch: 0, at: now)
+        burst = Self.burstPackets
+    }
+
+    /// Start an ARM. `shownEpoch` is the epoch of the screen that the operator
+    /// looked at when the slide began. Return whether the ARM started.
+    @discardableResult
+    public mutating func slideArm(shownEpoch: UInt32, at now: Nanoseconds) -> Bool {
+        guard canArm(at: now) else { return false }
+        return pressIfCurrent(.arming, shownEpoch, at: now)
+    }
+
+    /// Start a GO, with the same rules as `slideArm`.
+    @discardableResult
+    public mutating func pressGo(shownEpoch: UInt32, at now: Nanoseconds) -> Bool {
+        guard canGo(at: now) else { return false }
+        return pressIfCurrent(.going, shownEpoch, at: now)
+    }
+
+    public func canArm(at now: Nanoseconds) -> Bool {
+        mode == .idle && block == nil && isLive(at: now) && status!.flags.contains(.canArm)
+    }
+
+    public func canGo(at now: Nanoseconds) -> Bool {
+        mode == .holding && isLive(at: now) && status!.state == .armed
+    }
+
+    /// Block or unblock this phone. A block ends the hold at once, and the end of
+    /// the block does not bring it back. A Stop goes on.
+    public mutating func setBlock(_ block: Block?, at now: Nanoseconds) {
+        self.block = block
+        guard let block, [.arming, .holding, .going].contains(mode) else { return }
+        logPress(.holdEnded, at: now, text: block.rawValue)
+        mode = .idle
+        show(.holdEnded(block))
+    }
+
+    private mutating func pressIfCurrent(_ mode: Mode, _ shownEpoch: UInt32,
+                                         at now: Nanoseconds) -> Bool {
+        guard shownEpoch == status?.epoch else {
+            show(.screenChanged)
+            return false
+        }
+        press(mode, epoch: shownEpoch, at: now)
+        return true
+    }
+
+    private mutating func press(_ mode: Mode, epoch: UInt32, at now: Nanoseconds) {
+        self.mode = mode
+        notice = nil
+        action &+= 1
+        pressEpoch = epoch
+        pressTime = now
+        pressSeq = seq
+        burst = 0
+        due = now  // do not wait for the next period
+        logPress(.press, at: now)
+    }
+
+    // MARK: - The link
+
+    /// Return the packet to send at `due`, and move `due`.
+    public mutating func nextPacket(at now: Nanoseconds) throws -> Data {
+        if mode == .arming || mode == .going, now - pressTime > Self.pressLimit {
+            endPress(.noAnswer(mode.kind))
+        }
+        var packet = PhonePacket(kind: mode.kind, phoneID: phoneID, session: session, seq: seq)
+        packet.epoch = mode == .arming || mode == .going ? pressEpoch : 0
+        packet.action = action
+        packet.challenge = status?.challenge ?? Wire.noChallenge
+        packet.phoneMs = UInt32(truncatingIfNeeded: (now - start) / .ms(1))
+        packet.holdMs = UInt32(truncatingIfNeeded: (now - (statusArrival ?? now)) / .ms(1))
+
+        sent[seq] = now
+        sent[seq &- Self.sentKept] = nil
+        seq &+= 1
+        burst = max(0, burst - 1)
+        // Count from the planned time, or a late timer would lower the rate.
+        let step = burst > 0 ? Self.burstPeriod : Self.period
+        due = due + step > now ? due + step : now + step
+
+        let data = packet.signedBytes
+        return data + (try signer.sign(data))
+    }
+
+    /// Take one datagram from BEVO.
+    public mutating func receive(_ data: Data, at now: Nanoseconds) {
+        guard let new = try? StatusPacket(parsing: data),
+              new.phoneID == phoneID, new.session == session,
+              let asked = sent[new.seq],
+              status.map({ new.seq > $0.seq }) ?? true else { return }
+        roundTrip = now - asked
+        log(new, at: now, asked: asked)
+        status = new
+        statusArrival = now
+        statusAsked = asked
+        follow(new, at: now)
+        if let noticeEpoch, noticeEpoch != new.epoch { notice = nil }
+    }
+
+    /// Move between the modes from what BEVO answered.
+    private mutating func follow(_ status: StatusPacket, at now: Nanoseconds) {
+        let answersPress = status.seq >= pressSeq
+        let holds = status.flags.contains(.active)
+        switch mode {
+        case .stopping where answersPress && status.state == .stopped:
+            confirm(.idle, at: now)
+            show(.stopConfirmed(afterMs: (now - pressTime).inMs), only: status.epoch)
+        case .arming where answersPress, .going where answersPress:
+            if status.refusal != .none {
+                endPress(.refused(mode.kind, status.refusal), only: status.epoch)
+            } else if holds, status.state == (mode == .arming ? .armed : .go) {
+                confirm(.holding, at: now)
+            }
+        default: break
+        }
+        if mode == .holding || mode == .going, !holds {
+            mode = .idle  // somebody stopped the car, or the link was lost
+        }
+    }
+
+    private mutating func confirm(_ next: Mode, at now: Nanoseconds) {
+        logPress(.confirmed, at: now, afterMs: (now - pressTime).inMs)
+        mode = next
+        burst = 0
+    }
+
+    private mutating func endPress(_ why: Notice, only epoch: UInt32? = nil) {
+        mode = mode == .arming ? .idle : .holding
+        show(why, only: epoch)
+    }
+
+    /// Show a notice until the next press. With an epoch, a newer state also ends it.
+    private mutating func show(_ notice: Notice, only epoch: UInt32? = nil) {
+        self.notice = notice
+        noticeEpoch = epoch
+    }
+
+    // MARK: - What the phone can know
+
+    /// The greatest possible age of the newest status. BEVO made it after this
+    /// phone sent the packet that it answers.
+    public func statusAge(at now: Nanoseconds) -> Nanoseconds? {
+        statusAsked.map { now - $0 }
+    }
+
+    /// Whether the screen may show the status as current.
+    public func isLive(at now: Nanoseconds) -> Bool {
+        guard let status, let statusAsked else { return false }
+        return now - statusAsked <= .ms(status.maxAgeMs)
+    }
+
+    /// Whether BEVO cannot feed for this phone any more, without a word from BEVO.
+    ///
+    /// The newest challenge came with the newest status, so no proof of this phone
+    /// is newer. That says nothing if another phone holds the car.
+    public func feedIsOver(at now: Nanoseconds) -> Bool {
+        guard let status, let statusArrival, status.flags.contains(.active) else { return false }
+        return now - statusArrival > .ms(status.maxAgeMs)
+    }
+
+    // MARK: - The log
+
+    private mutating func logPress(_ event: LogRecord.Event, at now: Nanoseconds,
+                                   afterMs: Double? = nil, text: String? = nil) {
+        var record = LogRecord(event, at: now, text: text)
+        record.session = session
+        record.kind = mode.kind.wireName
+        record.action = action
+        record.afterMs = afterMs
+        records.append(record)
+    }
+
+    private mutating func log(_ status: StatusPacket, at now: Nanoseconds, asked: Nanoseconds) {
+        var record = LogRecord(.status, at: now)
+        record.session = session
+        record.seq = status.seq
+        record.rttMs = (now - asked).inMs
+        record.gapMs = statusArrival.map { (now - $0).inMs }
+        record.state = status.state.wireName
+        record.reason = status.reason.wireName
+        record.epoch = status.epoch
+        record.refusal = status.refusal.wireName
+        record.ageMs = status.ageMs
+        records.append(record)
+    }
+}

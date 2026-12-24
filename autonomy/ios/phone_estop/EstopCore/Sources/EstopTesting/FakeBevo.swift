@@ -1,0 +1,155 @@
+import EstopCore
+import Foundation
+
+/// A stand-in for BEVO that a test can put in any state. For tests only.
+///
+/// It is not the reference checker: it checks no signature, no challenge and no
+/// age. The end-to-end tests use the real one, in lhr_phone_estop.
+public final class FakeBevo {
+    public var state = CarState.stopped
+    public var reason = StopReason.boot
+    public var epoch: UInt32 = 1000
+    public var maxAgeMs: UInt16 = 300
+    public var canArm = true
+    /// Whether the phone under test is the active phone.
+    public var active = false
+    public var stoppedBy = ""
+    public var stoppedByYou = false
+    public var stopCount: UInt8 = 0
+    public var mission = Mission.unknown
+    public var fault = Wire.unknown8
+    public var relay = Relay.unknown
+    public var orinAgeMs = Wire.unknown16
+    /// Refuse the next ARM and GO packets with this.
+    public var refuseWith = Refusal.none
+    public private(set) var received: [PhonePacket] = []
+    /// When each of them arrived, on the clock of `PhoneLink`.
+    public private(set) var receivedAt: [Nanoseconds] = []
+
+    private var challenge: UInt64 = 0
+    private var stopsDone: Set<UInt32> = []
+
+    public init() {}
+
+    /// Another phone, a lost link or a restart stops the car.
+    public func stopCar(_ reason: StopReason, by name: String = "") {
+        state = .stopped
+        self.reason = reason
+        active = false
+        stoppedBy = name
+        stoppedByYou = false
+        stopCount = reason == .stop ? 1 : 0
+        epoch &+= 1
+    }
+
+    /// Take one phone packet and return the status, or nil for a bad packet.
+    public func answer(_ data: Data) -> StatusPacket? {
+        guard let packet = try? PhonePacket(parsing: data) else { return nil }
+        received.append(packet)
+        receivedAt.append(PhoneLink.clock())
+        let refusal = act(on: packet)
+        challenge &+= 1
+        var status = StatusPacket(
+            state: state, reason: reason, phoneID: packet.phoneID, session: packet.session,
+            seq: packet.seq, epoch: epoch, maxAgeMs: maxAgeMs, challenge: challenge)
+        status.refusal = refusal
+        if active { status.flags.insert(.active) }
+        if state == .stopped, canArm { status.flags.insert(.canArm) }
+        if stoppedByYou { status.flags.insert(.stoppedByYou) }
+        status.stoppedBy = stoppedBy
+        status.stopCount = stopCount
+        status.mission = mission
+        status.fault = fault
+        status.relay = relay
+        status.orinAgeMs = orinAgeMs
+        return status
+    }
+
+    private func act(on packet: PhonePacket) -> Refusal {
+        switch packet.kind {
+        case .stop where stopsDone.insert(packet.action).inserted:
+            stopCar(.stop, by: "ana")
+            stoppedByYou = true
+        case .arm where state == .stopped:
+            if refuseWith != .none { return refuseWith }
+            if packet.epoch != epoch { return .epoch }
+            state = .armed
+            active = true
+            stoppedBy = ""
+            stopCount = 0
+            epoch &+= 1
+        case .go where state == .stopped:
+            return .notArmed
+        case .go where state == .armed:
+            if refuseWith != .none { return refuseWith }
+            if packet.epoch != epoch { return .epoch }
+            if mission != .ready { return .notReady }
+            state = .go
+            epoch &+= 1
+        default: break
+        }
+        return .none
+    }
+}
+
+/// `FakeBevo` behind a real UDP socket on localhost.
+public final class FakeBevoServer: @unchecked Sendable {
+    public let port: UInt16
+    private let bevo = FakeBevo()
+    private let descriptor: Int32
+    private let queue = DispatchQueue(label: "fake-bevo")
+    private let source: any DispatchSourceRead
+    private var answers = true
+
+    public init() throws {
+        let descriptor = socket(AF_INET, SOCK_DGRAM, 0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = in_addr_t(INADDR_LOOPBACK).bigEndian
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let result = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(descriptor, $0, length) + getsockname(descriptor, $0, &length)
+            }
+        }
+        guard result == 0 else { throw SendError(String(cString: strerror(errno))) }
+        _ = fcntl(descriptor, F_SETFL, O_NONBLOCK)
+        self.descriptor = descriptor
+        port = UInt16(bigEndian: address.sin_port)
+        source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
+        source.setEventHandler { [weak self] in self?.pump() }
+        source.setCancelHandler { close(descriptor) }
+        source.activate()
+    }
+
+    deinit { source.cancel() }
+
+    /// Change or read the stand-in on its own queue.
+    @discardableResult
+    public func change<T>(_ change: (FakeBevo) -> T) -> T {
+        queue.sync { change(bevo) }
+    }
+
+    /// Lose every packet, in both directions.
+    public func setAnswers(_ answers: Bool) {
+        queue.sync { self.answers = answers }
+    }
+
+    private func pump() {
+        var buffer = [UInt8](repeating: 0, count: 2048)
+        var from = sockaddr_in()
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        withUnsafeMutablePointer(to: &from) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { from in
+                while case let count = recvfrom(descriptor, &buffer, buffer.count, 0, from, &length),
+                      count >= 0 {
+                    guard answers, let reply = bevo.answer(Data(buffer.prefix(count)))?.bytes
+                    else { continue }
+                    _ = reply.withUnsafeBytes {
+                        sendto(descriptor, $0.baseAddress, $0.count, 0, from, length)
+                    }
+                }
+            }
+        }
+    }
+}

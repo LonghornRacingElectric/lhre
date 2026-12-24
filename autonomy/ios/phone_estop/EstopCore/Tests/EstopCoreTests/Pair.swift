@@ -1,0 +1,62 @@
+@testable import EstopCore
+import EstopTesting
+import Foundation
+
+/// One phone and one stand-in for BEVO with no delay. Time is in milliseconds.
+final class Pair {
+    static let signer = try! PhoneSigner(stored: Data(repeating: 7, count: 32))
+
+    let bevo = FakeBevo()
+    var phone = PhoneLogic(signer: Pair.signer, session: 77, now: 0)
+    var ms = 0
+    var isLinked = true
+    var now: Nanoseconds { .ms(ms) }
+
+    /// Send one packet at its time and give the phone the answer. Return the packet.
+    @discardableResult
+    func exchange() -> PhonePacket {
+        ms = max(ms, Int(phone.due / .ms(1)))
+        let data = try! phone.nextPacket(at: now)
+        if isLinked, let reply = bevo.answer(data) { phone.receive(reply.bytes, at: now) }
+        return try! PhonePacket(parsing: data)
+    }
+
+    @discardableResult
+    func run(_ duration: Int) -> [PhonePacket] {
+        let end = ms + duration
+        var packets: [PhonePacket] = []
+        while phone.due <= .ms(end) { packets.append(exchange()) }
+        ms = end
+        return packets
+    }
+
+    @discardableResult
+    func slideArm() -> Bool {
+        phone.slideArm(shownEpoch: phone.status?.epoch ?? 0, at: now)
+    }
+
+    @discardableResult
+    func pressGo() -> Bool {
+        phone.pressGo(shownEpoch: phone.status?.epoch ?? 0, at: now)
+    }
+
+    func arm() {
+        run(200)
+        precondition(slideArm())
+        run(50)
+        precondition(phone.mode == .holding)
+    }
+
+    func go() {
+        bevo.mission = .ready
+        arm()
+        precondition(pressGo())
+        run(50)
+        precondition(phone.status?.state == .go)
+    }
+
+    func screen(after wait: Int = 0, sendError: String? = nil, sent: Bool = true) -> Screen {
+        Screen(phone, sendError: sendError, sentSincePress: sent,
+               link: LinkNumbers(age: .ms(62), roundTrip: .ms(12)), at: now + .ms(wait))
+    }
+}
