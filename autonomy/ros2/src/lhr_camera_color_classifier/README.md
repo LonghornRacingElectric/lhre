@@ -43,12 +43,11 @@ camera nodes, so it has no `color_classifier_impl` switch.
 
 ## Where the parts live
 
-- **Core** (`classifier_core`, no ROS). `classifier.hpp` holds the
-  parameters in `ClassifierConfig`, converts the `<color>_hsv` arrays, and
-  ports `annotate_regions`. `debug_image` decodes the frame, segments it with
-  `lhr_perception_common`, and draws the boxes and labels. It returns packed
-  RGB rows. It throws `std::invalid_argument` with Python's message for a
-  frame that the node drops.
+- **Core** (`classifier_core`, no ROS). `classifier.hpp` holds the parameters
+  in `ClassifierConfig` and ports `annotate_regions`. `debug_image` decodes
+  the frame, segments it with `lhr_perception_common`, and draws the boxes and
+  labels. It returns packed RGB rows. It throws `std::invalid_argument` with
+  Python's message for a frame that the node drops.
 - **Images.** The shell takes `Image::ConstSharedPtr` and gives the core a
   view of the message bytes. Segmentation reads those bytes without a copy.
   The one copy is the output buffer, which the shell moves into the published
@@ -110,10 +109,10 @@ Gazebo runs (1026 images of 1280 x 720):
 | Core, mean CPU | 33.6 ms | 42.3 ms |
 
 **The port saves memory, but almost no CPU.** OpenCV does most of the work in
-both nodes, and it divides each frame over all 12 CPU cores. That division
-costs CPU, and it costs more in C++ (JetPack's OpenCV 4.8) than in Python
-(4.6). We measured this without the harness, on 60 of the same images (mean of
-two runs):
+both nodes, and it divides each frame over all 12 CPU cores, which costs CPU.
+On jet-sone, the two versions also use different OpenCV builds: JetPack's 4.8
+in C++ and 4.6 in Python. We also measured the calls without the harness, on 60
+of the same images (mean of two runs):
 
 | Per image, no harness | Python | C++ |
 | --- | --- | --- |
@@ -123,8 +122,16 @@ two runs):
 | Decode, classify and annotate, 1 OpenCV thread, time | 23.2 ms | 17.1 ms |
 | Decode, classify and annotate, 1 OpenCV thread, CPU | 22.7 ms | 17.1 ms |
 
-So the C++ core needs 25% less CPU on one thread, and the thread division uses
-that gain. The port keeps OpenCV's default threads, because
+Compare Python and C++ only inside one table: the first covers 1026 images
+through the harness and its adapter, and the second covers 60 images with
+direct calls and one version in each process.
+
+On one thread, C++ used 25% less CPU. This probably comes from the OpenCV build
+and not from the port. In the review, both versions used OpenCV 4.6 on an x86
+machine, and C++ used between 6% less and 1% more CPU than Python over three
+runs. The higher CPU of `classify_regions` in C++ on 12 threads probably comes
+from how the 4.8 build divides the work. We did not test both versions with the
+same build on the Orin. The port keeps OpenCV's default threads, because
 `cv::setNumThreads` changes the whole process and the node can share a
 container.
 
@@ -160,11 +167,18 @@ to its path for every process:
 
 - `test_classifier_core` (gtest) covers the boxes and labels, a neutral frame,
   all four encodings with row padding, the inclusive area limit, threshold
-  overrides, every malformed frame, invalid settings, unknown colors and
-  parameter conversion order.
+  overrides, every malformed frame, invalid settings, unknown colors and the
+  default settings. The conversion of the `<color>_hsv` arrays and its order
+  are tested in [lhr_perception_common](../lhr_perception_common/README.md).
 - `test_classifier_shell` (gtest) covers parameters (names, types, defaults,
-  overrides and rejections), topic names and QoS, the image view without a
-  copy, the output header and layout, padded rows and dropped frames.
+  overrides and rejections), topic names and QoS, and the image view without a
+  copy. It also sends frames to the running node and reads its topic, with
+  intra-process messages:
+  - A frame that is not square and has padded rows comes back with its header,
+    width and height, packed `rgb8` rows, and the bytes of the core's image.
+  - A changed `min_region_area` or `blue_hsv` changes the image.
+  - Four malformed frames give no image and one warning. The next good frame
+    gives an image. No test waits 5 s for the second warning.
 - `test_cpp_core.py` runs the 7 cases of `test_cone_color.py` and
   `test_camera_color_classifier.py` on the C++ core through the binding. It
   also compares seeded frames with Python byte for byte, in all encodings.
