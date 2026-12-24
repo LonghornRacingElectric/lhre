@@ -8,8 +8,7 @@ campaign:
     and 1.2 against 3.2 at 30 W. They about halve the median delay from scan to
     command on autocross. Two processes need a 32 MB Fast DDS segment for the images.
     The replays used simulated sensor data
-  data: >-
-    Raw data on jet-sone (`~/lhre-381-final`), SharePoint upload pending
+  data: "[SharePoint](https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/Test%20Data/2026-12-23-orin-cpp-stack)"
 ---
 # Orin C++ stack against the Python stack, 2026-12-23
 
@@ -356,5 +355,6 @@ Its header has the commands.
 
 The raw data is about 0.7 GB: traces, process samples, `tegrastats` logs,
 launch logs and the state of the machine before and after each part. It is not
-in git. The folder `discarded/` holds two sets of OpenCV replays that did not
+in git. It is packed on [SharePoint](https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/Test%20Data/2026-12-23-orin-cpp-stack), and its
+`README.txt` tells you how to unpack and check it. The folder `discarded/` holds two sets of OpenCV replays that did not
 test one thread correctly, with the reason in each name.
