@@ -357,6 +357,13 @@ def generate_launch_description():
     ready_hold_arg = DeclareLaunchArgument(
         'ready_hold_sec', default_value='5.0',
         description='Seconds to hold in READY before auto-go')
+    autocross_finish_arg = DeclareLaunchArgument(
+        'autocross_finish_m', default_value='10.0',
+        description='Autocross ends this far ahead of the start pose, after one lap')
+    keep_lapping_arg = DeclareLaunchArgument(
+        'keep_lapping', default_value='false',
+        description='Never end an autocross run. Metrics still ends the launch after '
+                    'a lap, so also set enable_metrics:=false')
 
     gates_arg = DeclareLaunchArgument(
         'start_finish_cones', default_value='false',
@@ -431,6 +438,8 @@ def generate_launch_description():
             ])),
         auto_go_arg,
         ready_hold_arg,
+        autocross_finish_arg,
+        keep_lapping_arg,
         run_id_arg,
         record_arg,
         bag_dir_arg,
@@ -603,6 +612,8 @@ def generate_launch_description():
             'mission': _s('mission'),
             'auto_go': _b('auto_go'),
             'ready_hold_sec': _f('ready_hold_sec'),
+            'autocross_finish_m': _f('autocross_finish_m'),
+            'keep_lapping': _b('keep_lapping'),
         }],
         output='screen',
     )

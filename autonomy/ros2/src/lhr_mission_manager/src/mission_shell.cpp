@@ -66,6 +66,9 @@ MissionShell::MissionShell(const rclcpp::NodeOptions & options)
   config.require_safety_heartbeat =
     declare_parameter("require_safety_heartbeat", defaults.require_safety_heartbeat);
   config.safety_settle_s = declare_parameter("safety_settle_s", defaults.safety_settle_s);
+  // The core refuses a finish that the car could not stop after.
+  config.autocross_finish_m = declare_parameter("autocross_finish_m", defaults.autocross_finish_m);
+  config.keep_lapping = declare_parameter("keep_lapping", defaults.keep_lapping);
   // The timer truncates the period to whole nanoseconds. A period of 2^63 ns
   // or more (a rate below about 1.1e-10 Hz) has no int64 to truncate to, and
   // casting it would be undefined. At the other end a timer of a few
@@ -92,6 +95,11 @@ MissionShell::MissionShell(const rclcpp::NodeOptions & options)
       "Unknown mission \"" + config.mission + "\", expected one of " + expected + "]");
   }
 
+  if (config.keep_lapping) {
+    RCLCPP_WARN(
+      get_logger(), "keep_lapping is set: an autocross run does not end until you stop the car");
+  }
+
   using std_msgs::msg::Bool;
   subscriptions_.push_back(create_subscription<Bool>(
     "/lhr/mission/go", 10, [this](const Bool::ConstSharedPtr & msg) { on_go(msg); }));
@@ -106,9 +114,6 @@ MissionShell::MissionShell(const rclcpp::NodeOptions & options)
   subscriptions_.push_back(create_subscription<nav_msgs::msg::Odometry>(
     "/lhr/vehicle/odom", 10,
     [this](const nav_msgs::msg::Odometry::ConstSharedPtr & odom) { on_odom(odom); }));
-  subscriptions_.push_back(create_subscription<Bool>(
-    "/lhr/metrics/lap_complete", 10,
-    [this](const Bool::ConstSharedPtr & msg) { on_lap_complete(msg); }));
   if (config.require_safety_heartbeat) {
     subscriptions_.push_back(create_subscription<std_msgs::msg::UInt32>(
       "/lhr/safety/heartbeat", 10,
@@ -189,11 +194,6 @@ void MissionShell::on_odom(const nav_msgs::msg::Odometry::ConstSharedPtr & odom)
     RCLCPP_WARN_THROTTLE(
       get_logger(), steady_clock_, 5000, "Ignored a NaN or an infinity in the odometry.");
   }
-}
-
-void MissionShell::on_lap_complete(const std_msgs::msg::Bool::ConstSharedPtr & msg)
-{
-  core_->on_lap_complete(msg->data);
 }
 
 void MissionShell::on_layout(const geometry_msgs::msg::PoseStamped::ConstSharedPtr & layout)

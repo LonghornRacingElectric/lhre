@@ -8,7 +8,9 @@
 // is counted here, not in the planner: every odometry pose goes to this
 // core's own lap counter, in the layout that the skidpad planner fitted. The
 // mission completes on the crossing that ends the fourth lap in the order
-// the rules require (2 right, then 2 left).
+// the rules require (2 right, then 2 left). Autocross is decided here too,
+// from the odometry alone (autocross_lap.hpp). The sim's scorer judges the
+// lap on its own and tells this node nothing.
 //
 // Time comes in as the node clock's nanoseconds and becomes seconds in two
 // ways: the safety heartbeat in float seconds (ns * 1e-9), the READY hold
@@ -25,6 +27,7 @@
 #include <string_view>
 #include <vector>
 
+#include "lhr_mission_manager/autocross_lap.hpp"
 #include "lhr_mission_manager/skidpad_laps.hpp"
 
 namespace lhr_mission_manager
@@ -80,6 +83,12 @@ struct MissionConfig
   // stale and latches an emergency.
   bool require_safety_heartbeat = false;
   double safety_settle_s = 2.0;
+  // Where the autocross run ends: metres ahead of the start pose, along the
+  // start heading.
+  double autocross_finish_m = kAutocrossFinishM;
+  // Never end autocross, so the car laps until someone stops it: for fault
+  // trials and for a viewer. Never for a run on the car.
+  bool keep_lapping = false;
 };
 
 // One log line for the shell to write.
@@ -125,13 +134,13 @@ public:
   void on_reset(bool data);
   // One /lhr/track/centerline, by its number of poses.
   void on_centerline(std::size_t poses);
-  // One /lhr/vehicle/odom; returns the skidpad count's notes. The pose and
-  // the speed are checked apart, and a non-finite one keeps its last finite
-  // value (#563). A car with a good pose and a NaN velocity still drives, so
-  // its finish must still count. The shell warns when odom_finite() is false.
+  // One /lhr/vehicle/odom; returns the notes of the skidpad count and of the
+  // autocross lap. The pose and the speed are checked apart, and a non-finite
+  // one keeps its last finite value (#563). A car with a good pose and a NaN
+  // velocity still drives, so its finish must still count. The shell warns
+  // when odom_finite() is false.
   std::vector<Note> on_odom(
     double x, double y, double qx, double qy, double qz, double qw, double vx, double vy);
-  void on_lap_complete(bool data);
   // The skidpad planner's latched /lhr/skidpad/layout.
   void on_layout(double x, double y, double qx, double qy, double qz, double qw);
   // One /lhr/safety/heartbeat, received at now_ns.
@@ -149,7 +158,6 @@ public:
   State state() const { return state_; }
   bool complete() const { return complete_; }
   bool path_available() const { return path_available_; }
-  bool lap_complete() const { return lap_complete_; }
   // The last finite speed, or 0 before the first one.
   double current_speed() const { return current_speed_; }
   // Whether the last odometry sample was finite.
@@ -158,12 +166,14 @@ public:
   const std::optional<Pose> & start_pose() const { return start_pose_; }
   const std::optional<Pose> & skidpad_layout() const { return skidpad_layout_; }
   const SkidpadLaps & skidpad_laps() const { return skidpad_laps_; }
+  const AutocrossLap & autocross_lap() const { return autocross_lap_; }
   // The last heartbeat's time in seconds, if one has come.
   const std::optional<double> & last_heartbeat() const { return last_heartbeat_; }
 
 private:
   bool heartbeat_alive(double now) const;
   std::vector<Note> count_skidpad(const Pose & pose, const Pose & layout);
+  std::vector<Note> follow_autocross(const Pose & pose);
   void tick_off(std::int64_t now_ns, std::vector<Note> & notes);
   void tick_ready(std::int64_t now_ns, std::vector<Note> & notes);
   void start_driving(std::int64_t now_ns, std::vector<Note> & notes);
@@ -182,7 +192,6 @@ private:
   bool go_received_ = false;
   bool emergency_received_ = false;
   bool reset_received_ = false;
-  bool lap_complete_ = false;
   bool complete_ = false;
   double current_speed_ = 0.0;
   bool speed_known_ = true;  // false if FINISHED must not use current_speed_
@@ -191,6 +200,7 @@ private:
   std::optional<Pose> start_pose_;      // pose on entering DRIVING
   std::optional<Pose> skidpad_layout_;  // the fitted layout
   SkidpadLaps skidpad_laps_;
+  AutocrossLap autocross_lap_;
   std::optional<double> last_heartbeat_;  // seconds
   double healthy_since_ = 0.0;            // start of the current unbroken run
   bool heartbeat_broken_ = false;         // a run ended since READY began

@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 
+#include "lhr_mission_manager/autocross_lap.hpp"
 #include "lhr_mission_manager/mission_core.hpp"
 #include "lhr_mission_manager/skidpad_laps.hpp"
 
@@ -39,6 +40,10 @@ MissionConfig make_config(const py::kwargs & kwargs)
       config.require_safety_heartbeat = py::cast<bool>(value);
     } else if (name == "safety_settle_s") {
       config.safety_settle_s = py::cast<double>(value);
+    } else if (name == "autocross_finish_m") {
+      config.autocross_finish_m = py::cast<double>(value);
+    } else if (name == "keep_lapping") {
+      config.keep_lapping = py::cast<bool>(value);
     } else {
       throw py::type_error("MissionConfig() got an unexpected keyword argument '" + name + "'");
     }
@@ -94,7 +99,9 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def_readonly("auto_go", &MissionConfig::auto_go)
     .def_readonly("ready_hold_sec", &MissionConfig::ready_hold_sec)
     .def_readonly("require_safety_heartbeat", &MissionConfig::require_safety_heartbeat)
-    .def_readonly("safety_settle_s", &MissionConfig::safety_settle_s);
+    .def_readonly("safety_settle_s", &MissionConfig::safety_settle_s)
+    .def_readonly("autocross_finish_m", &MissionConfig::autocross_finish_m)
+    .def_readonly("keep_lapping", &MissionConfig::keep_lapping);
 
   py::class_<Note>(m, "Note")
     .def_property_readonly("level", [](const Note & note) { return level_name(note.level); })
@@ -138,6 +145,12 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def_property_readonly("gate_half_width", &SkidpadLaps::gate_half_width)
     .def_property_readonly("max_heading_error", &SkidpadLaps::max_heading_error);
 
+  using lhr_mission_manager::AutocrossLap;
+  py::class_<AutocrossLap>(m, "AutocrossLap")
+    .def_property_readonly("started", &AutocrossLap::started)
+    .def_property_readonly("travel", &AutocrossLap::travel)
+    .def_property_readonly("turn", &AutocrossLap::turn);
+
   m.def(
     "to_layout",
     [](double x, double y, double yaw, const py::sequence & layout) {
@@ -162,7 +175,6 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
       "state", [](const MissionCore & self) { return std::string(state_name(self.state())); })
     .def_property_readonly("complete", &MissionCore::complete)
     .def_property_readonly("path_available", &MissionCore::path_available)
-    .def_property_readonly("lap_complete", &MissionCore::lap_complete)
     .def_property_readonly("current_speed", &MissionCore::current_speed)
     .def_property_readonly("odom_finite", &MissionCore::odom_finite)
     .def_property_readonly("pose", [](const MissionCore & self) { return pose_tuple(self.pose()); })
@@ -172,6 +184,8 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
       "skidpad_layout", [](const MissionCore & self) { return pose_tuple(self.skidpad_layout()); })
     .def_property_readonly(
       "skidpad_laps", &MissionCore::skidpad_laps, py::return_value_policy::reference_internal)
+    .def_property_readonly(
+      "autocross_lap", &MissionCore::autocross_lap, py::return_value_policy::reference_internal)
     .def_property_readonly("last_heartbeat", &MissionCore::last_heartbeat)
     .def("on_go", &MissionCore::on_go, py::arg("data"))
     .def("on_emergency", &MissionCore::on_emergency, py::arg("data"))
@@ -180,7 +194,6 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def(
       "on_odom", &MissionCore::on_odom, py::arg("x"), py::arg("y"), py::arg("qx"), py::arg("qy"),
       py::arg("qz"), py::arg("qw"), py::arg("vx"), py::arg("vy"))
-    .def("on_lap_complete", &MissionCore::on_lap_complete, py::arg("data"))
     .def(
       "on_layout", &MissionCore::on_layout, py::arg("x"), py::arg("y"), py::arg("qx"),
       py::arg("qy"), py::arg("qz"), py::arg("qw"))

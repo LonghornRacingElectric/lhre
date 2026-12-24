@@ -1,5 +1,7 @@
 """State machine transitions around emergency and reset."""
 
+import math
+
 from lhr_mission_manager_core import MissionConfig, MissionCore
 
 
@@ -83,7 +85,6 @@ def test_false_messages_change_nothing():
     mm = _core()
     mm.on_go(False)
     mm.on_emergency(False)
-    mm.on_lap_complete(False)
     mm.on_centerline(0)
     mm.tick(0)
     assert mm.state == 'OFF'
@@ -213,8 +214,10 @@ def test_unknown_mission_never_drives():
     assert not mm.known_mission and not mm.driven_mission
     mm.on_centerline(1)
     mm.on_go(True)
-    mm.on_lap_complete(True)
-    mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    for i in range(356):  # one lap of a 15 m circle, which would finish autocross
+        a = 0.02 * i
+        mm.on_odom(15.0 * math.sin(a), 15.0 * (1.0 - math.cos(a)),
+                   0.0, 0.0, math.sin(a / 2), math.cos(a / 2), 0.0, 0.0)
     for t in range(10):
         mm.tick(t * 100_000_000)
         assert mm.state == 'OFF' and not mm.complete

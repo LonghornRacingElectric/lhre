@@ -308,9 +308,11 @@ TEST(LostHeartbeat, ALostHeartbeatEndsAFinishThatWaitsForAFiniteSpeed)
 
 TEST(LostHeartbeat, FinishedDoesNotNeedTheHeartbeat)
 {
-  MissionCore mm(guarded());
+  MissionCore mm(guarded("acceleration"));
   make_driving(mm);
-  mm.on_lap_complete(true);
+  odom(mm, 0.0, 0.0);
+  mm.tick(kReadyAt);
+  odom(mm, kAccelFinishM, 0.0);
   EXPECT_EQ(mm.tick(kReadyAt).state, State::FINISHED);
   EXPECT_EQ(mm.tick(kReadyAt + 10 * kS).state, State::FINISHED);
 }

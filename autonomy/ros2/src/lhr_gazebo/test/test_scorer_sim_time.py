@@ -134,6 +134,7 @@ FAULT_1X = {
     'stop_dist_m': '1.92', 'max_v_after_stop': '0.17',
 }
 GATE_1X = {'finished': True, 'emergency': False, 'truth_finish_s': pytest.approx(5.005),
+           'finished_after_s': pytest.approx(1.2),
            'stop_dist_m': pytest.approx(1.92336), 'stop_time_s': pytest.approx(.895),
            'max_v_after_stop': pytest.approx(.165)}
 

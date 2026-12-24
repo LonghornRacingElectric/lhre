@@ -94,7 +94,7 @@ OUTCOMES = (
 CLEAN_OUTCOMES = ('lap', 'mission_finished')
 
 # The outcome, published once when the run ends. After an invalid lap the
-# mission stays DRIVING, so a runner reads this to end the run
+# car drives on to the end of its lap, so a runner reads this to end the run
 # (testing/tools/gate/watch_run.py). Latched, so a late reader still gets it.
 OUTCOME_TOPIC = '/lhr/metrics/outcome'
 OUTCOME_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,

@@ -10,6 +10,7 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -45,6 +46,22 @@ void drive(MissionCore & core)
   ASSERT_EQ(core.state(), State::READY);
   core.tick(0);
   ASSERT_EQ(core.state(), State::DRIVING);
+}
+
+// One autocross lap on a circle of 15 m radius that starts at the origin, up
+// to just past the finish. from and to are the turned angle in rad.
+constexpr double kLapEnd = 2.0 * kPi + 0.8;
+std::vector<Note> autocross(
+  MissionCore & core, double speed = 5.0, double from = 0.0, double to = kLapEnd)
+{
+  constexpr double kRadius = 15.0;
+  std::vector<Note> notes;
+  for (double a = from; a <= to; a += 0.02) {
+    for (auto & note : odom(core, kRadius * std::sin(a), kRadius * (1.0 - std::cos(a)), a, speed)) {
+      notes.push_back(std::move(note));
+    }
+  }
+  return notes;
 }
 
 std::vector<std::pair<Note::Level, std::string>> texts(const std::vector<Note> & notes)
@@ -130,7 +147,6 @@ TEST(StateMachine, FalseMessagesChangeNothing)
   MissionCore mm = make();
   mm.on_go(false);
   mm.on_emergency(false);
-  mm.on_lap_complete(false);
   mm.on_centerline(0);
   mm.tick(0);
   EXPECT_EQ(mm.state(), State::OFF);
@@ -305,7 +321,7 @@ TEST(StateMachine, UnknownMissionNeverDrives)
   EXPECT_TRUE(make("skidpad").known_mission());
   mm.on_centerline(1);
   mm.on_go(true);
-  mm.on_lap_complete(true);
+  autocross(mm);
   odom(mm, 0.0, 0.0);
   for (std::int64_t t = 0; t < 10; ++t) {
     mm.tick(t * 100'000'000);
@@ -376,8 +392,7 @@ TEST(MissionComplete, AutocrossLapBrakesBeforeFinished)
 {
   MissionCore mm = make("autocross");
   drive(mm);
-  odom(mm, 0.0, 0.0, 0.0, 5.0);
-  mm.on_lap_complete(true);
+  autocross(mm);
   mm.tick(0);
   EXPECT_TRUE(mm.complete());
   EXPECT_EQ(mm.state(), State::DRIVING);
@@ -410,16 +425,15 @@ TEST(MissionComplete, ResetClearsCompletion)
 {
   MissionCore mm = make("autocross");
   drive(mm);
-  odom(mm, 0.0, 0.0, 0.0, 5.0);
-  mm.on_lap_complete(true);
+  autocross(mm);
   mm.tick(0);
+  ASSERT_TRUE(mm.complete());
   mm.on_emergency(true);
   mm.tick(0);
   mm.on_reset(true);
   mm.tick(0);
   EXPECT_EQ(mm.state(), State::OFF);
   EXPECT_FALSE(mm.complete());
-  EXPECT_FALSE(mm.lap_complete());
   EXPECT_FALSE(mm.path_available());
 }
 
@@ -444,7 +458,7 @@ TEST(MissionComplete, EbsTestAndManualNeverDriveOrComplete)
     mm.on_centerline(1);
     mm.tick(0);
     mm.on_go(true);
-    mm.on_lap_complete(true);
+    autocross(mm);
     odom(mm, kAccelFinishM + 1.0, 0.0);
     mm.tick(100 * kS);
     EXPECT_FALSE(mm.complete()) << mission;
@@ -456,7 +470,7 @@ TEST(MissionComplete, FinishedIsTerminal)
 {
   MissionCore mm = make("autocross");
   drive(mm);
-  mm.on_lap_complete(true);
+  autocross(mm, 0.0);
   mm.tick(0);
   ASSERT_EQ(mm.state(), State::FINISHED);
   mm.on_emergency(true);
@@ -473,7 +487,7 @@ TEST(MissionComplete, SpeedCountsBothComponents)
 {
   MissionCore mm = make("autocross");
   drive(mm);
-  mm.on_lap_complete(true);
+  autocross(mm);
   mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.4, 0.4);  // 0.57 m/s, though each is 0.4
   mm.tick(0);
   EXPECT_TRUE(mm.complete());
@@ -487,7 +501,7 @@ TEST(MissionComplete, StoppedMeansBelowHalfAMetrePerSecond)
 {
   MissionCore mm = make("autocross");
   drive(mm);
-  mm.on_lap_complete(true);
+  autocross(mm);
   odom(mm, 0.0, 0.0, 0.0, kStoppedMps);
   mm.tick(0);
   EXPECT_EQ(mm.state(), State::DRIVING);
@@ -500,7 +514,7 @@ TEST(MissionComplete, ANanSpeedNeverFinishes)
 {
   MissionCore mm = make("autocross");
   drive(mm);
-  mm.on_lap_complete(true);
+  autocross(mm);
   odom(mm, 0.0, 0.0, 0.0, std::numeric_limits<double>::quiet_NaN());
   mm.tick(0);
   EXPECT_TRUE(mm.complete());
@@ -554,8 +568,7 @@ TEST(MissionComplete, ALowSpeedFromBeforeTheFinishDoesNotEndTheRun)
   MissionCore mm = make("autocross");
   drive(mm);
   odom(mm, 0.0, 0.0, 0.0, 0.0);
-  odom(mm, 5.0, 0.0, 0.0, nan);
-  mm.on_lap_complete(true);
+  autocross(mm, nan);
   mm.tick(0);
   EXPECT_TRUE(mm.complete());
   EXPECT_EQ(mm.state(), State::DRIVING);
@@ -577,6 +590,181 @@ TEST(MissionComplete, AccelerationStartsFromTheFirstFinitePose)
   odom(mm, 3.0 + kAccelFinishM, 0.0, 0.0, 20.0);
   mm.tick(0);
   EXPECT_TRUE(mm.complete());
+}
+
+// ----- The end of the autocross lap (test_autocross_lap.cpp has its limits) -----
+
+TEST(Autocross, ALapEndsTheRunFromOdometryAlone)
+{
+  MissionCore mm = make("autocross");
+  odom(mm, 0.0, 0.0);
+  drive(mm);
+  EXPECT_FALSE(mm.autocross_lap().started());
+  // The whole lap but its last metre.
+  EXPECT_TRUE(autocross(mm, 5.0, 0.0, kLapEnd - 0.1).empty());
+  EXPECT_FALSE(mm.tick(0).complete);
+  const auto notes = autocross(mm, 5.0, kLapEnd - 0.1, kLapEnd);
+  EXPECT_EQ(
+    texts(notes), (std::vector<std::pair<Note::Level, std::string>>{
+                    {Note::Level::INFO,
+                     "Autocross: crossed the finish after 106 m, 4 m beside the start pose"}}));
+  Tick tick = mm.tick(0);
+  EXPECT_TRUE(tick.complete);
+  EXPECT_EQ(tick.state, State::DRIVING);  // braking
+  EXPECT_EQ(
+    texts(tick.notes), (std::vector<std::pair<Note::Level, std::string>>{
+                         {Note::Level::INFO, "Mission complete, braking"}}));
+  odom(mm, 14.0, 9.0, 1.2, 0.0);
+  tick = mm.tick(0);
+  EXPECT_TRUE(tick.complete);
+  EXPECT_EQ(tick.state, State::FINISHED);
+}
+
+TEST(Autocross, NothingCountsBeforeDriving)
+{
+  // A car pushed round the course to its start has driven no lap.
+  MissionCore mm = make("autocross");
+  autocross(mm);
+  mm.on_centerline(1);
+  mm.tick(0);
+  ASSERT_EQ(mm.state(), State::READY);
+  autocross(mm);
+  EXPECT_FALSE(mm.autocross_lap().started());
+  mm.tick(0);
+  ASSERT_EQ(mm.state(), State::DRIVING);
+  mm.tick(0);
+  EXPECT_FALSE(mm.complete());
+}
+
+TEST(Autocross, ATripAndResetMidLapEndsTheSameLap)
+{
+  // As acceleration keeps its start pose: the finish stays where it is, and
+  // the car does not drive a whole lap from where it stopped.
+  MissionCore mm = make("autocross");
+  drive(mm);
+  autocross(mm, 5.0, 0.0, kPi);
+  mm.on_emergency(true);
+  mm.tick(0);
+  ASSERT_EQ(mm.state(), State::EMERGENCY);
+  autocross(mm, 1.0, kPi, kPi + 0.5);  // it rolls on
+  mm.on_reset(true);
+  mm.tick(0);
+  ASSERT_EQ(mm.state(), State::OFF);
+  drive(mm);
+  autocross(mm, 5.0, kPi + 0.5, kLapEnd - 0.1);
+  mm.tick(0);
+  EXPECT_FALSE(mm.complete());
+  autocross(mm, 5.0, kLapEnd - 0.1, kLapEnd);
+  mm.tick(0);
+  EXPECT_TRUE(mm.complete());
+}
+
+TEST(Autocross, ATripAfterTheFinishDoesNotStartAnotherLap)
+{
+  MissionCore mm = make("autocross");
+  drive(mm);
+  autocross(mm);
+  ASSERT_TRUE(mm.tick(0).complete);
+  mm.on_emergency(true);  // while it brakes
+  mm.tick(0);
+  odom(mm, 14.0, 9.0, 1.2, 0.0);
+  mm.on_reset(true);
+  EXPECT_FALSE(mm.tick(0).complete);
+  mm.on_centerline(1);
+  mm.tick(0);
+  EXPECT_EQ(mm.tick(0).state, State::DRIVING);
+  const Tick tick = mm.tick(0);
+  EXPECT_TRUE(tick.complete);
+  EXPECT_EQ(tick.state, State::FINISHED);
+}
+
+TEST(Autocross, APoseThatIsNotFiniteDoesNotSpoilTheLap)
+{
+  // The first pose of the drive, which would be the start, and then each
+  // field in turn. One NaN in a sum would stay there, and the car would
+  // never stop.
+  constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
+  constexpr double kInf = std::numeric_limits<double>::infinity();
+  const auto broken = [](MissionCore & mm) {
+    mm.on_odom(kNan, 0.0, 0.0, 0.0, 0.0, 1.0, 5.0, 0.0);
+    mm.on_odom(0.0, kInf, 0.0, 0.0, 0.0, 1.0, 5.0, 0.0);
+    mm.on_odom(0.0, 0.0, 0.0, 0.0, kNan, 1.0, 5.0, 0.0);
+  };
+  MissionCore mm = make("autocross");
+  broken(mm);
+  EXPECT_FALSE(mm.pose());
+  drive(mm);
+  broken(mm);
+  mm.tick(0);
+  EXPECT_FALSE(mm.start_pose());
+  EXPECT_FALSE(mm.autocross_lap().started());
+  autocross(mm, 5.0, 0.0, kPi);
+  broken(mm);
+  autocross(mm, 5.0, kPi, kLapEnd - 0.1);
+  mm.tick(0);
+  EXPECT_FALSE(mm.complete());
+  autocross(mm, 5.0, kLapEnd - 0.1, kLapEnd);
+  mm.tick(0);
+  EXPECT_TRUE(mm.complete());
+}
+
+TEST(Autocross, ARunWithNoFinishEndsAndSaysWhy)
+{
+  MissionCore mm = make("autocross");
+  drive(mm);
+  std::vector<Note> notes;
+  for (int x = 0; x <= 601; ++x) {
+    for (auto & note : odom(mm, x, 0.0, 0.0, 5.0)) {
+      notes.push_back(std::move(note));
+    }
+    if (x < 600) {
+      ASSERT_FALSE(mm.tick(0).complete) << x;
+    }
+  }
+  EXPECT_EQ(
+    texts(notes), (std::vector<std::pair<Note::Level, std::string>>{
+                    {Note::Level::ERROR,
+                     "Autocross: no finish in 600 m, so the run ends here. The pose drifted too "
+                     "far, or the course is not one closed loop"}}));
+  EXPECT_TRUE(mm.tick(0).complete);
+}
+
+TEST(Autocross, KeepLappingNeverEnds)
+{
+  MissionConfig config;
+  config.ready_hold_sec = 0.0;
+  config.keep_lapping = true;
+  MissionCore mm(config);
+  drive(mm);
+  EXPECT_TRUE(autocross(mm, 5.0, 0.0, 20.0 * kPi).empty());  // 942 m
+  mm.tick(0);
+  EXPECT_FALSE(mm.complete());
+  EXPECT_FALSE(mm.autocross_lap().started());
+}
+
+TEST(Autocross, TheFinishComesFromTheConfig)
+{
+  MissionConfig config;
+  config.ready_hold_sec = 0.0;
+  config.autocross_finish_m = 1.0;
+  MissionCore mm(config);
+  drive(mm);
+  autocross(mm, 5.0, 0.0, 2.0 * kPi);
+  EXPECT_FALSE(mm.autocross_lap().end());
+  autocross(mm, 5.0, 2.0 * kPi, 2.0 * kPi + 0.15);
+  EXPECT_TRUE(mm.autocross_lap().end());
+  config.autocross_finish_m = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_THROW(MissionCore{config}, std::invalid_argument);
+}
+
+TEST(Autocross, OnlyAutocrossFollowsTheLap)
+{
+  for (const char * mission : {"acceleration", "inspection"}) {
+    MissionCore mm = make(mission);
+    drive(mm);
+    EXPECT_TRUE(autocross(mm).empty()) << mission;
+    EXPECT_FALSE(mm.autocross_lap().started()) << mission;
+  }
 }
 
 TEST(MissionComplete, YawComesFromTheWholeQuaternion)
@@ -873,13 +1061,14 @@ TEST_F(Skidpad, NoCountWithoutALayoutOrBeforeDriving)
   EXPECT_TRUE(laps().empty());
 }
 
-TEST_F(Skidpad, ALapCompleteFromMetricsDoesNotFinishSkidpad)
+TEST_F(Skidpad, AnAutocrossLapDoesNotFinishSkidpad)
 {
   layout();
   drive_now();
-  mission_.on_lap_complete(true);
+  autocross(mission_);
   mission_.tick(0);
   EXPECT_FALSE(mission_.complete());
+  EXPECT_FALSE(mission_.autocross_lap().started());
 }
 
 TEST_F(Skidpad, ResetAfterAnEmergencyKeepsTheCount)

@@ -1,4 +1,4 @@
-"""Scoring and the mission's lap latch must agree with an analytic fixed gate."""
+"""Scoring must agree with an analytic fixed gate, and the mission must not depend on it."""
 
 import csv
 import math
@@ -36,13 +36,14 @@ def reference(points=SQUARE):
     return result
 
 
-def odom(x, y, stamp, speed=5.):
+def odom(x, y, stamp, speed=5., yaw=0.):
     result = Odometry()
     result.header.frame_id, result.child_frame_id = 'map', 'base_link'
     sec, nanosec = divmod(round(stamp*1e9), 1000000000)
     result.header.stamp.sec, result.header.stamp.nanosec = sec, nanosec
     result.pose.pose.position.x, result.pose.pose.position.y = float(x), float(y)
-    result.pose.pose.orientation.w = 1.
+    result.pose.pose.orientation.z = math.sin(yaw/2)
+    result.pose.pose.orientation.w = math.cos(yaw/2)
     result.twist.twist.linear.x = speed
     return result
 
@@ -190,7 +191,7 @@ def test_contact_in_the_finishing_sample_invalidates_the_lap_and_says_so(
         outcome, row['lap_invalid_reason'])
 
 
-def test_full_square_with_rolling_planner_and_mission_agreement(metrics, monkeypatch):
+def test_full_square_with_rolling_planner_does_not_end_the_mission(metrics):
     metrics._reference_cb(reference())
     sha = metrics._reference.sha256
     metrics._reference_cb(reference([(x+100., y) for x, y in SQUARE]))
@@ -198,16 +199,8 @@ def test_full_square_with_rolling_planner_and_mission_agreement(metrics, monkeyp
     adapter = MissionAdapter({})
     mission = adapter.core()
     planner = metrics.create_publisher(Path, '/lhr/track/centerline', 10)
-    # The mission core gets each lap flag that metrics publishes, as the node's
-    # subscription would deliver it (test_mission_shell.cpp checks that topic).
-    assert metrics._lap_pub.topic_name == adapter.inputs['lap_complete']
-    publish_lap = metrics._lap_pub.publish
-
-    def forward_lap(message):
-        publish_lap(message)
-        mission.feed('lap_complete', adapter.decode('lap_complete', message), 0)
-
-    monkeypatch.setattr(metrics._lap_pub, 'publish', forward_lap)
+    # The mission has no input from the scorer, so the scorer stays its judge.
+    assert not [topic for topic in adapter.inputs.values() if 'metrics' in topic]
     try:
         initial = Path()
         initial.poses.append(PoseStamped())
@@ -225,9 +218,11 @@ def test_full_square_with_rolling_planner_and_mission_agreement(metrics, monkeyp
             metrics._odom_cb(message)
             if index < 40:
                 assert not metrics._lap_completed
-                assert not mission.core.lap_complete
-        assert metrics._lap_completed and mission.core.lap_complete
-        assert mission.tick(0)['state'] == 'DRIVING'
+        assert metrics._lap_completed
+        # A lap for the scorer. The mission reads its own odometry, which
+        # never turned, and 40 m is no autocross lap.
+        tick = mission.tick(0)
+        assert (tick['state'], tick['complete']) == ('DRIVING', False)
         assert metrics._cte.max_cte == pytest.approx(0., abs=1e-10)
         row = metrics._build_row()
         assert float(row['lap_time_s']) == pytest.approx(8.)
@@ -237,11 +232,41 @@ def test_full_square_with_rolling_planner_and_mission_agreement(metrics, monkeyp
         assert float(row['duration_s']) == pytest.approx(8.)
         assert float(row['lap_progress_m']) == pytest.approx(40.)
         assert not row['lap_invalid_reason']
-        # A verified flag may finish the mission only after it stops.
         mission.feed('odom', adapter.decode('odom', odom(0., 0., 18.2, speed=0.)), 0)
-        assert mission.tick(0)['state'] == 'FINISHED'
+        assert mission.tick(0)['state'] == 'DRIVING'
     finally:
         metrics.destroy_publisher(planner)
+
+
+def test_the_scorer_and_the_mission_end_the_same_lap_on_their_own(metrics):
+    """The scorer counts the lap at its gate, and the mission ends the run 10 m past it."""
+    radius, count = 20., 60
+    metrics._reference_cb(reference([
+        (radius*math.sin(2*math.pi*i/count), radius*(1-math.cos(2*math.pi*i/count)))
+        for i in range(count)]))
+    metrics._status_cb(String(data='DRIVING'))
+    adapter = MissionAdapter({'ready_hold_sec': 0.})
+    mission = adapter.core()
+    initial = Path()
+    initial.poses.append(PoseStamped())
+    mission.feed('centerline', adapter.decode('centerline', initial), 0)
+    mission.tick(0)
+    assert mission.tick(0)['state'] == 'DRIVING'
+    counted = ended = None
+    for index in range(720):  # two laps, 0.35 m apart
+        angle = 2*math.pi*index/360
+        message = odom(radius*math.sin(angle), radius*(1-math.cos(angle)),
+                       10.+index*.07, yaw=angle)
+        mission.feed('odom', adapter.decode('odom', message), 0)
+        metrics._odom_cb(message)
+        if counted is None and metrics._lap_completed:
+            counted = radius*angle
+        if ended is None and mission.tick(0)['complete']:
+            ended = radius*angle
+    lap = 2*math.pi*radius
+    assert counted == pytest.approx(lap, abs=.7)
+    assert ended == pytest.approx(lap+10.8, abs=.6)
+    assert metrics._outcome == 'lap'
 
 
 def test_false_early_return_and_index_coverage_changes_do_not_count(metrics):

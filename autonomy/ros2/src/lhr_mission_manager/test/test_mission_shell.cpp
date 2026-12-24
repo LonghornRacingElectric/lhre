@@ -12,6 +12,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <rclcpp/rclcpp.hpp>
 #include <set>
 #include <stdexcept>
@@ -45,9 +46,12 @@ TEST_F(MissionShellTest, DeclaresItsParametersAndNoOthers)
   MissionShell shell(sim_time());
   EXPECT_EQ(shell.get_name(), std::string("mission_manager"));
   const std::map<std::string, double> doubles = {
-    {"ready_hold_sec", 5.0}, {"status_hz", 10.0}, {"safety_settle_s", 2.0}};
+    {"ready_hold_sec", 5.0},
+    {"status_hz", 10.0},
+    {"safety_settle_s", 2.0},
+    {"autocross_finish_m", 10.0}};
   const std::map<std::string, bool> bools = {
-    {"auto_go", true}, {"require_safety_heartbeat", false}};
+    {"auto_go", true}, {"require_safety_heartbeat", false}, {"keep_lapping", false}};
   std::set<std::string> expected = {"mission"};
   // as_double() and the others throw on the wrong type, so these check it.
   EXPECT_EQ(shell.get_parameter("mission").as_string(), "autocross");
@@ -59,7 +63,7 @@ TEST_F(MissionShellTest, DeclaresItsParametersAndNoOthers)
     EXPECT_EQ(shell.get_parameter(name).as_bool(), value) << name;
     expected.insert(name);
   }
-  EXPECT_EQ(expected.size(), 6U);
+  EXPECT_EQ(expected.size(), 8U);
   std::set<std::string> declared;
   for (const auto & name : shell.list_parameters({}, 0).names) {
     // Every rclcpp node declares these two, and the QoS overrides of its own
@@ -78,6 +82,8 @@ TEST_F(MissionShellTest, DeclaresItsParametersAndNoOthers)
   EXPECT_EQ(shell.core().config().ready_hold_sec, defaults.ready_hold_sec);
   EXPECT_EQ(shell.core().config().require_safety_heartbeat, defaults.require_safety_heartbeat);
   EXPECT_EQ(shell.core().config().safety_settle_s, defaults.safety_settle_s);
+  EXPECT_EQ(shell.core().config().autocross_finish_m, defaults.autocross_finish_m);
+  EXPECT_EQ(shell.core().config().keep_lapping, defaults.keep_lapping);
 }
 
 TEST_F(MissionShellTest, TakesParameterOverrides)
@@ -88,12 +94,24 @@ TEST_F(MissionShellTest, TakesParameterOverrides)
     {"ready_hold_sec", 0.0},
     {"require_safety_heartbeat", true},
     {"safety_settle_s", 3.5},
+    {"autocross_finish_m", 8.5},
+    {"keep_lapping", true},
   }));
   EXPECT_EQ(shell.core().config().mission, "acceleration");
   EXPECT_FALSE(shell.core().config().auto_go);
   EXPECT_EQ(shell.core().config().ready_hold_sec, 0.0);
   EXPECT_TRUE(shell.core().config().require_safety_heartbeat);
   EXPECT_EQ(shell.core().config().safety_settle_s, 3.5);
+  EXPECT_EQ(shell.core().config().autocross_finish_m, 8.5);
+  EXPECT_TRUE(shell.core().config().keep_lapping);
+}
+
+TEST_F(MissionShellTest, RefusesAnAutocrossFinishThatTheCarCannotStopAfter)
+{
+  for (const double finish : {-1.0, 31.0, std::numeric_limits<double>::quiet_NaN()}) {
+    EXPECT_THROW(MissionShell(sim_time({{"autocross_finish_m", finish}})), std::invalid_argument)
+      << finish;
+  }
 }
 
 TEST_F(MissionShellTest, TicksAtStatusHzTruncatedToNanoseconds)
@@ -168,9 +186,10 @@ std::set<std::string> topics(const MissionShell & shell)
 
 TEST_F(MissionShellTest, SubscribesToTheHeartbeatAndLayoutOnlyWhenTheyMatter)
 {
-  const std::set<std::string> always = {"/lhr/mission/go",    "/lhr/mission/emergency",
-                                        "/lhr/mission/reset", "/lhr/track/centerline",
-                                        "/lhr/vehicle/odom",  "/lhr/metrics/lap_complete"};
+  // Nothing from the sim's scorer: the car has none.
+  const std::set<std::string> always = {
+    "/lhr/mission/go", "/lhr/mission/emergency", "/lhr/mission/reset", "/lhr/track/centerline",
+    "/lhr/vehicle/odom"};
   EXPECT_EQ(topics(MissionShell(sim_time())), always);
   std::set<std::string> safety = always;
   safety.insert("/lhr/safety/heartbeat");
@@ -327,11 +346,27 @@ TEST_F(MissionShellTest, HandlersReachTheCoreAndTheTickDecides)
   EXPECT_NEAR(shell.core().pose()->yaw, 0.5, 1e-15);
   EXPECT_EQ(shell.core().current_speed(), 5.0);
 
-  // A lap, then a stop: complete, then FINISHED.
-  shell.on_lap_complete(flag(false));
   EXPECT_FALSE(shell.tick().complete);
-  shell.on_lap_complete(flag(true));
+  EXPECT_FALSE(shell.core().autocross_lap().end());
   Tick tick = shell.tick();
+
+  // A stop anywhere but past the finish is no FINISHED.
+  shell.on_odom(odom(1.0, 2.0, 0.5, 0.0));
+  EXPECT_EQ(shell.tick().state, State::DRIVING);
+
+  // A lap round a 15 m circle from that pose, then a stop: complete, then
+  // FINISHED.
+  double a = 0.0;
+  for (; !tick.complete && a < 4.0 * std::numbers::pi; a += 0.02) {
+    const double ahead = 15.0 * std::sin(a);
+    const double left = 15.0 * (1.0 - std::cos(a));
+    shell.on_odom(odom(
+      1.0 + ahead * std::cos(0.5) - left * std::sin(0.5),
+      2.0 + ahead * std::sin(0.5) + left * std::cos(0.5), 0.5 + a, 5.0));
+    tick = shell.tick();
+  }
+  // 10 m ahead of the start is 0.73 rad into the second lap.
+  EXPECT_NEAR(a, 2.0 * std::numbers::pi + 0.75, 0.05);
   EXPECT_TRUE(tick.complete);
   EXPECT_EQ(tick.state, State::DRIVING);
   shell.on_odom(odom(1.0, 2.0, 0.5, 0.0));

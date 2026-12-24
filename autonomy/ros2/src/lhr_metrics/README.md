@@ -36,8 +36,8 @@ message, so a runner does not miss it when the node goes away.
 The topic exists for an invalid lap
 ([#352](https://github.com/LonghornRacingElectric/lhre/issues/352)). The
 node then writes its row and exits, and it publishes nothing on
-`/lhr/metrics/lap_complete`. The mission manager completes autocross only
-on a lap, so the mission stays `DRIVING` and the car keeps driving. The
+`/lhr/metrics/lap_complete`. The mission manager does not read either
+topic, so the car drives on to the end of its own lap. The
 gate and fault runners read this topic and end the run soon after
 ([how a run ends](../../../testing/tools/gate/README.md#how-a-run-ends)).
 Nothing on the car reads it. A cone contact in the same sample that
@@ -145,12 +145,15 @@ Closed references must enclose nonzero area; collinear or degenerate loops
 are rejected. An open reference supports CTE/progress but never publishes a
 circuit lap. Skidpad has [its own scoring](#skidpad).
 
-The accepted flag is published once on `/lhr/metrics/lap_complete`, which
-the mission manager latches. Autocross `FINISHED` without a verified lap is
-recorded as `invalid_completion` and fails, as is a skidpad `FINISHED`
-without this node's own lap sequence ([below](#skidpad)). The mission manager then
-publishes `/lhr/mission/complete` and pursuit brakes to a stop before
-FINISHED; this node never feeds reference geometry to control.
+The accepted flag is published once on `/lhr/metrics/lap_complete`. It is a
+verdict for the gate, and it does not end the run: the mission manager finds
+the end of the lap from odometry
+([how](../lhr_mission_manager/README.md#autocross),
+[#607](https://github.com/LonghornRacingElectric/lhre/issues/607)). Autocross
+`FINISHED` without a verified lap is recorded as `invalid_completion` and
+fails, so a mission that ends its run early does not pass. The same applies to
+a skidpad `FINISHED` without this node's own lap sequence ([below](#skidpad)).
+This node never feeds reference geometry to control.
 
 ## Reference lap
 

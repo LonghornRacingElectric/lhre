@@ -13,8 +13,8 @@ Course scoring (completion, off course, cones, CTE, EKF error) is
 lhr_metrics' verdict. The bag adds what metrics does not record: when the
 truth pose crossed the finish, distance from there to standstill, that the
 mission reached FINISHED and that the car stayed stopped. The mission's own
-completion runs on the EKF, so it is recorded next to the truth finish and
-never stands in for it. Times are sim seconds (lhr_metrics.bag_time): header
+completion runs on the EKF, in autocross too (#607), so it is recorded next to
+the truth finish and never stands in for it. Times are sim seconds (lhr_metrics.bag_time): header
 stamps, or /clock around a message without one, never wall seconds.
 Lap time is scored against the reference lap lhr_metrics computes from the
 course and the run's own speed limits (#232); a campaign recorded before
@@ -76,7 +76,8 @@ FIELDS = (['id', 'kind', 'event', 'track_style', 'seed', 'outcome', 'lap_time_s'
            'reference_lap_s', 'baseline_lap_s', 'lap_reference', 'lap_ratio', 'max_cte',
            'off_track_count', 'cones_hit', 'max_pos_error',
            'stop_dist_m', 'stop_time_s', 'max_v_after_stop', 'truth_finish_s',
-           'mission_finish_s', 'finish_gap_m', 'finished', 'emergency', 'tripped',
+           'mission_finish_s', 'finish_gap_m', 'finished', 'finished_after_s', 'emergency',
+           'tripped',
            'early_exits', 'end', 'sim_s', 'wall_s', 'max_pose_lag_s', 'pose_lag_frames',
            'pose_lag_unmatched', 'pose_lag_source', 'stuck_tilt_episodes', 'stuck_tilt_max_deg',
            'stuck_tilt_source', 'invalid_reason'] + CHECKS + ['passed'])
@@ -160,8 +161,9 @@ def finish_and_stop(topics, event):
     if not odom:
         return result
     # The finish is judged on truth: metrics' reference gate for a lap, and the
-    # truth pose crossing the line for acceleration and skidpad. Their mission
-    # completes on the EKF, which wheel slip can put short of or past the line.
+    # truth pose crossing the line for acceleration and skidpad. The mission
+    # completes on the EKF, which drift can put short of or past the line, and
+    # in autocross on purpose a few metres past it.
     if event == 'autocross':
         finish = first_true(topics.get('/lhr/metrics/lap_complete', []))
     else:
@@ -169,8 +171,12 @@ def finish_and_stop(topics, event):
     if finish is None:
         return result
     result['truth_finish_s'] = finish
-    if event != 'autocross' and 'mission_finish_s' in result:
+    if 'mission_finish_s' in result:
         result['finish_gap_m'] = path_between(odom, finish, result['mission_finish_s'])
+    done = next((t for t, s in status if s == 'FINISHED'), None)
+    if done is not None:
+        # The rules give 30 s from the line to the finished state.
+        result['finished_after_s'] = done - finish
     after = [o for o in odom if o[0] >= finish]
     stop = next((o for o in after if o[3] < STOPPED), None)
     if stop is None:
@@ -453,7 +459,7 @@ def main(out):
         judge(row, baselines)
     for row in rows:
         for key in ('stop_dist_m', 'stop_time_s', 'max_v_after_stop', 'truth_finish_s',
-                    'mission_finish_s', 'finish_gap_m'):
+                    'mission_finish_s', 'finish_gap_m', 'finished_after_s'):
             if isinstance(row.get(key), float):
                 row[key] = f'{row[key]:.2f}'
         if isinstance(row.get('max_pose_lag_s'), float):
@@ -499,17 +505,19 @@ def main(out):
     if speeds:
         lines += ['', f'Sim speed: {min(speeds):.2f} to {max(speeds):.2f} times real time '
                   '(sim seconds per wall second, startup included).']
-    finishes = [r for r in gate if r['event'] != 'autocross']
-    if finishes:
+    if gate:
         lines += ['', '## Finish on truth', '',
                   'The stop is measured from where truth crossed the finish. The mission '
                   'completes on the EKF; the gap is how far truth drove from the line to '
-                  'that completion, negative when it came early.', '',
-                  '| Run | Truth finish (s) | Mission completion (s) | Gap (m) |',
-                  '| --- | --- | --- | --- |']
+                  'that completion, negative when it came early. FINISHED is counted from '
+                  'the truth finish.', '',
+                  '| Run | Truth finish (s) | Mission completion (s) | Gap (m) | '
+                  'FINISHED after (s) |',
+                  '| --- | --- | --- | --- | --- |']
         lines += [f'| {r["id"]} | {r.get("truth_finish_s") or "never"} | '
-                  f'{r.get("mission_finish_s") or "never"} | {r.get("finish_gap_m", "")} |'
-                  for r in finishes]
+                  f'{r.get("mission_finish_s") or "never"} | {r.get("finish_gap_m", "")} | '
+                  f'{r.get("finished_after_s") or "never"} |'
+                  for r in gate]
     references = sorted({(r['track_style'], r['seed'], r['reference_lap_s']) for r in gate
                          if r.get('lap_reference') == 'course'})
     if references:

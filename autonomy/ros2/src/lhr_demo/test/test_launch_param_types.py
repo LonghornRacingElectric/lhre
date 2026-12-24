@@ -31,7 +31,8 @@ NODES = {
     'pursuit_node_cpp': ('lhr_control', [
         'lookahead_dist', 'a_lat_max', 'v_min', 'v_max', 'max_accel',
         'max_decel']),
-    'mission_manager_cpp': ('lhr_mission_manager', ['mission', 'auto_go', 'ready_hold_sec']),
+    'mission_manager_cpp': ('lhr_mission_manager', [
+        'mission', 'auto_go', 'ready_hold_sec', 'autocross_finish_m', 'keep_lapping']),
 }
 
 # Argument -> (command-line text, value the node must see). Each differs from
@@ -57,6 +58,8 @@ OVERRIDES = {
     'mission': ('inspection', 'inspection'),
     'auto_go': ('false', False),
     'ready_hold_sec': ('0', 0.0),
+    'autocross_finish_m': ('8', 8.0),
+    'keep_lapping': ('true', True),
 }
 
 # Conditions pick among these at run time, so the description always holds

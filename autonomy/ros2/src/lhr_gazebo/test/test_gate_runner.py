@@ -240,6 +240,39 @@ def test_fault_plan_runs_every_case_and_clean_lap_on_the_gate_stack(tmp_path):
     assert rows['controller_pause_v3_r1'][5]['fault_duration_s'] == '3'
 
 
+@pytest.mark.parametrize('kind, metrics, laps', [
+    ('lidar_drop', 'false', 'true'), ('geofence', 'false', 'true'), ('clean', 'true', 'false')])
+def test_only_fault_trials_keep_lapping(tmp_path, kind, metrics, laps):
+    """
+    A fault can start after the first lap, so its car must still be driving then.
+
+    A clean run ends its own lap, as the gate's runs and the car do.
+    """
+    stubs = r"""
+cleanup() { :; }
+stop_launch() { :; }
+python3() { :; }
+setsid() { "$@"; }
+ros2() { :; }
+one_run "$1_r1" "$1" oval 1 5 60
+"""
+    subprocess.run(['bash', '-c', fault_prefix() + stubs, 'test', kind],
+                   env=runner_env(tmp_path), text=True, capture_output=True, check=True)
+    saved = (tmp_path / f'bags/{kind}_r1.args.txt').read_text().splitlines()
+    args = dict(line.split(':=', 1) for line in saved)
+    assert (args['enable_metrics'], args['keep_lapping']) == (metrics, laps)
+
+
+def test_the_gate_drives_what_the_car_drives(tmp_path):
+    """No planned run changes where its lap ends, so the gate tests the mission's own finish."""
+    env = runner_env(tmp_path, SEEDS='1', REPEATS='1', ACCEL_REPEATS='1', SKIDPAD_REPEATS='0')
+    result = subprocess.run(['bash', '-c', runner_prefix() + '\nplan'],
+                            env=env, text=True, capture_output=True, check=True)
+    assert 'autocross_s1_r1' in result.stdout
+    assert not {'keep_lapping', 'autocross_finish_m'} & {
+        arg.split(':=', 1)[0] for arg in result.stdout.split()}
+
+
 def test_default_fault_matrix_is_the_sim_v2_cases(tmp_path):
     """The Sim v2 criteria's fault cases, mission_kill included (#290)."""
     env = dict(os.environ, SPEEDS='3', REPEATS='1', CLEAN_SEEDS='', OUT=str(tmp_path))

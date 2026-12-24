@@ -45,7 +45,8 @@ def test_mission_manager_starts_on_its_launch_parameters(monkeypatch, perception
 
 def test_overrides_reach_the_node_typed(monkeypatch):
     context, node = _mission(monkeypatch, auto_go='false',
-                             ready_hold_sec='2', safety='true', safety_settle_s='3')
+                             ready_hold_sec='2', safety='true', safety_settle_s='3',
+                             autocross_finish_m='8', keep_lapping='true')
     params = evaluate_parameters(context, node._Node__parameters)[0]
     assert params['use_sim_time'] is True
     started = component.start('lhr_mission_manager', params).parameters
@@ -54,3 +55,18 @@ def test_overrides_reach_the_node_typed(monkeypatch):
         assert values['ready_hold_sec'] == 2.0 and type(values['ready_hold_sec']) is float
         assert values['require_safety_heartbeat'] is True
         assert values['safety_settle_s'] == 3.0 and type(values['safety_settle_s']) is float
+        assert values['autocross_finish_m'] == 8.0
+        assert type(values['autocross_finish_m']) is float
+        assert values['keep_lapping'] is True
+
+
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+def test_a_run_ends_after_one_lap_by_default(monkeypatch, perception):
+    context, node = _mission(monkeypatch, perception=perception)
+    (params,) = evaluate_parameters(context, node._Node__parameters)
+    started = component.start('lhr_mission_manager', params)
+    # The finish needs odometry only: the car has no scorer to wait for.
+    assert started.parameters['keep_lapping'] is False
+    assert started.parameters['autocross_finish_m'] == 10.0
+    assert '/lhr/vehicle/odom' in started.subscriptions
+    assert '/lhr/metrics/lap_complete' not in started.subscriptions
