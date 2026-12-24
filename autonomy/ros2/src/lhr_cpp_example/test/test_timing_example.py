@@ -1,4 +1,4 @@
-"""The timing harness's core mode, run end to end on the example's real cores."""
+"""The timing harness's core mode, run end to end on the example's real core."""
 
 from lhr_cpp import bags, timing
 from lhr_cpp_example.parity import RangeCountAdapter
@@ -17,16 +17,17 @@ def _cloud(rng, n=2000):
     return point_cloud2.create_cloud(Header(frame_id='lidar'), fields, points)
 
 
-def test_core_timing_covers_every_cloud_in_both_cores(tmp_path):
+def test_core_timing_covers_every_cloud(tmp_path):
     rng = np.random.default_rng(5)
     bag = tmp_path / 'clouds'
     bags.write_messages(bag, [(TOPIC, _cloud(rng), 10**9 + i * 10**8) for i in range(6)])
-    samples, messages = timing.time_cores(RangeCountAdapter({}), [bag], repeats=2)
+    samples, messages = timing.time_core(RangeCountAdapter({}), [bag], repeats=2)
     clocks = {'clocks': 'unknown', 'power_mode': 'unknown', 'stock': False}
-    report = timing.core_report(samples, messages, 2, [bag], clocks)
-    points = report['sources']['points']
+    before = timing.core_report(samples, messages, 2, [bag], clocks)
+    points = before['sources']['points']
     # Only counts are checked: the times are this machine's.
     assert messages == 6
-    assert points['python']['n'] == points['cpp']['n'] == 12
-    assert points['python']['p50_us'] > 0 and points['cpp']['p50_us'] > 0
-    assert 'speedup_p50' in points
+    assert points['n'] == 12
+    assert points['p50_us'] > 0
+    after = timing.core_report(samples, messages, 2, [bag], clocks, before)
+    assert after['sources']['points']['speedup_p50'] == 1.0

@@ -1,14 +1,14 @@
 # lhr_cpp
 
-Shared pieces for the C++ ports
+Shared pieces for the C++ nodes
 ([ADR-020](../../../../docs/architecture/020-cpp-node-packages.md)): CMake
-helpers that every node package builds with, the launch switch that picks a
-node's Python or C++ version, the parity harness that proves the two match,
-and the timing harness that measures what the port bought. Nothing here runs
+helpers that every node package builds with, the parity harness that shows
+whether a change moves a core's outputs, the timing harness that measures what
+a change costs, and the component starter for launch tests. Nothing here runs
 on the car by itself. The
 template package that uses all of it is
-[`lhr_cpp_example`](../lhr_cpp_example/README.md); the steps for a port are in
-the [porting guide](../../../docs/plans/cpp-port.md).
+[`lhr_cpp_example`](../lhr_cpp_example/README.md); the steps for a new node
+are in the [C++ node guide](../../../docs/plans/cpp-port.md).
 
 ## CMake helpers
 
@@ -132,8 +132,8 @@ The script selects `lhr_cpp` and every CMake package that depends on it
 directly. colcon gives each package's build type, so a new C++ port that
 declares `lhr_cpp` in its `package.xml` is in the selection with no change
 here. Python packages are not selected, even when they depend on
-`lhr_cpp`. `lhr_demo` and `lhr_gazebo` name it as an `exec_depend`, for the
-launch switch. They compile nothing, and colcon would run their whole
+`lhr_cpp`. `lhr_demo` and `lhr_gazebo` name it as a `test_depend`, for the
+component starter. They compile nothing, and colcon would run their whole
 pytest suites in each pass, outside any sanitizer. Those suites run once,
 in the normal `colcon test`. `test/test_sanitize_script.py` checks the
 selection on this workspace: no Python package, and every package whose
@@ -221,39 +221,41 @@ its bug and pass a clean run, so the flags can't silently stop working.
   `Autonomy BobSim tests` and `Autonomy clang-tidy` run no sanitizer, so
   they keep the default profile.
 
-## Launch switch
+## Component starter
 
-During a port both versions of a node are installed, and `<name>_impl`
-(`python` or `cpp`) picks which one launch starts. The C++ shell keeps the
-Python node's name, topics and parameter names, so only the package and
-executable change:
+`lhr_cpp.component` starts a package's component in the test process, so a
+launch test can run the real C++ node on the parameters that the launch file
+gives it:
 
 ```python
-from lhr_cpp.impl_switch import impl_argument, impl_executable
+from lhr_cpp import component
 
-package, executable = impl_executable(
-    'safety', python=('lhr_safety', 'safety_node'), cpp=('lhr_safety', 'safety_node_cpp'))
-
-# in the LaunchDescription:
-impl_argument('safety'),  # declares safety_impl, default python
-Node(package=package, executable=executable, name='safety_node', parameters=[...]),
+node = component.start('lhr_control', params, remappings=[('/lhr/vehicle/odom', '/other')])
+assert node.parameters['lookahead_dist'] == 3.0
+assert '/other' in node.subscriptions
 ```
 
-`impl_argument(name, default='cpp')` flips the default once the port passes.
-A package whose launch file uses the switch needs
-`<exec_depend>lhr_cpp</exec_depend>`.
+It makes the node, reads back its name, parameters and topics, and closes it.
+No executor runs, so the node handles no message, and the test waits for no
+process and no discovery. A parameter of the wrong type raises `RuntimeError`,
+as the node refuses it at launch. A parameter that the node does not declare
+raises `ValueError`. rclcpp itself ignores such a parameter, so a misspelled
+name in a launch file would change nothing and show nothing. A package that
+uses it needs `<test_depend>lhr_cpp</test_depend>`.
 
 ## Parity harness
 
-`lhr_cpp.parity` proves a port's C++ core matches the Python node's on
-recorded data. A small adapter in the port's package feeds the node's core
-from bag messages, once through the Python code and once through the C++
-binding. The harness replays bags through both in lockstep and compares every
-output field by field:
+`lhr_cpp.parity` shows whether a change to a C++ core changes its outputs on
+recorded data. A small adapter in the node's package feeds the core from bag
+messages through the binding. Record every output with one build, then compare
+another build with that recording, field by field:
 
 ```bash
 ros2 run lhr_cpp parity --adapter lhr_cpp_example.parity:RangeCountAdapter \
-  --bag ~/bench/replay/bags/cone_05m_level.mcap
+  --bag ~/bench/replay/bags/cone_05m_level.mcap --record before.json
+# change the core and build again
+ros2 run lhr_cpp parity --adapter lhr_cpp_example.parity:RangeCountAdapter \
+  --bag ~/bench/replay/bags/cone_05m_level.mcap --reference before.json
 ```
 
 ```text
@@ -262,8 +264,8 @@ PASS: 101 outputs compared from 101 messages and 0 timer ticks in 1 bag(s), 0 di
 
 Floats also get a line each with the largest difference seen per field.
 
-- **Deterministic.** Every message goes to both versions in record order, and
-  a node's timer ticks at the same simulated times in both, between
+- **Deterministic.** Every message goes to the core in record order, and
+  a node's timer ticks at simulated times, between
   messages, as it would fire. Nothing waits on wall-clock time or DDS.
   `--sim-time` uses the bag's `/clock` instead of its record times, as a node
   with `use_sim_time` sees a gate bag: messages carry the latest clock, and
@@ -293,15 +295,17 @@ Floats also get a line each with the largest difference seen per field.
 The adapter is a class with `inputs` (input name to bag topic),
 `tick_period_ns` (the node's timer, or None), `node_name` (optional, see
 `--params` below), `decode(name, msg)` turning a message into core input,
-and `python()` and `cpp()` returning implementations with `feed(name, data,
+and `core()` returning a new core with `feed(name, data,
 stamp_ns)` and, with a timer, `tick(stamp_ns)`. Each returns that step's
-output as plain data, or None. `decode` is shared, so the comparison covers
-the cores; the shell's gtests cover decoding, so make the Python decoder
-refuse the same messages the shell does, as the example's `cloud_to_xyz`
-does. `decode` raises ValueError for a message the node would skip; the
-harness skips it too, goes on with the bag, and reports how many it skipped
-and the first one's bag, time and reason. Equal values match across NumPy
-and Python types (`np.bool_` and `bool`, `np.str_` and `str`). The module
+output as plain data, or None. The recording holds every output, so give a
+digest for a large one such as an image, as
+`lhr_camera_color_classifier/parity.py` does. `decode` is Python, so the
+comparison covers the core; the shell's gtests cover decoding, so make the
+Python decoder refuse the same messages the shell does, as the example's
+`cloud_to_xyz` does. `decode` raises ValueError for a message the node would
+skip; the harness skips it too, goes on with the bag, and reports how many it
+skipped and the first one's bag, time and reason. Equal values match across
+NumPy and Python types (`np.bool_` and `bool`, `np.str_` and `str`). The module
 docstring has the details, and `lhr_cpp_example/parity.py` is a complete
 adapter.
 
@@ -317,15 +321,48 @@ always means outputs differed.
 
 Recordings never go in git. The 10/4 Mid-360 bags and gate runs' bags live
 on SharePoint (_VMS_ > Autonomous > Test Data), and copies of the Mid-360
-bags are on jet-sone in `~/bench/replay/bags/`. A port's tests run the harness
-on small bags they write themselves with `lhr_cpp.bags.write_messages`, as
-`lhr_cpp_example/test/test_parity_example.py` does. A port's PR reports the
-harness on real recordings. `lhr_cpp.parity.compare(python_out, cpp_out)`
-compares one output pair for a port's own unit tests.
+bags are on jet-sone in `~/bench/replay/bags/`. A package's tests run the
+harness on small bags they write themselves with `lhr_cpp.bags.write_messages`,
+as `lhr_cpp_example/test/test_parity_example.py` does. A PR that must not
+change a core's outputs reports the harness on real recordings.
+
+### Golden files
+
+A package's `test/test_parity.py` keeps the outputs of its small bags in
+`test/parity_golden.json`. `parity.check_golden(path, name, outputs)` compares a
+run with the entry `name`. A golden file does not hold every value. It holds this
+for each output field:
+
+- the number of values
+- a weighted sum for each 32 floats, in the order of the run
+- a hash of everything else, such as text, integers, NaN and the keys of a dict
+
+One wrong value moves the sum of its 32 floats, and the values of the rest of the
+run do not hide it. Half of the weights are negative, so a path that is too wide
+on both sides, or two ticks that change places, also move the sums. A sum may move
+by what the tolerance of each of its values allows. The tolerance is at least
+`1e-9`, absolute and relative, because the math library of another machine can
+round the last bit the other way. An error of more than 64 times the tolerance in
+one value always shows. For this reason, give the tolerances that the small bags
+need, not those of a comparison of two builds on whole recordings.
+
+The Python nodes wrote the first golden files, at the last commit that had both
+versions ([#382](https://github.com/LonghornRacingElectric/lhre/issues/382)),
+and the C++ cores matched them there. So these tests still hold the cores to the
+behavior that passed the gate. Each entry says in `recorded` which code wrote it.
+The tests of a golden file fix the numbers of `vehicle/` that they use, so an edit
+of the vehicle does not change a golden file.
+
+When a change must move the outputs, write the file again and explain the change
+in the PR. Name the code and the commit that you run:
+
+```bash
+LHR_RECORD_GOLDEN="C++ at 1234abcd" python3 -m pytest test/test_parity.py   # from the package's folder
+```
 
 ## Timing harness
 
-`lhr_cpp.timing` measures what a port buys, per message, on the same
+`lhr_cpp.timing` measures what a node costs, per message, on
 recordings. Numbers for a PR come from jet-sone at stock clocks: no
 `jetperf` hold, the board's own governor. Every report records `jetperf
 status` and the `nvpmodel` mode and says when the clocks weren't stock,
@@ -333,21 +370,23 @@ since pinned and stock runs aren't comparable
 ([lhr_jetson](../lhr_jetson/README.md)).
 
 ```bash
-# the cores, through the parity adapter
+# the core, through the parity adapter
 ros2 run lhr_cpp timing core --adapter lhr_cpp_example.parity:RangeCountAdapter \
-  --bag ~/bench/replay/bags/cone_05m_level.mcap
-# the two executables, replayed to at the recorded rate
-ros2 run lhr_cpp timing node --python lhr_cpp_example/range_count \
-  --cpp lhr_cpp_example/range_count_cpp --bag ~/bench/replay/bags/cone_05m_level.mcap \
+  --bag ~/bench/replay/bags/cone_05m_level.mcap --report before.json
+# the executable, replayed to at the recorded rate
+ros2 run lhr_cpp timing node --node lhr_cpp_example/range_count_cpp \
+  --bag ~/bench/replay/bags/cone_05m_level.mcap \
   --input /lhr/lidar/points --output /count -- -r points:=/lhr/lidar/points
 ```
 
-- **`core`** decodes the bag once, then times every core call of both
-  versions, alternating which goes first, for three passes after a warm-up
-  pass (`--repeats`). It reports wall time per call (p50, p90, p99, max) and
-  mean CPU per call, which shows above wall for a core that starts threads.
-  This is the ported logic alone, binding call included.
-- **`node`** starts each executable as its own process, waits until it
+To see what a change costs, keep the `--report` of the build before it, and give
+it to the build after it as `--baseline before.json`.
+
+- **`core`** decodes the bag once, then times every core call, for three passes
+  after a warm-up pass (`--repeats`). It reports wall time per call (p50, p90,
+  p99, max) and mean CPU per call, which shows above wall for a core that starts
+  threads. This is the logic alone, binding call included.
+- **`node`** starts the executable as its own process, waits until it
   subscribes to every `--input`, measures its idle CPU for 2 s, then
   publishes the bag's messages as recorded at `--rate` times real time
   (reliable and transient-local, which matches any subscription, such as
@@ -357,20 +396,19 @@ ros2 run lhr_cpp timing node --python lhr_cpp_example/range_count \
   too coarse for a short replay). Per input it reports CPU above idle, and
   how many inputs got an output. That's the cost on the car, message
   conversion and publishing included, measured the way the 12/2 detector
-  replay did. Arguments after `--` go to both nodes, so both get the same
-  remaps and parameters.
+  replay did. Arguments after `--` go to the node.
 - **`node --sim-time`** is for a sim bag and a node that compares its clock
   with the message stamps. Without it, such a node sees sim stamps on a wall
   clock, drops every message as stale, and reads as almost free. The replay
   follows the bag's `/clock`, so `--rate 1` has the car's timing however
   slowly the sim ran. It sends `/clock` at 100 Hz and sets `use_sim_time` on
-  both nodes. The clock messages are not in the input count, but both nodes
-  pay to receive them.
-- **Slower reads as slower.** A port that lost ground prints `C++ is 4.0x
-  SLOWER`, not a ratio below one.
+  the node. The clock messages are not in the input count, but the node
+  pays to receive them.
+- **Slower reads as slower.** A build that lost ground on the baseline prints
+  `4.0x SLOWER`, not a ratio below one.
 
 The example on jet-sone, the three 10/4 Mid-360 bags (503 clouds), stock
-clocks, MAXN:
+clocks, MAXN, with the Python version that it had until #382:
 
 | Mode | Python | C++ |
 | --- | --- | --- |
@@ -383,10 +421,8 @@ Node numbers move about 10% from run to run: a second run gave 3.18 and
 0.42 ms (7.6x), while the core numbers repeated within 1%. Compare runs made
 back to back on the same machine, not against an old table.
 
-The node gap is bigger than the core gap because the Python node spends
-almost all of its 2.98 ms outside its 65 µs core: taking the message in
-through rclpy, converting it to NumPy, and publishing. Expect that shape for
-any node with large messages, and put both numbers in the PR.
+A node costs more than its core: it takes each message in, converts it and
+publishes. Put both numbers in the PR.
 
 ### Gotchas
 
@@ -407,9 +443,10 @@ colcon build --symlink-install --packages-select lhr_cpp
 colcon test --packages-select lhr_cpp && colcon test-result --verbose
 ```
 
-pytest covers the launch switch, the parity harness (on fake adapters and
+pytest covers the parity harness (on fake adapters and
 bags it writes, including timer ticks on record and sim time), the timing
 harness (on a fake clock and fake `/proc` files, so every number is exact),
+the component starter (on a small component that the tests build),
 `scripts/sanitize.sh` (against stub colcon, ctest, cc and setarch,
 `test_sanitize_script.py`) and the ament linters, run from the package
 source (the linters check their working directory, which under CMake is
@@ -431,4 +468,5 @@ clang-tidy finding through the installed extras, then runs its tests the
 two ways CI does. `-LE clang_tidy` must select `clang_format` alone, and
 `-L clang_tidy` must run `clang_tidy` alone and fail it on the finding. So
 CI's split can't silently drop clang-tidy or stop it from failing.
-`clang_format` checks this package's own C++ test fixtures.
+`clang_format` checks this package's own C++ files, and `clang_tidy` the
+component starter's binding.

@@ -12,8 +12,7 @@ lhr_add_core(range_count_core
   SOURCES src/range_count.cpp
   LINK Eigen3::Eigen)
 
-# The ROS side. A real port keeps the Python node's node name, topics and
-# parameter names, and names the executable <python executable>_cpp.
+# The ROS side.
 lhr_add_shell(range_count_shell
   PLUGIN lhr_cpp_example::RangeCountShell
   EXECUTABLE range_count_cpp
@@ -26,13 +25,9 @@ lhr_add_binding(lhr_cpp_example_core
   CORE range_count_core
   SOURCES src/binding.cpp)
 
-# The Python node the port replaces, its parity adapter and a launch file
-# with the switch between the two. A real port's package already has the
-# Python node; a new one keeps it where it was until #382.
+# The parity adapter and a launch file.
 find_package(ament_cmake_python REQUIRED)
 ament_python_install_package(${PROJECT_NAME})
-install(PROGRAMS scripts/range_count.py
-  DESTINATION lib/${PROJECT_NAME} RENAME range_count)
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)

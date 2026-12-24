@@ -1,48 +1,23 @@
-"""The Python node: parameters from the shared defaults, one count per cloud."""
+"""The adapter's cloud decoder reads and refuses the clouds the shell does."""
 
-from lhr_cpp_example import range_count
-from lhr_cpp_example.range_count_node import RangeCountNode
+from lhr_cpp_example.parity import cloud_to_xyz
 import numpy as np
 import pytest
-import rclpy
 from sensor_msgs.msg import PointField
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header
 
 
-@pytest.fixture
-def node():
-    rclpy.init()
-    made = RangeCountNode()
-    sent = []
-    made._count_pub = type('Recorder', (), {'publish': staticmethod(sent.append)})()
-    made.sent = sent
-    yield made
-    made.destroy_node()
-    rclpy.shutdown()
-
-
-def test_declares_parameters_with_the_core_defaults(node):
-    assert node.get_name() == 'range_count'
-    assert node.get_parameter('min_range').value == range_count.RangeConfig().min_range
-    assert node.get_parameter('max_range').value == range_count.RangeConfig().max_range
-
-
-def test_publishes_the_count_for_each_cloud(node):
-    cloud = point_cloud2.create_cloud_xyz32(Header(), [[3.0, 4.0, 0.0], [0.1, 0.0, 0.0]])
-    node.on_cloud(cloud)
-    assert [msg.data for msg in node.sent] == [1]
-
-
-def test_skips_a_cloud_without_xyz(node):
+def test_refuses_a_cloud_without_xyz():
     fields = [PointField(name='intensity', offset=0, datatype=PointField.FLOAT32, count=1)]
-    node.on_cloud(point_cloud2.create_cloud(Header(), fields, np.zeros((1, 1), np.float32)))
-    assert node.sent == []
+    cloud = point_cloud2.create_cloud(Header(), fields, np.zeros((1, 1), np.float32))
+    with pytest.raises(ValueError, match='no x field'):
+        cloud_to_xyz(cloud)
 
 
-def test_counts_a_cloud_whose_first_field_is_not_a_float(node):
+def test_reads_a_cloud_whose_first_field_is_not_a_float():
     # A uint16 ring ahead of x, y, z: the shell reads by name and counts it,
-    # so the Python node must too (read_points_numpy refused this cloud).
+    # so the decoder must too (read_points_numpy refused this cloud).
     fields = [PointField(name='ring', offset=0, datatype=PointField.UINT16, count=1),
               PointField(name='x', offset=4, datatype=PointField.FLOAT32, count=1),
               PointField(name='y', offset=8, datatype=PointField.FLOAT32, count=1),
@@ -53,15 +28,13 @@ def test_counts_a_cloud_whose_first_field_is_not_a_float(node):
     rows['ring'] = 7
     rows['x'], rows['y'], rows['z'] = [3.0, 0.1], [4.0, 0.0], [1.0, 2.0]
     cloud = point_cloud2.create_cloud(Header(), fields, rows)
-    np.testing.assert_array_equal(range_count.cloud_to_xyz(cloud),
+    np.testing.assert_array_equal(cloud_to_xyz(cloud),
                                   np.array([[3.0, 4.0, 1.0], [0.1, 0.0, 2.0]], np.float32))
-    node.on_cloud(cloud)
-    assert [msg.data for msg in node.sent] == [1]
 
 
 def test_an_empty_cloud_decodes_to_no_points():
     cloud = point_cloud2.create_cloud_xyz32(Header(), [])
-    assert range_count.cloud_to_xyz(cloud).shape == (0, 3)
+    assert cloud_to_xyz(cloud).shape == (0, 3)
 
 
 def _xyz_cloud(n=2):
@@ -101,9 +74,7 @@ def _short_data():
     (_padded_rows, "doesn't match its width and height"),
     (_short_data, "doesn't match its width and height"),
 ])
-def test_refuses_and_skips_the_clouds_the_shell_refuses(node, make_cloud, why):
-    # The same cases as test_range_count_shell.cpp, so either node skips them.
+def test_refuses_the_clouds_the_shell_refuses(make_cloud, why):
+    # The same cases as test_range_count_shell.cpp, so both skip them.
     with pytest.raises(ValueError, match=why):
-        range_count.cloud_to_xyz(make_cloud())
-    node.on_cloud(make_cloud())
-    assert node.sent == []
+        cloud_to_xyz(make_cloud())

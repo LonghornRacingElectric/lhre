@@ -11,7 +11,7 @@
 # CI runs each mode in its own job, which first builds what --list prints.
 #
 # Only gtests run. Python packages that use lhr_cpp (lhr_demo and lhr_gazebo,
-# for the launch switch) aren't selected: they compile nothing, and colcon
+# for the component starter) aren't selected: they compile nothing, and colcon
 # would run their whole pytest suites outside any sanitizer. TSan runs only
 # the tests lhr_add_gtest labels "core" (no ROS), since rclcpp and DDS aren't
 # built with TSan and report races of their own.
