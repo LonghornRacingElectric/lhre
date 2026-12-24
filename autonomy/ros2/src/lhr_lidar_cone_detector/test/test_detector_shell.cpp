@@ -50,6 +50,29 @@ sensor_msgs::msg::PointCloud2::SharedPtr cloud(int seconds = 1)
   return result;
 }
 
+// Points as (x, y, z), each with the Mid-360 driver's float64 time in ns after the coordinates.
+sensor_msgs::msg::PointCloud2::SharedPtr timed_cloud(
+  const std::vector<std::array<float, 3>> & points, const std::vector<double> & times_ns)
+{
+  auto result = cloud();
+  result->width = static_cast<std::uint32_t>(points.size());
+  result->point_step = 24;
+  result->row_step = 24 * result->width;
+  result->data.assign(result->row_step, 0);
+  sensor_msgs::msg::PointField field;
+  field.name = "timestamp";
+  field.offset = 16;
+  field.datatype = sensor_msgs::msg::PointField::FLOAT64;
+  field.count = 1;
+  result->fields.push_back(field);
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    const std::array<float, 3> stored{points[i][2], points[i][0], points[i][1]};
+    std::memcpy(result->data.data() + i * 24, stored.data(), 12);
+    std::memcpy(result->data.data() + i * 24 + 16, &times_ns[i], sizeof(double));
+  }
+  return result;
+}
+
 nav_msgs::msg::Odometry odom(int seconds)
 {
   nav_msgs::msg::Odometry result;
@@ -122,7 +145,8 @@ TEST_F(DetectorShellTest, DeclaresAllPythonDefaultsAndTypes)
     {"side_confirmations", 2},
     {"boundary_link_distance", 3.0},
     {"boundary_gap_distance", 3.3},
-    {"boundary_gap_angle_deg", 40.0}};
+    {"boundary_gap_angle_deg", 40.0},
+    {"trace_replay_lineage", false}};
   for (const auto & parameter : expected) {
     EXPECT_EQ(shell.get_parameter(parameter.get_name()), parameter);
   }
@@ -144,6 +168,11 @@ TEST_F(DetectorShellTest, PreservesTopicNamesAndQos)
   EXPECT_EQ(detected.get_actual_qos().depth(), 1U);
   EXPECT_EQ(detected.get_actual_qos().reliability(), rclcpp::ReliabilityPolicy::Reliable);
   EXPECT_EQ(detected.get_actual_qos().durability(), rclcpp::DurabilityPolicy::TransientLocal);
+  const auto & scan = shell.scan_publisher();
+  EXPECT_EQ(std::string(scan.get_topic_name()), "/lhr/sensor/cones_detected/scan_received");
+  EXPECT_EQ(scan.get_actual_qos().depth(), 1U);
+  EXPECT_EQ(scan.get_actual_qos().reliability(), rclcpp::ReliabilityPolicy::Reliable);
+  EXPECT_EQ(scan.get_actual_qos().durability(), rclcpp::DurabilityPolicy::TransientLocal);
   const auto & debug = shell.debug_publisher();
   EXPECT_EQ(std::string(debug.get_topic_name()), "/lhr/perception/debug");
   EXPECT_EQ(debug.get_actual_qos().depth(), 10U);
@@ -362,6 +391,87 @@ TEST(CloudToXyz, ReadsPaddedRowsAndEmptyClouds)
   EXPECT_TRUE(xyz.empty());
 }
 
+TEST(CloudToXyz, ReadsPointTimesAndDropsPointsWithoutAFiniteTime)
+{
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  auto input = timed_cloud({{4.F, 2.F, .2F}, {5.F, 2.F, .2F}, {6.F, 2.F, .2F}}, {1e9, nan, 1.1e9});
+  std::vector<float> xyz;
+  std::vector<double> times;
+  cloud_to_xyz(*input, xyz, &times);
+  EXPECT_EQ(xyz, (std::vector<float>{4.F, 2.F, .2F, 6.F, 2.F, .2F}));
+  EXPECT_EQ(times, (std::vector<double>{1e9, 1.1e9}));
+  input->is_bigendian = !input->is_bigendian;
+  for (std::size_t point = 0; point < input->data.size(); point += 24) {
+    for (const auto & [offset, size] : {std::pair{0, 4}, {4, 4}, {8, 4}, {16, 8}}) {
+      const auto begin = input->data.begin() + static_cast<std::ptrdiff_t>(point) + offset;
+      std::reverse(begin, begin + size);
+    }
+  }
+  cloud_to_xyz(*input, xyz, &times);
+  EXPECT_EQ(xyz, (std::vector<float>{4.F, 2.F, .2F, 6.F, 2.F, .2F}));
+  EXPECT_EQ(times, (std::vector<double>{1e9, 1.1e9}));
+  cloud_to_xyz(*cloud(), xyz, &times);
+  EXPECT_EQ(xyz.size(), 9U);
+  EXPECT_TRUE(times.empty());
+  input->fields.back().datatype = sensor_msgs::msg::PointField::FLOAT32;
+  EXPECT_THROW(cloud_to_xyz(*input, xyz, &times), std::runtime_error);
+}
+
+TEST_F(DetectorShellTest, DeskewsATimedCloudWithThePosesAtItsFirstAndLastPoint)
+{
+  // The driver stamps a frame at its first point, and lhr_lidar_sim at its last. The car
+  // drives at 10 m/s toward a cone 4 m ahead, so its returns come 0.5 m nearer every 50 ms.
+  for (const std::uint32_t stamp_nanosec : {0U, 100000000U}) {
+    SCOPED_TRACE(stamp_nanosec);
+    DetectorShell shell(rclcpp::NodeOptions{});
+    mount(shell);
+    shell.on_odom(odom(1));
+    auto input =
+      timed_cloud({{4.F, 2.F, .2F}, {3.5F, 2.F, .2F}, {3.F, 2.F, .2F}}, {1e9, 1.05e9, 1.1e9});
+    input->header.stamp.nanosec = stamp_nanosec;
+    shell.on_cloud(input);
+    shell.process();
+    EXPECT_EQ(shell.pending_count(), 1U);
+    EXPECT_FALSE(shell.core().last_scan_ns.has_value());
+    auto pose = odom(1);
+    pose.header.stamp.nanosec = 200000000;
+    pose.pose.pose.position.x = 2.0;
+    shell.on_odom(pose);
+    shell.process();
+    EXPECT_EQ(shell.pending_count(), 0U);
+    EXPECT_EQ(shell.core().last_scan_ns, 1000000000LL + stamp_nanosec);
+    ASSERT_EQ(shell.core().cone_map.size(), 1U);
+    EXPECT_NEAR(shell.core().cone_map[0][0], 4.0, 1e-6);
+    EXPECT_NEAR(shell.core().cone_map[0][1], 2.0, 1e-6);
+  }
+}
+
+TEST_F(DetectorShellTest, InfinitePoseAtTheLastPointCannotStopTheNode)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  mount(shell);
+  shell.on_odom(odom(1));
+  auto pose = odom(1);
+  pose.header.stamp.nanosec = 200000000;
+  pose.pose.pose.position.x = std::numeric_limits<double>::infinity();
+  shell.on_odom(pose);
+  shell.on_cloud(timed_cloud({{4.F, 2.F, .2F}, {3.F, 2.F, .2F}}, {1e9, 1.1e9}));
+  EXPECT_NO_THROW(shell.process());
+  EXPECT_FALSE(shell.core().last_scan_ns.has_value());
+}
+
+TEST_F(DetectorShellTest, DropsACloudWithPointTimesOverOneSecondFromItsStamp)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  mount(shell);
+  shell.on_odom(odom(1));
+  shell.on_odom(odom(3));
+  shell.on_cloud(timed_cloud({{4.F, 2.F, .2F}}, {2.5e9}));
+  shell.process();
+  EXPECT_EQ(shell.pending_count(), 0U);
+  EXPECT_FALSE(shell.core().last_scan_ns.has_value());
+}
+
 TEST_F(DetectorShellTest, KeepsCloudOwnershipAndProcessesNewestResolvableScan)
 {
   DetectorShell shell(rclcpp::NodeOptions{});
@@ -438,6 +548,124 @@ TEST_F(DetectorShellTest, ExpiresOnlyWhenNoScanResolves)
   shell.process();
   EXPECT_EQ(shell.pending_count(), 0U);
   EXPECT_EQ(*shell.core().last_scan_ns, 1000000000LL);
+}
+
+TEST_F(DetectorShellTest, PublishesTheReceiveTimeOfTheScanBehindEachMap)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"use_sim_time", true}});
+  DetectorShell shell(options);
+  ASSERT_EQ(rcl_enable_ros_time_override(shell.get_clock()->get_clock_handle()), RCL_RET_OK);
+  std::vector<std::int64_t> received;
+  const auto subscription = shell.create_subscription<std_msgs::msg::Header>(
+    "/lhr/sensor/cones_detected/scan_received", rclcpp::QoS(1).reliable().transient_local(),
+    [&received](const std_msgs::msg::Header & header) {
+      received.push_back(rclcpp::Time(header.stamp).nanoseconds());
+    });
+  for (int attempt = 0; attempt < 500 && shell.scan_publisher().get_subscription_count() == 0;
+       ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  ASSERT_EQ(shell.scan_publisher().get_subscription_count(), 1U);
+  mount(shell);
+  set_time(shell, 1100000000LL);
+  shell.on_cloud(cloud(1));
+  set_time(shell, 1200000000LL);
+  shell.process();  // No pose yet: no map.
+  shell.on_odom(odom(1));
+  set_time(shell, 1300000000LL);
+  shell.process();
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(shell.get_node_base_interface());
+  for (int attempt = 0; attempt < 500 && received.empty(); ++attempt) {
+    executor.spin_some();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_EQ(received, std::vector<std::int64_t>{1100000000LL});
+}
+
+// Two scans whose poses arrive one at a time, then a tick with no scan. Returns the log.
+std::string replay_two_scans(bool trace, std::vector<visualization_msgs::msg::MarkerArray> & maps)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"use_sim_time", true}, {"trace_replay_lineage", trace}});
+  DetectorShell shell(options);
+  EXPECT_EQ(rcl_enable_ros_time_override(shell.get_clock()->get_clock_handle()), RCL_RET_OK);
+  const auto subscription = shell.create_subscription<visualization_msgs::msg::MarkerArray>(
+    "/lhr/sensor/cones_detected", rclcpp::QoS(1).reliable().transient_local(),
+    [&maps](const visualization_msgs::msg::MarkerArray & map) { maps.push_back(map); });
+  for (int attempt = 0; attempt < 500 && shell.detected_publisher().get_subscription_count() == 0;
+       ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_EQ(shell.detected_publisher().get_subscription_count(), 1U);
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(shell.get_node_base_interface());
+  mount(shell);
+  set_time(shell, 2'000'000'000LL);
+  shell.on_cloud(cloud(1));
+  shell.on_cloud(cloud(2));
+  ::testing::internal::CaptureStderr();
+  for (int tick = 1; tick <= 3; ++tick) {
+    if (tick < 3) {
+      shell.on_odom(odom(tick));
+    }
+    set_time(shell, (20 + tick) * 100'000'000LL);
+    shell.process();
+    const auto expected = static_cast<std::size_t>(std::min(tick, 2));
+    for (int attempt = 0; attempt < 500 && maps.size() < expected; ++attempt) {
+      executor.spin_some();
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+  }
+  return ::testing::internal::GetCapturedStderr();
+}
+
+std::size_t count(const std::string & text, const std::string & word)
+{
+  std::size_t found = 0;
+  for (auto at = text.find(word); at != std::string::npos; at = text.find(word, at + 1)) {
+    ++found;
+  }
+  return found;
+}
+
+TEST_F(DetectorShellTest, TracesTheProcessedScanAndChangesNoOutput)
+{
+  std::vector<visualization_msgs::msg::MarkerArray> maps;
+  const auto log = replay_two_scans(true, maps);
+  // The first tick processes the older scan, because the newer one has no pose yet.
+  EXPECT_NE(log.find("LHR_HEADROOM_SCAN scan_ns=1000000000 map_ns=2100000000"), std::string::npos)
+    << log;
+  EXPECT_NE(log.find("LHR_HEADROOM_SCAN scan_ns=2000000000 map_ns=2200000000"), std::string::npos)
+    << log;
+  EXPECT_EQ(count(log, "LHR_HEADROOM_SCAN"), 2U) << log;
+  ASSERT_EQ(maps.size(), 2U);
+  // The report joins on the stamp of the published map.
+  EXPECT_EQ(rclcpp::Time(maps[0].markers.at(0).header.stamp).nanoseconds(), 2100000000LL);
+
+  std::vector<visualization_msgs::msg::MarkerArray> untraced;
+  EXPECT_EQ(count(replay_two_scans(false, untraced), "LHR_HEADROOM"), 0U);
+  EXPECT_EQ(untraced, maps);
+}
+
+TEST_F(DetectorShellTest, TracesAScanThatPublishedNoMap)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"trace_replay_lineage", true}});
+  DetectorShell shell(options);
+  mount(shell);
+  auto empty = cloud(1);
+  empty->width = 0;
+  empty->row_step = 0;
+  empty->data.clear();
+  shell.on_cloud(empty);
+  shell.on_odom(odom(1));
+  ::testing::internal::CaptureStderr();
+  shell.process();
+  const auto log = ::testing::internal::GetCapturedStderr();
+  ASSERT_TRUE(shell.core().last_scan_ns.has_value());
+  EXPECT_NE(log.find("LHR_HEADROOM_SCAN scan_ns=1000000000 map_ns=0"), std::string::npos) << log;
 }
 
 TEST_F(DetectorShellTest, UsesFullScanTimeOdometryPose)
@@ -531,16 +759,20 @@ TEST_F(DetectorShellTest, MalformedCloudCannotReachCore)
   EXPECT_FALSE(shell.core().last_scan_ns.has_value());
 }
 
-TEST_F(DetectorShellTest, InfinitePoseCannotStopTheNode)
+TEST_F(DetectorShellTest, NonFinitePoseCannotStopTheNodeOrAddACone)
 {
-  DetectorShell shell(rclcpp::NodeOptions{});
-  mount(shell);
-  auto pose = odom(1);
-  pose.pose.pose.position.x = std::numeric_limits<double>::infinity();
-  shell.on_odom(pose);
-  shell.on_cloud(cloud(1));
-  EXPECT_NO_THROW(shell.process());
-  EXPECT_FALSE(shell.core().last_scan_ns.has_value());
+  for (const double value :
+       {std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()}) {
+    DetectorShell shell(rclcpp::NodeOptions{});
+    mount(shell);
+    auto pose = odom(1);
+    pose.pose.pose.position.x = value;
+    shell.on_odom(pose);
+    shell.on_cloud(cloud(1));
+    EXPECT_NO_THROW(shell.process()) << value;
+    EXPECT_FALSE(shell.core().last_scan_ns.has_value()) << value;
+    EXPECT_TRUE(shell.core().cone_map.empty()) << value;
+  }
 }
 
 TEST(Markers, MatchesStylesAndDeletesOldNamespaces)

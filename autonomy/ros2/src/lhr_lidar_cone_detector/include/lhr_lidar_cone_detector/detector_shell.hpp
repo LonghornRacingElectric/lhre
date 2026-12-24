@@ -8,6 +8,7 @@
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
+#include <std_msgs/msg/header.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <string>
 #include <tf2_ros/buffer.hpp>
@@ -22,8 +23,12 @@ namespace lhr_lidar_cone_detector
 
 Eigen::Isometry3d transform_matrix(const geometry_msgs::msg::Transform & transform);
 
-// Validate the cloud before decoding finite XYZ points into reusable storage.
-void cloud_to_xyz(const sensor_msgs::msg::PointCloud2 & cloud, std::vector<float> & out);
+// Validate the cloud before decoding finite XYZ points into reusable storage. With times, also
+// decode each kept point's float64 "timestamp" field, the Mid-360 driver's time in ns, and drop
+// points whose time is not finite. A cloud without the field leaves times empty.
+void cloud_to_xyz(
+  const sensor_msgs::msg::PointCloud2 & cloud, std::vector<float> & out,
+  std::vector<double> * times = nullptr);
 
 visualization_msgs::msg::MarkerArray make_markers(
   const std::vector<std::array<double, 3>> & cones, const std::vector<int> & sides,
@@ -43,6 +48,7 @@ public:
   std::size_t pending_count() const { return pending_.size(); }
   const rclcpp::PublisherBase & detected_publisher() const { return *detected_pub_; }
   const rclcpp::PublisherBase & debug_publisher() const { return *debug_pub_; }
+  const rclcpp::PublisherBase & scan_publisher() const { return *scan_pub_; }
   // Null with ground_model band.
   const rclcpp::PublisherBase * ground_publisher() const { return ground_pub_.get(); }
   const rclcpp::SubscriptionBase & cloud_subscription() const { return *cloud_sub_; }
@@ -60,13 +66,16 @@ private:
 
   Eigen::Isometry3d configured_mount_ = Eigen::Isometry3d::Identity();
   DetectorCore core_;
+  const bool trace_replay_lineage_;
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::unique_ptr<tf2_ros::TransformListener> tf_listener_;
   std::deque<PendingScan> pending_;
   std::vector<float> xyz_;
+  std::vector<double> times_;
   std::vector<std::string> published_namespaces_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr detected_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr debug_pub_;
+  rclcpp::Publisher<std_msgs::msg::Header>::SharedPtr scan_pub_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr ground_pub_;
   rclcpp::Clock steady_clock_{RCL_STEADY_TIME};
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_sub_;

@@ -71,7 +71,7 @@ OVERRIDES = {
 # all of them. The plant and estimator nodes come from _launch_sim instead.
 TOP_LEVEL = ['vehicle_viz', 'publish_cones', 'sensor_sim', 'track_builder_cpp',
              'pursuit_node_cpp', 'metrics_node', 'mission_manager_cpp', 'lidar_sim',
-             'lidar_cone_detector', 'foxglove_bridge']
+             'lidar_cone_detector_cpp', 'foxglove_bridge']
 PLANT = {'truth': ['sim_node'],
          'ekf': ['sim_node', 'inertial_sim', 'ekf_node_cpp']}
 
@@ -327,7 +327,7 @@ def test_skidpad_is_refused_and_pointed_at_gazebo(arg):
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
 @pytest.mark.parametrize('impl, package, executable', [
-    (None, 'lhr_perception', 'lidar_cone_detector'),
+    (None, 'lhr_lidar_cone_detector', 'lidar_cone_detector_cpp'),
     ('python', 'lhr_perception', 'lidar_cone_detector'),
     ('cpp', 'lhr_lidar_cone_detector', 'lidar_cone_detector_cpp')])
 def test_detector_switch_preserves_contract(perception, impl, package, executable):

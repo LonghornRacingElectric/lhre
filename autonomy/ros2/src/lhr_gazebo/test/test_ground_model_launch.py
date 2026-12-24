@@ -47,7 +47,7 @@ def _launch(monkeypatch, perception, overrides):
     assert set(arguments) <= set(context.launch_configurations)
     context.launch_configurations.update(arguments, perception=perception)
     nodes = [action for action in module._launch_setup(context) if isinstance(action, Node)]
-    detectors = [node for node in nodes if node.node_executable == 'lidar_cone_detector']
+    detectors = [node for node in nodes if node._Node__node_name == 'lidar_cone_detector']
     return context, detectors
 
 

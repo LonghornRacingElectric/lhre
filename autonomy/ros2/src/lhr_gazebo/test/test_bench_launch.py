@@ -97,8 +97,13 @@ def _remaps(context, group):
             for a in _flatten([group]) if isinstance(a, SetRemap)}
 
 
-def _gate_params(monkeypatch, executable):
-    """Evaluate gazebo_demo with stack.args alone and return one node's parameters."""
+def _named(actions, name):
+    (node,) = [n for n in _nodes(actions) if n._Node__node_name == name]
+    return node
+
+
+def _gate_node(monkeypatch, name):
+    """Evaluate gazebo_demo with stack.args alone and return one node and its parameters."""
     demo = _demo(monkeypatch)
     context = LaunchContext()
     _declare(demo, context)
@@ -109,21 +114,23 @@ def _gate_params(monkeypatch, executable):
             # The bench takes no plant, so the reference does not either.
             if key != 'plant':
                 context.launch_configurations[key] = value
-    node = next(n for n in demo._launch_setup(context) if isinstance(n, Node)
-                and n.node_executable == executable)
-    return _params(context, node)
+    node = _named(demo._launch_setup(context), name)
+    return node, _params(context, node)
 
 
-@pytest.mark.parametrize('executable', ['lidar_cone_detector', 'camera_lidar_fusion'])
-def test_detector_and_fusion_get_the_gate_settings(monkeypatch, tmp_path, executable):
+@pytest.mark.parametrize('name', ['lidar_cone_detector', 'camera_lidar_fusion'])
+def test_detector_and_fusion_get_the_gate_settings(monkeypatch, tmp_path, name):
     """Only the clock and the detector's mount source differ from a gated run."""
     context, actions = _bench(monkeypatch, tmp_path, camera='true', replay='session.mcap')
-    node = next(n for n in _nodes(actions) if n.node_executable == executable)
+    node = _named(actions, name)
     params = _params(context, node)
-    gate = _gate_params(monkeypatch, executable)
+    gate_node, gate = _gate_node(monkeypatch, name)
+    assert (node.node_package, node.node_executable) == (
+        gate_node.node_package, gate_node.node_executable)
     assert params.pop('use_sim_time') is False
     assert gate.pop('use_sim_time') is True
-    if executable == 'lidar_cone_detector':
+    if name == 'lidar_cone_detector':
+        assert node.node_executable == 'lidar_cone_detector_cpp'
         assert params.pop('sensor_transform_source') == 'tf'
         gate.pop('sensor_transform_source')
     assert params == gate
@@ -132,11 +139,11 @@ def test_detector_and_fusion_get_the_gate_settings(monkeypatch, tmp_path, execut
 def test_the_bench_detector_fits_the_floor_like_the_gate(monkeypatch, tmp_path):
     """A real floor under the stand: plane, the gate's default, unless the bench asks for band."""
     context, actions = _bench(monkeypatch, tmp_path)
-    detector = next(n for n in _nodes(actions) if n.node_executable == 'lidar_cone_detector')
+    detector = _named(actions, 'lidar_cone_detector')
     assert _params(context, detector)['ground_model'] == 'plane' == DEFAULT_GROUND_MODEL
 
     context, actions = _bench(monkeypatch, tmp_path, lidar_ground_model='band')
-    detector = next(n for n in _nodes(actions) if n.node_executable == 'lidar_cone_detector')
+    detector = _named(actions, 'lidar_cone_detector')
     assert _params(context, detector)['ground_model'] == 'band'
 
 
@@ -147,7 +154,7 @@ def test_the_zed_wrapper_publishes_the_stack_names(monkeypatch, tmp_path):
     wrapper = next(g for g in groups if not _nodes([g]))
     assert _remaps(context, wrapper) == WRAPPER
     fusion = next(g for g in groups
-                  if any(n.node_executable == 'camera_lidar_fusion' for n in _nodes([g])))
+                  if any(n._Node__node_name == 'camera_lidar_fusion' for n in _nodes([g])))
     assert all(src == dst for src, dst in _remaps(context, fusion).items())
 
 

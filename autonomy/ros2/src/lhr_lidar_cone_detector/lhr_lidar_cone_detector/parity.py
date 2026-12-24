@@ -16,8 +16,7 @@ from rclpy.context import Context
 from rclpy.parameter import Parameter
 from rclpy.time import Time
 from rosidl_runtime_py.convert import message_to_ordereddict
-from sensor_msgs_py import point_cloud2
-from std_msgs.msg import String
+from std_msgs.msg import Header, String
 
 # The node attributes whose names differ from their parameters' names.
 _ATTRIBUTES = {'stack_window_sec': '_stack_window', 'min_cluster_points': '_min_cluster_pts',
@@ -64,13 +63,16 @@ class CppMethods:
         selected = self._next_scan()
         if selected is None:
             return
-        cloud, mount, pose = selected
-        points = point_cloud2.read_points_numpy(
-            cloud, field_names=('x', 'y', 'z'), skip_nans=True).reshape(-1, 3)
+        cloud, received_at, points, times, mount, pose, motion = selected
         stamp_ns = Time.from_msg(cloud.header.stamp).nanoseconds
         cpp = self._cpp_core()
+        deskew = {} if motion is None else {
+            'times': np.ascontiguousarray(times, dtype=float),
+            'motion': (motion[0], rigid_transform_matrix(motion[1].transform),
+                       motion[2], rigid_transform_matrix(motion[3].transform))}
         cpp.process(np.ascontiguousarray(points, dtype=np.float32), stamp_ns,
-                    rigid_transform_matrix(mount.transform), rigid_transform_matrix(pose.transform))
+                    rigid_transform_matrix(mount.transform),
+                    rigid_transform_matrix(pose.transform), **deskew)
         self._copy_state()
         if self._ground_model == 'plane':
             record = core.ground_record_json(
@@ -78,6 +80,8 @@ class CppMethods:
             self._ground_record = json.loads(record)
             self._ground_pub.publish(String(data=record))
         self._publish_accumulated()
+        if self._cone_map:
+            self._scan_pub.publish(Header(stamp=received_at.to_msg()))
         self._publish_debug()
 
     def _stack_scan(self, stamp_ns, points):
@@ -130,8 +134,9 @@ class _Replay:
         weakref.finalize(self, _close, self.node, context)
         node = self.node
         node.processed = False
-        self.detections, self.debug = [], []
+        self.detections, self.debug, self.scans = [], [], []
         node._det_pub.publish = self.detections.append
+        node._scan_pub.publish = self.scans.append
         node._debug_pub.publish = self.debug.append
         if node._ground_pub is not None:
             node._ground_pub.publish = lambda _message: None
@@ -163,6 +168,7 @@ class _Replay:
         self.now_ns[0] = stamp_ns
         self.detections.clear()
         self.debug.clear()
+        self.scans.clear()
         node._process()
         if not node.processed:
             return None
@@ -174,6 +180,7 @@ class _Replay:
             'ground': node._ground_record,
             'detections': [message_to_ordereddict(message) for message in self.detections],
             'debug': [message_to_ordereddict(message) for message in self.debug],
+            'scan_received': [message_to_ordereddict(message) for message in self.scans],
         }
 
 

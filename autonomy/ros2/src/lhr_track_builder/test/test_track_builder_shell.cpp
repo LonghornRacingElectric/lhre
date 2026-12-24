@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -26,6 +28,28 @@ protected:
   static void TearDownTestSuite() { rclcpp::shutdown(); }
 };
 
+// Count this node's own endpoints on a topic. colcon tests packages in
+// parallel on one ROS domain, so a graph-wide count can also see a node in
+// another package's test, such as a planner that reads the same odometry.
+std::size_t own_endpoints(
+  const rclcpp::Node & node, const std::vector<rclcpp::TopicEndpointInfo> & endpoints)
+{
+  return static_cast<std::size_t>(std::count_if(
+    endpoints.begin(), endpoints.end(), [&node](const rclcpp::TopicEndpointInfo & info) {
+      return info.node_name() == node.get_name() && info.node_namespace() == node.get_namespace();
+    }));
+}
+
+std::size_t own_subscriptions(const rclcpp::Node & node, const std::string & topic)
+{
+  return own_endpoints(node, node.get_subscriptions_info_by_topic(topic));
+}
+
+std::size_t own_publishers(const rclcpp::Node & node, const std::string & topic)
+{
+  return own_endpoints(node, node.get_publishers_info_by_topic(topic));
+}
+
 Marker cone(const std::string & ns, std::int32_t id, double x, double y)
 {
   Marker marker;
@@ -43,6 +67,7 @@ TEST_F(TrackBuilderShellTest, DeclaresThePythonParameters)
   EXPECT_STREQ(shell.get_name(), "track_builder");
   EXPECT_EQ(shell.get_parameter("frame_id").as_string(), "map");
   EXPECT_DOUBLE_EQ(shell.get_parameter("publish_hz").as_double(), 5.0);
+  EXPECT_FALSE(shell.get_parameter("trace_replay_lineage").as_bool());
   EXPECT_EQ(shell.get_parameter("max_points").as_int(), 200);
   EXPECT_EQ(shell.get_parameter("pairing_strategy").as_string(), "boundary");
   EXPECT_EQ(shell.get_parameter("cone_topic").as_string(), "/lhr/sensor/cones_detected");
@@ -81,10 +106,10 @@ TEST_F(TrackBuilderShellTest, AcceptsTypedOverridesAndSubscribesToTheConeTopic)
   EXPECT_EQ(shell.get_parameter("pairing_strategy").as_string(), "classified");
   EXPECT_FALSE(shell.get_parameter("boundary_use_color").as_bool());
   EXPECT_EQ(shell.get_parameter("beam_width").as_int(), 5);
-  EXPECT_EQ(shell.count_subscribers("/test/cones"), 1u);
-  EXPECT_EQ(shell.count_subscribers("/lhr/vehicle/odom"), 1u);
-  EXPECT_EQ(shell.count_publishers("/lhr/track/centerline"), 1u);
-  EXPECT_EQ(shell.count_publishers("/lhr/track/centerline_markers"), 1u);
+  EXPECT_EQ(own_subscriptions(shell, "/test/cones"), 1u);
+  EXPECT_EQ(own_subscriptions(shell, "/lhr/vehicle/odom"), 1u);
+  EXPECT_EQ(own_publishers(shell, "/lhr/track/centerline"), 1u);
+  EXPECT_EQ(own_publishers(shell, "/lhr/track/centerline_markers"), 1u);
 }
 
 TEST_F(TrackBuilderShellTest, RefusesInvalidSettings)
@@ -151,6 +176,79 @@ TEST_F(TrackBuilderShellTest, DropsANanConeInsteadOfThrowingFromTheTimer)
   for (std::size_t i = 0; i < got.poses.size(); ++i) {
     EXPECT_EQ(got.poses[i].pose.position, want.poses[i].pose.position) << i;
   }
+}
+
+TEST_F(TrackBuilderShellTest, TracesTheMapUsedByEachPublishedPath)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"pairing_strategy", "classified"}, {"trace_replay_lineage", true}});
+  TrackBuilderShell shell(options);
+  auto cones = std::make_shared<MarkerArray>();
+  Marker clear;
+  clear.action = Marker::DELETEALL;
+  cones->markers.push_back(clear);
+  for (int i = 0; i < 3; ++i) {
+    cones->markers.push_back(cone("left_cones", i, 2.0 * i, 1.75));
+    cones->markers.push_back(cone("right_cones", i, 2.0 * i, -1.75));
+  }
+  for (std::size_t i = 1; i < cones->markers.size(); ++i) {
+    cones->markers[i].header.stamp.nanosec = 7;
+  }
+  auto odom = std::make_shared<Odometry>();
+  odom->pose.pose.position.x = 2.0;
+  odom->pose.pose.orientation.w = 1.0;
+  shell.on_odom(odom);
+  shell.on_cones(cones);
+  testing::internal::CaptureStderr();
+  const auto path = shell.publish_centerline();
+  const auto log = testing::internal::GetCapturedStderr();
+  ASSERT_FALSE(path.poses.empty());
+  EXPECT_NE(
+    log.find(
+      "LHR_HEADROOM_PATH map_ns=7 path_ns=" +
+      std::to_string(rclcpp::Time(path.header.stamp).nanoseconds())),
+    std::string::npos);
+
+  cones->markers.back().header.stamp.nanosec = 8;
+  shell.on_cones(cones);
+  testing::internal::CaptureStderr();
+  const auto mixed = shell.publish_centerline();
+  const auto mixed_log = testing::internal::GetCapturedStderr();
+  EXPECT_FALSE(mixed.poses.empty());
+  EXPECT_NE(mixed_log.find("LHR_HEADROOM_PATH map_ns=0 path_ns="), std::string::npos);
+
+  shell.on_cones(std::make_shared<MarkerArray>());
+  testing::internal::CaptureStderr();
+  const auto empty = shell.publish_centerline();
+  const auto empty_log = testing::internal::GetCapturedStderr();
+  EXPECT_TRUE(empty.poses.empty());
+  EXPECT_NE(empty_log.find("LHR_HEADROOM_PATH map_ns=0 path_ns="), std::string::npos);
+}
+
+TEST_F(TrackBuilderShellTest, TracesTheMapWhenTheCoreDropsOneOfItsCones)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"pairing_strategy", "classified"}, {"trace_replay_lineage", true}});
+  TrackBuilderShell shell(options);
+  auto cones = std::make_shared<MarkerArray>();
+  cones->markers.push_back(cone("left_cones", 9, std::numeric_limits<double>::quiet_NaN(), 1.75));
+  for (int i = 0; i < 3; ++i) {
+    cones->markers.push_back(cone("left_cones", i, 2.0 * i, 1.75));
+    cones->markers.push_back(cone("right_cones", i, 2.0 * i, -1.75));
+  }
+  for (auto & marker : cones->markers) {
+    marker.header.stamp.nanosec = 7;
+  }
+  auto odom = std::make_shared<Odometry>();
+  odom->pose.pose.position.x = 2.0;
+  odom->pose.pose.orientation.w = 1.0;
+  shell.on_odom(odom);
+  shell.on_cones(cones);
+  testing::internal::CaptureStderr();
+  shell.publish_centerline();
+  const auto log = testing::internal::GetCapturedStderr();
+  // The finite cones still make a path, so its command has a source scan.
+  EXPECT_NE(log.find("LHR_HEADROOM_PATH map_ns=7 path_ns="), std::string::npos) << log;
 }
 
 TEST_F(TrackBuilderShellTest, UnknownChainingStopsTheTimerAsInPython)

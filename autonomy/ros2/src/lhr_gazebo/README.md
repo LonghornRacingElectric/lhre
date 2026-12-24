@@ -286,17 +286,23 @@ Set `ekf_impl:=python` to select the Python EKF. See
 
 ## Detector implementation
 
-`detector_impl:=python` remains the default. Select `detector_impl:=cpp` to run
+`detector_impl:=cpp` is the default. It runs
 [lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md).
+Select `detector_impl:=python` to run the Python node.
 Both implementations use the same node name, parameters, topics and quality of service (QoS).
 The switch applies to both cloud sources in `perception:=lidar`.
 `perception:=sim` starts no detector.
 
 ```bash
-ros2 launch lhr_gazebo gazebo_demo.launch.py perception:=lidar detector_impl:=cpp
+ros2 launch lhr_gazebo gazebo_demo.launch.py perception:=lidar detector_impl:=python
 ```
 
-The default remains Python until the C++ port passes the gate and Jetson AGX Orin acceptance checks.
+C++ became the default after it passed the gate and the Jetson AGX Orin checks
+([acceptance](../lhr_lidar_cone_detector/README.md#acceptance)).
+
+Set `trace_replay_lineage:=true` to log source stamps from the C++ detector,
+track builder, skidpad planner, and pursuit during a replay. The default
+leaves tracing disabled.
 
 ## LiDAR coordinates
 
@@ -1026,10 +1032,14 @@ For example, add `fusion_pixel_margin:=3 fusion_max_color_range_m:=12`.
 without a usable camera match, the timer republishes the LiDAR fallback even
 without a new map. Missing/ambiguous matches use the current LiDAR side sooner.
 See the [fusion contract and complete parameter table](../lhr_perception/README.md#cameralidar-inspection-map).
+`fusion_impl` picks the fusion node: `cpp` (the default) or `python`
+([lhr_camera_lidar_fusion](../lhr_camera_lidar_fusion/README.md)), with the same node name, parameters and remappings.
 Launch tests cover disabled behavior, invalid combinations, and typed defaults
-and overrides through actual node startup with both estimators. ROS launch
-checks and synthetic image/TF/DDS-to-planner integration run in the isolated
-Docker environment. Manual camera-color and autocross/EKF visuals were also
+and overrides with both estimators. The tests that start a fusion node, and the
+synthetic image/TF/DDS-to-planner integration, use the Python node.
+`test_fusion_launch.py` checks that the C++ node gets the same parameters, and
+its [shell gtest](../lhr_camera_lidar_fusion/README.md#tests) covers its topics,
+TF and timer. These tests run in the isolated Docker environment. Manual camera-color and autocross/EKF visuals were also
 confirmed; the [validation record](#fusion-planner-validation-2026-11-01) states
 the remaining limits.
 

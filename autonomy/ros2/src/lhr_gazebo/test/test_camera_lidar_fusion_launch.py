@@ -36,7 +36,7 @@ def test_fusion_disabled_preserves_planner_topic(launch_context, perception, est
     module, context = launch_context
     context.launch_configurations.update(perception=perception, estimator=estimator)
     nodes = [n for n in module._launch_setup(context) if isinstance(n, Node)]
-    assert not any(n.node_executable == 'camera_lidar_fusion' for n in nodes)
+    assert not any(n._Node__node_name == 'camera_lidar_fusion' for n in nodes)
     track_builder = next(n for n in nodes if n.node_executable == 'track_builder_cpp')
     params = evaluate_parameters(context, track_builder._Node__parameters)[0]
     assert params.get('cone_topic', '/lhr/sensor/cones_detected') == '/lhr/sensor/cones_detected'
@@ -77,12 +77,14 @@ def test_fusion_parameters_reach_node(launch_context, estimator, debug_classifie
         context.launch_configurations.update(
             cone_color_min_region_area='50', cone_color_blue_hsv='[95, 80, 40, 135, 255, 255]')
     nodes = [n for n in module._launch_setup(context) if isinstance(n, Node)]
-    action = next(n for n in nodes if n.node_executable == 'camera_lidar_fusion')
+    action = next(n for n in nodes if n._Node__node_name == 'camera_lidar_fusion')
     params = evaluate_parameters(context, action._Node__parameters)[0]
     assert params['use_sim_time'] is True
     expected.update(min_region_area=50 if override else 25,
                     blue_hsv=[95, 80, 40, 135, 255, 255] if override
                     else [100, 100, 50, 130, 255, 255])
+    # The Python node stands in to start. The C++ node gets the same parameters
+    # (test_fusion_launch.py), and its shell gtest pins their types.
     args = ['--ros-args']
     for name, value in params.items():
         args.extend(['-p', f'{name}:={json.dumps(value)}'])
@@ -122,7 +124,7 @@ def test_fusion_wires_planner_and_enables_fallback(
         lidar_classify_sides=side_argument)
     nodes = [n for n in module._launch_setup(context) if isinstance(n, Node)]
     planner_action = next(n for n in nodes if n.node_executable == 'track_builder_cpp')
-    detector_action = next(n for n in nodes if n.node_executable == 'lidar_cone_detector')
+    detector_action = next(n for n in nodes if n.node_executable == 'lidar_cone_detector_cpp')
     params = evaluate_parameters(context, planner_action._Node__parameters)[0]
     detector_params = evaluate_parameters(context, detector_action._Node__parameters)[0]
     topic = '/lhr/perception/cones_classified' if fusion else '/lhr/sensor/cones_detected'

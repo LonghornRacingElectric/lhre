@@ -12,11 +12,13 @@ import os
 import subprocess
 import tempfile
 
+from builtin_interfaces.msg import Time
 from lhr_cpp import bags, timing
 import pytest
 from rclpy.qos import (
     DurabilityPolicy, LivelinessPolicy, qos_check_compatible, QoSCompatibility, QoSProfile,
     ReliabilityPolicy)
+from rosgraph_msgs.msg import Clock
 from std_msgs.msg import Float64
 
 MS = 1_000_000
@@ -273,6 +275,41 @@ def test_replay_offsets_follow_record_time_at_the_rate():
         timing.replay_offsets(stamps, 0.0)
 
 
+def _sim_bag(path, events):
+    """Write a sim at a tenth of real time: ('clock', ms) and ('value', ms) in order."""
+    messages = []
+    for name, sim_ms in events:
+        message = Float64(data=float(sim_ms))
+        if name == 'clock':
+            message = Clock(clock=Time(sec=sim_ms // 1000, nanosec=sim_ms % 1000 * MS))
+        messages.append((f'/{name}', message, 10**15 + 10 * sim_ms * MS))
+    bags.write_messages(path, messages)
+    return path
+
+
+def test_sim_time_replay_follows_the_bag_clock_and_thins_it(tmp_path):
+    bag = _sim_bag(tmp_path / 'b', [
+        ('value', 10_000), *[('clock', ms) for ms in range(10_000, 10_026)], ('value', 10_026),
+        ('clock', 10_027), ('clock', 10_040)])
+    _, messages = bags.read_raw(bag, ['/value', '/clock'])
+    replay = [(topic, stamp // MS) for topic, _, stamp in timing.on_sim_time(messages)]
+    assert replay == [
+        # The value before the first clock goes out with it.
+        ('/clock', 10_000), ('/value', 10_000), ('/clock', 10_010), ('/clock', 10_020),
+        # The node's clock is current when a value arrives.
+        ('/clock', 10_025), ('/value', 10_025), ('/clock', 10_040)]
+    stamps = [stamp for _, _, stamp in timing.on_sim_time(messages)]
+    # The bag took 0.4 s to record 0.04 s of sim. The replay takes 0.04 s.
+    assert timing.replay_offsets(stamps, 1.0)[-1] == pytest.approx(0.04)
+
+
+def test_sim_time_replay_needs_a_clock(tmp_path):
+    bag = _sim_bag(tmp_path / 'b', [('value', 10)])
+    _, messages = bags.read_raw(bag, ['/value'])
+    with pytest.raises(ValueError, match='/clock'):
+        timing.on_sim_time(messages)
+
+
 def test_resolve_executable_finds_installed_ones_only():
     assert timing.resolve_executable('lhr_cpp/parity').name == 'parity'
     for spec in ('lhr_cpp', 'no_such_package_here/x', 'lhr_cpp/no_such_executable'):
@@ -348,6 +385,27 @@ def test_node_command_line_passes_what_follows_the_separator_to_the_nodes():
     args = timing._parse_args(['node', '--python', 'p/a', '--cpp', 'p/b', '--bag', 'x',
                                '--input', '/points', '--', '-r', 'points:=/points'])
     assert args.node_args == ['-r', 'points:=/points'] and args.input == ['/points']
+    assert args.sim_time is False
+
+
+def test_sim_time_reaches_both_nodes_and_the_replay(tmp_path, monkeypatch, stock):
+    calls = []
+
+    def fake_time_node(command, bag, inputs, output, rate, sim_time):
+        calls.append((command[1:], inputs, sim_time))
+        return timing.NodeRun(1, 1, 1.0, 0.1, 0.0)
+
+    monkeypatch.setattr(timing, 'time_node', fake_time_node)
+    monkeypatch.setattr(timing, 'resolve_executable', lambda spec: spec)
+    command = ['node', '--python', 'p/a', '--cpp', 'p/b', '--bag', 'x', '--input', '/points']
+    assert timing.main([*command, '--sim-time', '--', '-r', 'points:=/points']) == 0
+    use_sim_time = ['--ros-args', '-p', 'use_sim_time:=true', '-r', 'points:=/points']
+    assert calls == [(use_sim_time, ['/points'], True)] * 2
+    del calls[:]
+    assert timing.main(command) == 0
+    assert calls == [(['--ros-args'], ['/points'], False)] * 2
+    # The replay sends /clock itself, so an input would send it twice.
+    assert timing.main([*command, '--input', '/clock', '--sim-time']) == 2
 
 
 def test_command_line_errors_exit_2_before_starting_anything(tmp_path, capsys, stock):

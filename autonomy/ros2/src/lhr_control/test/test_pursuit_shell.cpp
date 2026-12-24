@@ -44,6 +44,7 @@ TEST_F(PursuitShellTest, DeclaresThePythonParametersWithTheirTypesAndDefaults)
   const auto vehicle = lhr_vehicle::load_vehicle();
   const PursuitConfig d;
   EXPECT_STREQ(shell.get_name(), "pure_pursuit");
+  EXPECT_FALSE(shell.get_parameter("trace_replay_lineage").as_bool());
   EXPECT_EQ(shell.get_parameter("lookahead_dist").as_double(), d.lookahead_dist);
   EXPECT_EQ(shell.get_parameter("lookahead_min").as_double(), d.lookahead_min);
   EXPECT_EQ(
@@ -199,8 +200,8 @@ rclcpp::NodeOptions io_options()
 class PursuitShellIo
 {
 public:
-  PursuitShellIo()
-  : shell_(std::make_shared<PursuitShell>(io_options())),
+  explicit PursuitShellIo(const rclcpp::NodeOptions & options = io_options())
+  : shell_(std::make_shared<PursuitShell>(options)),
     peer_(std::make_shared<rclcpp::Node>(
       "pursuit_shell_test_peer",
       rclcpp::NodeOptions{}.use_global_arguments(false).use_intra_process_comms(true)))
@@ -361,6 +362,69 @@ TEST_F(PursuitShellTest, PublishesNothingForANanPoseUntilAFiniteOneArrives)
   ASSERT_EQ(io.commands.size(), 1U);
   EXPECT_EQ(io.commands.front().drive.steering_angle, 0.0F);
   EXPECT_GT(io.commands.front().drive.speed, 0.0F);
+}
+
+TEST_F(PursuitShellTest, TracesPathFollowingAndCompletionBraking)
+{
+  auto options = io_options();
+  options.append_parameter_override("trace_replay_lineage", true);
+  options.append_parameter_override("closed_path", false);
+  options.append_parameter_override("path_timeout_sec", 0.045);
+  PursuitShellIo io(options);
+
+  Odometry odom;
+  odom.pose.pose.orientation.w = 1.0;
+  String driving;
+  driving.data = "DRIVING";
+  Path path;
+  path.header.stamp.nanosec = 1;
+  geometry_msgs::msg::PoseStamped pose;
+  pose.pose.position.x = 10.0;
+  pose.pose.position.y = 1.0;
+  path.poses.push_back(pose);
+
+  ::testing::internal::CaptureStdout();
+  ::testing::internal::CaptureStderr();
+  io.tick(10'000'000);
+  io.path->publish(path);
+  io.odom->publish(odom);
+  io.status->publish(driving);
+  io.spin();
+  io.tick(50'000'000);
+
+  path.header.stamp.nanosec = 51'000'000;
+  io.tick(60'000'000);
+  io.path->publish(path);
+  Bool done;
+  done.data = true;
+  io.complete->publish(done);
+  io.spin();
+  io.tick(100'000'000);
+  io.tick(150'000'000);
+
+  io.tick(160'000'000);
+  path.header.stamp.sec = -1;
+  io.path->publish(path);
+  io.spin();
+  io.tick(200'000'000);
+  io.path->publish(Path{});
+  io.spin();
+  io.tick(250'000'000);
+
+  const auto log =
+    ::testing::internal::GetCapturedStderr() + ::testing::internal::GetCapturedStdout();
+  ASSERT_EQ(io.commands.size(), 5U);
+  EXPECT_GT(io.commands.front().drive.speed, 0.0F);
+  EXPECT_EQ(io.commands[1].drive.speed, 0.0F);
+  EXPECT_NE(io.commands[1].drive.steering_angle, 0.0F);
+  EXPECT_EQ(io.commands[2].drive.steering_angle, 0.0F);
+  EXPECT_NE(io.commands[3].drive.steering_angle, 0.0F);
+  EXPECT_EQ(io.commands[4].drive.steering_angle, 0.0F);
+  EXPECT_NE(log.find("LHR_HEADROOM_CMD path_ns=1 cmd_ns=50000000"), std::string::npos);
+  EXPECT_NE(log.find("LHR_HEADROOM_CMD path_ns=51000000 cmd_ns=100000000"), std::string::npos);
+  EXPECT_NE(log.find("LHR_HEADROOM_CMD path_ns=0 cmd_ns=150000000"), std::string::npos);
+  EXPECT_NE(log.find("LHR_HEADROOM_CMD path_ns=0 cmd_ns=200000000"), std::string::npos);
+  EXPECT_NE(log.find("LHR_HEADROOM_CMD path_ns=0 cmd_ns=250000000"), std::string::npos);
 }
 
 }  // namespace

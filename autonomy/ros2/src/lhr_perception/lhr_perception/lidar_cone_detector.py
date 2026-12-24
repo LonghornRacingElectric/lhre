@@ -11,6 +11,8 @@ Output contract (consumed by lhr_track_builder):
   - QoS: RELIABLE + TRANSIENT_LOCAL, depth 1
   - Namespace: "cones" (ids 0..N-1)
   - Markers: SPHERE type, scale 0.35, frame_id "map"
+  - With each map, /lhr/sensor/cones_detected/scan_received (Header, same
+    QoS) stamped with the time this node received the scan behind the map
 
 Optional side inference estimates track sides from geometry, not colour.
 """
@@ -51,9 +53,10 @@ from rclpy.time import Time
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
+from scipy.spatial.transform import Rotation
 from sensor_msgs.msg import PointCloud2
 from sensor_msgs_py import point_cloud2
-from std_msgs.msg import ColorRGBA, String
+from std_msgs.msg import ColorRGBA, Header, String
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -68,6 +71,12 @@ PENDING_SCANS = 5
 # Seconds between ground fit log lines of one kind.
 GROUND_LOG_PERIOD_SEC = 5.0
 
+# The Mid-360 driver's per-point time: float64 ns on the clock of the stamp.
+POINT_TIME_FIELD = 'timestamp'
+
+# A frame is 100 ms. Point times farther from the stamp are a clock fault.
+MAX_POINT_TIME_OFFSET_NS = 10**9
+
 
 class ScanDetections(NamedTuple):
     """One processed scan's cone detections in map, before map association."""
@@ -80,6 +89,44 @@ def transform_points(points: np.ndarray, transform) -> np.ndarray:
     """Apply a full rigid transform to an Nx3 array."""
     matrix = rigid_transform_matrix(transform)
     return points @ matrix[:3, :3].T + matrix[:3, 3]
+
+
+def read_cloud(cloud: PointCloud2):
+    """
+    Return a cloud's finite points as (N, 3) float32, and their times in ns.
+
+    The times are None for a cloud without a time field. A point with a
+    non-finite coordinate or time is dropped.
+    """
+    if all(field.name != POINT_TIME_FIELD for field in cloud.fields):
+        points = point_cloud2.read_points_numpy(
+            cloud, field_names=('x', 'y', 'z'), skip_nans=True).reshape(-1, 3)
+        return points[np.isfinite(points).all(axis=1)], None
+    data = point_cloud2.read_points(cloud, field_names=('x', 'y', 'z', POINT_TIME_FIELD))
+    points = np.column_stack([data['x'], data['y'], data['z']]).astype(np.float32)
+    times = data[POINT_TIME_FIELD].astype(np.float64)
+    keep = np.isfinite(points).all(axis=1) & np.isfinite(times)
+    return points[keep], times[keep]
+
+
+def deskew_to_map(points: np.ndarray, times_ns: np.ndarray, motion) -> np.ndarray:
+    """
+    Move base_link points to map with the pose at the time of each point.
+
+    motion is (first_ns, first, last_ns, last): the base_link to map
+    transforms at the first and last point time. Between the two, the pose
+    moves at a constant rate, in a line and about one rotation axis.
+    """
+    first_ns, first, last_ns, last = motion
+    if not len(points):
+        return np.empty((0, 3))
+    span = last_ns - first_ns
+    fraction = ((times_ns - first_ns) / span if span > 0 else np.zeros(len(times_ns)))[:, None]
+    start, end = rigid_transform_matrix(first.transform), rigid_transform_matrix(last.transform)
+    rotation = Rotation.from_matrix(start[:3, :3])
+    turn = (rotation.inv() * Rotation.from_matrix(end[:3, :3])).as_rotvec()
+    rotations = rotation * Rotation.from_rotvec(fraction * turn)
+    return rotations.apply(points) + start[:3, 3] + fraction * (end[:3, 3] - start[:3, 3])
 
 
 def car_box(vehicle) -> tuple[float, float, float]:
@@ -246,6 +293,9 @@ class LidarConeDetector(Node):
         # --- Publishers ---
         self._det_pub = self.create_publisher(
             MarkerArray, '/lhr/sensor/cones_detected', latch_qos)
+        # Which scan each map came from, on this node's clock, for scan-to-map latency (#417).
+        self._scan_pub = self.create_publisher(
+            Header, '/lhr/sensor/cones_detected/scan_received', latch_qos)
         self._debug_pub = self.create_publisher(
             MarkerArray, '/lhr/perception/debug', 10)
         # One JSON record per scan, for gate bags and Foxglove. Band mode fits
@@ -290,10 +340,13 @@ class LidarConeDetector(Node):
         new scan replace one whose pose was about to arrive, and the detector
         stopped (#402). So older scans wait too: the newest one that resolves
         is processed, and it and everything older leave the queue.
+
+        A cloud with point times also waits for the poses at its first and
+        last point time, which deskew its points.
         """
         error = None
         for index in range(len(self._pending) - 1, -1, -1):
-            cloud = self._pending[index][0]
+            cloud, received_at = self._pending[index]
             if not cloud.header.frame_id or (
                     cloud.header.stamp.sec == 0 and cloud.header.stamp.nanosec == 0):
                 self.get_logger().warning('Dropping cloud with missing frame or timestamp')
@@ -307,12 +360,36 @@ class LidarConeDetector(Node):
                     sensor_to_base = self._tf_buffer.lookup_transform(
                         'base_link', cloud.header.frame_id, stamp)
                 base_to_map = self._tf_buffer.lookup_transform('map', 'base_link', stamp)
-            except TransformException as caught:
+                # tf2 refuses a NaN pose but stores an infinite one. Refuse
+                # it here, or it raises from the timer and stops the node.
+                for transform in (sensor_to_base, base_to_map):
+                    rigid_transform_matrix(transform.transform)
+            except (TransformException, ValueError) as caught:
                 error = caught
                 continue
+            points, times = read_cloud(cloud)
+            motion = None
+            if times is not None and len(times):
+                first_ns, last_ns = math.floor(times.min()), math.ceil(times.max())
+                if first_ns < 0 or max(stamp.nanoseconds - first_ns,
+                                       last_ns - stamp.nanoseconds) > MAX_POINT_TIME_OFFSET_NS:
+                    self.get_logger().warning(
+                        'Dropping cloud with point times over 1 s from its stamp')
+                    del self._pending[index]
+                    continue
+                try:
+                    motion = (first_ns, self._tf_buffer.lookup_transform(
+                        'map', 'base_link', Time(nanoseconds=first_ns)), last_ns,
+                        self._tf_buffer.lookup_transform(
+                            'map', 'base_link', Time(nanoseconds=last_ns)))
+                    for transform in (motion[1], motion[3]):
+                        rigid_transform_matrix(transform.transform)  # as above
+                except (TransformException, ValueError) as caught:
+                    error = caught
+                    continue
             for _ in range(index + 1):
                 self._pending.popleft()
-            return cloud, sensor_to_base, base_to_map
+            return cloud, received_at, points, times, sensor_to_base, base_to_map, motion
 
         if error is not None:
             self.get_logger().warning(
@@ -330,24 +407,25 @@ class LidarConeDetector(Node):
         selected = self._next_scan()
         if selected is None:
             return
-        cloud, sensor_to_base, base_to_map = selected
+        cloud, received_at, points, times, sensor_to_base, base_to_map, motion = selected
         stamp = Time.from_msg(cloud.header.stamp)
-
-        points = point_cloud2.read_points_numpy(
-            cloud, field_names=('x', 'y', 'z'), skip_nans=True).reshape(-1, 3)
-        points = points[np.isfinite(points).all(axis=1)]
+        # The filters work in base_link at each point's own time, where the car
+        # box and the ground do not move. Each mask also applies to the times.
+        times = np.zeros(len(points)) if times is None else times
 
         # Gazebo retains its sensor-frame band; pitched Mid-360 scans use
         # ground-level base_link so changing the mount cannot move the cutoff.
         if self._height_filter_frame == 'sensor':
             z = points[:, 2]
-            points = points[(z > self._ground_z_min) & (z < self._ground_z_max)]
+            band = (z > self._ground_z_min) & (z < self._ground_z_max)
+            points, times = points[band], times[band]
         points = transform_points(points, sensor_to_base.transform)
         origin = sensor_to_base.transform.translation
         if self._height_filter_frame == 'base_link':
             z = (self._plane_heights(points, (origin.x, origin.y), stamp)
                  if self._ground_model == 'plane' else points[:, 2])
-            points = points[(z > self._ground_z_min) & (z < self._ground_z_max)]
+            band = (z > self._ground_z_min) & (z < self._ground_z_max)
+            points, times = points[band], times[band]
 
         # Step 3: Vehicle exclusion zone (filter out the car's own body)
         car_mask = ~(
@@ -356,16 +434,17 @@ class LidarConeDetector(Node):
             (points[:, 1] > -self._car_half_width) &
             (points[:, 1] < self._car_half_width)
         )
-        points = points[car_mask]
+        points, times = points[car_mask], times[car_mask]
 
         # Step 4: Range filter (2D distance from sensor)
         ranges = np.linalg.norm(points[:, :2] - [origin.x, origin.y], axis=1)
         range_mask = (ranges > self._min_range) & (ranges < self._max_range)
-        points = points[range_mask]
+        points, times = points[range_mask], times[range_mask]
 
         # Register each scan separately before stacking. A persistent cone map
         # alone cannot turn several isolated returns into a valid cluster.
-        mapped = transform_points(points, base_to_map.transform)
+        mapped = (transform_points(points, base_to_map.transform) if motion is None
+                  else deskew_to_map(points, times, motion))
         points = self._stack_scan(stamp.nanoseconds, mapped)
         clusters = self._cluster(points)
 
@@ -387,6 +466,8 @@ class LidarConeDetector(Node):
                 f'+{new_cones} cones  (total: {len(self._cone_map)})')
 
         self._publish_accumulated()
+        if self._cone_map:
+            self._scan_pub.publish(Header(stamp=received_at.to_msg()))
         self._publish_debug()
 
     def _plane_heights(self, points, sensor_xy, stamp):
