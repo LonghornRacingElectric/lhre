@@ -189,6 +189,7 @@ class SignInTest(unittest.TestCase):
         cls.certificate = make_certificate(authority)
         cls.other_certificate = make_certificate(Path(folder.name) / "other.crt")
         cls.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        cls.tls.minimum_version = ssl.TLSVersion.TLSv1_2
         cls.tls.load_cert_chain(*cls.certificate)
         cls.tls.num_tickets = 0  # Show the certificate on each connection.
 
