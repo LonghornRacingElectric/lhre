@@ -13,7 +13,8 @@ from rosgraph_msgs.msg import Clock
 from std_msgs.msg import Bool, String
 
 MS = 1_000_000
-# What the Python core gave on these runs before its removal (#382).
+# What the Python core gave on these runs before its removal (#382). The C++
+# core gave the entries that the speed in corners changed (#617).
 GOLDEN = Path(__file__).with_name('parity_golden.json')
 # The numbers of vehicle/ on 2026-12-23. They are fixed here, so an edit of
 # the vehicle does not change the golden.

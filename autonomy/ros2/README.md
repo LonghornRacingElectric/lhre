@@ -927,8 +927,11 @@ The goal point is where the centerline crosses the lookahead circle. Its
 lateral offset in the car frame sets the steering:
 `kappa = 2 * y_local / ld^2`, `steer = atan(kappa * L)`, clamped to `max_steer`.
 
-Speed is planned from path curvature:
-`v = clamp(sqrt(a_lat_max / |kappa|), v_min, v_max)` with acceleration limiting.
+The speed keeps the lateral acceleration at `a_lat_max` or less. The controller
+previews its own steering along the path and limits the speed for each place
+`s` metres ahead: `v^2 <= a_lat_max / |kappa| + 2 * max_decel * s`
+([details](src/lhr_control/README.md#speed-in-corners)). `v` stays between
+`v_min` and `v_max`, with acceleration limiting.
 On an open path, `v` is also not more than `sqrt(2 * max_decel * remaining)`,
 so that the car can [stop at the end of the path](src/lhr_control/README.md#stop-at-the-end-of-an-open-path).
 
@@ -947,7 +950,7 @@ so that the car can [stop at the end of the path](src/lhr_control/README.md#stop
 | `v_min` | `2.0` | Minimum commanded speed (m/s) |
 | `v_max` | `12.0` | Maximum commanded speed (m/s) |
 | `kappa_eps` | `1e-3` | Epsilon to avoid division by zero in curvature |
-| `curvature_window` | `5` | Index offset for 3-point curvature estimation |
+| `curvature_window` | `5` | Index offset for 3-point curvature estimation, which sets the lookahead |
 | `max_accel` | `2.0` | Max longitudinal acceleration (m/s^2) |
 | `max_decel` | `3.0` | Max longitudinal deceleration (m/s^2) |
 
