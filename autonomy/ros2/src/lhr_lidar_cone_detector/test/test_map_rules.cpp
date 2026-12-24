@@ -102,12 +102,11 @@ TEST(ConeEnters, AfterScansWithoutAReturnBetweenItsSightings)
 TEST(ConeEnters, ButOneStrayReturnDoesNot)
 {
   Drive drive;
-  drive.scan({kCone});
-  drive.scan({kGroundBehind}, 30);
-  EXPECT_TRUE(drive.core.cone_map.empty());
+  EXPECT_EQ(drive.scan({kCone}), 0);
+  EXPECT_EQ(drive.scan({kGroundBehind}, 30), 0);
   // The floor showed the place empty, so a second stray return there starts from zero.
-  drive.scan({kCone});
-  drive.scan({kGroundBehind}, 30);
+  EXPECT_EQ(drive.scan({kCone}), 0);
+  EXPECT_EQ(drive.scan({kGroundBehind}, 30), 0);
   EXPECT_TRUE(drive.core.cone_map.empty());
 }
 
@@ -175,9 +174,10 @@ TEST(ConeLeaves, OnlyWithAReturnFromBehindItsPlace)
     {"dropped scan", kCone, {}, false},
     {"another cone in front", kCone, {{6.0, 0.0, 0.1}}, false},
     {"the car's own nose in front", kCone, {{1.0, 0.0, 0.05}}, false},
-    // The return can be the cone itself up to 0.3 m behind the middle of its place.
-    {"just behind the place", kCone, {{8.29, 0.0, 0.0}}, false},
-    {"far enough behind the place", kCone, {{8.6, 0.0, 0.0}}, true},
+    // The return can be the cone itself up to 0.3 m behind the middle of its place. These
+    // returns are too low to be a sighting, and their beams pass the place inside the band.
+    {"just behind the place", kCone, {{8.25, 0.0, 0.04}}, false},
+    {"far enough behind the place", kCone, {{8.35, 0.0, 0.04}}, true},
     // The height above the place is 1 - 8 / range for a return from the floor.
     {"over the cone", kCone, {{10.1, 0.0, 0.0}}, false},
     {"through the top of the band", kCone, {{9.9, 0.0, 0.0}}, true},
