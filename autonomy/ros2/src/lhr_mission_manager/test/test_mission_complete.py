@@ -218,14 +218,16 @@ def test_inspection_completes_after_28_s():
     assert mm.complete and mm.state == 'FINISHED'  # standing still all along
 
 
-def test_ebs_test_and_manual_never_complete():
+def test_ebs_test_and_manual_never_drive_or_complete():
     for mission in ('ebs_test', 'manual'):
         mm = make(mission)
-        _drive(mm)
+        mm.on_centerline(1)
+        mm.tick(0)
+        mm.on_go(True)
         mm.on_lap_complete(True)
         _odom(mm, ACCEL_FINISH_M + 1.0, 0.0)
         mm.tick(100_000_000_000)
-        assert not mm.complete and mm.state == 'DRIVING'
+        assert not mm.complete and mm.state == 'OFF'
 
 
 def test_finished_is_terminal():

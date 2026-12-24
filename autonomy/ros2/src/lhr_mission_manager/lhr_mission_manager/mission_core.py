@@ -39,6 +39,9 @@ MISSIONS = [
     'inspection', 'manual', 'ebs_test',
     'acceleration', 'skidpad', 'autocross',
 ]
+# The missions that may leave OFF. In manual a person drives, and nothing
+# plans the EBS test's run yet, so neither may command motion.
+DRIVEN_MISSIONS = ['inspection', 'acceleration', 'skidpad', 'autocross']
 
 # Acceleration finishes when the nose crosses the finish line: 75 m from the
 # start line (FSAE D.9.1) plus the 0.30 m the nose is staged behind it
@@ -52,7 +55,10 @@ INSPECTION_S = 28.0
 STOPPED_MPS = 0.5
 
 # safety_node beats at 20 Hz while its checks pass. Silence longer than this
-# means a check failed, so the settle period starts over.
+# means that a check failed or that the node died: the settle period starts
+# over, and READY or DRIVING ends. The simulated plants fire their brake at
+# the same limit and hold it until OFF, so a longer limit here would leave the
+# mission in DRIVING with the brake on.
 HEARTBEAT_GAP_S = 0.25
 
 # Numeric mapping for PlotJuggler (plot /lhr/debug/mission_state)
@@ -153,12 +159,18 @@ class MissionCore:
         self.skidpad_laps = SkidpadLaps()
         self.last_heartbeat = None  # seconds
         self.healthy_since = None   # start of the current unbroken run
-        self.waiting_logged = False
+        self.heartbeat_broken = False  # a run ended since READY began
+        self.waiting_logged = False    # why the car waits in OFF
 
     @property
     def known_mission(self) -> bool:
-        """Return whether the mission is one of MISSIONS (the node warns if not)."""
+        """Return whether the mission is one of MISSIONS (the node refuses any other)."""
         return self.config.mission in MISSIONS
+
+    @property
+    def driven_mission(self) -> bool:
+        """Return whether the mission is one of DRIVEN_MISSIONS."""
+        return self.config.mission in DRIVEN_MISSIONS
 
     # ------------------------------------------------------------------
     # Inputs: update cached state only
@@ -231,9 +243,19 @@ class MissionCore:
     def on_heartbeat(self, now_ns: int):
         """Feed one /lhr/safety/heartbeat, received at ``now_ns``."""
         now = now_ns * 1e-9
-        if self.last_heartbeat is None or now - self.last_heartbeat > HEARTBEAT_GAP_S:
+        if not self._heartbeat_alive(now):
             self.healthy_since = now
+            # A gap can end between two ticks. The plants brake on that gap
+            # too, so the next tick must still see it.
+            self.heartbeat_broken = True
         self.last_heartbeat = now
+
+    def _heartbeat_alive(self, now) -> bool:
+        if self.last_heartbeat is None:
+            return False
+        # A clock that goes back (sim time restarting) says nothing about how
+        # long the heartbeat has been silent, so it counts as lost.
+        return 0.0 <= now - self.last_heartbeat <= HEARTBEAT_GAP_S
 
     def _count_skidpad(self) -> list:
         laps = self.skidpad_laps
@@ -254,9 +276,14 @@ class MissionCore:
         if not self.config.require_safety_heartbeat:
             return True
         now = now_ns * 1e-9
-        return (self.last_heartbeat is not None
-                and now - self.last_heartbeat <= HEARTBEAT_GAP_S
+        return (self._heartbeat_alive(now)
                 and now - self.healthy_since >= self.config.safety_settle_s)
+
+    def safety_lost(self, now_ns: int) -> bool:
+        """Return whether that heartbeat has stopped since READY began, also if it is back."""
+        if not self.config.require_safety_heartbeat:
+            return False
+        return self.heartbeat_broken or not self._heartbeat_alive(now_ns * 1e-9)
 
     # ------------------------------------------------------------------
     # State machine tick
@@ -276,11 +303,17 @@ class MissionCore:
         return Tick(self.state, self.complete, STATE_NUM.get(self.state, -1.0), tuple(notes))
 
     def _tick_off(self, now_ns, notes):
-        """OFF -> READY when centerline path is available and safety has settled."""
+        """OFF -> READY for a driven mission with a centerline and a settled heartbeat."""
         # An e-stop that arrived before READY (including the tail of the
         # one just reset) is stale. A supervisor that is still tripped,
         # like safety_node, keeps sending it and trips READY again.
         self.emergency_received = False
+        if not self.driven_mission:
+            if not self.waiting_logged:
+                notes.append(Note('info', f'The {self.config.mission} mission commands no '
+                                          'motion: staying in OFF'))
+                self.waiting_logged = True
+            return
         if not self.path_available:
             return
         if not self.safety_settled(now_ns):
@@ -293,15 +326,24 @@ class MissionCore:
         self.waiting_logged = False
         # An e-stop on the same tick as a go wins and leaves that go unused.
         self.go_received = False
+        self.heartbeat_broken = False
         self._transition(STATE_READY, notes)
         self.ready_enter_ns = now_ns
 
     def _tick_ready(self, now_ns, notes):
-        """READY -> EMERGENCY on e-stop, else DRIVING on go or auto-go."""
+        """READY -> EMERGENCY on e-stop, OFF on a lost heartbeat, else DRIVING on go or auto-go."""
         if self.emergency_received:
             # Going via DRIVING would command one tick of motion first.
             self.emergency_received = False
             self._transition(STATE_EMERGENCY, notes)
+            return
+        if self.safety_lost(now_ns):
+            # The car stands still, so this needs no reset. OFF waits for a
+            # steady heartbeat again, and it releases the brake that the
+            # plants hold after a gap. A go in READY would drive against that
+            # brake.
+            notes.append(Note('info', 'Safety heartbeat lost in READY'))
+            self._transition(STATE_OFF, notes)
             return
         if self.go_received:
             self.go_received = False
@@ -322,9 +364,15 @@ class MissionCore:
             self.start_pose = self.pose
 
     def _tick_driving(self, now_ns, notes):
-        """DRIVING -> EMERGENCY on e-stop, or FINISHED once complete and stopped."""
+        """DRIVING -> EMERGENCY on e-stop or a lost heartbeat, FINISHED once done and stopped."""
         if self.emergency_received:
             self.emergency_received = False
+            self._transition(STATE_EMERGENCY, notes)
+            return
+        if self.safety_lost(now_ns):
+            # Latched like any other trip, so the car does not start again by
+            # itself when safety_node comes back.
+            notes.append(Note('error', 'Safety heartbeat lost in DRIVING'))
             self._transition(STATE_EMERGENCY, notes)
             return
         if self.start_pose is None:
@@ -366,7 +414,7 @@ class MissionCore:
             return self.distance_driven() >= ACCEL_FINISH_M
         if mission == 'skidpad':
             return self.skidpad_laps.complete
-        # ebs_test, manual: not yet implemented
+        # The other missions never drive (DRIVEN_MISSIONS).
         return False
 
     def distance_driven(self) -> float:

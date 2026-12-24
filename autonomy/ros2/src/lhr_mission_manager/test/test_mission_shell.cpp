@@ -3,6 +3,7 @@
 // handlers through to a published tick. Nothing spins an executor or waits
 // on discovery. use_sim_time with no /clock holds the node's time at zero.
 #include <gtest/gtest.h>
+#include <rcl/time.h>
 
 #include <chrono>
 #include <cmath>
@@ -140,11 +141,21 @@ TEST_F(MissionShellTest, RefusesAStatusRateAboveOneKilohertz)
     MissionShell(sim_time({{"status_hz", 1000.0}})).tick_period(), std::chrono::milliseconds(1));
 }
 
-TEST_F(MissionShellTest, AnUnknownMissionStillRuns)
+TEST_F(MissionShellTest, RefusesAnUnknownMissionAndListsTheNames)
 {
-  MissionShell shell(sim_time({{"mission", "rally"}}));
-  EXPECT_FALSE(shell.core().known_mission());
-  EXPECT_EQ(shell.tick().state, State::OFF);
+  // A misspelled name used to drive as a mission that never completes.
+  for (const std::string name : {"rally", "Autocross", "autocros", ""}) {
+    try {
+      MissionShell shell(sim_time({{"mission", name}}));
+      FAIL() << name << " was accepted";
+    } catch (const std::invalid_argument & error) {
+      EXPECT_EQ(
+        std::string(error.what()),
+        "Unknown mission \"" + name +
+          "\", expected one of ['inspection', 'manual', 'ebs_test', 'acceleration', 'skidpad', "
+          "'autocross']");
+    }
+  }
 }
 
 std::set<std::string> topics(const MissionShell & shell)
@@ -301,6 +312,38 @@ TEST_F(MissionShellTest, HeartbeatsAtOneTimeNeverSettle)
   EXPECT_EQ(shell.core().last_heartbeat(), 0.0);
   EXPECT_EQ(shell.tick().state, State::OFF);
   EXPECT_FALSE(shell.core().safety_settled(0));
+}
+
+TEST_F(MissionShellTest, AHeartbeatThatStopsEndsTheDriveOnTheNodesClock)
+{
+  MissionShell shell(sim_time({
+    {"auto_go", false},
+    {"require_safety_heartbeat", true},
+    {"safety_settle_s", 0.0},
+  }));
+  const auto set_time = [&shell](std::int64_t ns) {
+    return rcl_set_ros_time_override(shell.get_clock()->get_clock_handle(), ns) == RCL_RET_OK;
+  };
+  ASSERT_TRUE(set_time(2'000'000'000));
+  shell.on_centerline(path(1));
+  shell.on_heartbeat(std::make_shared<std_msgs::msg::UInt32>());
+  EXPECT_EQ(shell.tick().state, State::READY);
+  shell.on_go(flag(true));
+  EXPECT_EQ(shell.tick().state, State::DRIVING);
+  ASSERT_TRUE(set_time(2'250'000'000));
+  EXPECT_EQ(shell.tick().state, State::DRIVING);
+  ASSERT_TRUE(set_time(2'250'000'001));
+  EXPECT_EQ(shell.tick().state, State::EMERGENCY);
+}
+
+TEST_F(MissionShellTest, TheMissionsWithoutADriveStillStartTheNode)
+{
+  for (const char * mission : {"manual", "ebs_test"}) {
+    MissionShell shell(sim_time({{"mission", mission}, {"ready_hold_sec", 0.0}}));
+    shell.on_centerline(path(1));
+    shell.tick();
+    EXPECT_EQ(shell.tick().state, State::OFF) << mission;
+  }
 }
 
 TEST_F(MissionShellTest, LayoutDecodesPositionAndYaw)

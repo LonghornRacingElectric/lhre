@@ -8,10 +8,10 @@ manager enter READY. Go, emergency and reset commands arrive on the matching
 Completion depends on the mission: autocross waits for metrics' verified lap
 on `/lhr/metrics/lap_complete`, acceleration for 75.30 m of travel along the
 start heading (the nose on the finish line), skidpad for its lap sequence
-(below), inspection for 28 s. Ebs_test and manual never complete yet. Once
-complete, the manager publishes `true` on `/lhr/mission/complete` every tick
-and stays in DRIVING so pursuit can brake; FINISHED means the car is below
-0.5 m/s.
+(below), inspection for 28 s. Once complete, the manager publishes `true` on
+`/lhr/mission/complete` every tick and stays in DRIVING so pursuit can brake;
+FINISHED means the car is below 0.5 m/s. Manual and ebs_test
+[never leave OFF](#missions-that-do-not-drive).
 
 When metrics invalidates a lap, for example on a cone hit, it exits and
 publishes no lap. An autocross mission then stays DRIVING, and the car
@@ -103,11 +103,11 @@ Python node) in a built ROS workspace.
 
 | Parameter | Default | Purpose |
 | --- | --- | --- |
-| `mission` | `autocross` | Mission selection |
+| `mission` | `autocross` | Mission selection: `inspection`, `manual`, `ebs_test`, `acceleration`, `skidpad` or `autocross`. Any other name stops the node at startup, with an error that lists these names |
 | `auto_go` | `true` | Start after the READY hold without an explicit go command |
 | `ready_hold_sec` | `5.0` | Time to hold READY |
 | `status_hz` | `10.0` | Status update rate. The C++ node refuses zero or less, infinity, NaN, rates below about 1.1e-10 Hz, whose period overflows int64 nanoseconds, and rates above 1 kHz (100 times the default), whose timer would fire back to back (the Python node dies dividing by zero) |
-| `require_safety_heartbeat` | `false` | Also wait for `/lhr/safety/heartbeat` before READY |
+| `require_safety_heartbeat` | `false` | Wait for `/lhr/safety/heartbeat` before READY, and end READY and DRIVING when it stops ([lost heartbeat](#lost-safety-heartbeat)) |
 | `safety_settle_s` | `2.0` | How long the heartbeat must arrive without a gap |
 
 With `require_safety_heartbeat`, READY waits until `safety_node`'s
@@ -122,11 +122,43 @@ so an early or a second go cannot start the car at the next READY, also
 after an emergency and a reset. If an emergency arrives together with a go,
 the emergency wins and the go is lost. Send a new go when the car is READY.
 
-The supported mission names are inspection, manual, ebs_test, acceleration,
-skidpad and autocross; another name logs a warning and never completes. The
-state machine uses the node clock; demo launches select simulated time.
+The state machine uses the node clock; demo launches select simulated time.
 `/lhr/debug/mission_state` publishes the numeric state for plotting. Node
 cleanup tolerates an already-stopped ROS context after launch shutdown.
+
+### Lost safety heartbeat
+
+With `require_safety_heartbeat`, the heartbeat must also stay alive after
+READY begins. It is lost after a gap of more than 0.25 s, or when the clock
+goes back (a restart of sim time). The manager checks this at each tick. A gap
+that ends before the tick also counts.
+
+| State | On a lost heartbeat | Why |
+| --- | --- | --- |
+| READY | Back to OFF. A go on the same tick is lost, and the READY hold starts again | The car stands still, so nobody has to reset it. OFF already waits for a steady heartbeat, and OFF releases the brake that the simulated plants hold after a gap. If the manager stayed in READY, the next go would drive against that brake |
+| DRIVING, also while the car brakes after the finish | EMERGENCY, until a reset | The car must not start again by itself when `safety_node` comes back |
+
+An emergency on the same tick wins, and the two are one trip. When a check
+in `safety_node` trips, its emergency arrives before the gap is over. So a
+lost heartbeat in DRIVING means a dead or hung `safety_node`, and the log says
+`Safety heartbeat lost in DRIVING`.
+
+The limit is the same 0.25 s that READY waits with, and that both simulated
+plants brake at ([Gazebo](../lhr_gazebo/README.md#heartbeat-stop),
+[FMU](../lhr_sim_fmu/README.md#brakes)). With a longer limit, the mission
+would stay in DRIVING while the plant holds its brake. `safety_node` sends a
+heartbeat every 0.05 s. In 332 recorded Gazebo runs, at 0.10 to 0.78 times
+real time, the largest gap in READY or DRIVING was 0.061 s of sim time. Nobody
+has measured the gap on the car's computer yet.
+
+### Missions that do not drive
+
+The rules list six missions (DO.1.2). Two of them never leave OFF here,
+whatever go, path or heartbeat arrives. The node logs one line that says so.
+
+- `manual`: a person drives the car, so the planner must not command motion.
+- `ebs_test`: the run needs at least 40 km/h within 20 m and then a remote
+  stop. No node plans that run yet.
 
 ## C++ node
 
@@ -218,23 +250,31 @@ colcon test --packages-select lhr_mission_manager lhr_gazebo lhr_demo
 colcon test-result --verbose
 ```
 
-- `test_state_machine.py`, `test_mission_complete.py`, `test_safety_settle.py`
-  and `test_skidpad_completion.py` are the cases. They drive `MissionCore`
-  directly through plain helpers, not fixtures, so `test_cpp_core.py` loads
-  all four again with the binding standing in for `mission_core` and every
-  case runs on both cores; a case added to them runs on both.
+- `test_state_machine.py`, `test_mission_complete.py`, `test_safety_settle.py`,
+  `test_drive_guards.py` and `test_skidpad_completion.py` are the cases. They
+  drive `MissionCore` directly through plain helpers, not fixtures, so
+  `test_cpp_core.py` loads all five again with the binding standing in for
+  `mission_core` and every case runs on both cores; a case added to them runs
+  on both.
+- `test_drive_guards.py` and the gtest `test_drive_guards` cover the lost
+  heartbeat and the missions that do not drive: a gap at the limit and 1 ns
+  over it, a gap between two ticks, a go or an emergency on the same tick, a
+  reset, a clock that goes back, and no change without the parameter.
 - `test_mission_node.py` builds the Python node and sends it odometry and a
   layout, so a parameter or message field read wrong (a quaternion in
-  another order) fails before a `mission_impl:=python` run does.
+  another order) fails before a `mission_impl:=python` run does. It also
+  checks the refused mission names, a heartbeat that stops on the node's
+  clock, and that the node can log an error after an info line.
 - The gtests `test_mission_core` and `test_skidpad_laps` port the same cases
   to C++, edges included, so they also run under ASan, UBSan and TSan
   (`scripts/sanitize.sh`). `test_mission_shell` checks the shell: the six
   parameters by name, type and default and no others, overrides, the timer
-  period, the refused rates, which topics each mission subscribes to, message
-  decoding, and handlers through to a tick.
-- `test_parity.py` writes sim-time bags (an acceleration run, a trip, a
-  skidpad run, a skidpad run with NaN and infinite odometry) and runs the
-  parity harness on them, and checks that a drifted core fails.
+  period, the refused rates and mission names, which topics each mission
+  subscribes to, message decoding, and handlers through to a tick.
+- `test_parity.py` writes sim-time bags (an acceleration run, a trip, runs
+  where only the heartbeat stops, a skidpad run, a skidpad run with NaN and
+  infinite odometry) and runs the parity harness on them, and checks that a
+  drifted core fails.
 
 `lhr_gazebo`'s `test_mission_launch.py` checks that `mission_impl` picks the
 executable and leaves the parameters alone in both perception branches, and

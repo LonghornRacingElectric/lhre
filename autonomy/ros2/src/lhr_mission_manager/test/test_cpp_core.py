@@ -1,12 +1,12 @@
 """
 The node's Python tests, run again on the C++ core through its binding.
 
-test_state_machine.py, test_mission_complete.py, test_safety_settle.py and
-test_skidpad_completion.py stay the one copy of the cases: each is loaded a
-second time with lhr_mission_manager.mission_core standing for the binding,
-lhr_mission_manager_core, which has the same names. Every case then runs on
-both cores (porting guide step 6), and a case added to those files later
-runs on both without a change here.
+test_state_machine.py, test_mission_complete.py, test_safety_settle.py,
+test_drive_guards.py and test_skidpad_completion.py stay the one copy of the
+cases: each is loaded a second time with lhr_mission_manager.mission_core
+standing for the binding, lhr_mission_manager_core, which has the same names.
+Every case then runs on both cores (porting guide step 6), and a case added
+to those files later runs on both without a change here.
 """
 
 import importlib.util
@@ -21,7 +21,7 @@ MODULE = 'lhr_mission_manager.mission_core'
 NAMES = ('ACCEL_FINISH_M', 'HEARTBEAT_GAP_S', 'MissionConfig', 'MissionCore',
          'STATE_DRIVING', 'STATE_EMERGENCY', 'STATE_FINISHED', 'STATE_OFF')
 FILES = ('test_state_machine', 'test_mission_complete', 'test_safety_settle',
-         'test_skidpad_completion')
+         'test_drive_guards', 'test_skidpad_completion')
 
 
 def _on_cpp(name):

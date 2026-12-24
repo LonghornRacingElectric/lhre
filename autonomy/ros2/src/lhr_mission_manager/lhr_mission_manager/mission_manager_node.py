@@ -36,7 +36,8 @@ class MissionManager(Node):
         self.declare_parameter('ready_hold_sec', 5.0)
         self.declare_parameter('status_hz', 10.0)
         # With safety_node running, READY waits for its heartbeat to have
-        # been steady this long (mission_core.MissionConfig says why).
+        # been steady this long (mission_core.MissionConfig says why), and a
+        # heartbeat that stops ends READY and DRIVING.
         self.declare_parameter('require_safety_heartbeat', False)
         self.declare_parameter('safety_settle_s', 2.0)
 
@@ -46,9 +47,8 @@ class MissionManager(Node):
         self._core = MissionCore(config)
 
         if not self._core.known_mission:
-            self.get_logger().warn(
-                f'Unknown mission "{config.mission}", '
-                f'expected one of {MISSIONS}')
+            raise ValueError(
+                f'Unknown mission "{config.mission}", expected one of {MISSIONS}')
 
         # --- Subscribers ---
         self.create_subscription(
@@ -128,8 +128,14 @@ class MissionManager(Node):
     def _log(self, notes):
         logger = self.get_logger()
         for note in notes:
-            {'info': logger.info, 'warn': logger.warn, 'error': logger.error}[note.level](
-                note.text)
+            # rclpy keeps one severity for each calling line and raises on
+            # another one, so each level has its own line.
+            if note.level == 'error':
+                logger.error(note.text)
+            elif note.level == 'warn':
+                logger.warn(note.text)
+            else:
+                logger.info(note.text)
 
     # ------------------------------------------------------------------
     # State machine tick
