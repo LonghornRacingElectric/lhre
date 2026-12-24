@@ -1,6 +1,9 @@
 #include <gtest/gtest.h>
 
+#include <Eigen/LU>
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numbers>
 #include <random>
@@ -25,6 +28,49 @@ VehicleEkf converged_filter(double speed, double yaw_rate)
   }
   return filter;
 }
+
+// The same filter from other formulas. The Jacobian is a finite difference of the motion. A
+// correction adds its information to the inverse of the covariance. The yaw is not wrapped.
+struct ReferenceFilter
+{
+  VehicleEkf::State state;
+  VehicleEkf::Covariance covariance;
+
+  void predict(double dt, double accel_x, const EkfConfig & config)
+  {
+    // The state, then a random acceleration and yaw acceleration that are constant during dt.
+    using Input = Eigen::Matrix<double, 7, 1>;
+    const auto move = [dt, accel_x](const Input & in) {
+      const double distance = (in(kV) + 0.5 * in(5) * dt) * dt;
+      return VehicleEkf::State{
+        in(kX) + distance * std::cos(in(kYaw)), in(kY) + distance * std::sin(in(kYaw)),
+        in(kYaw) + (in(kYawRate) + 0.5 * in(6) * dt) * dt, in(kV) + (accel_x + in(5)) * dt,
+        in(kYawRate) + in(6) * dt};
+    };
+    Input input = Input::Zero();
+    input.head<kStateDim>() = state;
+    Eigen::Matrix<double, 7, 7> variance = Eigen::Matrix<double, 7, 7>::Zero();
+    variance.topLeftCorner<kStateDim, kStateDim>() = covariance;
+    variance(5, 5) = config.sigma_accel * config.sigma_accel;
+    variance(6, 6) = config.sigma_yaw_accel * config.sigma_yaw_accel;
+    Eigen::Matrix<double, kStateDim, 7> jacobian;
+    constexpr double kStep = 1e-4;
+    for (Eigen::Index i = 0; i < 7; ++i) {
+      const Input step = kStep * Input::Unit(i);
+      jacobian.col(i) = (move(input + step) - move(input - step)) / (2.0 * kStep);
+    }
+    state = move(input);
+    covariance = jacobian * variance * jacobian.transpose();
+  }
+
+  void correct(Eigen::Index index, double measurement, double variance)
+  {
+    VehicleEkf::Covariance information = covariance.inverse();
+    information(index, index) += 1.0 / variance;
+    covariance = information.inverse();
+    state += covariance.col(index) * (measurement - state(index)) / variance;
+  }
+};
 
 TEST(VehicleEkf, WrapsAnglesIntoHalfOpenInterval)
 {
@@ -201,6 +247,92 @@ TEST(EkfCore, ContinuesPredictionWithoutNewSensorsAndAfterClockRewind)
   }
   EXPECT_DOUBLE_EQ(next->v, 4.0);
   EXPECT_DOUBLE_EQ(next->x, 2.0);
+}
+
+TEST(EkfCore, AgreesWithAnIndependentFilterThroughATurningDrive)
+{
+  const EkfConfig config{
+    .sigma_accel = 1.5,
+    .sigma_yaw_accel = 0.6,
+    .speed_variance = 0.04,
+    .yaw_rate_variance = 0.02,
+    .wheel_radius = 0.25,
+    .await_initial_pose = true};
+  std::int64_t stamp_ns = 1'000'000'000;
+  EkfCore core(config, stamp_ns);
+  // The seed must give the covariance of a new filter. Only this acceleration must stay.
+  double accel_x = 1.0;
+  core.imu(accel_x, 0.5);
+  core.wheels(8.0, 12.0);
+  stamp_ns += 50'000'000;
+  ASSERT_FALSE(core.tick(stamp_ns).has_value());
+  // So near to pi that the first gyro correction crosses it.
+  const double seed_yaw = kPi - 0.001;
+  ASSERT_TRUE(core.seed_pose(3.0, -2.0, seed_yaw));
+  ReferenceFilter reference{{3.0, -2.0, seed_yaw, 0.0, 0.0}, VehicleEkf{}.covariance()};
+
+  for (int i = 0; i < 400; ++i) {
+    SCOPED_TRACE(i);
+    const std::int64_t interval_ns = 10'000'000 * (1 + i % 5);
+    stamp_ns += interval_ns;
+    const auto estimate = core.tick(stamp_ns);
+    reference.predict(static_cast<double>(interval_ns) * 1e-9, accel_x, config);
+    if (!estimate.has_value()) {
+      FAIL() << "Expected an estimate after the initial pose.";
+    }
+    VehicleEkf::State error{
+      estimate->x, estimate->y, estimate->yaw, estimate->v, estimate->yaw_rate};
+    error -= reference.state;
+    error(kYaw) = std::remainder(error(kYaw), 2.0 * kPi);
+    ASSERT_LT(error.norm(), 1e-7) << error.transpose();
+    ASSERT_GE(estimate->yaw, -kPi);
+    ASSERT_LT(estimate->yaw, kPi);
+    const VehicleEkf::State variance(estimate->variance.data());
+    ASSERT_LT((variance - reference.covariance.diagonal()).norm(), 1e-7);
+    ASSERT_LT((core.covariance() - reference.covariance).norm(), 1e-7);
+
+    accel_x = 2.0 * std::sin(0.05 * i);
+    const double yaw_rate = 0.6 + 0.4 * std::sin(0.03 * i);
+    core.imu(accel_x, yaw_rate);
+    reference.correct(kYawRate, yaw_rate, config.yaw_rate_variance);
+    ASSERT_GE(core.state()(kYaw), -kPi);
+    ASSERT_LT(core.state()(kYaw), kPi);
+    if (i % 3 == 0) {
+      const double speed = 4.0 + 2.0 * std::sin(0.04 * i);
+      core.wheels((speed - 0.5) / config.wheel_radius, (speed + 0.5) / config.wheel_radius);
+      reference.correct(kV, speed, config.speed_variance);
+    }
+  }
+  EXPECT_GT(reference.state(kYaw), 3.0 * kPi);
+}
+
+// Wide limits that a useful tuning keeps, not the gains of the present one. The launch files set
+// no variance, so the car uses these defaults.
+TEST(EkfCore, DefaultTuningSmoothsTheWheelsAndFollowsTheGyro)
+{
+  constexpr double kWheelRadius = 0.25;
+  EkfCore core({.wheel_radius = kWheelRadius}, 0);
+  std::int64_t stamp_ns = 0;
+  const auto step = [&core, &stamp_ns](double speed, double yaw_rate) {
+    core.imu(0.0, yaw_rate);
+    core.wheels(speed / kWheelRadius, speed / kWheelRadius);
+    stamp_ns += 20'000'000;
+    core.tick(stamp_ns);
+  };
+  // The wheels read 0.1 m/s too high and too low in turn.
+  double largest_error = 0.0;
+  for (int i = 0; i < 200; ++i) {
+    step(i % 2 == 0 ? 3.1 : 2.9, 0.0);
+    if (i >= 100) {
+      largest_error = std::max(largest_error, std::abs(core.state()(kV) - 3.0));
+    }
+  }
+  EXPECT_LT(largest_error, 0.03);
+  // The car starts a turn.
+  for (int i = 0; i < 5; ++i) {
+    step(3.0, 0.5);
+  }
+  EXPECT_NEAR(core.state()(kYawRate), 0.5, 0.05);
 }
 
 TEST(EkfCore, RequiresAPositiveFiniteWheelRadius)
