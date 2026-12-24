@@ -42,13 +42,14 @@ def reference(points=SQUARE):
     return result
 
 
-def odom(x, y, stamp, speed=5.):
+def odom(x, y, stamp, speed=5., yaw=0.):
     result = Odometry()
     result.header.frame_id, result.child_frame_id = 'map', 'base_link'
     sec, nanosec = divmod(round(stamp*1e9), 1000000000)
     result.header.stamp.sec, result.header.stamp.nanosec = sec, nanosec
     result.pose.pose.position.x, result.pose.pose.position.y = float(x), float(y)
-    result.pose.pose.orientation.w = 1.
+    result.pose.pose.orientation.z = math.sin(yaw/2)
+    result.pose.pose.orientation.w = math.cos(yaw/2)
     result.twist.twist.linear.x = speed
     return result
 
@@ -253,11 +254,18 @@ def test_full_square_with_rolling_planner_does_not_end_the_mission(metrics, miss
     assert spin_until(metrics, lambda: all(
         publisher.get_subscription_count() == 1
         for publisher in (planner, go, odometry)), 30.), 'no matched subscriber'
-    # The mission has no input from the scorer, so the scorer stays its judge.
-    inputs = [topic for topic, _ in metrics.get_subscriber_names_and_types_by_node(
-        'mission_manager', '/')]
-    assert MISSION_ODOM in inputs and not [topic for topic in inputs if 'metrics' in topic]
     ticks(1)
+    # The mission has no input from the scorer, so the scorer stays its judge.
+    # ROS can report the name of a node later than its topics.
+
+    def inputs():
+        if ('mission_manager', '/') not in metrics.get_node_names_and_namespaces():
+            return []
+        return [topic for topic, _ in metrics.get_subscriber_names_and_types_by_node(
+            'mission_manager', '/')]
+    wanted = {MISSION_ODOM, '/lhr/track/centerline', '/lhr/mission/go'}
+    assert spin_until(metrics, lambda: wanted <= set(inputs()), 30.), inputs()
+    assert not [topic for topic in inputs() if 'metrics' in topic]
     initial = Path()
     initial.poses.append(PoseStamped())
     planner.publish(initial)
