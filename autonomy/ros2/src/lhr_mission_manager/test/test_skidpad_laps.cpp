@@ -187,6 +187,20 @@ TEST(SkidpadLaps, TheLaneLimitAppliesWhereTheCarCrossesTheLine)
   EXPECT_FALSE(outside.update(0.0, 3.0, kPi / 2));
 }
 
+TEST(SkidpadLaps, TheHeadingLimitAppliesAfterTheLine)
+{
+  // The limit is 60 degrees to each side of the lane. The car turns over it at the line.
+  const auto crossed = [](double degrees_before, double degrees_after) {
+    SkidpadLaps laps;
+    laps.update(0.0, -0.1, kPi / 2 + degrees_before * kPi / 180.0);
+    return laps.update(0.0, 0.1, kPi / 2 + degrees_after * kPi / 180.0).has_value();
+  };
+  for (const double side : {1.0, -1.0}) {
+    EXPECT_TRUE(crossed(side * 62.0, side * 58.0)) << side;
+    EXPECT_FALSE(crossed(side * 58.0, side * 62.0)) << side;
+  }
+}
+
 TEST(SkidpadLaps, ASwerveOnTheLineIsNotALap)
 {
   SkidpadLaps laps;

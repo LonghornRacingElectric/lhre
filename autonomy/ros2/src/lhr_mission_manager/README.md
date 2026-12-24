@@ -269,8 +269,9 @@ colcon test-result --verbose
   to C++, edges included, so they also run under ASan, UBSan and TSan
   (`scripts/sanitize.sh`). Some cases are only here: a restart after an
   emergency, an emergency in the same tick as a go or a finish, a false
-  message after a true one, a second layout, a crossing after a trip, and the
-  lane and turn limits at the timing line.
+  message after a true one, a new path during the hold in READY, a second
+  layout, a crossing after a trip, and the lane, heading and turn limits at
+  the timing line.
 - The gtest `test_mission_shell` checks the shell: the six parameters by name,
   type and default and no others, overrides, the timer period, the refused
   rates and mission names, which topics each mission subscribes to and that

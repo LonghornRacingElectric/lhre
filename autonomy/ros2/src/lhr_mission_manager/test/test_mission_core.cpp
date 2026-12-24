@@ -251,6 +251,20 @@ TEST(StateMachine, AutoGoHoldsReadyForTheHoldTime)
   EXPECT_EQ(mm.state(), State::DRIVING);
 }
 
+TEST(StateMachine, ANewPathDuringTheHoldDoesNotRestartIt)
+{
+  // The track builder sends a path several times each second.
+  MissionCore mm = make("autocross", 5.0);
+  mm.on_centerline(1);
+  ASSERT_EQ(mm.tick(1 * kS).state, State::READY);
+  for (const std::int64_t now : {2 * kS, 4 * kS, 6 * kS - 1}) {
+    mm.on_centerline(2);
+    EXPECT_EQ(mm.tick(now).state, State::READY) << now;
+  }
+  mm.on_centerline(2);
+  EXPECT_EQ(mm.tick(6 * kS).state, State::DRIVING);
+}
+
 TEST(StateMachine, AFalseMessageDoesNotUndoATrueOne)
 {
   // Two messages can arrive between two ticks.
