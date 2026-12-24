@@ -25,6 +25,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_perception` | LiDAR pointcloud clustering, timestamp-aligned persistent mapping, and geometry-based track-side inference |
 | `lhr_lidar_cone_detector` | The C++ port of `lidar_cone_detector` ([#372](https://github.com/LonghornRacingElectric/lhre/issues/372)): core, shell, binding and parity adapter. C++ is the default. Set `detector_impl:=python` to select Python. See [its README](src/lhr_lidar_cone_detector/README.md) |
 | `lhr_camera_lidar_fusion` | The C++ port of `camera_lidar_fusion` ([#373](https://github.com/LonghornRacingElectric/lhre/issues/373)): core, shell, binding and parity adapter. C++ is the default. Set `fusion_impl:=python` to select Python. See [its README](src/lhr_camera_lidar_fusion/README.md) |
+| `lhr_camera_color_classifier` | The C++ port of `camera_color_classifier` ([#374](https://github.com/LonghornRacingElectric/lhre/issues/374)): core, shell, binding and parity adapter. C++ is the default. Set `color_classifier_impl:=python` to select Python. See [its README](src/lhr_camera_color_classifier/README.md) |
 | `lhr_perception_common` | The C++ cone-map association, side classification, color segmentation and rigid transforms that the C++ perception nodes share, with a binding for tests. See [its README](src/lhr_perception_common/README.md) |
 | `lhr_state_estimation` | EKF fusing IMU and wheel speeds into `/lhr/vehicle/odom` + `map → base_link`, replacing ground-truth odometry. C++ is the default. Set `ekf_impl:=python` to select Python. See [its README](src/lhr_state_estimation/README.md) |
 | `lhr_demo` | Launch file that starts the full kinematic stack in one command |
@@ -635,7 +636,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/sensor/wheel_speeds` | `sensor_msgs/JointState` | Per-wheel speeds (rad/s), names `fl`/`fr`/`rl`/`rr`. From `inertial_sim` or the Gazebo FMU in EKF mode. |
 | `/lhr/control/lookahead` | `visualization_msgs/Marker` | Debug: lookahead target point |
 | `/lhr/mission/status` | `std_msgs/String` | Driverless system status (`OFF`, `READY`, `DRIVING`, `FINISHED`, `EMERGENCY`) |
-| `/lhr/mission/go` | `std_msgs/Bool` | Go signal — triggers Ready → Driving transition |
+| `/lhr/mission/go` | `std_msgs/Bool` | Go signal: triggers Ready → Driving. Ignored in every other state |
 | `/lhr/mission/complete` | `std_msgs/Bool` | Every tick: the mission is complete. The car brakes in Driving until it stops, then goes Finished |
 | `/lhr/mission/emergency` | `std_msgs/Bool` | Emergency stop: triggers Ready/Driving → Emergency. `safety_node` publishes it every tick while tripped |
 | `/lhr/safety/heartbeat` | `std_msgs/UInt32` | Counter that advances only while every safety check passes and no trip is latched |
@@ -893,7 +894,7 @@ The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/
 #### Sending commands (manual go/emergency/reset)
 
 ```bash
-# Go signal (when auto_go is false):
+# Go signal (when auto_go is false). Send it in READY, other states ignore it:
 ros2 topic pub --once /lhr/mission/go std_msgs/msg/Bool "{data: true}"
 
 # Emergency stop:

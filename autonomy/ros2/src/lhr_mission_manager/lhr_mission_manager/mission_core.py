@@ -158,7 +158,10 @@ class MissionCore:
     # ------------------------------------------------------------------
     def on_go(self, data: bool):
         """Feed one /lhr/mission/go."""
-        if data:
+        # A go only means something in READY. Keeping one sent in any other
+        # state would start the car by itself at the next READY, also after
+        # a reset.
+        if data and self.state == STATE_READY:
             self.go_received = True
 
     def on_emergency(self, data: bool):
@@ -261,6 +264,8 @@ class MissionCore:
                 self.waiting_logged = True
             return
         self.waiting_logged = False
+        # An e-stop on the same tick as a go wins and leaves that go unused.
+        self.go_received = False
         self._transition(STATE_READY, notes)
         self.ready_enter_ns = now_ns
 
