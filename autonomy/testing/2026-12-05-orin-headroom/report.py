@@ -206,7 +206,8 @@ def age(cb, probe, cpp_maps=None, cpp_paths=None, cpp_commands=None):
     cone_key = next((topic for topic in cone_topics if topic in planner_callbacks), None)
     pursuit_callbacks = cb.get('pure_pursuit', {})
     detector_callbacks = cb.get('lidar_cone_detector', {})
-    # Recordings without lookahead rows cannot tell a stop from path following.
+    # Only old recordings, from before cbtime watched this topic, have no
+    # lookahead rows. They cannot tell a stop from path following.
     targets = pursuit_callbacks.get('pub:/lhr/control/lookahead')
     followed = None if targets is None else {row[3] for row in targets}
     ages = []

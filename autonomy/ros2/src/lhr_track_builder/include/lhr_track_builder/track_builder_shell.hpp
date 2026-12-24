@@ -18,7 +18,8 @@
 namespace lhr_track_builder
 {
 
-// Decode cone markers. Return their common valid stamp when tracing is enabled.
+// Added markers in the left_cones, right_cones and cones namespaces, in order.
+// Returns their common stamp when tracing is on, and 0 if they have none.
 std::int64_t cone_observations(
   const visualization_msgs::msg::MarkerArray & msg, std::vector<ConeObservation> & observations,
   bool trace_replay_lineage = false);
