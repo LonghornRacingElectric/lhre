@@ -6,9 +6,10 @@ the phone's packets and decides if the hardware timer gets a feed. The
 [protocol page](../../../docs/plans/phone-estop-protocol.md) defines the bytes
 and gives the reasons. This package is that page as code.
 
-**Status: draft.** The page has three open decisions. Do not build on this
-until they are closed. Nothing here runs on the car. The telemetry team owns
-the checker on BEVO.
+**Status: draft.** The rules for the latch, Go and the release of a Stop are
+decided. The age limit is open, and the telemetry team and ELC have not
+reviewed the page. Nothing here runs on the car. The telemetry team owns the
+checker on BEVO.
 
 ## Why
 

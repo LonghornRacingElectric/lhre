@@ -18,20 +18,25 @@ phone -> cellular -> BEVO checks the message -> BEVO feeds a hardware timer
       -> the timer opens a relay when it is not fed -> the car stops
 ```
 
-## Open decisions
+## Decisions
 
-**Status: draft. These three decisions are Gray's and are open.** The page and
-the checker use the draft answers below.
+Approved on 12/23. The marks **(a)**, **(b)** and **(c)** on this page show
+where each decision acts.
 
-| | Question | Draft answer | If the answer changes |
+| | Decision | Reason | What a change would cost |
 | --- | --- | --- | --- |
-| **(a) OPEN** | What does a lost link do after the link returns? | It latches like Stop. The car needs a new Arm. | The checker goes back to `ARMED` alone when the link returns. The state table loses one row. The bytes stay the same. |
-| **(b) OPEN** | Which phones can do what? | Any paired phone can stop the car. Only one phone at a time, the active phone, can send Go. | One condition in the checker changes. The bytes stay the same. |
-| **(c) OPEN** | Who may release a Stop that another person pressed? | Any paired phone with a steady link can arm. The status names the phone that stopped the car, and the app shows that name on the arm screen. | See [who may release a Stop](#who-may-release-a-stop). The bytes stay the same, because version 1 reserves the codes for it. |
+| **(a)** | A lost link latches like Stop. The car needs a new Arm after the link returns. | A link that comes and goes must not release the brakes without a person. | One row of the state table and a few lines in the checker. No bytes. |
+| **(b)** | Any paired phone can stop the car. Only one phone at a time, the active phone, can send Go. | More people can stop the car, and one person starts it. | One condition in the checker. No bytes. |
+| **(c)** | Any paired phone may arm after a Stop that another person pressed. The app shows that person's name first. | A second phone with a flat battery must not hold the car. | A new command in the app and the checker. Version 1 reserves the codes. See [who may release a Stop](#who-may-release-a-stop). |
 
-The timeout is also open.
-[#200](https://github.com/LonghornRacingElectric/lhre/issues/200) picks it
-([the age limit](#the-age-limit)).
+This page is still a draft, because the telemetry team and ELC have not
+reviewed it. These points are open:
+
+- The age limit. [#200](https://github.com/LonghornRacingElectric/lhre/issues/200)
+  picks it ([the age limit](#the-age-limit)).
+- The CAN message for Go, the mission, the fault and the mission reset.
+- The telemetry team's agreement to
+  [pairing with GitHub sign-in](#pairing-with-github-sign-in).
 
 ## Terms
 
@@ -88,7 +93,7 @@ the same bytes. Protobuf does not promise that.
 | 3 | `STOP` | Stop now, and latch |
 | 4 | `ARM` | Release the latch. The sender becomes the active phone |
 | 5 | `GO` | Start the mission |
-| 6 | reserved | `RELEASE`, for [decision (c)](#who-may-release-a-stop). BEVO drops it now |
+| 6 | reserved | `RELEASE`, for a [stricter rule](#who-may-release-a-stop). BEVO drops it now |
 
 The `session`, `seq`, `phone_ms` and `hold_ms` fields never decide if the car
 moves. They serve the logs, and `session` with `action` finds repeated Stops.
@@ -139,7 +144,7 @@ on BEVO, so the app needs no list of phones.
 state changed since the operator pressed). It is 3 `NOT_STEADY` while the link
 is too new. It can also be 4 `OTHER_PHONE` (another phone holds the car), 5 `NOT_ARMED` or
 6 `NOT_READY` (the car does not report `READY`). Code 7 `STOP_HELD` is
-reserved for [decision (c)](#who-may-release-a-stop).
+reserved for a [stricter rule](#who-may-release-a-stop).
 
 Bytes 42 to 46 come from the car. No CAN message for them exists yet, so BEVO
 sends "unknown" until the telemetry team and ELC agree on one. BEVO must also
@@ -332,26 +337,24 @@ A false stop is annoying. A missed stop is dangerous. So the checks differ:
 
 ## Who may release a Stop
 
-This is open decision **(c)**. The draft answer lets any paired phone arm after
-any Stop. The epoch makes sure that the operator's screen showed the newest
-Stop, with the name, before the slide. It does not make sure that the operator
-talked to that person.
+Any paired phone may arm after any Stop **(c)**. The epoch makes sure that the
+operator's screen showed the newest Stop, with the name, before the slide. It
+does not make sure that the operator talked to that person. Only the name on
+the screen protects them, so talk to them before you arm.
 
-If Gray answers "only the phone that pressed Stop can release it", then:
+The stricter rule is that only the phone that pressed Stop can release it. We
+did not choose it, because of what it costs:
 
-1. BEVO keeps the list of phones that pressed Stop, not only the count. It
-   refuses each Arm with `STOP_HELD` until every phone in the list agrees.
-2. A phone agrees with a new command, `RELEASE`. Arm cannot do this job. The
-   person who pressed Stop would then become the active phone, which is not
-   what they want.
-3. A phone that is dead or out of range can never send `RELEASE`. The car then
-   stays stopped until a person with a login on BEVO restarts the checker. A
-   restart forgets the list. That person must look at the car first.
-4. A button at the car would be faster than a login. ELC would have to add it.
+- A phone that is dead or out of range can never release its Stop. The car
+  then stays stopped until a person with a login on BEVO restarts the checker.
+  One flat battery could end a test day.
+- It needs a new command, `RELEASE`. Arm cannot do this job, because the person
+  who pressed Stop would then become the active phone.
+- A button at the car would be faster than a login, but ELC would have to add
+  it.
 
-Point 3 is the reason for the draft answer. A flat battery in a second phone
-could end a test day. The other side is also real: with the draft answer, only
-the name on the screen protects the second person.
+Version 1 reserves the command `RELEASE` and the refusal `STOP_HELD`, so a
+later change needs no new layout.
 
 ## Cases
 
@@ -396,6 +399,65 @@ To revoke a phone, delete its line and restart the checker. Also remove the
 phone from the tailnet. A Secure Enclave key cannot move to another device, so
 a new phone needs a new pairing. The tailnet login of a person on BEVO is the
 root of trust: who can edit the list can add a phone.
+
+## Pairing with GitHub sign-in
+
+**GitHub decides who may pair a phone. It is never in the live path.** Stop,
+Arm, Go and heartbeats use only the phone's key and the list on BEVO. So the
+car still stops when GitHub, the server or the sign-in is down.
+
+This is a plan, and nothing of it is built. It needs the sign-in of
+[#599](https://github.com/LonghornRacingElectric/lhre/pull/599), which is not
+merged. The manual steps above stay as the fallback, so nothing waits for it.
+
+```text
+app: "Pair this phone"
+  -> system browser: telemetry.lhre.org/estop/pair#key=<public key in hex>
+  -> GitHub sign-in -> the page shows the 16-digit phone_id
+  -> the person compares it with the app, then sends the request
+  -> a second person compares it with the owner of the phone, then approves
+  -> the page exports the key list -> a person installs it on BEVO over SSH
+```
+
+- **The app has no login code and no GitHub token.** The URL fragment holds the
+  key. We tested the proxy of #599 with a fake GitHub and Chrome, and the
+  fragment is still there after the sign-in. The proxy's log can hold the key
+  then, which is safe, because the key is not a secret. If a phone loses the
+  fragment, sign in first, then paste the key.
+- **The comparison is a required step.** A link from another person could pair
+  their key under your name. So the page sends nothing when it only opens. It
+  stores the GitHub login from the proxy, and the approver must have a
+  different login.
+- **Two new permissions in the viewer's access matrix:** `estop.pair` and
+  `estop.approve`. The suggested default is the `autonomous` team. The matrix
+  also gives the `telemetry` team each permission by default.
+- **Names.** Use the GitHub login if it has 16 characters or fewer. For a
+  longer login, or a second phone of one person, pick a short unique name.
+
+**BEVO does not trust the server.** Who can change the key list can add a phone
+that arms the car. So BEVO never takes an unsigned list from the network. The
+MQTT broker accepts clients with no login until stage 2 of ADR-046 (#599). At
+first, the person who installs the list compares each new `phone_id` with its
+owner again.
+
+Later, BEVO can fetch a signed list and check it with a pinned key, as ADR-047
+(#599) does for releases. A GitHub Actions job signs it with its own key after
+a reviewer approves it. That key is never on the server. So BEVO refuses a
+false list from the server, the broker or the network, but not a wrong phone
+that the reviewer approved. Each list has a number that only goes up. Without
+it, an old signed list could bring a removed phone back.
+
+BEVO loads a list only in `STOPPED`. A load restarts the checker, so it latches
+Stop. The last good list stays on BEVO's disk.
+
+**Nobody is removed from BEVO automatically:**
+
+| Remove from | What happens |
+| --- | --- |
+| The GitHub organization | The person cannot open the page after about 1 min. Their phone still works. The page cannot see that they left, so an approver must remove the phone |
+| The `autonomous` team | The person can keep the permissions until the next sign-in, up to 24 h. A deny row for that person acts at once |
+| The key list | The phone works until BEVO has the new list |
+| The tailnet | The phone cannot reach BEVO, at once. **For a lost phone, do this first.** Without device approval, the phone can join the tailnet again, so also remove its key |
 
 ## What the app must do
 
@@ -460,6 +522,8 @@ Match the two logs by `session` and `seq`.
 | --- | --- |
 | This page, the reference checker, the app | Autonomy |
 | The checker on BEVO, the key list, the tailnet access rules, the UDP port number | Telemetry |
+| The pairing page and its two permissions, after #599 merges (telemetry has not agreed yet) | Telemetry |
+| "Pair this phone" in the app | Autonomy |
 | The hardware timer, H, the relay and its sense line | ELC |
 | The CAN message that carries Go to the Orin, and the car's mission and fault to BEVO | Autonomy, ELC and telemetry |
 

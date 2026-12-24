@@ -120,7 +120,9 @@ hardware:
   with a signature. The checker on BEVO drops anything unsigned, stale, or
   replayed before it can touch the GPIO, so a replayed packet cannot hold the
   chain closed. The [phone e-stop messages](phone-estop-protocol.md) page has
-  the draft format, the latch and its open decisions. The timeout comes
+  the draft format, the latch and the key list. A planned page behind the
+  team's GitHub sign-in decides who may pair a phone, and it is never in the
+  live path. The timeout comes
   from measured link-gap statistics, not a guess; BEVO already streams, so
   log heartbeat gaps at the test site first.
 - **Jetson.** `safety_node` publishes a heartbeat on CAN and the VCU
@@ -167,8 +169,8 @@ line valve, so the spring-preloaded pedal applies the front brakes.
   lands. Telemetry owns the checker, the key list, and the challenges on
   BEVO; ELC owns the hardware timer and the GPIO into the relay chain; the
   timeout needs measured link data. The
-  [message format](phone-estop-protocol.md) is a draft with three open
-  decisions.
+  [message format](phone-estop-protocol.md) is a draft until telemetry and
+  ELC review it.
 - The LocusLock integration: ROS 2 driver, output rate, whether the pair
   gives heading directly (moving-base) or the EKF derives it, and whether
   the second unit works at all after ELC looks at it.
