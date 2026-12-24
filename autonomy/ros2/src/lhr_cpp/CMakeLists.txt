@@ -110,8 +110,9 @@ if(BUILD_TESTING)
       -DLHR_CPP_EXTRAS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/lhr_cpp-extras.cmake
       -S ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/gtest_labels
       -B ${_cases}/gtest_labels)
+  set(_off "ROS_AUTOMATIC_DISCOVERY_RANGE=OFF")
   set_tests_properties(cmake_gtest_labels PROPERTIES PASS_REGULAR_EXPRESSION
-    "gtest plain: core\n-- gtest direct_ros: not core\n-- gtest indirect_ros: not core\n-- gtest named_ros: not core\n")
+    "gtest plain: core, ${_off}\n-- gtest direct_ros: not core, ${_off}\n-- gtest indirect_ros: not core, ${_off}\n-- gtest named_ros: not core, ${_off}\n")
 
   # CI runs clang-tidy in its own job, by the label ament_clang_tidy gives its
   # test, and leaves that label out of the autonomy job (tools/ci/README.md).
