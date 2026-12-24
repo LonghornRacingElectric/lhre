@@ -85,7 +85,7 @@ CONFIGS = [
       'enable_camera_color_classifier': 'true'},
      ALWAYS + EKF + SAFETY + ['lidar_cone_detector_cpp', 'track_builder_cpp',
                               'parameter_bridge', 'static_transform_publisher',
-                              'camera_color_classifier']),
+                              'camera_color_classifier_cpp']),
 ]
 
 

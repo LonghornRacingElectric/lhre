@@ -978,8 +978,11 @@ Opt into labeled blue/yellow/orange candidate regions:
 ```
 
 `enable_camera_color_classifier` defaults to `false` and requires
-`enable_stereo_camera:=true`. It starts `lhr_perception`'s
+`enable_stereo_camera:=true`. It starts
 `camera_color_classifier` in either perception mode and with either estimator.
+`color_classifier_impl` picks the classifier: `cpp` (the default) or `python`
+([lhr_camera_color_classifier](../lhr_camera_color_classifier/README.md)),
+with the same node name and parameters.
 The master Foxglove layout's Perception tab shows
 `/lhr/perception/cone_colors/debug_image` through its `/compressed` copy,
 which `foxglove:=true` publishes. It receives no frames until classification
