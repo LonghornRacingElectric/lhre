@@ -1,6 +1,7 @@
 // The shell: the node's parameters (names, types, defaults), the topics it subscribes to,
-// message decoding, and handlers through to a tick's result. Nothing spins an executor or
-// waits on discovery, and simulated time holds the node's clock.
+// message decoding, and handlers through to a tick's result. One test receives what a tick
+// publishes, through intra-process messages. No test waits on discovery, and simulated time
+// holds the node's clock.
 #include <gtest/gtest.h>
 
 #include <algorithm>
