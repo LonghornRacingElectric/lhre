@@ -94,6 +94,7 @@ TEST(Calibration, RejectsEveryUnsupportedField)
     {[](auto & c) { c.p = std::vector<double>(12, 0.); }, pinhole},
     {[](auto & c) { c.p = std::vector<double>(12, kNan); }, ideal},
     {[](auto & c) { c.p[3] = 1.; }, pinhole},
+    {[](auto & c) { c.p[0] = -100.; }, pinhole},
     {[](auto & c) { c.p[5] = -100.; }, pinhole},
     {[](auto & c) { c.p[10] = 1. + 2e-9; }, pinhole},
     {[](auto & c) { c.p.pop_back(); }, ideal},
