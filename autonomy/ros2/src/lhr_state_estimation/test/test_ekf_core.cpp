@@ -356,6 +356,53 @@ TEST(EkfCore, DefaultTuningSmoothsTheWheelsAndFollowsTheGyro)
   EXPECT_NEAR(core.state()(kYawRate), 0.5, 0.05);
 }
 
+// Also a wide limit. An accelerometer reads 0.5 m/s^2 too much on a slope of 3 degrees.
+TEST(EkfCore, DefaultTuningHoldsTheWheelSpeedAgainstAnAccelerometerError)
+{
+  constexpr double kWheelRadius = 0.25;
+  EkfCore core({.wheel_radius = kWheelRadius}, 0);
+  for (std::int64_t i = 1; i <= 500; ++i) {
+    core.imu(0.5, 0.0);
+    core.wheels(3.0 / kWheelRadius, 3.0 / kWheelRadius);
+    core.tick(i * 20'000'000);
+  }
+  EXPECT_NEAR(core.state()(kV), 3.0, 0.1);
+}
+
+TEST(EkfCore, FollowsAFastTurnInEachDirection)
+{
+  constexpr double kWheelRadius = 0.25;
+  constexpr double kSpeed = 12.0;
+  for (const double yaw_rate : {1.3, -1.3}) {
+    SCOPED_TRACE(yaw_rate);
+    EkfCore core(
+      {.speed_variance = kTightVariance,
+       .yaw_rate_variance = kTightVariance,
+       .wheel_radius = kWheelRadius},
+      0);
+    std::int64_t stamp_ns = 0;
+    const auto drive_one_second = [&] {
+      for (int i = 0; i < 100; ++i) {
+        core.imu(0.0, yaw_rate);
+        core.wheels(kSpeed / kWheelRadius, kSpeed / kWheelRadius);
+        stamp_ns += 10'000'000;
+        core.tick(stamp_ns);
+      }
+      return core.state();
+    };
+    const auto start = drive_one_second();
+    const auto end = drive_one_second();
+    EXPECT_NEAR(end(kV), kSpeed, 0.01);
+    EXPECT_NEAR(end(kYawRate), yaw_rate, 0.001);
+    EXPECT_NEAR(wrap_angle(end(kYaw) - start(kYaw) - yaw_rate), 0.0, 0.005);
+    // The chord of the arc that the car drives in one second.
+    const double chord = 2.0 * kSpeed / yaw_rate * std::sin(yaw_rate / 2.0);
+    const double direction = start(kYaw) + yaw_rate / 2.0;
+    EXPECT_NEAR(end(kX) - start(kX), chord * std::cos(direction), 0.1);
+    EXPECT_NEAR(end(kY) - start(kY), chord * std::sin(direction), 0.1);
+  }
+}
+
 TEST(EkfCore, RequiresAPositiveFiniteWheelRadius)
 {
   EXPECT_THROW(EkfCore(EkfConfig{}, 0), std::invalid_argument);

@@ -256,8 +256,10 @@ These tests check the C++ node and do not use the Python node:
   so that the yaw wraps in each direction. The car also reverses, and it
   stands still at the end. The test compares each estimate and the full
   covariance with a second filter, which is in the test and uses other
-  formulas. The default tuning must smooth the wheel noise and follow the
-  start of a turn in 0.1 s.
+  formulas. A turn at 12 m/s and 1.3 rad/s must agree with the arc that the
+  car drives. The default tuning must smooth the wheel noise, follow the start
+  of a turn in 0.1 s and hold the wheel speed when the accelerometer reads
+  0.5 m/s^2 too much.
 - The gtest `test_ekf_shell` checks the parameters, the refused rates and the
   message fields. It also runs the node on its topics, with intra-process
   messages and simulated time. The node must wait for its seed, follow a turn
