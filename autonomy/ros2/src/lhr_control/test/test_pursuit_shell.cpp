@@ -1,5 +1,5 @@
 // The shell: parameter names, types, defaults and overrides, message
-// decoding and encoding, and one pass from messages to commands on a
+// decoding and encoding, and passes from messages to commands on a
 // simulated clock. Nothing waits on discovery: the peer node talks to the
 // shell in-process.
 #include <gtest/gtest.h>
@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <memory>
 #include <rosgraph_msgs/msg/clock.hpp>
@@ -34,7 +35,13 @@ using visualization_msgs::msg::Marker;
 class PursuitShellTest : public ::testing::Test
 {
 protected:
-  static void SetUpTestSuite() { rclcpp::init(0, nullptr); }
+  static void SetUpTestSuite()
+  {
+    // Another run of this file on the same ROS domain uses the same topics. Without discovery, the
+    // two processes do not find each other. Intra-process messages do not need it.
+    ASSERT_EQ(setenv("ROS_AUTOMATIC_DISCOVERY_RANGE", "OFF", 1), 0);
+    rclcpp::init(0, nullptr);
+  }
   static void TearDownTestSuite() { rclcpp::shutdown(); }
 };
 
@@ -365,6 +372,94 @@ TEST_F(PursuitShellTest, PublishesNothingForANanPoseUntilAFiniteOneArrives)
   ASSERT_EQ(io.commands.size(), 1U);
   EXPECT_EQ(io.commands.front().drive.steering_angle, 0.0F);
   EXPECT_GT(io.commands.front().drive.speed, 0.0F);
+}
+
+TEST_F(PursuitShellTest, EachInputTopicStartsAndStopsTheCarAtControlHz)
+{
+  auto options = io_options();
+  options.append_parameter_override("closed_path", false);
+  options.append_parameter_override("control_hz", 50.0);
+  options.append_parameter_override("max_accel", 2.0);
+  PursuitShellIo io(options);
+  // At 50 Hz the timer is due each 20 ms, and 2 m/s^2 is 0.04 m/s for each command.
+  std::uint32_t now_ns = 0;
+  const auto next_speed = [&io, &now_ns] {
+    now_ns += 20'000'000U;
+    io.commands.clear();
+    io.tick(now_ns);
+    EXPECT_EQ(io.commands.size(), 1U) << now_ns;
+    return io.commands.empty() ? -1.0F : io.commands.front().drive.speed;
+  };
+  const auto send_status = [&io](const char * name) {
+    String msg;
+    msg.data = name;
+    io.status->publish(msg);
+    io.spin();
+  };
+  const auto send_complete = [&io](bool value) {
+    Bool msg;
+    msg.data = value;
+    io.complete->publish(msg);
+    io.spin();
+  };
+  // A rotation with roll and pitch that turns the x axis to (4, 28, -10) / 30. So the heading is
+  // along (1, 7) / sqrt(50). The path goes straight ahead from the car.
+  Odometry odom;
+  odom.pose.pose.position.x = 3.0;
+  odom.pose.pose.position.y = -2.0;
+  odom.pose.pose.orientation.x = 1.0 / std::sqrt(30.0);
+  odom.pose.pose.orientation.y = 2.0 / std::sqrt(30.0);
+  odom.pose.pose.orientation.z = 3.0 / std::sqrt(30.0);
+  odom.pose.pose.orientation.w = 4.0 / std::sqrt(30.0);
+  Path path;
+  for (int s = 0; s < 40; ++s) {
+    auto & position = path.poses.emplace_back().pose.position;
+    position.x = 3.0 + s / std::sqrt(50.0);
+    position.y = -2.0 + 7.0 * s / std::sqrt(50.0);
+  }
+
+  io.tick(10'000'000);
+  io.path->publish(path);
+  io.odom->publish(odom);
+  send_status("DRIVING");
+  // The mission manager also sends the completion while it is false.
+  send_complete(false);
+  EXPECT_FLOAT_EQ(next_speed(), 0.04F);
+  ASSERT_EQ(io.commands.size(), 1U);
+  EXPECT_NEAR(io.commands.front().drive.steering_angle, 0.0F, 1e-6F);
+  EXPECT_FLOAT_EQ(next_speed(), 0.08F);
+
+  // An empty path stops the car now, not after path_timeout_sec.
+  io.path->publish(Path{});
+  io.spin();
+  EXPECT_EQ(next_speed(), 0.0F);
+  io.path->publish(path);
+  io.spin();
+  EXPECT_FLOAT_EQ(next_speed(), 0.04F);
+
+  send_complete(true);
+  EXPECT_EQ(next_speed(), 0.0F);
+  send_complete(false);
+  EXPECT_FLOAT_EQ(next_speed(), 0.04F);
+
+  send_status("EMERGENCY");
+  EXPECT_EQ(next_speed(), 0.0F);
+  send_status("DRIVING");
+  EXPECT_FLOAT_EQ(next_speed(), 0.04F);
+}
+
+// A best-effort subscription can lose the message that stops the car.
+TEST_F(PursuitShellTest, SubscribesReliably)
+{
+  const PursuitShell shell(io_options());
+  for (const char * name :
+       {"/lhr/track/centerline", "/lhr/vehicle/odom", "/lhr/mission/status",
+        "/lhr/mission/complete"}) {
+    const auto endpoints = shell.get_subscriptions_info_by_topic(topic(name));
+    ASSERT_EQ(endpoints.size(), 1U) << name;
+    EXPECT_EQ(endpoints[0].qos_profile().reliability(), rclcpp::ReliabilityPolicy::Reliable)
+      << name;
+  }
 }
 
 TEST_F(PursuitShellTest, TracesPathFollowingAndCompletionBraking)
