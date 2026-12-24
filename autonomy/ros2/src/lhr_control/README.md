@@ -130,7 +130,8 @@ These limits stay:
 
 - The 0.3 s comes from Gazebo. The delay of Orion is not known. The controller
   does not read the measured speed, so a car with a longer delay goes above
-  `a_lat_max` at the start of a corner.
+  `a_lat_max` at the start of a corner. In Gazebo with `v_max` 8 m/s, the
+  peak was up to 3.3 m/s^2.
 - A new path can move the steering faster than `max_decel` can slow the car.
   The car then brakes at `max_decel` until the speed is right.
 - A tick costs more than before. On recorded laps with `v_max` 5 m/s, the
