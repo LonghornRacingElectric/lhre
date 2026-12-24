@@ -271,10 +271,13 @@ The gtests also have these cases, which are not in the Python files:
 - A corner ahead of the car near the end of an open path. The speed comes from
   the corner, and the lookahead comes from the straight.
 - The distance to the path end from a car between two points.
+- An open path with no odometry yet. The car must not start.
+- The first speed after a stop with no path point ahead. It starts from 0.
 - A zigzag path, for `curvature_window` and the `v_min` floor.
 - Two runs with a reset between them. The first ends at the finish and the
   second in an emergency.
 - A closed path that stays valid with no new centerline.
+- A car at the last point of a closed path. It must not brake there.
 
 | File | What it checks |
 | --- | --- |
