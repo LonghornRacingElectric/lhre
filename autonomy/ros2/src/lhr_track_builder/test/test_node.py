@@ -57,6 +57,36 @@ def test_uncolored_cone_warning_preserves_detections(node, strategy, uncolored):
         logger.warning.assert_not_called()
 
 
+def _odometry(**fields):
+    msg = Odometry()
+    msg.pose.pose.orientation.w = 1.0
+    for name, value in fields.items():
+        part = msg.pose.pose.orientation if name.startswith('q') else msg.pose.pose.position
+        setattr(part, name[-1], value)
+    return msg
+
+
+# atan2 gives a finite yaw for the infinite quaternion.
+@pytest.mark.parametrize('bad', [{'x': math.nan}, {'y': math.inf}, {'qw': math.nan},
+                                 {'qz': math.inf}])
+def test_non_finite_odometry_publishes_nothing_with_a_throttled_warning(node, bad):
+    """The last path then expires in pure_pursuit, and no path comes from a bad pose."""
+    logger = Mock()
+    node.get_logger = Mock(return_value=logger)
+    node._path_pub, node._debug_pub = Mock(), Mock()
+    node._odom_cb(_odometry(**bad))
+    node._on_timer()
+    node._path_pub.publish.assert_not_called()
+    node._debug_pub.publish.assert_not_called()
+    logger.warning.assert_called_once()
+    assert 'odometry has a NaN' in logger.warning.call_args.args[0]
+    assert logger.warning.call_args.kwargs == {'throttle_duration_sec': 5.0}
+    node._odom_cb(_odometry())
+    node._on_timer()
+    node._path_pub.publish.assert_called_once()
+    logger.warning.assert_called_once()
+
+
 def test_non_finite_cones_are_dropped_with_a_throttled_warning(node):
     """The callback keeps the finite cones and logs how many it dropped (#555)."""
     logger = Mock()

@@ -30,6 +30,8 @@ class _Replay:
 
     def tick(self, stamp_ns):
         points = self._core.tick()
+        if not self._core.odom_finite:
+            return None  # the node publishes nothing
         sec, nanosec = divmod(stamp_ns, 1_000_000_000)
         return {'centerline': {
             'header': {'stamp': {'sec': sec, 'nanosec': nanosec}, 'frame_id': self._frame_id},
