@@ -73,6 +73,14 @@ TEST(SkidpadCore, HoldsPathUntilTheFitIsStable)
   EXPECT_FALSE(tick.emergency);
 }
 
+TEST(SkidpadCore, ConesBeforeTheFirstOdometryChangeNothing)
+{
+  SkidpadCore core(config());
+  SkidpadCore no_cones(config());
+  EXPECT_FALSE(core.cones(rings()));
+  EXPECT_EQ(core.tick(0.0).status_json, no_cones.tick(0.0).status_json);
+}
+
 TEST(SkidpadCore, OnlyConsecutiveFitsAtOnePlaceAreSteady)
 {
   SkidpadCore core(config());
@@ -171,6 +179,18 @@ TEST(SkidpadCore, RouteFaultPublishesEmergencyOnEveryTick)
   EXPECT_TRUE(core.tick(1.2).emergency);
   EXPECT_FALSE(core.tick(1.3).new_fault);
   EXPECT_FALSE(core.cones(rings())) << "a refit after the fault";
+}
+
+TEST(SkidpadCore, TheEmergencyStaysWhenTheOdometryStopsAfterAFault)
+{
+  SkidpadCore core(config());
+  acquire(core);
+  core.odom({kLayoutX + 2.0, -14.5, kNorth}, 1.1);
+  ASSERT_TRUE(core.tick(1.1).emergency);
+  // The default timeout is 0.5 s.
+  const auto stale = core.tick(3.0);
+  EXPECT_TRUE(stale.emergency);
+  EXPECT_TRUE(stale.path.empty());
 }
 
 TEST(SkidpadCore, StatusIsReadableWithNoRouteNearTheCar)

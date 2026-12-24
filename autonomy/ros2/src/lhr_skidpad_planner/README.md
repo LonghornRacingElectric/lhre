@@ -34,18 +34,20 @@ The kinematic demo has no skidpad mission.
 ## Tests
 
 - `test_skidpad_fit` (gtest) covers partial and noisy cones, wrong and
-  repeated cones, a large staging error, the limits relative to the prior, the
-  cones and the arc of each circle, cones on each ring, cones that do not fix
-  the layout, the error limit, the Jacobian and the color check.
+  repeated cones, a large staging error, the limits relative to the prior in
+  each direction, the cones and the arc of each circle, cones on each ring,
+  cones that do not fix the layout, the error limit, the Jacobian and the color
+  check.
 - `test_skidpad_route` (gtest) covers the four laps, the timing line, the
   exit, the lap order and the largest distance from the route. A car that
-  faces or moves backward must cause a fault. The path must stay at the car on
-  the second lap of each circle.
+  faces or moves backward must cause a fault, but a small step back of the pose
+  must not. The path must stay at the car on the second lap of each circle.
 - `test_skidpad_core` (gtest) covers the staging prior, the steady fit, the
   cone range, the color check, the refit steps in position and heading, a
-  layout heading near 180 degrees, old odometry and the latched emergency. A
-  car past the timing line must cause a fault. Each limit refuses zero,
-  negative, infinite and NaN values.
+  layout heading near 180 degrees, cones before the first odometry, old
+  odometry and the latched emergency, also after the odometry stops. A car past
+  the timing line must cause a fault. Each limit refuses zero, negative,
+  infinite and NaN values.
 - `test_skidpad_shell` (gtest) covers the parameters, the topic names, the
   message conversion and the replay lineage. Each limit must change the
   planner as the same field of `PlannerConfig` does. The test also runs the

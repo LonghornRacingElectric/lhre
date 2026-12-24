@@ -129,6 +129,29 @@ TEST(SkidpadRoute, FacingOrMovingBackwardFaults)
   EXPECT_FALSE(reversed.fault().empty());
 }
 
+TEST(SkidpadRoute, ASmallStepBackOfThePoseIsNotAnErrorAcrossTheRoute)
+{
+  // The localization can put the car a short distance behind its last pose, on the same line.
+  for (const double back : {0.9, 1.5}) {
+    SCOPED_TRACE(back);
+    SkidpadRoute route(-17.0, 15.0, 1.0);
+    for (int i = 0; i <= 24; ++i) {
+      route.update({0.0, -16.0 + 0.25 * i, kNorth});
+    }
+    route.update({0.0, -10.0 - back, kNorth});
+    ASSERT_TRUE(route.fault().empty()) << route.fault();
+    if (back < 1.0) {
+      EXPECT_NEAR(route.cte(), 0.0, 1e-9);
+    }
+    // The car drives on, and the path is at the car again.
+    for (int i = 1; i <= 12; ++i) {
+      route.update({0.0, -10.0 - back + 0.25 * i, kNorth});
+    }
+    ASSERT_TRUE(route.fault().empty()) << route.fault();
+    EXPECT_NEAR(route.window(10.0).front().y, -7.0 - back, 1.0);
+  }
+}
+
 TEST(SkidpadRoute, HeadingOutsideTheTimingGateDoesNotAdvanceTheRoute)
 {
   SkidpadRoute route(-17.0, 15.0, 1.0);

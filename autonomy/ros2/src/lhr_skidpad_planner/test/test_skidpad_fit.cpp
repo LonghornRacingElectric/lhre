@@ -173,6 +173,21 @@ TEST(SkidpadFit, EnforcesLimitsRelativeToThePrior)
   EXPECT_FALSE(fit_layout(points, {0.0, 0.0, 5.0 * kPi / 180.0}, limits, Pose{}));
 }
 
+TEST(SkidpadFit, TheOffsetLimitIsACircleAroundThePrior)
+{
+  const auto points = world({}, false);
+  FitConfig limits;
+  limits.fit_max_offset_m = 0.5;
+  for (int i = 0; i < 8; ++i) {
+    const double angle = kPi * i / 4.0;
+    const auto prior = [angle](double offset) {
+      return Pose{offset * std::cos(angle), offset * std::sin(angle), 0.0};
+    };
+    EXPECT_TRUE(fit_layout(points, prior(0.49), limits)) << i;
+    EXPECT_FALSE(fit_layout(points, prior(0.51), limits)) << i;
+  }
+}
+
 TEST(SkidpadFit, RejectsNarrowArcs)
 {
   std::vector<Point> points;
