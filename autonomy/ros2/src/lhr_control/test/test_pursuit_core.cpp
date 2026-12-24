@@ -90,12 +90,32 @@ std::vector<Point> straight(int count)
   return points;
 }
 
+// An open path from the pose, with a point on each metre: a straight, then a corner. Side 1 turns
+// left and side -1 turns right.
+std::vector<Point> corner(
+  int count, double straight_length, double radius, int side, Point origin, double yaw)
+{
+  std::vector<Point> points;
+  for (int s = 0; s < count; ++s) {
+    const double angle = std::max(0.0, s - straight_length) / radius;
+    const double x = std::min<double>(s, straight_length) + radius * std::sin(angle);
+    const double y = side * radius * (1.0 - std::cos(angle));
+    points.push_back(
+      {origin.x + x * std::cos(yaw) - y * std::sin(yaw),
+       origin.y + x * std::sin(yaw) + y * std::cos(yaw)});
+  }
+  return points;
+}
+
 TEST(Geometry, ReadsYawFromAQuaternion)
 {
   EXPECT_DOUBLE_EQ(yaw_from_quaternion(0.0, 0.0, 0.0, 1.0), 0.0);
   EXPECT_DOUBLE_EQ(
     yaw_from_quaternion(0.0, 0.0, std::sin(kPi / 4.0), std::cos(kPi / 4.0)), kPi / 2.0);
   EXPECT_DOUBLE_EQ(yaw_from_quaternion(0.0, 0.0, 1.0, 0.0), kPi);
+  // With roll and pitch. This rotation turns the x axis to (4, 28, -10) / 30.
+  const double s = 1.0 / std::sqrt(30.0);
+  EXPECT_NEAR(yaw_from_quaternion(s, 2.0 * s, 3.0 * s, 4.0 * s), std::atan(7.0), 1e-12);
 }
 
 TEST(Geometry, PythonHypotHandlesSpecialValues)
@@ -188,6 +208,18 @@ TEST(Geometry, OpenLookaheadNeverWrapsBehindTheCar)
   const std::vector<Point> path{{0.0, 0.0}, {2.0, 0.0}, {4.0, 0.0}};
   EXPECT_FALSE(find_lookahead(path, 5.0, 0.0, 0.0, 4.0, false));
   EXPECT_FALSE(find_lookahead({}, 0.0, 0.0, 0.0, 4.0, true));
+  // Past the end of a hairpin, the start of the path is ahead of the car again.
+  const std::vector<Point> hairpin{{0.0, 0.0}, {10.0, 0.0}, {10.0, 4.0}, {5.0, 4.0}};
+  EXPECT_FALSE(find_lookahead(hairpin, 4.0, 4.0, kPi, 4.0, false));
+}
+
+TEST(Geometry, LookaheadTakesAPointAtExactlyItsDistance)
+{
+  for (const bool closed : {true, false}) {
+    const auto goal = find_lookahead(straight(20), 0.0, 0.0, 0.0, 4.0, closed);
+    ASSERT_TRUE(goal);
+    EXPECT_EQ(goal->index, 4U);
+  }
 }
 
 TEST(Geometry, ShortOpenPathUsesItsForwardEndpoint)
@@ -368,6 +400,33 @@ TEST(PursuitCore, WaitsForTheMissionManagerBeforeMoving)
   EXPECT_GT(command(core).speed, 0.0);
 }
 
+// The first run ends at the finish. The second one ends in an emergency, with no completion.
+TEST(PursuitCore, EachRunDrivesAndThenStops)
+{
+  PursuitCore core(open_config());
+  core.centerline(straight(40), 0);
+  set_pose(core);
+  for (const auto & [end, complete] :
+       {std::pair{"FINISHED", true}, std::pair{"EMERGENCY", false}}) {
+    core.mission_status("READY");
+    core.mission_complete(false);
+    EXPECT_EQ(command(core).speed, 0.0) << end;
+    core.mission_status("DRIVING");
+    EXPECT_GT(command(core).speed, 0.0) << end;
+    core.mission_complete(complete);
+    core.mission_status(end);
+    EXPECT_EQ(command(core).speed, 0.0) << end;
+  }
+}
+
+TEST(PursuitCore, ClosedPathDoesNotExpire)
+{
+  PursuitCore core(config());
+  core.centerline(straight(40), 0);
+  set_pose(core);
+  EXPECT_GT(command(core, 100'000'000'000).speed, 0.0);
+}
+
 TEST(PursuitCore, ClosedPathWithoutPathOrOdomPublishesNothing)
 {
   PursuitCore core(config());
@@ -394,6 +453,31 @@ TEST(OpenPath, DoesNotWrapToAPointBehindTheCar)
   core.centerline(std::vector<Point>{{0.0, 0.0}, {2.0, 0.0}, {4.0, 0.0}}, 0);
   set_pose(core, 5.0);
   EXPECT_EQ(command(core).speed, 0.0);
+}
+
+TEST(OpenPath, StopsUntilTheFirstOdometry)
+{
+  PursuitCore core(open_config());
+  core.centerline(straight(40), 0);
+  for (int tick = 0; tick < 3; ++tick) {
+    const auto cmd = command(core);
+    EXPECT_EQ(cmd.speed, 0.0);
+    EXPECT_FALSE(cmd.target);
+  }
+  set_pose(core);
+  EXPECT_GT(command(core).speed, 0.0);
+}
+
+TEST(OpenPath, TheSpeedStartsFromZeroAfterAStopWithNoPointAhead)
+{
+  PursuitCore core(open_config());
+  core.centerline(straight(5), 0);
+  set_pose(core, 5.0);
+  core.set_previous_speed(8.0);
+  EXPECT_EQ(command(core).speed, 0.0);
+  core.centerline(straight(40), 0);
+  // One tick of acceleration: 2 m/s^2 for 1/20 s.
+  EXPECT_NEAR(command(core).speed, 0.1, 1e-12);
 }
 
 TEST(OpenPath, EmptyPathStopsInsteadOfKeepingTheLastCommand)
@@ -453,6 +537,88 @@ TEST(OpenPath, AccelerationIsBoundedOnEachTick)
   }
 }
 
+TEST(OpenPath, FollowsAnArcInEachDirectionAndMapHeading)
+{
+  constexpr double kRadius = 10.0;
+  constexpr Point kOrigin{13.0, -7.0};
+  auto c = open_config();
+  c.lookahead_dist = 4.0;
+  c.lookahead_min = 2.0;
+  c.lookahead_curvature_gain = 9.0;
+  for (const int side : {-1, 1}) {
+    for (const double yaw : {0.0, 2.0, -2.5}) {
+      SCOPED_TRACE(testing::Message() << "side " << side << ", yaw " << yaw);
+      const auto path = corner(16, 0.0, kRadius, side, kOrigin, yaw);
+      PursuitCore core(c);
+      set_pose(core, kOrigin.x, kOrigin.y, yaw);
+      core.centerline(path, 0);
+      const auto cmd = command(core);
+      EXPECT_NEAR(core.lookahead(), 4.0 - 9.0 / kRadius, 1e-9);
+      // The point after 3 m of arc is 2.99 m away, which is less than the 3.1 m lookahead.
+      ASSERT_TRUE(cmd.target);
+      EXPECT_EQ(cmd.target->x, path[4].x);
+      EXPECT_EQ(cmd.target->y, path[4].y);
+      EXPECT_NEAR(cmd.target->curvature, side / kRadius, 1e-9);
+      EXPECT_NEAR(cmd.steering_angle, side * std::atan(kWheelbase / kRadius), 1e-9);
+    }
+  }
+}
+
+// The car is on a straight and the goal is in a corner near the end of the path. A curvature window
+// that wraps to the other end of the path reads the wrong curvature at both places.
+TEST(OpenPath, TakesTheSpeedFromTheCornerAheadAndTheLookaheadFromTheStraight)
+{
+  constexpr double kRadius = 3.0;
+  auto c = open_config();
+  c.curvature_window = 2;
+  c.lookahead_dist = 3.5;
+  c.max_accel = 1000.0;
+  c.max_decel = 1000.0;
+  for (const int side : {-1, 1}) {
+    const auto path = corner(6, 2.0, kRadius, side, {0.0, 0.0}, 0.0);
+    PursuitCore core(c);
+    set_pose(core);
+    core.centerline(path, 0);
+    const auto cmd = command(core);
+    EXPECT_NEAR(core.lookahead(), 3.5, 1e-9) << side;
+    ASSERT_TRUE(cmd.target);
+    EXPECT_EQ(cmd.target->x, path[4].x) << side;
+    EXPECT_NEAR(cmd.target->curvature, side / kRadius, 1e-9) << side;
+    EXPECT_NEAR(cmd.speed, std::sqrt(c.a_lat_max * kRadius), 1e-9) << side;
+  }
+}
+
+TEST(OpenPath, EndpointSpeedCountsTheDistanceFromTheCar)
+{
+  PursuitCore core(open_config());
+  // Between two points, 1.1 m before the end.
+  set_pose(core, 2.9);
+  core.centerline(straight(5), 0);
+  core.set_previous_speed(2.6);
+  EXPECT_NEAR(command(core).speed, std::sqrt(2.0 * core.config().max_decel * 1.1), 1e-12);
+}
+
+// A noisy path is a zigzag. A window of 2 reads each second point, and these are on a line. The car
+// is at a point in the middle, so that the ends of the path do not count.
+TEST(OpenPath, ZigzagKeepsTheMinimumSpeedUnlessTheWindowSkipsIt)
+{
+  std::vector<Point> zigzag;
+  for (int x = 0; x < 40; ++x) {
+    zigzag.push_back({static_cast<double>(x), x % 2 == 0 ? 0.0 : 1.0});
+  }
+  auto c = open_config();
+  c.a_lat_max = 1.0;
+  for (const auto & [window, expected] :
+       {std::pair{1, c.v_min}, std::pair{2, c.v_min + c.max_accel / c.control_hz}}) {
+    c.curvature_window = window;
+    PursuitCore core(c);
+    set_pose(core, 10.0);
+    core.centerline(zigzag, 0);
+    core.set_previous_speed(c.v_min);
+    EXPECT_NEAR(command(core).speed, expected, 1e-12) << window;
+  }
+}
+
 TEST(Steering, StraightAheadIsZeroInEachMapHeading)
 {
   for (const double yaw : {0.0, kPi / 2.0, -kPi / 2.0, kPi}) {
@@ -506,6 +672,21 @@ TEST(Speed, CircleObeysTheLateralAccelerationBudget)
     EXPECT_NEAR(speed, std::sqrt(c.a_lat_max * kRadius), 1e-5);
     EXPECT_NEAR(speed * speed / kRadius, c.a_lat_max, 1e-5);
   }
+}
+
+TEST(Speed, AClosedPathDoesNotBrakeAtTheEndOfItsPoints)
+{
+  // The car is at the last point, and the first point is the next one.
+  constexpr double kRadius = 10.0;
+  auto c = circle_config();
+  c.max_accel = 1000.0;
+  c.max_decel = 1000.0;
+  PursuitCore core(c);
+  const auto points = circle_points(kRadius);
+  core.centerline(points, 0);
+  set_pose(core, points.back().x, points.back().y, kPi / 2.0 - 2.0 * kPi / 100.0);
+  core.set_previous_speed(8.0);
+  EXPECT_NEAR(command(core).speed, std::sqrt(c.a_lat_max * kRadius), 1e-5);
 }
 
 TEST(Speed, TightCircleKeepsTheMinimumSpeed)
@@ -658,8 +839,12 @@ TEST(NonFinite, PoseSendsNoCommandWhileDrivingOrBraking)
     {2.0, kInf, 0.0, 0.0, 0.0, 1.0},
     {-kInf, 0.0, 0.0, 0.0, 0.0, 1.0},
     {2.0, 0.0, 0.0, 0.0, kNan, 1.0},
-    // atan2(inf, -inf) is finite, so a check of the yaw alone misses this one.
-    {2.0, 0.0, 0.0, 0.0, kInf, 1.0}};
+    // The yaw of these is finite, because atan2 takes an infinity. Each one
+    // needs the check of its own quaternion component.
+    {2.0, 0.0, kInf, 0.3, 0.0, 1.0},
+    {2.0, 0.0, 0.3, kInf, 0.0, 1.0},
+    {2.0, 0.0, 0.0, 0.0, kInf, 1.0},
+    {2.0, 0.0, 0.0, 0.0, 0.3, kInf}};
   for (const bool closed : {true, false}) {
     for (const bool braking : {false, true}) {
       for (const auto & pose : bad) {
@@ -696,6 +881,10 @@ TEST(NonFinite, PathPointSendsNoCommand)
         core.swap_centerline(path, 0);
         EXPECT_FALSE(core.tick(0).has_value()) << closed << index;
         EXPECT_EQ(core.non_finite_input(), "centerline");
+        // A bad path does not block the good ones after it.
+        path = straight(31);
+        core.swap_centerline(path, 0);
+        EXPECT_TRUE(core.tick(0).has_value()) << closed << index;
       }
     }
   }

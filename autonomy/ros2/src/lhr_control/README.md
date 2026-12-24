@@ -297,6 +297,22 @@ lookahead settings, and the scorer's body-and-wheel box must stay inside the
 lane in both directions. Existing local-path cases cover short horizons,
 stale/empty paths, forward targets and acceleration from rest.
 
+The gtests also have these cases, which are not in the Python files:
+
+- An open path around an arc, to the left and to the right, in three map
+  headings. The goal, the curvature and the steering angle must have their
+  analytic values.
+- A corner ahead of the car near the end of an open path. The speed comes from
+  the corner, and the lookahead comes from the straight.
+- The distance to the path end from a car between two points.
+- An open path with no odometry yet. The car must not start.
+- The first speed after a stop with no path point ahead. It starts from 0.
+- A zigzag path, for `curvature_window` and the `v_min` floor.
+- Two runs with a reset between them. The first ends at the finish and the
+  second in an emergency.
+- A closed path that stays valid with no new centerline.
+- A car at the last point of a closed path. It must not brake there.
+
 | File | What it checks |
 | --- | --- |
 | `test_mission_gate.py`, `test_open_path.py`, `test_pursuit_geometry.py` | The cases above, on the Python core |
@@ -306,13 +322,19 @@ stale/empty paths, forward targets and acceleration from rest.
 | `test_path_end.cpp` | The cases of `test_path_end.py` as gtests. Labeled `core` |
 | `test_cpp_core.py` | The same six files again, unchanged, on the C++ core through the binding |
 | `test_pursuit_core.cpp` | The cases as gtests, with Python's modulo, hypot and index edges. Labeled `core`, so CI also runs it under ThreadSanitizer |
-| `test_pursuit_shell.cpp` | The C++ node's parameters, overrides, refused types and rates, message decoding and encoding, and one timer tick on a simulated clock |
+| `test_pursuit_shell.cpp` | The C++ node's parameters, overrides, refused types and rates, message decoding and encoding, reliable subscriptions, and the node on its topics with a simulated clock |
 | `test_pursuit_node.py` | The Python node's parameters and message fields |
 | `test_binding.py` | `python_hypot` against `math.hypot`, `remaining_distance` of both cores on 20,000 random paths, the config fields, the [parameter checks](#parameter-checks) on both cores and the binding's argument checks |
 | `test_parity.py` | The parity harness on a closed-loop sim-time bag, and exact agreement of the cores on 300 random runs |
+| `test_executable.py` | The installed `pursuit_node_cpp` with a refused `control_hz`. The test fails if the executable does not find the node in its library, which the build does not check |
 
-These tests exercise the cores and callbacks directly. They do not measure
-DDS delivery or physical tracking. The closed-path speed floor remains
-`v_min`, including startup and curves whose lateral budget would otherwise
-demand a lower speed. Open paths can command below that floor to
-accelerate from rest or stop at their endpoint.
+The topic tests in `test_pursuit_shell.cpp` use intra-process messages. They
+check the commands, their stamps, the debug topics and the path age. Each
+input topic must have its effect on the command. `control_hz` must set both
+the timer and the speed steps. The file sets `ROS_AUTOMATIC_DISCOVERY_RANGE`
+to `OFF`, so that two runs on one ROS domain do not disturb each other.
+
+These tests do not measure DDS delivery or physical tracking. The closed-path
+speed floor remains `v_min`, including startup and curves whose lateral budget
+would otherwise demand a lower speed. Open paths can command below that floor
+to accelerate from rest or stop at their endpoint.

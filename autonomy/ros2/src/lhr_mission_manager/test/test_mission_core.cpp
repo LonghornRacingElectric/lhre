@@ -251,6 +251,75 @@ TEST(StateMachine, AutoGoHoldsReadyForTheHoldTime)
   EXPECT_EQ(mm.state(), State::DRIVING);
 }
 
+TEST(StateMachine, ANewPathDuringTheHoldDoesNotRestartIt)
+{
+  // The track builder sends a path several times each second.
+  MissionCore mm = make("autocross", 5.0);
+  mm.on_centerline(1);
+  ASSERT_EQ(mm.tick(1 * kS).state, State::READY);
+  for (const std::int64_t now : {2 * kS, 4 * kS, 6 * kS - 1}) {
+    mm.on_centerline(2);
+    EXPECT_EQ(mm.tick(now).state, State::READY) << now;
+  }
+  mm.on_centerline(2);
+  EXPECT_EQ(mm.tick(6 * kS).state, State::DRIVING);
+}
+
+TEST(StateMachine, AFalseMessageDoesNotUndoATrueOne)
+{
+  // Two messages can arrive between two ticks.
+  MissionCore mm = make("autocross", 5.0);
+  mm.on_centerline(1);
+  mm.tick(0);
+  mm.on_go(true);
+  mm.on_go(false);
+  EXPECT_EQ(mm.tick(0).state, State::DRIVING);
+  odom(mm, 0.0, 0.0, 0.0, 5.0);
+  mm.on_lap_complete(true);
+  mm.on_lap_complete(false);
+  EXPECT_TRUE(mm.tick(0).complete);
+  mm.on_emergency(true);
+  mm.on_emergency(false);
+  EXPECT_EQ(mm.tick(0).state, State::EMERGENCY);
+}
+
+TEST(StateMachine, ARestartNeedsItsOwnHoldAndReset)
+{
+  MissionCore mm = make("autocross", 5.0);
+  mm.on_centerline(1);
+  mm.tick(0);
+  mm.on_go(true);
+  ASSERT_EQ(mm.tick(1 * kS).state, State::DRIVING);
+  mm.on_emergency(true);
+  mm.tick(10 * kS);
+  mm.on_reset(true);
+  ASSERT_EQ(mm.tick(11 * kS).state, State::OFF);
+  // The first start used its go. The new hold starts at 12 s.
+  mm.on_centerline(1);
+  mm.tick(12 * kS);
+  EXPECT_EQ(mm.tick(17 * kS - 1).state, State::READY);
+  EXPECT_EQ(mm.tick(17 * kS).state, State::DRIVING);
+  // The first emergency used its reset.
+  mm.on_emergency(true);
+  mm.tick(18 * kS);
+  EXPECT_EQ(mm.tick(19 * kS).state, State::EMERGENCY);
+}
+
+TEST(StateMachine, AnEmergencyWinsOverAGoOrAFinishInTheSameTick)
+{
+  MissionCore ready = make("autocross", 5.0);
+  ready.on_centerline(1);
+  ready.tick(0);
+  ready.on_go(true);
+  ready.on_emergency(true);
+  EXPECT_EQ(ready.tick(0).state, State::EMERGENCY);
+  MissionCore stopped = make();
+  drive(stopped);
+  stopped.on_lap_complete(true);
+  stopped.on_emergency(true);
+  EXPECT_EQ(stopped.tick(0).state, State::EMERGENCY);
+}
+
 TEST(StateMachine, AClockThatGoesBackHoldsReady)
 {
   // Sim time restarting reads as a negative wait, never as the hold passed.
@@ -438,6 +507,21 @@ TEST(MissionComplete, InspectionCompletesAfter28Seconds)
   EXPECT_EQ(mm.state(), State::FINISHED);  // standing still all along
 }
 
+TEST(MissionComplete, InspectionTimeStartsAgainAfterARestart)
+{
+  MissionCore mm = make("inspection");
+  drive(mm);
+  mm.on_emergency(true);
+  mm.tick(20 * kS);
+  mm.on_reset(true);
+  mm.tick(21 * kS);
+  mm.on_centerline(1);
+  mm.tick(22 * kS);
+  ASSERT_EQ(mm.tick(23 * kS).state, State::DRIVING);
+  EXPECT_FALSE(mm.tick(51 * kS - 1).complete);
+  EXPECT_TRUE(mm.tick(51 * kS).complete);
+}
+
 TEST(MissionComplete, EbsTestAndManualNeverDriveOrComplete)
 {
   for (const char * mission : {"ebs_test", "manual"}) {
@@ -586,6 +670,10 @@ TEST(MissionComplete, YawComesFromTheWholeQuaternion)
   EXPECT_NEAR(yaw_from_quaternion(0.0, 0.0, std::sin(0.4), std::cos(0.4)), 0.8, 1e-15);
   EXPECT_EQ(yaw_from_quaternion(0.0, 0.0, 0.0, 1.0), 0.0);
   EXPECT_NEAR(yaw_from_quaternion(0.0, 0.0, 1.0, 0.0), kPi, 1e-15);
+  // The rotation matrix of (1, 2, 3, 4) turns the x axis to (4, 28, -10) / 30.
+  const double scale = 1.0 / std::sqrt(30.0);
+  EXPECT_NEAR(
+    yaw_from_quaternion(scale, 2.0 * scale, 3.0 * scale, 4.0 * scale), std::atan(7.0), 1e-15);
 }
 
 // ----- test_safety_settle.py -----
@@ -899,6 +987,31 @@ TEST_F(Skidpad, ResetAfterAnEmergencyKeepsTheCount)
   mission_.tick(0);
   EXPECT_EQ(mission_.state(), State::OFF);
   EXPECT_EQ(laps(), std::vector<std::string>{"right"});
+  EXPECT_TRUE(mission_.skidpad_laps().started());
+}
+
+TEST_F(Skidpad, ACrossingAfterATripCounts)
+{
+  // The car rolls over the line in EMERGENCY.
+  layout();
+  drive_now();
+  entry();
+  lap(true, 1, 115);
+  ASSERT_TRUE(laps().empty());
+  mission_.on_emergency(true);
+  mission_.tick(0);
+  ASSERT_EQ(mission_.state(), State::EMERGENCY);
+  lap(true, 116, 120, 1.0);
+  EXPECT_EQ(laps(), std::vector<std::string>{"right"});
+}
+
+TEST_F(Skidpad, TheLatestLayoutCounts)
+{
+  // The planner publishes a new fit when it sees more cones.
+  mission_.on_layout(kLayout.x + 10.0, kLayout.y, 0.0, 0.0, 0.0, 1.0);
+  layout();
+  drive_now();
+  entry();
   EXPECT_TRUE(mission_.skidpad_laps().started());
 }
 
