@@ -12,8 +12,9 @@ enum KeyStore {
     }
 
     /// The key of this phone. The first start makes it.
-    static func signer() -> any PacketSigner {
+    @MainActor static func signer() -> any PacketSigner {
         do {
+            try TestHooks.failKey()
             if let stored = try read() { return try PhoneSigner(stored: stored) }
             let signer = try PhoneSigner()
             try add(signer.stored)
@@ -21,7 +22,8 @@ enum KeyStore {
         } catch {
             // Do not make a new key here: BEVO would not know it, and the operator
             // would not know why. The screen shows the error.
-            return NoKey(why: "No key: \(error)")
+            let why = (error as? SendError)?.text ?? "\(error)"
+            return NoKey(why: "This phone has no key. Start the app again (\(why))")
         }
     }
 
@@ -30,7 +32,7 @@ enum KeyStore {
         let all = query.merging([kSecReturnData: true]) { $1 }
         let status = SecItemCopyMatching(all as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess else { throw SendError("keychain \(status)") }
+        guard status == errSecSuccess else { throw SendError("keychain\u{A0}\(status)") }
         return result as? Data
     }
 
@@ -41,7 +43,7 @@ enum KeyStore {
             kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]) { $1 }
         let status = SecItemAdd(all as CFDictionary, nil)
-        guard status == errSecSuccess else { throw SendError("keychain \(status)") }
+        guard status == errSecSuccess else { throw SendError("keychain\u{A0}\(status)") }
     }
 }
 

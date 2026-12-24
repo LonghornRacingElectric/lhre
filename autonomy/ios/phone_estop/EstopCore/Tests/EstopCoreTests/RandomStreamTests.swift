@@ -20,7 +20,8 @@ struct RandomStreamTests {
         for what in ["HELLO", "HEARTBEAT", "STOP", "ARM", "GO", "stop confirmed", "arm confirmed",
                      "go confirmed", "refused", "no answer", "old status", "status not for it",
                      "arm on an old screen", "go on an old screen", "block while holding",
-                     "block while stopping", "stop while holding", "hold ended by BEVO"] {
+                     "block while stopping", "stop while holding", "hold ended by BEVO",
+                     "the car may move", "a Stop fails"] {
             #expect(count[what, default: 0] >= 100, "\(what): \(count[what, default: 0])")
         }
     }
@@ -104,6 +105,10 @@ private struct World {
         if isHeld != chance(0.02) { status.flags.insert(.active) }
         if chance(0.7) { status.flags.insert(.canArm) }
         if chance(0.12) { status.refusal = Refusal.allCases.randomElement(using: &random)! }
+        status.mission = chance(0.9) ? .ready : Mission.allCases.randomElement(using: &random)!
+        status.relay = chance(0.9) ? .open : Relay.allCases.randomElement(using: &random)!
+        // Sometimes a car does not obey for a long time.
+        if (epoch / 4) % 5 == 0, !isHeld { status.mission = .driving }
         if chance(0.02) { status.session = 8 }
         if chance(0.02) { status.phoneID ^= 1 }
         monitor.arrived(status, at: now)
@@ -149,6 +154,7 @@ private struct Monitor {
     private var sentAt: [UInt32: Nanoseconds] = [:]
     private var newest: StatusPacket?
     private var arrival: Nanoseconds = 0
+    private var stopSeen: Nanoseconds?
     /// The press that waits for an answer.
     private var press: (kind: Kind, epoch: UInt32, seq: UInt32, at: Nanoseconds, packets: Int)?
     private var action: UInt32 = 0
@@ -164,6 +170,8 @@ private struct Monitor {
             rule(newest?.epoch == shown, "\(kind) with an epoch that the screen did not show")
             rule(isLive(at: now), "\(kind) on an old screen")
             rule(press == nil && holds == (kind == .go), "\(kind) in the wrong mode")
+            rule(kind == .arm || newest?.mission == .ready, "go for a car that is not ready")
+            rule(kind == .go || !carMayMove, "arm for a car that may move")
         }
         action += 1
         wentGo = false
@@ -192,6 +200,7 @@ private struct Monitor {
         }
         newest = status
         arrival = now
+        if status.state != .stopped { stopSeen = nil } else if stopSeen == nil { stopSeen = now }
         let active = status.flags.contains(.active)
         if let press, status.seq >= press.seq {
             switch press.kind {
@@ -246,10 +255,20 @@ private struct Monitor {
         rule(phone.status == newest, "an old status replaced a newer one")
         rule(phone.isLive(at: now) == isLive(at: now), "the screen shows an old status as current")
         rule(phone.due - now <= .ms(50), "silent for more than 50 ms")
+        rule(phone.carMayMove == carMayMove, "a wrong STOPPED")
+        var fails = isLive(at: now) && carMayMove && now - stopSeen! >= .ms(1000)
+        if let press, press.kind == .stop { fails = now - press.at >= .ms(1000) }
+        rule(phone.stopFails(at: now) == fails, "the warning is \(!fails)")
+        if carMayMove { count["the car may move", default: 0] += 1 }
+        if fails, press == nil { count["a Stop fails", default: 0] += 1 }
         if phone.feedIsOver(at: now) {
             rule(newest!.flags.contains(.active) && now - arrival > .ms(300),
                  "the feed can still run")
         }
+    }
+
+    private var carMayMove: Bool {
+        newest.map { $0.state == .stopped && ($0.mission == .driving || $0.relay == .closed) } ?? false
     }
 
     private func isLive(at now: Nanoseconds) -> Bool {

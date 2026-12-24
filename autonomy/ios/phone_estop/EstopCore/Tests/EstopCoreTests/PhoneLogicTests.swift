@@ -80,8 +80,10 @@ struct PhoneLogicTests {
     }
 
     @Test func aRefusedGoKeepsTheHold() {
+        pair.bevo.mission = .ready
         pair.arm()
-        pair.pressGo()  // the mission is unknown
+        #expect(pair.pressGo())
+        pair.bevo.mission = .off  // the news is on its way
         #expect(pair.exchange().kind == .go)
         #expect(pair.phone.notice == .refused(.go, .notReady))
         #expect(pair.exchange().kind == .heartbeat)
@@ -163,7 +165,7 @@ struct PhoneLogicTests {
         #expect(pair.phone.mode == .arming)
     }
 
-    @Test(arguments: [StopReason.stop, .linkLost, .boot, .clock])
+    @Test(arguments: [StopReason.stop, .linkLost, .boot, .clock, .noGo])
     func whenBevoStopsTheCarTheHoldEnds(reason: StopReason) {
         pair.go()
         pair.bevo.stopCar(reason, by: "sam")
@@ -201,9 +203,42 @@ struct PhoneLogicTests {
         pair.run(200)
         pair.ms += 301
         #expect(!pair.slideArm())
+        pair.bevo.mission = .ready
         pair.arm()
         pair.ms += 301
         #expect(!pair.pressGo())
+    }
+
+    @Test func goNeedsAReadyCar() {
+        for mission in Mission.allCases where mission != .driving {
+            let pair = Pair()
+            pair.bevo.mission = mission
+            pair.arm()
+            #expect(pair.pressGo() == (mission == .ready), "\(mission)")
+        }
+    }
+
+    /// The car did not obey the last Stop. BEVO refuses the ARM too.
+    @Test func armNeedsACarThatShowsTheStop() {
+        pair.bevo.relay = .closed
+        pair.run(200)
+        #expect(pair.phone.status?.flags.contains(.canArm) == true && !pair.slideArm())
+        pair.bevo.relay = .open
+        pair.run(50)
+        #expect(pair.slideArm())
+        pair.bevo.mission = .driving  // the news is on its way
+        pair.exchange()
+        #expect(pair.phone.mode == .idle)
+        #expect(pair.phone.notice == .refused(.arm, .driving))
+        pair.run(50)
+        #expect(!pair.slideArm())
+    }
+
+    @Test func aDriveWithoutAGoEndsTheHold() {
+        pair.arm()
+        pair.bevo.mission = .driving
+        pair.run(50)
+        #expect(pair.phone.mode == .idle && pair.phone.status?.reason == .noGo)
     }
 
     @Test func armNeedsTheFlagFromBevo() {
@@ -213,6 +248,7 @@ struct PhoneLogicTests {
     }
 
     @Test func armAndGoNeedTheRightMode() {
+        pair.bevo.mission = .ready
         pair.run(200)
         #expect(!pair.pressGo())
         pair.arm()

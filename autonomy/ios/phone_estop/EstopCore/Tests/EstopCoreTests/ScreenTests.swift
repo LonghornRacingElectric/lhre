@@ -3,7 +3,7 @@ import Foundation
 import Testing
 
 /// What the screen shows: the second table of "What the app must do", the table of
-/// `stopped_by`, and the sentences that must not appear.
+/// `state_by`, and the sentences that must not appear.
 struct ScreenTests {
     let pair = Pair()
 
@@ -12,8 +12,9 @@ struct ScreenTests {
     @Test func aFreshStatusShowsTheStateAndTheCar() {
         pair.bevo.mission = .ready
         pair.bevo.fault = 1
-        pair.bevo.relay = .closed
         pair.arm()
+        pair.bevo.relay = .closed
+        pair.run(50)
         let screen = pair.screen(after: 300)
         #expect(screen.title == "ARMED" && screen.look == .armed && !screen.isOld)
         #expect(screen.lines == ["THIS PHONE HAS CONTROL"])
@@ -69,8 +70,7 @@ struct ScreenTests {
         pair.run(1000)
         #expect(pair.phone.mode == .arming && pair.screen().title == "NO LINK")
         #expect(pair.screen().alert == nil)
-        pair.bevo.stopCar(.stop, by: "sam")
-        pair.bevo.state = .go
+        pair.bevo.hold(.go, by: "sam")
         pair.isLinked = true
         pair.run(2000)
         pair.phone.pressStop(at: pair.now)
@@ -99,7 +99,8 @@ struct ScreenTests {
         let late = pair.screen(after: 400)
         #expect(late.title == "STOP SENT, NOT CONFIRMED")
         #expect(late.alert == "BEVO HAS STOPPED THE FEED" && late.message == nil)
-        #expect(pair.screen(after: 1000).message?.title == "NO ANSWER TO STOP")
+        #expect(pair.screen(after: 999).message == nil)
+        #expect(pair.screen(after: 1000).message == Self.warning)
         pair.isLinked = true
         pair.run(20)
         #expect(pair.screen().title == "STOPPED" && pair.screen().lines == ["BY ana\u{A0}(YOU)"])
@@ -112,11 +113,14 @@ struct ScreenTests {
         let screen = pair.screen(sendError: "No BEVO address", sent: false)
         #expect(screen.title == "STOP NOT SENT" && screen.stopNote == "NOT SENT")
         #expect(screen.lines == ["No BEVO address."])
+        #expect(screen.message == Self.warning, "BEVO cannot have it, so do not wait 1 s")
+        #expect(pair.screen(sent: true).message == nil)
     }
 
     @Test func beforeTheFirstAnswerItShowsNoLinkAndStopIsNotReady() {
         let screen = pair.screen()
-        #expect(screen.title == "NO LINK" && screen.lines == ["BEVO has not answered."])
+        #expect(screen.title == "NO LINK")
+        #expect(screen.lines == ["BEVO has not answered. Check the address and the\u{A0}pairing."])
         #expect(!screen.stopReady && screen.values.isEmpty && screen.alert == nil)
     }
 
@@ -130,10 +134,12 @@ struct ScreenTests {
         (.boot, "", false, 0, ["BEVO RESTARTED"]),
         (.clock, "", false, 0, ["CLOCK ERROR ON BEVO"]),
         (.clock, "sam", false, 1, ["CLOCK ERROR ON BEVO", "STOP ALSO BY sam"]),
+        (.noGo, "", false, 0, ["THE CAR DROVE WITHOUT\u{A0}A\u{A0}GO"]),
     ])
     func theStoppedScreen(reason: StopReason, name: String, you: Bool, count: Int, lines: [String]) {
+        pair.bevo.mission = .emergency
         pair.bevo.stopCar(reason, by: name)
-        pair.bevo.stoppedByYou = you
+        pair.bevo.stateByYou = you
         pair.bevo.stopCount = UInt8(count)
         pair.run(200)
         let screen = pair.screen()
@@ -141,18 +147,69 @@ struct ScreenTests {
         #expect(screen.action == .arm(epoch: pair.bevo.epoch))
     }
 
-    @Test func aStoppedCarThatStillDrivesIsAWarning() {
+    // MARK: - The headline after a Stop
+
+    static let warning = Screen.Message(title: "THE CAR MAY STILL MOVE",
+                                        detail: "Use another way to stop the car.", isLoud: true)
+
+    /// `STOPPED` is the state of BEVO, and a person reads it as "the car stands still".
+    @Test(arguments: [
+        (Mission.driving, Relay.unknown, "MISSION"), (.emergency, .closed, "RELAY"),
+        (.unknown, .closed, "RELAY"), (.driving, .open, "MISSION"),
+    ])
+    func aCarThatDoesNotShowTheStopIsStopping(mission: Mission, relay: Relay, bad: String) {
         pair.go()
-        pair.bevo.mission = .driving
+        (pair.bevo.mission, pair.bevo.relay) = (.driving, .closed)
         pair.run(100)
-        let mission = { self.pair.screen().values.first { $0.name == "MISSION" } }
-        #expect(mission()?.isBad == false)
+        #expect(pair.screen().values.allSatisfy { !$0.isBad })
         pair.phone.pressStop(at: pair.now)
-        pair.run(100)
-        #expect(pair.screen().title == "STOPPED" && mission()?.isBad == true)
-        pair.bevo.mission = .finished
-        pair.run(100)
-        #expect(mission()?.isBad == false)
+        (pair.bevo.mission, pair.bevo.relay) = (mission, relay)
+        pair.run(20)
+        let screen = pair.screen()
+        #expect(screen.title == "STOPPING" && screen.look == .stopping && screen.keepsAwake)
+        #expect(screen.alert == "STOP CONFIRMED" && screen.message == nil)
+        #expect(screen.values.first { $0.name == bad }?.isBad == true)
+        #expect(screen.action == .wait("ARM WAITS FOR THE CAR") && !pair.slideArm())
+
+        // The Stop was confirmed at 0 ms of these 1000 ms, and the car had its time.
+        pair.run(960)
+        #expect(pair.screen().message == nil)
+        pair.run(40)
+        #expect(pair.screen().message == Self.warning)
+        #expect(pair.screen().alert == "STOP CONFIRMED")
+        // A second Stop does not give the car a new second.
+        pair.phone.pressStop(at: pair.now)
+        pair.run(20)
+        #expect(pair.phone.mode == .idle && pair.screen().message == Self.warning)
+
+        (pair.bevo.mission, pair.bevo.relay) = (.emergency, .open)
+        pair.run(50)
+        #expect(pair.screen().title == "STOPPED" && pair.screen().message == nil)
+        #expect(pair.screen().action == .arm(epoch: pair.bevo.epoch))
+    }
+
+    /// The next STOPPED gets its own second.
+    @Test func aNewDriveStartsTheTimeAgain() {
+        pair.bevo.relay = .open
+        pair.run(5000)
+        pair.go()
+        pair.bevo.relay = .closed
+        pair.phone.pressStop(at: pair.now)
+        pair.run(500)
+        #expect(pair.screen().title == "STOPPING" && pair.screen().message == nil)
+    }
+
+    /// This is the car until its reports exist. BEVO knows nothing about it.
+    @Test func whenNobodyMeasuredTheCarItSaysOnlyThatStopIsOn() {
+        pair.bevo.stopCar(.stop, by: "sam")
+        pair.run(200)
+        #expect(pair.screen().title == "STOP IS ON" && pair.screen().look == .stopped)
+        #expect(pair.screen().lines == ["BY sam", "The car does not report. Look at it."])
+        #expect(pair.screen().action == .arm(epoch: pair.bevo.epoch))
+        pair.bevo.relay = .open
+        pair.run(50)
+        #expect(pair.screen().title == "STOPPED" && pair.screen().lines == ["BY sam"])
+        #expect(pair.screen().values.first { $0.name == "RELAY" }?.isBad == false)
     }
 
     // MARK: - What the operator can do
@@ -171,7 +228,7 @@ struct ScreenTests {
         pair.slideArm()
         #expect(pair.screen().action == .wait("ARM SENT"))
         pair.run(50)
-        #expect(pair.screen().action == .wait("GO WAITS FOR MISSION READY"))
+        #expect(pair.screen().action == .wait("GO WAITS FOR MISSION READY") && !pair.pressGo())
         pair.bevo.mission = .ready
         pair.run(50)
         #expect(pair.screen().action == .go(epoch: pair.bevo.epoch))
@@ -187,16 +244,15 @@ struct ScreenTests {
         pair.phone.pressStop(at: pair.now)
         pair.run(100)
         #expect(pair.screen().alert == "STOP CONFIRMED")
-        pair.bevo.state = .armed  // by another phone
-        pair.bevo.epoch += 1
+        pair.bevo.hold(.armed, by: "sam")
         pair.run(100)
         #expect(pair.screen().title == "ARMED" && pair.screen().alert == nil)
     }
 
     @Test func itSaysWhoHoldsTheCar() {
-        pair.bevo.state = .armed
+        pair.bevo.hold(.armed, by: "sam")
         pair.run(100)
-        #expect(pair.screen().lines == ["ANOTHER PHONE HAS CONTROL"])
+        #expect(pair.screen().lines == ["sam HAS CONTROL"])
         #expect(pair.screen().action == .none && !pair.screen().holdsCar)
         #expect(pair.screen().isArmed && !pair.screen(after: 400).isArmed)
         pair.bevo.active = true  // this phone held it before the app restarted
@@ -207,7 +263,7 @@ struct ScreenTests {
     @Test func thePhoneStaysAwakeWhileTheCarCanMove() {
         pair.run(200)
         #expect(!pair.screen().keepsAwake)
-        pair.bevo.state = .go  // held by another phone
+        pair.bevo.hold(.go, by: "sam")
         pair.run(200)
         #expect(pair.screen().keepsAwake && !pair.screen().holdsCar)
         pair.isLinked = false

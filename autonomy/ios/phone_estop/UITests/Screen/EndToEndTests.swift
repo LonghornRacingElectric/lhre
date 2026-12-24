@@ -10,7 +10,8 @@ final class EndToEndTests: AppTestCase {
         guard ports.count == 2 else { throw XCTSkip("Set ESTOP_BENCH to run this") }
         let bench = try BenchControl(port: ports[1])
         try bench("unpair")
-        try bench("mission UNKNOWN")
+        try bench("mission OFF")
+        try bench("relay UNKNOWN")
 
         // The checker does not know the key yet, so it does not answer.
         launch(port: ports[0])
@@ -27,8 +28,16 @@ final class EndToEndTests: AppTestCase {
         XCTAssert(go.waitForExistence(timeout: 5))
         go.press(forDuration: 1.4)
         expectState("GO")
+        try bench("mission DRIVING")
+        sleep(0.3)
         stop.tap()
         expectLine("BY ana\u{A0}(YOU)")
+        expectState("STOPPING")
+        expect(app.staticTexts["message"], "THE CAR MAY STILL MOVE")
+        sleep(2)
+        XCTAssertFalse(arm.exists, "BEVO accepts an Arm while the car drives")
+        try bench("mission EMERGENCY")
+        expectState("STOPPED")
 
         slideArm()
         expectState("ARMED")
@@ -41,6 +50,17 @@ final class EndToEndTests: AppTestCase {
         expectState("ARMED")
         try bench("restart")
         expectLine("BEVO RESTARTED")
+
+        slideArm()
+        expectState("ARMED")
+        try bench("stop")
+        expectLine("BY sam")
+
+        slideArm()
+        expectState("ARMED")
+        try bench("mission DRIVING")
+        expectLine("THE CAR DROVE WITHOUT\u{A0}A\u{A0}GO")
+        try bench("mission OFF")
 
         slideArm()
         expectState("ARMED")

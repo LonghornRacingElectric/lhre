@@ -15,18 +15,23 @@ struct EndToEndTests {
         bench = try Bench(maxAgeMs: Self.maxAgeMs)
         let signer = try PhoneSigner()
         try bench.control("pair ana \(signer.publicKey.hex)")
+        try bench.control("mission OFF")
         link = PhoneLink(signer: signer, session: .random(in: 0...UInt32.max),
                          transport: try UDPTransport(address: "127.0.0.1", port: bench.port))
     }
 
     @Test func armGoAndStop() throws {
         try wait("the first answer") { link.screen().lines == ["BEVO RESTARTED"] }
+        #expect(link.screen().title == "STOPPED")
         #expect(link.screen().action == .wait("ARM WAITS FOR BEVO"))
         try arm()
         #expect(link.screen().action == .wait("GO WAITS FOR MISSION READY"))
         try wait("a second of heartbeats", 1) { false }
         #expect(link.screen().title == "ARMED")
 
+        try bench.control("mission READY")
+        try wait("the offer of Go") { link.screen().action == .go(epoch: link.logic.status!.epoch) }
+        try bench.control("mission OFF")
         link.pressGo(shownEpoch: link.logic.status!.epoch)
         try wait("the refusal") { link.logic.notice == .refused(.go, .notReady) }
         try bench.control("mission READY")
@@ -39,6 +44,37 @@ struct EndToEndTests {
         try wait("the confirmed Stop") { link.screen().title == "STOPPED" }
         #expect(link.screen().lines == ["BY ana\u{A0}(YOU)"])
         report("arm, Go, Stop")
+    }
+
+    /// The car misses the Stop. Then no phone can arm it, also when its reports end.
+    @Test func aCarThatStillDrivesCannotBeArmed() throws {
+        try bench.control("mission READY")
+        try arm()
+        link.pressGo(shownEpoch: link.logic.status!.epoch)
+        try wait("GO") { link.screen().title == "GO" }
+        try bench.control("mission DRIVING")
+        try wait("the drive", 0.5) { false }
+        #expect(link.screen().title == "GO")
+
+        link.pressStop()
+        try wait("the confirmed Stop") { link.logic.mode == .idle }
+        #expect(link.screen().title == "STOPPING" && link.screen().alert == "STOP CONFIRMED")
+        try wait("the warning") { link.screen().message == ScreenTests.warning }
+        try wait("the settle time", 2) { false }
+        #expect(!link.logic.canArm(at: link.now))
+        #expect(link.logic.status?.flags.contains(.canArm) == false)
+        try bench.control("mission UNKNOWN")
+        try wait("STOP IS ON") { link.screen().title == "STOP IS ON" }
+        #expect(link.logic.status?.flags.contains(.canArm) == false)
+        try bench.control("mission EMERGENCY")
+        try arm()
+    }
+
+    @Test func aDriveWithoutAGoStopsTheCar() throws {
+        try arm()
+        try bench.control("mission DRIVING")
+        try wait("the latch") { link.screen().lines == ["THE CAR DROVE WITHOUT\u{A0}A\u{A0}GO"] }
+        #expect(link.logic.mode == .idle && link.screen().title == "STOPPING")
     }
 
     @Test func aLostLinkStopsTheCarAndNeedsANewArm() throws {

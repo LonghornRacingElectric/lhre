@@ -190,7 +190,7 @@ final class EstopController {
         let isInFront = phase == .inFront
         UIApplication.shared.isIdleTimerDisabled = isInFront && screen.keepsAwake
         guard let display else { return }
-        if isInFront, screen.holdsCar || screen.look == .unconfirmed {
+        if isInFront, screen.holdsCar || [.unconfirmed, .stopping].contains(screen.look) {
             if userBrightness == nil { userBrightness = display.brightness }
             if display.brightness < 1 { display.brightness = 1 }
         } else if let old = userBrightness {

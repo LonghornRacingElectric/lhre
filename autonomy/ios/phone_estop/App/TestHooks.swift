@@ -15,6 +15,11 @@ enum TestHooks {
             : Conditions(battery: 82, isGuidedAccess: true, hasTailscale: true)
     }
 
+    /// The keychain or the Secure Enclave does not give the key.
+    static func failKey() throws {
+        if environment["ESTOP_NO_KEY"] != nil { throw SendError("keychain\u{A0}-25308") }
+    }
+
     /// Block the main thread for 3 s, one second after the phone took the car.
     static func freeze(while holdsCar: Bool) {
         guard environment["ESTOP_FREEZE"] != nil, holdsCar else { return }
@@ -24,6 +29,7 @@ enum TestHooks {
     }
 #else
     static let conditions: Conditions? = nil
+    static func failKey() throws {}
     static func freeze(while holdsCar: Bool) {}
 #endif
 }

@@ -99,6 +99,7 @@ struct LinkTests {
 
     @Test func realUDP() throws {
         let server = try FakeBevoServer()
+        server.change { $0.mission = .off }
         let transport = try UDPTransport(address: "127.0.0.1", port: server.port)
         let link = PhoneLink(signer: Pair.signer, session: 6, transport: transport)
         run(link, until: { link.screen().title == "STOPPED" })

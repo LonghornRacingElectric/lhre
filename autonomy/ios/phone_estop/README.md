@@ -27,13 +27,18 @@ finger that misses STOP does not land on Go.
 
 | The screen says | What it means |
 | --- | --- |
-| `STOPPED`, `ARMED`, `GO` | The state of BEVO, not older than BEVO's `max_age_ms`. `STOPPED` does not say that the wheels stand still. If the mission is still `DRIVING`, the app marks it |
-| Filled orange or green panel | This phone has control: its heartbeats let the car move. The panel is empty if another phone has control |
+| `STOPPED`, `ARMED`, `GO` | The state of BEVO, not older than BEVO's `max_age_ms`. `STOPPED` does not say that the wheels stand still. In Gazebo it came about 1 s before the car stood still |
+| `STOPPING` | BEVO stopped the car, but the car does not show it yet: the mission is `DRIVING` or the relay is `CLOSED`. The app marks that value and does not offer Arm |
+| `STOP IS ON` | BEVO stopped the car, but the car does not report its mission or its relay. Look at the car. Orion always shows this until BEVO can read these values |
+| `THE CAR MAY STILL MOVE` | A Stop shows no effect after 1 s, or it did not leave the phone. Use another way to stop the car |
+| `THE CAR DROVE WITHOUT A GO` | The car started to drive in `ARMED`, and no phone gave Go. BEVO stopped it |
+| Filled orange or green panel | This phone has control: its heartbeats let the car move. The panel is empty if another phone has control, and the app shows the name of that phone |
 | `NO LINK` | The last answer is too old. The app shows only the last state, in grey, with its age |
 | `BEVO HAS STOPPED THE FEED` | This phone had control, and BEVO cannot have a new proof from it. It does not say that the car stopped |
 | `STOP CONFIRMED` | BEVO answered this Stop |
-| `STOP SENT, NOT CONFIRMED` | The app repeats Stop. BEVO did not confirm it yet. After 1 s, the app says to use another way to stop the car |
-| `STOP NOT SENT` | No Stop left the phone. The next line says why |
+| `STOP SENT, NOT CONFIRMED` | The app repeats Stop. BEVO did not confirm it yet |
+| `STOP NOT SENT` | No Stop left the phone. The next line says why, for example that the phone has no key |
+| `ARM WAITS FOR BEVO` | The link is not steady yet. If it stays, the car drove at its last report and then became silent. BEVO refuses an Arm until the car reports another mission |
 | `LINK OK` below STOP | BEVO answers this phone now |
 | `LINK AGE`, `ROUND TRIP` | The greatest value of the last second |
 
@@ -53,7 +58,8 @@ finger that misses STOP does not land on Go.
   closes while a phone has the car armed, so each phone shows the car.
 - The private key is in the Secure Enclave. A build for a phone contains no
   code that can make a software key. If you delete the app, or install it from
-  a different team, the phone needs a new pairing.
+  a different team, the app makes a new key and the phone needs a new pairing.
+  Until then, BEVO does not answer it.
 
 ## Action Button
 
@@ -185,6 +191,8 @@ the text size of iOS.
   and gloves.
 - Cellular, Tailscale on a phone, and a change between Wi-Fi and cellular.
 - A phone call, Guided Access and the Action Button.
-- BEVO. The tests use the Python reference on the same computer.
+- BEVO. The tests use the Python reference. The simulator also controlled the
+  car in Gazebo on another computer
+  ([results](../../docs/plans/phone-estop-protocol.md#not-proven-yet)).
 - TestFlight. The app has no signing team yet. TestFlight does not tell an app
   its end date, so the app then shows 90 days after the build.

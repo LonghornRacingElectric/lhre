@@ -5,7 +5,11 @@ import Foundation
 public struct Screen: Equatable, Sendable {
     /// The shape and the color of the state panel.
     public enum Look: Sendable {
-        case stopped, armed, go, noLink, unconfirmed
+        case stopped, armed, go, noLink
+        /// BEVO did not confirm a Stop.
+        case unconfirmed
+        /// BEVO confirmed it, but the car does not show it yet.
+        case stopping
     }
 
     /// What the operator can do now, apart from Stop. The epoch is the one on this
@@ -27,6 +31,8 @@ public struct Screen: Equatable, Sendable {
     public struct Message: Equatable, Sendable {
         public let title: String
         public var detail = ""
+        /// Nothing on the screen is more important.
+        public var isLoud = false
     }
 
     public var look: Look
@@ -61,7 +67,7 @@ public struct Screen: Equatable, Sendable {
         holdsCar = logic.mode == .holding || logic.mode == .going
         isArmed = holdsCar || (isLive && status?.state != .stopped)
         keepsAwake = holdsCar || logic.mode == .stopping
-            || (status.map { $0.state != .stopped } ?? false)
+            || logic.carMayMove || (status.map { $0.state != .stopped } ?? false)
 
         if logic.mode == .stopping {
             look = .unconfirmed
@@ -69,11 +75,11 @@ public struct Screen: Equatable, Sendable {
             title = sentSincePress ? "STOP SENT, NOT CONFIRMED" : "STOP NOT SENT"
         } else if let status, isLive {
             look = switch status.state {
-            case .stopped: .stopped
+            case .stopped: logic.carMayMove ? .stopping : .stopped
             case .armed: .armed
             case .go: .go
             }
-            title = status.state.wireName
+            title = Self.title(status, carMayMove: logic.carMayMove)
         } else {
             look = .noLink
             title = "NO LINK"
@@ -94,7 +100,9 @@ public struct Screen: Equatable, Sendable {
                 lines += Self.lines(status, holds: holdsCar)
             }
         } else if sendError == nil {
-            lines.append("BEVO has not answered.")
+            // BEVO does not answer a phone that it does not know, for example after a new
+            // installation of the app made a new key.
+            lines.append("BEVO has not answered. Check the address and the\u{A0}pairing.")
         }
         // The page's words. They do not say that the car stopped: nobody here knows.
         if !isLive, logic.feedIsOver(at: now) { alert = "BEVO HAS STOPPED THE FEED" }
@@ -103,33 +111,47 @@ public struct Screen: Equatable, Sendable {
         } else {
             message = logic.notice.flatMap(Self.message)
         }
-        if logic.mode == .stopping, now - logic.pressTime >= PhoneLogic.stopPatience {
-            message = Message(title: "NO ANSWER TO STOP",
-                              detail: "Use another way to stop the car.")
+        // BEVO cannot confirm a Stop that did not leave the phone, so do not wait for it.
+        if logic.stopFails(at: now) || (logic.mode == .stopping && !sentSincePress) {
+            message = Message(title: "THE CAR MAY STILL MOVE",
+                              detail: "Use another way to stop the car.", isLoud: true)
         }
         action = Self.action(logic, isLive: isLive, now)
     }
 
     // MARK: - The parts
 
+    /// A person reads STOPPED as "the car stands still", but it is the state of BEVO.
+    private static func title(_ status: StatusPacket, carMayMove: Bool) -> String {
+        if carMayMove { return "STOPPING" }
+        return isUnseen(status) ? "STOP IS ON" : status.state.wireName
+    }
+
+    /// BEVO stops the car, but nobody measured it.
+    private static func isUnseen(_ status: StatusPacket) -> Bool {
+        status.state == .stopped && status.mission == .unknown && status.relay == .unknown
+    }
+
     private static func lines(_ status: StatusPacket, holds: Bool) -> [String] {
         guard status.state == .stopped else {
             if holds { return ["THIS PHONE HAS CONTROL"] }
             // For example after a restart of the app. BEVO stops the car soon.
             if status.flags.contains(.active) { return ["THIS PHONE GAVE UP CONTROL"] }
-            return ["ANOTHER PHONE HAS CONTROL"]
+            return ["\(status.stateBy) HAS CONTROL"]
         }
-        let name = status.stoppedBy + (status.flags.contains(.stoppedByYou) ? "\u{A0}(YOU)" : "")
+        let name = status.stateBy + (status.flags.contains(.stateByYou) ? "\u{A0}(YOU)" : "")
         var lines: [String]
         switch status.reason {
         case .boot: lines = ["BEVO RESTARTED"]
         case .clock: lines = ["CLOCK ERROR ON BEVO"]
         case .linkLost: lines = ["LINK WAS LOST: \(name)"]
+        case .noGo: lines = ["THE CAR DROVE WITHOUT\u{A0}A\u{A0}GO"]
         case .stop: lines = ["BY \(name)"]
         }
         // After a CLOCK, BEVO can still name a phone that pressed Stop before it.
         if status.reason != .stop, status.stopCount > 0 { lines.append("STOP ALSO BY \(name)") }
         if status.stopCount > 1 { lines.append("\(status.stopCount) phones pressed Stop") }
+        if isUnseen(status) { lines.append("The car does not report. Look at it.") }
         return lines
     }
 
@@ -137,12 +159,11 @@ public struct Screen: Equatable, Sendable {
         let runs = status.state != .stopped
         return [
             Value(name: "MISSION", text: status.mission.wireName,
-                  // STOPPED is the state of BEVO. The car can still move.
                   isBad: status.mission == .emergency || (!runs && status.mission == .driving)),
             Value(name: "FAULT", text: faultName(status.fault),
                   isBad: status.fault != 0 && status.fault != Wire.unknown8),
             Value(name: "RELAY", text: status.relay.wireName,
-                  isBad: runs && status.relay == .open),
+                  isBad: status.relay == (runs ? .open : .closed)),
             Value(name: "LINK AGE", text: milliseconds(link?.age)),
             Value(name: "ROUND TRIP", text: milliseconds(link?.roundTrip)),
         ]
@@ -155,10 +176,10 @@ public struct Screen: Equatable, Sendable {
         case (.going, _): return .wait("GO SENT")
         case (.idle, .stopped):
             if logic.canArm(at: now) { return .arm(epoch: status.epoch) }
-            return .wait(logic.block == .onCall ? "END THE CALL TO ARM" : "ARM WAITS FOR BEVO")
+            if logic.block == .onCall { return .wait("END THE CALL TO ARM") }
+            return .wait(logic.carMayMove ? "ARM WAITS FOR THE CAR" : "ARM WAITS FOR BEVO")
         case (.holding, .armed):
-            // BEVO refuses a Go in every other mission state, so do not offer one.
-            if status.mission == .ready { return .go(epoch: status.epoch) }
+            if logic.canGo(at: now) { return .go(epoch: status.epoch) }
             return .wait("GO WAITS FOR MISSION READY")
         default: return .none
         }
@@ -190,6 +211,7 @@ public struct Screen: Equatable, Sendable {
         case .notArmed: "The car is not armed."
         case .notReady: "The car is not READY."
         case .stopHeld: "Another phone must release its Stop."
+        case .driving: "The car still drives. Look at it."
         }
     }
 

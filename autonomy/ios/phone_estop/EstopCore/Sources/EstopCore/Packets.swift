@@ -27,14 +27,14 @@ public enum CarState: UInt8, CaseIterable, Sendable {
     case stopped = 1, armed, go
 }
 
-/// Why the car last stopped.
+/// Why the car last stopped. `noGo`: it started to drive, and no phone gave Go.
 public enum StopReason: UInt8, CaseIterable, Sendable {
-    case boot = 1, stop, linkLost, clock
+    case boot = 1, stop, linkLost, clock, noGo
 }
 
-/// Why BEVO refused an ARM or a GO.
+/// Why BEVO refused an ARM or a GO. `driving`: the car did not obey the last Stop.
 public enum Refusal: UInt8, CaseIterable, Sendable {
-    case none = 0, stale, epoch, notSteady, otherPhone, notArmed, notReady, stopHeld
+    case none = 0, stale, epoch, notSteady, otherPhone, notArmed, notReady, stopHeld, driving
 }
 
 public enum Mission: UInt8, CaseIterable, Sendable {
@@ -124,8 +124,8 @@ public struct StatusPacket: Equatable, Sendable {
         public static let active = Flags(rawValue: 1)
         /// BEVO accepts an ARM from the receiver now.
         public static let canArm = Flags(rawValue: 2)
-        /// `stoppedBy` names the receiver.
-        public static let stoppedByYou = Flags(rawValue: 4)
+        /// `stateBy` names the receiver.
+        public static let stateByYou = Flags(rawValue: 4)
     }
 
     public var state: CarState
@@ -144,7 +144,8 @@ public struct StatusPacket: Equatable, Sendable {
     public var orinAgeMs: UInt16 = Wire.unknown16
     public var relay: Relay = .unknown
     public var stopCount: UInt8 = 0
-    public var stoppedBy = ""
+    /// The phone that stopped the car, or the one that has control now.
+    public var stateBy = ""
 
     public init(state: CarState, reason: StopReason, phoneID: UInt64, session: UInt32,
                 seq: UInt32, epoch: UInt32, maxAgeMs: UInt16, challenge: UInt64) {
@@ -183,8 +184,8 @@ public struct StatusPacket: Equatable, Sendable {
         self.relay = relay
         stopCount = reader.next()
         // The name comes from the key list on BEVO: printable ASCII, then zeros.
-        stoppedBy = String(decoding: reader.rest.prefix { (0x20...0x7E).contains($0) },
-                           as: UTF8.self)
+        stateBy = String(decoding: reader.rest.prefix { (0x20...0x7E).contains($0) },
+                         as: UTF8.self)
     }
 
     /// The app never sends one. The tests play BEVO with this.
@@ -208,7 +209,7 @@ public struct StatusPacket: Equatable, Sendable {
         data.append(big: orinAgeMs)
         data.append(relay.rawValue)
         data.append(stopCount)
-        data.append(Data(stoppedBy.utf8.prefix(Wire.nameBytes)))
+        data.append(Data(stateBy.utf8.prefix(Wire.nameBytes)))
         data.append(Data(count: Wire.statusBytes - data.count))
         return data
     }

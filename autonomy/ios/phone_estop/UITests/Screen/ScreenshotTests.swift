@@ -22,11 +22,12 @@ final class ScreenshotTests: AppTestCase {
         try shot("02_stop-not-sent")
 
         bevo.setAnswers(false)
+        bevo.change { $0.mission = .unknown }
         launch(conditions: "bad", more: more)
         try shot("03_never-answered_bad-phone")
         bevo.change { $0.canArm = false }
         bevo.setAnswers(true)
-        expectState("STOPPED")
+        expectState("STOP IS ON")
         try shot("04_new-link_bad-phone")
 
         launch(more: more)
@@ -47,9 +48,10 @@ final class ScreenshotTests: AppTestCase {
         expect(app.staticTexts["message"], "ARM REFUSED: STALE")
         try shot("07_arm-refused")
 
-        bevo.change { $0.refuseWith = .none; $0.fault = 0; $0.relay = .closed; $0.mission = .off }
+        bevo.change { $0.refuseWith = .none; $0.fault = 0; $0.mission = .off }
         slideArm()
         expectState("ARMED")
+        bevo.change { $0.relay = .closed }
         try shot("08_armed")
         bevo.change { $0.mission = .ready }
         XCTAssert(go.waitForExistence(timeout: 5))
@@ -59,7 +61,14 @@ final class ScreenshotTests: AppTestCase {
         bevo.change { $0.mission = .driving }
         try shot("11_go")
         try shot("12_stop-pressed", during: 0.6) { stop.press(forDuration: 1.2) }
+        expect(app.staticTexts["message"], "THE CAR MAY STILL MOVE")
+        try shot("13_stopping-after-1-s")
+        bevo.change { $0.mission = .emergency; $0.relay = .open }
+        expectState("STOPPED")
         try shot("13_stop-confirmed")
+        bevo.change { $0.mission = .unknown; $0.relay = .unknown }
+        expectState("STOP IS ON")
+        try shot("13_stop-is-on")
 
         bevo.change { $0.mission = .ready }
         armAndGo()
@@ -70,20 +79,31 @@ final class ScreenshotTests: AppTestCase {
         try shot("14_no-link_feed-over")
         stop.tap()
         try shot("15_stop-not-confirmed")
-        expect(app.staticTexts["message"], "NO ANSWER TO STOP")
+        expect(app.staticTexts["message"], "THE CAR MAY STILL MOVE")
         try shot("15_stop-not-confirmed-after-1-s")
+        bevo.change { $0.mission = .emergency }
         bevo.setAnswers(true)
         expectState("STOPPED")
-        bevo.change { $0.stopCar(.linkLost, by: "ana"); $0.stoppedByYou = true }
+        bevo.change { $0.stopCar(.linkLost, by: "ana"); $0.stateByYou = true }
         sleep(0.5)
         try shot("16_link-lost")
-        bevo.change { $0.state = .go; $0.epoch += 1; $0.stoppedByYou = false; $0.canArm = false }
+        bevo.change { $0.hold(.go, by: "a-long-name-1234"); $0.canArm = false }
         expectState("GO")
         try shot("17_another-phone-holds")
+        bevo.change { $0.stopCar(.noGo); $0.mission = .driving; $0.relay = .open }
+        expectState("STOPPING")
+        try shot("17_drove-without-a-go")
+        bevo.change { $0.mission = .emergency }
         bevo.change { $0.stopCar(.clock); $0.fault = 200 }
         sleep(0.5)
         try shot("18_clock-error")
 
+        launch(more: more, environment: ["ESTOP_NO_KEY": "1"])
+        try shot("19_no-key")
+        stop.tap()
+        try shot("19_no-key-stop")
+
+        launch(more: more)
         app.buttons["setup"].tap()
         try shot("20_setup")
         app.buttons["ADDRESS"].tap()

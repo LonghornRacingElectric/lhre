@@ -18,17 +18,40 @@ struct ReferenceTests {
         let mode: String?
         let live: Bool?
         let due: Nanoseconds?
+        let message: String?
+        /// The screen at the call, 400 ms later and 1 s later.
+        let screens: [Shown]?
+    }
+
+    struct Shown: Decodable, Equatable {
+        let after: Nanoseconds
+        let headline: String
+        let warns, feedIsOver, stopReady: Bool
+        let age: Nanoseconds?
+
+        init(_ phone: PhoneLogic, at now: Nanoseconds, after: Nanoseconds) {
+            let screen = Screen(phone, sendError: nil, sentSincePress: true, link: nil,
+                                at: now + after)
+            self.after = after
+            headline = screen.title
+            warns = screen.message == ScreenTests.warning
+            feedIsOver = phone.feedIsOver(at: now + after)
+            stopReady = screen.stopReady
+            age = phone.statusAge(at: now + after)
+        }
     }
 
     @Test func thePhoneSendsWhatTheReferenceSends() throws {
         let output = try runPython("reference_trace.py", "20")
         let traces = output.split(separator: UInt8(ascii: "\n"))
-        var count: [String: Int] = [:]
+        var count: [String: Int] = [:], calls = 0
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
         for (number, line) in traces.enumerated() {
-            let calls = try JSONDecoder().decode([Call].self, from: line)
-            var phone = PhoneLogic(signer: ReferenceID(phoneID: UInt64(calls[0].data!, radix: 16)!),
-                                   session: calls[0].session!, now: calls[0].t)
-            for (index, call) in calls.enumerated().dropFirst() {
+            let trace = try decoder.decode([Call].self, from: line)
+            var phone = PhoneLogic(signer: ReferenceID(phoneID: UInt64(trace[0].data!, radix: 16)!),
+                                   session: trace[0].session!, now: trace[0].t)
+            for (index, call) in trace.enumerated().dropFirst() {
                 let at = "trace \(number), call \(index): \(call)"
                 let shown = phone.status?.epoch ?? 0
                 switch call.do {
@@ -47,13 +70,31 @@ struct ReferenceTests {
                 try #require("\(phone.mode)".uppercased() == call.mode, "\(at)")
                 try #require(phone.isLive(at: call.t) == call.live, "\(at)")
                 try #require(phone.due == call.due, "\(at)")
+                try #require(phone.notice.map(text) ?? "" == call.message, "\(at)")
+                for shown in call.screens! {
+                    try #require(Shown(phone, at: call.t, after: shown.after) == shown, "\(at)")
+                    count[shown.headline, default: 0] += 1
+                    if shown.warns { count["warning", default: 0] += 1 }
+                }
                 count[call.mode!, default: 0] += 1
+                calls += 1
             }
         }
-        for mode in ["IDLE", "ARMING", "HOLDING", "GOING", "STOPPING"] {
-            #expect(count[mode, default: 0] > 100, "\(count)")
+        for what in ["IDLE", "ARMING", "HOLDING", "GOING", "STOPPING", "ARMED", "GO", "NO LINK",
+                     "STOP SENT, NOT CONFIRMED", "STOPPED", "STOP IS ON", "warning"] {
+            #expect(count[what, default: 0] > 100, "\(what): \(count)")
         }
-        print("compared \(count.values.reduce(0, +)) calls of \(traces.count) phones: \(count)")
+        print("compared \(calls) calls of \(traces.count) phones: \(count)")
+    }
+
+    /// The words of phone.py for the same result.
+    private func text(_ notice: Notice) -> String {
+        switch notice {
+        case .refused(let kind, let refusal): "\(kind.wireName) refused: \(refusal.wireName)"
+        case .noAnswer(let kind): "\(kind.wireName) refused: no answer"
+        case .stopConfirmed: "STOP CONFIRMED"
+        case .screenChanged, .holdEnded: "\(notice)"  // phone.py has no gestures and no calls
+        }
     }
 
     private func runPython(_ script: String, _ arguments: String...) throws -> Data {

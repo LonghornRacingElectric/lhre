@@ -68,6 +68,25 @@ final class OperatorTests: AppTestCase {
         expect(app.staticTexts["alert"], "STOP CONFIRMED")
     }
 
+    /// The car misses the Stop.
+    func testACarThatStillDrives() {
+        launch()
+        armAndGo()
+        bevo.change { $0.mission = .driving; $0.relay = .closed }
+        sleep(0.3)
+        XCTAssertEqual(state.label, "GO")
+        stop.tap()
+        expectState("STOPPING")
+        expect(app.staticTexts["alert"], "STOP CONFIRMED")
+        expect(app.staticTexts["message"], "THE CAR MAY STILL MOVE")
+        XCTAssertFalse(arm.exists)
+        expect(app.staticTexts["wait"], "ARM WAITS FOR THE CAR")
+        bevo.change { $0.mission = .emergency; $0.relay = .open }
+        expectState("STOPPED")
+        XCTAssert(arm.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["message"].exists)
+    }
+
     /// A screen that changed under the finger must not arm the car.
     func testAnotherStopEndsTheSlide() {
         launch()
@@ -118,10 +137,23 @@ final class OperatorTests: AppTestCase {
         expectState("STOPPED")
         app.buttons["setup"].tap()
         XCTAssert(app.buttons["done"].waitForExistence(timeout: 5))
-        bevo.change { $0.state = .armed; $0.epoch += 1 }
+        bevo.change { $0.hold(.armed, by: "sam") }
         expectState("ARMED")
+        XCTAssert(app.staticTexts["sam HAS CONTROL"].exists)
         XCTAssertFalse(app.buttons["done"].exists)
         XCTAssertFalse(app.buttons["setup"].exists)
+    }
+
+    func testSetupClosesWhenAStoppedCarDrives() {
+        launch()
+        expectState("STOPPED")
+        app.buttons["setup"].tap()
+        XCTAssert(app.buttons["done"].waitForExistence(timeout: 5))
+        bevo.change { $0.mission = .driving }
+        expectState("STOPPING")
+        XCTAssertFalse(app.buttons["done"].exists)
+        // The logs and the address stay in reach, also if the relay stays closed.
+        XCTAssert(app.buttons["setup"].exists)
     }
 
     // MARK: - The heartbeat ends
@@ -195,6 +227,19 @@ final class OperatorTests: AppTestCase {
         let id = app.staticTexts["phone_id"].label.filter { $0 != " " }
         let sent = bevo.change { $0.received.last!.phoneID }
         XCTAssertEqual(id, sent.idText)
+    }
+
+    /// The main screen says it, because an operator in Guided Access may never open Setup.
+    func testAPhoneWithNoKeySaysSo() {
+        launch(environment: ["ESTOP_NO_KEY": "1"])
+        let why = app.staticTexts["This phone has no key. Start the app again (keychain\u{A0}-25308)."]
+        XCTAssert(why.waitForExistence(timeout: 5))
+        XCTAssertEqual(state.label, "NO LINK")
+        stop.tap()
+        expectState("STOP NOT SENT")
+        XCTAssert(why.exists)
+        XCTAssertEqual(app.staticTexts["message"].label, "THE CAR MAY STILL MOVE")
+        XCTAssertEqual(kinds, [])
     }
 
     func testWithNoAddressAStopWaits() {

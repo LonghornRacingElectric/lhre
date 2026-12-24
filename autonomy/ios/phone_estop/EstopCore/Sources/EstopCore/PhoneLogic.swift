@@ -51,7 +51,7 @@ public struct PhoneLogic {
     public static let burstPeriod = Nanoseconds.ms(20)
     /// An ARM or a GO without an answer ends after this.
     public static let pressLimit = Nanoseconds.ms(2000)
-    /// A Stop without an answer after this time needs another way to stop the car.
+    /// The time that a Stop has to show its effect, before the screen warns.
     static let stopPatience = Nanoseconds.ms(1000)
     /// Send times that the phone remembers, about 50 s.
     static let sentKept: UInt32 = 1000
@@ -82,6 +82,8 @@ public struct PhoneLogic {
     /// When the newest status arrived, and when the packet that it answers left.
     private var statusArrival: Nanoseconds?
     private var statusAsked: Nanoseconds?
+    /// When this phone first saw the present STOPPED.
+    private var stoppedSince: Nanoseconds?
     private var noticeEpoch: UInt32?
 
     /// `session` must be random and new at each start of the app.
@@ -119,10 +121,12 @@ public struct PhoneLogic {
 
     public func canArm(at now: Nanoseconds) -> Bool {
         mode == .idle && block == nil && isLive(at: now) && status!.flags.contains(.canArm)
+            && !carMayMove
     }
 
+    /// BEVO refuses a Go in every other mission state, so the app does not offer one.
     public func canGo(at now: Nanoseconds) -> Bool {
-        mode == .holding && isLive(at: now) && status!.state == .armed
+        mode == .holding && isLive(at: now) && status!.state == .armed && status!.mission == .ready
     }
 
     /// Block or unblock this phone. A block ends the hold at once, and the end of
@@ -191,6 +195,7 @@ public struct PhoneLogic {
               status.map({ new.seq > $0.seq }) ?? true else { return }
         roundTrip = now - asked
         log(new, at: now, asked: asked)
+        stoppedSince = new.state == .stopped ? stoppedSince ?? now : nil
         status = new
         statusArrival = now
         statusAsked = asked
@@ -257,6 +262,20 @@ public struct PhoneLogic {
     public func feedIsOver(at now: Nanoseconds) -> Bool {
         guard let status, let statusArrival, status.flags.contains(.active) else { return false }
         return now - statusArrival > .ms(status.maxAgeMs)
+    }
+
+    /// Whether the car contradicts a STOPPED, which is only the state of BEVO.
+    public var carMayMove: Bool {
+        guard let status, status.state == .stopped else { return false }
+        return status.mission == .driving || status.relay == .closed
+    }
+
+    /// Whether a Stop shows no effect after 1 s, so that the operator needs another
+    /// way to stop the car. A second Stop does not give the car a new second.
+    public func stopFails(at now: Nanoseconds) -> Bool {
+        if mode == .stopping { return now - pressTime >= Self.stopPatience }
+        guard isLive(at: now), carMayMove, let stoppedSince else { return false }
+        return now - stoppedSince >= Self.stopPatience
     }
 
     // MARK: - The log

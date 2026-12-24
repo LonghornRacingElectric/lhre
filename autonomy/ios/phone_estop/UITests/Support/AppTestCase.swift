@@ -16,6 +16,7 @@ class AppTestCase: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = false
         bevo = try FakeBevoServer()
+        bevo.change { $0.mission = .off }
     }
 
     func launch(address: String = "127.0.0.1", port: UInt16? = nil, conditions: String = "good",

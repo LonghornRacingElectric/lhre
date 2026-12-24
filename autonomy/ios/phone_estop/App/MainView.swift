@@ -18,6 +18,7 @@ struct RootView: View {
         // After a Stop, the operator must see if BEVO confirms it.
         .onChange(of: controller.stopPresses) { isInSetup = false }
         .onChange(of: controller.canOpenSetup) { _, canOpen in if !canOpen { isInSetup = false } }
+        .onChange(of: controller.screen.look) { _, look in if look == .stopping { isInSetup = false } }
     }
 }
 
@@ -151,7 +152,7 @@ private struct StatePanel: View {
                     .minimumScaleFactor(0.5)
                     .accessibilityIdentifier("state")
             }
-            .font(.system(size: screen.title.count > 10 ? 34 : 54, weight: .black))
+            .font(.system(size: size, weight: .black))
             if let alert = screen.alert {
                 Text(alert)
                     .font(.title3.weight(.black))
@@ -183,13 +184,22 @@ private struct StatePanel: View {
         }
     }
 
+    /// "STOP IS ON" gets one line on each phone, and "STOP SENT, NOT CONFIRMED" two.
+    private var size: CGFloat {
+        switch screen.title.count {
+        case ..<10: 54
+        case 10: 42
+        default: 34
+        }
+    }
+
     private var symbol: String {
         switch screen.look {
         case .stopped: "octagon.fill"
         case .armed: "pause.fill"
         case .go: "arrow.up"
         case .noLink: "antenna.radiowaves.left.and.right.slash"
-        case .unconfirmed: "exclamationmark.triangle.fill"
+        case .unconfirmed, .stopping: "exclamationmark.triangle.fill"
         }
     }
 
@@ -200,7 +210,7 @@ private struct StatePanel: View {
         case .armed: screen.holdsCar ? Theme.orange : Theme.paper
         case .go: screen.holdsCar ? Theme.green : Theme.paper
         case .noLink: Theme.ink
-        case .unconfirmed: Color(uiColor: Theme.stopRed)
+        case .unconfirmed, .stopping: Color(uiColor: Theme.stopRed)
         }
     }
 
@@ -209,7 +219,7 @@ private struct StatePanel: View {
         case .stopped: Theme.ink
         case .armed, .go: screen.holdsCar ? .black : Theme.ink
         case .noLink: Theme.paper
-        case .unconfirmed: .white
+        case .unconfirmed, .stopping: .white
         }
     }
 
@@ -221,7 +231,9 @@ private struct StatePanel: View {
         }
     }
 
-    private var border: CGFloat { screen.look == .stopped || screen.look == .unconfirmed ? 5 : 9 }
+    private var border: CGFloat {
+        [.stopped, .stopping, .unconfirmed].contains(screen.look) ? 5 : 9
+    }
     private var dash: [CGFloat] { screen.look == .unconfirmed ? [14, 8] : [] }
 }
 
@@ -274,13 +286,18 @@ private struct MessageView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(message.title).font(.title3.weight(.black)).accessibilityIdentifier("message")
-            Text(message.detail).font(.body.weight(.semibold))
+            Text(message.title).font((message.isLoud ? Font.title : .title3).weight(.black))
+                .accessibilityIdentifier("message")
+            Text(message.detail).font((message.isLoud ? Font.title3 : .body).weight(.bold))
         }
+        .lineLimit(message.isLoud ? 1 : nil)
+        .minimumScaleFactor(0.4)
         .multilineTextAlignment(.center)
+        .foregroundStyle(message.isLoud ? Theme.paper : Theme.ink)
         .padding(8)
         .frame(maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)
+        .background(message.isLoud ? Theme.ink : .clear, in: .rect(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.ink, lineWidth: 2))
     }
 }

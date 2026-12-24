@@ -10,11 +10,12 @@ public final class FakeBevo {
     public var reason = StopReason.boot
     public var epoch: UInt32 = 1000
     public var maxAgeMs: UInt16 = 300
+    /// Whether the link is steady. A car that drives also blocks the ARM.
     public var canArm = true
     /// Whether the phone under test is the active phone.
     public var active = false
-    public var stoppedBy = ""
-    public var stoppedByYou = false
+    public var stateBy = ""
+    public var stateByYou = false
     public var stopCount: UInt8 = 0
     public var mission = Mission.unknown
     public var fault = Wire.unknown8
@@ -36,9 +37,19 @@ public final class FakeBevo {
         state = .stopped
         self.reason = reason
         active = false
-        stoppedBy = name
-        stoppedByYou = false
+        stateBy = name
+        stateByYou = false
         stopCount = reason == .stop ? 1 : 0
+        epoch &+= 1
+    }
+
+    /// Another phone has control.
+    public func hold(_ state: CarState, by name: String) {
+        self.state = state
+        active = false
+        stateBy = name
+        stateByYou = false
+        stopCount = 0
         epoch &+= 1
     }
 
@@ -47,6 +58,7 @@ public final class FakeBevo {
         guard let packet = try? PhonePacket(parsing: data) else { return nil }
         received.append(packet)
         receivedAt.append(PhoneLink.clock())
+        if state == .armed, mission == .driving { stopCar(.noGo) }
         let refusal = act(on: packet)
         challenge &+= 1
         var status = StatusPacket(
@@ -54,9 +66,9 @@ public final class FakeBevo {
             seq: packet.seq, epoch: epoch, maxAgeMs: maxAgeMs, challenge: challenge)
         status.refusal = refusal
         if active { status.flags.insert(.active) }
-        if state == .stopped, canArm { status.flags.insert(.canArm) }
-        if stoppedByYou { status.flags.insert(.stoppedByYou) }
-        status.stoppedBy = stoppedBy
+        if state == .stopped, canArm, mission != .driving { status.flags.insert(.canArm) }
+        if stateByYou { status.flags.insert(.stateByYou) }
+        status.stateBy = stateBy
         status.stopCount = stopCount
         status.mission = mission
         status.fault = fault
@@ -69,13 +81,15 @@ public final class FakeBevo {
         switch packet.kind {
         case .stop where stopsDone.insert(packet.action).inserted:
             stopCar(.stop, by: "ana")
-            stoppedByYou = true
+            stateByYou = true
         case .arm where state == .stopped:
             if refuseWith != .none { return refuseWith }
             if packet.epoch != epoch { return .epoch }
+            if mission == .driving { return .driving }
             state = .armed
             active = true
-            stoppedBy = ""
+            stateBy = "ana"
+            stateByYou = true
             stopCount = 0
             epoch &+= 1
         case .go where state == .stopped:

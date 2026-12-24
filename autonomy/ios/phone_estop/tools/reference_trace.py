@@ -6,7 +6,7 @@ It runs the simulated network of lhr_phone_estop's own random tests: two or
 three phones, people who press buttons, lost, late and copied packets, and
 restarts. For each phone it prints every call to phone.py and the answer, one
 JSON list in each line. ReferenceTests.swift gives the same calls to the app's
-logic and compares each packet.
+logic and compares each packet and what the screen says.
 """
 
 import json
@@ -18,7 +18,7 @@ sys.path[:0] = [str(PACKAGE), str(PACKAGE / 'test')]
 
 import test_random_streams as streams  # noqa: E402
 from lhr_phone_estop.packets import SIGNED_BYTES  # noqa: E402
-from lhr_phone_estop.phone import PhoneApp  # noqa: E402
+from lhr_phone_estop.phone import MS, PhoneApp  # noqa: E402
 
 traces = []
 
@@ -32,7 +32,15 @@ class Traced(PhoneApp):
 
     def _add(self, now_ns, do, data=None, ok=None):
         self.trace.append({'t': now_ns, 'do': do, 'data': data, 'ok': ok, 'mode': self.mode.name,
-                           'live': self.live(now_ns), 'due': self.due_ns})
+                           'live': self.live(now_ns), 'due': self.due_ns, 'message': self.message,
+                           'screens': [self._shown(now_ns, after * MS) for after in (0, 400, 1000)]})
+
+    def _shown(self, now_ns, after_ns):
+        now_ns += after_ns
+        return {'after': after_ns, 'headline': self.headline(now_ns),
+                'warns': bool(self.warning(now_ns)), 'feed_is_over': self.feed_is_over(now_ns),
+                'stop_ready': self.stop_ready(now_ns),
+                'age': self.status and self.status_age_ns(now_ns)}
 
     def press_stop(self, now_ns):
         super().press_stop(now_ns)

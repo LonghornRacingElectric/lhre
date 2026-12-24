@@ -70,7 +70,7 @@ struct VectorTests {
     }
 
     @Test func statusPackets() throws {
-        #expect(vectors.statusPackets.count == 3)
+        #expect(vectors.statusPackets.count == 5)
         for vector in vectors.statusPackets {
             let bytes = Data(hex: vector.bytes)
             let status = try StatusPacket(parsing: bytes)
@@ -91,7 +91,7 @@ struct VectorTests {
             #expect(status.orinAgeMs == vector.orinAgeMs)
             #expect(status.relay.wireName == vector.relay)
             #expect(status.stopCount == vector.stopCount)
-            #expect(status.stoppedBy == vector.stoppedBy)
+            #expect(status.stateBy == vector.stateBy)
         }
     }
 
@@ -137,7 +137,7 @@ struct Vectors: Decodable {
     }
     struct Dropped: Decodable { let name, bytes, reason: String }
     struct Status: Decodable {
-        let name, state, reason, phoneId, refusal, challenge, mission, relay, stoppedBy, bytes: String
+        let name, state, reason, phoneId, refusal, challenge, mission, relay, stateBy, bytes: String
         let session, seq, epoch: UInt32
         let maxAgeMs, ageMs, orinAgeMs: UInt16
         let flags, fault, stopCount: UInt8
