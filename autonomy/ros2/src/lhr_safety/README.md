@@ -324,9 +324,19 @@ This package's own tests:
 - The gtests `test_monitors`, `test_latch` and `test_safety_core` port the
   same cases to C++, so they also run under ASan, UBSan and TSan
   (`scripts/sanitize.sh`). `test_safety_shell` checks the shell: the Python
-  node's 28 parameters by name, type and default and no others, the vehicle
+  node's 28 parameters by name, type and default and no others, that each
+  threshold and flag reaches its own field of the config, the vehicle
   numbers, which topics each check subscribes to, cone-map and covariance
   decoding, the status text, and handlers through to a tick.
+- `test_safety_shell_io` runs the node itself. A peer node sends messages on
+  its topics in sim time and reads what the node publishes. Each input stops
+  in turn, with a different timeout for each, and the test checks the tick of
+  the trip, the emergency on each tick, the heartbeat count and the status. It
+  also covers the latch and the reset, the new fence at the next arming,
+  odometry that is not finite, the measured angle, the source of the yaw rate,
+  a cone map from before the start, messages that wait in a queue together,
+  the QoS of each topic, and the tick rate. When you add an input or an output
+  to the node, add it here.
 
 `lhr_gazebo`'s `test_safety_launch.py` checks the launch defaults, overrides
 and types against the node, that `safety_impl` picks the executable and
