@@ -262,16 +262,19 @@ colcon test-result --verbose
   reset, a clock that goes back, and no change without the parameter.
 - `test_mission_node.py` builds the Python node and sends it odometry and a
   layout, so a parameter or message field read wrong (a quaternion in
-  another order) fails before a `mission_impl:=python` run does.
+  another order) fails before a `mission_impl:=python` run does. It also
+  checks the refused mission names, a heartbeat that stops on the node's
+  clock, and that the node can log an error after an info line.
 - The gtests `test_mission_core` and `test_skidpad_laps` port the same cases
   to C++, edges included, so they also run under ASan, UBSan and TSan
   (`scripts/sanitize.sh`). `test_mission_shell` checks the shell: the six
   parameters by name, type and default and no others, overrides, the timer
-  period, the refused rates, which topics each mission subscribes to, message
-  decoding, and handlers through to a tick.
-- `test_parity.py` writes sim-time bags (an acceleration run, a trip, a
-  skidpad run, a skidpad run with NaN and infinite odometry) and runs the
-  parity harness on them, and checks that a drifted core fails.
+  period, the refused rates and mission names, which topics each mission
+  subscribes to, message decoding, and handlers through to a tick.
+- `test_parity.py` writes sim-time bags (an acceleration run, a trip, runs
+  where only the heartbeat stops, a skidpad run, a skidpad run with NaN and
+  infinite odometry) and runs the parity harness on them, and checks that a
+  drifted core fails.
 
 `lhr_gazebo`'s `test_mission_launch.py` checks that `mission_impl` picks the
 executable and leaves the parameters alone in both perception branches, and

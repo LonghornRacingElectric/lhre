@@ -292,6 +292,20 @@ TEST(LostHeartbeat, ALostHeartbeatWinsOverTheFinish)
   EXPECT_EQ(mm.tick(kReadyAt + 3 * kTick).state, State::EMERGENCY);
 }
 
+TEST(LostHeartbeat, ALostHeartbeatEndsAFinishThatWaitsForAFiniteSpeed)
+{
+  // A NaN speed at the finish holds DRIVING, so the heartbeat still counts.
+  MissionCore mm(guarded("acceleration"));
+  make_driving(mm);
+  odom(mm, 0.0, 0.0);
+  mm.tick(kReadyAt);
+  odom(mm, kAccelFinishM, std::nan(""));
+  const Tick tick = mm.tick(kReadyAt + kGap);
+  EXPECT_EQ(tick.state, State::DRIVING);
+  EXPECT_TRUE(tick.complete);
+  EXPECT_EQ(mm.tick(kReadyAt + kGap + 1).state, State::EMERGENCY);
+}
+
 TEST(LostHeartbeat, FinishedDoesNotNeedTheHeartbeat)
 {
   MissionCore mm(guarded());

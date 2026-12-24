@@ -205,6 +205,17 @@ def test_a_lost_heartbeat_wins_over_the_finish():
     assert mm.tick(READY_AT + 3 * TICK).state == 'EMERGENCY'
 
 
+def test_a_lost_heartbeat_ends_a_finish_that_waits_for_a_finite_speed():
+    # A NaN speed at the finish holds DRIVING, so the heartbeat still counts.
+    mm = _driving(mission='acceleration')
+    mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    mm.tick(READY_AT)
+    mm.on_odom(ACCEL_FINISH_M, 0.0, 0.0, 0.0, 0.0, 1.0, float('nan'), 0.0)
+    tick = mm.tick(READY_AT + GAP)
+    assert (tick.state, tick.complete) == ('DRIVING', True)
+    assert mm.tick(READY_AT + GAP + 1).state == 'EMERGENCY'
+
+
 def test_finished_does_not_need_the_heartbeat():
     mm = _driving(mission='autocross')
     mm.on_lap_complete(True)
