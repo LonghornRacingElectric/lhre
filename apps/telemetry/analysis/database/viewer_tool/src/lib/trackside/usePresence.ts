@@ -4,8 +4,10 @@
 // app/api/motec/live/presence/route.ts). Heartbeats the server and reports this
 // client's role. FAIL-OPEN: until the server explicitly says "mirror"/"full",
 // the client is treated as full-control, so a presence glitch can never lock a
-// solo strategist into read-only. Also supports manual leadership transfer:
-// a mirror can requestLeader(); the leader sees `requests` and grantLeader(id).
+// solo strategist into read-only. After that, a failed heartbeat changes
+// nothing: a mirror stays read-only, because its connection to the dash can
+// still be open. Also supports manual leadership transfer: a mirror can
+// requestLeader(); the leader sees `requests` and grantLeader(id).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -50,6 +52,13 @@ export interface Presence {
   takeLeader: () => void;
 }
 
+export type PresenceState = Omit<Presence, 'requestLeader' | 'grantLeader' | 'denyLeader' | 'setName' | 'forceLeader' | 'startSession' | 'claimAsStarter' | 'lockLeader' | 'unlockLeader' | 'takeLeader'>;
+
+export const FIRST_PRESENCE: PresenceState = {
+  role: 'connecting', isMirror: false, clients: 1, max: 3, leader: null, clientId: '', name: '', requests: [], requested: false,
+  locked: false, leaderName: '', leaderAway: false, startedSession: null,
+};
+
 const CLIENT_ID_KEY = 'trackside-client-id';
 const CLIENT_NAME_KEY = 'trackside-client-name';
 const HEARTBEAT_MS = 4000;
@@ -63,47 +72,51 @@ function getClientId(): string {
   return id;
 }
 
+/** One heartbeat. Null means that the presence server gave no answer: a network
+ *  error, a restart (502) or a sign-in that ended (401 with an empty body). */
+export async function sendHeartbeat(body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await fetch('/api/motec/live/presence', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The state after a heartbeat with the answer `j`. */
+export function nextPresence(p: PresenceState, j: Record<string, unknown> | null, clientId: string, name: string): PresenceState {
+  if (!j) return p.role === 'connecting' ? { ...p, role: 'leader' } : p;
+  const role: PresenceRole = j.role === 'leader' || j.role === 'mirror' || j.role === 'full' ? j.role : 'leader';
+  return {
+    role,
+    isMirror: role === 'mirror' || role === 'full',
+    clients: typeof j.clients === 'number' ? j.clients : 1,
+    max: typeof j.max === 'number' ? j.max : 3,
+    leader: (j.leader as string) ?? null,
+    clientId,
+    name,
+    requests: Array.isArray(j.requests) ? (j.requests as PresenceRequest[]) : [],
+    requested: !!j.requested,
+    locked: !!j.locked,
+    leaderName: typeof j.leaderName === 'string' ? j.leaderName : '',
+    leaderAway: !!j.leaderAway,
+    startedSession: typeof j.startedSession === 'string' ? j.startedSession : null,
+  };
+}
+
 export function usePresence(enabled: boolean): Presence {
-  const [s, setS] = useState<Omit<Presence, 'requestLeader' | 'grantLeader' | 'denyLeader' | 'setName' | 'forceLeader' | 'startSession' | 'claimAsStarter' | 'lockLeader' | 'unlockLeader' | 'takeLeader'>>({
-    role: 'connecting', isMirror: false, clients: 1, max: 3, leader: null, clientId: '', name: '', requests: [], requested: false,
-    locked: false, leaderName: '', leaderAway: false, startedSession: null,
-  });
+  const [s, setS] = useState<PresenceState>(FIRST_PRESENCE);
   const stopRef = useRef(false);
   const idRef = useRef('');
   const nameRef = useRef('');
 
-  const apply = useCallback((j: Record<string, unknown>, clientId: string) => {
-    const role: PresenceRole = j.role === 'leader' || j.role === 'mirror' || j.role === 'full' ? j.role : 'leader';
-    setS({
-      role,
-      isMirror: role === 'mirror' || role === 'full',
-      clients: typeof j.clients === 'number' ? j.clients : 1,
-      max: typeof j.max === 'number' ? j.max : 3,
-      leader: (j.leader as string) ?? null,
-      clientId,
-      name: nameRef.current,
-      requests: Array.isArray(j.requests) ? (j.requests as PresenceRequest[]) : [],
-      requested: !!j.requested,
-      locked: !!j.locked,
-      leaderName: typeof j.leaderName === 'string' ? j.leaderName : '',
-      leaderAway: !!j.leaderAway,
-      startedSession: typeof j.startedSession === 'string' ? j.startedSession : null,
-    });
-  }, []);
-
   const post = useCallback(async (extra: Record<string, unknown>) => {
     const clientId = idRef.current; if (!clientId) return;
-    try {
-      const res = await fetch('/api/motec/live/presence', {
-        method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ clientId, name: nameRef.current, ...extra }),
-      });
-      const j = await res.json();
-      if (!stopRef.current) apply(j, clientId);
-    } catch {
-      if (!stopRef.current) setS((p) => ({ ...p, role: p.role === 'connecting' ? 'leader' : p.role, isMirror: false }));
-    }
-  }, [apply]);
+    const j = await sendHeartbeat({ clientId, name: nameRef.current, ...extra });
+    if (!stopRef.current) setS((p) => nextPresence(p, j, clientId, nameRef.current));
+  }, []);
 
   const setName = useCallback((n: string) => {
     nameRef.current = n;

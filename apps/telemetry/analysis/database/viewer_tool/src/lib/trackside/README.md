@@ -35,6 +35,11 @@ The lead moves to another client in these ways only:
 At most three clients can hold a place. Another client can only watch, until a
 place is free. This limit does not stop the last two ways in this list.
 
+When a heartbeat fails, each page keeps its last role. A mirror stays
+read-only, because its connection to the dash can still be open. Only the
+first heartbeat of a page is different: if it fails, the page gets control, so
+that a person alone is not locked out.
+
 `starter.json`, next to the saved session, holds the person who started it.
 So this still works after a restart of the viewer. The clients themselves are in
 memory only. After a restart, the first client that connects leads.
