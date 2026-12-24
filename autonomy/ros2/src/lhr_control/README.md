@@ -30,8 +30,8 @@ Both cores take the same events: `centerline(points, stamp_ns)`,
 `mission_complete(complete)`. `tick(stamp_ns)` returns the command for one
 control period, or nothing. A command without a target is a stop, and the
 node then publishes only `/lhr/vehicle/cmd`. The cores never read files.
-The nodes fill `wheelbase` and `max_steer` from `load_vehicle()`, and both
-cores refuse a missing or non-positive value for these and `control_hz`.
+The nodes fill `wheelbase` and `max_steer` from `load_vehicle()`. Both cores
+check the [parameters](#parameter-checks) at startup.
 
 `pursuit_impl` picks the version in `gazebo_demo.launch.py` (both
 perception branches) and `mvs_demo.launch.py`. C++ is the default. To run
@@ -105,6 +105,24 @@ values still go out: the mission gate and an expired open path. The
 check covers the quaternion as well as the yaw, because an infinite
 component can give a finite yaw. `non_finite_input` on both cores names
 the input: `odom`, `centerline` or `previous_speed`.
+
+## Parameter checks
+
+Both cores refuse bad parameters at startup, so the node does not start.
+The error names the parameter
+([#562](https://github.com/LonghornRacingElectric/lhre/issues/562)):
+
+- A NaN or an infinity in any parameter that is a float. The clamps hide a
+  NaN: with a NaN `a_lat_max`, the target speed was always `v_max`.
+- Zero or less in `wheelbase`, `max_steer`, `control_hz`, `a_lat_max`,
+  `kappa_eps`, `max_accel` or `max_decel`. With a negative `a_lat_max`, the
+  C++ core commanded `v_max` and the Python node stopped with an error.
+- Speed limits that do not obey `0 <= v_min <= v_max`. With `v_min` above
+  `v_max`, a closed path commanded more than `v_max`. An open path has no
+  `v_min` floor, but the check is the same. So when you set `v_max` below
+  the default `v_min` (2 m/s), set `v_min` too.
+
+The ignored `target_speed` parameter is not checked.
 
 ## Lookahead on the tightest turns
 
@@ -225,7 +243,7 @@ stale/empty paths, forward targets and acceleration from rest.
 | `test_pursuit_core.cpp` | The cases as gtests, with Python's modulo, hypot and index edges. Labeled `core`, so CI also runs it under ThreadSanitizer |
 | `test_pursuit_shell.cpp` | The C++ node's parameters, overrides, refused types and rates, message decoding and encoding, and one timer tick on a simulated clock |
 | `test_pursuit_node.py` | The Python node's parameters and message fields |
-| `test_binding.py` | `python_hypot` against `math.hypot`, the config fields and the binding's argument checks |
+| `test_binding.py` | `python_hypot` against `math.hypot`, the config fields, the [parameter checks](#parameter-checks) on both cores and the binding's argument checks |
 | `test_parity.py` | The parity harness on a closed-loop sim-time bag, and exact agreement of the cores on 300 random runs |
 
 These tests exercise the cores and callbacks directly. They do not measure

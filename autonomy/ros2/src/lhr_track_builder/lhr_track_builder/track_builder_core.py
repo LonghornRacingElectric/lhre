@@ -6,7 +6,7 @@ C++ core in ``lhr_track_builder_core`` has the same API, so the tests and the
 parity adapter run on both.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 import math
 from typing import List, NamedTuple, Protocol, Sequence, Tuple
 
@@ -109,11 +109,19 @@ class TrackBuilderConfig:
     beam_depth: int = 10
 
 
+FLOAT_PARAMETERS = tuple(f.name for f in fields(TrackBuilderConfig) if f.type is float)
+
+
 class TrackBuilderCore:
     """Pair cones and chain the midpoints into a centerline."""
 
     def __init__(self, config: TrackBuilderConfig):
         """Validate the configuration and start with no cones and no odometry."""
+        # A NaN fails every comparison, so without this a bad value would only
+        # show as a wrong path (#565).
+        for name in FLOAT_PARAMETERS:
+            if not math.isfinite(getattr(config, name)):
+                raise ValueError(f'Set {name} to a finite value.')
         self._max_points = config.max_points
         self._pairing_strategy = config.pairing_strategy
         self._track_width = config.track_width
@@ -125,11 +133,6 @@ class TrackBuilderCore:
         max_turn_deg = config.max_turn_deg
         self._distance_weight = config.distance_weight
         self._heading_weight = config.heading_weight
-        if not all(math.isfinite(value) for value in (
-            self._min_step_m, self._max_step_m, max_turn_deg,
-            self._distance_weight, self._heading_weight,
-        )):
-            raise ValueError('Chaining parameters must be finite')
         if not 0.0 <= self._min_step_m < self._max_step_m:
             raise ValueError('Require 0 <= min_step_m < max_step_m')
         if not 0.0 < max_turn_deg <= 180.0:
@@ -157,16 +160,13 @@ class TrackBuilderCore:
         self._unknown_cones: dict = {}
         self._dropped_cones = 0
         self._pairing_algorithm = self._get_pairing_algorithm()
-        self._chaining_algorithm = {
-            'greedy': self._greedy_chain_path,
-            'constrained_greedy': self._constrained_greedy,
-            'fixed_width_beam_search': self._fixed_width_beam_search,
-        }.get(self._chaining_alg)
+        self._chaining_algorithm = self._get_chaining_algorithm()
 
         self._veh_x = 0.0
         self._veh_y = 0.0
         self._veh_yaw = 0.0
         self._have_odom = False
+        self._odom_finite = True
 
     def cones(self, observations: Sequence[Tuple[int, int, float, float]]) -> None:
         """
@@ -193,10 +193,23 @@ class TrackBuilderCore:
         self._veh_y = y
         self._veh_yaw = yaw
         self._have_odom = True
+        self._odom_finite = all(math.isfinite(value) for value in (x, y, yaw))
 
     def tick(self) -> List[PathPoint]:
-        """Return the centerline to publish; empty when there is none."""
+        """
+        Return the centerline to publish; empty when there is none.
+
+        With ``odom_finite`` false, it is empty and the node publishes
+        nothing. The path starts at the car, so no path is right.
+        """
+        if not self._odom_finite:
+            return []
         return self._pairing_algorithm()
+
+    @property
+    def odom_finite(self) -> bool:
+        """Return False while the last pose has a NaN or an infinity (#565)."""
+        return self._odom_finite
 
     @property
     def left_cones(self) -> dict:
@@ -553,7 +566,6 @@ class TrackBuilderCore:
         pairs: List[ConePair | None] | None = None,
     ) -> List[PathPoint]:
         """Chain from the vehicle and orient the result with its heading."""
-        chaining_algorithm: ChainingAlgorithm = self._get_chaining_algorithm()
         vx, vy = self._veh_x, self._veh_y
         candidates = range(len(points))
         if pairs is not None:
@@ -569,7 +581,7 @@ class TrackBuilderCore:
             candidates,
             key=lambda i: (points[i][0] - vx) ** 2 + (points[i][1] - vy) ** 2)
 
-        ordered = chaining_algorithm(points, start_idx, pairs)
+        ordered = self._chaining_algorithm(points, start_idx, pairs)
 
         # Sector-based algorithms choose direction before extending the path.
         if self._chaining_alg in SECTOR_CHAINING:
@@ -592,16 +604,20 @@ class TrackBuilderCore:
         pairs: List[ConePair | None] | None = None,
     ) -> List[PathPoint]:
         """Chain from point zero when vehicle odometry is unavailable."""
-        chaining_algorithm: ChainingAlgorithm = self._get_chaining_algorithm()
-        return chaining_algorithm(points, 0, pairs)
+        return self._chaining_algorithm(points, 0, pairs)
 
     def _get_chaining_algorithm(self) -> ChainingAlgorithm:
-        # An unknown name fails here, only when a path needs chaining.
-        if self._chaining_algorithm is None:
+        algorithms: dict[str, ChainingAlgorithm] = {
+            'greedy': self._greedy_chain_path,
+            'constrained_greedy': self._constrained_greedy,
+            'fixed_width_beam_search': self._fixed_width_beam_search,
+        }
+        try:
+            return algorithms[self._chaining_alg]
+        except KeyError as error:
             raise ValueError(
                 f'Unknown chaining_alg {self._chaining_alg!r}; '
-                'choose greedy, constrained_greedy, fixed_width_beam_search')
-        return self._chaining_algorithm
+                f'choose {", ".join(algorithms)}') from error
 
     @staticmethod
     def _greedy_chain_path(

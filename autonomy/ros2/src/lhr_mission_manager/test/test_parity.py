@@ -1,7 +1,9 @@
 """mission_manager's parity adapter, end to end on recorded sim-time bags."""
 
+import copy
 import dataclasses
 import math
+from operator import attrgetter
 
 from geometry_msgs.msg import PoseStamped
 from lhr_cpp import bags, parity
@@ -167,6 +169,35 @@ def test_both_cores_agree_on_a_skidpad_run(skidpad):
     report = parity.run(adapter, [skidpad], sim_time=True)
     assert report.passed, report.summary()
     ticks = _ticks(adapter, skidpad)
+    assert ticks[-1]['laps'] == ['right', 'right', 'left', 'left']
+    assert ticks[-1]['state'] == 'FINISHED'
+
+
+def test_both_cores_agree_with_non_finite_odometry(tmp_path):
+    """Every 7th sample is bad, one field at a time. The laps are the clean run's."""
+    messages = _skidpad()
+    fields = [('pose.pose.position', 'x'), ('pose.pose.position', 'y'),
+              ('pose.pose.orientation', 'z'), ('twist.twist.linear', 'x')]
+    seen = bad = 0
+    mixed = []
+    for topic, msg, stamp in messages:
+        mixed.append((topic, msg, stamp))
+        if topic != '/lhr/vehicle/odom':
+            continue
+        seen += 1
+        if seen % 7 == 0:
+            broken = copy.deepcopy(msg)
+            path, name = fields[bad % len(fields)]
+            setattr(attrgetter(path)(broken), name, (math.nan, math.inf, -math.inf)[bad % 3])
+            mixed.append((topic, broken, stamp + 1))
+            bad += 1
+    assert bad > 100
+    bag = tmp_path / 'mixed'
+    bags.write_messages(bag, mixed)
+    adapter = MissionAdapter({'mission': 'skidpad', 'ready_hold_sec': 0.5})
+    report = parity.run(adapter, [bag], sim_time=True)
+    assert report.passed, report.summary()
+    ticks = _ticks(adapter, bag)
     assert ticks[-1]['laps'] == ['right', 'right', 'left', 'left']
     assert ticks[-1]['state'] == 'FINISHED'
 

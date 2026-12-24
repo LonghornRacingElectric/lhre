@@ -252,6 +252,24 @@ TEST_F(MissionShellTest, HandlersReachTheCoreAndTheTickDecides)
   EXPECT_EQ(tick.state_num, 3.0);
 }
 
+TEST_F(MissionShellTest, ANanKeepsThePoseOrTheSpeed)
+{
+  MissionShell shell(sim_time());
+  shell.on_odom(odom(1.0, 2.0, 0.5, 3.0, 4.0));
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  shell.on_odom(odom(nan, 2.0, 0.5, 6.0));
+  EXPECT_FALSE(shell.core().odom_finite());
+  ASSERT_TRUE(shell.core().pose());
+  EXPECT_EQ(shell.core().pose()->x, 1.0);
+  EXPECT_EQ(shell.core().current_speed(), 6.0);
+  shell.on_odom(odom(7.0, 2.0, 0.5, nan));
+  EXPECT_FALSE(shell.core().odom_finite());
+  EXPECT_EQ(shell.core().pose()->x, 7.0);
+  EXPECT_EQ(shell.core().current_speed(), 6.0);
+  shell.on_odom(odom(8.0, 2.0, 0.5, 1.0));
+  EXPECT_TRUE(shell.core().odom_finite());
+}
+
 TEST_F(MissionShellTest, GoEmergencyAndResetReachTheCore)
 {
   MissionShell shell(sim_time({{"auto_go", false}}));

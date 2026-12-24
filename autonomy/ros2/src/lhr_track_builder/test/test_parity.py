@@ -86,6 +86,23 @@ def test_both_cores_publish_the_same_centerlines(bag, params):
     assert (report.messages, report.ticks, report.outputs, report.skipped) == (50, 9, 9, 0)
 
 
+@pytest.mark.parametrize('strategy', ['boundary', 'boundary_graph', 'nearest', 'classified'])
+def test_both_cores_publish_nothing_for_non_finite_odometry(tmp_path, strategy):
+    """The pose is bad in ticks 3 to 5 of 9, and both cores skip only those."""
+    rng = np.random.default_rng(565)
+    events = [('/clock', _clock(5_000_000_000)), (GATE_CONE_TOPIC, _cones(rng, 4))]
+    for step in range(1, 40):
+        events.append((ODOM, _odom(math.nan if 9 <= step <= 20 else 0.1 * step, 0.0)))
+        events.append(('/clock', _clock(5_000_000_000 + step * 50_000_000)))
+    path = tmp_path / 'bad_odom'
+    bags.write_messages(path, [(topic, msg, 10_000_000_000 + i * 1000)
+                               for i, (topic, msg) in enumerate(events)])
+    report = parity.run(
+        TrackBuilderAdapter({'pairing_strategy': strategy}), [path], sim_time=True)
+    assert report.passed, report.summary()
+    assert (report.ticks, report.outputs) == (9, 6)
+
+
 def test_the_bag_gives_a_centerline(bag):
     """Keep the comparison meaningful: the cores publish points, not only empty paths."""
     adapter = TrackBuilderAdapter({})

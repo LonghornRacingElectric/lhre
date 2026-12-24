@@ -472,6 +472,10 @@ callback logs. `cbtime` also records three topics that name the input:
 - `/lhr/skidpad/layout`: the map that last moved the skidpad layout.
 - `/lhr/control/lookahead`: the commands that follow a path.
 
+The first row of each topic has stamp 0 and records the creation of its
+publisher. So a stop command gets no age, even in a run that never follows a
+path.
+
 Recordings from before 12/23 do not have these rows. For them, the report uses
 the newest scan and map, and counts stop commands while pursuit holds a path.
 So do not compare the ages of an old Python recording with a C++ run.

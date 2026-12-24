@@ -339,7 +339,10 @@ Cases run sequentially on isolated ROS domain 66. Override `--domain-id`
 if needed. Each case stops after one forward circuit, 90 simulated seconds,
 or a 240 s wall watchdog. Both limits are configurable. The runner stops
 its own process group on completion or interruption. Existing output
-directories are rejected so studies do not overwrite each other.
+directories are rejected so studies do not overwrite each other. A speed
+below 2 m/s also lowers `v_min` to that speed, because
+[`pure_pursuit` refuses](../lhr_control/README.md#parameter-checks) a
+`v_min` above `v_max`.
 
 Each case saves arguments, outcomes, dynamics provenance, a launch log and
 a `trajectory.csv` with position, measured/requested speed and error.

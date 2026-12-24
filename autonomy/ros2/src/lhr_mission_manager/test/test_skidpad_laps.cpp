@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <string>
@@ -193,6 +194,39 @@ TEST(SkidpadLaps, NanPosesCountForNothing)
   EXPECT_FALSE(laps.update(std::nan(""), 1.0, kPi / 2));
   EXPECT_FALSE(laps.update(0.0, std::nan(""), kPi / 2));
   EXPECT_FALSE(laps.started());
+}
+
+TEST(SkidpadLaps, NonFinitePosesAfterTheStartChangeNoLap)
+{
+  // One NaN yaw made the turn NaN, so the next crossing was a left lap (#406).
+  constexpr double kInf = std::numeric_limits<double>::infinity();
+  const auto points = route(-16.0, 12.0);
+  for (const double bad : {std::nan(""), kInf, -kInf}) {
+    for (int field = 0; field < 3; ++field) {
+      SkidpadLaps laps;
+      std::vector<std::string> seen;
+      for (std::size_t i = 1; i < points.size(); ++i) {
+        const auto & [ax, ay] = points[i - 1];
+        const auto & [bx, by] = points[i];
+        const double yaw = std::atan2(by - ay, bx - ax);
+        if (const auto event = laps.update(bx, by, yaw)) {
+          seen.emplace_back(*event);
+        }
+        EXPECT_FALSE(
+          laps.update(field == 0 ? bad : bx, field == 1 ? bad : by, field == 2 ? bad : yaw));
+      }
+      EXPECT_EQ(seen, (std::vector<std::string>{"start", "right", "right", "left", "left"}));
+      EXPECT_TRUE(laps.complete());
+    }
+  }
+}
+
+TEST(SkidpadLaps, ANanPoseOnTheLineDoesNotHideTheCrossing)
+{
+  SkidpadLaps laps;
+  laps.update(0.0, -0.1, kPi / 2);
+  EXPECT_FALSE(laps.update(std::nan(""), std::nan(""), std::nan("")));
+  EXPECT_EQ(laps.update(0.0, 0.1, kPi / 2), kStart);
 }
 
 TEST(SkidpadLaps, DefaultsAreTheLaneAndASixtyDegreeHeading)
