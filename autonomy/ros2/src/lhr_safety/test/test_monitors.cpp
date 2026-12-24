@@ -222,6 +222,25 @@ TEST(SafetyMonitor, GeofenceAnchorsWhereTheCarArms)
   EXPECT_EQ(m.check(0.1), Fault::GEOFENCE);
 }
 
+TEST(SafetyMonitor, TheFenceIsACircle)
+{
+  // On the diagonals, where a square fence or a limit on x + y gives another
+  // answer: 0.7 and 0.8 of the radius on each axis are 0.99 and 1.13 of it.
+  const double near = 0.7 * kCfg.geofence_radius_m;
+  const double far = 0.8 * kCfg.geofence_radius_m;
+  for (const auto & [sign_x, sign_y] :
+       std::vector<std::pair<double, double>>{{1.0, 1.0}, {1.0, -1.0}, {-1.0, 1.0}, {-1.0, -1.0}}) {
+    SCOPED_TRACE(testing::Message() << "x " << sign_x << ", y " << sign_y);
+    SafetyMonitor m(kCfg, 0.0);
+    healthy(m, 0.0);
+    m.anchor_geofence();
+    healthy(m, 0.05, {.x = sign_x * near, .y = sign_y * near});
+    EXPECT_EQ(m.check(0.05), Fault::NONE);
+    healthy(m, 0.1, {.x = sign_x * far, .y = sign_y * far});
+    EXPECT_EQ(m.check(0.1), Fault::GEOFENCE);
+  }
+}
+
 TEST(SafetyMonitor, SteeringThatDoesNotTrackTripsAfterTheWindow)
 {
   SafetyMonitor m(kYawCfg, 0.0);

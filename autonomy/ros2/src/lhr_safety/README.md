@@ -331,9 +331,10 @@ This package's own tests:
   in turn, with a different timeout for each, and the test checks the tick of
   the trip, the emergency on each tick, the heartbeat count and the status. It
   also covers the latch and the reset, the new fence at the next arming,
-  odometry that is not finite, the source of the yaw rate, a cone map from
-  before the start, and the tick rate. When you add an input or an output to
-  the node, add it here.
+  odometry that is not finite, the measured angle, the source of the yaw rate,
+  a cone map from before the start, messages that wait in a queue together,
+  the QoS of each topic, and the tick rate. When you add an input or an output
+  to the node, add it here.
 
 `lhr_gazebo`'s `test_safety_launch.py` checks the launch defaults, overrides
 and types against the node, that `safety_impl` picks the executable and

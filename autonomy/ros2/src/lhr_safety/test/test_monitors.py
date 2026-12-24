@@ -143,6 +143,21 @@ def test_geofence_anchors_where_the_car_arms():
     assert m.check(0.1) == Fault.GEOFENCE
 
 
+@pytest.mark.parametrize('sign_x, sign_y', [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)])
+def test_the_fence_is_a_circle(sign_x, sign_y):
+    # On the diagonals, where a square fence or a limit on x + y gives another
+    # answer: 0.7 and 0.8 of the radius on each axis are 0.99 and 1.13 of it.
+    near = 0.7 * CFG.geofence_radius_m
+    far = 0.8 * CFG.geofence_radius_m
+    m = SafetyMonitor(CFG, now=0.0)
+    _healthy(m, 0.0)
+    m.anchor_geofence()
+    _healthy(m, 0.05, x=sign_x * near, y=sign_y * near)
+    assert m.check(0.05) == Fault.NONE
+    _healthy(m, 0.1, x=sign_x * far, y=sign_y * far)
+    assert m.check(0.1) == Fault.GEOFENCE
+
+
 def test_steering_that_does_not_track_trips_after_the_window():
     m = SafetyMonitor(YAW_CFG, now=0.0)
     # Commanding a hard turn while the car drives dead straight.

@@ -15,6 +15,7 @@
 #include <limits>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <rclcpp/rclcpp.hpp>
 #include <rosgraph_msgs/msg/clock.hpp>
 #include <string>
@@ -53,6 +54,9 @@ struct Feed
   double x = 0.0;
   double y = 0.0;
   double steering = 0.1;
+  // The positions in the steering message. Without them it has one, and the
+  // wheels are at the commanded angle.
+  std::optional<std::vector<double>> measured;
   double gyro_yaw_rate = 0.0;
   double odom_yaw_rate = 0.0;
   // The stream that brings nothing new: "odom", "imu", "wheels", "mission",
@@ -70,6 +74,14 @@ Odometry odometry(const Feed & feed)
   msg.twist.twist.angular.z = feed.odom_yaw_rate;
   msg.pose.covariance[0] = 0.01;
   msg.pose.covariance[7] = 0.01;
+  return msg;
+}
+
+AckermannDriveStamped command(const Feed & feed)
+{
+  AckermannDriveStamped msg;
+  msg.drive.speed = 5.0F;
+  msg.drive.steering_angle = static_cast<float>(feed.steering);
   return msg;
 }
 
@@ -167,10 +179,7 @@ public:
       send(odometry(feed));
     }
     if (feed.stopped != "command") {
-      AckermannDriveStamped msg;
-      msg.drive.speed = 5.0F;
-      msg.drive.steering_angle = static_cast<float>(feed.steering);
-      publish(*command_, msg);
+      send(command(feed));
     }
     if (feed.stopped != "mission") {
       publish(*status_, std_msgs::msg::String().set__data(feed.state));
@@ -192,12 +201,19 @@ public:
     }
     JointState measured;
     if (feed.stopped != "steering") {
-      measured.position = {feed.steering};
+      measured.position = feed.measured.value_or(std::vector<double>{feed.steering});
     }
     publish(*steering_, measured);
   }
   void send(const Odometry & msg) { publish(*odom_, msg); }
+  void send(const AckermannDriveStamped & msg) { publish(*command_, msg); }
   void reset(bool request) { publish(*reset_, std_msgs::msg::Bool().set__data(request)); }
+
+  // Sends without a spin, so the node finds the message in its queue together
+  // with the next one.
+  void queue(const Odometry & msg) { odom_->publish(msg); }
+  void queue(const AckermannDriveStamped & msg) { command_->publish(msg); }
+  void queue_reset(bool request) { reset_->publish(std_msgs::msg::Bool().set__data(request)); }
 
   // What the node published, in order. faults has the message of each status.
   std::vector<bool> emergencies;
@@ -385,6 +401,57 @@ TEST_F(SafetyShellIoTest, EachOdometryNumberThatIsNotFiniteIsADivergence)
   EXPECT_TRUE(io.emergencies.empty());
 }
 
+TEST_F(SafetyShellIoTest, MessagesThatWaitInAQueueTogetherAllCount)
+{
+  // A node that runs late finds more than one message in a queue. The last one
+  // must not replace the ones before it.
+  SafetyShellIo io;
+  Feed off;
+  off.state = "OFF";
+  io.step(off);
+  Odometry bad_odometry = odometry(off);
+  bad_odometry.twist.twist.linear.x = kNan;
+  io.queue(bad_odometry);
+  io.send(odometry(off));
+  io.step(off);
+  EXPECT_EQ(io.faults.back(), "EKF_DIVERGED");
+  io.step();
+  EXPECT_EQ(io.faults.back(), "NONE");
+
+  Feed bad;
+  bad.steering = kNan;
+  io.queue(command(bad));
+  io.send(command({}));
+  io.step();
+  EXPECT_EQ(io.faults.back(), "CMD_INVALID");
+  EXPECT_EQ(io.emergencies.size(), 1U);
+
+  // A button that sends true and then false when it is released.
+  io.queue_reset(true);
+  io.reset(false);
+  io.step();
+  EXPECT_EQ(io.faults.back(), "NONE");
+  EXPECT_EQ(io.emergencies.size(), 1U);
+}
+
+TEST_F(SafetyShellIoTest, TheFirstSteeringPositionIsTheMeasuredAngleAndMustBeANumber)
+{
+  // The timeout is too long to trip here, so only the angle can do it.
+  SafetyShellIo io({{"steer_angle_window_s", 0.12}, {"steer_angle_timeout_s", 10.0}});
+  Feed feed;
+  feed.measured = {feed.steering, kNan};
+  for (int step = 1; step <= 10; ++step) {
+    io.step(feed);
+  }
+  // Step 14 is the first one with 0.12 s since the bad angle of step 11, and
+  // the tick after it trips.
+  feed.measured = {kNan, feed.steering};
+  for (int step = 11; step <= 20; ++step) {
+    io.step(feed);
+  }
+  EXPECT_EQ(io.faults, trips_at(15, "STEER_TRACKING", 20));
+}
+
 TEST_F(SafetyShellIoTest, WithoutAMeasuredAngleTheYawRateComesFromTheGyroOrElseTheOdometry)
 {
   Feed turning;
@@ -435,6 +502,39 @@ TEST_F(SafetyShellIoTest, TicksAtTheRateOfTheParameter)
     io.step();
   }
   EXPECT_EQ(io.heartbeats, count_to(10));
+}
+
+// The topic has one endpoint, and it has this QoS.
+void expect_qos(
+  const std::string & name, const std::vector<rclcpp::TopicEndpointInfo> & endpoints,
+  rclcpp::ReliabilityPolicy reliability, rclcpp::DurabilityPolicy durability)
+{
+  SCOPED_TRACE(name);
+  ASSERT_EQ(endpoints.size(), 1U);
+  EXPECT_EQ(endpoints.front().qos_profile().reliability(), reliability);
+  EXPECT_EQ(endpoints.front().qos_profile().durability(), durability);
+}
+
+TEST_F(SafetyShellIoTest, OnlyTheLidarMayLoseMessagesAndOnlyTheConeMapIsLatched)
+{
+  // The node must not miss a reset or a mission status, and a watchdog that
+  // starts late must not get an old heartbeat.
+  const SafetyShell shell(rclcpp::NodeOptions{}.use_global_arguments(false).parameter_overrides(
+    {{"use_sim_time", true}}));
+  for (const std::string & name : shell.subscribed_topics()) {
+    expect_qos(
+      name, shell.get_subscriptions_info_by_topic(name),
+      name == "/lhr/lidar/points" ? rclcpp::ReliabilityPolicy::BestEffort
+                                  : rclcpp::ReliabilityPolicy::Reliable,
+      name == "/lhr/sensor/cones_detected" ? rclcpp::DurabilityPolicy::TransientLocal
+                                           : rclcpp::DurabilityPolicy::Volatile);
+  }
+  for (const std::string name :
+       {"/lhr/mission/emergency", "/lhr/safety/heartbeat", "/lhr/safety/status"}) {
+    expect_qos(
+      name, shell.get_publishers_info_by_topic(name), rclcpp::ReliabilityPolicy::Reliable,
+      rclcpp::DurabilityPolicy::Volatile);
+  }
 }
 
 TEST_F(SafetyShellIoTest, ATopicThatNeverCameAgesFromTheStartOfTheNode)
