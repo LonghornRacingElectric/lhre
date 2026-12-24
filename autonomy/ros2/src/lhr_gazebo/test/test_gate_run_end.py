@@ -1,10 +1,10 @@
 """
 A run ends soon after metrics invalidates its lap, and the scorers say why (#352).
 
-After an invalid lap metrics_node exits and never publishes lap_complete, so
-the mission stays DRIVING. watch_run.py used to keep such a run going to its
-cap (900 s on the extremes), and score_gate.py then failed stops with "never
-stopped" on top of the real failure.
+After an invalid lap metrics_node exits, and the mission does not know it and
+drives on. watch_run.py used to keep such a run going to its cap (900 s on the
+extremes), and score_gate.py then failed stops with "never stopped" on top of
+the real failure.
 """
 
 import csv

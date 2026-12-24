@@ -63,7 +63,8 @@ requires a saved layout so it cannot silently restore an older Y-up scene.
 From the Mac, one command. It starts the container if it is stopped, builds,
 opens Foxglove with that saved layout and the localhost connection,
 and launches with the bridge on, running until Ctrl-C rather than ending at
-the first completed lap (it defaults to `enable_metrics:=false`, see
+the first completed lap (it defaults to `enable_metrics:=false` and
+`keep_lapping:=true`, see
 [lhr_demo](../src/lhr_demo/README.md#running-until-you-stop-it)). Extra
 arguments go to the launch file:
 

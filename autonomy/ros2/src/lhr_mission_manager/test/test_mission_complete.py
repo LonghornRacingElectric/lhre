@@ -15,6 +15,13 @@ def _odom(core, x, y, yaw=0.0, speed=0.0):
     core.on_odom(x, y, 0.0, 0.0, math.sin(yaw / 2.0), math.cos(yaw / 2.0), speed, 0.0)
 
 
+def _lap(core, speed=5.0):
+    """Drive one lap of a 15 m circle from the origin, to just past the finish."""
+    for i in range(int((2 * math.pi + 0.8) / 0.02) + 1):
+        a = 0.02 * i
+        _odom(core, 15.0 * math.sin(a), 15.0 * (1.0 - math.cos(a)), a, speed)
+
+
 def _drive(core):
     core.on_centerline(1)
     core.tick(0)
@@ -63,8 +70,7 @@ def test_acceleration_with_odometry_after_the_go():
 def test_autocross_lap_brakes_before_finished():
     mm = make('autocross')
     _drive(mm)
-    _odom(mm, 0.0, 0.0, speed=5.0)
-    mm.on_lap_complete(True)
+    _lap(mm)
     mm.tick(0)
     assert mm.complete and mm.state == 'DRIVING'
     _odom(mm, 1.0, 0.0, speed=0.0)
@@ -107,8 +113,7 @@ def test_a_nan_velocity_does_not_hide_the_finish_line():
 def test_a_bad_pose_does_not_hide_that_the_car_stopped():
     mm = make('autocross')
     _drive(mm)
-    mm.on_lap_complete(True)
-    _odom(mm, 0.0, 0.0, speed=5.0)
+    _lap(mm)
     mm.tick(0)
     assert mm.complete and mm.state == 'DRIVING'
     _odom(mm, NAN, 0.0, speed=0.0)
@@ -121,8 +126,7 @@ def test_a_low_speed_from_before_the_finish_does_not_end_the_run():
     mm = make('autocross')
     _drive(mm)
     _odom(mm, 0.0, 0.0, speed=0.0)
-    _odom(mm, 5.0, 0.0, speed=NAN)
-    mm.on_lap_complete(True)
+    _lap(mm, speed=NAN)
     for _ in range(3):
         mm.tick(0)
         assert mm.complete and mm.state == 'DRIVING'
@@ -135,8 +139,7 @@ def test_a_low_speed_from_before_the_finish_does_not_end_the_run():
 def test_a_nan_speed_at_the_finish_keeps_the_last_finite_one():
     mm = make('autocross')
     _drive(mm)
-    mm.on_lap_complete(True)
-    _odom(mm, 0.0, 0.0, speed=5.0)
+    _lap(mm)
     _odom(mm, 0.0, 0.0, speed=NAN)
     mm.tick(0)
     # Still at 5 m/s as far as anything finite says.
@@ -148,11 +151,10 @@ def test_a_nan_speed_at_the_finish_keeps_the_last_finite_one():
 
 
 def test_non_finite_odometry_alone_never_finishes():
-    mm = make('autocross')
+    mm = make('inspection')  # its end needs no odometry
     _drive(mm)
-    mm.on_lap_complete(True)
     _odom(mm, NAN, NAN, speed=NAN)
-    mm.tick(0)
+    mm.tick(28_000_000_000)
     assert mm.complete and mm.state == 'DRIVING'
     _odom(mm, 0.0, 0.0, speed=0.0)
     mm.tick(0)
@@ -196,8 +198,7 @@ def test_acceleration_finish_stays_put_after_an_emergency_restart():
 def test_reset_clears_completion():
     mm = make('autocross')
     _drive(mm)
-    _odom(mm, 0.0, 0.0, speed=5.0)
-    mm.on_lap_complete(True)
+    _lap(mm)
     mm.tick(0)
     mm.on_emergency(True)
     mm.tick(0)
@@ -224,7 +225,7 @@ def test_ebs_test_and_manual_never_drive_or_complete():
         mm.on_centerline(1)
         mm.tick(0)
         mm.on_go(True)
-        mm.on_lap_complete(True)
+        _lap(mm)
         _odom(mm, ACCEL_FINISH_M + 1.0, 0.0)
         mm.tick(100_000_000_000)
         assert not mm.complete and mm.state == 'OFF'
@@ -233,7 +234,7 @@ def test_ebs_test_and_manual_never_drive_or_complete():
 def test_finished_is_terminal():
     mm = make('autocross')
     _drive(mm)
-    mm.on_lap_complete(True)
+    _lap(mm, speed=0.0)
     mm.tick(0)
     assert mm.state == 'FINISHED'
     mm.on_emergency(True)
@@ -246,7 +247,7 @@ def test_finished_is_terminal():
 def test_stopped_means_below_half_a_metre_per_second():
     mm = make('autocross')
     _drive(mm)
-    mm.on_lap_complete(True)
+    _lap(mm)
     _odom(mm, 0.0, 0.0, speed=0.5)
     mm.tick(0)
     assert mm.state == 'DRIVING'
@@ -258,7 +259,7 @@ def test_stopped_means_below_half_a_metre_per_second():
 def test_a_nan_speed_never_finishes():
     mm = make('autocross')
     _drive(mm)
-    mm.on_lap_complete(True)
+    _lap(mm)
     _odom(mm, 0.0, 0.0, speed=math.nan)
     mm.tick(0)
     assert mm.complete and mm.state == 'DRIVING'
@@ -276,7 +277,7 @@ def test_acceleration_backwards_is_negative_distance():
 def test_speed_counts_both_components():
     mm = make('autocross')
     _drive(mm)
-    mm.on_lap_complete(True)
+    _lap(mm)
     mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.4, 0.4)  # 0.57 m/s, though each is 0.4
     mm.tick(0)
     assert mm.complete and mm.state == 'DRIVING'
