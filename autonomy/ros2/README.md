@@ -710,7 +710,6 @@ With `enable_stereo_camera:=true`, Gazebo adds static transforms from
 |-------|---------|-------------|
 | `seed` | `1` | Random seed for track generation |
 | `frame_id` | `"map"` | TF frame |
-| `publish_hz` | `5.0` | Publishing rate (Hz) |
 | `track_style` | `"autocross"` | Generator or fixed layout: the seven `extreme_*` styles listed above, `rules_autocross`, `amz_fsg`, `amz_fsi`, `autocross` (Catmull-Rom spline), `simple` (original oval), `oval` (dedicated oval generator), `skidpad` (fixed rules geometry with orange lanes and gates), or `acceleration` (fixed rules layout: 75 m start to finish, 4.9 m clear between cone bases, large orange cones flanking both lines, a 75 m small-orange exit lane; only `cone_spacing_m` applies) |
 | `num_waypoints` | `10` | Number of waypoints around the loop (autocross only) |
 | `radius_m` | `25.0` | Base radius of the track (autocross only) |
@@ -736,7 +735,7 @@ Cone IDs: left cones use IDs `0..N-1`, right cones use IDs `10000..10000+N-1`. I
 | `fov_deg` | `200.0` | Total field of view (degrees) |
 | `max_range_m` | `20.0` | Max detection range (m) |
 | `min_range_m` | `0.5` | Min detection range (m) |
-| `detection_hz` | `10.0` | Publish rate (Hz) |
+| `detection_hz` | `10.0` | Rate at which it looks for new cones (Hz). It publishes only when it sees one |
 | `noise_std_m` | `0.0` | Gaussian position noise std-dev (0 = off) |
 | `false_negative_rate` | `0.0` | Probability of missing a visible cone (0 = off) |
 | `seed` | `1` | Seeds this node's own random stream (see the package README) |
