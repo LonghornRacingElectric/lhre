@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 import rclpy
 from rclpy.parameter import Parameter
+from rclpy.time import Time
 from scipy.spatial.transform import Rotation
 from sensor_msgs.msg import PointField
 from sensor_msgs_py import point_cloud2
@@ -111,6 +112,29 @@ def test_missing_transform_retries_then_processes(detector):
     detector._process()
     assert len(detector._cone_map) == 1
     assert not detector._pending
+
+
+@pytest.mark.parametrize('field', ['position', 'orientation'])
+@pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
+def test_a_non_finite_pose_puts_no_cone_on_the_map(detector, field, value):
+    """An infinite pose raised from the timer and stopped this node (#564)."""
+    mount = mount_transform(angles=(0., 0., 0.))
+    detector._tf_buffer.set_transform_static(mount, 'test')
+    published = []
+    detector._det_pub.publish = published.append
+    bad = odometry(stamp=10)
+    getattr(bad.pose.pose, field).x = value
+    detector._odom_cb(bad)
+    detector._cloud_cb(cloud_in_sensor([[7., 2., 0.25]], mount, stamp=10))
+    detector._process()
+    assert not detector._cone_map and published == []
+    # The next scan with a finite pose is processed as usual.
+    detector._odom_cb(odometry(stamp=11))
+    detector._cloud_cb(cloud_in_sensor([[7., 2., 0.25]], mount, stamp=11))
+    detector._process()
+    assert len(detector._cone_map) == 1
+    assert np.isfinite(detector._cone_map).all()
+    assert len(published) == 1
 
 
 def test_each_map_names_its_scan_by_receive_time(detector):
@@ -318,6 +342,29 @@ def test_cloud_waits_for_the_pose_at_its_last_point_then_expires(detector):
     assert not detector._pending
     assert detector._last_scan_ns is None
     assert not detector._cone_map
+
+
+@pytest.mark.parametrize('bad_time', ['first', 'last'])
+def test_an_infinite_pose_at_a_point_time_puts_no_cone_on_the_map(detector, bad_time):
+    """Deskewing looks up two more poses, and an infinite one stopped the node (#564)."""
+    mount = mount_transform(angles=(0., 0., 0.))
+    detector._tf_buffer.set_transform_static(mount, 'test')
+    stamp_ns, step_ns = 10 * 10**9, 10_000_000
+    bad_ns = stamp_ns + {'first': -2, 'last': 2}[bad_time] * step_ns
+    # tf2 interpolates, so the good poses next to the stamp keep its pose finite.
+    for step in range(-2, 3):
+        odom = odometry()
+        set_stamp(odom.header, stamp_ns + step * step_ns)
+        if stamp_ns + step * step_ns == bad_ns:
+            odom.pose.pose.position.x = np.inf
+        detector._odom_cb(odom)
+    times = np.array([stamp_ns - 2 * step_ns, stamp_ns + 2 * step_ns], dtype=float)
+    point = np.subtract([7., 2., 0.25], load_vehicle().lidar_position_m)
+    detector._cloud_cb(timed_cloud([point, point], times, stamp_ns))
+    assert np.isfinite(detector._tf_buffer.lookup_transform(
+        'map', 'base_link', Time(nanoseconds=stamp_ns)).transform.translation.x)
+    detector._process()
+    assert not detector._cone_map and pending(detector)
 
 
 def test_cloud_with_point_times_far_from_its_stamp_is_dropped(detector):

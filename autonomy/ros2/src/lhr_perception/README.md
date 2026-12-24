@@ -41,7 +41,9 @@ outright: the timer runs apart from the scans, and when it fired just after
 each scan, before that scan's pose, a single pending slot dropped every scan
 ([#402](https://github.com/LonghornRacingElectric/lhre/issues/402)). With
 that timing each cloud is now processed one tick late. Nonfinite returns and
-clouds without a frame or timestamp are rejected.
+clouds without a frame or timestamp are rejected. tf2 discards a pose with a
+NaN, and a cloud whose pose has an infinity counts as a cloud with no TF. So a
+bad EKF pose cannot put a NaN cone on the cone topic.
 The cloud subscription accepts best-effort sensor publishers as well as
 reliable publishers.
 
@@ -643,8 +645,14 @@ camera observations. All cones publish even without camera data.
 Input is a complete map snapshot in `map`, with ADD markers in `cones`,
 `left_cones`, or `right_cones`. Namespace DELETEs beside an ADD are transitions;
 absence from the next snapshot removes an ID. Empty snapshots and DELETEALL
-clear state. Mixed frames/timestamps, nonfinite positions, and conflicting ADDs
-for an ID are rejected atomically. Label changes/removals delete the old output
+clear state. Mixed frames/timestamps and conflicting ADDs for an ID are
+rejected atomically. A cone with a NaN or an infinite position is dropped
+alone, as in the track builder, and the rest of the snapshot is used
+([#564](https://github.com/LonghornRacingElectric/lhre/issues/564)). The node
+logs the count at most once in 5 s. A dropped cone loses its color votes, as a
+removed ID does. If no cone in a snapshot is finite, fusion keeps the last
+map. Its stamp then stands still, so `safety_node` can trip on
+`PERCEPTION_STALE` while the car drives. Label changes/removals delete the old output
 namespace. Output ADDs retain the source map timestamp, pose, type, and scale;
 the timestamp describes map positions, not camera exposure. Images older than
 the last received image are dropped without changing the map, votes, orange
