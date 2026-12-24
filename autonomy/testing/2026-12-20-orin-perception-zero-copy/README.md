@@ -3,7 +3,8 @@ campaign:
   question: >-
     What is the Orin cost of the live perception handoffs and matched perception replay?
   status: >-
-    Live handoffs and matched perception replays measured. Integrated C++ replay pending.
+    Live handoffs and matched perception replays measured. The 2026-12-23
+    campaign compares the stack with all C++ nodes
   data: "[SharePoint](https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/Test%20Data/2026-12-20-orin-perception-zero-copy)"
 ---
 # Orin perception zero-copy, 2026-12-20
@@ -12,8 +13,9 @@ campaign:
 
 The live traces measured the Mid-360 and ZED handoffs with intra-process
 communication enabled and disabled. Matched replays measured both
-perception implementations at MAXN and 30 W. The final comparison still
-needs the integrated C++ stack.
+perception implementations at MAXN and 30 W. The
+[2026-12-23 campaign](../2026-12-23-orin-cpp-stack/README.md) has the final
+comparison, with all C++ nodes and three repeats of each measurement.
 
 [PR #473](https://github.com/LonghornRacingElectric/lhre/pull/473) added the
 component launch and benchmark tools. Use the [tool guide](../tools/perception_zero_copy/README.md)
