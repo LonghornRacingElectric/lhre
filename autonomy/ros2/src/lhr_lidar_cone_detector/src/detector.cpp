@@ -23,8 +23,9 @@ using Point = DetectorCore::Point;
 constexpr double kBeamHalfWidth = 0.05;
 constexpr double kBeamLow = 0.05;
 constexpr double kBeamHigh = 0.20;
-// The return comes from at least this far behind the middle of the place, so not from the cone.
-constexpr double kBeamBehind = 0.3;
+// A return this near the middle of a place comes from what stands there. The mapped place of a
+// cone can be up to about 0.1 m wrong, so a beam can pass through the place and miss the cone.
+constexpr double kPlaceRadius = 0.3;
 // Farther away, a small error of the yaw moves the beam off the cone.
 constexpr double kBeamMaxRange = 15.0;
 
@@ -37,13 +38,17 @@ constexpr double kJumpTurn = 0.1;
 constexpr double kMaxOdometryGapSec = 0.5;
 
 // The first and last distance from the sensor, along the ground, where a beam can show a place
-// empty. The first is not below the last if the beam shows nothing.
-std::pair<double, double> empty_part(double sensor_height, double height, double distance)
+// empty. The first is not below the last if the beam shows nothing. Outside its own range the
+// detector uses no return, so it would not see a cone there.
+std::pair<double, double> empty_part(
+  double sensor_height, double height, double distance, const DetectorConfig & config)
 {
   const double slope = (height - sensor_height) / distance;
   const auto [first, last] =
     std::minmax({(kBeamLow - sensor_height) / slope, (kBeamHigh - sensor_height) / slope});
-  return {std::max(first, 0.0), std::min({last, distance - kBeamBehind, kBeamMaxRange})};
+  return {
+    std::max(first, config.min_range),
+    std::min({last, distance - kPlaceRadius, kBeamMaxRange, config.max_range})};
 }
 
 template <typename T>
@@ -242,7 +247,7 @@ int DetectorCore::process(
     const double dy = point[1] - sensor[1];
     const double distance = std::sqrt(dx * dx + dy * dy);
     if (config_.max_empty_scans > 0) {
-      const auto [first, last] = empty_part(sensor_height, z, distance);
+      const auto [first, last] = empty_part(sensor_height, z, distance, config_);
       if (first < last) {
         const Point from = registration.to_map(sensor, point_time_ns);
         const Point to = registration.to_map(point, point_time_ns);
@@ -346,6 +351,16 @@ int DetectorCore::update_map(
   return static_cast<int>(cone_map.size() - kept);
 }
 
+bool DetectorCore::has_return(const lhr_perception_common::Cone & place) const
+{
+  const auto & scan = history_.back().second;
+  return std::any_of(scan.begin(), scan.end(), [&place](const Point & point) {
+    const double dx = point[0] - place[0];
+    const double dy = point[1] - place[1];
+    return dx * dx + dy * dy < kPlaceRadius * kPlaceRadius;
+  });
+}
+
 bool DetectorCore::shows_empty(const lhr_perception_common::Cone & place) const
 {
   // The sensor hardly moves during a scan, so the first beam tells how far away the place is.
@@ -374,11 +389,18 @@ bool DetectorCore::is_gone(
     empty_scans = 0;
     return false;
   }
-  if (config_.max_empty_scans > 0 && shows_empty(place)) {
-    ++empty_scans;
-    return empty_scans >= config_.max_empty_scans;
+  const bool empty = config_.max_empty_scans > 0 && shows_empty(place);
+  // A return from the place resets the count too, whatever its cluster is. Two cones that stand
+  // 0.5 m apart can make one cluster, and then one of them has no detection. To keep the cost
+  // low, look for a return only when there is a count to reset.
+  if ((empty || empty_scans > 0) && has_return(place)) {
+    empty_scans = 0;
+    return false;
   }
-  return false;
+  if (empty) {
+    ++empty_scans;
+  }
+  return empty && empty_scans >= config_.max_empty_scans;
 }
 
 bool DetectorCore::is_confirmed(const Candidate & candidate) const

@@ -31,7 +31,8 @@ map, when it leaves it and when the map starts again. In the core:
 - `shows_empty` holds the rule for an empty place. `process` keeps a `Beam`
   for each return that can show a place empty. The beam holds only the part
   of its path where it does so (`empty_part`). Each beam starts and ends in
-  `map` at its own time, as in [deskew](#deskew).
+  `map` at its own time, as in [deskew](#deskew). `has_return` finds a return
+  from the place, which resets the count.
 - `cone_ids` has the ID of each cone. The shell uses it as the marker ID.
 - `observe_mission` and `observe_odometry` tell the core about a reset or a
   jump. Each returns whether it cleared the map. `clear` does it directly.
@@ -170,7 +171,7 @@ the node's cost.
   detector instances.
 - `test_map_rules` (gtest) covers [the cone map](#cone-map): a stray return,
   a person who walks past, the beams that show a place empty and those that
-  do not, a mission reset and a jump of the odometry.
+  do not, two cones in one cluster, a mission reset and a jump of the odometry.
 - `test_ground_plane` (gtest) covers the fit's fallbacks (empty, too few
   candidates and inliers, collinear points, tilt and offset at their
   limits), the candidate ring, window and car box, subsampling, each

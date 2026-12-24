@@ -140,13 +140,18 @@ its returns for the whole window, so the second sighting counts only when
 the scan of the first one has left the stack.
 
 **Out: beams pass through its place.** A cone leaves the map after
-`max_empty_scans` (10) scans that show its place empty, with no sighting
-between them. A scan shows a place empty when one beam does all of this:
+`max_empty_scans` (10) scans that show its place empty. A sighting sets the
+count back to 0. So does a return from less than 0.3 m around the middle of
+the place, because something stands there. For example, two cones that stand
+0.5 m apart can make one cluster, and then only one of them gets a sighting.
+
+A scan shows a place empty when one beam does all of this:
 
 - It passes the middle of the place at 5 cm or less.
 - It is 5 cm to 20 cm above the ground there. A small cone is 32.5 cm high.
 - It returns from more than 0.3 m behind the middle of the place.
-- The place is 15 m or less from the sensor.
+- It passes the place 15 m or less from the sensor, and between `min_range`
+  and `max_range`.
 
 A scan with no such beam shows nothing, and it counts neither for nor
 against the cone. So a cone stays in the map when another cone or the car

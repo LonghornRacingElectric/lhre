@@ -11,6 +11,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "lhr_lidar_cone_detector/detector.hpp"
@@ -214,6 +215,47 @@ TEST(ConeLeaves, OnlyIfNoSightingComesBetween)
   EXPECT_EQ(drive.core.cone_map.size(), 1U);
   drive.scan({kGroundBehind});
   EXPECT_TRUE(drive.core.cone_map.empty());
+}
+
+TEST(ConeLeaves, NeverWhileItsPlaceGivesReturns)
+{
+  // Two cones stand 0.5 m apart. Their returns make one cluster, and its detection goes to the
+  // other cone. The place of the first cone is 8 cm wrong, so a beam can pass through the place
+  // and miss the cone.
+  constexpr Return kOther{8.0, 0.51, 0.2};
+  const std::vector<Return> one_cluster{{8.0, 0.08, 0.2}, {8.0, 0.32, 0.2}, kOther};
+  auto with_beam = one_cluster;
+  with_beam.push_back(kGroundBehind);
+  Drive drive;
+  drive.scan({kCone, kOther}, 3);
+  ASSERT_EQ(drive.core.cone_map.size(), 2U);
+  drive.scan(with_beam, 100);
+  EXPECT_EQ(drive.core.last_scan->positions.size(), 1U);
+  EXPECT_EQ(drive.core.cone_map.size(), 2U);
+  EXPECT_EQ(drive.core.cone_map[0][2], 3.0);
+  // A scan with a return from the place, but with no beam through it, sets the count to 0.
+  drive.scan({kOther, kGroundBehind}, 9);
+  drive.scan(one_cluster);
+  drive.scan({kOther, kGroundBehind}, 9);
+  EXPECT_EQ(drive.core.cone_map.size(), 2U);
+  // A return 0.32 m beside the middle of the place is from something else.
+  drive.scan({{8.0, 0.32, 0.2}, kOther, kGroundBehind});
+  ASSERT_EQ(drive.core.cone_map.size(), 1U);
+  EXPECT_GT(drive.core.cone_map[0][1], 0.3);
+}
+
+TEST(ConeLeaves, NotWhereTheDetectorUsesNoReturn)
+{
+  for (const auto & [min_range, max_range, leaves] :
+       {std::tuple{0.9, 25.0, true}, {8.1, 25.0, false}, {0.9, 7.9, false}}) {
+    auto config = single_scans();
+    config.min_range = min_range;
+    config.max_range = max_range;
+    Drive drive(config);
+    drive.core.cone_map = {{8.0, 0.0, 3.0}};
+    drive.scan({kGroundBehind}, 50);
+    EXPECT_EQ(drive.core.cone_map.empty(), leaves) << min_range << " to " << max_range;
+  }
 }
 
 TEST(ConeLeaves, NeverWithZeroEmptyScans)

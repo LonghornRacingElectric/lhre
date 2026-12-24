@@ -36,8 +36,8 @@ struct DetectorConfig
   double dedup_radius = 0.6;
   // A cone enters the map with its sighting in this many scans. 1 maps it at once.
   std::int64_t min_cone_sightings = 2;
-  // A cone leaves the map after this many scans that show its place empty, with no sighting
-  // between them. 0 keeps every cone.
+  // A cone leaves the map after this many scans that show its place empty, with no sighting and
+  // no return from the place between them. 0 keeps every cone.
   std::int64_t max_empty_scans = 10;
   double publish_hz = 10.0;
   bool classify_sides = true;
@@ -151,6 +151,9 @@ private:
 
   int update_map(
     const std::vector<lhr_perception_common::Point2> & detections, std::int64_t stamp_ns);
+  // Whether a return of the last scan comes from the place.
+  bool has_return(const lhr_perception_common::Cone & place) const;
+  // Whether a beam of the last scan passes through the place.
   bool shows_empty(const lhr_perception_common::Cone & place) const;
   // Counts one scan of a place. Returns whether its cone must go.
   bool is_gone(
@@ -166,7 +169,7 @@ private:
   std::vector<Point> base_;
   std::vector<double> base_times_ns_;
   std::vector<Beam> beams_;
-  // Scans that showed each cone's place empty since its last sighting.
+  // Scans that showed each cone's place empty since the last sighting or return.
   std::vector<std::int64_t> empty_scans_;
   std::vector<Candidate> candidates_;
   std::int32_t next_id_ = 0;
