@@ -3,7 +3,9 @@
 // simulated clock. Nothing waits on discovery: the peer node talks to the
 // shell in-process.
 #include <gtest/gtest.h>
+#include <rcutils/time.h>
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -18,6 +20,20 @@
 
 #include "lhr_control/pursuit_shell.hpp"
 #include "lhr_vehicle/vehicle.hpp"
+
+// The log throttles read the steady clock through a function of librcutils. The definition in the
+// test program replaces it, so a test can move the clock on and does not have to wait.
+namespace
+{
+std::atomic<std::int64_t> skipped_ns{0};
+void skip(std::chrono::nanoseconds time) { skipped_ns += time.count(); }
+}  // namespace
+rcutils_ret_t rcutils_steady_time_now(rcutils_time_point_value_t * now)
+{
+  *now = std::chrono::nanoseconds(std::chrono::steady_clock::now().time_since_epoch()).count();
+  *now += skipped_ns;
+  return RCUTILS_RET_OK;
+}
 
 namespace lhr_control
 {
@@ -389,21 +405,30 @@ TEST_F(PursuitShellTest, PublishesNothingForANanPoseUntilAFiniteOneArrives)
   ::testing::internal::CaptureStderr();
   io.tick(50'000'000);
   io.tick(100'000'000);
+  skip(std::chrono::seconds{4});
+  io.tick(150'000'000);
   const auto log =
     ::testing::internal::GetCapturedStderr() + ::testing::internal::GetCapturedStdout();
   // #554: this was full left lock at v_min.
   EXPECT_TRUE(io.commands.empty());
   EXPECT_TRUE(io.markers.empty());
-  // Two ticks sent nothing, but the throttle lets only the first one warn.
+  // Three ticks sent nothing, but the throttle of 5 s lets only the first one warn.
   const std::string warning = "Sent no drive command: the odom input has a NaN or an infinity.";
   const auto first = log.find(warning);
   ASSERT_NE(first, std::string::npos) << log;
   EXPECT_EQ(log.find(warning, first + warning.size()), std::string::npos) << log;
+  skip(std::chrono::seconds{2});
+  ::testing::internal::CaptureStdout();
+  ::testing::internal::CaptureStderr();
+  io.tick(200'000'000);
+  const auto later =
+    ::testing::internal::GetCapturedStderr() + ::testing::internal::GetCapturedStdout();
+  EXPECT_NE(later.find(warning), std::string::npos) << later;
 
   odom.pose.pose.position.x = 2.0;
   io.odom->publish(odom);
   io.spin();
-  io.tick(150'000'000);
+  io.tick(250'000'000);
   ASSERT_EQ(io.commands.size(), 1U);
   EXPECT_EQ(io.commands.front().drive.steering_angle, 0.0F);
   EXPECT_GT(io.commands.front().drive.speed, 0.0F);

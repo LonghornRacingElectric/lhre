@@ -1,8 +1,10 @@
 // The shell: the node's parameters, the topics it reads and writes, message decoding, and
-// callbacks through to the published path. Nothing spins an executor or waits on discovery.
+// callbacks through to the published path. No test waits on discovery.
 #include <gtest/gtest.h>
+#include <rcutils/time.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -16,9 +18,24 @@
 #include <rosgraph_msgs/msg/clock.hpp>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "lhr_track_builder/track_builder_shell.hpp"
+
+// The log throttles read the steady clock through a function of librcutils. The definition in the
+// test program replaces it, so a test can move the clock on and does not have to wait.
+namespace
+{
+std::atomic<std::int64_t> skipped_ns{0};
+void skip(std::chrono::nanoseconds time) { skipped_ns += time.count(); }
+}  // namespace
+rcutils_ret_t rcutils_steady_time_now(rcutils_time_point_value_t * now)
+{
+  *now = std::chrono::nanoseconds(std::chrono::steady_clock::now().time_since_epoch()).count();
+  *now += skipped_ns;
+  return RCUTILS_RET_OK;
+}
 
 namespace lhr_track_builder
 {
@@ -118,16 +135,14 @@ std::size_t occurrences(const std::string & text, const std::string & part)
   return found;
 }
 
-// The state of a throttled log is static, so all the shells in this process share it. The
-// next two tests expect the first warning of their kind. Keep them before the other tests
-// that send uncolored or non-finite cones.
+// The state of a throttled log is static, so all the shells in this process share it. A test that
+// expects a warning moves the clock on first.
 TEST_F(TrackBuilderShellTest, UncoloredConesWarnOnceAndKeepEveryDetection)
 {
   const std::vector<Marker> colored{
     cone("left_cones", 0, 0.0, 0.0), cone("right_cones", 0, 1.0, 0.0)};
   auto mixed = colored;
   mixed.push_back(cone("cones", 0, 2.0, 0.0));
-  bool first = true;
   for (const std::string strategy : {"nearest", "boundary", "classified"}) {
     SCOPED_TRACE(strategy);
     rclcpp::NodeOptions options;
@@ -135,13 +150,15 @@ TEST_F(TrackBuilderShellTest, UncoloredConesWarnOnceAndKeepEveryDetection)
     TrackBuilderShell shell(options);
     EXPECT_EQ(occurrences(log_of(shell, colored), "uncolored cones"), 0u);
     EXPECT_TRUE(shell.core().unknown_cones().empty());
-    // The second map comes inside the 5 s of the throttle.
-    const auto logs = log_of(shell, mixed) + log_of(shell, mixed);
-    if (first) {
-      EXPECT_EQ(occurrences(logs, uncolored_warning(1, uncolored_handling(strategy))), 1u) << logs;
-      EXPECT_EQ(occurrences(logs, "uncolored cones"), 1u) << logs;
-      first = false;
-    }
+    skip(std::chrono::seconds{6});
+    const auto first = log_of(shell, mixed);
+    EXPECT_EQ(occurrences(first, uncolored_warning(1, uncolored_handling(strategy))), 1u) << first;
+    EXPECT_EQ(occurrences(first, "uncolored cones"), 1u) << first;
+    // Inside and after the 5 s of the throttle.
+    skip(std::chrono::seconds{4});
+    EXPECT_EQ(occurrences(log_of(shell, mixed), "uncolored cones"), 0u);
+    skip(std::chrono::seconds{2});
+    EXPECT_EQ(occurrences(log_of(shell, mixed), "uncolored cones"), 1u);
     EXPECT_EQ(by_id(shell.core().left_cones()), (ConeMap{{0, {0.0, 0.0}}}));
     EXPECT_EQ(by_id(shell.core().right_cones()), (ConeMap{{0, {1.0, 0.0}}}));
     EXPECT_EQ(by_id(shell.core().unknown_cones()), (ConeMap{{0, {2.0, 0.0}}}));
@@ -157,8 +174,13 @@ TEST_F(TrackBuilderShellTest, NonFiniteConesAreDroppedWithOneWarning)
     cone("left_cones", 1, std::numeric_limits<double>::quiet_NaN(), 1.75),
     cone("right_cones", 0, 0.0, -1.75),
     cone("right_cones", 1, 3.0, std::numeric_limits<double>::infinity())};
-  const auto logs = log_of(shell, cones) + log_of(shell, cones);
-  EXPECT_EQ(occurrences(logs, "Dropped 2 cones"), 1u) << logs;
+  skip(std::chrono::seconds{6});
+  EXPECT_EQ(occurrences(log_of(shell, cones), "Dropped 2 cones"), 1u);
+  // Inside and after the 5 s of the throttle.
+  skip(std::chrono::seconds{4});
+  EXPECT_EQ(occurrences(log_of(shell, cones), "Dropped"), 0u);
+  skip(std::chrono::seconds{2});
+  EXPECT_EQ(occurrences(log_of(shell, cones), "Dropped 2 cones"), 1u);
   EXPECT_EQ(by_id(shell.core().left_cones()), (ConeMap{{0, {0.0, 1.75}}}));
   EXPECT_EQ(by_id(shell.core().right_cones()), (ConeMap{{0, {0.0, -1.75}}}));
   EXPECT_EQ(shell.core().dropped_cones(), 2u);
@@ -415,18 +437,22 @@ TEST_F(TrackBuilderShellTest, PublishesNothingForNonFiniteOdometry)
   // atan2 gives a finite yaw for this one.
   auto inf_quaternion = good;
   inf_quaternion.pose.pose.orientation.z = std::numeric_limits<double>::infinity();
-  testing::internal::CaptureStderr();
-  for (const auto & bad : {nan_x, inf_y, nan_quaternion, inf_quaternion}) {
+  // The samples come 2 s apart, so only the last one is past the 5 s of the throttle.
+  const std::vector<std::pair<Odometry, std::size_t>> samples{
+    {nan_x, 1}, {inf_y, 0}, {nan_quaternion, 0}, {inf_quaternion, 1}};
+  skip(std::chrono::seconds{6});
+  for (const auto & [bad, warnings] : samples) {
+    testing::internal::CaptureStderr();
     shell.on_odom(std::make_shared<Odometry>(bad));
     EXPECT_FALSE(shell.publish_centerline());
+    const auto log = testing::internal::GetCapturedStderr();
+    EXPECT_EQ(occurrences(log, "the odometry has a NaN"), warnings) << log;
     shell.on_odom(std::make_shared<Odometry>(good));
     const auto got = shell.publish_centerline();
-    // An EXPECT, because an ASSERT here would leave the capture open.
-    EXPECT_TRUE(got && got->poses.size() == want->poses.size());
+    ASSERT_TRUE(got);
+    EXPECT_EQ(got->poses.size(), want->poses.size());
+    skip(std::chrono::seconds{2});
   }
-  // One warning in the 5 s of the throttle.
-  const auto log = testing::internal::GetCapturedStderr();
-  EXPECT_EQ(occurrences(log, "the odometry has a NaN"), 1u) << log;
 }
 
 // Each parameter that the core reads must change the path as the same change to the core's own
