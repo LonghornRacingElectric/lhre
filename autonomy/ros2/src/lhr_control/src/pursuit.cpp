@@ -145,11 +145,34 @@ void require_positive(double value, const char * name)
   }
 }
 
+void require_finite(double value, const char * name)
+{
+  if (!std::isfinite(value)) {
+    throw std::invalid_argument(std::string("Set ") + name + " to a finite value.");
+  }
+}
+
+// std::min and std::max hide a NaN: with a NaN a_lat_max, the target
+// speed was always v_max (#562).
 const PursuitConfig & validated(const PursuitConfig & config)
 {
+  // A division, a square root or a speed limit uses each of these.
   require_positive(config.wheelbase, "wheelbase");
   require_positive(config.max_steer, "max_steer");
   require_positive(config.control_hz, "control_hz");
+  require_positive(config.a_lat_max, "a_lat_max");
+  require_positive(config.kappa_eps, "kappa_eps");
+  require_positive(config.max_accel, "max_accel");
+  require_positive(config.max_decel, "max_decel");
+  require_finite(config.lookahead_dist, "lookahead_dist");
+  require_finite(config.lookahead_min, "lookahead_min");
+  require_finite(config.lookahead_curvature_gain, "lookahead_curvature_gain");
+  require_finite(config.path_timeout_sec, "path_timeout_sec");
+  require_finite(config.v_min, "v_min");
+  require_finite(config.v_max, "v_max");
+  if (config.v_min < 0.0 || config.v_min > config.v_max) {
+    throw std::invalid_argument("Require 0 <= v_min <= v_max.");
+  }
   return config;
 }
 
