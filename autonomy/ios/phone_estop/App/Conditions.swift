@@ -11,6 +11,8 @@ struct Conditions: Equatable {
     var isGuidedAccess = false
     var hasTailscale = false
     var isOnCall = false
+    /// The end of this build, if it is near.
+    var appEnds: String?
 
     @MainActor static func read(isOnCall: Bool) -> Conditions {
         let device = UIDevice.current, process = ProcessInfo.processInfo
@@ -38,6 +40,14 @@ struct Conditions: Equatable {
     /// For the main screen: at most two short lines, or nothing if the phone is good. It
     /// says "Phone", so that nobody reads it as the battery or the heat of the car.
     var warning: [String] {
+        guard let appEnds else { return phoneWarning }
+        // What can end the control now comes first. Setup shows all the rest.
+        let worst = isHot ? "Phone \(heatText)" : batteryIsLow ? "Phone \(batteryText)"
+            : isLowPower ? "Low Power Mode" : nil
+        return [worst, appEnds].compactMap(\.self)
+    }
+
+    private var phoneWarning: [String] {
         let rest = [batteryIsLow ? batteryText : nil, isLowPower ? "low power" : nil].compactMap(\.self)
         if isHot {
             return ["Phone \(heatText)"] + (rest.isEmpty ? [] : [rest.joined(separator: ", ")])

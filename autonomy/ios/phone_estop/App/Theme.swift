@@ -20,8 +20,8 @@ enum Theme {
     static let phoneRight: CGFloat = 82
     static let car = CGRect(x: -2, y: 119.5, width: 426, height: 216)
     static let card = CGPoint(x: 16, y: 124)
-    static let headlineTop: CGFloat = 317, headlineHeight: CGFloat = 80
-    static let headlineSize: CGFloat = 82, headlineBaseline: CGFloat = 383.4
+    static let headlineTop: CGFloat = 312, headlineHeight: CGFloat = 80
+    static let headlineSize: CGFloat = 82, headlineBaseline: CGFloat = 378.4
     static let lineTop: CGFloat = 401
     static let sheetTop: CGFloat = 500, corner: CGFloat = 34
     /// From the top of the sheet. 52 points stay free between the control and STOP, which
@@ -47,6 +47,8 @@ enum Theme {
     static let paper = Color.white
     static let mist = Color(hex: 0xE9EDF1)
     static let line = Color(hex: 0xD5DCE2)
+    /// Around the track of the slider: 4.0:1 on white, 3.4:1 on `mist`.
+    static let outline = Color(hex: 0x6E818D)
     static let keys = Color(hex: 0xC9D3DB)
     static let blue = Color(hex: 0x005F86)
     static let paleBlue = Color(hex: 0xD9E8EF), deepBlue = Color(hex: 0x004A69)

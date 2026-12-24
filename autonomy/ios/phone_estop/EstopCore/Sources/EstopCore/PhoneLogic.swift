@@ -82,6 +82,9 @@ public struct PhoneLogic {
     /// When the newest status arrived, and when the packet that it answers left.
     private var statusArrival: Nanoseconds?
     private var statusAsked: Nanoseconds?
+    /// The last mission that the car reported. BEVO refuses an ARM for a car that drove
+    /// and then became silent. Only the screen reads this, to say why.
+    private(set) var lastMission = Mission.unknown
     /// When this phone first saw the present STOPPED.
     private var stoppedSince: Nanoseconds?
     private var noticeEpoch: UInt32?
@@ -196,6 +199,7 @@ public struct PhoneLogic {
         roundTrip = now - asked
         log(new, at: now, asked: asked)
         stoppedSince = new.state == .stopped ? stoppedSince ?? now : nil
+        if new.mission != .unknown { lastMission = new.mission }
         status = new
         statusArrival = now
         statusAsked = asked

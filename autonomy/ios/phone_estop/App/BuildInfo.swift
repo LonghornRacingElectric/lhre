@@ -2,6 +2,7 @@ import EstopCore
 import Foundation
 
 /// Which build this is and when it ends.
+@MainActor
 enum BuildInfo {
     static var version: String {
         let info = Bundle.main.infoDictionary ?? [:]
@@ -22,10 +23,10 @@ enum BuildInfo {
     /// A build from Xcode carries a profile with the exact date: 7 days with a free
     /// team, one year with a paid one. TestFlight gives a build 90 days from its
     /// upload and tells the app nothing, so the app counts from the build date.
-    static var expiry: (date: Date, isExact: Bool)? {
-        if let date = profileExpiry { return (date, true) }
+    static let expiry: (date: Date, isExact: Bool)? = {
+        if let date = TestHooks.expiry ?? profileExpiry { return (date, true) }
         return date.map { ($0.addingTimeInterval(90 * 86_400), false) }
-    }
+    }()
 
     private static var profileExpiry: Date? {
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),

@@ -45,6 +45,8 @@ struct ScreenTests {
         }
         let quiet = Screen.Message("STOP may not get through.", "If the car moves, stop it another way.")
         let loud = Screen.Message("Stop the car another way.", "STOP may not get through.", isLoud: true)
+        let press = Screen.Message("Stop the car another way.", "Press STOP too. It may not get through.",
+                                   isLoud: true)
         pair.bevo.mission = .emergency
         pair.run(200)
         check("with Stop on", quiet)
@@ -57,7 +59,7 @@ struct ScreenTests {
             pair.bevo.hold(state, by: "sam")
             pair.bevo.mission = mission
             pair.run(50)
-            check(words, loud)
+            check(words, press)
         }
     }
 
@@ -80,6 +82,9 @@ struct ScreenTests {
     // MARK: - BEVO has stopped the feed
 
     static let feedIsOver = Screen.Message(
+        "Stop the car another way.",
+        "Press STOP too. Orion should stop by itself, but this phone cannot see it.", isLoud: true)
+    static let feedIsOverAfterStop = Screen.Message(
         "Stop the car another way.", "Orion should stop by itself, but this phone cannot see it.",
         isLoud: true)
 
@@ -89,7 +94,8 @@ struct ScreenTests {
         pair.phone.receive(reply.bytes, at: pair.now + .ms(100))
         // The challenge arrived 100 ms after the question left, so it is younger.
         #expect(pair.screen(after: 400).title == "No link")
-        #expect(pair.screen(after: 400).note?.detail == "STOP may not get through.")
+        #expect(pair.screen(after: 400).note?.detail
+            == "Press STOP too. It may not get through.")
         #expect(pair.screen(after: 401).note == Self.feedIsOver)
     }
 
@@ -101,12 +107,12 @@ struct ScreenTests {
         pair.isLinked = false
         pair.run(1000)
         #expect(pair.phone.mode == .arming && pair.screen().title == "No link")
-        #expect(pair.screen().note != Self.feedIsOver)
+        #expect(![Self.feedIsOver, Self.feedIsOverAfterStop].contains(pair.screen().note))
         pair.bevo.hold(.go, by: "sam")
         pair.isLinked = true
         pair.run(2000)
         pair.phone.pressStop(at: pair.now)
-        #expect(pair.screen(after: 5000).note != Self.feedIsOver)
+        #expect(![Self.feedIsOver, Self.feedIsOverAfterStop].contains(pair.screen(after: 5000).note))
     }
 
     @Test func noScreenSaysThatTheCarStandsStill() {
@@ -135,8 +141,8 @@ struct ScreenTests {
         #expect(pair.screen().note == Screen.Message(
             "Watch the car.", "This phone repeats STOP until Orion answers."))
         let late = pair.screen(after: 400)
-        #expect(late.title == "Stop sent" && late.note == Self.feedIsOver)
-        #expect(pair.screen(after: 999).note == Self.feedIsOver)
+        #expect(late.title == "Stop sent" && late.note == Self.feedIsOverAfterStop)
+        #expect(pair.screen(after: 999).note == Self.feedIsOverAfterStop)
         #expect(pair.screen(after: 1000).note == Self.warning)
         pair.isLinked = true
         pair.run(20)
@@ -157,27 +163,27 @@ struct ScreenTests {
 
     @Test func aStopThatCannotLeaveIsNotCalledSent() {
         pair.phone.pressStop(at: pair.now)
-        let screen = pair.screen(sendError: "No BEVO address", sent: false)
+        let screen = pair.screen(sendError: "No address for Orion", sent: false)
         #expect(screen.title == "Not sent" && screen.stopNote == "STOP did not leave this phone")
-        #expect(screen.line == "No BEVO address." && screen.stopNoteIsBad)
+        #expect(screen.line == "No address for Orion." && screen.stopNoteIsBad)
         #expect(screen.note == Self.warning, "BEVO cannot have it, so do not wait 1 s")
         #expect(pair.screen(sent: true).note?.isLoud == false)
         #expect(pair.screen(sent: false).line == "This phone tries again.")
     }
 
     @Test func aPhoneThatCannotSendSaysWhyBeforeAnybodyPresses() {
-        var screen = pair.screen(sendError: "No BEVO address")
-        #expect(screen.title == "No link" && screen.line == "No BEVO address.")
-        #expect(screen.stopNote == "STOP cannot leave this phone")
-        #expect(screen.note?.title == "Enter the address of BEVO.")
+        var screen = pair.screen(sendError: "No address for Orion")
+        #expect(screen.title == "No link" && screen.line == "No address for Orion.")
+        #expect(screen.stopNote == "This phone cannot send a STOP")
+        #expect(screen.note?.title == "Enter the address of Orion.")
         screen = pair.screen(sendError: "This phone has no key")
-        let warning = Screen.Message("STOP cannot leave this phone.", "Use another way to stop the car.",
-                                     isLoud: true)
-        #expect(screen.line == "This phone has no key." && screen.note == warning)
+        #expect(screen.line == "This phone has no key." && screen.note == Screen.Message(
+            "Stop the car another way.", "Start the app again.", isLoud: true))
         pair.arm()
         screen = pair.screen(after: 1000, sendError: "Network is down")
         #expect(screen.line == "Network is down. Last seen armed, 1\u{A0}s ago.")
-        #expect(screen.note == warning)
+        #expect(screen.note == Screen.Message(
+            "Stop the car another way.", "Check the network of this phone.", isLoud: true))
     }
 
     @Test func beforeTheFirstAnswerItShowsNoLinkAndStopIsNotReady() {
@@ -195,12 +201,14 @@ struct ScreenTests {
         (.stop, "sam", false, 2, "sam and 1 more phone pressed STOP."),
         (.stop, "sam", false, 3, "sam and 2 more phones pressed STOP."),
         (.stop, "ana", true, 3, "You and 2 more phones pressed STOP."),
-        (.linkLost, "ana", true, 0, "This phone lost the link."),
+        (.linkLost, "ana", true, 0, "The link was lost. It is back now."),
         (.linkLost, "sam", false, 0, "sam lost the link."),
-        (.boot, "", false, 0, "BEVO on the car restarted."),
-        (.clock, "", false, 0, "BEVO had a clock error."),
-        (.clock, "sam", false, 1, "BEVO had a clock error. sam also pressed STOP."),
-        (.clock, "sam", false, 3, "BEVO had a clock error. sam and 2 more also pressed STOP."),
+        (.boot, "", false, 0, "The computer on Orion restarted."),
+        (.boot, "sam", false, 1, "The computer on Orion restarted. sam also pressed STOP."),
+        (.boot, "a-long-name-1234", false, 3, "Orion restarted. a-long-name-1234 and 2 more also pressed STOP."),
+        (.clock, "", false, 0, "Orion had a clock error."),
+        (.clock, "sam", false, 1, "Orion had a clock error. sam also pressed STOP."),
+        (.clock, "sam", false, 3, "Orion had a clock error. sam and 2 more also pressed STOP."),
         (.noGo, "", false, 0, "Orion drove without a Go from a phone."),
     ])
     func theStoppedScreen(reason: StopReason, name: String, you: Bool, count: Int, line: String) {
@@ -212,12 +220,20 @@ struct ScreenTests {
         let screen = pair.screen()
         #expect(screen.title == "Stopped" && screen.look == .stopped && screen.line == line)
         #expect(screen.action == .arm(epoch: pair.bevo.epoch))
+        #expect(screen.hint == "Reset Orion before you arm.")
         #expect(screen.values.map(\.isBad) == [true, false])
         // The same reason, and a car that does not show the Stop.
         pair.bevo.relay = .closed
         pair.run(50)
-        let isOwnPress = reason == .stop && you && count == 1
-        #expect(pair.screen().line == (isOwnPress ? "" : line + " ") + "The relay is still closed.")
+        // Two lines have no space for the other phones too, and the operator knows the own press.
+        let why = switch reason {
+        case .boot: "The computer on Orion restarted. "
+        case .clock: "Orion had a clock error. "
+        case .stop where you && count == 1: ""
+        default: line + " "
+        }
+        #expect(pair.screen().line == why + "The relay is still closed.")
+        #expect(pair.screen().hint == nil, "there is no slider")
     }
 
     // MARK: - The headline after a Stop
@@ -281,16 +297,18 @@ struct ScreenTests {
         #expect(pair.screen().title == "Stop is on" && pair.screen().look == .stopped)
         #expect(pair.screen().line == "sam pressed STOP. Orion does not report. Look at the car.")
         #expect(pair.screen().action == .arm(epoch: pair.bevo.epoch))
+        #expect(pair.screen().hint == "Look at Orion before you arm.")
         pair.bevo.relay = .open
         pair.run(50)
         #expect(pair.screen().title == "Stopped" && pair.screen().line == "sam pressed STOP.")
+        #expect(pair.screen().hint == nil)
         #expect(pair.screen().values.map(\.isBad) == [false, false])
     }
 
     /// The long texts leave out words, but never who pressed and never what to do.
     @Test func aLongReasonStillSaysToLookAtTheCar() {
         for (reason, count, line) in [
-            (StopReason.boot, 0, "BEVO on the car restarted. Look at the car."),
+            (StopReason.boot, 0, "The computer on Orion restarted. Look at the car."),
             (.stop, 1, "a-long-name-1234 pressed STOP. Look at the car."),
             (.stop, 3, "a-long-name-1234 and 2 more phones pressed STOP. Look at the car."),
         ] {
@@ -302,6 +320,55 @@ struct ScreenTests {
     }
 
     // MARK: - What the operator can do
+
+    /// A car that needs no reset gets no hint, and a screen with no slider also not.
+    @Test func theHintIsOnlyForAnArmThatNeedsMore() {
+        for mission in [Mission.off, .ready, .finished] {
+            pair.bevo.mission = mission
+            pair.run(200)
+            #expect(pair.screen().action == .arm(epoch: pair.bevo.epoch) && pair.screen().hint == nil)
+        }
+        pair.bevo.mission = .emergency
+        pair.run(50)
+        #expect(pair.screen().hint == "Reset Orion before you arm.")
+        pair.bevo.canArm = false
+        pair.run(50)
+        #expect(pair.screen().hint == nil)
+        pair.bevo.canArm = true
+        pair.arm()
+        #expect(pair.screen().title == "Emergency" && pair.screen().hint == nil)
+    }
+
+    /// One reason, and the right one. A car that drives has its own screen.
+    @Test func itSaysWhyTheOperatorCannotArm() {
+        func why() -> String? {
+            pair.run(50)
+            #expect(pair.screen().note?.title == "You cannot arm yet.")
+            return pair.screen().note?.detail
+        }
+        let link = "The link must be steady for 2 s first."
+        pair.bevo.canArm = false
+        pair.run(200)
+        #expect(why() == link, "BEVO never had a report of the mission")
+        pair.bevo.mission = .emergency
+        #expect(why() == link)
+        pair.bevo.mission = .driving
+        pair.run(50)
+        #expect(pair.screen().title == "Stopping")
+        pair.bevo.mission = .unknown  // BEVO still counts the last report
+        #expect(why() == "At its last report, Orion was driving. It must report again.")
+        pair.phone.setBlock(.notInFront, at: pair.now)
+        #expect(why() == "This app is not in front.")
+        pair.phone.setBlock(nil, at: pair.now)
+        pair.bevo.mission = .off
+        #expect(why() == link)
+        // After a clock error, BEVO only waits for a steady link.
+        pair.bevo.stopCar(.clock)
+        #expect(why() == link)
+        pair.bevo.canArm = true
+        pair.run(50)
+        #expect(pair.screen().action == .arm(epoch: pair.bevo.epoch))
+    }
 
     @Test func eachScreenOffersOneAction() {
         pair.bevo.canArm = false
@@ -351,7 +418,7 @@ struct ScreenTests {
         (.driving, "Driving", .go, "This phone has control.", "Keep this app open."),
         (.unknown, "Go", .go, "Orion does not report. Look at the car.", "Keep this app open."),
         (.finished, "Finished", .finished, "Orion reports the end of the run.",
-         "Press STOP to end the run."),
+         "Press STOP."),
     ])
     func afterAGo(mission: Mission, title: String, look: Screen.Look, line: String, note: String) {
         pair.go()
@@ -360,6 +427,8 @@ struct ScreenTests {
         let screen = pair.screen()
         #expect(screen.title == title && screen.look == look && screen.line == line)
         #expect(screen.note?.title == note && screen.holdsCar)
+        #expect(mission != .finished
+                || screen.note?.detail == "Orion can still move until you do. Arm again for the next run.")
     }
 
     @Test func anEmergencyIsNeverArmedOrDriving() {
@@ -369,7 +438,7 @@ struct ScreenTests {
         pair.run(50)
         var screen = pair.screen()
         #expect(screen.title == "Emergency" && screen.look == .emergency && screen.values[0].isBad)
-        #expect(screen.line == "The LiDAR sends no data (LIDAR_STALE)." && screen.fault == nil)
+        #expect(screen.line == "The LiDAR sends no data. Fault\u{A0}LIDAR_STALE." && screen.fault == nil)
         #expect(screen.note == Screen.Message("Press STOP.", "Orion needs a reset before the next run."))
         pair.bevo.hold(.armed, by: "sam")
         pair.bevo.fault = 0
@@ -453,8 +522,21 @@ struct ScreenTests {
         let list = try #require(header.firstMatch(of: /kFaultNames = \{([^}]*)\}/)).1
         #expect(list.matches(of: /"([A-Z_]+)"/).map { String($0.1) } == Screen.faults.map(\.0))
         #expect(Screen.faultName(255) == "UNKNOWN" && Screen.fault(255) == nil && Screen.fault(0) == nil)
-        #expect(Screen.fault(12)?.sentence == "Orion reports a fault (CODE 12).")
+        #expect(Screen.fault(12)?.sentence == "Orion reports an unknown fault. Fault\u{A0}12.")
         #expect(Screen.faults.dropFirst().allSatisfy { !$0.1.isEmpty })
+    }
+
+    /// iOS does not open the app after the end of its build.
+    @Test(arguments: [
+        (48.1, nil), (48, "App ends Sat"), (24, "App ends Fri"), (12.1, "App ends Fri"),
+        (11.9, "App ends today"), (0.1, "App ends today"), (0, "Update the app"), (-100, "Update the app"),
+    ])
+    func theMainScreenWarns2DaysBeforeTheEndOfTheBuild(hours: Double, text: String?) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        calendar.locale = Locale(identifier: "de_DE")
+        let noon = Date(timeIntervalSince1970: 1_798_113_600)  // Thursday, 2026-12-24 12:00
+        #expect(Screen.appEnds(noon + hours * 3600, now: noon, calendar: calendar) == text)
     }
 
     /// An old state never looks newer than it is.

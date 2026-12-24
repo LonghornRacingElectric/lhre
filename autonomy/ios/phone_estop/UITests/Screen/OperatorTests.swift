@@ -58,7 +58,7 @@ final class OperatorTests: AppTestCase {
         bevo.setAnswers(false)
         expectState("No link")
         expect(note, "Stop the car another way.")
-        expect(detail, "Orion should stop by itself, but this phone cannot see it.")
+        expect(detail, "Press STOP too. Orion should stop by itself, but this phone cannot see it.")
         expectStopNote("May not reach Orion")
         XCTAssertFalse(arm.exists || go.exists)
         stop.tap()
@@ -117,6 +117,36 @@ final class OperatorTests: AppTestCase {
         XCTAssertFalse(go.exists)
         bevo.change { $0.relay = .closed }
         XCTAssert(go.waitForExistence(timeout: 5))
+    }
+
+    /// A Stop leaves the mission in EMERGENCY, and Arm does not reset it.
+    func testItAsksForAResetBeforeTheArm() {
+        launch()
+        let hint = app.staticTexts["hint"]
+        expectState("Stopped")
+        XCTAssertFalse(hint.exists)
+        bevo.change { $0.mission = .emergency }
+        expect(hint, "Reset Orion before you arm.")
+        XCTAssertLessThanOrEqual(arm.frame.maxY, hint.frame.minY)
+        XCTAssertLessThanOrEqual(hint.frame.maxY, stop.frame.minY)
+        bevo.change { $0.mission = .unknown; $0.relay = .unknown }
+        expect(hint, "Look at Orion before you arm.")
+        slideArm()  // The operator decides.
+        expectState("Armed")
+        XCTAssertFalse(hint.exists)
+    }
+
+    /// After its end, iOS does not open the app, so the main screen says it before.
+    func testTheMainScreenWarnsBeforeTheEndOfTheBuild() {
+        let label = app.staticTexts["phone"]
+        launch(environment: ["ESTOP_ENDS_IN_HOURS": "49"])
+        expectState("Stopped")
+        XCTAssertFalse(label.exists)
+        launch(environment: ["ESTOP_ENDS_IN_HOURS": "47"])
+        XCTAssert(label.waitForExistence(timeout: 5))
+        XCTAssert(label.label.hasPrefix("App ends "), label.label)
+        launch(conditions: "bad", environment: ["ESTOP_ENDS_IN_HOURS": "-1"])
+        expect(label, "Phone too hot\nUpdate the app")
     }
 
     // MARK: - Stop is everywhere
@@ -194,8 +224,21 @@ final class OperatorTests: AppTestCase {
         XCTAssert(sheet.waitForExistence(timeout: 20))
         sleep(1)
         XCTAssertEqual(stop.frame, place)
+        // STOP covers the lower part of the sheet. The ways to send and the way out are above it.
+        let close = app.buttons["header.closeButton"], ways = app.cells
+        XCTAssert(isClear(close), sheet.debugDescription)
+        XCTAssertGreaterThan(ways.count, 0)
+        for way in ways.allElementsBoundByIndex where !way.frame.isEmpty {
+            XCTAssertLessThanOrEqual(way.frame.maxY, place.minY, way.label)
+        }
+        close.tap()
+        XCTAssert(sheet.waitForNonExistence(timeout: 5))
+        app.buttons["share"].tap()
+        XCTAssert(sheet.waitForExistence(timeout: 20))
+        sleep(1)
         stop.tap()
-        sleep(0.5)
+        XCTAssert(sheet.waitForNonExistence(timeout: 5), "the operator cannot see the answer to STOP")
+        expectState("Stopped")
         XCTAssertEqual(kinds, [.hello, .stop, .hello, .stop, .hello])
     }
 
@@ -298,10 +341,12 @@ final class OperatorTests: AppTestCase {
     /// The main screen says it, because an operator in Guided Access may never open Setup.
     func testAPhoneWithNoKeySaysSo() {
         launch(environment: ["ESTOP_NO_KEY": "1"])
-        let why = "This phone has no key. Start the app again (keychain\u{A0}-25308)."
+        let why = "This phone has no key (keychain\u{A0}-25308)."
         expect(line, why)
         XCTAssertEqual(state.label, "No link")
-        expectStopNote("STOP cannot leave this phone")
+        expectStopNote("This phone cannot send a STOP")
+        XCTAssertEqual(note.label, "Stop the car another way.")
+        XCTAssertEqual(detail.label, "Start the app again.")
         stop.tap()
         expectState("Not sent")
         XCTAssertEqual(line.label, why)
@@ -312,7 +357,7 @@ final class OperatorTests: AppTestCase {
 
     func testWithNoAddressAStopWaits() {
         launch(address: "", port: 0)
-        expect(line, "No BEVO address.")
+        expect(line, "No address for Orion.")
         stop.tap()
         expectState("Not sent")
         // The Stop goes on when the operator corrects the address.

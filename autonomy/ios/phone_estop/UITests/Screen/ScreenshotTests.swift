@@ -91,7 +91,7 @@ final class ScreenshotTests: AppTestCase {
         bevo.change { $0.mission = .driving }
         expectState("Driving")
         bevo.setAnswers(false)
-        expect(detail, "Orion should stop by itself, but this phone cannot see it.")
+        expect(detail, "Press STOP too. Orion should stop by itself, but this phone cannot see it.")
         try shot("14_no-link_feed-over")
         stop.tap()
         try shot("15_stop-sent")
@@ -101,7 +101,7 @@ final class ScreenshotTests: AppTestCase {
         bevo.setAnswers(true)
         expectState("Stopped")
         bevo.change { $0.stopCar(.linkLost, by: "ana"); $0.stateByYou = true }
-        expect(line, "This phone lost the link.")
+        expect(line, "The link was lost. It is back now.")
         try shot("16_link-lost")
         bevo.change { $0.hold(.armed, by: "sam"); $0.canArm = false; $0.mission = .ready }
         expectState("Armed")
@@ -113,9 +113,20 @@ final class ScreenshotTests: AppTestCase {
         expectState("Stopping")
         try shot("17_drove-without-a-go")
         bevo.change { $0.mission = .emergency }
+        // BEVO accepts an Arm again when the link is steady for 2 s.
         bevo.change { $0.stopCar(.clock); $0.fault = 200 }
-        expect(line, "BEVO had a clock error.")
+        expect(line, "Orion had a clock error.")
         try shot("18_clock-error")
+        bevo.change { $0.canArm = true }
+        XCTAssert(arm.waitForExistence(timeout: 5))
+        try shot("18_clock-error-after-2-s")
+
+        launch(more: more, environment: ["ESTOP_ENDS_IN_HOURS": "0.01"])
+        expectState("Stopped")
+        try shot("18_app-ends")
+        launch(conditions: "bad", more: more, environment: ["ESTOP_ENDS_IN_HOURS": "47"])
+        expectState("Stopped")
+        try shot("18_app-ends_bad-phone")
 
         launch(more: more, environment: ["ESTOP_NO_KEY": "1"])
         try shot("19_no-key")

@@ -14,7 +14,11 @@ as the only way to stop a car. See [what is not tested](#not-tested).
 The screen shows the state of the car, and one thing to do next. **STOP** is
 always at the bottom, in the same place, also over the setup screen and over
 the share sheet of iOS. Each part of the screen keeps its place. Only the color,
-the words and the control change.
+the words and the control change. A notice or a fault takes the place of the picture
+of the car.
+
+The main screen says "Orion" for the car and its computer. Only the setup screen and
+this page also use BEVO, the computer on Orion that stops the car.
 
 | Control | How it works |
 | --- | --- |
@@ -47,10 +51,13 @@ symbol.
 | `Not sent` | No Stop left the phone. The next line says why, for example that the phone has no key |
 | `No link` | The last answer is too old. The next line says what the app last saw, and when. The mission and the relay are Unknown |
 | `Stop the car another way.` | A Stop shows no effect after 1 s, it did not leave the phone, or the link broke while the car could move |
+| `Press STOP too.` | The link broke while the car was armed or in Go. The app repeats a Stop until BEVO answers, so it can still arrive |
 | `Orion should stop by itself, but this phone cannot see it.` | This phone had control, and BEVO cannot have a new proof from it. It does not say that the car stopped |
 | `Orion drove without a Go from a phone.` | The car started to drive in Armed, and no phone gave Go. BEVO stopped it |
 | `Waiting for the relay to close.` | The mission is Ready, but the car cannot move while the relay is Open |
-| `You cannot arm yet.` | The link is not steady yet. If it stays, the car drove at its last report and then became silent. BEVO refuses an Arm until the car reports another mission |
+| `Reset Orion before you arm.` | The mission is Emergency. BEVO accepts an Arm, but the mission manager waits for a reset. So the slider stays |
+| `Look at Orion before you arm.` | The car does not report its mission or its relay. Nobody measured whether it stands still |
+| `You cannot arm yet.` | The next line gives the reason. A new link must be steady for 2 s, also after a clock error of BEVO. Or the car drove at its last report and then became silent. Then BEVO refuses an Arm until the car reports another mission |
 | `Orion did not answer.` | An Arm or a Go got no answer in 2 s. BEVO can have it, so look at the car |
 
 The line below STOP says whether STOP can arrive, or what BEVO said about it:
@@ -60,7 +67,7 @@ The line below STOP says whether STOP can arrive, or what BEVO said about it:
 | `Connected to Orion` | BEVO answers this phone now |
 | `Stop received` | BEVO answered this Stop. It does not say that the car stands still |
 | `Not confirmed`, `May not reach Orion` | BEVO did not answer this Stop, or it does not answer now |
-| `STOP cannot leave this phone`, `STOP did not leave this phone` | The phone cannot send. The screen says why |
+| `This phone cannot send a STOP`, `STOP did not leave this phone` | The phone cannot send. The screen says why |
 
 ## Behavior of the phone
 
@@ -73,6 +80,9 @@ The line below STOP says whether STOP can arrive, or what BEVO said about it:
   brightness. After that, the app sets the old brightness again.
 - A white label at the top warns about a low battery, a hot phone and Low Power
   Mode. iOS can suspend an app on a phone that is too hot.
+- The same label warns 2 days before the end of the build, for example `App ends
+  today`. After the end, iOS does not open the app. If the phone also has a problem,
+  the label shows the worst one and the end. The setup screen shows all of them.
 - The setup screen has the address of BEVO, the key of this phone, a checklist,
   the logs and the end date of the build. It closes while a phone has the car
   armed, so each phone shows the car. Its Debug screen has the link numbers:
@@ -192,7 +202,8 @@ leave. Send us these numbers from a real phone.
 
 The app writes one file for each session, in the phone's half of the
 [#200 log](../../docs/plans/phone-estop-protocol.md#logs-for-200). Each line is
-one JSON record. The setup screen shares the files. The app keeps the newest 30.
+one JSON record. The setup screen shares the files. Its share sheet opens at full
+height, because STOP covers the lower part. The app keeps the newest 30.
 `t_ns` is the phone's own clock. It does not agree with the clock of BEVO.
 
 ## Folders
@@ -231,3 +242,5 @@ render of the team's 3D model of Orion.
   ([results](../../docs/plans/phone-estop-protocol.md#not-proven-yet)).
 - TestFlight. The app has no signing team yet. TestFlight does not tell an app
   its end date, so the app then shows 90 days after the build.
+- AirDrop from the share sheet. The simulator does not have it. Save to Files
+  works there.

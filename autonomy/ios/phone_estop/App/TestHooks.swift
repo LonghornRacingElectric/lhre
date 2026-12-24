@@ -15,6 +15,10 @@ enum TestHooks {
             : Conditions(battery: 82, isGuidedAccess: true, hasTailscale: true)
     }
 
+    /// The build ends this many hours after the start of the app.
+    static let expiry = environment["ESTOP_ENDS_IN_HOURS"].flatMap(Double.init)
+        .map { Date.now.addingTimeInterval($0 * 3600) }
+
     /// The keychain or the Secure Enclave does not give the key.
     static func failKey() throws {
         if environment["ESTOP_NO_KEY"] != nil { throw SendError("keychain\u{A0}-25308") }
@@ -29,6 +33,7 @@ enum TestHooks {
     }
 #else
     static let conditions: Conditions? = nil
+    static let expiry: Date? = nil
     static func failKey() throws {}
     static func freeze(while holdsCar: Bool) {}
 #endif

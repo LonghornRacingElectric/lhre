@@ -20,7 +20,7 @@ final class EndToEndTests: AppTestCase {
         app.buttons["setup"].tap()
         try bench("pair ana \(app.staticTexts["public_key"].label)")
         app.buttons["done"].tap()
-        expect(line, "BEVO on the car restarted.", within: 8)
+        expect(line, "The computer on Orion restarted.", within: 8)
 
         slideArm()
         expectState("Armed")
@@ -48,13 +48,13 @@ final class EndToEndTests: AppTestCase {
         expectState("Armed")
         try bench("mute 3")
         expectState("No link")
-        expect(detail, "Orion should stop by itself, but this phone cannot see it.")
-        expect(line, "This phone lost the link.", within: 8)
+        expect(detail, "Press STOP too. Orion should stop by itself, but this phone cannot see it.")
+        expect(line, "The link was lost. It is back now.", within: 8)
 
         slideArm()
         expectState("Armed")
         try bench("restart")
-        expect(line, "BEVO on the car restarted.", within: 8)
+        expect(line, "The computer on Orion restarted.", within: 8)
 
         slideArm()
         expectState("Armed")

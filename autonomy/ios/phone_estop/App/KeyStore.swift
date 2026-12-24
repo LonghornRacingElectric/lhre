@@ -23,7 +23,7 @@ enum KeyStore {
             // Do not make a new key here: BEVO would not know it, and the operator
             // would not know why. The screen shows the error.
             let why = (error as? SendError)?.text ?? "\(error)"
-            return NoKey(why: "This phone has no key. Start the app again (\(why))")
+            return NoKey(why: "This phone has no key (\(why))")
         }
     }
 

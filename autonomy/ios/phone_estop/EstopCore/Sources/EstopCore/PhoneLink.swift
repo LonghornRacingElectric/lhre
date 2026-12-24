@@ -15,7 +15,7 @@ public struct SendError: Error, Equatable {
 /// Used before the operator enters the address of BEVO. Each send fails.
 public final class NoTransport: Transport {
     public init() {}
-    public func send(_ data: Data) throws { throw SendError("No BEVO address") }
+    public func send(_ data: Data) throws { throw SendError("No address for Orion") }
     public func receive() -> Data? { nil }
 }
 

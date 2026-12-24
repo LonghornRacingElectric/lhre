@@ -39,9 +39,12 @@ struct MainView: View {
         GeometryReader { proxy in
             let size = proxy.size, k = Theme.scale(size), field = Field(screen)
             ZStack(alignment: .topLeading) {
-                // An overlay, because the car is wider than the screen.
+                // An overlay, because the car is wider than the screen. The card would leave
+                // only pieces of it.
                 FieldView(field: field)
-                    .overlay(alignment: .topLeading) { CarImage(isGhost: field == .noLink) }
+                    .overlay(alignment: .topLeading) {
+                        if screen.banner == nil, screen.fault == nil { CarImage(isGhost: field == .noLink) }
+                    }
                 Header(conditions: conditions, openSetup: openSetup)
                 Headline(text: screen.title, width: size.width / k - 44)
                 Facts(screen: screen)
@@ -69,6 +72,16 @@ struct MainView: View {
             ActionView(action: screen.action, arm: arm, go: go)
                 .padding(.leading, Theme.margin * k)
                 .padding(.top, Theme.controlTop * k)
+            if let hint = screen.hint {
+                let top = Theme.controlTop + Theme.controlHeight
+                Text(hint)
+                    .font(Face.text.fixed(19.5 * k))
+                    .accessibilityIdentifier("hint")
+                    // In the middle of the space between the control and STOP.
+                    .frame(width: size.width,
+                           height: size.height - (Theme.sheetTop + top + Theme.stopHeight) * k)
+                    .offset(y: top * k)
+            }
         }
         .foregroundStyle(Theme.ink)
         .frame(width: size.width, height: size.height - Theme.sheetTop * k)
@@ -191,9 +204,15 @@ private struct PhoneWarning: View {
             }
             .padding(.leading, 10 * k)
             .padding(.trailing, 12 * k)
-            .frame(height: Theme.headerHeight * k)
+            // The font has more empty space above its letters than below them.
+            .padding(.top, 4 * k)
+            .padding(.bottom, 7 * k)
+            .frame(minHeight: Theme.headerHeight * k)
+            .fixedSize()
             .foregroundStyle(Theme.ink)
             .background(Theme.paper, in: .rect(cornerRadius: 15 * k))
+            // Two lines are higher than the setup button. The middle of both is the same.
+            .frame(height: Theme.headerHeight * k)
         }
     }
 }
@@ -306,7 +325,7 @@ private struct Card: View {
                         }
                     } else if let fault {
                         Text(title: fault.words + ".", 20 * k, -0.03).accessibilityIdentifier("fault")
-                        Text("Fault \(fault.name)").font(detail).foregroundStyle(Theme.soft)
+                        Text(fault.code).font(detail).foregroundStyle(Theme.soft)
                     }
                 }
                 .lineSpacing(0.6 * k)

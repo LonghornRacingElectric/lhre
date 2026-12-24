@@ -21,9 +21,10 @@ struct EndToEndTests {
     }
 
     @Test func armGoAndStop() throws {
-        try wait("the first answer") { link.screen().line == "BEVO on the car restarted." }
+        try wait("the first answer") { link.screen().line == "The computer on Orion restarted." }
         #expect(link.screen().title == "Stopped")
-        #expect(link.screen().note?.title == "You cannot arm yet.")
+        #expect(link.screen().note == Screen.Message(
+            "You cannot arm yet.", "The link must be steady for 2 s first."))
         try arm()
         #expect(link.screen().note?.title == "Waiting for Orion to be ready.")
         try wait("a second of heartbeats", 1) { false }
@@ -65,6 +66,8 @@ struct EndToEndTests {
         #expect(link.logic.status?.flags.contains(.canArm) == false)
         try bench.control("mission UNKNOWN")
         try wait("Stop is on") { link.screen().title == "Stop is on" }
+        #expect(link.screen().note == Screen.Message(
+            "You cannot arm yet.", "At its last report, Orion was driving. It must report again."))
         #expect(link.logic.status?.flags.contains(.canArm) == false)
         try bench.control("mission EMERGENCY")
         try arm()
@@ -88,7 +91,7 @@ struct EndToEndTests {
         try wait("the end of the feed") { link.screen().note == ScreenTests.feedIsOver }
         #expect(link.logic.mode == .holding)  // it cannot know more, so it goes on
         try wait("the link") { link.screen().title == "Stopped" }
-        #expect(link.screen().line == "This phone lost the link.")
+        #expect(link.screen().line == "The link was lost. It is back now.")
         #expect(link.logic.mode == .idle)
         try wait("a second of nothing", 1) { false }
         #expect(link.screen().title == "Stopped")
@@ -100,7 +103,7 @@ struct EndToEndTests {
     @Test func aRestartOfTheCheckerLatchesStop() throws {
         try arm()
         try bench.control("restart")
-        try wait("the restart") { link.screen().line == "BEVO on the car restarted." }
+        try wait("the restart") { link.screen().line == "The computer on Orion restarted." }
         #expect(link.logic.mode == .idle)
         try arm()
     }

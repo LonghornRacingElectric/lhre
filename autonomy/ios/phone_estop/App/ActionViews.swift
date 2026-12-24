@@ -77,6 +77,9 @@ private struct SlideToArm: View {
                 if offset > 0, !isAtEnd {
                     Capsule(style: .circular).fill(Theme.trail).frame(width: knob + inset + offset)
                 }
+                if !isAtEnd {
+                    Capsule(style: .circular).strokeBorder(Theme.outline, lineWidth: 2 * k)
+                }
                 label(isAtEnd: isAtEnd, left: inset + offset, right: proxy.size.width - knob - offset)
                 Image(systemName: "arrow.right")
                     .font(.system(size: 29 * k, weight: .medium))

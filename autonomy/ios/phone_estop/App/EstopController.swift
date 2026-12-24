@@ -167,7 +167,8 @@ final class EstopController {
     private func readConditions() {
         guard link.now - conditionsRead >= .ms(1000) else { return }
         conditionsRead = link.now
-        let new = TestHooks.conditions ?? Conditions.read(isOnCall: calls?.isOnCall ?? false)
+        var new = TestHooks.conditions ?? Conditions.read(isOnCall: calls?.isOnCall ?? false)
+        new.appEnds = BuildInfo.expiry.flatMap { Screen.appEnds($0.date, now: .now) }
         if new.summary != conditions.summary {
             log?.append([LogRecord(.conditions, at: link.now, text: new.summary)])
         }

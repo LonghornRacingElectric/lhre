@@ -530,6 +530,12 @@ relay before a Go.
   `Armed` or `Go`. Show `Press STOP. Orion needs a reset before the next run.` The
   mission stays `EMERGENCY` after a Stop, so the right order is Stop, reset, Arm, Go.
   An Arm before the reset shows this headline.
+- BEVO accepts an Arm in `EMERGENCY`, so in `STOPPED` show `Reset Orion before you
+  arm.` next to the control. If the mission and the relay are both unknown, show
+  `Look at Orion before you arm.`
+- If BEVO does not accept an Arm from this phone (`flags`, bit 1), say why. The link
+  must be steady for `settle_ms`, or the car reported `DRIVING` and then became
+  silent. Give only the reason that applies.
 - Below the Stop button, show whether BEVO answers now. If it does not answer, a
   Stop may not arrive.
 - If a packet cannot leave the phone, show the reason. A Stop that did not leave
@@ -565,6 +571,9 @@ time since the phone sent that packet.
 | At most `max_age_ms` | The state, the reason, and the car's mission, relay and fault. The link numbers can be on another screen |
 | More than `max_age_ms` | `No link`, and one line with the last state and its age, for example `Last seen driving, 3 s ago.` The mission and the relay are `Unknown`. Never show an old value as current |
 | `max_age_ms` after the last status arrived | On the active phone also: `Orion should stop by itself, but this phone cannot see it.` BEVO cannot have a newer proof by then. Do not show "the car has stopped", because the phone cannot know that |
+
+If the car was in `ARMED` or `GO` at that time, also show `Stop the car another way.
+Press STOP too.` The phone repeats a Stop until BEVO answers, so it can still arrive.
 
 When the link returns, the status shows `STOPPED`, `LINK_LOST`. The operator
 must arm again **(a)**.

@@ -65,8 +65,8 @@ struct LinkTests {
         let link = PhoneLink(signer: Pair.signer, session: 5, transport: NoTransport())
         link.tick()
         #expect(link.screen().title == "No link")
-        #expect(link.screen().line == "No BEVO address.")
-        #expect(link.screen().note?.title == "Enter the address of BEVO.")
+        #expect(link.screen().line == "No address for Orion.")
+        #expect(link.screen().note?.title == "Enter the address of Orion.")
         link.pressStop()
         #expect(link.screen().title == "Not sent")
     }

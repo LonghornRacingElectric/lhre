@@ -43,7 +43,9 @@ public struct Screen: Equatable, Sendable {
         public let words: String
         /// The name in lhr_safety, for the person who looks for the cause.
         public let name: String
-        public var sentence: String { "\(words) (\(name))." }
+        public var sentence: String { "\(words). \(code)" }
+        /// Each screen writes the name in this way, on one line.
+        public var code: String { "Fault\u{A0}\(name)." }
     }
 
     public var look: Look
@@ -57,6 +59,8 @@ public struct Screen: Equatable, Sendable {
     public var banner: Message?
     public var fault: Fault?
     public var action: Action
+    /// What the operator must do before the Arm that `action` offers.
+    public var hint: String?
     /// Whether BEVO answers this phone now. Until it does, a Stop may not arrive.
     public var stopReady: Bool
     public var stopNote: String
@@ -106,12 +110,13 @@ public struct Screen: Equatable, Sendable {
         if let status, isLive { link = Self.link(status, numbers) }
         banner = logic.notice.flatMap(Self.banner)
         action = Self.action(logic, look: look, sendError: sendError, sentSincePress: sentSincePress, now)
+        if case .arm = action { hint = status.flatMap(Self.hint) }
 
         // Whether a press now can arrive, or what BEVO said about the last one.
         if logic.mode == .stopping {
             stopNote = sentSincePress ? "Not confirmed" : "STOP did not leave this phone"
         } else if !isLive {
-            stopNote = sendError == nil ? "May not reach Orion" : "STOP cannot leave this phone"
+            stopNote = sendError == nil ? "May not reach Orion" : "This phone cannot send a STOP"
         } else if case .stopConfirmed = logic.notice {
             // The words do not say that the car stopped. Nobody here knows.
             stopNote = "Stop received"
@@ -151,7 +156,8 @@ public struct Screen: Equatable, Sendable {
             default: "Waiting for Orion to drive."
             }
         }
-        let why = reason(status)
+        // The phones that also pressed STOP would push the car out of the two lines.
+        let why = reason(status, withPhones: !carMayMove)
         if carMayMove {
             let isDriving = status.mission == .driving
             // The operator knows about the own press, so the car comes first.
@@ -175,7 +181,7 @@ public struct Screen: Equatable, Sendable {
             ? "This phone gave up control." : "\(status.stateBy) has control."
     }
 
-    private static func reason(_ status: StatusPacket) -> String {
+    private static func reason(_ status: StatusPacket, withPhones: Bool) -> String {
         let isYou = status.flags.contains(.stateByYou)
         // BEVO names the first phone and counts all of them.
         let more = status.stopCount < 2 ? "" : " and \(status.stopCount - 1) more"
@@ -183,12 +189,18 @@ public struct Screen: Equatable, Sendable {
         let name = isYou ? "You" : status.stateBy
         switch status.reason {
         case .stop: return "\(name)\(more)\(phones) pressed STOP."
-        case .linkLost: return isYou ? "This phone lost the link." : "\(name) lost the link."
+        // This phone reads a new status, so its own link is back.
+        case .linkLost: return isYou ? "The link was lost. It is back now." : "\(name) lost the link."
         case .noGo: return "Orion drove without a Go from a phone."
         case .boot, .clock:
-            let why = status.reason == .boot ? "BEVO on the car restarted." : "BEVO had a clock error."
+            let why = status.reason == .boot
+                ? "The computer on Orion restarted." : "Orion had a clock error."
+            guard withPhones, status.stopCount > 0 else { return why }
             // BEVO can still name a phone that pressed Stop before it.
-            return status.stopCount == 0 ? why : "\(why) \(name)\(more) also pressed STOP."
+            let phones = "\(name)\(more) also pressed STOP."
+            // The line has space for about 70 characters.
+            return status.reason == .boot && why.count + phones.count > 64
+                ? "Orion restarted. \(phones)" : "\(why) \(phones)"
         }
     }
 
@@ -247,12 +259,12 @@ public struct Screen: Equatable, Sendable {
 
     static func faultName(_ code: UInt8) -> String {
         if code == Wire.unknown8 { return "UNKNOWN" }
-        return Int(code) < faults.count ? faults[Int(code)].0 : "CODE \(code)"
+        return Int(code) < faults.count ? faults[Int(code)].0 : "\(code)"
     }
 
     static func fault(_ code: UInt8) -> Fault? {
         guard code != 0, code != Wire.unknown8 else { return nil }
-        let words = Int(code) < faults.count ? faults[Int(code)].1 : "Orion reports a fault"
+        let words = Int(code) < faults.count ? faults[Int(code)].1 : "Orion reports an unknown fault"
         return Fault(words: words, name: faultName(code))
     }
 
@@ -285,10 +297,7 @@ public struct Screen: Equatable, Sendable {
         case (.going, _): return .note(Message(title: "Waiting for Orion to start."))
         case (_, .stopped):
             if logic.canArm(at: now) { return .arm(epoch: status.epoch) }
-            return .note(logic.block == .onCall
-                ? Message(title: "End the call to arm.", detail: "A phone on a call cannot have control.")
-                : Message(title: "You cannot arm yet.",
-                          detail: "Orion needs a steady link and must not be driving."))
+            return .note(noArmNote(logic, status))
         case (.holding, .armed):
             guard logic.canGo(at: now) else {
                 return .note(Message(title: "Waiting for Orion to be ready.",
@@ -305,13 +314,37 @@ public struct Screen: Equatable, Sendable {
         }
     }
 
+    /// The mission manager leaves EMERGENCY only after a reset, and nobody measured a car
+    /// that does not report. BEVO accepts an Arm in both cases.
+    private static func hint(_ status: StatusPacket) -> String? {
+        if status.mission == .emergency { return "Reset Orion before you arm." }
+        return isUnseen(status) ? "Look at Orion before you arm." : nil
+    }
+
+    /// The one reason why BEVO or this phone does not allow an Arm now. A car that reports
+    /// driving or a closed relay has its own screen.
+    private static func noArmNote(_ logic: PhoneLogic, _ status: StatusPacket) -> Message {
+        if logic.block == .onCall {
+            return Message(title: "End the call to arm.", detail: "A phone on a call cannot have control.")
+        }
+        let why = if logic.block == .notInFront {
+            "This app is not in front."
+        } else if status.mission == .unknown, logic.lastMission == .driving {
+            "At its last report, Orion was driving. It must report again."
+        } else {
+            "The link must be steady for 2 s first."
+        }
+        return Message(title: "You cannot arm yet.", detail: why)
+    }
+
     private static let repeats = Message(title: "Watch the car.",
                                          detail: "This phone repeats STOP until Orion answers.")
 
     /// This phone sent a Go and BEVO took it.
     private static func goNote(_ mission: Mission) -> Message {
         switch mission {
-        case .finished: Message(title: "Press STOP to end the run.", detail: "For the next run, arm again.")
+        case .finished: Message(title: "Press STOP.", detail: "Orion can still move until you do. "
+                                + "Arm again for the next run.")
         case .driving, .unknown: Message(title: "Keep this app open.", detail: "If you leave it, Orion stops.")
         default: Message(title: "Orion can drive off now.",
                          detail: "If it does not, press STOP and arm it again.")
@@ -332,12 +365,13 @@ public struct Screen: Equatable, Sendable {
                                    _ now: Nanoseconds) -> Message {
         if let sendError {
             // The words of NoTransport.
-            if sendError == "No BEVO address" {
-                return Message(title: "Enter the address of BEVO.",
+            if sendError == "No address for Orion" {
+                return Message(title: "Enter the address of Orion.",
                                detail: "Open the setup screen at the top right.")
             }
-            return Message(title: "STOP cannot leave this phone.",
-                           detail: "Use another way to stop the car.", isLoud: true)
+            // The words of NoKey.
+            return Message(title: warning.title, detail: sendError.hasPrefix("This phone has no key")
+                           ? "Start the app again." : "Check the network of this phone.", isLoud: true)
         }
         guard let status = logic.status else {
             // BEVO does not answer a phone that it does not know, for example after a new
@@ -352,9 +386,13 @@ public struct Screen: Equatable, Sendable {
                           detail: "If the car moves, stop it another way.")
         }
         // BEVO cannot feed for this phone any more. That is not a proof that the car stops.
-        return Message(title: "Stop the car another way.", detail: logic.feedIsOver(at: now)
-            ? "Orion should stop by itself, but this phone cannot see it."
-            : "STOP may not get through.", isLoud: true)
+        let isOver = logic.feedIsOver(at: now)
+        let over = "Orion should stop by itself, but this phone cannot see it."
+        // A new STOP repeats until BEVO answers, so it can still arrive.
+        let detail = status.state == .stopped || logic.mode == .stopping
+            ? isOver ? over : "STOP may not get through."
+            : "Press STOP too. " + (isOver ? over : "It may not get through.")
+        return Message(title: warning.title, detail: detail, isLoud: true)
     }
 
     // MARK: - The result of a press
@@ -392,6 +430,17 @@ public struct Screen: Equatable, Sendable {
         }
     }
 
+    /// The warning about the end of this build, from 2 days before it. After the end, iOS
+    /// does not open the app.
+    public static func appEnds(_ end: Date, now: Date, calendar: Calendar = .current) -> String? {
+        guard end.timeIntervalSince(now) <= 2 * 86_400 else { return nil }
+        if end <= now { return "Update the app" }
+        if calendar.isDate(end, inSameDayAs: now) { return "App ends today" }
+        var english = calendar
+        english.locale = Locale(identifier: "en_US")
+        return "App ends \(english.shortWeekdaySymbols[calendar.component(.weekday, from: end) - 1])"
+    }
+
     /// Whole seconds, then minutes, both rounded up. An old state must not look newer
     /// than it is.
     static func duration(_ time: Nanoseconds) -> String {
@@ -410,12 +459,12 @@ extension Screen {
     /// For the previews of the views, which have no link.
     public init(look: Look, title: String, line: String, mission: String = "Unknown",
                 relay: String = "Unknown", badValues: Set<String> = [], banner: Message? = nil,
-                fault: Fault? = nil, action: Action, stopNote: String = "Connected to Orion",
+                fault: Fault? = nil, action: Action, hint: String? = nil, stopNote: String = "Connected to Orion",
                 holdsCar: Bool = false) {
         (self.look, self.title, self.line) = (look, title, line)
         values = [Value(name: "Mission", text: mission, isBad: badValues.contains("Mission")),
                   Value(name: "Relay", text: relay, isBad: badValues.contains("Relay"))]
-        (self.banner, self.fault, self.action) = (banner, fault, action)
+        (self.banner, self.fault, self.action, self.hint) = (banner, fault, action, hint)
         stopReady = look != .noLink
         self.stopNote = stopNote
         stopNoteIsBad = [.noLink, .unconfirmed].contains(look)

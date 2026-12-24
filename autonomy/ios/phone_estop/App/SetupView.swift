@@ -54,6 +54,7 @@ struct SetupView: View {
                     Keypad(hasDot: field == .address, type: type)
                 }
             }
+            .environment(\.scale, k)
         }
         .background(Theme.mist)
     }
@@ -90,7 +91,7 @@ struct SetupView: View {
                 .buttonStyle(PillStyle())
                 .accessibilityIdentifier("save")
             }
-            Hint("Use the Tailscale address of BEVO. Names do not work.")
+            Hint("BEVO is the computer on Orion that stops the car. Use its Tailscale address. Names do not work.")
         }
     }
 
@@ -138,7 +139,7 @@ struct SetupView: View {
         Panel("This build") {
             Row(name: "Version", value: BuildInfo.version)
             if let expiry = BuildInfo.expiry {
-                Row(name: expiry.isExact ? "Stops working on" : "Stops working on or after",
+                Row(name: expiry.isExact ? "Ends on" : "Ends on or after",
                     value: expiry.date.formatted(date: .abbreviated, time: .omitted))
             }
             Hint("For tests and demos of Orion only. This is not the competition stop system.")
@@ -157,7 +158,7 @@ private struct PhoneKey: View {
 
     var body: some View {
         Panel("This phone") {
-            Hint("Phone ID. Compare all 16 digits.")
+            Hint("Phone ID. Compare all 16 characters with the ID that BEVO shows for this phone.")
             Text(groups)
                 .font(.title2.weight(.bold).monospaced())
                 .minimumScaleFactor(0.5)
@@ -179,7 +180,7 @@ private struct PhoneKey: View {
                 .minimumScaleFactor(0.4)
                 .accessibilityLabel(signer.publicKey.hex)
                 .accessibilityIdentifier("public_key")
-            ShareLink(item: signer.publicKey.hex) { Text("Send the public key") }
+            ShareButton(title: "Send the public key", items: [signer.publicKey.hex])
                 .buttonStyle(PillStyle())
             Hint("Key: \(PhoneSigner.keyPlace)")
         }
@@ -216,10 +217,12 @@ private struct Checklist: View {
     var body: some View {
         let phone = controller.conditions
         Panel("Before each run") {
+            Text("Do these yourself:")
             Check(isOK: nil, good: "Press STOP and look for “Stop received”", bad: "",
                   help: "Do this on each phone.")
             Check(isOK: nil, good: "Turn on a Focus that blocks calls", bad: "",
                   help: "The app cannot see this.")
+            Text("The app checks these:").padding(.top, 6)
             Check(isOK: controller.screen.stopReady, good: "BEVO answers", bad: "BEVO does not answer",
                   help: "Check the address, Tailscale and the key list on BEVO.")
             Check(isOK: phone.hasTailscale, good: "Tailscale is on", bad: "Tailscale is off",
@@ -264,7 +267,7 @@ private struct Check: View {
 
     private var symbol: String {
         isOK.map { $0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill" }
-            ?? "smallcircle.filled.circle"
+            ?? "hand.point.right.fill"
     }
     private var label: String { isOK.map { $0 ? "OK" : "Not OK" } ?? "Do this yourself" }
 }
@@ -277,10 +280,10 @@ private struct Logs: View {
     var body: some View {
         Panel("Logs") {
             if let newest = files.first {
-                ShareLink(item: newest) { Text("Share the newest log") }
+                ShareButton(title: "Share the newest log", items: [newest])
                     .buttonStyle(PillStyle())
                     .accessibilityIdentifier("share")
-                ShareLink(items: files) { Text("Share all logs (\(files.count))") }
+                ShareButton(title: "Share all logs (\(files.count))", items: files)
                     .buttonStyle(PillStyle.quiet)
             } else {
                 Hint("No logs")
@@ -290,6 +293,82 @@ private struct Logs: View {
             controller.flushLog()
             files = LogFile.files(in: LogFile.folder)
         }
+    }
+}
+
+/// Opens the share sheet of iOS at full height. `ShareLink` opens it at half height, and
+/// there STOP hides AirDrop, all the other ways to send and the button to close it.
+private struct ShareButton: View {
+    let title: String
+    let items: [Any]
+    @State private var presses = 0
+    @Environment(\.scale) private var k
+
+    var body: some View {
+        Button(title) { presses += 1 }
+            .background { SharePresenter(items: items, presses: presses, stopHeight: Theme.stopHeight * k) }
+    }
+}
+
+/// An empty view that presents the sheet at each press.
+private struct SharePresenter: UIViewControllerRepresentable {
+    final class Coordinator {
+        var presses = 0
+        weak var sheet: UIViewController?
+    }
+
+    let items: [Any]
+    let presses: Int
+    let stopHeight: CGFloat
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIViewController(context: Context) -> UIViewController { UIViewController() }
+
+    func updateUIViewController(_ empty: UIViewController, context: Context) {
+        guard context.coordinator.presses != presses else { return }
+        context.coordinator.presses = presses
+        let sheet = ShareSheet(items: items, stopHeight: stopHeight)
+        context.coordinator.sheet = sheet
+        empty.present(sheet, animated: true)
+    }
+
+    /// Setup closes after a Stop, and the sheet must not stay over the answer.
+    static func dismantleUIViewController(_ empty: UIViewController, coordinator: Coordinator) {
+        coordinator.sheet?.presentingViewController?.dismiss(animated: false)
+    }
+}
+
+/// iOS does not let an app set the height of its share sheet. So the sheet is inside this
+/// one, and all of it is above STOP.
+private final class ShareSheet: UIViewController {
+    private let content: UIActivityViewController
+    private let stopHeight: CGFloat
+
+    init(items: [Any], stopHeight: CGFloat) {
+        content = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        self.stopHeight = stopHeight
+        super.init(nibName: nil, bundle: nil)
+        sheetPresentationController?.detents = [.large()]
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .secondarySystemBackground
+        addChild(content)
+        view.addSubview(content.view)
+        content.didMove(toParent: self)
+        content.completionWithItemsHandler = { [weak self] _, _, _, _ in
+            self?.presentingViewController?.dismiss(animated: true)
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        content.view.frame = CGRect(x: 0, y: 0, width: view.bounds.width,
+                                    height: view.bounds.height - stopHeight)
     }
 }
 
@@ -339,17 +418,20 @@ struct Row: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline) { parts }
-            VStack(alignment: .leading, spacing: 0) { parts }
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text(name)
+                Spacer(minLength: 20)
+                number
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(name)
+                number
+            }
         }
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private var parts: some View {
-        Text(name)
-        Spacer(minLength: 0)
-        Text(value).font(Face.strong.scaled(19))
-    }
+    private var number: some View { Text(value).font(Face.strong.scaled(19)) }
 }
 
 /// A button as wide as its place, for a finger in a glove.

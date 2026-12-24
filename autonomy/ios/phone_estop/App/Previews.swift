@@ -54,7 +54,8 @@ extension Screen {
 #Preview("Stop is on") {
     Sample(screen: Screen(
         look: .stopped, title: "Stop is on",
-        line: "sam pressed STOP. Orion does not report. Look at the car.", action: .arm(epoch: 1)))
+        line: "sam pressed STOP. Orion does not report. Look at the car.", action: .arm(epoch: 1),
+        hint: "Look at Orion before you arm."))
 }
 
 #Preview("Stopped, with a fault") {
@@ -62,7 +63,8 @@ extension Screen {
         look: .stopped, title: "Stopped", line: "a-long-name-1234 and 2 more phones pressed STOP.",
         mission: "Emergency", relay: "Open", badValues: ["Mission"],
         banner: .init("Orion did not arm.", "The link is too new. Wait 2 s, then try again."),
-        fault: .init("The planner gets no new cones", "PERCEPTION_STALE"), action: .arm(epoch: 1)))
+        fault: .init("The planner gets no new cones", "PERCEPTION_STALE"), action: .arm(epoch: 1),
+        hint: "Reset Orion before you arm."))
 }
 
 #Preview("Armed, waiting") {
@@ -97,13 +99,18 @@ extension Screen {
     Sample(screen: .driving, conditions: Conditions(battery: 12, heat: .critical, isLowPower: true))
 }
 
+#Preview("Stopped, the build ends") {
+    Sample(screen: .stopped, conditions: Conditions(battery: 82, appEnds: "App ends today"))
+}
+
 #Preview("STOP pressed") { Sample(screen: .driving, isPressed: true) }
 
 #Preview("Finished") {
     Sample(screen: Screen(
         look: .finished, title: "Finished", line: "Orion reports the end of the run.",
         mission: "Finished", relay: "Closed",
-        action: .note(.init("Press STOP to end the run.", "For the next run, arm again.")),
+        action: .note(.init("Press STOP.",
+                            "Orion can still move until you do. Arm again for the next run.")),
         holdsCar: true))
 }
 
@@ -115,7 +122,7 @@ extension Screen {
 
 #Preview("Emergency") {
     Sample(screen: Screen(
-        look: .emergency, title: "Emergency", line: "The LiDAR sends no data (LIDAR_STALE).",
+        look: .emergency, title: "Emergency", line: "The LiDAR sends no data. Fault\u{A0}LIDAR_STALE.",
         mission: "Emergency", relay: "Closed", badValues: ["Mission"],
         action: .note(.init("Press STOP.", "Orion needs a reset before the next run.")), holdsCar: true))
 }
@@ -147,7 +154,8 @@ extension Screen {
 #Preview("No link") {
     Sample(screen: Screen(
         look: .noLink, title: "No link", line: "Last seen driving, 3\u{A0}s ago.",
-        action: .note(.init("Stop the car another way.", "STOP may not get through.", isLoud: true)),
+        action: .note(.init("Stop the car another way.", "Press STOP too. It may not get through.",
+                            isLoud: true)),
         stopNote: "May not reach Orion"))
 }
 #endif
