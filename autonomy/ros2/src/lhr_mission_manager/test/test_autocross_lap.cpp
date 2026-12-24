@@ -250,7 +250,8 @@ TEST(AutocrossLap, AStartThatIsNotOnTheCourseMovesOnlyALittle)
 TEST(AutocrossLap, EndsBesideAHairpinAtTheStart)
 {
   // The last hairpin ends 1 m before the start and the next one begins 11 m
-  // after it. The lane back is 9 m to the left.
+  // after it. The lane back is 9 m to the left. The lap is only 52 m long, so
+  // this also shows that a minimum distance does not lose the end of a lap.
   const std::vector<Piece> pieces = {
     straight(11.0), arc(kHairpinM, kPi), straight(12.0), arc(kHairpinM, kPi), straight(1.0)};
   const auto finish = drive(laps(pieces, 2));
@@ -289,6 +290,21 @@ TEST(AutocrossLap, ALaneInTheStartDirectionFarBesideTheStartIsNotTheFinish)
     const auto finish = drive(laps(pieces, 2));
     EXPECT_EQ(finish.end, End::FINISH);
     EXPECT_NEAR(past_start(finish, pieces), kAutocrossFinishM, 3.0 * kStepM);
+  }
+}
+
+TEST(AutocrossLap, ALaneAcrossTheFinishIsNotTheFinish)
+{
+  // After 270 degrees a lane comes in from the left, square to the start lane
+  // and 15 m ahead of the start. It turns back 9 m beside the start lane.
+  const std::vector<Piece> pieces = {
+    straight(80.0),       arc(10.0, kPi / 2.0), straight(30.0),        arc(10.0, kPi / 2.0),
+    straight(55.0),       arc(10.0, kPi / 2.0), straight(21.0),        arc(10.0, -kPi / 2.0),
+    straight(15.0),       arc(kHairpinM, kPi),  straight(10.0)};
+  for (const auto & course : {pieces, mirrored(pieces)}) {
+    const auto finish = drive(laps(course, 2));
+    EXPECT_EQ(finish.end, End::FINISH);
+    EXPECT_NEAR(past_start(finish, course), kAutocrossFinishM, 3.0 * kStepM);
   }
 }
 

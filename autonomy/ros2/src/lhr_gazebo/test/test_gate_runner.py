@@ -266,7 +266,7 @@ one_run "$1_r1" "$1" oval 1 5 60
 def test_the_gate_drives_what_the_car_drives(tmp_path):
     """No planned run changes where its lap ends, so the gate tests the mission's own finish."""
     env = runner_env(tmp_path, SEEDS='1', REPEATS='1', ACCEL_REPEATS='1', SKIDPAD_REPEATS='0')
-    result = subprocess.run(['bash', '-c', runner_prefix() + '\nplan'],
+    result = subprocess.run(['bash', '-c', runner_prefix() + '\nSKIDPAD_WORLD=/missing\nplan'],
                             env=env, text=True, capture_output=True, check=True)
     assert 'autocross_s1_r1' in result.stdout
     assert not {'keep_lapping', 'autocross_finish_m'} & {

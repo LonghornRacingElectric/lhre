@@ -646,7 +646,8 @@ TEST(Autocross, ATripAndResetMidLapEndsTheSameLap)
   mm.on_emergency(true);
   mm.tick(0);
   ASSERT_EQ(mm.state(), State::EMERGENCY);
-  autocross(mm, 1.0, kPi, kPi + 0.5);  // it rolls on
+  autocross(mm, 1.0, kPi, kPi + 0.5);  // it rolls on, which is part of the lap
+  EXPECT_NEAR(mm.autocross_lap().travel(), 15.0 * (kPi + 0.5), 0.5);
   mm.on_reset(true);
   mm.tick(0);
   ASSERT_EQ(mm.state(), State::OFF);
