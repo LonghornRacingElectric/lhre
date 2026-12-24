@@ -77,6 +77,11 @@ when a sensor that is merely late reads as stale and safety latches an
 emergency ([#164](https://github.com/LonghornRacingElectric/lhre/issues/164)).
 A check that never passes keeps the car in OFF instead.
 
+A go counts only in READY. The manager ignores a go in every other state,
+so an early or a second go cannot start the car at the next READY, also
+after an emergency and a reset. If an emergency arrives together with a go,
+the emergency wins and the go is lost. Send a new go when the car is READY.
+
 The supported mission names are inspection, manual, ebs_test, acceleration,
 skidpad and autocross; another name logs a warning and never completes. The
 state machine uses the node clock; demo launches select simulated time.
