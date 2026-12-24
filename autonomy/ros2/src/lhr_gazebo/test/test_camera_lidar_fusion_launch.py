@@ -83,6 +83,8 @@ def test_fusion_parameters_reach_node(launch_context, estimator, debug_classifie
     expected.update(min_region_area=50 if override else 25,
                     blue_hsv=[95, 80, 40, 135, 255, 255] if override
                     else [100, 100, 50, 130, 255, 255])
+    # The Python node stands in to start. The C++ node gets the same parameters
+    # (test_fusion_launch.py), and its shell gtest pins their types.
     args = ['--ros-args']
     for name, value in params.items():
         args.extend(['-p', f'{name}:={json.dumps(value)}'])

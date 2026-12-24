@@ -1,11 +1,17 @@
 #include <gtest/gtest.h>
 
+#include <Eigen/Geometry>
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <memory>
 #include <rclcpp/rclcpp.hpp>
+#include <rosgraph_msgs/msg/clock.hpp>
 #include <stdexcept>
 #include <string>
+#include <tf2_msgs/msg/tf_message.hpp>
 #include <vector>
 
 #include "lhr_camera_lidar_fusion/fusion_shell.hpp"
@@ -345,6 +351,264 @@ TEST_F(FusionShellTest, NonFiniteConesAreDroppedAndNoFiniteConeKeepsThePreviousS
   EXPECT_EQ(shell.core().last_map_stamp(), 10'000'000'000);
   ASSERT_EQ(shell.core().current_map().size(), 1U);
   EXPECT_NO_THROW(shell.process());
+}
+
+constexpr char kPrefix[] = "/fusion_shell_test";
+
+std::string topic(const char * name) { return std::string(kPrefix) + name; }
+
+// The real node and a peer on its topics, on sim time. Both use intra-process messages, so spin()
+// delivers everything without a wait for DDS discovery.
+class FusionShellIo
+{
+public:
+  FusionShellIo()
+  : shell_(std::make_shared<FusionShell>(options())),
+    peer_(std::make_shared<rclcpp::Node>(
+      "fusion_shell_test_peer",
+      rclcpp::NodeOptions{}.use_global_arguments(false).use_intra_process_comms(true)))
+  {
+    const auto map_qos = rclcpp::QoS(1).reliable().transient_local();
+    map_ = peer_->create_publisher<MarkerArray>(topic("/lhr/sensor/cones_detected"), map_qos);
+    image_ = peer_->create_publisher<sensor_msgs::msg::Image>(
+      topic("/lhr/sensor/zed2i/left/image_rect"), rclcpp::SensorDataQoS());
+    info_ = peer_->create_publisher<sensor_msgs::msg::CameraInfo>(
+      topic("/lhr/sensor/zed2i/left/camera_info"), rclcpp::SensorDataQoS());
+    tf_ = peer_->create_publisher<tf2_msgs::msg::TFMessage>(topic("/tf"), 100);
+    clock_ =
+      peer_->create_publisher<rosgraph_msgs::msg::Clock>(topic("/clock"), rclcpp::ClockQoS());
+    const auto all = rclcpp::QoS(100).reliable().transient_local();
+    fused_sub_ = peer_->create_subscription<MarkerArray>(
+      topic("/lhr/perception/cones_fused"), all,
+      [this](const MarkerArray & msg) { fused.push_back(msg); });
+    classified_sub_ = peer_->create_subscription<MarkerArray>(
+      topic("/lhr/perception/cones_classified"), all,
+      [this](const MarkerArray & msg) { classified.push_back(msg); });
+    executor_.add_node(shell_);
+    executor_.add_node(peer_);
+  }
+
+  void send(const MarkerArray & msg) { publish(*map_, msg); }
+  void send(const sensor_msgs::msg::Image & msg) { publish(*image_, msg); }
+  void send(const sensor_msgs::msg::CameraInfo & msg) { publish(*info_, msg); }
+  void send(const tf2_msgs::msg::TFMessage & msg) { publish(*tf_, msg); }
+  void tick(std::int64_t now_ns)
+  {
+    publish(*clock_, rosgraph_msgs::msg::Clock().set__clock(rclcpp::Time(now_ns)));
+  }
+
+  std::vector<MarkerArray> fused;
+  std::vector<MarkerArray> classified;
+
+private:
+  static rclcpp::NodeOptions options()
+  {
+    rclcpp::NodeOptions result = sim_time();
+    result.use_global_arguments(false).use_intra_process_comms(true).use_clock_thread(false);
+    std::vector<std::string> args{"--ros-args"};
+    for (const char * name :
+         {"/clock", "/tf", "/lhr/sensor/cones_detected", "/lhr/sensor/zed2i/left/image_rect",
+          "/lhr/sensor/zed2i/left/camera_info", "/lhr/perception/cones_fused",
+          "/lhr/perception/cones_classified"}) {
+      args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
+    }
+    result.arguments(args);
+    return result;
+  }
+
+  template <typename MessageT>
+  void publish(rclcpp::Publisher<MessageT> & publisher, const MessageT & msg)
+  {
+    publisher.publish(msg);
+    executor_.spin_all(std::chrono::nanoseconds{0});
+  }
+
+  std::shared_ptr<FusionShell> shell_;
+  rclcpp::Node::SharedPtr peer_;
+  rclcpp::Publisher<MarkerArray>::SharedPtr map_;
+  rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr image_;
+  rclcpp::Publisher<sensor_msgs::msg::CameraInfo>::SharedPtr info_;
+  rclcpp::Publisher<tf2_msgs::msg::TFMessage>::SharedPtr tf_;
+  rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_;
+  rclcpp::Subscription<MarkerArray>::SharedPtr fused_sub_;
+  rclcpp::Subscription<MarkerArray>::SharedPtr classified_sub_;
+  rclcpp::executors::SingleThreadedExecutor executor_;
+};
+
+// What the core publishes for the same calls that the messages and the timer must make.
+class ExpectedMaps
+{
+public:
+  void map(const MarkerArray & msg, std::int64_t now_ns)
+  {
+    source_ = msg;
+    const auto equal = [&msg](std::size_t a, std::size_t b) {
+      return msg.markers[a] == msg.markers[b];
+    };
+    add(core_.on_map(map_markers(msg), equal, now_ns), now_ns);
+  }
+  void image(const sensor_msgs::msg::Image::ConstSharedPtr & msg)
+  {
+    core_.on_image(camera_image(msg));
+  }
+  void info(const sensor_msgs::msg::CameraInfo & msg) { core_.on_info(camera_info(msg)); }
+  void process(std::int64_t now_ns, const TransformLookup & lookup)
+  {
+    add(core_.process(now_ns, lookup), now_ns);
+  }
+
+  std::vector<MarkerArray> fused;
+  std::vector<MarkerArray> classified;
+
+private:
+  void add(const Outputs & outputs, std::int64_t now_ns)
+  {
+    EXPECT_TRUE(outputs.warnings.empty());
+    for (const auto & publication : outputs.publications) {
+      (publication.classified ? classified : fused)
+        .push_back(to_message(publication.snapshot, &source_, now_ns));
+    }
+  }
+
+  FusionCore core_{FusionConfig{}, 0};
+  MarkerArray source_;
+};
+
+geometry_msgs::msg::TransformStamped transform_message(
+  const std::string & parent, const std::string & child, std::int64_t stamp_ns,
+  const Eigen::Isometry3d & pose)
+{
+  geometry_msgs::msg::TransformStamped result;
+  result.header.frame_id = parent;
+  result.header.stamp = rclcpp::Time(stamp_ns);
+  result.child_frame_id = child;
+  const Eigen::Quaterniond q(pose.rotation());
+  result.transform.rotation.x = q.x();
+  result.transform.rotation.y = q.y();
+  result.transform.rotation.z = q.z();
+  result.transform.rotation.w = q.w();
+  result.transform.translation.x = pose.translation().x();
+  result.transform.translation.y = pose.translation().y();
+  result.transform.translation.z = pose.translation().z();
+  return result;
+}
+
+std::map<int, std::string> namespaces(const MarkerArray & msg)
+{
+  std::map<int, std::string> result;
+  for (const auto & marker : msg.markers) {
+    if (marker.action == Marker::ADD) {
+      result[marker.id] = marker.ns;
+    }
+  }
+  return result;
+}
+
+TEST_F(FusionShellTest, PublishesTheCoresMapsFromTopicsTfAndTheTimer)
+{
+  // The optical frame: x right, y down, z forward, on a mount in front of a car that turns.
+  Eigen::Matrix3d axes;
+  axes << 0., 0., 1., -1., 0., 0., 0., -1., 0.;
+  const Eigen::Isometry3d mount = Eigen::Translation3d(0.3, 0.06, 1.0) * Eigen::Quaterniond(axes);
+  const auto car = [](int frame) -> Eigen::Isometry3d {
+    return Eigen::Translation3d(2.0 + 0.1 * frame, -1.0, 0.0) *
+           Eigen::AngleAxisd(0.4 + 0.02 * frame, Eigen::Vector3d::UnitZ());
+  };
+  struct Cone
+  {
+    int id;
+    std::string ns;
+    Eigen::Vector3d from_car;  // at frame 0
+    std::vector<std::uint8_t> rgb;
+  };
+  // The LiDAR sides are the reverse of the colors, so the two output topics differ.
+  const std::vector<Cone> cones{
+    {1, "right_cones", {5., 1., 0.}, {0, 0, 255}},
+    {2, "left_cones", {5., -1., 0.}, {255, 255, 0}},
+    {3, "cones", {8., 0., 0.}, {}}};
+
+  FusionShellIo io;
+  ExpectedMaps expected;
+  const TransformLookup no_image = [](const std::string &, std::int64_t) -> Eigen::Matrix4d {
+    throw std::logic_error("no image to look up");
+  };
+  // Not a multiple of the 100 ms period, so the timer fires once for each tick.
+  std::int64_t now_ns = 10'050'000'000;
+  io.tick(now_ns);
+  expected.process(now_ns, no_image);
+  for (int frame = 0; frame < 3; ++frame) {
+    SCOPED_TRACE(frame);
+    const std::int64_t stamp_ns = now_ns;
+    const Eigen::Matrix4d optical_from_map = (car(frame) * mount).inverse().matrix();
+    auto image_msg = std::make_shared<sensor_msgs::msg::Image>();
+    image_msg->header.frame_id = "camera_optical";
+    image_msg->header.stamp = rclcpp::Time(stamp_ns);
+    image_msg->width = 160;
+    image_msg->height = 120;
+    image_msg->step = 490;
+    image_msg->encoding = "rgb8";
+    image_msg->data.assign(120U * 490U, 0U);
+    auto info_msg = info();
+    info_msg.header = image_msg->header;
+    info_msg.width = 160;
+    info_msg.height = 120;
+    info_msg.p = {100., 0., 80., 0., 0., 100., 60., 0., 0., 0., 1., 0.};
+    MarkerArray map_msg;
+    for (const auto & cone : cones) {
+      const Eigen::Vector3d position = car(0) * cone.from_car;
+      auto & marker = map_msg.markers.emplace_back(snapshot()->markers[0]);
+      marker.id = cone.id;
+      marker.ns = cone.ns;
+      marker.header.stamp = rclcpp::Time(stamp_ns);
+      marker.pose.position.x = position.x();
+      marker.pose.position.y = position.y();
+      marker.pose.position.z = position.z();
+      if (cone.rgb.empty()) {
+        continue;
+      }
+      // A colored square of 9 x 9 pixels where the camera sees the cone's sample point.
+      const Eigen::Vector4d seen =
+        optical_from_map * Eigen::Vector4d(position.x(), position.y(), position.z() + 0.1625, 1.);
+      const auto column = static_cast<std::size_t>(100. * seen.x() / seen.z() + 80.);
+      const auto row = static_cast<std::size_t>(100. * seen.y() / seen.z() + 60.);
+      for (std::size_t y = row - 4; y <= row + 4; ++y) {
+        for (std::size_t x = column - 4; x <= column + 4; ++x) {
+          std::copy(cone.rgb.begin(), cone.rgb.end(), &image_msg->data.at(y * 490U + x * 3U));
+        }
+      }
+    }
+    tf2_msgs::msg::TFMessage tf;
+    tf.transforms = {
+      transform_message("map", "base_link", stamp_ns, car(frame)),
+      transform_message("base_link", "camera_optical", stamp_ns, mount)};
+    io.send(tf);
+    io.send(map_msg);
+    expected.map(map_msg, now_ns);
+    io.send(info_msg);
+    expected.info(info_msg);
+    io.send(*image_msg);
+    expected.image(image_msg);
+    // Only the timer looks at the image.
+    EXPECT_EQ(io.fused.size(), expected.fused.size());
+    now_ns += 100'000'000;
+    io.tick(now_ns);
+    expected.process(now_ns, [&](const std::string & frame_id, std::int64_t at_ns) {
+      EXPECT_EQ(frame_id, "camera_optical");
+      EXPECT_EQ(at_ns, stamp_ns);
+      return optical_from_map;
+    });
+    ASSERT_EQ(io.fused.size(), expected.fused.size());
+    ASSERT_EQ(io.classified.size(), expected.classified.size());
+  }
+  EXPECT_EQ(io.fused, expected.fused);
+  EXPECT_EQ(io.classified, expected.classified);
+  // Three images confirm the colors, so the comparison above has labels in it.
+  EXPECT_EQ(
+    namespaces(io.fused.back()),
+    (std::map<int, std::string>{{1, "blue_cones"}, {2, "yellow_cones"}, {3, "unknown_cones"}}));
+  EXPECT_EQ(
+    namespaces(io.classified.back()),
+    (std::map<int, std::string>{{1, "left_cones"}, {2, "right_cones"}, {3, "cones"}}));
 }
 
 TEST(ToMessage, CopiesSourceMarkersAndStampsDeletionsLikePython)

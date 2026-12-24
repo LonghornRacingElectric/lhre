@@ -152,7 +152,11 @@ Python on both sides. They do not show the cost of the C++ core.
   ambiguous regions and independent cores.
 - `test_fusion_shell` (gtest) covers parameters (names, types, defaults,
   overrides and rejections), topic names, QoS and the timer, message
-  decoding, the image queue without a copy, TF resets and marker output.
+  decoding, the image queue without a copy, TF resets and marker output. It
+  also sends a map, images, camera info, `/tf` and `/clock` to the running node
+  with intra-process messages. The car moves and turns, and the camera has its
+  own mount. Both output topics must match the core's result for the same
+  inputs and transform, message for message.
 - `test_cpp_core.py` runs the 41 Python cases of
   `test_camera_lidar_geometry.py` and `test_camera_lidar_fusion.py` (96 with
   their parameters) on the C++ core through the binding.
