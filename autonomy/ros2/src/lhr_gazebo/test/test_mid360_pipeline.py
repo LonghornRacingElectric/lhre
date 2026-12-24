@@ -1,12 +1,12 @@
-"""Feed real caster clouds through the unchanged cone detector."""
+"""Feed real caster clouds through the cone detector's C++ core."""
 
 import math
 from pathlib import Path
 from unittest.mock import Mock
 
+from lhr_lidar_cone_detector.replay import DetectorReplay
 from lhr_lidar_sim.lidar_sim_node import LidarSimNode
 from lhr_lidar_sim.world import load_world_cones
-from lhr_perception.lidar_cone_detector import LidarConeDetector
 from nav_msgs.msg import Odometry
 import numpy as np
 import pytest
@@ -21,6 +21,9 @@ CONE_PAIR_WORLD = """<sdf version="1.9"><world name="test">
   <include><uri>model://cone_blue</uri><pose>8 1.75 .1625 0 0 0</pose></include>
   <include><uri>model://cone_yellow</uri><pose>8 -1.75 .1625 0 0 0</pose></include>
   </world></sdf>"""
+# The detector settings that both casts use.
+DETECTOR = {'classify_sides': False, 'height_filter_frame': 'base_link', 'ground_z_min': 0.15,
+            'ground_z_max': 1.05, 'min_cluster_points': 1, 'stack_window_sec': 0.0}
 
 
 def test_world_clouds_reach_existing_detector_without_labels(tmp_path, monkeypatch):
@@ -28,13 +31,9 @@ def test_world_clouds_reach_existing_detector_without_labels(tmp_path, monkeypat
     world = tmp_path / 'custom.sdf'
     world.write_text(CONE_PAIR_WORLD)
     rclpy.init(args=['--ros-args', '-p', f'world_sdf:={world}',
-                     '-p', 'range_noise_std_m:=0.0', '-p', 'classify_sides:=false',
-                     '-p', 'seed:=9', '-p', 'sensor_transform_source:=vehicle_config',
-                     '-p', 'height_filter_frame:=base_link', '-p', 'ground_z_min:=0.15',
-                     '-p', 'ground_z_max:=1.05',
-                     '-p', 'min_cluster_points:=1', '-p', 'stack_window_sec:=0.0'])
+                     '-p', 'range_noise_std_m:=0.0', '-p', 'seed:=9'])
     sensor = LidarSimNode()
-    detector = LidarConeDetector()
+    detector = DetectorReplay({**DETECTOR, 'sensor_transform_source': 'vehicle_config'})
     clouds, transforms = [], []
     monkeypatch.setattr(sensor._cloud_pub, 'publish', clouds.append)
     monkeypatch.setattr(sensor._tf, 'sendTransform', transforms.append)
@@ -52,7 +51,7 @@ def test_world_clouds_reach_existing_detector_without_labels(tmp_path, monkeypat
             odom.header.stamp.sec += 1
             odom.header.stamp.nanosec = tenth * 100_000_000
             sensor._odom_cb(odom)
-            detector._odom_cb(odom)
+            detector.on_odom(odom)
             sensor._tick()
             before = len(clouds)
             before_tf = len(transforms)
@@ -63,13 +62,13 @@ def test_world_clouds_reach_existing_detector_without_labels(tmp_path, monkeypat
             assert cloud.header.stamp == odom.header.stamp == transforms[-1].header.stamp
             assert cloud.header.frame_id == 'lidar'
             assert np.isfinite(point_cloud2.read_points_numpy(cloud)).all()
-            detector._cloud_cb(cloud)
-            detector._process()
+            detector.on_cloud(cloud)
+            detector.process()
         assert len(clouds) == 40
         assert len(transforms) == 40
         assert sensor._sensor.frame_labeled.call_count == 40
-        assert len(detector._cone_map) == 2
-        actual = np.array([c[:2] for c in detector._cone_map])
+        assert len(detector.core.cone_map) == 2
+        actual = np.array([c[:2] for c in detector.core.cone_map])
         expected = np.array([[8., 1.75], [8., -1.75]])
         assert np.linalg.norm(actual[:, None] - expected, axis=2).min(axis=0).max() < .15
         for name, value in [('mount_pitch_rad', .25), ('motion_distortion', True),
@@ -89,7 +88,6 @@ def test_world_clouds_reach_existing_detector_without_labels(tmp_path, monkeypat
         assert forwarded['vehicle_z'] == .08
         assert forwarded['vehicle_roll'] == pytest.approx(.04)
     finally:
-        detector.destroy_node()
         sensor.destroy_node()
         rclpy.shutdown()
 
@@ -99,14 +97,11 @@ def test_flipped_pitched_hoop_mount_puts_cones_where_they_stand(tmp_path, monkey
     world = tmp_path / 'custom.sdf'
     world.write_text(CONE_PAIR_WORLD)
     rclpy.init(args=['--ros-args', '-p', f'world_sdf:={world}',
-                     '-p', 'range_noise_std_m:=0.0', '-p', 'classify_sides:=false',
+                     '-p', 'range_noise_std_m:=0.0',
                      '-p', 'mount_x_m:=0.609', '-p', 'mount_z_m:=1.06',
-                     '-p', f'mount_roll_rad:={math.pi}', '-p', 'mount_pitch_rad:=0.1222',
-                     '-p', 'sensor_transform_source:=tf', '-p', 'height_filter_frame:=base_link',
-                     '-p', 'ground_z_min:=0.15', '-p', 'ground_z_max:=1.05',
-                     '-p', 'min_cluster_points:=1', '-p', 'stack_window_sec:=0.0'])
+                     '-p', f'mount_roll_rad:={math.pi}', '-p', 'mount_pitch_rad:=0.1222'])
     sensor = LidarSimNode()
-    detector = LidarConeDetector()
+    detector = DetectorReplay({**DETECTOR, 'sensor_transform_source': 'tf'})
     clouds, transforms = [], []
     monkeypatch.setattr(sensor._cloud_pub, 'publish', clouds.append)
     monkeypatch.setattr(sensor._tf, 'sendTransform', transforms.append)
@@ -120,19 +115,18 @@ def test_flipped_pitched_hoop_mount_puts_cones_where_they_stand(tmp_path, monkey
             odom.header.stamp.sec += 1
             odom.header.stamp.nanosec = tenth * 100_000_000
             sensor._odom_cb(odom)
-            detector._odom_cb(odom)
+            detector.on_odom(odom)
             sensor._tick()
-            detector._tf_buffer.set_transform(transforms[-1], 'test')
-            detector._cloud_cb(clouds[-1])
-            detector._process()
+            detector.tf_buffer.set_transform(transforms[-1], 'test')
+            detector.on_cloud(clouds[-1])
+            detector.process()
         # A flipped mount whose tf disagreed with the cast would put the
         # cones metres away, or under the ground and out of the band.
-        assert len(detector._cone_map) == 2
-        actual = np.array([c[:2] for c in detector._cone_map])
+        assert len(detector.core.cone_map) == 2
+        actual = np.array([c[:2] for c in detector.core.cone_map])
         expected = np.array([[8., 1.75], [8., -1.75]])
         assert np.linalg.norm(actual[:, None] - expected, axis=2).min(axis=0).max() < .15
     finally:
-        detector.destroy_node()
         sensor.destroy_node()
         rclpy.shutdown()
 

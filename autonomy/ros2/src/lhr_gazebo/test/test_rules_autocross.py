@@ -9,7 +9,6 @@ import xml.etree.ElementTree as ET
 
 from lhr_metrics.reference import (
     CircuitProgress, paired_centerline, ReferenceTrack, world_geometry)
-from lhr_track_builder.track_builder_node import TrackBuilder
 from lhr_trackgen.publish_cones import ConePublisher, GENERATORS, pairing_width_m
 from lhr_trackgen.rules_autocross import check_envelope
 import pytest
@@ -57,7 +56,7 @@ def test_launch_dimensions_reach_nodes(monkeypatch, perception, estimator, width
     params = _params(context, nodes, 'track_builder_cpp')
     expected = pairing_width_m('rules_autocross', float(width))
     assert params['track_width'] == expected
-    assert _start(TrackBuilder, params, ['track_width'])['track_width'] == expected
+    assert _start('lhr_track_builder', params, ['track_width'])['track_width'] == expected
     if perception == 'sim':
         params = _params(context, nodes, 'publish_cones')
         actual = _start(ConePublisher, params, ['width_m', 'cone_spacing_m', 'track_style'])

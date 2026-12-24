@@ -2,13 +2,12 @@
 A NaN or an infinity in the pose, the path or the speed state gives no command (#554).
 
 Before the fix, the min() and max() clamps turned the NaN steering angle of
-a NaN pose into full left lock at v_min. test_cpp_core.py runs these cases
-on the C++ core too.
+a NaN pose into full left lock at v_min.
 """
 
 import math
 
-from lhr_control.pursuit import PursuitConfig, PursuitCore
+from lhr_control_core import PursuitConfig, PursuitCore
 from lhr_vehicle import load_vehicle
 import pytest
 

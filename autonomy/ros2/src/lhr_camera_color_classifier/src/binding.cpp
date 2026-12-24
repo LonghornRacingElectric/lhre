@@ -40,7 +40,8 @@ py::object rgb_view(const std::vector<std::uint8_t> & rgb, std::int64_t width, s
     .attr("cast")("B", py::make_tuple(height, width, 3));
 }
 
-// Reads the attributes, so both Python's ColorRegion and lhr_perception_common_core's work.
+// Reads the attributes, so any object with a region's fields works, such as the ColorRegion of
+// lhr_perception_common_core.
 std::vector<common::ColorRegion> regions_from(const py::iterable & regions)
 {
   std::vector<common::ColorRegion> result;

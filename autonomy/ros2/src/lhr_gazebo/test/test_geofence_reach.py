@@ -5,12 +5,13 @@ import math
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-from lhr_safety.monitors import SafetyConfig
+from lhr_safety.parity import config_from_params
 from lhr_trackgen.rules_autocross import generate_rules_autocross_track
+from lhr_vehicle import load_vehicle
 import pytest
 
 PACKAGE = Path(__file__).parents[1]
-RADIUS_M = SafetyConfig.geofence_radius_m
+RADIUS_M = config_from_params({}, load_vehicle()).geofence_radius_m
 # Room for the estimate the fence trips on (the gate allows 0.5 m of EKF
 # error), the car's own length past its reference point, and drift at arming.
 MARGIN_M = 20.0

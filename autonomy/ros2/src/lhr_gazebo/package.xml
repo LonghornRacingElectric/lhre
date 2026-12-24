@@ -10,6 +10,7 @@
   <exec_depend>rclpy</exec_depend>
   <exec_depend>rosgraph_msgs</exec_depend>
   <exec_depend>lhr_vehicle</exec_depend>
+  <exec_depend>lhr_vehicle_viz</exec_depend>
   <exec_depend>lhr_sim_fmu</exec_depend>
   <exec_depend>tf2_msgs</exec_depend>
   <exec_depend>ros_gz_bridge</exec_depend>
@@ -35,7 +36,8 @@
   <exec_depend>lhr_trackgen</exec_depend>
   <exec_depend>lhr_sensor_sim</exec_depend>
   <exec_depend>lhr_state_estimation</exec_depend>
-  <exec_depend>lhr_perception</exec_depend>
+  <!-- The launch file reads its color defaults from the binding. -->
+  <exec_depend>lhr_perception_common</exec_depend>
   <exec_depend>lhr_lidar_cone_detector</exec_depend>
   <exec_depend>lhr_camera_lidar_fusion</exec_depend>
   <exec_depend>lhr_camera_color_classifier</exec_depend>
@@ -47,12 +49,16 @@
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>python3-scipy</exec_depend>
   <exec_depend>lhr_safety</exec_depend>
-  <!-- Implementation switches use lhr_cpp.impl_switch. -->
-  <exec_depend>lhr_cpp</exec_depend>
 
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
   <test_depend>python3-pytest</test_depend>
+  <!-- The launch tests start each C++ component with lhr_cpp.component. -->
+  <test_depend>lhr_cpp</test_depend>
+  <!-- test_camera_lidar_fusion_launch.py runs two nodes in a ROS domain of their own. -->
+  <test_depend>domain_coordinator</test_depend>
+  <!-- test_bench_measure.py makes its accelerometer samples with mount_check. -->
+  <test_depend>lhr_perception</test_depend>
   <!-- The live sensor bench's measure.py and replay.py read bags (test_bench_*.py). -->
   <test_depend>rosbag2_py</test_depend>
 

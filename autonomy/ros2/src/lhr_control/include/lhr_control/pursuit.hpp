@@ -1,6 +1,7 @@
 // Pure pursuit steering and curvature-based speed planning, with no ROS
-// (ADR-020). The names and arguments match lhr_control/pursuit.py. SI units.
-// Yaw, steering and curvature are positive counterclockwise (REP-103).
+// (ADR-020). SI units: metres, radians, seconds and m/s. Yaw, steering and
+// curvature are positive counterclockwise (REP-103), so a positive value
+// turns left.
 #pragma once
 
 #include <cstddef>
@@ -58,7 +59,7 @@ struct PursuitTarget
   double curvature;
 };
 
-// One drive command. A stop has no target.
+// One drive command. A stop has no target and holds the last steering angle.
 struct PursuitCommand
 {
   double speed = 0.0;
@@ -68,7 +69,8 @@ struct PursuitCommand
 
 [[nodiscard]] double yaw_from_quaternion(double x, double y, double z, double w) noexcept;
 
-// math.hypot of CPython 3.12, which rounds differently from std::hypot.
+// math.hypot of CPython 3.12, which rounds differently from std::hypot in the
+// last bit. The port (#377) used it to match the Python node to the bit.
 [[nodiscard]] double python_hypot(double x, double y) noexcept;
 
 // The index of the point closest to (x, y), or 0 for no path.
@@ -86,18 +88,34 @@ struct PursuitCommand
 [[nodiscard]] std::optional<Lookahead> find_lookahead(
   std::span<const Point> path, double x, double y, double yaw, double lookahead, bool closed);
 
+// The distance along an open path from the car at (x, y) to its end, never
+// negative. closest is the index from closest_index(). The distance starts at
+// the place on the path nearest to the car, on the step to that point or on
+// the step from it. So a point behind the car makes the distance shorter, and
+// a car beside the path does not change it. The first and the last step
+// continue in a straight line past the ends of the path. Throws
+// std::out_of_range for an index past the end of the path.
+[[nodiscard]] double remaining_distance(
+  std::span<const Point> path, std::size_t closest, double x, double y);
+
 class PursuitCore
 {
 public:
-  // Throws std::invalid_argument unless wheelbase, max_steer and control_hz
-  // are finite and positive.
+  // Throws std::invalid_argument, with the parameter's name, for a NaN or an
+  // infinity in any parameter. wheelbase, max_steer, control_hz, a_lat_max,
+  // kappa_eps, max_accel and max_decel must be positive. The speeds must obey
+  // 0 <= v_min <= v_max.
   explicit PursuitCore(const PursuitConfig & config);
 
+  // stamp_ns is when the path arrived. An open path expires from then.
   void centerline(std::span<const Point> points, std::int64_t stamp_ns);
   // Swaps buffers, so the caller gets the old path's to reuse.
   void swap_centerline(std::vector<Point> & points, std::int64_t stamp_ns) noexcept;
   void odom(double x, double y, double qx, double qy, double qz, double qw) noexcept;
+  // The mission manager's state name. The car then moves only on "DRIVING".
+  // An empty name means that there is no manager.
   void mission_status(std::string_view status) noexcept;
+  // True once the mission is past its finish.
   void mission_complete(bool complete) noexcept;
   // The command for one control period, or nullopt to publish nothing. A
   // NaN or an infinity in the pose, the path or previous_speed gives nullopt
@@ -105,6 +123,7 @@ public:
   [[nodiscard]] std::optional<PursuitCommand> tick(std::int64_t stamp_ns);
 
   [[nodiscard]] const PursuitConfig & config() const noexcept { return config_; }
+  // The adaptive lookahead distance of the last tick, in metres.
   [[nodiscard]] double lookahead() const noexcept { return lookahead_; }
   // The last commanded speed, which the rate limits start from.
   [[nodiscard]] double previous_speed() const noexcept { return previous_speed_; }
@@ -115,7 +134,17 @@ public:
 
 private:
   PursuitCommand stop() noexcept;
-  [[nodiscard]] double remaining_distance(std::size_t closest) const;
+  // The adaptive lookahead distance with the car near path_[closest].
+  [[nodiscard]] double lookahead_at(std::size_t closest) const;
+  // The steering angle for an arc of this curvature, inside max_steer.
+  [[nodiscard]] double steering_angle(double curvature) const noexcept;
+  // The highest speed at which the car can drive on with no more than
+  // a_lat_max. This function drives a kinematic car from the pose of the real
+  // one along the path, with the steering of tick(). At each step, the car
+  // must be able to brake from now with max_decel to sqrt(a_lat_max /
+  // |curvature|). The first step is the steering command of this tick, so the
+  // car does not accelerate before it steers out of a corner.
+  [[nodiscard]] double corner_speed(std::size_t closest) const;
   [[nodiscard]] std::string_view first_non_finite_input() const noexcept;
 
   PursuitConfig config_;
@@ -130,6 +159,7 @@ private:
   bool have_odom_ = false;
   double lookahead_;
   double previous_speed_ = 0.0;
+  double last_steering_ = 0.0;
   // No status at all means no mission manager: run freely.
   bool have_status_ = false;
   bool driving_ = false;

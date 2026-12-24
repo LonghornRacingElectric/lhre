@@ -38,7 +38,7 @@ FusionConfig declare_config(rclcpp::Node & node)
     node.declare_parameter("min_color_fraction", config.min_color_fraction);
   config.id_reset_distance_m =
     node.declare_parameter("id_reset_distance_m", config.id_reset_distance_m);
-  // Python validates these before it declares the color parameters.
+  // A bad fusion setting stops the node before it declares the color parameters.
   validate_settings(config);
   config.min_region_area = node.declare_parameter("min_region_area", config.min_region_area);
   std::vector<std::pair<std::string, std::vector<std::int64_t>>> bounds;
@@ -154,7 +154,7 @@ FusionShell::FusionShell(const rclcpp::NodeOptions & options)
     "/lhr/sensor/zed2i/left/camera_info", rclcpp::SensorDataQoS(),
     [this](const sensor_msgs::msg::CameraInfo::ConstSharedPtr & msg) { on_info(*msg); });
   const double period_ns = 1.0 / core_.config().process_hz * 1e9;
-  // Check the same expression that Python truncates before the integer conversion.
+  // Check the period before the conversion, because an integer cannot hold a larger one.
   if (!std::isfinite(period_ns) || period_ns >= 0x1p63) {
     throw std::invalid_argument("process_hz must produce a finite timer period below 2^63 ns");
   }
@@ -212,7 +212,7 @@ void FusionShell::apply(const Outputs & outputs, std::int64_t now)
     tf_buffer_->clear();
   }
   for (const auto & warning : outputs.warnings) {
-    // One throttle for every warning, on the system clock, as rclpy throttles _warn.
+    // One throttle for every warning. It is on the system clock, so sim time does not change it.
     RCLCPP_WARN_THROTTLE(get_logger(), log_clock_, 5000, "%s", warning.c_str());
   }
   if (outputs.dropped_cones > 0) {

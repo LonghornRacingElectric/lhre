@@ -21,16 +21,15 @@ lhr_add_shell(ekf_shell
   LINK ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS} ${sensor_msgs_TARGETS}
     lhr_vehicle::vehicle tf2_ros::tf2_ros)
 
-# Match the scalar rounding of Python on architectures with fused operations.
+# Keep GCC from fusing a multiply and an add into one FMA (aarch64 has them),
+# so the Jetson and the PCs give the same outputs.
 target_compile_options(ekf_core PRIVATE -ffp-contract=off)
 target_compile_options(ekf_shell PRIVATE -ffp-contract=off)
 
 lhr_add_binding(lhr_state_estimation_core CORE ekf_core SOURCES src/binding.cpp)
 
-# Keep the Python executable for comparison until #382.
+# The parity adapter (lhr_state_estimation.parity).
 ament_python_install_package(${PROJECT_NAME})
-install(PROGRAMS scripts/ekf_node.py
-  DESTINATION lib/${PROJECT_NAME} RENAME ekf_node)
 install(FILES config/ekf_parity_tolerances.yaml DESTINATION share/${PROJECT_NAME}/config)
 
 if(BUILD_TESTING)

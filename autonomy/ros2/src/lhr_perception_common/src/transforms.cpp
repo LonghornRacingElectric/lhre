@@ -6,12 +6,23 @@
 namespace lhr_perception_common
 {
 
+std::array<double, 4> rpy_quaternion(double roll, double pitch, double yaw)
+{
+  const double cr = std::cos(roll / 2);
+  const double sr = std::sin(roll / 2);
+  const double cp = std::cos(pitch / 2);
+  const double sp = std::sin(pitch / 2);
+  const double cy = std::cos(yaw / 2);
+  const double sy = std::sin(yaw / 2);
+  return {
+    sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy, cr * cp * sy - sr * sp * cy,
+    cr * cp * cy + sr * sp * sy};
+}
+
 Eigen::Matrix4d rigid_transform_matrix(
   const std::array<double, 4> & quaternion_xyzw, const std::array<double, 3> & translation)
 {
   const auto [qx, qy, qz, qw] = quaternion_xyzw;
-  // NumPy's norm sums in its BLAS's order, which depends on the CPU. The README gives the
-  // tolerance that follows.
   const double norm = std::sqrt(qx * qx + qy * qy + qz * qz + qw * qw);
   if (!std::isfinite(norm) || norm == 0.) {
     throw std::invalid_argument("Transform quaternion must be finite and nonzero");

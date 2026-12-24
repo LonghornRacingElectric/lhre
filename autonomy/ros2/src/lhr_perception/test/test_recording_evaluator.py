@@ -10,7 +10,6 @@ from lhr_perception.evaluate_recordings import (
 from lhr_vehicle import load_vehicle
 import numpy as np
 import pytest
-import rclpy
 
 SENSOR_HEIGHT_M = 0.58
 RANGE_M, BEARING_DEG = 5.0, 10.0
@@ -75,15 +74,8 @@ def capture():
     return np.concatenate(points)[order].astype(np.float32), times[order], imu
 
 
-@pytest.fixture
-def ros():
-    rclpy.init()
-    yield
-    rclpy.shutdown()
-
-
 @pytest.mark.parametrize('ground_model', [None, 'band', 'plane'])
-def test_scores_reference_matches_on_a_synthetic_capture(ros, ground_model):
+def test_scores_reference_matches_on_a_synthetic_capture(ground_model):
     xyz, times, imu = capture()
     options = {} if ground_model is None else {'ground_model': ground_model}
     single = evaluate(xyz, times, imu, ROW, SETTING['legacy_evidence'], **options)
@@ -125,7 +117,7 @@ def test_command_line_writes_a_report(tmp_path, monkeypatch, ground_model):
                          'raw_npz': 'raw/small_test.npz', 'lighting': 'synthetic', **ROW})
     output = tmp_path / 'out' / 'report.json'
     argv = ['evaluate_recordings', '--raw-dir', str(raw), '--results', str(results),
-            '--output', str(output), '--setting', 'legacy_evidence', '--domain-id', '91']
+            '--output', str(output), '--setting', 'legacy_evidence']
     if ground_model is not None:
         argv += ['--ground-model', ground_model]
     monkeypatch.setattr(sys, 'argv', argv)
@@ -133,6 +125,7 @@ def test_command_line_writes_a_report(tmp_path, monkeypatch, ground_model):
     report = json.loads(output.read_text())
     runs = {run['run']: run for run in report['runs']}
     assert set(runs) == {'small_test', 'small_absent'}
+    assert len(report['detector_binary_sha256']) == 64
     assert runs['small_absent']['missing'].endswith('small_absent.npz')
     (result,) = runs['small_test']['evaluations']
     assert result['settings']['name'] == 'legacy_evidence'

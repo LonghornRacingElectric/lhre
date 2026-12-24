@@ -81,16 +81,15 @@ nothing.
 ./scripts/run_gazebo_demo.sh estimator:=ekf track_style:=oval
 ```
 
-With `estimator:=ekf`, both demos use the C++ node by default.
-Set `ekf_impl:=python` to select the Python node. Both executables use the
-node name `ekf_node`. The Python executable stays installed until
-[#382](https://github.com/LonghornRacingElectric/lhre/issues/382).
+The `ekf_node_cpp` executable is the node, named `ekf_node`. It runs the
+`lhr_state_estimation::EkfShell` component on a single-threaded executor
+([ADR-020](../../../../docs/architecture/020-cpp-node-packages.md)):
 
-The `ekf_node_cpp` executable runs the `lhr_state_estimation::EkfShell`
-component on a single-threaded executor. The shell handles the ROS messages,
-parameters, clock and transforms. The Eigen core handles the filter and
-sensor updates without ROS. The `lhr_state_estimation_core` binding runs
-the same core in the original Python filter and wheel tests.
+| Piece | Files |
+|---|---|
+| Filter and sensor updates (Eigen, no ROS) | `ekf.hpp`, `src/ekf.cpp` |
+| ROS messages, parameters, clock and transforms | `ekf_shell.hpp`, `src/ekf_shell.cpp` |
+| Binding for the Python tests and the parity adapter | `src/binding.cpp` (`lhr_state_estimation_core`) |
 
 Under `ekf` the simulator's ground truth is remapped to
 `/lhr/vehicle/odom_truth` and `/tf_truth`, and the estimator takes over
@@ -136,37 +135,36 @@ still say how much of it the estimate caused.
 
 ## Parity and timing
 
-From `autonomy/ros2`, run the [gate](../../../testing/tools/gate/README.md)
-twice on the same build. The default matrix enables IMU and wheel noise.
-The extra topics supply both sensor inputs for replay.
+`lhr_state_estimation.parity:EkfAdapter` feeds the core the recorded sensor
+messages and returns the odometry and the transform of each tick. Use it to
+show that a change to the core keeps its outputs. From `autonomy/ros2`, run
+the [gate](../../../testing/tools/gate/README.md) with both sensor inputs in
+the bags. The default matrix enables IMU and wheel noise.
 
 ```bash
-export RECORD_TOPICS='/lhr/imu/data /lhr/sensor/wheel_speeds'
-OUT=data/ekf-python EXTRA='ekf_impl:=python' ../testing/tools/gate/run_gate.sh
-OUT=data/ekf-cpp EXTRA='ekf_impl:=cpp' ../testing/tools/gate/run_gate.sh
+RECORD_TOPICS='/lhr/imu/data /lhr/sensor/wheel_speeds' ../testing/tools/gate/run_gate.sh
 ```
 
-Compare the gate summaries for the same track and noise seeds. Set `BAG`
-to a run's `bag/` directory. Pass each recording with a separate `--bag`.
+Set `BAG` to a run's `bag/` directory. Pass each recording with a separate
+`--bag`. Record the outputs before the change and compare after it:
 
 ```bash
 TOL="$(ros2 pkg prefix --share lhr_state_estimation)/config/ekf_parity_tolerances.yaml"
 ros2 run lhr_cpp parity --adapter lhr_state_estimation.parity:EkfAdapter \
-  --sim-time --bag "$BAG" --tolerances "$TOL" --report ekf-parity.json
+  --sim-time --bag "$BAG" --record before.json
+# Change the core and build, then:
+ros2 run lhr_cpp parity --adapter lhr_state_estimation.parity:EkfAdapter \
+  --sim-time --bag "$BAG" --reference before.json --tolerances "$TOL"
 ```
 
 Replay uses the recorded `/clock` and seeds the filter from the first
 `/lhr/vehicle/odom_truth` message, as Gazebo does. For recordings with
 different settings, pass a ROS parameter file with `--params`.
 
-The Python node and replay use the same Python core. Replay compares the
-Python and C++ cores. The shell tests check message handling in the C++ ROS node.
-
 The replay decoder discards a wheel message when a configured name or its
-velocity is missing. The C++ node also skips the speed correction and warns.
-It still publishes odometry. With repeated invalid samples, its speed estimate
-depends on acceleration and can drift. The Python node can raise `IndexError`
-if a named joint lacks a velocity or if fewer than two names are configured.
+velocity is missing. The node also skips the speed correction and warns
+once. It still publishes odometry. With repeated invalid samples, its speed
+estimate depends on acceleration and can drift.
 
 The absolute limits allow differences from floating-point matrix operations.
 Timestamps, frame names and fields outside the table must match exactly.
@@ -187,23 +185,24 @@ Use an unused ROS domain with local-only discovery for the node replay.
 
 ```bash
 ros2 run lhr_cpp timing core --adapter lhr_state_estimation.parity:EkfAdapter \
-  --sim-time --bag "$BAG" --report ekf-core-timing.json
-ros2 run lhr_cpp timing node --python lhr_state_estimation/ekf_node \
-  --cpp lhr_state_estimation/ekf_node_cpp --bag "$BAG" \
-  --input /clock --input /lhr/vehicle/odom_truth --input /lhr/imu/data \
+  --sim-time --bag "$BAG" --report before-core.json
+ros2 run lhr_cpp timing node --node lhr_state_estimation/ekf_node_cpp \
+  --sim-time --bag "$BAG" --input /lhr/vehicle/odom_truth --input /lhr/imu/data \
   --input /lhr/sensor/wheel_speeds --output /lhr/vehicle/odom \
-  --report ekf-node-timing.json -- -p use_sim_time:=true \
-  -p init_pose_topic:=/lhr/vehicle/odom_truth
+  --report before-node.json -- -p init_pose_topic:=/lhr/vehicle/odom_truth
 ```
 
-Core timing lists IMU, wheel and timer calls separately. For node timing,
-compare `busy_cpu_ms_per_output` and the number of odometry messages.
-The timer publishes at 50 Hz by default, so it produces fewer messages
-than the total number of sensor and clock inputs.
+After the change, run them again with `--baseline before-core.json` and
+`--baseline before-node.json`. Core timing lists IMU, wheel and timer calls
+separately. For node timing, compare `busy_cpu_ms_per_output` and the number
+of odometry messages. The timer publishes at 50 Hz by default, so it
+produces fewer messages than the total number of sensor inputs.
 
 ### Jetson results for #375
 
-Jet-sone ran both implementations from commit `ca61227` at MAXN with stock
+These results, from December 2026, compare this node with the Python node
+that it replaced ([#382](https://github.com/LonghornRacingElectric/lhre/issues/382)
+removed that one). Jet-sone ran both from commit `ca61227` at MAXN with stock
 clocks. That commit has the same estimator package as the rebased port commit
 [`d80b8bd`](https://github.com/LonghornRacingElectric/lhre/commit/d80b8bdc756f532de62c0326bb20542bcbf8840a).
 The recording was `cpp/runs/autocross_s1_r1/bag` from the paired
@@ -238,17 +237,43 @@ zero differences outside tolerance.
 
 The core parity test compares all five state values and every entry in the
 5 by 5 covariance matrix across 1,000 ticks. It covers turns, yaw wrap,
-acceleration, repeated timestamps, a clock rewind, and a 3 s gap.
+acceleration, repeated timestamps, a clock rewind, and a 3 s gap. It checks
+them against `parity_golden.json`, recorded from the Python core before its
+removal ([golden files](../lhr_cpp/README.md#golden-files)).
 
-The filter math is free of rclpy, so it runs under plain pytest with no ROS
-environment (an option [ADR-009](../../../../docs/architecture/009-autonomy-outside-bazel.md)
-anticipated):
+The Python tests run the core through its binding, so they need a built
+workspace:
 
 ```bash
 colcon test --packages-select lhr_state_estimation
-cd src/lhr_state_estimation
-PYTHONPATH=. python3 -m pytest test/test_ekf.py test/test_wheel_odometry.py -q
 ```
+
+The gtests and `test_executable.py` cover the core and the node:
+
+- The gtest `test_ekf_core` drives the core through a left and a right turn,
+  so that the yaw wraps in each direction. The car also reverses, and it
+  stands still at the end. The test compares each estimate and the full
+  covariance with a second filter, which is in the test and uses other
+  formulas. A turn at 12 m/s and 1.3 rad/s must agree with the arc that the
+  car drives. The default tuning must smooth the wheel noise, follow the start
+  of a turn in 0.1 s and hold the wheel speed when the accelerometer reads
+  0.5 m/s^2 too much.
+- The gtest `test_ekf_shell` checks the parameters, the refused rates and the
+  message fields. It also runs the node on its topics, with intra-process
+  messages and simulated time. The node must wait for its seed, follow a turn
+  and publish once in each period, also at a fractional rate. It must use each
+  sample that waited, and no incomplete wheel message. It must continue when
+  the clock goes back. One case uses the system clock, as the car does: the
+  first prediction interval must start when the node starts.
+- `test_executable.py` runs the installed `ekf_node_cpp` with a refused
+  `publish_hz`. It fails if the executable does not find the node in its
+  library, which the build does not check.
+
+They do not measure the DDS delivery or the tuning on real sensors. No test
+covers a NaN input
+([#613](https://github.com/LonghornRacingElectric/lhre/issues/613)) or a
+forward step of the system clock
+([#611](https://github.com/LonghornRacingElectric/lhre/issues/611)).
 
 ## Not done yet
 
@@ -266,5 +291,3 @@ PYTHONPATH=. python3 -m pytest test/test_ekf.py test/test_wheel_odometry.py -q
   gate runs the FMU IMU with white noise and `imu_startup_bias:=false` until
   this lands; with the startup bias on, a run's drift depends on its
   `imu_seed` draw and reached 23.6 m on 11/29.
-
-Node cleanup tolerates an already-stopped ROS context after launch shutdown.

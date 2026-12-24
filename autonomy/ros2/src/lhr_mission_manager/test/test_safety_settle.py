@@ -1,6 +1,6 @@
 """READY waits for a steady safety heartbeat, so safety never arms on a late sensor."""
 
-from lhr_mission_manager.mission_core import HEARTBEAT_GAP_S, MissionConfig, MissionCore
+from lhr_mission_manager_core import HEARTBEAT_GAP_S, MissionConfig, MissionCore
 
 S = 1_000_000_000  # nanoseconds per second
 

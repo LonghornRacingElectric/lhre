@@ -18,9 +18,9 @@
 
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_pytest</test_depend>
-  <test_depend>lhr_perception</test_depend>
+  <!-- The seeded tests compare with parity_golden.json through lhr_cpp.parity. -->
+  <test_depend>lhr_cpp</test_depend>
   <test_depend>python3-numpy</test_depend>
-  <test_depend>python3-scipy</test_depend>
   <test_depend>python3-pytest</test_depend>
 
   <export>

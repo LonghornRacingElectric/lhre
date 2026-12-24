@@ -162,6 +162,10 @@ The first run found two problems, both fixed in PR #394:
 
 ## How to rerun
 
+The Python node left the repo with [#382](https://github.com/LonghornRacingElectric/lhre/issues/382). Run these commands on a commit
+that has both versions, such as d558794d on `main`. `safety_parity.py` does not
+run on a later commit.
+
 ```bash
 # parity over a campaign folder (gate OUT or fault OUT)
 python3 safety_parity.py --out parity.csv <campaign>...

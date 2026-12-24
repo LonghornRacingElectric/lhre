@@ -3,7 +3,7 @@
 <package format="3">
   <name>lhr_perception</name>
   <version>0.0.0</version>
-  <description>LiDAR-based cone perception for FSAE driverless.</description>
+  <description>Launch file and offline tools for LiDAR and camera perception.</description>
   <maintainer email="gray@todo.todo">gray</maintainer>
   <license>MIT</license>
 
@@ -11,19 +11,11 @@
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>rclcpp_components</exec_depend>
-  <exec_depend>rclpy</exec_depend>
-  <exec_depend>tf2_ros</exec_depend>
-  <exec_depend>tf2_ros_py</exec_depend>
+  <!-- The nodes that perception_components.launch.py loads. -->
+  <exec_depend>lhr_camera_lidar_fusion</exec_depend>
+  <exec_depend>lhr_lidar_cone_detector</exec_depend>
   <exec_depend>lhr_vehicle</exec_depend>
-  <exec_depend>sensor_msgs</exec_depend>
-  <exec_depend>visualization_msgs</exec_depend>
-  <exec_depend>geometry_msgs</exec_depend>
-  <exec_depend>nav_msgs</exec_depend>
-  <exec_depend>std_msgs</exec_depend>
-  <exec_depend>sensor_msgs_py</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
-  <exec_depend>python3-scipy</exec_depend>
-  <exec_depend>python3-opencv</exec_depend>
 
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>

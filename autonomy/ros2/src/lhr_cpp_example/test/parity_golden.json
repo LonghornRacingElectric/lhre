@@ -1,0 +1,16 @@
+{
+ "clouds": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "count": {"count": 25, "exact": "60e57cca611bc36f"},
+   "keys": {"count": 25, "exact": "005c9b15e892d7c5"}
+  }
+ },
+ "narrow": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "count": {"count": 25, "exact": "648afb34962bd22b"},
+   "keys": {"count": 25, "exact": "005c9b15e892d7c5"}
+  }
+ }
+}

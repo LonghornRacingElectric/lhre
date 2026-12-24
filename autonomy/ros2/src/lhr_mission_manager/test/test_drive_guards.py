@@ -1,0 +1,279 @@
+"""What ends or prevents a drive besides an emergency: the heartbeat and the mission."""
+
+from lhr_mission_manager_core import (
+    ACCEL_FINISH_M, HEARTBEAT_GAP_S, MissionConfig, MissionCore)
+
+S = 1_000_000_000  # nanoseconds per second
+BEAT = S // 20
+TICK = S // 10
+GAP = round(HEARTBEAT_GAP_S * S)
+READY_AT = 2 * S
+
+
+def _run(core, start, end):
+    """Beat at 20 Hz and tick at 10 Hz, from after ``start`` to ``end``."""
+    for t in range(start + BEAT, end + 1, BEAT):
+        core.on_heartbeat(t)
+        if (t - start) % TICK == 0:
+            core.tick(t)
+
+
+def _ready(**config):
+    """Return a core that became READY at READY_AT, with a heartbeat at that instant."""
+    core = MissionCore(MissionConfig(**{
+        'auto_go': False, 'require_safety_heartbeat': True, 'safety_settle_s': 2.0, **config}))
+    core.on_centerline(1)
+    core.on_heartbeat(0)
+    _run(core, 0, READY_AT)
+    assert core.state == 'READY'
+    return core
+
+
+def _driving(**config):
+    """Return a core that began DRIVING at READY_AT, with a heartbeat at that instant."""
+    core = _ready(**config)
+    core.on_go(True)
+    core.tick(READY_AT)
+    assert core.state == 'DRIVING'
+    return core
+
+
+def _notes(tick):
+    return [(n.level, n.text) for n in tick.notes]
+
+
+def test_a_go_with_a_heartbeat_exactly_at_the_limit_starts_the_drive():
+    mm = _ready()
+    mm.on_go(True)
+    assert mm.tick(READY_AT + GAP).state == 'DRIVING'
+
+
+def test_a_go_just_over_the_limit_goes_back_to_off():
+    # The go and the lost heartbeat meet on one tick: the heartbeat wins.
+    mm = _ready()
+    mm.on_go(True)
+    tick = mm.tick(READY_AT + GAP + 1)
+    assert _notes(tick) == [('info', 'Safety heartbeat lost in READY'),
+                            ('info', 'State: READY -> OFF')]
+    assert (tick.state, tick.state_num) == ('OFF', 0.0)
+
+
+def test_the_go_that_met_a_lost_heartbeat_is_not_used_later():
+    mm = _ready()
+    mm.on_go(True)
+    lost = READY_AT + 3 * TICK
+    assert mm.tick(lost).state == 'OFF'
+    # READY needs the whole settle time again, and then a new go.
+    _run(mm, lost, lost + 2 * S)
+    assert mm.state == 'OFF'
+    _run(mm, lost + 2 * S, lost + 5 * S)
+    assert mm.state == 'READY'
+    mm.on_go(True)
+    assert mm.tick(lost + 5 * S).state == 'DRIVING'
+
+
+def test_auto_go_does_not_start_the_drive_without_a_heartbeat():
+    mm = _ready(auto_go=True, ready_hold_sec=5.0)
+    hold_ends = READY_AT + 5 * S
+    _run(mm, READY_AT, hold_ends - 3 * TICK)
+    assert mm.state == 'READY'
+    assert mm.tick(hold_ends).state == 'OFF'
+    # The hold starts again at the next READY.
+    _run(mm, hold_ends, hold_ends + 3 * S)
+    assert mm.state == 'READY'
+    _run(mm, hold_ends + 3 * S, hold_ends + 6 * S)
+    assert mm.state == 'READY'
+    _run(mm, hold_ends + 6 * S, hold_ends + 8 * S)
+    assert mm.state == 'DRIVING'
+
+
+def test_a_waiting_car_goes_back_to_off_without_a_go():
+    # OFF releases the brake that the simulated plants hold after a gap.
+    mm = _ready()
+    assert mm.tick(READY_AT + GAP).state == 'READY'
+    assert mm.tick(READY_AT + GAP + 1).state == 'OFF'
+    # The path is still known, so only the heartbeat holds the car there.
+    assert mm.path_available
+    assert _notes(mm.tick(READY_AT + GAP + TICK)) == [
+        ('info', 'Waiting for a steady safety heartbeat before READY')]
+
+
+def test_driving_goes_on_at_the_limit_and_ends_just_over_it():
+    mm = _driving()
+    assert mm.tick(READY_AT + GAP).state == 'DRIVING'
+    tick = mm.tick(READY_AT + GAP + 1)
+    assert _notes(tick) == [('error', 'Safety heartbeat lost in DRIVING'),
+                            ('info', 'State: DRIVING -> EMERGENCY')]
+    assert (tick.state, tick.state_num) == ('EMERGENCY', 4.0)
+
+
+def test_a_gap_that_ends_before_the_tick_still_counts():
+    # The plants fire their brake on this gap, and hold it until OFF.
+    late = READY_AT + GAP + 1
+    mm = _driving()
+    mm.on_heartbeat(late)
+    assert mm.safety_lost(late)
+    assert mm.tick(late).state == 'EMERGENCY'
+    mm = _ready()
+    mm.on_go(True)
+    mm.on_heartbeat(late)
+    assert mm.tick(late).state == 'OFF'
+
+
+def test_a_gap_of_exactly_the_limit_between_two_heartbeats_does_not_count():
+    mm = _driving()
+    for k in range(1, 5):
+        mm.on_heartbeat(READY_AT + k * GAP)
+        assert mm.tick(READY_AT + k * GAP).state == 'DRIVING'
+
+
+def test_a_heartbeat_that_comes_back_does_not_start_the_car_again():
+    mm = _driving(auto_go=True, ready_hold_sec=0.0)
+    lost = READY_AT + 3 * TICK
+    assert mm.tick(lost).state == 'EMERGENCY'
+    mm.on_go(True)
+    _run(mm, lost, lost + 10 * S)
+    assert mm.state == 'EMERGENCY'
+
+
+def test_a_reset_after_a_lost_heartbeat_waits_for_a_steady_one():
+    mm = _driving()
+    lost = READY_AT + 3 * TICK
+    mm.tick(lost)
+    mm.on_reset(True)
+    assert mm.tick(lost + TICK).state == 'OFF'
+    mm.on_centerline(1)
+    # Still silent.
+    assert mm.tick(lost + 2 * TICK).state == 'OFF'
+    start = lost + 2 * TICK
+    _run(mm, start, start + 2 * S)
+    assert mm.state == 'OFF'
+    _run(mm, start + 2 * S, start + 3 * S)
+    assert mm.state == 'READY'
+    # The old gap does not end the new drive.
+    mm.on_go(True)
+    _run(mm, start + 3 * S, start + 4 * S)
+    assert mm.state == 'DRIVING'
+
+
+def test_an_emergency_and_a_lost_heartbeat_are_one_trip():
+    # What safety_node does on a fault: it sends the emergency and stops the
+    # heartbeat. The emergency wins, also in READY.
+    lost = READY_AT + 3 * TICK
+    for mm, state in ((_ready(), 'READY'), (_driving(), 'DRIVING')):
+        mm.on_emergency(True)
+        assert _notes(mm.tick(lost)) == [('info', f'State: {state} -> EMERGENCY')]
+        assert _notes(mm.tick(lost + TICK)) == []
+        assert mm.state == 'EMERGENCY'
+
+
+def test_a_clock_that_goes_back_ends_the_drive():
+    # A restart of sim time. The age of the last heartbeat is unknown then,
+    # and the old clock would hide a dead safety_node until it passed again.
+    mm = _driving()
+    assert mm.tick(READY_AT - 1).state == 'EMERGENCY'
+    mm = _ready()
+    mm.on_go(True)
+    assert mm.tick(0).state == 'OFF'
+
+
+def test_a_heartbeat_after_the_clock_went_back_does_not_hide_it():
+    mm = _driving()
+    mm.on_heartbeat(BEAT)
+    assert mm.tick(BEAT).state == 'EMERGENCY'
+    # The settle time then runs on the new clock, not from the old one.
+    mm.on_reset(True)
+    mm.tick(BEAT)
+    assert mm.state == 'OFF'
+    mm.on_centerline(1)
+    _run(mm, BEAT, BEAT + 2 * S - TICK)
+    assert mm.state == 'OFF'
+    _run(mm, BEAT + 2 * S - TICK, BEAT + 3 * S)
+    assert mm.state == 'READY'
+
+
+def test_a_lost_heartbeat_wins_over_the_finish():
+    # Braking after the finish line is still DRIVING, and so is the tick
+    # that would report FINISHED.
+    mm = _driving(mission='acceleration')
+    mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 20.0, 0.0)
+    mm.tick(READY_AT)
+    mm.on_odom(ACCEL_FINISH_M, 0.0, 0.0, 0.0, 0.0, 1.0, 20.0, 0.0)
+    tick = mm.tick(READY_AT + TICK)
+    assert (tick.state, tick.complete) == ('DRIVING', True)
+    mm.on_odom(ACCEL_FINISH_M + 20.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    assert mm.tick(READY_AT + 3 * TICK).state == 'EMERGENCY'
+
+
+def test_a_lost_heartbeat_ends_a_finish_that_waits_for_a_finite_speed():
+    # A NaN speed at the finish holds DRIVING, so the heartbeat still counts.
+    mm = _driving(mission='acceleration')
+    mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    mm.tick(READY_AT)
+    mm.on_odom(ACCEL_FINISH_M, 0.0, 0.0, 0.0, 0.0, 1.0, float('nan'), 0.0)
+    tick = mm.tick(READY_AT + GAP)
+    assert (tick.state, tick.complete) == ('DRIVING', True)
+    assert mm.tick(READY_AT + GAP + 1).state == 'EMERGENCY'
+
+
+def test_finished_does_not_need_the_heartbeat():
+    mm = _driving(mission='acceleration')
+    mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    mm.tick(READY_AT)
+    mm.on_odom(ACCEL_FINISH_M, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    assert mm.tick(READY_AT).state == 'FINISHED'
+    assert mm.tick(READY_AT + 10 * S).state == 'FINISHED'
+
+
+def test_a_steady_heartbeat_drives_on():
+    mm = _driving()
+    _run(mm, READY_AT, 100 * S)
+    assert mm.state == 'DRIVING'
+
+
+def test_without_the_parameter_the_heartbeat_changes_nothing():
+    mm = MissionCore(MissionConfig(auto_go=False))
+    mm.on_centerline(1)
+    assert mm.tick(0).state == 'READY'
+    assert mm.tick(10 * S).state == 'READY'
+    mm.on_go(True)
+    assert mm.tick(10 * S).state == 'DRIVING'
+    # One heartbeat, silence, one more, and a clock that goes back.
+    mm.on_heartbeat(10 * S)
+    assert mm.tick(20 * S).state == 'DRIVING'
+    mm.on_heartbeat(20 * S)
+    assert mm.tick(20 * S).state == 'DRIVING'
+    assert mm.tick(0).state == 'DRIVING'
+    assert not mm.safety_lost(0)
+
+
+def test_manual_and_ebs_test_stay_off_and_say_so_once():
+    for mission in ('manual', 'ebs_test'):
+        mm = MissionCore(MissionConfig(mission=mission, ready_hold_sec=0.0))
+        assert mm.known_mission and not mm.driven_mission
+        # The line comes at once, not only when a path is there.
+        assert _notes(mm.tick(0)) == [
+            ('info', f'The {mission} mission commands no motion: staying in OFF')]
+        mm.on_centerline(1)
+        for t in range(TICK, 20 * S, TICK):
+            mm.on_go(True)
+            tick = mm.tick(t)
+            assert (tick.state, tick.complete, _notes(tick)) == ('OFF', False, [])
+
+
+def test_manual_ignores_an_emergency_and_a_heartbeat():
+    mm = MissionCore(MissionConfig(
+        mission='manual', require_safety_heartbeat=True, safety_settle_s=0.0))
+    mm.on_centerline(1)
+    mm.on_heartbeat(0)
+    mm.on_emergency(True)
+    assert mm.tick(0).state == 'OFF'
+
+
+def test_every_other_mission_drives():
+    for mission in ('inspection', 'acceleration', 'skidpad', 'autocross'):
+        mm = MissionCore(MissionConfig(mission=mission, ready_hold_sec=0.0))
+        assert mm.known_mission and mm.driven_mission
+        mm.on_centerline(1)
+        assert mm.tick(0).state == 'READY'
+        assert mm.tick(0).state == 'DRIVING'

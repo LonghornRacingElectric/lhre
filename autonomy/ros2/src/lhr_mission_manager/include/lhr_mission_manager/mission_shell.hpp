@@ -1,7 +1,6 @@
-// mission_manager's C++ shell: the Python node's name, topics, QoS and
-// parameters around MissionCore (#379, ADR-020). Messages in, core calls,
-// the tick's state, completion and plot number out; the logic is all in the
-// core.
+// mission_manager's C++ shell: name, topics, QoS and parameters around
+// MissionCore (ADR-020). Messages in, core calls, the tick's state,
+// completion and plot number out; the logic is all in the core.
 #pragma once
 
 #include <chrono>
@@ -23,8 +22,8 @@
 namespace lhr_mission_manager
 {
 
-// A double as Python's str() writes it (5.0, 0.25, 1e+16), for log lines
-// that read the same from both nodes.
+// A double as Python's str() writes it (5.0, 0.25, 1e+16), so the log lines
+// read as they did when the node was in Python.
 std::string python_float(double value);
 
 class MissionShell : public rclcpp::Node
@@ -46,7 +45,6 @@ public:
   void on_reset(const std_msgs::msg::Bool::ConstSharedPtr & msg);
   void on_centerline(const nav_msgs::msg::Path::ConstSharedPtr & path);
   void on_odom(const nav_msgs::msg::Odometry::ConstSharedPtr & odom);
-  void on_lap_complete(const std_msgs::msg::Bool::ConstSharedPtr & msg);
   void on_layout(const geometry_msgs::msg::PoseStamped::ConstSharedPtr & layout);
   void on_heartbeat(const std_msgs::msg::UInt32::ConstSharedPtr & heartbeat);
   Tick tick();
@@ -57,6 +55,8 @@ private:
 
   std::unique_ptr<MissionCore> core_;
   std::chrono::nanoseconds tick_period_{0};
+  // Throttles the warnings on the steady clock, not on sim time.
+  rclcpp::Clock steady_clock_{RCL_STEADY_TIME};
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr complete_pub_;
   rclcpp::Publisher<std_msgs::msg::Float32>::SharedPtr state_num_pub_;

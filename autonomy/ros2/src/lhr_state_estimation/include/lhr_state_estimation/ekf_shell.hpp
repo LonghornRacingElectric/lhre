@@ -1,3 +1,5 @@
+// ekf_node's C++ shell: topics, parameters, clock and transforms around
+// EkfCore (ADR-020). The filter and the sensor updates are in the core.
 #pragma once
 
 #include <array>
@@ -16,9 +18,12 @@
 namespace lhr_state_estimation
 {
 
+// The rates (rad/s) of the first two names in rear_names, or nothing if the
+// message lacks a configured name or its velocity.
 std::optional<std::array<double, 2>> rear_wheel_rates(
   const sensor_msgs::msg::JointState & msg, const std::vector<std::string> & rear_names);
 
+// The estimate as odometry. The twist is in the body frame (REP-103).
 nav_msgs::msg::Odometry make_odometry(
   const EkfEstimate & estimate, const rclcpp::Time & stamp, const std::string & frame_id,
   const std::string & child_frame_id);

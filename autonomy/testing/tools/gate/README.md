@@ -62,7 +62,7 @@ of meshes plus 220 kB per sim second (37 part frames at 50 Hz), 21 MB for
 an 80 s autocross. The scene is sent once at startup, so both runners
 pass lhr_vehicle's `config/record_qos.yaml` to `ros2 bag record`, which
 then asks for it as transient local instead of inferring the QoS from
-whoever publishes; the [moving parts](../../../ros2/src/lhr_vehicle/README.md#moving-parts-in-foxglove)
+whoever publishes; the [moving parts](../../../ros2/src/lhr_vehicle_viz/README.md#moving-parts-in-foxglove)
 section says when inferring loses it. A missing file stops the runner
 before any run.
 Skidpad is in the matrix because `lhr_gazebo/worlds/skidpad_seed1.sdf` is
@@ -232,15 +232,15 @@ The `metrics` reason is for an invalid lap
 ([#352](https://github.com/LonghornRacingElectric/lhre/issues/352)). When
 metrics invalidates the lap, for example on a cone hit, it writes its row
 and exits without a lap on `/lhr/metrics/lap_complete`. The mission manager
-completes autocross only on that topic, so the mission stays `DRIVING`
-([lhr_mission_manager](../../../ros2/src/lhr_mission_manager/README.md)).
+reads nothing from metrics, so the car drives on to the end of its own lap
+([lhr_mission_manager](../../../ros2/src/lhr_mission_manager/README.md#autocross)).
 Before #352 such a run drove on to `RUN_S`. On 11/29 an `extreme_combined`
 run touched a cone at 164 m and then ran to 900 sim seconds. The runner
 ends the run, not the mission: the mission manager is the car's state
 machine, and the car has no sim scorer to obey.
 
-A `lap` outcome does not end the run. The lap leads to `FINISHED`, and the
-stop after it must stay in the bag. The mission can also reach `FINISHED`
+A `lap` outcome does not end the run. The mission ends its own lap a few
+metres later, and that stop must stay in the bag. The mission can also reach `FINISHED`
 or `EMERGENCY` within `SETTLE_S` of a metrics outcome. The run then ends
 `SETTLE_S` after the mission's end, so that stop is in the bag too. `score_gate.py`
 scores `stops` as `n/a` on an `invalid_lap` run
@@ -365,11 +365,17 @@ heading: the nose staged 0.30 m behind the start line crosses the finish
 75 m past it, as the mission manager counts. For skidpad it is the timing-line
 crossing that completes 2 right then 2 left laps in metrics' own
 truth count. The mission's completion (`/lhr/mission/complete`) runs on the
-EKF, so wheel slip can put it short of or past the line; `results.csv` records
+EKF, so drift can put it short of or past the line; `results.csv` records
 it as `mission_finish_s` next to `truth_finish_s`, and `finish_gap_m` is the
-truth distance from the line to it, negative when it came early. The summary
-lists both for every acceleration and skidpad run. A run whose truth never
-crosses fails `completes` and `stops` whatever its mission said.
+truth distance from the line to it, negative when it came early. In autocross
+the mission also finds the end of the lap on the EKF, as on the car
+([#607](https://github.com/LonghornRacingElectric/lhre/issues/607)). It
+completes 10 m past the start pose, which is where the reference gate is, so
+an autocross gap is about 10 m. `finished_after_s` is the time from the truth
+finish to `FINISHED`. The autocross rules give 30 s for it, and the gate
+reports it but does not score it. The summary lists all of these for every
+run. A run whose truth never crosses fails `completes` and `stops` whatever
+its mission said.
 `test_gate_finish.py` in `lhr_gazebo` pins all of this. Rescoring a campaign
 recorded before this change can move its stop distances, which used to start
 at the mission's completion. On `plant:=fmu` stop distances come from the

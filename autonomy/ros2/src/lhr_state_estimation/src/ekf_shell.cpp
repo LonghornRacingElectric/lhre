@@ -72,6 +72,10 @@ EkfShell::EkfShell(const rclcpp::NodeOptions & options) : rclcpp::Node("ekf_node
   const auto imu_topic = declare_parameter("imu_topic", "/lhr/imu/data");
   const auto wheel_topic = declare_parameter("wheel_topic", "/lhr/sensor/wheel_speeds");
   const auto odom_topic = declare_parameter("odom_topic", "/lhr/vehicle/odom");
+  // Take the start pose from the first message on this topic, for a source
+  // whose start pose the launch file does not know. Gazebo is one: the world
+  // file sets where the car spawns. The topic stands in for the survey or GNSS
+  // fix that will seed the filter on the car.
   const auto init_topic = declare_parameter("init_pose_topic", "");
   const auto publish_hz = declare_parameter("publish_hz", 50.0);
   frame_id_ = declare_parameter("frame_id", "map");
@@ -86,6 +90,8 @@ EkfShell::EkfShell(const rclcpp::NodeOptions & options) : rclcpp::Node("ekf_node
   config.speed_variance = declare_parameter("speed_variance", defaults.speed_variance);
   config.yaw_rate_variance = declare_parameter("yaw_rate_variance", defaults.yaw_rate_variance);
   config.wheel_radius = declare_parameter("wheel_radius", vehicle.wheel_radius_m);
+  // The car will get its start pose from a survey or GNSS. In simulation it
+  // comes from the same launch arguments that place the vehicle.
   config.init_x = declare_parameter("init_x", defaults.init_x);
   config.init_y = declare_parameter("init_y", defaults.init_y);
   config.init_yaw = declare_parameter("init_yaw", defaults.init_yaw);

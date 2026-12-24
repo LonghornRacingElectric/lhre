@@ -1,10 +1,11 @@
-// SkidpadLaps and to_layout: lhr_trackgen's test_skidpad.py lap cases,
-// ported, plus the edges. test_cpp_skidpad.py checks the same counter
-// against the Python one pose by pose.
+// SkidpadLaps and to_layout: lhr_trackgen's test_skidpad.py lap cases, plus
+// the edges. test_cpp_skidpad.py checks this counter against lhr_trackgen's
+// pose by pose.
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <string>
@@ -175,6 +176,52 @@ TEST(SkidpadLaps, TheGateEdgeCountsAndTheHeadingLimitHolds)
   EXPECT_FALSE(past.update(0.0, 1.0, kPi / 2 + 0.51));
 }
 
+TEST(SkidpadLaps, TheLaneLimitAppliesWhereTheCarCrossesTheLine)
+{
+  // A quarter of the way between the two poses: at x = 1.0 m, then at x = 1.8 m.
+  SkidpadLaps inside;
+  inside.update(0.0, -1.0, kPi / 2);
+  EXPECT_TRUE(inside.update(4.0, 3.0, kPi / 2));
+  SkidpadLaps outside;
+  outside.update(2.4, -1.0, kPi / 2);
+  EXPECT_FALSE(outside.update(0.0, 3.0, kPi / 2));
+}
+
+TEST(SkidpadLaps, TheHeadingLimitAppliesAfterTheLine)
+{
+  // The limit is 60 degrees to each side of the lane. The car turns over it at the line.
+  const auto crossed = [](double degrees_before, double degrees_after) {
+    SkidpadLaps laps;
+    laps.update(0.0, -0.1, kPi / 2 + degrees_before * kPi / 180.0);
+    return laps.update(0.0, 0.1, kPi / 2 + degrees_after * kPi / 180.0).has_value();
+  };
+  for (const double side : {1.0, -1.0}) {
+    EXPECT_TRUE(crossed(side * 62.0, side * 58.0)) << side;
+    EXPECT_FALSE(crossed(side * 58.0, side * 62.0)) << side;
+  }
+}
+
+TEST(SkidpadLaps, ASwerveOnTheLineIsNotALap)
+{
+  SkidpadLaps laps;
+  laps.update(0.0, -1.0, kPi / 2 - 0.9);
+  EXPECT_TRUE(laps.update(0.0, 1.0, kPi / 2 - 0.9));
+  laps.update(0.0, -1.0, kPi / 2 + 0.9);
+  EXPECT_FALSE(laps.update(0.0, 1.0, kPi / 2 + 0.9));
+}
+
+TEST(SkidpadLaps, TheTurnBeforeTheLineIsNotPartOfALap)
+{
+  // A half turn to the left, over the line, then the right circle.
+  std::vector<Point> path = {{-3.0, -1.0}, {-3.0, -3.0}, {-1.5, -4.0},
+                             {0.0, -3.0},  {0.0, -1.0},  {0.0, 0.1}};
+  const auto circle = circle_of(1.0);
+  path.insert(path.end(), circle.begin(), circle.end());
+  path.emplace_back(0.0, 1.0);
+  SkidpadLaps laps;
+  EXPECT_EQ(drive(laps, path), (std::vector<std::string>{"start", "right"}));
+}
+
 TEST(SkidpadLaps, LandingOnTheLineCountsAndLeavingItDoesNot)
 {
   // y goes from below zero to exactly zero: a crossing. From zero up: not.
@@ -193,6 +240,39 @@ TEST(SkidpadLaps, NanPosesCountForNothing)
   EXPECT_FALSE(laps.update(std::nan(""), 1.0, kPi / 2));
   EXPECT_FALSE(laps.update(0.0, std::nan(""), kPi / 2));
   EXPECT_FALSE(laps.started());
+}
+
+TEST(SkidpadLaps, NonFinitePosesAfterTheStartChangeNoLap)
+{
+  // One NaN yaw made the turn NaN, so the next crossing was a left lap (#406).
+  constexpr double kInf = std::numeric_limits<double>::infinity();
+  const auto points = route(-16.0, 12.0);
+  for (const double bad : {std::nan(""), kInf, -kInf}) {
+    for (int field = 0; field < 3; ++field) {
+      SkidpadLaps laps;
+      std::vector<std::string> seen;
+      for (std::size_t i = 1; i < points.size(); ++i) {
+        const auto & [ax, ay] = points[i - 1];
+        const auto & [bx, by] = points[i];
+        const double yaw = std::atan2(by - ay, bx - ax);
+        if (const auto event = laps.update(bx, by, yaw)) {
+          seen.emplace_back(*event);
+        }
+        EXPECT_FALSE(
+          laps.update(field == 0 ? bad : bx, field == 1 ? bad : by, field == 2 ? bad : yaw));
+      }
+      EXPECT_EQ(seen, (std::vector<std::string>{"start", "right", "right", "left", "left"}));
+      EXPECT_TRUE(laps.complete());
+    }
+  }
+}
+
+TEST(SkidpadLaps, ANanPoseOnTheLineDoesNotHideTheCrossing)
+{
+  SkidpadLaps laps;
+  laps.update(0.0, -0.1, kPi / 2);
+  EXPECT_FALSE(laps.update(std::nan(""), std::nan(""), std::nan("")));
+  EXPECT_EQ(laps.update(0.0, 0.1, kPi / 2), kStart);
 }
 
 TEST(SkidpadLaps, DefaultsAreTheLaneAndASixtyDegreeHeading)

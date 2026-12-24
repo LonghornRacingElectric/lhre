@@ -1,7 +1,6 @@
-// The C++ mission core for Python: the same names and arguments as
-// mission_core.py, so test_cpp_core.py runs the Python tests on it
-// unchanged and the parity adapter feeds both cores the same way. States,
-// laps and note levels cross as the strings Python uses.
+// The mission core for Python: the package's Python tests and the parity
+// adapter (lhr_mission_manager.parity) run the core through it. States, laps
+// and note levels cross as strings.
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
@@ -11,6 +10,7 @@
 #include <string>
 #include <string_view>
 
+#include "lhr_mission_manager/autocross_lap.hpp"
 #include "lhr_mission_manager/mission_core.hpp"
 #include "lhr_mission_manager/skidpad_laps.hpp"
 
@@ -23,8 +23,8 @@ using lhr_mission_manager::MissionConfig;
 using lhr_mission_manager::Note;
 using lhr_mission_manager::Pose;
 
-// MissionConfig(**fields), like the dataclass: every field has a default,
-// and any other name is an error.
+// MissionConfig(**fields): every field has a default, and any other name is
+// an error.
 MissionConfig make_config(const py::kwargs & kwargs)
 {
   MissionConfig config;
@@ -40,6 +40,10 @@ MissionConfig make_config(const py::kwargs & kwargs)
       config.require_safety_heartbeat = py::cast<bool>(value);
     } else if (name == "safety_settle_s") {
       config.safety_settle_s = py::cast<double>(value);
+    } else if (name == "autocross_finish_m") {
+      config.autocross_finish_m = py::cast<double>(value);
+    } else if (name == "keep_lapping") {
+      config.keep_lapping = py::cast<bool>(value);
     } else {
       throw py::type_error("MissionConfig() got an unexpected keyword argument '" + name + "'");
     }
@@ -47,7 +51,7 @@ MissionConfig make_config(const py::kwargs & kwargs)
   return config;
 }
 
-// A pose as the Python core's (x, y, yaw) tuple, or None.
+// A pose as an (x, y, yaw) tuple, or None.
 py::object pose_tuple(const std::optional<Pose> & pose)
 {
   if (!pose) {
@@ -62,7 +66,7 @@ std::string level_name(Note::Level level) { return level == Note::Level::ERROR ?
 
 PYBIND11_MODULE(lhr_mission_manager_core, m)
 {
-  m.doc() = "The C++ mission core: mission_core.py's API on the C++ port.";
+  m.doc() = "The mission core: the state machine and the skidpad lap count with no ROS.";
 
   using lhr_mission_manager::State;
   py::dict state_num;
@@ -79,6 +83,11 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     missions.append(std::string(mission));
   }
   m.attr("MISSIONS") = missions;
+  py::list driven_missions;
+  for (const auto mission : lhr_mission_manager::kDrivenMissions) {
+    driven_missions.append(std::string(mission));
+  }
+  m.attr("DRIVEN_MISSIONS") = driven_missions;
   m.attr("ACCEL_FINISH_M") = lhr_mission_manager::kAccelFinishM;
   m.attr("INSPECTION_S") = lhr_mission_manager::kInspectionS;
   m.attr("STOPPED_MPS") = lhr_mission_manager::kStoppedMps;
@@ -90,7 +99,9 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def_readonly("auto_go", &MissionConfig::auto_go)
     .def_readonly("ready_hold_sec", &MissionConfig::ready_hold_sec)
     .def_readonly("require_safety_heartbeat", &MissionConfig::require_safety_heartbeat)
-    .def_readonly("safety_settle_s", &MissionConfig::safety_settle_s);
+    .def_readonly("safety_settle_s", &MissionConfig::safety_settle_s)
+    .def_readonly("autocross_finish_m", &MissionConfig::autocross_finish_m)
+    .def_readonly("keep_lapping", &MissionConfig::keep_lapping);
 
   py::class_<Note>(m, "Note")
     .def_property_readonly("level", [](const Note & note) { return level_name(note.level); })
@@ -134,6 +145,12 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def_property_readonly("gate_half_width", &SkidpadLaps::gate_half_width)
     .def_property_readonly("max_heading_error", &SkidpadLaps::max_heading_error);
 
+  using lhr_mission_manager::AutocrossLap;
+  py::class_<AutocrossLap>(m, "AutocrossLap")
+    .def_property_readonly("started", &AutocrossLap::started)
+    .def_property_readonly("travel", &AutocrossLap::travel)
+    .def_property_readonly("turn", &AutocrossLap::turn);
+
   m.def(
     "to_layout",
     [](double x, double y, double yaw, const py::sequence & layout) {
@@ -153,12 +170,13 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def(py::init<MissionConfig>(), py::arg("config"))
     .def_property_readonly("config", &MissionCore::config)
     .def_property_readonly("known_mission", &MissionCore::known_mission)
+    .def_property_readonly("driven_mission", &MissionCore::driven_mission)
     .def_property_readonly(
       "state", [](const MissionCore & self) { return std::string(state_name(self.state())); })
     .def_property_readonly("complete", &MissionCore::complete)
     .def_property_readonly("path_available", &MissionCore::path_available)
-    .def_property_readonly("lap_complete", &MissionCore::lap_complete)
     .def_property_readonly("current_speed", &MissionCore::current_speed)
+    .def_property_readonly("odom_finite", &MissionCore::odom_finite)
     .def_property_readonly("pose", [](const MissionCore & self) { return pose_tuple(self.pose()); })
     .def_property_readonly(
       "start_pose", [](const MissionCore & self) { return pose_tuple(self.start_pose()); })
@@ -166,6 +184,8 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
       "skidpad_layout", [](const MissionCore & self) { return pose_tuple(self.skidpad_layout()); })
     .def_property_readonly(
       "skidpad_laps", &MissionCore::skidpad_laps, py::return_value_policy::reference_internal)
+    .def_property_readonly(
+      "autocross_lap", &MissionCore::autocross_lap, py::return_value_policy::reference_internal)
     .def_property_readonly("last_heartbeat", &MissionCore::last_heartbeat)
     .def("on_go", &MissionCore::on_go, py::arg("data"))
     .def("on_emergency", &MissionCore::on_emergency, py::arg("data"))
@@ -174,12 +194,12 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def(
       "on_odom", &MissionCore::on_odom, py::arg("x"), py::arg("y"), py::arg("qx"), py::arg("qy"),
       py::arg("qz"), py::arg("qw"), py::arg("vx"), py::arg("vy"))
-    .def("on_lap_complete", &MissionCore::on_lap_complete, py::arg("data"))
     .def(
       "on_layout", &MissionCore::on_layout, py::arg("x"), py::arg("y"), py::arg("qx"),
       py::arg("qy"), py::arg("qz"), py::arg("qw"))
     .def("on_heartbeat", &MissionCore::on_heartbeat, py::arg("now_ns"))
     .def("safety_settled", &MissionCore::safety_settled, py::arg("now_ns"))
+    .def("safety_lost", &MissionCore::safety_lost, py::arg("now_ns"))
     .def("tick", &MissionCore::tick, py::arg("now_ns"))
     .def("distance_driven", &MissionCore::distance_driven);
 }

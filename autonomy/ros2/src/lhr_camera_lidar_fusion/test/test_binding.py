@@ -1,12 +1,12 @@
-"""The fusion binding converts Python values the way the original functions read them."""
+"""The fusion binding: its defaults, its type and buffer checks, and its conversions."""
 
 import array
 import math
 import random
 from types import SimpleNamespace
 
+from lhr_camera_lidar_fusion.defaults import FUSION_DEFAULTS
 import lhr_camera_lidar_fusion_core as core
-from lhr_perception.camera_lidar_geometry import FUSION_DEFAULTS
 import numpy as np
 import pytest
 
@@ -18,10 +18,16 @@ def calibration():
         roi=SimpleNamespace(x_offset=0, y_offset=0, width=0, height=0, do_rectify=False))
 
 
-def test_defaults_and_config_match_python():
-    assert core.FUSION_DEFAULTS == FUSION_DEFAULTS
-    assert [type(value) for value in core.FUSION_DEFAULTS.values()] == [
-        type(value) for value in FUSION_DEFAULTS.values()]
+def test_defaults_are_the_nodes_and_match_the_config():
+    defaults = {
+        'process_hz': 10.0, 'map_max_age_sec': 0.5, 'camera_max_age_sec': 0.5,
+        'sample_height_m': 0.1625, 'max_color_range_m': 20.0, 'pixel_margin': 6.0,
+        'vote_window': 5, 'min_color_votes': 3, 'min_color_fraction': 0.7,
+        'id_reset_distance_m': 0.5}
+    # The types too: gazebo_demo.launch.py gives each parameter the type of its default.
+    assert list(FUSION_DEFAULTS.items()) == list(defaults.items())
+    assert [type(value) for value in FUSION_DEFAULTS.values()] == [
+        type(value) for value in defaults.values()]
     config = core.FusionConfig()
     for name, value in FUSION_DEFAULTS.items():
         assert getattr(config, name) == value
@@ -56,7 +62,7 @@ def test_validate_settings_accepts_integers_for_floats_and_needs_every_key():
 
 
 @pytest.mark.parametrize('matrix', [np.eye(3), np.eye(4).reshape(2, 8), np.zeros(16)])
-def test_project_cones_refuses_wrong_shapes_with_python_message(matrix):
+def test_project_cones_refuses_wrong_shapes_with_its_message(matrix):
     with pytest.raises(ValueError, match='finite map-to-optical transform'):
         core.project_cones({}, matrix, calibration(), 0., 20.)
 

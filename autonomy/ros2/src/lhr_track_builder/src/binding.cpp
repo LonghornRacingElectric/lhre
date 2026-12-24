@@ -1,5 +1,5 @@
-// The track builder's C++ core for the Python tests and the parity adapter.
-// Its names match lhr_track_builder.track_builder_core.
+// The track builder's C++ core for the Python tests, the parity adapter and the pipeline
+// tests of lhr_gazebo and lhr_demo.
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
@@ -143,6 +143,7 @@ PYBIND11_MODULE(lhr_track_builder_core, m)
     .def_property_readonly(
       "unknown_cones", [](const TrackBuilderCore & core) { return to_dict(core.unknown_cones()); })
     .def_property_readonly("dropped_cones", &TrackBuilderCore::dropped_cones)
+    .def_property_readonly("odom_finite", &TrackBuilderCore::odom_finite)
     .def(
       "boundary_candidates",
       [](TrackBuilderCore & core) {
