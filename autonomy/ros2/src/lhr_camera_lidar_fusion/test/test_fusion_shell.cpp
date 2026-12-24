@@ -260,6 +260,42 @@ TEST_F(FusionShellTest, DecodesMarkersAndCameraInfo)
   EXPECT_TRUE(decoded.calibration.roi.do_rectify);
 }
 
+TEST_F(FusionShellTest, EachCalibrationFieldReachesTheCore)
+{
+  // The core refuses a camera that is not ideal, so a field that the shell loses hides one. No two
+  // values are equal, so a field in the wrong place shows.
+  auto msg = info(10);
+  msg.width = 640;
+  msg.height = 360;
+  for (std::size_t i = 0; i < msg.p.size(); ++i) {
+    msg.p[i] = 1. + static_cast<double>(i);
+  }
+  for (std::size_t i = 0; i < msg.r.size(); ++i) {
+    msg.r[i] = 21. + static_cast<double>(i);
+  }
+  msg.d = {.1, .2, .3, .4, .5};
+  msg.binning_x = 2;
+  msg.binning_y = 4;
+  msg.roi.x_offset = 5;
+  msg.roi.y_offset = 6;
+  msg.roi.width = 7;
+  msg.roi.height = 8;
+  const auto calibration = camera_info(msg).calibration;
+  EXPECT_EQ(calibration.width, 640);
+  EXPECT_EQ(calibration.height, 360);
+  EXPECT_EQ(
+    calibration.p, (std::vector<double>{1., 2., 3., 4., 5., 6., 7., 8., 9., 10., 11., 12.}));
+  EXPECT_EQ(calibration.r, (std::vector<double>{21., 22., 23., 24., 25., 26., 27., 28., 29.}));
+  EXPECT_EQ(calibration.d, (std::vector<double>{.1, .2, .3, .4, .5}));
+  EXPECT_EQ(calibration.binning_x, 2);
+  EXPECT_EQ(calibration.binning_y, 4);
+  EXPECT_EQ(calibration.roi.x_offset, 5);
+  EXPECT_EQ(calibration.roi.y_offset, 6);
+  EXPECT_EQ(calibration.roi.width, 7);
+  EXPECT_EQ(calibration.roi.height, 8);
+  EXPECT_FALSE(calibration.roi.do_rectify);
+}
+
 TEST_F(FusionShellTest, QueuesImagesWithoutCopying)
 {
   const auto msg = image(10);
@@ -836,6 +872,31 @@ TEST_F(FusionShellTest, LateImageMeetsTheMapCalibrationAndPoseOfItsOwnTime)
   EXPECT_EQ(
     namespaces(io.classified.back()),
     (std::map<int, std::string>{{1, "right_cones"}, {2, "left_cones"}}));
+}
+
+// The simulation or the recording starts again, and the new map arrives before the clock goes back.
+TEST_F(FusionShellTest, AMapWithAnOlderStampReplacesTheOldMap)
+{
+  FusionShellIo io;
+  constexpr std::int64_t kOld = 10'050'000'000;
+  constexpr std::int64_t kNew = 5'000'000'000;
+  io.tick(kOld);
+  MarkerArray before;
+  before.markers = {
+    cone_at(1, "left_cones", kOld, 5., 1.), cone_at(2, "right_cones", kOld, 5., -1.)};
+  io.send(before);
+  MarkerArray after;
+  after.markers = {cone_at(1, "right_cones", kNew, 8., 2.)};
+  io.send(after);
+  for (const auto * maps : {&io.fused, &io.classified}) {
+    ASSERT_FALSE(maps->empty());
+    ASSERT_EQ(namespaces(maps->back()).size(), 1U);
+    const auto & cone = maps->back().markers.back();
+    EXPECT_EQ(cone.id, 1);
+    EXPECT_EQ(cone.header, after.markers[0].header);
+    EXPECT_EQ(cone.pose, after.markers[0].pose);
+  }
+  EXPECT_EQ(namespaces(io.classified.back()).at(1), "right_cones");
 }
 
 TEST(ToMessage, CopiesSourceMarkersAndStampsDeletionsLikePython)

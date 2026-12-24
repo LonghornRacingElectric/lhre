@@ -587,6 +587,31 @@ TEST_F(FusionCoreTest, ProcessUsesTheNewestMatchingImageAndDropsOlderOnes)
   ASSERT_EQ(outputs.publications.size(), 2U);
 }
 
+TEST_F(FusionCoreTest, AnInvalidNewestImageDoesNotHideAnOlderUsableOne)
+{
+  for (const bool bad_encoding : {true, false}) {
+    SCOPED_TRACE(bad_encoding ? "encoding" : "calibration");
+    restart();
+    map(snapshot(10 * kSec));
+    core_.on_info(info_at(10 * kSec + 1));
+    core_.on_image(image_at(10 * kSec + 1));
+    auto info = info_at(10 * kSec + 2);
+    auto image = image_at(10 * kSec + 2);
+    if (bad_encoding) {
+      image.view.encoding = "mono8";
+    } else {
+      info.calibration.d[0] = .1;
+    }
+    core_.on_info(info);
+    core_.on_image(image);
+    tf_.insert(10 * kSec + 1);
+    tf_.insert(10 * kSec + 2);
+    const auto outputs = core_.process(0, tf_.lookup());
+    EXPECT_EQ(outputs.warnings.size(), 1U);
+    EXPECT_EQ(core_.processed_stamp(), 10 * kSec + 1);
+  }
+}
+
 TEST_F(FusionCoreTest, IdleTickPublishesOnlyTheClassifiedMap)
 {
   map(snapshot());

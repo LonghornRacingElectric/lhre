@@ -71,6 +71,15 @@ TEST(Projection, RejectsBehindOutsideNonfiniteAndDistantCones)
   EXPECT_TRUE(project_cones({}, Eigen::Matrix4d::Identity(), calibration(), 0., 20.).empty());
 }
 
+TEST(Projection, MeasuresTheRangeInThreeDimensions)
+{
+  // 3 m right, 4 m down and 12 m ahead of the camera, so the cone is 13 m from it.
+  const ConePositions points{{1, {3., 4., 12.}}};
+  const Eigen::Matrix4d identity = Eigen::Matrix4d::Identity();
+  EXPECT_EQ(project_cones(points, identity, calibration(), 0., 13.01).size(), 1U);
+  EXPECT_TRUE(project_cones(points, identity, calibration(), 0., 12.99).empty());
+}
+
 TEST(Projection, RejectsNonfiniteTransformAfterCalibration)
 {
   Eigen::Matrix4d transform = Eigen::Matrix4d::Identity();
