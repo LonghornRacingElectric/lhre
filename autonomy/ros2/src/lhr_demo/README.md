@@ -297,7 +297,9 @@ cones; see [track generation](../lhr_trackgen/README.md) for layout limits.
 LiDAR detection defaults to `stack_window_sec:=0.5`,
 `min_cluster_points:=3` and `ground_z_min:=0.05`. Set the window to zero for
 single-scan comparisons. These launch arguments reach the detector and are
-recorded in metrics and bag metadata. They are candidate settings informed
+recorded in metrics and bag metadata. The demo does not expose
+`min_cone_sightings` and `max_empty_scans`, because no study of it changes them.
+It runs the node's defaults ([cone map](../lhr_perception/README.md#cone-map)). They are candidate settings informed
 by the acceptance report, not hardware-validated tuning. See
 [perception](../lhr_perception/README.md) and
 [acceptance comparison](../lhr_lidar_sim/README.md#acceptance-comparison).
