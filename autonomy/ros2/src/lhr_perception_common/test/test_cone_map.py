@@ -1,8 +1,14 @@
 """Tests for persistent cone-map data association."""
 
 import math
+from pathlib import Path
 
-from lhr_perception.cone_map import update_cone_map
+from lhr_cpp import parity
+from lhr_perception_common_core import update_cone_map
+import numpy as np
+
+# What the Python core gave on these scans before its removal (#382).
+GOLDEN = Path(__file__).with_name('parity_golden.json')
 
 
 def test_updates_nearest_cone_instead_of_first_candidate():
@@ -47,3 +53,26 @@ def test_empty_scan_leaves_map_unchanged():
 
     assert added == 0
     assert cone_map == [[0.0, 0.0, 2.0]]
+
+
+def test_map_preserves_existing_entry_identity():
+    """Keep references to mapped entries valid after an update."""
+    entry = [0., 0., 1.]
+    cones = [entry]
+    assert update_cone_map([(0.2, 0.)], cones, 1.) == 0
+    assert cones[0] is entry
+    assert entry == [0.1, 0., 2.]
+
+
+def test_repeated_map_updates_give_the_recorded_map():
+    """Preserve association counts and weighted coordinates across seeded scans."""
+    rng = np.random.default_rng(374)
+    cone_map = []
+    scans = []
+    for _ in range(30):
+        detections = rng.uniform(-5., 5., (20, 2)).tolist()
+        added = update_cone_map(detections, cone_map, 1.)
+        assert all(count == int(count) for _, _, count in cone_map)
+        scans.append({'added': added, 'counts': [int(count) for _, _, count in cone_map],
+                      'positions': [[x, y] for x, y, _ in cone_map]})
+    assert not parity.check_golden(GOLDEN, 'repeated_map_updates', scans)

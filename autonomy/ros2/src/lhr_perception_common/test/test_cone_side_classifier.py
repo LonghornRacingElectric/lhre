@@ -1,17 +1,23 @@
 """Tests for geometry-assisted cone side inference."""
 
 import math
+from pathlib import Path
 
-from lhr_perception.cone_side_classifier import (
+from lhr_cpp import parity
+from lhr_perception_common_core import (
     classify_cone_sides,
     LEFT,
+    Pose2D,
     RIGHT,
     StableSideLabels,
     UNKNOWN,
     vehicle_relative_side_vote,
 )
-from lhr_perception.pose_history import Pose2D
+import numpy as np
 import pytest
+
+# What the Python core gave on these maps before its removal (#382).
+GOLDEN = Path(__file__).with_name('parity_golden.json')
 
 
 def test_votes_from_vehicle_relative_lateral_position():
@@ -154,3 +160,81 @@ def test_new_map_entries_need_their_own_confirmations():
     assert labels.labels(3) == [LEFT, RIGHT, UNKNOWN]
     assert labels.update([LEFT, RIGHT, LEFT]) == [LEFT, RIGHT, UNKNOWN]
     assert labels.update([LEFT, RIGHT, LEFT]) == [LEFT, RIGHT, LEFT]
+
+
+@pytest.mark.parametrize('points', [[], [(0., 0.)], [(0., 0.), (1., 0.)],
+                                    [(0., 0.), (1., 0.), (2., 0.)],
+                                    [(0., 0.), (0., 0.), (1., 0.)]])
+def test_degenerate_geometry_preserves_direct_votes(points):
+    """Use direct observations when a triangulation cannot exist."""
+    votes = [1., -1., 0.][:len(points)]
+    assert classify_cone_sides(points, votes) == [1, -1, 0][:len(points)]
+
+
+def test_buffer_validation():
+    """Reject malformed array views before reading their memory."""
+    points = np.zeros((4, 2), dtype=np.float64)
+    assert classify_cone_sides(points, [0.] * 4) == [0] * 4
+    for invalid in (points.astype(np.float32), points[:, :1], points[::2]):
+        with pytest.raises(ValueError):
+            classify_cone_sides(invalid, [0.] * len(invalid))
+
+
+def test_random_geometry_gives_the_recorded_sides():
+    """Keep the Delaunay and tangent decisions on seeded maps."""
+    rng = np.random.default_rng(372)
+    maps = []
+    for _ in range(50):
+        points = rng.uniform(-6., 6., (30, 2)).tolist()
+        votes = rng.choice([-1., -.05, 0., .05, 1.], 30).tolist()
+        fresh = rng.choice([0., 1.], 30).tolist()
+        maps.append({'sides': classify_cone_sides(points, votes, fresh_votes=fresh)})
+    assert not parity.check_golden(GOLDEN, 'random_geometry', maps)
+
+
+# No regular grid: its cocircular squares have no unique Delaunay diagonal.
+# SciPy's bundled Qhull, which made the golden, and Ubuntu's libqhull then
+# pick different ones.
+@pytest.mark.parametrize('name, points', [
+    ('cocircular', [(0., 0.), (2., 0.), (2., 2.), (0., 2.)]),
+    ('duplicate', [(0., 0.), (2., 0.), (0., 2.), (2., 2.), (0., 0.)]),
+    ('near_collinear', [(0., 0.), (2., 0.), (4., 1.e-15), (6., 0.)]),
+])
+def test_cocircular_duplicate_and_near_collinear_maps_give_the_recorded_sides(name, points):
+    """Keep the decisions when triangulation has ambiguous or degenerate edges."""
+    rng = np.random.default_rng(373)
+    maps = []
+    for _ in range(20):
+        reordered = [points[index] for index in rng.permutation(len(points))]
+        votes = rng.choice([-1., -.05, 0., .05, 1.], len(points)).tolist()
+        fresh = rng.choice([0., 1.], len(points)).tolist()
+        maps.append({'sides': classify_cone_sides(reordered, votes, fresh_votes=fresh)})
+    assert not parity.check_golden(GOLDEN, f'{name}_maps', maps)
+
+
+@pytest.mark.parametrize('size', [1, 2, 3])
+def test_nan_coordinate_needs_a_triangulation_to_be_rejected(size):
+    """Reject NaN only when the classifier attempts triangulation."""
+    positions = [(float('nan'), 0.)] + [(float(index), 1.) for index in range(size - 1)]
+    votes = [1.] * size
+    if size < 3:
+        assert classify_cone_sides(positions, votes) == [LEFT] * size
+    else:
+        with pytest.raises(ValueError, match='NaN'):
+            classify_cone_sides(positions, votes)
+
+
+@pytest.mark.parametrize('votes', [np.zeros(4, dtype=np.float32), np.zeros((4, 1)),
+                                   np.zeros(8)[::2]])
+def test_vote_buffer_validation(votes):
+    """Reject vote buffers with the wrong type, shape or stride."""
+    positions = [(0., 0.), (2., 0.), (0., 2.), (2., 2.)]
+    with pytest.raises(ValueError, match='Votes'):
+        classify_cone_sides(positions, votes)
+    with pytest.raises(ValueError, match='Votes'):
+        classify_cone_sides(positions, [1.] * 4, fresh_votes=votes)
+
+
+def test_empty_buffers():
+    """Accept correctly typed empty geometry and observation buffers."""
+    assert classify_cone_sides(np.empty((0, 2)), np.empty(0), fresh_votes=np.empty(0)) == []

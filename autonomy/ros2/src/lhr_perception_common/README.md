@@ -2,7 +2,7 @@
 
 This package provides cone-map association, geometry-assisted side labels,
 camera color segmentation and rigid transforms.
-It ports the helpers in [lhr_perception](../lhr_perception/README.md).
+The LiDAR detector, the camera-LiDAR fusion node and the camera color classifier use it.
 The core uses plain C++ types. It has no ROS dependency or global mutable state.
 
 `Cone` contains map-frame x and y coordinates in metres, followed by the observation count.
@@ -22,45 +22,46 @@ Degenerate triangulations retain direct votes.
 `StableSideLabels` requires repeated observations before acceptance.
 A reversal needs twice the initial confirmation count.
 
+Two boundary fragments with opposing votes of 0.1 or more never join.
+A cone 7 m away gives a vote of about 0.12, so weak noise can merge and real sides stay apart.
+
 ## Color segmentation
 
-`cone_color.hpp` ports `validate_config`, `decode_image` and `classify_regions`
-from `lhr_perception/cone_color.py`.
+`cone_color.hpp` checks the HSV settings, decodes ROS image bytes and finds the colored regions.
 The camera-LiDAR fusion node and the camera color classifier use it.
 `annotate_regions` only draws debug boxes, so it lives in
-[lhr_camera_color_classifier](../lhr_camera_color_classifier/README.md), its only C++ user.
+[lhr_camera_color_classifier](../lhr_camera_color_classifier/README.md), its only user.
 
 - `ImageView` points at the bytes of a ROS image and does not copy them.
   It accepts the `rgb8`, `bgr8`, `rgba8` and `bgra8` encodings and a padded row step.
-- `validate_color_config` and the image checks throw `std::invalid_argument` with Python's messages.
-  The C++ types make Python's type checks unnecessary. The binding runs them.
-- `default_color_thresholds` keeps Python's order: blue, yellow, then orange.
+- `validate_color_config` and the image checks throw `std::invalid_argument`.
+  The message names the bad color or image property.
+- `default_color_thresholds` gives blue, yellow, then orange.
   `classify_regions` returns regions in threshold order, then in OpenCV label order.
 - `decode_image` returns packed RGB bytes, for callers that need an owned copy.
 - `color_thresholds` converts the `<color>_hsv` integer arrays of a node's parameters.
-  A wrong length fails at the point where `validate_config` fails, so both nodes keep Python's message order.
+  The first bad entry gives the message, in the order of the colors.
 
 `classify_regions` reads the caller's bytes through a `cv::Mat` header.
 OpenCV converts BGR input with `COLOR_BGR2HSV` and skips the alpha byte of four-channel input.
-Python reverses the channels and drops alpha first.
-A gtest converts all 2^24 colors both ways and gets the same HSV pixel for each.
+A gtest converts all 2^24 colors this way and through packed RGB, and gets the same HSV pixel for each.
 
 ## Rigid transforms
 
-`transforms.hpp` ports `rigid_transform_matrix` from `lhr_perception/transforms.py`.
-It takes an x, y, z, w quaternion and a translation in metres, and returns a 4 x 4 matrix.
+`rigid_transform_matrix` takes an x, y, z, w quaternion and a translation in metres.
+It returns a 4 x 4 matrix.
 It normalizes the quaternion. A zero or non-finite quaternion and a non-finite translation throw.
+`rpy_quaternion` gives the x, y, z, w quaternion of a ROS roll, pitch, yaw rotation in radians.
 
 ## Dependencies and use
 
 Eigen computes local boundary tangents.
 Qhull computes Delaunay edges with the same options as SciPy: `d Qbb Qc Qz Q12 Qt`.
-These options give the same edges as SciPy when the triangulation is unique.
-Exactly cocircular cones have no unique triangulation, and the edges can then differ ([Tests](#tests)).
+Exactly cocircular cones have no unique triangulation, so another Qhull build can pick other edges.
+Measured cone positions are not exactly cocircular.
 An alternative triangulator could change which boundaries merge.
 The reentrant Qhull API keeps state local to each call.
 OpenCV (`core` and `imgproc`) converts colors to HSV, applies the bounds and labels connected regions.
-These are the same functions that the Python helpers call.
 
 Consumers use this exported target:
 
@@ -71,10 +72,11 @@ target_link_libraries(your_core PUBLIC lhr_perception_common::perception_common_
 
 Include `lhr_perception_common/perception.hpp`, `cone_color.hpp` or `transforms.hpp`
 from the same directory.
-The binding `lhr_perception_common_core` exposes the same helpers to Python tests and tools.
+The binding `lhr_perception_common_core` gives the same helpers to launch files, Python tests and tools.
 It accepts coordinate sequences and contiguous float64 buffers.
-Map updates preserve the Python list and its existing entry objects.
-`classify_regions` accepts a contiguous uint8 buffer of shape (H, W, 3) and Python's threshold dictionary.
+Map updates preserve the caller's list and its existing entry objects.
+`DEFAULT_THRESHOLDS` is a dictionary of six HSV bounds for each color.
+`classify_regions` accepts a contiguous uint8 buffer of shape (H, W, 3) and such a dictionary.
 `decode_image` returns a `memoryview` of shape (H, W, 3).
 `rigid_transform_matrix` takes an object with `rotation` and `translation` fields, such as a `geometry_msgs` `Transform`.
 It returns the matrix rows as lists.
@@ -90,43 +92,35 @@ colcon test --packages-select lhr_perception_common --event-handlers console_dir
 colcon test-result --verbose
 ```
 
-The Python tests rerun the existing map, side and color cases against the binding.
-Seeded random maps compare the Python and C++ labels directly.
-Degenerate, duplicate and cocircular maps also compare their labels directly.
-A map with several exactly cocircular cells has no unique Delaunay triangulation.
-SciPy's bundled Qhull and Ubuntu's `libqhull` can then pick different edges and different labels.
-The tests do not compare such maps. Measured cone positions are not exactly cocircular.
 The gtests cover association limits, ties, corridor limits, fresh evidence and label persistence.
-No tolerance applies to side labels or association counts.
-Map-coordinate comparisons allow absolute and relative errors of `1e-14`.
-Floating-point coordinates may differ in the last bit between math libraries.
+The Python tests run the map, side, color and transform cases on the binding.
 
-`test_cone_color_parity.py` compares the color helpers with Python directly.
-It uses seeded random images and thresholds, 480 x 640 frames, every encoding with padded rows,
-single pixels, all-zero images and regions at the area cutoff.
-Region lists must match exactly, in order. Error messages must match too.
-The C++ core matches Python exactly when both use the same OpenCV build.
-The builds differ by machine:
+The seeded cases compare with `test/parity_golden.json`.
+It holds the outputs of the Python helpers that this core replaced (#382).
+Labels, counts and region lists must match exactly, in order.
+Floats may differ by the least tolerance of the [golden files](../lhr_cpp/README.md#golden-files).
+Record the file again only after an intended change of behavior.
 
-| Machine | Python | C++ |
-| --- | --- | --- |
-| CI and Ubuntu 24.04 | 4.6 (apt `python3-opencv`) | 4.6 (Ubuntu) |
-| Docker image | 4.14 (pip wheel) | 4.6 (Ubuntu) |
-| jet-sone (Orin) | 4.6 (apt `python3-opencv`) | 4.8 (JetPack) |
+The seeded maps include degenerate, duplicate and cocircular cones.
+A map with several exactly cocircular cells has no unique Delaunay triangulation.
+The tests do not use such maps, because two Qhull builds can give different labels for them.
+
+The seeded images include 480 x 640 frames, every encoding with padded rows and random HSV bounds.
+The result can depend on the OpenCV build:
+
+| Machine | OpenCV of the C++ nodes |
+| --- | --- |
+| CI, Ubuntu 24.04 and the Docker image | 4.6 (Ubuntu) |
+| jet-sone (Orin) | 4.8 (JetPack) |
 
 OpenCV 4.6 rounds saturation differently from 4.8 and 4.14 for 6582 of the 2^24 colors.
 Saturation then differs by 1, and only when V is 2, 4, 14, 18, 118 or 209.
 The default thresholds give the same masks for every color.
 A custom saturation bound at one of these values can change a region.
-`test_saturation_rounding_follows_the_opencv_build` checks for exact parity when the versions agree.
-When they differ, it checks for this one known difference instead.
-Before a parity run on another machine, compare `cv2.__version__` with `lhr_perception_common_core.OPENCV_VERSION`.
+`test_saturation_rounding_follows_the_opencv_build` pins this one known difference.
+`lhr_perception_common_core.OPENCV_VERSION` gives the linked version.
+The golden file comes from OpenCV 4.6.
 
 `test_cone_color` runs OpenCV on one thread so that TSan checks only this package's code.
 OpenCV's TBB thread pool otherwise gives false TSan reports
 ([why](../lhr_cpp/README.md#sanitizers)). The core itself keeps OpenCV's default threads.
-
-Transform translations must match exactly.
-Rotation entries may differ by up to `4e-15`.
-NumPy's `norm` sums the quaternion squares in its BLAS order, and that order depends on the CPU.
-200,000 seeded quaternions on arm64 gave a largest difference of `1.6e-15`.

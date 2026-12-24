@@ -12,7 +12,7 @@ namespace lhr_perception_common
 namespace
 {
 
-// Runs Python's decode_image checks in its order and returns the channel count.
+// Checks the encoding, then the sizes, then the data length. Returns the channel count.
 std::int64_t checked_channels(const ImageView & image)
 {
   std::int64_t channels = 0;
@@ -33,8 +33,8 @@ std::int64_t checked_channels(const ImageView & image)
     image.data.size() / step != static_cast<std::size_t>(image.height)) {
     throw std::invalid_argument("Image data length does not match height * step");
   }
-  // shortcut: OpenCV sizes are int, so a frame over 2^31 pixels a side fails here, not in
-  // Python. No camera comes near it.
+  // OpenCV sizes are int, so a frame over 2^31 pixels a side fails here. No camera comes
+  // near it.
   if (
     image.width > std::numeric_limits<int>::max() ||
     image.height > std::numeric_limits<int>::max()) {
@@ -109,7 +109,7 @@ std::vector<ColorRegion> classify_regions(
 {
   validate_color_config(thresholds, min_area);
   const auto pixels = pixel_header(image, checked_channels(image));
-  // The HSV conversions skip a fourth channel, as Python's rgb[:, :, :3] does.
+  // The HSV conversions skip a fourth channel.
   cv::Mat hsv;
   cv::cvtColor(pixels, hsv, blue_first(image) ? cv::COLOR_BGR2HSV : cv::COLOR_RGB2HSV);
   std::vector<ColorRegion> regions;
@@ -147,7 +147,7 @@ ColorThresholds color_thresholds(
   ColorThresholds result;
   for (const auto & [color, values] : bounds) {
     if (values.size() != 6U) {
-      // validate_config checks min_area and the earlier colors first.
+      // An invalid min_area or earlier color gives its own message first.
       validate_color_config(result, min_area);
       throw std::invalid_argument(color + ": expected six HSV bounds");
     }

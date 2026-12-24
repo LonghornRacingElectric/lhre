@@ -88,8 +88,8 @@ common::Pose2D pose_from(const py::object & pose)
     py::cast<double>(pose.attr("y")), py::cast<double>(pose.attr("yaw"))};
 }
 
-// Python's validate_config checks types the C++ signature enforces. Run them here, entry by
-// entry, so the first bad entry raises the same message as in Python.
+// Checks the types that the C++ signature enforces, entry by entry, so that the first bad entry
+// gives the message.
 common::ColorThresholds thresholds_from(const py::object & thresholds, const py::object & min_area)
 {
   if (!py::isinstance<py::int_>(min_area) || py::isinstance<py::bool_>(min_area)) {
@@ -203,14 +203,22 @@ PYBIND11_MODULE(lhr_perception_common_core, module)
     py::arg("gap_distance") = 3.3, py::arg("max_gap_angle") = .6981317007977318,
     py::arg("fresh_votes") = py::none());
   py::class_<common::ColorRegion>(module, "ColorRegion")
+    .def(
+      py::init<std::string, int, int, int, int, int>(), py::arg("color"), py::arg("x"),
+      py::arg("y"), py::arg("width"), py::arg("height"), py::arg("area"))
     .def_readonly("color", &common::ColorRegion::color)
     .def_readonly("x", &common::ColorRegion::x)
     .def_readonly("y", &common::ColorRegion::y)
     .def_readonly("width", &common::ColorRegion::width)
     .def_readonly("height", &common::ColorRegion::height)
     .def_readonly("area", &common::ColorRegion::area);
+  py::dict default_thresholds;
+  for (const auto & [color, bounds] : common::default_color_thresholds()) {
+    default_thresholds[py::str(color)] = py::tuple(py::cast(bounds));
+  }
+  module.attr("DEFAULT_THRESHOLDS") = default_thresholds;
   module.attr("DEFAULT_MIN_AREA") = common::kDefaultMinRegionArea;
-  // Parity holds against Python only when both use the same OpenCV build.
+  // Saturation rounding depends on the OpenCV build (README.md, Tests).
   module.attr("OPENCV_VERSION") = CV_VERSION;
   module.def(
     "validate_config",
@@ -261,6 +269,8 @@ PYBIND11_MODULE(lhr_perception_common_core, module)
     },
     py::arg("rgb"), py::arg("thresholds") = py::none(),
     py::arg("min_area") = common::kDefaultMinRegionArea);
+  module.def(
+    "rpy_quaternion", &common::rpy_quaternion, py::arg("roll"), py::arg("pitch"), py::arg("yaw"));
   module.def(
     "rigid_transform_matrix",
     [](const py::object & transform) {
