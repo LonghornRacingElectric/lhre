@@ -47,8 +47,8 @@ if decision.feed:
 
 - `Config` has no default for `max_age_ms`.
   [#200](https://github.com/LonghornRacingElectric/lhre/issues/200) picks it.
-- `now_ns` must come from a monotonic clock. If it goes back, the checker
-  latches Stop.
+- `now_ns` must come from a monotonic clock that also counts while the computer
+  sleeps. If it goes back, the checker latches Stop.
 - Set `checker.car` to the newest state of the car. "Unknown" is the default,
   and the checker then refuses each Go. It also cannot see a car that
   [drives without a Go](../../../docs/plans/phone-estop-protocol.md#a-car-that-drives-without-a-go),

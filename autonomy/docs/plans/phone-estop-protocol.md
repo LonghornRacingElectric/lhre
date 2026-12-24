@@ -682,6 +682,9 @@ The port on BEVO must also obey these rules:
 6. The feed output must be inactive at boot.
 7. Give the checker each mission report, in order, and call it after each one. If
    it misses the report between two drives, it sees only one drive.
+8. Use a clock that never goes back and that also counts while BEVO sleeps. On Linux
+   that is `CLOCK_BOOTTIME`. `CLOCK_MONOTONIC` stops during a sleep. An old proof
+   then looks fresh after it, and the feed starts again with no new Arm.
 
 ## Not proven yet
 
@@ -720,6 +723,22 @@ The runs do not prove these parts:
 - **No stop distance for Orion.** Gazebo has its own brake model. It also ran at
   0.92 to 0.96 of real time, but the limits of the phone and the checker run in
   real time. So a real car moves up to 9% farther during each delay.
+
+BEVO does not stop the car in these cases yet. We tried each one with the
+reference checker:
+
+- **The relay opens and closes again in `ARMED` or `GO`.** Nothing latches, so the
+  car can move again with no new Arm. A checker that hangs for longer than H, but
+  for less than `max_age_ms`, also causes this.
+- **The mission becomes silent in `GO`.** The feed goes on, and BEVO cannot see a
+  second drive. A number in the CAN message that adds 1 at each drive would show it.
+- **The Go starts no drive, and the mission stays `READY`.** The Go has no time
+  limit, so it also covers a drive that starts much later.
+- **The run ends.** The feed goes on in `FINISHED` and `EMERGENCY` until a person
+  presses Stop.
+- **The relay read closed and then became silent, or BEVO restarted and the mission
+  is silent.** BEVO accepts an Arm, because "unknown" does not refuse. When the CAN
+  message exists, "unknown" can refuse an Arm.
 
 These points are also open:
 
