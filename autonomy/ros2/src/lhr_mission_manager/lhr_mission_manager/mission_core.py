@@ -17,6 +17,11 @@ controller to brake. Skidpad is counted here, not in the planner: every
 odometry pose goes to its own lap counter, in the layout the skidpad planner
 fitted, and the mission completes on the crossing that ends the fourth lap
 in the order the rules require (2 right, then 2 left).
+
+A NaN or an infinity in an odometry pose leaves the pose and the lap count at
+their last finite values. One in the velocity leaves the speed at its last
+finite value (#563). The manager raises no fault of its own for either:
+safety_node and pure_pursuit watch the same topic (README.md).
 """
 
 from dataclasses import dataclass, fields
@@ -140,6 +145,8 @@ class MissionCore:
         self.lap_complete = False
         self.complete = False
         self.current_speed = 0.0
+        self.speed_known = True     # False if FINISHED must not use current_speed
+        self.odom_finite = True     # the last odometry sample was finite
         self.pose = None            # (x, y, yaw) from odometry
         self.start_pose = None      # pose on entering DRIVING
         self.skidpad_layout = None  # (x, y, yaw) of the fitted layout
@@ -181,9 +188,29 @@ class MissionCore:
         self.path_available = poses > 0
 
     def on_odom(self, x, y, qx, qy, qz, qw, vx, vy) -> list:
-        """Feed one /lhr/vehicle/odom; return the skidpad count's notes."""
-        self.current_speed = math.hypot(vx, vy)
-        self.pose = (x, y, yaw_from_quaternion(qx, qy, qz, qw))
+        """
+        Feed one /lhr/vehicle/odom; return the skidpad count's notes.
+
+        The pose and the speed are checked apart. A car with a good pose and
+        a NaN velocity still drives, so its finish must still count. The node
+        warns when ``odom_finite`` is False.
+        """
+        speed = math.hypot(vx, vy)
+        yaw = yaw_from_quaternion(qx, qy, qz, qw)
+        # The quaternion too: an infinite component can give a finite yaw.
+        pose_finite = all(math.isfinite(v) for v in (x, y, qx, qy, qz, qw, yaw))
+        speed_finite = math.isfinite(speed)
+        self.odom_finite = pose_finite and speed_finite
+        if speed_finite:
+            self.current_speed = speed
+            self.speed_known = True
+        elif not self.complete:
+            # The car can be fast by the time the mission completes. After
+            # that it only brakes, so the last finite speed stays good.
+            self.speed_known = False
+        if not pose_finite:
+            return []
+        self.pose = (x, y, yaw)
         # The count starts in DRIVING, then follows the car in every state,
         # as the planner's route does: a car that rolls on after a trip has
         # moved along both.
@@ -305,7 +332,7 @@ class MissionCore:
         if not self.complete and self._mission_complete(now_ns):
             self.complete = True
             notes.append(Note('info', 'Mission complete, braking'))
-        if self.complete and self.current_speed < STOPPED_MPS:
+        if self.complete and self.speed_known and self.current_speed < STOPPED_MPS:
             self._transition(STATE_FINISHED, notes)
 
     def _tick_emergency(self, notes):
