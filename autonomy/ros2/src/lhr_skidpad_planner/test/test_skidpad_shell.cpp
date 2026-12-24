@@ -1,6 +1,6 @@
 // The shell: the node's parameters (names, types, defaults), the topics it subscribes to,
-// message decoding, and handlers through to a tick's result. One test receives what a tick
-// publishes, through intra-process messages. No test waits on discovery, and simulated time
+// message decoding, and handlers through to a tick's result. The last tests run the node on
+// its topics, through intra-process messages. No test waits on discovery, and simulated time
 // holds the node's clock.
 #include <gtest/gtest.h>
 
@@ -10,15 +10,14 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <geometry_msgs/msg/pose_stamped.hpp>
+#include <cstdlib>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <nav_msgs/msg/odometry.hpp>
-#include <nav_msgs/msg/path.hpp>
 #include <numbers>
 #include <rclcpp/rclcpp.hpp>
-#include <std_msgs/msg/bool.hpp>
-#include <std_msgs/msg/string.hpp>
+#include <rosgraph_msgs/msg/clock.hpp>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -36,7 +35,13 @@ namespace
 class SkidpadShellTest : public ::testing::Test
 {
 protected:
-  static void SetUpTestSuite() { rclcpp::init(0, nullptr); }
+  static void SetUpTestSuite()
+  {
+    // Another run of this file on the same ROS domain uses the same topics. Without discovery, the
+    // two processes do not find each other. Intra-process messages do not need it.
+    ASSERT_EQ(setenv("ROS_AUTOMATIC_DISCOVERY_RANGE", "OFF", 1), 0);
+    rclcpp::init(0, nullptr);
+  }
   static void TearDownTestSuite() { rclcpp::shutdown(); }
 };
 
@@ -254,10 +259,9 @@ void set_time(SkidpadShell & shell, std::int64_t now_ns)
 
 // A shell at 1 s of simulated time, with the car on the staging spot of ring_map().
 // Two maps acquire the layout.
-std::unique_ptr<SkidpadShell> staged_shell(bool trace = false, bool intra_process = false)
+std::unique_ptr<SkidpadShell> staged_shell(bool trace = false)
 {
   rclcpp::NodeOptions options;
-  options.use_intra_process_comms(intra_process);
   options.parameter_overrides(
     {{"use_sim_time", true},
      {"fit_range_m", 40.0},
@@ -323,63 +327,6 @@ TEST_F(SkidpadShellTest, AFaultGivesAnEmergencyOnEveryTick)
     EXPECT_TRUE(tick.path.empty());
     EXPECT_TRUE(says(tick, "off the route")) << tick.status_json;
   }
-}
-
-// The messages of the shell's outputs, delivered in this process with no discovery.
-struct Outputs
-{
-  std::vector<nav_msgs::msg::Path> paths;
-  std::vector<geometry_msgs::msg::PoseStamped> layouts;
-  std::vector<std::string> statuses;
-  std::vector<bool> emergencies;
-};
-
-TEST_F(SkidpadShellTest, PublishesEachTickOnItsTopics)
-{
-  Outputs got;
-  auto listener =
-    std::make_shared<rclcpp::Node>("listener", rclcpp::NodeOptions().use_intra_process_comms(true));
-  const auto paths = listener->create_subscription<nav_msgs::msg::Path>(
-    "/lhr/track/centerline", 10,
-    [&got](const nav_msgs::msg::Path & message) { got.paths.push_back(message); });
-  const auto layouts = listener->create_subscription<geometry_msgs::msg::PoseStamped>(
-    "/lhr/skidpad/layout", rclcpp::QoS(1).reliable().transient_local(),
-    [&got](const geometry_msgs::msg::PoseStamped & message) { got.layouts.push_back(message); });
-  const auto statuses = listener->create_subscription<std_msgs::msg::String>(
-    "/lhr/skidpad/status", 10,
-    [&got](const std_msgs::msg::String & message) { got.statuses.push_back(message.data); });
-  const auto emergencies = listener->create_subscription<std_msgs::msg::Bool>(
-    "/lhr/mission/emergency", 10,
-    [&got](const std_msgs::msg::Bool & message) { got.emergencies.push_back(message.data); });
-  rclcpp::executors::SingleThreadedExecutor executor;
-  executor.add_node(listener);
-
-  const auto shell = staged_shell(false, true);
-  shell->on_cones(ring_map(10));
-  shell->on_cones(ring_map(20));
-  const auto driving = shell->tick();
-  executor.spin_all(std::chrono::seconds(1));
-  ASSERT_EQ(got.layouts.size(), 1U);
-  EXPECT_NEAR(got.layouts[0].pose.position.x, 5.0, 0.01);
-  EXPECT_NEAR(got.layouts[0].pose.position.y, 0.0, 0.01);
-  ASSERT_EQ(got.paths.size(), 1U);
-  EXPECT_EQ(got.paths[0].header.frame_id, "map");
-  EXPECT_EQ(got.paths[0].header.stamp.sec, 1);
-  ASSERT_EQ(got.paths[0].poses.size(), driving.path.size());
-  EXPECT_DOUBLE_EQ(got.paths[0].poses[3].pose.position.x, driving.path[3].x);
-  EXPECT_DOUBLE_EQ(got.paths[0].poses[3].pose.position.y, driving.path[3].y);
-  EXPECT_EQ(got.statuses, (std::vector<std::string>{driving.status_json}));
-  EXPECT_TRUE(got.emergencies.empty());
-
-  // Off the route: an empty path stops the car, and the emergency repeats while it is latched.
-  shell->on_odometry(odometry(7.0, -16.5));
-  shell->tick();
-  shell->tick();
-  executor.spin_all(std::chrono::seconds(1));
-  EXPECT_EQ(got.emergencies, (std::vector<bool>{true, true}));
-  ASSERT_EQ(got.paths.size(), 3U);
-  EXPECT_TRUE(got.paths[1].poses.empty());
-  EXPECT_TRUE(got.paths[2].poses.empty());
 }
 
 TEST_F(SkidpadShellTest, StaleOdometryWithholdsThePathWithoutAFault)
@@ -503,6 +450,495 @@ TEST(SkidpadShellEncoding, SamplesBothLayoutCirclesInMapCoordinates)
   EXPECT_NEAR(result.markers[0].points.front().y, 20.0, 1e-12);
   EXPECT_NEAR(result.markers[1].points.front().x, 10.0, 1e-12);
   EXPECT_NEAR(result.markers[1].points.front().y, 38.25, 1e-12);
+}
+
+constexpr double kNorth = std::numbers::pi / 2.0;
+constexpr double kDegree = std::numbers::pi / 180.0;
+
+nav_msgs::msg::Odometry odometry(const Pose & pose)
+{
+  nav_msgs::msg::Odometry message;
+  message.header.frame_id = "map";
+  message.pose.pose.position.x = pose.x;
+  message.pose.pose.position.y = pose.y;
+  message.pose.pose.orientation.z = std::sin(pose.yaw / 2.0);
+  message.pose.pose.orientation.w = std::cos(pose.yaw / 2.0);
+  return message;
+}
+
+// SkidpadShell with the functions of SkidpadCore, so that one scenario runs on both.
+class ShellCalls
+{
+public:
+  explicit ShellCalls(const std::vector<rclcpp::Parameter> & overrides)
+  : shell_(rclcpp::NodeOptions{}.parameter_overrides(overrides))
+  {
+    EXPECT_EQ(rcl_enable_ros_time_override(clock()), RCL_RET_OK);
+  }
+
+  void odom(const Pose & pose, double now)
+  {
+    set_time(now);
+    shell_.on_odometry(std::make_shared<nav_msgs::msg::Odometry>(odometry(pose)));
+  }
+
+  void cones(const std::vector<Point> & points)
+  {
+    auto map = std::make_shared<MarkerArray>();
+    for (const Point point : points) {
+      map->markers.push_back(cone_marker("cones", point.x));
+      map->markers.back().pose.position.y = point.y;
+    }
+    shell_.on_cones(map);
+  }
+
+  Tick tick(double now)
+  {
+    set_time(now);
+    return shell_.tick();
+  }
+
+private:
+  rcl_clock_t * clock() { return shell_.get_clock()->get_clock_handle(); }
+  void set_time(double now)
+  {
+    EXPECT_EQ(rcl_set_ros_time_override(clock(), std::llround(now * 1e9)), RCL_RET_OK);
+  }
+
+  SkidpadShell shell_;
+};
+
+// Each limit of the planner changes a tick of this run.
+template <typename Planner>
+std::vector<Tick> acquire_and_refit(Planner planner)
+{
+  // Cones up to 0.1 m off the rings of a layout at (dx, 0) with the heading yaw.
+  const auto cones = [](double dx, double yaw) {
+    std::vector<Point> points;
+    for (const double center : {-kMidRadius, kMidRadius}) {
+      for (const double radius : {kInnerConeRadius, kOuterConeRadius}) {
+        for (int i = 0; i < 16; ++i) {
+          const double angle = yaw + std::numbers::pi * (i + 0.5) / 8.0;
+          const double error = 0.1 * std::sin(static_cast<double>(points.size()));
+          points.push_back(
+            {dx + center * std::cos(yaw) + (radius + error) * std::cos(angle),
+             center * std::sin(yaw) + (radius + error) * std::sin(angle)});
+        }
+      }
+    }
+    return points;
+  };
+  std::vector<Tick> ticks;
+  // Staged with an error of 0.4 m and 2 degrees.
+  planner.odom(Pose{0.4, -17.3, kNorth - 2.0 * kDegree}, 1.0);
+  for (int i = 0; i < 6; ++i) {
+    planner.cones(cones(0.02 * i, 0.0));
+    ticks.push_back(planner.tick(1.0));
+  }
+  planner.cones(cones(0.2, 0.5 * kDegree));
+  ticks.push_back(planner.tick(1.0));
+  ticks.push_back(planner.tick(1.2));
+  return ticks;
+}
+
+// The largest path difference between two runs in m. Infinity is another number of points or
+// another emergency flag.
+double difference(const std::vector<Tick> & a, const std::vector<Tick> & b)
+{
+  double largest = 0.0;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    if (a[i].emergency != b[i].emergency || a[i].path.size() != b[i].path.size()) {
+      return std::numeric_limits<double>::infinity();
+    }
+    for (std::size_t j = 0; j < a[i].path.size(); ++j) {
+      largest = std::max(
+        largest, std::hypot(a[i].path[j].x - b[i].path[j].x, a[i].path[j].y - b[i].path[j].y));
+    }
+  }
+  return largest;
+}
+
+TEST_F(SkidpadShellTest, EachLimitReachesItsFieldOfTheCore)
+{
+  struct Limit
+  {
+    rclcpp::Parameter parameter;
+    std::function<void(PlannerConfig &)> apply;
+  };
+  const std::vector<Limit> limits{
+    {{"fit_inlier_distance", 0.05}, [](auto & c) { c.fit_inlier_distance = 0.05; }},
+    {{"fit_rms_limit", 0.01}, [](auto & c) { c.fit_rms_limit = 0.01; }},
+    {{"fit_min_cones_per_circle", 40}, [](auto & c) { c.fit_min_cones_per_circle = 40; }},
+    {{"fit_min_arc_deg", 300.0}, [](auto & c) { c.fit_min_arc_deg = 300.0; }},
+    {{"fit_max_offset_m", 0.1}, [](auto & c) { c.fit_max_offset_m = 0.1; }},
+    {{"fit_max_heading_deg", 1.0}, [](auto & c) { c.fit_max_heading_deg = 1.0; }},
+    {{"fit_stable_frames", 2}, [](auto & c) { c.fit_stable_frames = 2; }},
+    {{"fit_stable_m", 0.001}, [](auto & c) { c.fit_stable_m = 0.001; }},
+    {{"fit_range_m", 10.0}, [](auto & c) { c.fit_range_m = 10.0; }},
+    {{"refit_max_step_m", 0.05}, [](auto & c) { c.refit_max_step_m = 0.05; }},
+    {{"refit_max_step_deg", 0.1}, [](auto & c) { c.refit_max_step_deg = 0.1; }},
+    {{"refit_gain", 1.0}, [](auto & c) { c.refit_gain = 1.0; }},
+    {{"route_ahead_m", 5.0}, [](auto & c) { c.route_ahead_m = 5.0; }},
+    {{"exit_distance_m", 5.0}, [](auto & c) { c.exit_distance_m = 5.0; }},
+    {{"max_cte_m", 0.1}, [](auto & c) { c.max_cte_m = 0.1; }},
+    {{"odom_timeout_s", 0.1}, [](auto & c) { c.odom_timeout_s = 0.1; }}};
+  PlannerConfig base;
+  // The path is the complete route, so that it shows the exit.
+  base.route_ahead_m = 1000.0;
+  // The fit does not need the exact nose position. The shell reads it from the vehicle files.
+  base.nose_m = 2.4;
+  const auto unchanged = acquire_and_refit(SkidpadCore(base));
+  ASSERT_FALSE(unchanged.back().path.empty());
+  for (const auto & [parameter, apply] : limits) {
+    SCOPED_TRACE(parameter.get_name());
+    PlannerConfig config = base;
+    apply(config);
+    const auto expected = acquire_and_refit(SkidpadCore(config));
+    EXPECT_GT(difference(expected, unchanged), 1e-3);
+    // The last value of a repeated override counts.
+    const auto actual = acquire_and_refit<ShellCalls>(
+      ShellCalls({{"use_sim_time", true}, {"route_ahead_m", 1000.0}, parameter}));
+    EXPECT_LT(difference(actual, expected), 1e-4);
+  }
+}
+
+constexpr char kPrefix[] = "/skidpad_shell_test";
+
+std::string topic(const char * name) { return std::string(kPrefix) + name; }
+
+// Rule D.10.1: the circles are 15.25 m and 21.25 m across. Their centers are 18.25 m apart. A cone
+// is 0.228 m wide and touches its circle from outside the track. The topic tests use these numbers
+// and not the constants of the node.
+constexpr double kDrivenRadius = 18.25 / 2.0;
+constexpr double kInnerCones = (15.25 - 0.228) / 2.0;
+constexpr double kOuterCones = (21.25 + 0.228) / 2.0;
+
+// The place of the figure eight in the map in the topic tests.
+const Pose kLayout{12.0, -40.0, 0.6};
+
+// The drift is the error of the map in x. It moves the car and the cones together.
+Pose to_map(const Pose & pose, double drift = 0.0)
+{
+  const double c = std::cos(kLayout.yaw);
+  const double s = std::sin(kLayout.yaw);
+  return {
+    kLayout.x + drift + c * pose.x - s * pose.y, kLayout.y + s * pose.x + c * pose.y,
+    kLayout.yaw + pose.yaw};
+}
+
+// The cones of both circles. The blue cones are on the left of the car's route.
+MarkerArray figure_eight(bool swap_colors = false, double drift = 0.0)
+{
+  MarkerArray map;
+  for (const double side : {-1.0, 1.0}) {
+    for (const bool inner : {true, false}) {
+      const double radius = inner ? kInnerCones : kOuterCones;
+      const bool blue = inner == (side < 0.0);
+      for (int i = 0; i < 16; ++i) {
+        const double angle = std::numbers::pi * (i + 0.5) / 8.0;
+        const Pose cone = to_map(
+          {side * kDrivenRadius + radius * std::cos(angle), radius * std::sin(angle), 0.0}, drift);
+        map.markers.push_back(cone_marker(blue == swap_colors ? "yellow_cones" : "blue_cones", 0));
+        map.markers.back().pose.position.x = cone.x;
+        map.markers.back().pose.position.y = cone.y;
+      }
+    }
+  }
+  return map;
+}
+
+constexpr double kEntry = 17.0;
+constexpr double kLap = 2.0 * std::numbers::pi * kDrivenRadius;
+constexpr double kExit = 12.0;
+constexpr double kRouteEnd = kEntry + 4.0 * kLap + kExit;
+
+// The route in the layout frame, s m after the start: the entry, two clockwise laps of the right
+// circle, two counterclockwise laps of the left circle, and the exit (D.10.1).
+Pose route_at(double s)
+{
+  const double past_line = s - kEntry;
+  if (past_line < 0.0) {
+    return {0.0, past_line, kNorth};
+  }
+  if (past_line >= 4.0 * kLap) {
+    return {0.0, past_line - 4.0 * kLap, kNorth};
+  }
+  const double angle = std::fmod(past_line, kLap) / kDrivenRadius;
+  const double side = past_line < 2.0 * kLap ? 1.0 : -1.0;
+  return {
+    side * kDrivenRadius * (1.0 - std::cos(angle)), kDrivenRadius * std::sin(angle),
+    kNorth - side * angle};
+}
+
+// The real node and a peer on its topics, on sim time. Both use intra-process messages, so
+// spin_all() delivers everything without a wait for DDS discovery.
+class SkidpadShellIo
+{
+public:
+  static constexpr double kAhead = 8.0;
+
+  // The camera colors are on their latched topic before the node starts.
+  explicit SkidpadShellIo(const MarkerArray & camera_colors)
+  : peer_(std::make_shared<rclcpp::Node>(
+      "skidpad_shell_test_peer",
+      rclcpp::NodeOptions{}.use_global_arguments(false).use_intra_process_comms(true)))
+  {
+    using geometry_msgs::msg::PoseStamped;
+    using rosgraph_msgs::msg::Clock;
+    const auto latched = rclcpp::QoS(1).reliable().transient_local();
+    odom = peer_->create_publisher<nav_msgs::msg::Odometry>(topic("/lhr/vehicle/odom"), 10);
+    cones = peer_->create_publisher<MarkerArray>(topic("/lhr/sensor/cones_detected"), latched);
+    colors = peer_->create_publisher<MarkerArray>(topic("/lhr/perception/cones_fused"), latched);
+    clock_ = peer_->create_publisher<Clock>(topic("/clock"), rclcpp::ClockQoS());
+    path_sub_ = peer_->create_subscription<nav_msgs::msg::Path>(
+      topic("/lhr/track/centerline"), 10,
+      [this](const nav_msgs::msg::Path & msg) { paths_.push_back(msg); });
+    status_sub_ = peer_->create_subscription<std_msgs::msg::String>(
+      topic("/lhr/skidpad/status"), 10,
+      [this](const std_msgs::msg::String & msg) { status_.push_back(msg.data); });
+    emergency_sub_ = peer_->create_subscription<std_msgs::msg::Bool>(
+      topic("/lhr/mission/emergency"), 10,
+      [this](const std_msgs::msg::Bool & msg) { emergencies.push_back(msg.data); });
+    layout_sub_ = peer_->create_subscription<PoseStamped>(
+      topic("/lhr/skidpad/layout"), latched,
+      [this](const PoseStamped & msg) { layouts.push_back(msg); });
+    markers_sub_ = peer_->create_subscription<MarkerArray>(
+      topic("/lhr/skidpad/layout_markers"), latched,
+      [this](const MarkerArray & msg) { layout_markers.push_back(msg); });
+    colors->publish(camera_colors);
+    shell_ = std::make_shared<SkidpadShell>(options());
+    executor_.add_node(shell_);
+    executor_.add_node(peer_);
+  }
+
+  template <typename MessageT>
+  void send(rclcpp::Publisher<MessageT> & publisher, const MessageT & msg)
+  {
+    publisher.publish(msg);
+    executor_.spin_all(std::chrono::nanoseconds{0});
+  }
+
+  // Moves the clock to the next tick of the 50 ms timer. The node must publish one path and one
+  // status. Returns the path.
+  nav_msgs::msg::Path tick()
+  {
+    now += rclcpp::Duration(std::chrono::milliseconds(50));
+    paths_.clear();
+    status_.clear();
+    send(*clock_, rosgraph_msgs::msg::Clock().set__clock(now));
+    EXPECT_EQ(paths_.size(), 1U);
+    EXPECT_EQ(status_.size(), 1U);
+    if (paths_.size() != 1 || status_.size() != 1) {
+      return nav_msgs::msg::Path{};
+    }
+    EXPECT_EQ(paths_[0].header.frame_id, "map");
+    EXPECT_EQ(rclcpp::Time(paths_[0].header.stamp, RCL_ROS_TIME), now);
+    for (const auto & pose : paths_[0].poses) {
+      EXPECT_EQ(pose.header, paths_[0].header);
+      EXPECT_EQ(pose.pose.orientation, geometry_msgs::msg::Quaternion{});
+    }
+    const std::string key = "\"phase\": \"";
+    const auto start = status_[0].find(key) + key.size();
+    const std::string phase = status_[0].substr(start, status_[0].find('"', start) - start);
+    if (phases.empty() || phases.back() != phase) {
+      phases.push_back(phase);
+    }
+    return paths_[0];
+  }
+
+  static rclcpp::NodeOptions options()
+  {
+    rclcpp::NodeOptions result;
+    result.parameter_overrides(
+      {{"use_sim_time", true},
+       {"color_topic", "/lhr/perception/cones_fused"},
+       {"fit_stable_frames", 3},
+       {"route_ahead_m", kAhead},
+       {"exit_distance_m", kExit},
+       {"odom_timeout_s", 0.52}});
+    result.use_global_arguments(false).use_intra_process_comms(true).use_clock_thread(false);
+    std::vector<std::string> args{"--ros-args"};
+    for (const char * name :
+         {"/clock", "/lhr/vehicle/odom", "/lhr/sensor/cones_detected",
+          "/lhr/perception/cones_fused", "/lhr/track/centerline", "/lhr/skidpad/status",
+          "/lhr/skidpad/layout", "/lhr/skidpad/layout_markers", "/lhr/mission/emergency"}) {
+      args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
+    }
+    result.arguments(args);
+    return result;
+  }
+
+  rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom;
+  rclcpp::Publisher<MarkerArray>::SharedPtr cones;
+  rclcpp::Publisher<MarkerArray>::SharedPtr colors;
+  std::vector<geometry_msgs::msg::PoseStamped> layouts;
+  std::vector<MarkerArray> layout_markers;
+  std::vector<bool> emergencies;
+  // Each phase once, in the order of the status messages.
+  std::vector<std::string> phases;
+  // Not a multiple of the 50 ms period, so the timer fires once for each tick.
+  rclcpp::Time now{10, 25'000'000, RCL_ROS_TIME};
+
+private:
+  rclcpp::Node::SharedPtr peer_;
+  std::shared_ptr<SkidpadShell> shell_;
+  rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_;
+  rclcpp::SubscriptionBase::SharedPtr path_sub_;
+  rclcpp::SubscriptionBase::SharedPtr status_sub_;
+  rclcpp::SubscriptionBase::SharedPtr emergency_sub_;
+  rclcpp::SubscriptionBase::SharedPtr layout_sub_;
+  rclcpp::SubscriptionBase::SharedPtr markers_sub_;
+  std::vector<nav_msgs::msg::Path> paths_;
+  std::vector<std::string> status_;
+  rclcpp::executors::SingleThreadedExecutor executor_;
+};
+
+// The path must be the part of the route from just behind the car, at s m, to kAhead m on.
+void expect_route_ahead(
+  const nav_msgs::msg::Path & path, double s, double drift = 0.0, double tolerance = 0.01)
+{
+  SCOPED_TRACE(s);
+  ASSERT_FALSE(path.poses.empty());
+  const Pose car = to_map(route_at(s), drift);
+  double last_x = car.x;
+  double last_y = car.y;
+  double at = s;
+  double error = 0.0;
+  for (std::size_t i = 0; i < path.poses.size(); ++i) {
+    const auto & point = path.poses[i].pose.position;
+    const double step = std::hypot(point.x - last_x, point.y - last_y);
+    if (i == 0) {
+      EXPECT_NEAR(step, 0.4, 0.11 + tolerance);
+    } else {
+      EXPECT_LT(step, 0.25);
+    }
+    at += i == 0 ? -step : step;
+    const Pose expected = to_map(route_at(at), drift);
+    error = std::max(error, std::hypot(point.x - expected.x, point.y - expected.y));
+    last_x = point.x;
+    last_y = point.y;
+  }
+  EXPECT_LT(error, tolerance);
+  EXPECT_NEAR(at, std::min(s + SkidpadShellIo::kAhead, kRouteEnd), 0.25);
+}
+
+TEST_F(SkidpadShellTest, DrivesTheFigureEightFromTopicsOnTheSimClock)
+{
+  SkidpadShellIo io(figure_eight());
+  EXPECT_TRUE(io.tick().poses.empty());
+  io.send(*io.odom, odometry(to_map(route_at(0.0))));
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_TRUE(io.tick().poses.empty());
+    EXPECT_TRUE(io.layouts.empty());
+    io.send(*io.cones, figure_eight());
+  }
+
+  ASSERT_EQ(io.layouts.size(), 1U);
+  const auto & layout = io.layouts[0];
+  EXPECT_EQ(layout.header.frame_id, "map");
+  EXPECT_EQ(rclcpp::Time(layout.header.stamp, RCL_ROS_TIME), io.now);
+  EXPECT_NEAR(layout.pose.position.x, kLayout.x, 1e-6);
+  EXPECT_NEAR(layout.pose.position.y, kLayout.y, 1e-6);
+  EXPECT_NEAR(layout.pose.orientation.z, std::sin(kLayout.yaw / 2.0), 1e-6);
+  EXPECT_NEAR(layout.pose.orientation.w, std::cos(kLayout.yaw / 2.0), 1e-6);
+  ASSERT_EQ(io.layout_markers.size(), 1U);
+  ASSERT_EQ(io.layout_markers[0].markers.size(), 2U);
+  for (const std::size_t side : {0U, 1U}) {
+    const auto & marker = io.layout_markers[0].markers[side];
+    EXPECT_EQ(marker.header, layout.header);
+    const Pose center = to_map({side == 0 ? -kDrivenRadius : kDrivenRadius, 0.0, 0.0});
+    for (const auto & point : marker.points) {
+      EXPECT_NEAR(std::hypot(point.x - center.x, point.y - center.y), kDrivenRadius, 1e-6);
+    }
+  }
+
+  // 0.5 m in each 50 ms. The test sends no more cones, so the planner keeps the first layout.
+  // RefitsTheLayoutWhileTheCarDrivesInAMapThatDrifts covers the refits.
+  for (int i = 0; 0.5 * i < kRouteEnd + 0.5; ++i) {
+    const double s = std::min(0.5 * i, kRouteEnd);
+    io.send(*io.odom, odometry(to_map(route_at(s))));
+    expect_route_ahead(io.tick(), s);
+  }
+  EXPECT_EQ(
+    io.phases,
+    (std::vector<std::string>{
+      "WAIT", "ACQUIRE", "ENTRY", "RIGHT_1", "RIGHT_2", "LEFT_1", "LEFT_2", "EXIT", "DONE"}));
+  EXPECT_TRUE(io.emergencies.empty());
+}
+
+TEST_F(SkidpadShellTest, RefitsTheLayoutWhileTheCarDrivesInAMapThatDrifts)
+{
+  SkidpadShellIo io(figure_eight());
+  EXPECT_TRUE(io.tick().poses.empty());
+  io.send(*io.odom, odometry(to_map(route_at(0.0))));
+  for (int i = 0; i < 3; ++i) {
+    io.send(*io.cones, figure_eight());
+  }
+  ASSERT_EQ(io.layouts.size(), 1U);
+  // The map drifts by 1% of the distance, which is 2.6 m at the end of the run. Without refits, the
+  // car is then farther from the route than max_cte_m (1 m). In a part of each lap, the cones of the
+  // other circle are out of range and no refit is possible. The path is up to 0.15 m behind there.
+  double drift = 0.0;
+  for (int i = 0; 0.5 * i < kRouteEnd + 0.5; ++i) {
+    const double s = std::min(0.5 * i, kRouteEnd);
+    drift = 0.01 * s;
+    io.send(*io.odom, odometry(to_map(route_at(s), drift)));
+    io.send(*io.cones, figure_eight(false, drift));
+    expect_route_ahead(io.tick(), s, drift, 0.25);
+  }
+  EXPECT_EQ(
+    io.phases, (std::vector<std::string>{
+                 "WAIT", "ENTRY", "RIGHT_1", "RIGHT_2", "LEFT_1", "LEFT_2", "EXIT", "DONE"}));
+  EXPECT_TRUE(io.emergencies.empty());
+  // The mission manager counts the laps on the published layout.
+  EXPECT_NEAR(io.layouts.back().pose.position.x, kLayout.x + drift, 0.02);
+  EXPECT_NEAR(io.layouts.back().pose.position.y, kLayout.y, 0.02);
+}
+
+TEST_F(SkidpadShellTest, WrongColorsOldOdometryAndAFaultEmptyThePath)
+{
+  SkidpadShellIo io(figure_eight(true));
+  const auto car = odometry(to_map(route_at(0.0)));
+  io.send(*io.odom, car);
+  for (int i = 0; i < 6; ++i) {
+    io.send(*io.cones, figure_eight());
+    EXPECT_TRUE(io.tick().poses.empty());
+  }
+  EXPECT_TRUE(io.layouts.empty());
+  io.send(*io.colors, figure_eight());
+  for (int i = 0; i < 3; ++i) {
+    io.send(*io.cones, figure_eight());
+  }
+  EXPECT_EQ(io.layouts.size(), 1U);
+
+  // The path stops 0.52 s after the last odometry, and starts again with the next one.
+  io.send(*io.odom, car);
+  for (int i = 1; i <= 12; ++i) {
+    EXPECT_EQ(io.tick().poses.empty(), i > 10) << i;
+  }
+  io.send(*io.odom, car);
+  EXPECT_FALSE(io.tick().poses.empty());
+  EXPECT_TRUE(io.emergencies.empty());
+
+  // The car is 2 m off the route and then comes back. The fault stays.
+  for (const double x : {2.0, 2.0, 0.0}) {
+    io.send(*io.odom, odometry(to_map({x, -16.5, kNorth})));
+    EXPECT_TRUE(io.tick().poses.empty());
+  }
+  EXPECT_EQ(io.emergencies, (std::vector<bool>{true, true, true}));
+}
+
+// A best-effort or volatile subscription can miss the last map of a node that started first.
+TEST_F(SkidpadShellTest, SubscribesToTheLatchedMaps)
+{
+  const SkidpadShell shell(SkidpadShellIo::options());
+  for (const char * name : {"/lhr/sensor/cones_detected", "/lhr/perception/cones_fused"}) {
+    const auto endpoints = shell.get_subscriptions_info_by_topic(topic(name));
+    ASSERT_EQ(endpoints.size(), 1U) << name;
+    const auto & qos = endpoints[0].qos_profile();
+    EXPECT_EQ(qos.reliability(), rclcpp::ReliabilityPolicy::Reliable) << name;
+    EXPECT_EQ(qos.durability(), rclcpp::DurabilityPolicy::TransientLocal) << name;
+  }
 }
 
 }  // namespace

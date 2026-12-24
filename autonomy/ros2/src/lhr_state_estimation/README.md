@@ -248,6 +248,33 @@ workspace:
 colcon test --packages-select lhr_state_estimation
 ```
 
+The gtests and `test_executable.py` cover the core and the node:
+
+- The gtest `test_ekf_core` drives the core through a left and a right turn,
+  so that the yaw wraps in each direction. The car also reverses, and it
+  stands still at the end. The test compares each estimate and the full
+  covariance with a second filter, which is in the test and uses other
+  formulas. A turn at 12 m/s and 1.3 rad/s must agree with the arc that the
+  car drives. The default tuning must smooth the wheel noise, follow the start
+  of a turn in 0.1 s and hold the wheel speed when the accelerometer reads
+  0.5 m/s^2 too much.
+- The gtest `test_ekf_shell` checks the parameters, the refused rates and the
+  message fields. It also runs the node on its topics, with intra-process
+  messages and simulated time. The node must wait for its seed, follow a turn
+  and publish once in each period, also at a fractional rate. It must use each
+  sample that waited, and no incomplete wheel message. It must continue when
+  the clock goes back. One case uses the system clock, as the car does: the
+  first prediction interval must start when the node starts.
+- `test_executable.py` runs the installed `ekf_node_cpp` with a refused
+  `publish_hz`. It fails if the executable does not find the node in its
+  library, which the build does not check.
+
+They do not measure the DDS delivery or the tuning on real sensors. No test
+covers a NaN input
+([#613](https://github.com/LonghornRacingElectric/lhre/issues/613)) or a
+forward step of the system clock
+([#611](https://github.com/LonghornRacingElectric/lhre/issues/611)).
+
 ## Not done yet
 
 - **GNSS.** The correction that bounds position drift. Needs a sim GNSS
