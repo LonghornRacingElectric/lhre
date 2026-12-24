@@ -1,9 +1,13 @@
-"""Check track builder parity with a synthetic gate-like bag and its simulated clock."""
+"""The track builder's parity adapter on a synthetic gate-like bag and its simulated clock."""
 
 import math
+from pathlib import Path
 
 from lhr_cpp import bags, parity
-from lhr_track_builder.parity import GATE_CONE_TOPIC, TrackBuilderAdapter
+from lhr_track_builder.parity import (
+    GATE_CONE_TOPIC, odom_pose, PARAMETERS, TrackBuilderAdapter,
+)
+from lhr_track_builder_core import TrackBuilderConfig
 from nav_msgs.msg import Odometry
 import numpy as np
 import pytest
@@ -11,6 +15,8 @@ from rosgraph_msgs.msg import Clock
 from visualization_msgs.msg import Marker, MarkerArray
 
 ODOM = '/lhr/vehicle/odom'
+# What the Python core gave on these runs before its removal (#382).
+GOLDEN = Path(__file__).with_name('parity_golden.json')
 
 
 def _clock(ns):
@@ -71,43 +77,35 @@ def bag(tmp_path):
     return path
 
 
-@pytest.mark.parametrize('params', [
-    {},
-    {'pairing_strategy': 'boundary_graph'},
-    {'pairing_strategy': 'nearest', 'chaining_alg': 'greedy'},
-    {'pairing_strategy': 'classified', 'chaining_alg': 'fixed_width_beam_search'},
-    {'boundary_use_color': False, 'max_points': 12},
+@pytest.mark.parametrize('entry, params', [
+    ('default', {}),
+    ('boundary_graph', {'pairing_strategy': 'boundary_graph'}),
+    ('nearest_greedy', {'pairing_strategy': 'nearest', 'chaining_alg': 'greedy'}),
+    ('classified_beam', {'pairing_strategy': 'classified',
+                         'chaining_alg': 'fixed_width_beam_search'}),
+    ('geometry_only', {'boundary_use_color': False, 'max_points': 12}),
 ])
-def test_both_cores_publish_the_same_centerlines(bag, params):
+def test_the_core_publishes_the_recorded_centerlines(bag, entry, params):
     """Compare every timer tick's centerline on the simulated clock."""
-    report = parity.run(TrackBuilderAdapter(params), [bag], sim_time=True)
-    assert report.passed, report.summary()
+    run = parity.record(TrackBuilderAdapter(params), [bag], sim_time=True)
+    outputs = run.outputs()
+    assert not parity.check_golden(GOLDEN, entry, outputs)
     # 40 clock steps of 50 ms give 9 ticks of 200 ms after the first clock sample.
-    assert (report.messages, report.ticks, report.outputs, report.skipped) == (50, 9, 9, 0)
+    assert (run.messages, run.ticks, len(outputs), run.skipped) == (50, 9, 9, 0)
 
 
 def test_the_bag_gives_a_centerline(bag):
-    """Keep the comparison meaningful: the cores publish points, not only empty paths."""
-    adapter = TrackBuilderAdapter({})
-    replay = adapter.python()
-    lengths = []
-    for step in parity.replay_events(adapter, bag, sim_time=True):
-        if step[0] == 'tick':
-            lengths.append(len(replay.tick(step[1])['centerline']['poses']))
-        else:
-            _, name, msg, stamp = step
-            replay.feed(name, adapter.decode(name, msg), stamp)
-    assert max(lengths) >= 5
+    """Keep the comparison meaningful: the core publishes points, not only empty paths."""
+    outputs = parity.record(TrackBuilderAdapter({}), [bag], sim_time=True).outputs()
+    assert max(len(output['centerline']['poses']) for output in outputs) >= 5
 
 
-def test_a_core_with_other_settings_fails(bag):
-    class Drifted(TrackBuilderAdapter):
-        def cpp(self):
-            self._config.track_width = 3.0
-            return super().cpp()
-
-    report = parity.run(Drifted({}), [bag], sim_time=True)
-    assert not report.passed
+def test_a_core_with_other_settings_fails(bag, monkeypatch):
+    # This run must never become the recorded one.
+    monkeypatch.delenv(parity.RECORD_GOLDEN, raising=False)
+    run = parity.record(TrackBuilderAdapter({'track_width': 3.0}), [bag], sim_time=True)
+    problems = parity.check_golden(GOLDEN, 'default', run.outputs())
+    assert any('poses' in problem[0] for problem in problems), problems
 
 
 def test_command_line_reads_the_detector_topic(tmp_path, capsys):
@@ -118,9 +116,13 @@ def test_command_line_reads_the_detector_topic(tmp_path, capsys):
               ('/lhr/sensor/cones_detected', _cones(rng, 2)),
               ('/clock', _clock(1_500_000_000))]
     bags.write_messages(path, [(topic, msg, 10**9 + i) for i, (topic, msg) in enumerate(events)])
-    code = parity.main(['--adapter', 'lhr_track_builder.parity:TrackBuilderAdapter',
-                        '--bag', str(path), '--sim-time',
-                        '--topic', 'cones=/lhr/sensor/cones_detected'])
+    options = ['--adapter', 'lhr_track_builder.parity:TrackBuilderAdapter',
+               '--bag', str(path), '--sim-time',
+               '--topic', 'cones=/lhr/sensor/cones_detected']
+    before = str(tmp_path / 'before.json')
+    assert parity.main([*options, '--record', before]) == 0
+    capsys.readouterr()
+    code = parity.main([*options, '--reference', before])
     output = capsys.readouterr().out
     assert code == 0, output
     assert 'PASS: 2 outputs' in output
@@ -133,3 +135,51 @@ def test_adapter_reads_the_node_parameters():
     assert TrackBuilderAdapter({}).inputs['cones'] == GATE_CONE_TOPIC
     with pytest.raises(ValueError):
         adapter.decode('imu', None)
+
+
+def test_parameters_keep_their_names_types_and_defaults():
+    """The node declares each parameter from TrackBuilderConfig, with these defaults."""
+    expected = {
+        'frame_id': 'map', 'publish_hz': 5.0, 'max_points': 200,
+        'pairing_strategy': 'boundary', 'cone_topic': '/lhr/sensor/cones_detected',
+        'track_width': 3.5, 'track_width_tolerance': 1.0, 'planning_horizon_m': 30.0,
+        'max_path_gap_m': 4.0, 'max_path_turn_deg': 60.0, 'boundary_use_color': True,
+        'chaining_alg': 'constrained_greedy', 'min_step_m': 0.3, 'max_step_m': 4.0,
+        'max_turn_deg': 70.0, 'distance_weight': 1.0, 'heading_weight': 1.0,
+        'beam_width': 3, 'beam_depth': 10,
+    }
+    assert set(PARAMETERS) == set(expected)
+    config = TrackBuilderConfig()
+    for name, value in expected.items():
+        assert getattr(config, name) == value
+        assert type(getattr(config, name)) is type(value)
+
+
+@pytest.mark.parametrize('namespace, field', [
+    ('left_cones', 'left_cones'), ('right_cones', 'right_cones'),
+    ('cones', 'unknown_cones'),
+])
+@pytest.mark.parametrize('action', [Marker.DELETE, Marker.DELETEALL])
+def test_cone_callback_ignores_deletion_markers(namespace, field, action):
+    """Namespace cleanup markers must not replace current cone positions."""
+    added = Marker(ns=namespace, id=1, action=Marker.ADD)
+    added.pose.position.x = 2.0
+    deleted = Marker(ns=namespace, id=1, action=action)
+    adapter = TrackBuilderAdapter({'pairing_strategy': 'classified'})
+    node = adapter.core()
+    node.feed('cones', adapter.decode('cones', MarkerArray(markers=[added, deleted])), 0)
+    assert getattr(node.core, field) == {1: (2.0, 0.0)}
+
+
+def test_odometry_gives_the_planar_yaw():
+    """Read yaw from a quaternion with roll and pitch."""
+    msg = Odometry()
+    msg.pose.pose.position.x = 3.0
+    msg.pose.pose.position.y = -2.0
+    scale = 1.0 / math.sqrt(30.0)
+    q = msg.pose.pose.orientation
+    q.x, q.y, q.z, q.w = scale, 2.0 * scale, 3.0 * scale, 4.0 * scale
+    x, y, yaw = odom_pose(msg)
+    assert (x, y) == (3.0, -2.0)
+    assert yaw == pytest.approx(math.atan2(2.0 * (4.0 * 3.0 + 1.0 * 2.0) / 30.0,
+                                           1.0 - 2.0 * (4.0 + 9.0) / 30.0))

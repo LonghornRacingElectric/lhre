@@ -1,5 +1,5 @@
-// The cases of test_chaining.py, test_boundary.py and test_centerline.py on
-// the C++ core, so that they also run under the sanitizers.
+// The cases of test_chaining.py, test_boundary.py and test_centerline.py in
+// C++, so that they also run under the sanitizers.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -243,7 +243,7 @@ TEST(Pairing, CapsPathAfterVehicleStart)
   }
 }
 
-TEST(Pairing, NegativeMaxPointsDropsFromTheEndAsAPythonSlice)
+TEST(Pairing, NegativeMaxPointsDropsFromTheEnd)
 {
   for (const auto & [max_points, expected] : {std::pair{-1, 2}, std::pair{-5, 0}}) {
     Options setup;
@@ -1034,7 +1034,7 @@ TEST(Cones, NewConesReplaceTheCachedCandidates)
   EXPECT_TRUE(builder.boundary_candidates().midpoints.empty());
 }
 
-TEST(Config, DefaultsAreThePythonNodes)
+TEST(Config, DefaultsAreTheDocumentedOnes)
 {
   const TrackBuilderConfig config;
   EXPECT_EQ(config.frame_id, "map");

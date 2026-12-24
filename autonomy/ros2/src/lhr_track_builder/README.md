@@ -162,7 +162,7 @@ published prefix. Neither setting guarantees a globally optimal path.
 For example, after building and sourcing the workspace:
 
 ```bash
-ros2 run lhr_track_builder track_builder --ros-args \
+ros2 run lhr_track_builder track_builder_cpp --ros-args \
   -p chaining_alg:=constrained_greedy \
   -p max_step_m:=4.0 -p max_turn_deg:=70.0 \
   -p distance_weight:=1.0 -p heading_weight:=1.0
@@ -171,7 +171,7 @@ ros2 run lhr_track_builder track_builder --ros-args \
 To select beam search:
 
 ```bash
-ros2 run lhr_track_builder track_builder --ros-args \
+ros2 run lhr_track_builder track_builder_cpp --ros-args \
   -p chaining_alg:=fixed_width_beam_search \
   -p beam_width:=3 -p beam_depth:=10
 ```
@@ -193,9 +193,9 @@ duplicates, pairing integration, path caps after vehicle-relative chaining,
 global beam pruning, accumulated path costs,
 depth limits, alternatives to greedy dead ends, geometry-only pairing,
 classified pairing, deletion-marker handling, unclassified-cone warnings,
-and sparse and wide gates. `test_node.py` holds the cases about the Python
-node's messages and parameters. The others build cores, so
-`test_cpp_core.py` runs them on the C++ core too ([C++ node](#c-node)).
+and sparse and wide gates. The Python tests run on the core through its
+binding, `test_track_builder_core.cpp` has the same cases for the sanitizers,
+and `test_track_builder_shell.cpp` covers the messages and the parameters.
 Run them in the ROS environment with
 `colcon test --packages-select lhr_track_builder` from the workspace root.
 
@@ -263,10 +263,9 @@ parameter:
   published path ends where it comes back within `max_step_m` of its first
   point after more than `4 * max_step_m` of travel.
 
-The constants are `MAX_PAIR_LEAN_RAD`, `MAX_PAIR_TURN_RAD`,
-`FALLBACK_FACTOR`, `MAX_PUBLISHED_SPACING_M` and `LOOP_ARC_FACTOR` in
-[`track_builder_core.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_track_builder/lhr_track_builder/track_builder_core.py),
-and the C++ core uses the same values.
+The constants are `kMaxPairLeanDeg`, `kMaxPairTurnDeg`, `kFallbackFactor`,
+`kMaxPublishedSpacingM` and `kLoopArcFactor` in
+[`track_builder.cpp`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_track_builder/src/track_builder.cpp).
 They are not parameters: a course that needs its own planner setting is a
 stack gap. Tests in `test_chaining.py` pin a sparse uncolored corridor, a
 colored one, a sparse arc under five labelings, a boundary pair next to the
@@ -299,149 +298,124 @@ path when no forward corridor exists. The controller then stops. This option
 does not replace the default color-aware `boundary` pairing or its configurable
 chaining algorithms.
 
-Node cleanup tolerates an already-stopped ROS context after launch shutdown.
-
 ## C++ node
 
-The node has a C++ port
-([#376](https://github.com/LonghornRacingElectric/lhre/issues/376),
-[ADR-020](../../../../docs/architecture/020-cpp-node-packages.md)). Both
-versions are installed.
+`track_builder_cpp` is the node, named `track_builder`. It is a C++ core in a
+component shell
+([ADR-020](../../../../docs/architecture/020-cpp-node-packages.md)).
 
-| Piece | Python | C++ |
-| --- | --- | --- |
-| Logic, no ROS | `track_builder_core.TrackBuilderCore` | `track_builder_core` (`include/lhr_track_builder/track_builder.hpp`) |
-| ROS node | `track_builder` | `track_builder_cpp`, the component `lhr_track_builder::TrackBuilderShell` |
-| Python binding of the C++ core | | `lhr_track_builder_core` |
+| Piece | Files |
+| --- | --- |
+| Pairing, chaining and the core that holds the cone map | `track_builder.hpp`, `src/track_builder.cpp` |
+| Triangulation (Qhull) | `src/delaunay.hpp`, `src/delaunay.cpp` |
+| Assignment for `classified` pairing | `src/assignment.hpp`, `src/assignment.cpp` |
+| ROS | `track_builder_shell.hpp`, `src/track_builder_shell.cpp` |
+| Binding | `src/binding.cpp` (`lhr_track_builder_core`) |
 
-Both cores have one API: `cones(observations)` replaces the cone map,
-`odom(x, y, yaw)` stores the pose, and `tick()` returns the centerline for
-the timer to publish. The Python node is a shell over the Python core, and
-the C++ shell is the same over the C++ core. Both shells keep the node name
-`track_builder`, the topics, the QoS, the 19 parameters and their defaults.
-The C++ core's `TrackBuilderConfig` holds those defaults, and the shell
-declares each parameter from it. No parameter comes from `vehicle/`.
+The core has three calls. `cones(observations)` replaces the cone map, `odom(x, y, yaw)` stores the pose, and `tick()` returns the centerline for the
+timer to publish. `TrackBuilderConfig` holds the parameter defaults, and the
+shell declares each parameter from it. No parameter comes from `vehicle/`.
 
 `cones()` drops a cone with a NaN or an infinite coordinate, and
 `dropped_cones` gives the count for the last cone map
-([#555](https://github.com/LonghornRacingElectric/lhre/issues/555)). Both
-nodes log the count, at most once in 5 s, and build the track from the
-other cones. Before, a NaN cone made Delaunay raise on every tick until
-the next cone map. In the C++ node the exception escaped the timer. In a
-component container that stops every node, the drivers included. An
-observation that is dropped does not move a cone with the same ID.
+([#555](https://github.com/LonghornRacingElectric/lhre/issues/555)). The node
+logs the count, at most once in 5 s, and builds the track from the other
+cones. Before, a NaN cone made the triangulation throw on every tick until the
+next cone map. The exception escaped the timer, and in a component container
+that stops every node, the drivers included. An observation that is dropped
+does not move a cone with the same ID.
 
-`track_builder_impl` picks the version in `gazebo_demo.launch.py` (both
-perception branches) and `mvs_demo.launch.py`. C++ is the default. To run
-the Python node:
-
-```bash
-./scripts/run_gazebo_demo.sh track_builder_impl:=python
-./scripts/run_demo.sh track_builder_impl:=python
-```
-
-### Same output to the last bit
-
-The C++ core gives the Python core's centerline exactly, not within a
-tolerance. These choices make that possible:
-
-- **Qhull with SciPy's options.** `scipy.spatial.Delaunay` runs Qhull with
-  `Qbb Qc Qz Q12 Qt`. Grids of cones, and generated straights, have four
-  cones on one circle, so two triangulations are equally valid. The C++
-  core calls Ubuntu's Qhull 2020.2 (`libqhull`) with the same options, so it
-  splits them the same way. SciPy 1.11 has its own copy of Qhull 2019.1.
-  The two gave the same triangles on 3,971 test sets, grids and rings
-  included. `test_cpp_core.py` checks this in CI.
-- **SciPy's assignment solver.** `classified` pairing uses
-  `scipy.optimize.linear_sum_assignment`. `src/assignment.cpp` is a port of
-  SciPy's solver, so equal costs resolve the same way.
-- **CPython's math.** `math.hypot` and `math.dist` round differently from
-  `sqrt(x * x + y * y)` in the last bit, and Python's `x ** 2` calls
-  `pow()`, which differs from `x * x`. The core ports CPython's
-  `vector_norm` and calls `pow()`. `test_cpp_core.py` compares them with
-  Python on 20,000 inputs.
-- **No fused operations.** The core and the shell build with
-  `-ffp-contract=off`, as the other ports do.
-- **Python's order for ties.** Every `min()`, `sort()` and set iteration in
-  the Python core gives the first lowest index. The C++ core keeps that order.
-  A repeated cone ID keeps its first place in the map and takes its last
-  position, as a Python `dict` does.
-
-`boundary_graph` uses NumPy dot products, which NumPy sends to BLAS
-(`libblas3` in the images). On x86, reference BLAS gives the same result as
-`a.x * b.x + a.y * b.y`. On jet-sone, a BLAS built with fused
-multiply-add could differ in the last bit. We did not check this. Only a
-threshold decision can change, never a midpoint value, because midpoints
-are averages of cone positions.
-
-The C++ core is a straight port. It does not change these behaviors of the
-Python node:
+Two settings do not fail at startup:
 
 - An unknown `chaining_alg` stops the node only when three or more midpoints
   need chaining.
-- A negative `max_points` drops points from the end of the path, as a Python
-  slice does.
+- A negative `max_points` drops points from the end of the path.
+
+### Same output to the last bit
+
+The core gives the centerlines of the Python node that it replaced
+([#376](https://github.com/LonghornRacingElectric/lhre/issues/376)) to the last
+bit, so recorded runs stay valid as references. Keep these choices when you
+change the core:
+
+- **Qhull with SciPy's options.** Grids of cones, and generated straights, have
+  four cones on one circle, so two triangulations are equally valid. The core
+  calls Ubuntu's Qhull 2020.2 (`libqhull`) with the options of
+  `scipy.spatial.Delaunay` (`Qbb Qc Qz Q12 Qt`), so it splits them the same way.
+  SciPy 1.11 has its own copy of Qhull 2019.1. The two gave the same triangles on
+  3,971 test sets, grids and rings included. `test_numerics.py` checks this in CI.
+- **SciPy's assignment solver.** `src/assignment.cpp` is a port of
+  `scipy.optimize.linear_sum_assignment`, so equal costs resolve the same way.
+- **CPython's math.** `math.hypot` and `math.dist` round differently from
+  `sqrt(x * x + y * y)` in the last bit, and Python's `x ** 2` calls `pow()`,
+  which differs from `x * x`. The core has CPython's `vector_norm` and calls
+  `pow()`. `test_numerics.py` compares them with Python on 20,000 inputs.
+- **No fused operations.** The core and the shell build with
+  `-ffp-contract=off`. GCC on aarch64 would otherwise fuse a multiply and an add
+  into one rounding.
+- **The lowest index wins a tie.** A repeated cone ID keeps its first place in
+  the map and takes its last position.
+
+One case is not checked. The Python node's `boundary_graph` used NumPy dot
+products, and a BLAS library with fused multiply-add on jet-sone could differ
+in the last bit. That can change only a threshold decision, never a midpoint.
 
 ### Parity and timing
 
-The parity adapter `lhr_track_builder.parity:TrackBuilderAdapter` feeds
-each recorded cone map and odometry message to both cores. It ticks both on
-the node's 200 ms timer. It compares every centerline: the header and each
-point's `x` and `y`. It does not compare the markers. Both shells build them
-from the same points with fixed fields, and `test_track_builder_shell.cpp`
-checks the C++ fields against the Python node's. The adapter has no
-tolerances file: every value must match exactly.
+`lhr_track_builder.parity:TrackBuilderAdapter` feeds the core each recorded
+cone map and odometry message, and ticks it on the node's 200 ms timer. It
+returns every centerline: the header and each point's `x` and `y`. Use it to
+show that a change to the core keeps its outputs: record them before the change
+and compare after it. There is no tolerances file, because every value must
+match exactly. The adapter leaves out the markers, because the shell builds them
+from the same points. `test_track_builder_shell.cpp` checks their fields.
 
-The cone input defaults to `/lhr/perception/cones_classified`, the gate
-stack's planner input. Gate bags also have `/lhr/sensor/cones_detected`,
-which the LiDAR branch without fusion reads. Run both, from `autonomy/ros2`
-with the workspace sourced. Set `BAG` to a gate run's `bag/` directory, and
-give each recording its own `--bag`:
+The cone input defaults to `/lhr/perception/cones_classified`, the gate stack's
+planner input. Gate bags also have `/lhr/sensor/cones_detected`, which the LiDAR
+branch without fusion reads. For that input, add
+`--topic cones=/lhr/sensor/cones_detected`. Set `BAG` to a gate run's `bag/`
+directory, and give each recording its own `--bag`:
 
 ```bash
 ros2 run lhr_cpp parity --adapter lhr_track_builder.parity:TrackBuilderAdapter \
-  --sim-time --bag "$BAG" --report track-builder-parity.json
+  --sim-time --bag "$BAG" --record before.json
+# Change the core and build, then:
 ros2 run lhr_cpp parity --adapter lhr_track_builder.parity:TrackBuilderAdapter \
-  --sim-time --bag "$BAG" --topic cones=/lhr/sensor/cones_detected
+  --sim-time --bag "$BAG" --reference before.json
 ```
 
 The adapter uses the node's defaults, which are the gate's settings with
 fusion. For a run with other settings, give its parameter file with
 `--params`. Without fusion the gate sets `boundary_use_color: false`.
 
-To check the port on the gate, run the default gate once with each version
-on the same build, from `autonomy/ros2`. Then run the parity above on its
-bags, with both cone topics:
-
-```bash
-OUT=data/tb-python EXTRA='track_builder_impl:=python' ../testing/tools/gate/run_gate.sh
-OUT=data/tb-cpp EXTRA='track_builder_impl:=cpp' ../testing/tools/gate/run_gate.sh
-```
-
-Measure the cost of the two versions on jet-sone at MAXN with stock clocks,
-on the same bags. Record `jetperf status` with the result. Node mode runs
-both nodes on wall time, as on the car, so leave out `/clock`. Gate runs
-record at about 0.2x real time, so `--rate 5` replays the inputs at about
-the car's rate:
+Run the timing on jet-sone at MAXN with stock clocks, on the same bags. Record
+`jetperf status` with the result. Node mode runs the node on wall time, as on
+the car, so leave out `/clock`. Gate runs record at about 0.2x real time, so
+`--rate 5` replays the inputs at about the car's rate:
 
 ```bash
 ros2 run lhr_cpp timing core --adapter lhr_track_builder.parity:TrackBuilderAdapter \
-  --sim-time --params track-builder.yaml --bag "$BAG" --report track-builder-core-timing.json
-ros2 run lhr_cpp timing node --python lhr_track_builder/track_builder \
-  --cpp lhr_track_builder/track_builder_cpp --bag "$BAG" \
+  --sim-time --params track-builder.yaml --bag "$BAG" --report before-core.json
+ros2 run lhr_cpp timing node --node lhr_track_builder/track_builder_cpp --bag "$BAG" \
   --input /lhr/perception/cones_classified --input /lhr/vehicle/odom \
-  --output /lhr/track/centerline --rate 5 --report track-builder-node-timing.json \
+  --output /lhr/track/centerline --rate 5 --report before-node.json \
   -- --params-file track-builder.yaml -p use_sim_time:=false
 ```
 
-`track-builder.yaml` holds the run's node parameters, from
-`ros2 param dump /track_builder`. The node publishes on a 5 Hz timer, so
-read the CPU column of node timing, not its count of answered inputs.
+After the change, run them again with `--baseline before-core.json` and
+`--baseline before-node.json`. `track-builder.yaml` holds the run's node
+parameters, from `ros2 param dump /track_builder`. The node publishes on a 5 Hz
+timer, so read the CPU column of node timing, not its count of answered inputs.
 
-### Results
+`test_parity.py` replays a synthetic run with five settings and compares the
+centerlines with `parity_golden.json`, recorded from the Python core before its
+removal ([golden files](../lhr_cpp/README.md#golden-files)).
+
+### Results of the port
 
 The [port's campaign](../../../testing/2026-12-18-track-builder-cpp-port/README.md)
-has the full tables:
+compared this node with the Python node that it replaced. It has the full
+tables:
 
 - Parity on 72 jet-sone gate runs: 17,372 centerlines on
   `/lhr/perception/cones_classified`, and 8,685 on 36 of those runs on
@@ -450,119 +424,22 @@ has the full tables:
 - Timing on jet-sone: the C++ node uses 16 to 20x less CPU per input and a
   third of the memory. A C++ tick is about 6x faster.
 
-Qhull takes most of a C++ tick after a new cone map. SciPy runs the same
-Qhull code, so that tick cannot get much faster without a different
-triangulation, which would change outputs. The C++ core keeps the
-triangulation and the `boundary` candidates until the next cone map, so a
-tick without a new cone map skips them. Through the binding, the odometry call is slower than a Python attribute
-store. The C++ node calls the core directly.
+Qhull takes most of a tick after a new cone map. A faster tick needs a different
+triangulation, which would change outputs. The core keeps the triangulation and
+the `boundary` candidates until the next cone map, so a tick without a new cone
+map skips them.
 
 ## Skidpad planning
 
-Gazebo uses [`lhr_skidpad_planner`](../lhr_skidpad_planner/README.md) by default.
-This section describes the Python reference and the shared planner behavior.
-
-The figure eight crosses itself, so a centerline built from live cones is
-ambiguous at the crossing. `mission:=skidpad` (with `track_style:=skidpad`)
-replaces `track_builder` with `skidpad_planner`, which follows the known
-rules geometry instead ([#114](https://github.com/LonghornRacingElectric/lhre/issues/114)).
-The layout and its frame live in
-[`lhr_trackgen.skidpad_geometry`](../lhr_trackgen/README.md#skidpad), shared
-with the world generator, the mission manager and the metrics.
-
-**Acquisition, from geometry.** The car stages at a known spot (DD.4.3:
-foremost part 15 m before the timing line, on the entry lane), so its first
-odometry pose plus that distance is a prior for the whole layout. While the
-car is parked, `skidpad_fit.fit_layout` pulls the prior onto the cones on
-`cone_topic`: it assigns each cone to the nearest of the four rings at their
-cone-center radii (cones stand outside the 3.0 m path, so a center is half a
-base off its line), solves for the rigid layout pose with a robust loss,
-drops cones more than `fit_inlier_distance` off a ring and solves again until
-the assignment stops changing. Orange lane and timing cones fall out as
-outliers. A fit counts only with `fit_min_cones_per_circle` inliers on each
-circle, two on each ring, `fit_min_arc_deg` of arc per circle, an inlier RMS
-under `fit_rms_limit`, all three pose terms observable, and a pose within
-`fit_max_offset_m` and `fit_max_heading_deg` of the prior. The prior's
-heading also settles the mirror ambiguity: the two circles are the same shape.
-
-Color is not part of the fit. LiDAR side labels mean nothing on a circle,
-and from staging the ZED's 110 degree view holds about two outer cones per
-circle, so requiring camera color kept acquisition waiting forever. With
-`color_topic` set (the launch sets fusion's `/lhr/perception/cones_fused`),
-camera-confirmed blue and yellow are a check: a fit is refused when at least
-three of them disagree with the ring the fit puts them on and they outnumber
-the ones that agree. That catches a fit facing the wrong way without making
-color a gate.
-
-Until `fit_stable_frames` consecutive fits agree within `fit_stable_m` and
-1 degree, the planner publishes an empty centerline, so the mission manager
-stays OFF and the car does not move. Then it publishes the layout pose on
-`/lhr/skidpad/layout` (latched) and starts the route.
-
-**Route.** `skidpad_route.SkidpadRoute` is one finite traversal in the
-layout frame: the entry lane from the car to the timing line, the right
-circle twice clockwise, the left circle twice counterclockwise, then the exit
-lane to `exit_distance_m`. The repeated circles share every coordinate, so
-the car's progress is searched only just ahead of where it already is, and
-only a forward crossing of the timing line moves it to the next lap
-(`SkidpadLaps`, the same counter the mission manager uses). The planner
-publishes the `route_ahead_m` of route ahead of the car on
-`/lhr/track/centerline` every 50 ms, which pure pursuit drives as it drives
-any open path, braking to a stop at its end. The circles are driven at the
-lane centerline radius (9.125 m), at pursuit's own speed (`v_max` and
-`a_lat_max`); there is no separate skidpad speed.
-
-**Driving needs no cones.** The route runs on odometry against the fitted
-layout, so a fusion hiccup or stale cones cannot stop it. While cones keep
-arriving, each is a refit started from the current layout: one that moves it
-less than `refit_max_step_m` and `refit_max_step_deg` is applied at
-`refit_gain`, and `/lhr/skidpad/status` reports the count and the last
-correction. The detector's map averages each cone over the run, so this
-follows the map, not the latest scan: it shows drift and corrects it slowly,
-it does not relocalize per scan. That needs per-scan detections, a follow-up.
-
-**Faults escalate.** Leaving the route by more than `max_cte_m`, crossing
-the timing line out of order, or passing it without a lap latches a fault:
-the centerline goes empty and the planner publishes `true` on
-`/lhr/mission/emergency` every tick, as `safety_node` does, so the mission
-manager goes to EMERGENCY instead of the car sitting in DRIVING. Odometry
-older than `odom_timeout_s` only withholds the path; `safety_node` owns
-stale odometry. A planner fault stays latched for the launch. The route does
-not restart on a mission reset either: after a safety trip and reset the car
-drives on from where it stopped, and the mission manager keeps its lap count
-for the same reason ([lhr_mission_manager](../lhr_mission_manager/README.md#skidpad)).
-
-| Parameter | Default | Purpose |
-| --- | --- | --- |
-| `cone_topic` | `/lhr/sensor/cones_detected` | Cone positions, any namespace, `map` frame |
-| `color_topic` | empty | Camera colors for the check; empty skips it |
-| `fit_inlier_distance` | 0.3 | Ring residual (m) that keeps a cone |
-| `fit_rms_limit` | 0.15 | Inlier RMS (m) a fit must stay under |
-| `fit_min_cones_per_circle` | 6 | Inliers each circle needs (at least 3) |
-| `fit_min_arc_deg` | 60.0 | Arc each circle's inliers must span |
-| `fit_max_offset_m` | 1.5 | How far the fit may move from the staging prior |
-| `fit_max_heading_deg` | 10.0 | How far it may turn from the prior |
-| `fit_stable_frames` | 5 | Consecutive agreeing fits before acquisition |
-| `fit_stable_m` | 0.1 | Agreement between consecutive fits (m) |
-| `fit_range_m` | 20.0 | Only cones this close to the car take part |
-| `refit_max_step_m` | 0.3 | Largest refit move followed while driving |
-| `refit_max_step_deg` | 2.0 | Largest refit turn followed while driving |
-| `refit_gain` | 0.3 | Share of an accepted refit applied (at most 1) |
-| `route_ahead_m` | 10.0 | Route published ahead of the car |
-| `exit_distance_m` | 15.0 | Where the exit lane path ends, past the line |
-| `max_cte_m` | 1.0 | Distance off the route that faults |
-| `odom_timeout_s` | 0.5 | Odometry age that withholds the path |
-
-The Gazebo launch exposes each as `skidpad_<name>` in both perception
-branches ([lhr_gazebo](../lhr_gazebo/README.md#skidpad)).
-`test/test_skidpad_fit.py`, `test_skidpad_route.py` and
-`test_skidpad_planner.py` cover the fit from what staging sees, outliers,
-the prior gate, the route order, faults and their escalation.
+[`lhr_skidpad_planner`](../lhr_skidpad_planner/README.md#skidpad-planning) plans
+the skidpad event. `mission:=skidpad` starts it in place of `track_builder`,
+because a centerline built from live cones is ambiguous where the figure eight
+crosses itself.
 
 ## Trace replay paths
 
 Pass `trace_replay_lineage:=true` to the headroom harness or Gazebo launch.
-The default is `false`. The C++ node then logs the stamp of the cone map and
+The default is `false`. The node then logs the stamp of the cone map and
 of the path for each path that it publishes. The map stamp is zero for an
 empty path, and for a map whose cones do not all have the same stamp. A cone
 that the core drops for a NaN or an infinity still counts for the stamp. See the

@@ -1,0 +1,82 @@
+{
+ "boundary_graph": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "centerline.header.frame_id": {"count": 9, "exact": "e6ac2ace88076fb8"},
+   "centerline.header.keys": {"count": 9, "exact": "50ddb544cad22541"},
+   "centerline.header.stamp.keys": {"count": 9, "exact": "e40eca9821ae0236"},
+   "centerline.header.stamp.nanosec": {"count": 9, "exact": "4f83ccda0b9d071d"},
+   "centerline.header.stamp.sec": {"count": 9, "exact": "5910bb7adbdd1382"},
+   "centerline.keys": {"count": 9, "exact": "1a3b48ea9576e6bb"},
+   "centerline.poses.length": {"count": 9, "exact": "0e7fc594eb14b24f"},
+   "centerline.poses[*].keys": {"count": 153, "exact": "892ad9219aa0b37d"},
+   "centerline.poses[*].x": {"count": 153, "sums": [23.20218180522, 73.77562437717, -76.65707025012, 8.703011254681, -63.95852660397]},
+   "centerline.poses[*].y": {"count": 153, "sums": [5.217378054811, 17.06774402914, -17.68417663058, 14.81904775272, -41.12288102]},
+   "keys": {"count": 9, "exact": "2ee282d3e5c3eb69"}
+  }
+ },
+ "classified_beam": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "centerline.header.frame_id": {"count": 9, "exact": "e6ac2ace88076fb8"},
+   "centerline.header.keys": {"count": 9, "exact": "50ddb544cad22541"},
+   "centerline.header.stamp.keys": {"count": 9, "exact": "e40eca9821ae0236"},
+   "centerline.header.stamp.nanosec": {"count": 9, "exact": "4f83ccda0b9d071d"},
+   "centerline.header.stamp.sec": {"count": 9, "exact": "5910bb7adbdd1382"},
+   "centerline.keys": {"count": 9, "exact": "1a3b48ea9576e6bb"},
+   "centerline.poses.length": {"count": 9, "exact": "c7daaf91b0456a83"},
+   "centerline.poses[*].keys": {"count": 16, "exact": "4a9388f519cdca8f"},
+   "centerline.poses[*].x": {"count": 16, "sums": [-10.30122310912]},
+   "centerline.poses[*].y": {"count": 16, "sums": [-2.44392512943]},
+   "keys": {"count": 9, "exact": "2ee282d3e5c3eb69"}
+  }
+ },
+ "default": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "centerline.header.frame_id": {"count": 9, "exact": "e6ac2ace88076fb8"},
+   "centerline.header.keys": {"count": 9, "exact": "50ddb544cad22541"},
+   "centerline.header.stamp.keys": {"count": 9, "exact": "e40eca9821ae0236"},
+   "centerline.header.stamp.nanosec": {"count": 9, "exact": "4f83ccda0b9d071d"},
+   "centerline.header.stamp.sec": {"count": 9, "exact": "5910bb7adbdd1382"},
+   "centerline.keys": {"count": 9, "exact": "1a3b48ea9576e6bb"},
+   "centerline.poses.length": {"count": 9, "exact": "1263dea1bf628374"},
+   "centerline.poses[*].keys": {"count": 157, "exact": "f06dfed942a1ee9e"},
+   "centerline.poses[*].x": {"count": 157, "sums": [8.401708350877, 72.96504689648, -77.47435831987, -10.23335944239, 36.04338822211]},
+   "centerline.poses[*].y": {"count": 157, "sums": [-1.189558442229, 15.66893608954, -23.49348043898, 1.681851237261, 32.93650266166]},
+   "keys": {"count": 9, "exact": "2ee282d3e5c3eb69"}
+  }
+ },
+ "geometry_only": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "centerline.header.frame_id": {"count": 9, "exact": "e6ac2ace88076fb8"},
+   "centerline.header.keys": {"count": 9, "exact": "50ddb544cad22541"},
+   "centerline.header.stamp.keys": {"count": 9, "exact": "e40eca9821ae0236"},
+   "centerline.header.stamp.nanosec": {"count": 9, "exact": "4f83ccda0b9d071d"},
+   "centerline.header.stamp.sec": {"count": 9, "exact": "5910bb7adbdd1382"},
+   "centerline.keys": {"count": 9, "exact": "1a3b48ea9576e6bb"},
+   "centerline.poses.length": {"count": 9, "exact": "a6179b7bb0dae567"},
+   "centerline.poses[*].keys": {"count": 107, "exact": "ad0b9d878fd09002"},
+   "centerline.poses[*].x": {"count": 107, "sums": [20.67347986312, 53.88500555788, -86.93698436463, -12.69199937498]},
+   "centerline.poses[*].y": {"count": 107, "sums": [2.442349744909, 8.425672199103, -18.27819887087, -2.985282321523]},
+   "keys": {"count": 9, "exact": "2ee282d3e5c3eb69"}
+  }
+ },
+ "nearest_greedy": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "centerline.header.frame_id": {"count": 9, "exact": "e6ac2ace88076fb8"},
+   "centerline.header.keys": {"count": 9, "exact": "50ddb544cad22541"},
+   "centerline.header.stamp.keys": {"count": 9, "exact": "e40eca9821ae0236"},
+   "centerline.header.stamp.nanosec": {"count": 9, "exact": "4f83ccda0b9d071d"},
+   "centerline.header.stamp.sec": {"count": 9, "exact": "5910bb7adbdd1382"},
+   "centerline.keys": {"count": 9, "exact": "1a3b48ea9576e6bb"},
+   "centerline.poses.length": {"count": 9, "exact": "9e9d67eb20bcdc30"},
+   "centerline.poses[*].keys": {"count": 43, "exact": "56902f6294d9f814"},
+   "centerline.poses[*].x": {"count": 43, "sums": [5.940606334864, -2.209912746539]},
+   "centerline.poses[*].y": {"count": 43, "sums": [1.248177945485, 4.075181079547]},
+   "keys": {"count": 9, "exact": "2ee282d3e5c3eb69"}
+  }
+ }
+}

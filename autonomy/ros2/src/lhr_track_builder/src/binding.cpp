@@ -1,5 +1,5 @@
-// The track builder's C++ core for the Python tests and the parity adapter.
-// Its names match lhr_track_builder.track_builder_core.
+// The track builder's C++ core for the Python tests, the parity adapter and the pipeline
+// tests of lhr_gazebo and lhr_demo.
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 

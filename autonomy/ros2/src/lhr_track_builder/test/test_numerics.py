@@ -1,67 +1,16 @@
 """
-The track builder's Python tests, run again on the C++ core through its binding.
+The core's arithmetic against CPython's and SciPy's.
 
-test_chaining.py, test_boundary.py and test_centerline.py stay the one copy of
-the cases. Each is loaded a second time with the Python core module standing
-for the binding, lhr_track_builder_core, which has the same names.
+The core keeps the values that Python gives for a distance, a square and a
+triangulation, because the recorded runs hold them to the last bit.
 """
 
-import importlib.util
 import math
-from pathlib import Path
-import sys
-import types
 
 import lhr_track_builder_core
 import numpy as np
 import pytest
 from scipy.spatial import Delaunay, QhullError
-
-HERE = Path(__file__).parent
-CORE_NAMES = ('ConePair', 'LEFT', 'RIGHT', 'UNKNOWN', 'TrackBuilderConfig', 'TrackBuilderCore',
-              'split_long_steps')
-STAND_INS = {
-    'lhr_track_builder.track_builder_core': CORE_NAMES,
-    'lhr_track_builder.centerline': ('pair_classified_cones',),
-}
-FILES = ('test_chaining', 'test_boundary', 'test_centerline')
-
-
-def _on_cpp(name):
-    """Import test/<name>.py with the binding in place of the Python modules."""
-    saved = {module: sys.modules.get(module) for module in STAND_INS}
-    try:
-        for module, names in STAND_INS.items():
-            stand_in = types.ModuleType(module)
-            for attr in names:
-                setattr(stand_in, attr, getattr(lhr_track_builder_core, attr))
-            sys.modules[module] = stand_in
-        spec = importlib.util.spec_from_file_location(f'{name}_on_cpp', HERE / f'{name}.py')
-        tests = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(tests)
-    finally:
-        for module, original in saved.items():
-            if original is None:
-                sys.modules.pop(module, None)
-            else:
-                sys.modules[module] = original
-    return tests
-
-
-for _name in FILES:
-    for _attr, _value in vars(_on_cpp(_name)).items():
-        if _attr.startswith('test_') and callable(_value):
-            globals()[f'{_attr}_on_cpp'] = _value
-
-
-def test_every_case_also_runs_on_cpp():
-    on_cpp = [name for name in globals() if name.endswith('_on_cpp')]
-    assert len(on_cpp) > 40
-    case = globals()['test_sector_rotates_around_bend_on_cpp']
-    assert case.__globals__['TrackBuilderCore'] is lhr_track_builder_core.TrackBuilderCore
-    case = globals()['test_pairs_each_cone_at_most_once_on_cpp']
-    pair_classified_cones = lhr_track_builder_core.pair_classified_cones
-    assert case.__globals__['pair_classified_cones'] is pair_classified_cones
 
 
 def _values(rng, count):

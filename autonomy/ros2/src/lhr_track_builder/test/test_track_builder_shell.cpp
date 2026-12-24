@@ -1,3 +1,5 @@
+// The shell: the node's parameters, the topics it reads and writes, message decoding, and
+// callbacks through to the published path. Nothing spins an executor or waits on discovery.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -5,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -50,6 +53,17 @@ std::size_t own_publishers(const rclcpp::Node & node, const std::string & topic)
   return own_endpoints(node, node.get_publishers_info_by_topic(topic));
 }
 
+// Count the parameters that the node itself declares. Every rclcpp node has the other ones.
+std::size_t own_parameters(const rclcpp::Node & node)
+{
+  const auto names = node.list_parameters({}, 0).names;
+  return static_cast<std::size_t>(
+    std::count_if(names.begin(), names.end(), [](const std::string & name) {
+      return name != "use_sim_time" && name != "start_type_description_service" &&
+             name.rfind("qos_overrides.", 0) != 0;
+    }));
+}
+
 Marker cone(const std::string & ns, std::int32_t id, double x, double y)
 {
   Marker marker;
@@ -61,7 +75,108 @@ Marker cone(const std::string & ns, std::int32_t id, double x, double y)
   return marker;
 }
 
-TEST_F(TrackBuilderShellTest, DeclaresThePythonParameters)
+using ConeMap = std::map<std::int32_t, Point>;
+
+ConeMap by_id(const std::vector<Cone> & cones)
+{
+  ConeMap result;
+  for (const auto & [id, position] : cones) {
+    result.emplace(id, position);
+  }
+  return result;
+}
+
+// Give the shell one cone map and return what it logged.
+std::string log_of(TrackBuilderShell & shell, const std::vector<Marker> & markers)
+{
+  auto msg = std::make_shared<MarkerArray>();
+  msg->markers = markers;
+  testing::internal::CaptureStderr();
+  shell.on_cones(msg);
+  return testing::internal::GetCapturedStderr();
+}
+
+std::size_t occurrences(const std::string & text, const std::string & part)
+{
+  std::size_t found = 0;
+  for (auto at = text.find(part); at != std::string::npos; at = text.find(part, at + 1)) {
+    ++found;
+  }
+  return found;
+}
+
+// The state of a throttled log is static, so all the shells in this process share it. The
+// next two tests expect the first warning of their kind. Keep them before the other tests
+// that send uncolored or non-finite cones.
+TEST_F(TrackBuilderShellTest, UncoloredConesWarnOnceAndKeepEveryDetection)
+{
+  const std::vector<Marker> colored{
+    cone("left_cones", 0, 0.0, 0.0), cone("right_cones", 0, 1.0, 0.0)};
+  auto mixed = colored;
+  mixed.push_back(cone("cones", 0, 2.0, 0.0));
+  bool first = true;
+  for (const std::string strategy : {"nearest", "boundary", "classified"}) {
+    SCOPED_TRACE(strategy);
+    rclcpp::NodeOptions options;
+    options.parameter_overrides({{"pairing_strategy", strategy}});
+    TrackBuilderShell shell(options);
+    EXPECT_EQ(occurrences(log_of(shell, colored), "uncolored cones"), 0u);
+    EXPECT_TRUE(shell.core().unknown_cones().empty());
+    // The second map comes inside the 5 s of the throttle.
+    const auto logs = log_of(shell, mixed) + log_of(shell, mixed);
+    if (first) {
+      EXPECT_EQ(occurrences(logs, uncolored_warning(1, uncolored_handling(strategy))), 1u) << logs;
+      EXPECT_EQ(occurrences(logs, "uncolored cones"), 1u) << logs;
+      first = false;
+    }
+    EXPECT_EQ(by_id(shell.core().left_cones()), (ConeMap{{0, {0.0, 0.0}}}));
+    EXPECT_EQ(by_id(shell.core().right_cones()), (ConeMap{{0, {1.0, 0.0}}}));
+    EXPECT_EQ(by_id(shell.core().unknown_cones()), (ConeMap{{0, {2.0, 0.0}}}));
+  }
+}
+
+TEST_F(TrackBuilderShellTest, NonFiniteConesAreDroppedWithOneWarning)
+{
+  // A NaN cone made the triangulation throw on every tick (#555).
+  TrackBuilderShell shell(rclcpp::NodeOptions{});
+  const std::vector<Marker> cones{
+    cone("left_cones", 0, 0.0, 1.75),
+    cone("left_cones", 1, std::numeric_limits<double>::quiet_NaN(), 1.75),
+    cone("right_cones", 0, 0.0, -1.75),
+    cone("right_cones", 1, 3.0, std::numeric_limits<double>::infinity())};
+  const auto logs = log_of(shell, cones) + log_of(shell, cones);
+  EXPECT_EQ(occurrences(logs, "Dropped 2 cones"), 1u) << logs;
+  EXPECT_EQ(by_id(shell.core().left_cones()), (ConeMap{{0, {0.0, 1.75}}}));
+  EXPECT_EQ(by_id(shell.core().right_cones()), (ConeMap{{0, {0.0, -1.75}}}));
+  EXPECT_EQ(shell.core().dropped_cones(), 2u);
+  EXPECT_NO_THROW(shell.publish_centerline());
+
+  EXPECT_EQ(occurrences(log_of(shell, {cones[0], cones[2]}), "Dropped"), 0u);
+  EXPECT_EQ(shell.core().dropped_cones(), 0u);
+}
+
+TEST_F(TrackBuilderShellTest, DeletionMarkersDoNotReplaceTheCones)
+{
+  for (const auto action : {Marker::DELETE, Marker::DELETEALL}) {
+    rclcpp::NodeOptions options;
+    options.parameter_overrides({{"pairing_strategy", "classified"}});
+    TrackBuilderShell shell(options);
+    std::vector<Marker> markers;
+    for (const auto * name : {"left_cones", "right_cones", "cones"}) {
+      markers.push_back(cone(name, 1, 2.0, 0.0));
+      markers.push_back(cone(name, 1, 0.0, 0.0));
+      markers.back().action = action;
+    }
+    log_of(shell, markers);
+    const ConeMap kept{{1, {2.0, 0.0}}};
+    EXPECT_EQ(by_id(shell.core().left_cones()), kept);
+    EXPECT_EQ(by_id(shell.core().right_cones()), kept);
+    EXPECT_EQ(by_id(shell.core().unknown_cones()), kept);
+  }
+}
+
+// test_parity.py pins the same defaults in TrackBuilderConfig.
+TEST_F(TrackBuilderShellTest, DeclaresItsParametersWithTheirTypesAndDefaults)
 {
   TrackBuilderShell shell(rclcpp::NodeOptions{});
   EXPECT_STREQ(shell.get_name(), "track_builder");
@@ -85,6 +200,7 @@ TEST_F(TrackBuilderShellTest, DeclaresThePythonParameters)
   EXPECT_DOUBLE_EQ(shell.get_parameter("heading_weight").as_double(), 1.0);
   EXPECT_EQ(shell.get_parameter("beam_width").as_int(), 3);
   EXPECT_EQ(shell.get_parameter("beam_depth").as_int(), 10);
+  EXPECT_EQ(own_parameters(shell), 20u);
 }
 
 TEST_F(TrackBuilderShellTest, AcceptsTypedOverridesAndSubscribesToTheConeTopic)
@@ -251,7 +367,7 @@ TEST_F(TrackBuilderShellTest, TracesTheMapWhenTheCoreDropsOneOfItsCones)
   EXPECT_NE(log.find("LHR_HEADROOM_PATH map_ns=7 path_ns="), std::string::npos) << log;
 }
 
-TEST_F(TrackBuilderShellTest, UnknownChainingStopsTheTimerAsInPython)
+TEST_F(TrackBuilderShellTest, UnknownChainingThrowsFromTheTimer)
 {
   rclcpp::NodeOptions options;
   options.parameter_overrides({{"chaining_alg", "spiral"}});
@@ -306,7 +422,7 @@ TEST(OdomDecoding, ReadsYawFromATiltedQuaternion)
   EXPECT_NEAR(yaw, std::atan2(2.0 * 14.0 / 30.0, 1.0 - 2.0 * 13.0 / 30.0), 1e-15);
 }
 
-TEST(Warnings, NameTheStrategyAsPythonDoes)
+TEST(Warnings, NameTheStrategyAndWhatItDoes)
 {
   EXPECT_EQ(
     uncolored_warning(1, uncolored_handling("boundary")),
@@ -322,7 +438,7 @@ TEST(Warnings, NameTheStrategyAsPythonDoes)
     "select pairing_strategy:=boundary to use geometry-based pairing.");
 }
 
-TEST(Encoding, PathAndMarkersMatchThePythonNode)
+TEST(Encoding, PathAndMarkersHoldThePoints)
 {
   builtin_interfaces::msg::Time stamp;
   stamp.sec = 4;
