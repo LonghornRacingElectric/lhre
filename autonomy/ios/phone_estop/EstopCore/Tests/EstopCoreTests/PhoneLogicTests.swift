@@ -332,6 +332,17 @@ struct PhoneLogicTests {
         #expect(pair.phone.mode == .idle)
     }
 
+    /// The presses of a new start have the same numbers as the ones of the last start.
+    @Test func aStopAfterARestartOfTheAppCounts() {
+        for session: UInt32 in [77, 78] {
+            pair.phone = PhoneLogic(signer: Pair.signer, session: session, now: pair.now)
+            pair.go()
+            pair.phone.pressStop(at: pair.now)
+            #expect(pair.run(50).last?.action == 3)
+            #expect(pair.bevo.state == .stopped && pair.phone.mode == .idle)
+        }
+    }
+
     // MARK: - The log for #200
 
     @Test func theLogHasTheFieldsOfThePage() throws {

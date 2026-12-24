@@ -28,7 +28,9 @@ public final class FakeBevo {
     public private(set) var receivedAt: [Nanoseconds] = []
 
     private var challenge: UInt64 = 0
-    private var stopsDone: Set<UInt32> = []
+    /// The last Stop press that it did, for each session. A new start of the app counts
+    /// its presses from 1 again, so one list for all of them would lose a Stop.
+    private var stops: [UInt32: UInt32] = [:]
 
     public init() {}
 
@@ -79,7 +81,8 @@ public final class FakeBevo {
 
     private func act(on packet: PhonePacket) -> Refusal {
         switch packet.kind {
-        case .stop where stopsDone.insert(packet.action).inserted:
+        case .stop where stops[packet.session].map { packet.action > $0 } ?? true:
+            stops[packet.session] = packet.action
             stopCar(.stop, by: "ana")
             stateByYou = true
         case .arm where state == .stopped:
