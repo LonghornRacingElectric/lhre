@@ -290,7 +290,7 @@ BEVO starts in `STOPPED`. `STOPPED` is the latch.
 | `ARMED`, `GO` | The age is more than `max_age_ms` **(a)** | | `STOPPED`, `LINK_LOST` |
 | any | BEVO's monotonic clock goes back | | `STOPPED`, `CLOCK` |
 | `ARMED` | The car reports `DRIVING` | | `STOPPED`, `NO_GO` |
-| `GO` | The car reports `DRIVING` | It already ended a drive in this `GO` | `STOPPED`, `NO_GO` |
+| `GO` | The car reports `DRIVING` | The Go is [used up](#a-car-that-drives-without-a-go) | `STOPPED`, `NO_GO` |
 | `STOPPED` | `ARM` from any paired phone **(c)** | Fresh challenge, current epoch, steady link, the car's last report is not `DRIVING`, and the relay does not read closed | `ARMED`. The sender is the active phone |
 | `ARMED` | `GO` from the active phone **(b)** | Fresh challenge, current epoch, car reports `READY`, and the relay does not read open | `GO` |
 | any | Anything else | | No change |
@@ -315,8 +315,8 @@ BEVO starts in `STOPPED`. `STOPPED` is the latch.
   Arm and a new Go. BEVO must pass each Go to the Orin once. A repeat could
   start the car by itself at a later `READY`. If the Orin ignores the Go, the
   phone shows `GO` while the mission stays `READY`. Press Stop, then arm and
-  press Go again. BEVO also latches at a
-  [second drive](#a-car-that-drives-without-a-go) with the same Go.
+  press Go again. BEVO also latches at a drive after the Go is
+  [used up](#a-car-that-drives-without-a-go).
 - **Arm does not reset the mission.** After a Stop, `mission_manager` stays in
   `EMERGENCY` until it gets a reset. Version 1 has no command for that. In the
   simulation, a person sends the reset. How the car gets it is still a
@@ -339,9 +339,10 @@ three times:
   would drive on, so silence does not end a drive.
 - **It latches when the car starts to drive in `ARMED`**, with `NO_GO`. Only the
   active phone gives Go, so this drive is not from a person with the button.
-- **It latches when the car starts a second drive in `GO`**, with `NO_GO`. One Go is
-  for one drive. A drive ends when the car reports `READY`, `FINISHED`,
-  `EMERGENCY` or `OFF`. Silence does not end it.
+- **It latches when the car starts to drive in `GO` after the Go is used up**, with
+  `NO_GO`. One Go is for one drive, from the `READY` of that Go. The Go is used up
+  when the car reports `OFF`, `FINISHED` or `EMERGENCY`, or `READY` after
+  `DRIVING`. Silence does not use it up.
 
 To arm again, the car must report another mission. If it stays silent, first make
 sure that the Orin is off. Then restart the checker, because a restart forgets
@@ -356,10 +357,12 @@ These cases look similar:
 | The car still reports `READY` for a moment after the Go | Correct. BEVO accepts a Go only if the newest report is `READY`. The reports stay in order, so no older `DRIVING` can follow |
 | The reports stop during a drive, and then the car reports `DRIVING` | It is the same drive, and nothing changes. **If the car ended the drive and started again in the silence, BEVO cannot see it** |
 | An emergency stops the car in `GO`, and a person resets the mission | The mission becomes `READY`, but the app offers no Go in `GO`. If the car drives, `NO_GO`. Press Stop before the reset, then arm and press Go |
-| `mission_manager` restarts during a drive | It reports `OFF`, so the drive ended. If the car drives again, `NO_GO` |
+| `mission_manager` restarts during a drive | It reports `OFF`, so the Go is used up. If the car drives again, `NO_GO` |
+| An emergency or a restart of `mission_manager` comes after the Go and before the drive | The Orin lost the Go, and it is used up. If the car drives later, `NO_GO` |
+| The Orin never gets the Go, and the mission stays `READY` | **The Go has no time limit.** A drive that starts later for another reason looks correct. Press Stop if the car does not start |
 | `mission_manager` runs with `auto_go`, and starts by itself at `READY` | `NO_GO`, on each run. Set `auto_go` to false on the car. The simulation refuses to start with both |
 | A person sends Go from a terminal while a phone has the car armed | `NO_GO`. This is correct, because only the active phone gives Go **(b)** |
-| The car never reported a mission | Arm works, and neither check does. This is the car until the CAN message exists |
+| The car never reported a mission | Arm works, and none of the three checks does. This is the car until the CAN message exists |
 
 ## A relay that does not open
 

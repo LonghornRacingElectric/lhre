@@ -229,6 +229,32 @@ def test_a_second_drive_needs_a_new_go(end, silence):
     assert _report(bench, Mission.READY, Mission.DRIVING, Mission.DRIVING).go
 
 
+@pytest.mark.parametrize('lost', [Mission.EMERGENCY, Mission.OFF, Mission.FINISHED])
+def test_a_go_that_the_orin_lost_starts_no_later_drive(lost):
+    # An emergency came with the Go, or mission_manager restarted. So this drive
+    # is the first one after the Go, but the Go did not start it.
+    bench = Bench()
+    bench.go()
+    assert _report(bench, Mission.READY, lost, Mission.UNKNOWN, Mission.READY).go
+    decision = _report(bench, Mission.DRIVING)
+    assert (decision.feed, decision.reason) == (False, Reason.NO_GO)
+
+
+@pytest.mark.parametrize('cause', ['stop', 'link'])
+def test_a_latch_takes_the_go_back(cause):
+    # The car did not start yet, so it reports READY all the time.
+    bench = Bench()
+    bench.go()
+    if cause == 'stop':
+        bench.send('ben', Kind.STOP, action=1)
+    else:
+        bench.now += 301
+    bench.settle('ana')
+    assert bench.send('ana', Kind.ARM).state == State.ARMED
+    decision = _report(bench, Mission.READY, Mission.DRIVING)
+    assert (decision.feed, decision.reason) == (False, Reason.NO_GO)
+
+
 def test_silence_in_a_drive_is_not_a_new_drive():
     bench = Bench()
     bench.go()

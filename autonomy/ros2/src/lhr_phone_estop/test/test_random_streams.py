@@ -19,7 +19,7 @@ from lhr_phone_estop.packets import (
 from lhr_phone_estop.phone import PhoneApp
 import pytest
 
-HOSTILE_SEEDS = 60
+HOSTILE_SEEDS = 80
 APP_SEEDS = 40
 
 
@@ -88,7 +88,7 @@ class Hostile:
     def _car(self):
         """Return any car, but often one that does what the state asks for."""
         state = self.monitor.last.state
-        likely = [Mission.DRIVING] * 2 if state == State.GO else [Mission.READY] * 6
+        likely = [Mission.DRIVING] * 3 if state == State.GO else [Mission.READY] * 6
         works = Relay.OPEN if state == State.STOPPED else Relay.CLOSED
         return Car(mission=self.rng.choice((*likely, *Mission)),
                    relay=self.rng.choice((works, works, works, *Relay)))
@@ -151,7 +151,7 @@ def test_hostile_packets():
                  'copy of a stop', 'refusal NONE', 'refusal STALE', 'refusal EPOCH',
                  'refusal NOT_STEADY', 'refusal OTHER_PHONE', 'refusal NOT_ARMED',
                  'refusal NOT_READY', 'refusal DRIVING', 'refusal RELAY_CLOSED',
-                 'refusal RELAY_OPEN', 'NO_GO', 'second drive'):
+                 'refusal RELAY_OPEN', 'NO_GO', 'second drive', 'lost go'):
         assert count[what] >= 100, (what, count)
 
 
@@ -310,8 +310,10 @@ class World:
         if self.monitor.last.feed:
             nobody = not self.calm and rng.random() < 0.03  # drives without a Go
             mission = Mission.DRIVING if self.monitor.last.go or nobody else Mission.READY
-            if self.monitor.last.go and not self.calm and rng.random() < 0.05:
-                mission = rng.choice(list(Mission))  # a trip, a restart, the end or silence
+            # A trip, a restart, the end, silence, or READY for a moment after the Go.
+            odd = 0.3 if car.mission == Mission.READY else 0.05
+            if self.monitor.last.go and not self.calm and rng.random() < odd:
+                mission = rng.choice(list(Mission))
         else:
             mission = car.mission if rng.random() < 0.5 else rng.choice(list(Mission))
         self.monitor.checker.car = Car(mission=mission, relay=self.relay())
@@ -358,7 +360,7 @@ def test_apps_on_a_bad_network():
             raise AssertionError(f'seed {seed}: {error}') from error
     for what in ('armed', 'go', 'STOP', 'LINK_LOST', 'CLOCK', 'restart', 'noise', 'stale',
                  'copy of a stop', 'hold', 'app', 'replay', 'refusal EPOCH', 'NO_GO',
-                 'second drive'):
+                 'second drive', 'lost go'):
         assert count[what] >= 20, (what, count)
 
 

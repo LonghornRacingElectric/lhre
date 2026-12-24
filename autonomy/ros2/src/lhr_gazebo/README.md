@@ -862,7 +862,7 @@ when a person sends `/lhr/mission/go` from a terminal.
 
 One Go is for one drive. If the car stops without a Stop from the phone, for
 example after a trip of `safety_node`, the phone still shows `GO`. Press Stop, send
-the reset, then arm and press Go. If the car starts a second drive with the old Go,
+the reset, then arm and press Go. If the car starts to drive again with the old Go,
 the checker stops it with `NO_GO`.
 
 | Argument | Default | Meaning |

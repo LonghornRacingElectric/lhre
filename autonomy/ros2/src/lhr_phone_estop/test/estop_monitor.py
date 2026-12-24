@@ -15,7 +15,7 @@ It is a second reading of the protocol page and shares no code with checker.py.
 4.  GO: only a valid Go gives go: active phone, fresh challenge, current epoch,
     car ready, and a relay that does not read open. There is no way from STOPPED
     to GO in one step. A car that drives in ARMED latches. So does a car that
-    starts a second drive in GO.
+    drives in GO, unless it is the one drive that follows the READY of that Go.
 5.  STOP: each new Stop from a paired phone latches at once, whatever its age.
     A copy of a Stop that is already done changes nothing.
 6.  SEEN: an Arm releases only a stop that was on the screen at the press, and
@@ -140,9 +140,10 @@ class Monitor:
                 self.run.append(mission)
         if self.expect[0] == State.ARMED and self.reported == Mission.DRIVING:
             self._latch(Reason.NO_GO, true=true)
-        if self.expect[0] == State.GO and self.run.count(Mission.DRIVING) > 1:
+        # One Go allows READY, then DRIVING, then anything but DRIVING.
+        if self.expect[0] == State.GO and Mission.DRIVING in self.run[2:]:
+            self.note('second drive' if self.run[1] == Mission.DRIVING else 'lost go')
             self._latch(Reason.NO_GO, true=true)
-            self.note('second drive')
         self.now = now
 
     def _packet(self, packet, car, true):

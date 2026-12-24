@@ -93,7 +93,7 @@ class Checker:
         self._stoppers = []  # phones that sent a Stop since the last ARM, newest last
         self._lost = None  # the phone whose link was lost, until the next change
         self._drives = False  # the last mission that the car reported was DRIVING
-        self._may_drive = False  # a phone gave Go, and its one drive did not end
+        self._may_drive = False  # a phone gave Go, and it is not used up
         self._log_state(None)
 
     # ------------------------------------------------------------------
@@ -159,8 +159,10 @@ class Checker:
             # Silence does not end a drive: the controller can still have the
             # last mission. A car that never reported one can arm.
             drove, self._drives = self._drives, self.car.mission == Mission.DRIVING
-            if drove and not self._drives:
-                self._may_drive = False  # the next drive needs a new Go
+            # One Go is for one drive, from the READY of that Go. That READY can
+            # still arrive for a moment. Any other report uses up the Go.
+            if not self._drives and (drove or self.car.mission != Mission.READY):
+                self._may_drive = False
         if self._drives and not self._may_drive and self._state != State.STOPPED:
             self._latch(Reason.NO_GO, None)
 
