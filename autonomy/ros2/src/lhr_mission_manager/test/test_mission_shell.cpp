@@ -524,19 +524,23 @@ TEST_F(MissionShellTest, DrivesAnAutocrossLapFromTopicsOnTheSimClock)
      {"require_safety_heartbeat", true},
      {"safety_settle_s", 0.12}});
   io.send(*io.centerline, *path(4));
-  for (const int ms : {50, 100, 150}) {
-    EXPECT_EQ(io.tick(ms), kOff);
+  // The heartbeat goes on for the whole drive: a gap over 250 ms is an emergency.
+  const auto expect = [&io](int ms, const auto & expected) {
+    EXPECT_EQ(io.tick(ms), expected) << ms << " ms";
     io.send(*io.heartbeat, std_msgs::msg::UInt32());
+  };
+  for (const int ms : {50, 100, 150}) {
+    expect(ms, kOff);
   }
   for (const int ms : {200, 250, 300}) {
-    EXPECT_EQ(io.tick(ms), kReady);
+    expect(ms, kReady);
   }
-  EXPECT_EQ(io.tick(350), kDriving);
+  expect(350, kDriving);
   io.send(*io.odometry, *odom(1.0, 2.0, 0.5, 5.0));
   io.send(*io.lap, *flag(true));
-  EXPECT_EQ(io.tick(400), kBraking);
+  expect(400, kBraking);
   io.send(*io.odometry, *odom(1.0, 2.0, 0.5, 0.4));
-  EXPECT_EQ(io.tick(450), kFinished);
+  expect(450, kFinished);
 }
 
 TEST_F(MissionShellTest, ObeysTheGoEmergencyAndResetTopics)
