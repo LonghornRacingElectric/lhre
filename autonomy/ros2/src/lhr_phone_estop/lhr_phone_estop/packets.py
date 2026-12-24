@@ -30,7 +30,7 @@ U32 = 0xFFFFFFFF
 
 FLAG_ACTIVE = 1  # the receiver is the active phone
 FLAG_CAN_ARM = 2  # BEVO accepts an ARM from the receiver now
-FLAG_STOPPED_BY_YOU = 4  # stopped_by names the receiver
+FLAG_STATE_BY_YOU = 4  # state_by names the receiver
 
 
 class Kind(IntEnum):
@@ -56,6 +56,7 @@ class Reason(IntEnum):
     STOP = 2
     LINK_LOST = 3
     CLOCK = 4
+    NO_GO = 5  # the car started to drive, and no phone gave a Go
 
 
 class Refusal(IntEnum):
@@ -69,6 +70,7 @@ class Refusal(IntEnum):
     NOT_ARMED = 5
     NOT_READY = 6
     STOP_HELD = 7  # reserved: the checker never sends it
+    DRIVING = 8  # the car still drives, so an Arm would let it drive on
 
 
 class Mission(IntEnum):
@@ -149,7 +151,7 @@ class StatusPacket:
     age_ms: int = U16_UNKNOWN
     car: Car = Car()
     stop_count: int = 0
-    stopped_by: str = ''
+    state_by: str = ''  # who stopped the car, or who has control now
 
     def to_bytes(self) -> bytes:
         return STATUS_LAYOUT.pack(
@@ -157,7 +159,7 @@ class StatusPacket:
             self.session, self.seq, self.epoch, self.max_age_ms, self.refusal,
             self.flags, self.challenge, self.age_ms, self.car.mission, self.car.fault,
             min(self.car.orin_age_ms, U16_UNKNOWN), self.car.relay, self.stop_count,
-            self.stopped_by.encode('ascii'))
+            self.state_by.encode('ascii'))
 
 
 def _check_header(data: bytes, length: int):
@@ -191,11 +193,11 @@ def parse_status(data: bytes) -> StatusPacket:
     _check_header(data, STATUS_BYTES)
     (_, _, kind, state, reason, phone_id, session, seq, epoch, max_age_ms, refusal,
      flags, challenge, age_ms, mission, fault, orin_age_ms, relay, stop_count,
-     stopped_by) = STATUS_LAYOUT.unpack(data)
+     state_by) = STATUS_LAYOUT.unpack(data)
     if kind != STATUS_KIND:
         raise BadPacket(Bad.KIND)
     return StatusPacket(
         _enum(State, state), _enum(Reason, reason), phone_id, session, seq, epoch,
         max_age_ms, challenge, _enum(Refusal, refusal), flags, age_ms,
         Car(_enum(Mission, mission), fault, orin_age_ms, _enum(Relay, relay)),
-        stop_count, stopped_by.rstrip(b'\0').decode('ascii', 'replace'))
+        stop_count, state_by.rstrip(b'\0').decode('ascii', 'replace'))

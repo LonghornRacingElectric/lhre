@@ -20,7 +20,7 @@ from lhr_phone_estop.phone import PhoneApp
 import pytest
 
 HOSTILE_SEEDS = 40
-APP_SEEDS = 20
+APP_SEEDS = 40
 
 
 def _damage(rng, data):
@@ -138,7 +138,7 @@ def test_hostile_packets():
     for what in ('armed', 'go', 'STOP', 'LINK_LOST', 'CLOCK', 'restart', 'noise', 'stale',
                  'copy of a stop', 'refusal NONE', 'refusal STALE', 'refusal EPOCH',
                  'refusal NOT_STEADY', 'refusal OTHER_PHONE', 'refusal NOT_ARMED',
-                 'refusal NOT_READY'):
+                 'refusal NOT_READY', 'refusal DRIVING', 'NO_GO'):
         assert count[what] >= 100, (what, count)
 
 
@@ -294,7 +294,8 @@ class World:
         """Move the car through its mission states."""
         rng, car = self.rng, self.monitor.checker.car
         if self.monitor.last.feed:
-            mission = Mission.DRIVING if self.monitor.last.go else Mission.READY
+            nobody = not self.calm and rng.random() < 0.03  # drives without a Go
+            mission = Mission.DRIVING if self.monitor.last.go or nobody else Mission.READY
         else:
             mission = car.mission if rng.random() < 0.5 else rng.choice(list(Mission))
         self.monitor.checker.car = Car(mission=mission)
@@ -332,7 +333,7 @@ def test_apps_on_a_bad_network():
         except AssertionError as error:
             raise AssertionError(f'seed {seed}: {error}') from error
     for what in ('armed', 'go', 'STOP', 'LINK_LOST', 'CLOCK', 'restart', 'noise', 'stale',
-                 'copy of a stop', 'hold', 'app', 'replay', 'refusal EPOCH'):
+                 'copy of a stop', 'hold', 'app', 'replay', 'refusal EPOCH', 'NO_GO'):
         assert count[what] >= 20, (what, count)
 
 

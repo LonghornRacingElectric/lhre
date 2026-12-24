@@ -50,7 +50,8 @@ if decision.feed:
 - `now_ns` must come from a monotonic clock. If it goes back, the checker
   latches Stop.
 - Set `checker.car` to the newest state of the car. "Unknown" is the default,
-  and the checker then refuses each Go.
+  and the checker then refuses each Go. It also cannot see a car that
+  [drives without a Go](../../../docs/plans/phone-estop-protocol.md#a-car-that-drives-without-a-go).
 - Take the log records from `checker.records` and empty the list. The page has
   [the fields](../../../docs/plans/phone-estop-protocol.md#logs-for-200).
 - The [port rules](../../../docs/plans/phone-estop-protocol.md#who-builds-what)
@@ -92,7 +93,7 @@ Then type one step in each line, or pass them as
 
 | Step | Effect |
 | --- | --- |
-| `arm`, `go`, `stop` | Press the button. `arm` and `go` fail if the app does not offer them now |
+| `arm`, `go`, `stop` | Press the button. `arm` and `go` fail if the app does not offer them now. The app offers `go` only when the car reports `READY` |
 | `wait 5` | Continue for 5 s |
 | `drop 3` | Lose all packets in both directions for 3 s |
 | `until ready` | Continue until the status shows it, for 120 s at most. Also `can-arm`, `armed`, `go`, `driving` and `stopped` |
@@ -124,8 +125,8 @@ streams:
   The network loses, delays, reorders, copies and holds packets. An attacker
   replays old ones. The app and the checker restart, and the clock goes back.
 
-The other tests cover each row of the state table, each byte of the layouts
-and the vectors. `test_packets.py` also compares the code with the tables on
+The other tests cover each row of the state table, each byte of the layouts,
+the headline after a Stop and the vectors. `test_packets.py` also compares the code with the tables on
 the protocol page, so the page and the code cannot disagree.
 
 These tests do not prove the radio link, the timing on BEVO, the Secure

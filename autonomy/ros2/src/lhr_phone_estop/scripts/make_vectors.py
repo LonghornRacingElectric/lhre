@@ -136,7 +136,7 @@ def status_fields(status):
         'challenge': status.challenge.hex(), 'age_ms': status.age_ms,
         'mission': status.car.mission.name, 'fault': status.car.fault,
         'orin_age_ms': status.car.orin_age_ms, 'relay': status.car.relay.name,
-        'stop_count': status.stop_count, 'stopped_by': status.stopped_by}
+        'stop_count': status.stop_count, 'state_by': status.state_by}
 
 
 def status_packets(a):
@@ -150,8 +150,16 @@ def status_packets(a):
             Car(Mission.EMERGENCY, 1, 60, Relay.OPEN), 2, 'sixteen-letters_')),
         ('driving', StatusPacket(
             State.GO, Reason.LINK_LOST, a.id, 0x01020304, 900, 0xA0B0C0D5, 800,
-            bytes.fromhex('0102030405060708'), Refusal.NONE, 1, 47,
-            Car(Mission.DRIVING, 0, 20, Relay.CLOSED))),
+            bytes.fromhex('0102030405060708'), Refusal.NONE, 5, 47,
+            Car(Mission.DRIVING, 0, 20, Relay.CLOSED), 0, 'ana')),
+        ('the car still drives after a Stop, so the Arm is refused', StatusPacket(
+            State.STOPPED, Reason.STOP, a.id, 0x01020304, 950, 0xA0B0C0D6, 800,
+            bytes.fromhex('1020304050607080'), Refusal.DRIVING, 4, 0xFFFF,
+            Car(Mission.DRIVING, 0, 20, Relay.CLOSED), 1, 'ana')),
+        ('the car started to drive without a Go', StatusPacket(
+            State.STOPPED, Reason.NO_GO, a.id, 0x01020304, 990, 0xA0B0C0D8, 800,
+            bytes.fromhex('8070605040302010'), Refusal.NONE, 0, 0xFFFF,
+            Car(Mission.DRIVING, 0, 20, Relay.OPEN))),
     ]
     return [{'name': name, **status_fields(status), 'bytes': status.to_bytes().hex()}
             for name, status in rows]
@@ -224,14 +232,22 @@ def transcript(a, b):
     t.step(460 * MS, 'a copy of that Stop: the epoch stays', stop, b)
     t.send(470 * MS, 'a heartbeat does not release the latch', a, Kind.HEARTBEAT, action=5)
     t.send(480 * MS, 'a Stop from the first phone too: it still sees the other name', a,
-           Kind.STOP, action=6, mission=Mission.EMERGENCY)
-    t.send(530 * MS, 'an Arm that quotes the newest epoch', a, Kind.ARM, action=7,
+           Kind.STOP, action=6)
+    t.send(490 * MS, 'an Arm while the car still drives', a, Kind.ARM, action=7,
            epoch=t.epoch(a))
+    t.send(500 * MS, 'the car reports nothing now: that does not end the drive', a, Kind.ARM,
+           action=8, epoch=t.epoch(a), mission=Mission.UNKNOWN)
+    t.send(530 * MS, 'an Arm that quotes the newest epoch', a, Kind.ARM, action=9,
+           epoch=t.epoch(a), mission=Mission.EMERGENCY)
     t.step(540 * MS, 'the copy of the Stop again: it is done, so nothing changes', stop, b)
-    t.send(580 * MS, 'the last heartbeat', a, Kind.HEARTBEAT, action=7)
-    # Its challenge came with the reply at 530 ms.
-    t.step(830 * MS, 'the proof is exactly max_age_ms old', None)
-    t.step(830 * MS + 1, 'one nanosecond more', None)
+    t.step(550 * MS, 'the car drives, and nobody gave a Go', None, mission=Mission.DRIVING)
+    t.send(560 * MS, 'the car stopped', a, Kind.HEARTBEAT, action=9,
+           mission=Mission.EMERGENCY)
+    t.send(570 * MS, 'a new Arm', a, Kind.ARM, action=10, epoch=t.epoch(a))
+    t.send(580 * MS, 'the last heartbeat', a, Kind.HEARTBEAT, action=10)
+    # Its challenge came with the reply at 570 ms.
+    t.step(870 * MS, 'the proof is exactly max_age_ms old', None)
+    t.step(870 * MS + 1, 'one nanosecond more', None)
     t.step(900 * MS, 'the clock runs', None)
     t.step(899 * MS, 'the clock goes back', None)
     return {'config': t.config, 'random': t.random, 'steps': t.steps}

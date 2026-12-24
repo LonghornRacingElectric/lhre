@@ -13,7 +13,7 @@ from launch_ros.utilities import evaluate_parameters
 from lhr_gazebo import phone_estop
 from lhr_gazebo.phone_estop import HEARTBEAT, HEARTBEAT_RAW, PhoneEstop
 from lhr_phone_estop.keys import phone_id
-from lhr_phone_estop.packets import Mission, Relay, State, U8_UNKNOWN
+from lhr_phone_estop.packets import Mission, Reason, Relay, State, U8_UNKNOWN
 from lhr_phone_estop.phone import Mode, PhoneApp
 from lhr_phone_estop.sender import new_key, public_bytes, signer
 import pytest
@@ -232,8 +232,10 @@ def test_arm_passes_every_heartbeat_and_go_is_sent_once(car):
     first = car.count + 1
     car.run(1000)
     assert car.take() == (list(range(first, first + 50)), [], [])
-    # Not ready yet: no Go now, and no Go later.
-    assert car.app.press_go(car.ns)
+    # Not ready yet: no Go now, and no Go later. The app does not offer it, so
+    # this is an app that asks anyway.
+    assert not car.app.press_go(car.ns)
+    car.app._press(Mode.GOING, car.ns)
     car.run(200)
     car.mission = 'READY'
     car.run(200)
@@ -267,6 +269,41 @@ def test_a_lost_link_stops_the_car_and_latches(car):
     car.run(3000)
     assert car.take()[0] == []
     assert car.node.checker.poll(car.ns).state == State.STOPPED
+
+
+def test_a_drive_without_a_go_stops_the_car(car):
+    # For example a person who sends /lhr/mission/go from a terminal.
+    car.arm()
+    car.mission = 'DRIVING'
+    car.run(20)
+    heartbeats, emergencies, goes = car.take()
+    assert (heartbeats, goes) == ([], [])
+    assert emergencies and all(emergencies)
+    assert car.node.checker.poll(car.ns).reason == Reason.NO_GO
+
+
+@pytest.mark.parametrize('mission', ['DRIVING', None])  # None: mission_manager died
+def test_a_missed_stop_blocks_the_next_arm(car, mission):
+    car.arm()
+    car.mission = 'READY'
+    car.run(100)
+    assert car.app.press_go(car.ns)
+    car.run(100)
+    car.mission = 'DRIVING'
+    car.run(200)
+    car.app.press_stop(car.ns)
+    car.run(200)
+    car.mission = mission
+    car.take()
+    car.run(3000)
+    assert not car.app.slide_arm(car.ns)
+    car.app._press(Mode.ARMING, car.ns)  # an app that asks anyway
+    car.run(100)
+    assert car.app.message == 'ARM refused: DRIVING'
+    assert car.take()[0] == []  # no heartbeat, so the car stays braked
+    car.mission = 'EMERGENCY'
+    car.run(100)
+    assert car.app.slide_arm(car.ns)
 
 
 def test_the_phone_sees_the_car(car):

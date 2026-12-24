@@ -10,9 +10,10 @@ It is a second reading of the protocol page and shares no code with checker.py.
     at most max_age_ms old, and the phone really sent a packet in that time.
 2.  GAP: a feed that had to end does not come back when a late packet arrives.
 3.  ARM: only a valid Arm leaves the latch: paired key, fresh challenge,
-    current epoch, steady link.
+    current epoch, steady link, and a car whose last report is not DRIVING.
 4.  GO: only a valid Go gives go: active phone, fresh challenge, current epoch,
-    car ready. There is no way from STOPPED to GO in one step.
+    car ready. There is no way from STOPPED to GO in one step. A car that
+    drives in ARMED latches.
 5.  STOP: each new Stop from a paired phone latches at once, whatever its age.
     A copy of a Stop that is already done changes nothing.
 6.  SEEN: an Arm releases only a stop that was on the screen at the press, and
@@ -23,7 +24,8 @@ It is a second reading of the protocol page and shares no code with checker.py.
     stopped and nothing from before counts.
 9.  EPOCH: each change of state changes the epoch, and nothing else does,
     except a new Stop in STOPPED.
-10. STATUS: each reply tells its receiver the truth, and names who stopped.
+10. STATUS: each reply tells its receiver the truth. It names who stopped, or
+    who has control.
 11. MEMORY: the state stays small, whatever arrives.
 
 Each rule is checked in both directions: what is allowed must also work.
@@ -33,7 +35,7 @@ from dataclasses import dataclass
 
 from lhr_phone_estop.checker import CHALLENGE_NS, SESSIONS
 from lhr_phone_estop.packets import (
-    FLAG_ACTIVE, FLAG_CAN_ARM, FLAG_STOPPED_BY_YOU, Kind, Mission, parse_status, Reason,
+    FLAG_ACTIVE, FLAG_CAN_ARM, FLAG_STATE_BY_YOU, Kind, Mission, parse_status, Reason,
     State, U16_UNKNOWN)
 
 MS = 1_000_000
@@ -73,6 +75,7 @@ class Monitor:
         self.active = None
         self.proof = None
         self.sent = None  # true time of the newest packet of the active phone
+        self.reported = None  # the last mission that was not UNKNOWN
         self.changed = 0  # true time of the last change of the epoch
         self.count = {}  # what happened, so that a test can show it was not idle
         self.now = checker._now
@@ -127,6 +130,11 @@ class Monitor:
             self._latch(Reason.CLOCK, true=true)
         elif self.active and now - self.proof > self.limit:
             self._latch(Reason.LINK_LOST, lost=self.active, true=true)
+        mission = self.checker.car.mission
+        if mission != Mission.UNKNOWN:
+            self.reported = mission
+        if self.expect[0] == State.ARMED and self.reported == Mission.DRIVING:
+            self._latch(Reason.NO_GO, true=true)
         self.now = now
 
     def _packet(self, packet, car, true):
@@ -155,7 +163,7 @@ class Monitor:
         state, reason, epoch = self.expect
         current = issue is not None and packet.epoch == epoch
         if (packet.kind == Kind.ARM and state == State.STOPPED and current
-                and self._steady(packet.name)):
+                and self._steady(packet.name) and self.reported != Mission.DRIVING):
             assert packet.seen is None or packet.seen >= self.changed, 'SEEN: arm'
             self.expect = (State.ARMED, reason, (epoch + 1) % 2**32)
             self.active, self.proof, self.sent = packet.name, issue, packet.sent
@@ -216,20 +224,23 @@ class Monitor:
         assert status.age_ms == (
             U16_UNKNOWN if self.proof is None else (now - self.proof) // MS)
         others = [other for other in self.stoppers if other != name]
-        if others:
+        if self.active:
+            by = self.active
+        elif others:
             by = others[-1]
         elif self.stoppers:
             by = name
         else:
             by = self.lost or ''
-        assert (status.stopped_by, status.stop_count) == (by, len(self.stoppers))
+        assert (status.state_by, status.stop_count) == (by, len(self.stoppers))
         flags = 0
         if name == self.active:
             flags |= FLAG_ACTIVE
-        if status.state == State.STOPPED and self._steady(name):
+        if (status.state == State.STOPPED and self._steady(name)
+                and self.reported != Mission.DRIVING):
             flags |= FLAG_CAN_ARM
         if by == name:
-            flags |= FLAG_STOPPED_BY_YOU
+            flags |= FLAG_STATE_BY_YOU
         assert status.flags == flags
         wanted = {Kind.ARM: State.ARMED, Kind.GO: State.GO}.get(packet.kind)
         if wanted is None:

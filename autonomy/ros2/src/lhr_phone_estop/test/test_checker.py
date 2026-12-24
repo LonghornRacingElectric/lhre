@@ -3,7 +3,7 @@
 from estop_bench import Bench, MS
 from lhr_phone_estop.checker import Checker, Config
 from lhr_phone_estop.packets import (
-    Car, FLAG_ACTIVE, FLAG_CAN_ARM, FLAG_STOPPED_BY_YOU, Kind, Mission, NO_CHALLENGE, Reason,
+    Car, FLAG_ACTIVE, FLAG_CAN_ARM, FLAG_STATE_BY_YOU, Kind, Mission, NO_CHALLENGE, Reason,
     Refusal, State, U16_UNKNOWN)
 import pytest
 
@@ -24,7 +24,11 @@ def test_arm_feeds_and_go_starts():
     first = bench.poll().epoch
     status = bench.arm()
     assert (status.state, status.refusal) == (State.ARMED, Refusal.NONE)
-    assert status.flags == FLAG_ACTIVE
+    assert status.flags == FLAG_ACTIVE | FLAG_STATE_BY_YOU
+    assert (status.state_by, status.stop_count) == ('ana', 0)
+    # The other phone sees who has control.
+    other = bench.send('ben', Kind.HELLO)
+    assert (other.state_by, other.flags) == ('ana', 0)
     decision = bench.poll()
     assert (decision.feed, decision.go, decision.epoch) == (True, False, first + 1)
     bench.checker.car = READY
@@ -105,7 +109,8 @@ def test_an_arm_and_a_go_need_a_known_challenge(challenge):
     assert bench.poll().state == State.ARMED
 
 
-@pytest.mark.parametrize('mission', [m for m in Mission if m != Mission.READY])
+@pytest.mark.parametrize('mission', [
+    m for m in Mission if m not in (Mission.READY, Mission.DRIVING)])  # DRIVING latches
 def test_go_is_refused_unless_the_car_reports_ready(mission):
     bench = Bench()
     bench.arm()
@@ -116,6 +121,94 @@ def test_go_is_refused_unless_the_car_reports_ready(mission):
     assert not bench.poll().go
     bench.send('ana', Kind.HEARTBEAT)
     assert not bench.poll().go
+
+
+# ----------------------------------------------------------------------
+# A car that drives without a Go
+# ----------------------------------------------------------------------
+def _stopped_while_driving(mission=Mission.DRIVING):
+    """Return a bench after a Stop that the mission manager missed."""
+    bench = Bench()
+    bench.go()
+    bench.checker.car = Car(mission=Mission.DRIVING)
+    bench.send('ben', Kind.STOP, action=1)
+    bench.checker.car = Car(mission=mission)
+    bench.settle('ana', 'ben')
+    return bench
+
+
+# UNKNOWN: the reports ended. The controller can still have the last one.
+@pytest.mark.parametrize('mission', [Mission.DRIVING, Mission.UNKNOWN])
+def test_an_arm_is_refused_while_the_car_drives(mission):
+    bench = _stopped_while_driving(mission)
+    assert not bench.status['ana'].flags & FLAG_CAN_ARM
+    status = bench.send('ana', Kind.ARM)
+    # The Arm would close the relay, and the car would drive on without a new Go.
+    assert status.state == State.STOPPED
+    assert status.refusal == Refusal.DRIVING
+    assert not bench.poll().feed
+    bench.checker.car = Car(mission=Mission.EMERGENCY)
+    assert bench.send('ana', Kind.HELLO).flags & FLAG_CAN_ARM
+    assert bench.send('ana', Kind.ARM).state == State.ARMED
+
+
+@pytest.mark.parametrize('mission', [m for m in Mission if m != Mission.DRIVING])
+def test_no_other_mission_blocks_an_arm(mission):
+    # UNKNOWN too: no CAN message for the mission exists yet.
+    bench = Bench()
+    bench.checker.car = Car(mission=mission)
+    bench.arm()
+
+
+def test_a_drive_that_nobody_started_latches():
+    bench = Bench()
+    bench.arm()
+    bench.checker.car = Car(mission=Mission.DRIVING)
+    decision = bench.poll()
+    assert (decision.state, decision.feed) == (State.STOPPED, False)
+    assert decision.reason == Reason.NO_GO
+    status = bench.send('ana', Kind.HEARTBEAT)
+    assert (status.state_by, status.stop_count, status.flags) == ('', 0, 0)
+    # The car keeps the latch when it stops, and then a person can arm again.
+    bench.checker.car = Car(mission=Mission.EMERGENCY)
+    assert not bench.poll().feed
+    bench.arm()
+
+
+def test_a_go_that_arrives_after_the_car_started_is_too_late():
+    bench = Bench()
+    bench.arm()
+    bench.checker.car = Car(mission=Mission.DRIVING)
+    assert bench.send('ana', Kind.GO).refusal == Refusal.NOT_ARMED
+    assert bench.poll().reason == Reason.NO_GO
+
+
+def test_a_drive_after_a_go_is_correct():
+    bench = Bench()
+    bench.go()
+    epoch = bench.poll().epoch
+    for mission in (Mission.READY, Mission.DRIVING, Mission.UNKNOWN, Mission.DRIVING,
+                    Mission.FINISHED):
+        bench.checker.car = Car(mission=mission)
+        bench.now += 50
+        bench.send('ana', Kind.HEARTBEAT)
+        decision = bench.poll()
+        assert (decision.feed, decision.go, decision.epoch) == (True, True, epoch)
+
+
+def test_a_new_run_after_a_stop_does_not_latch():
+    # DRIVING stays on its way for a moment after a Stop. It delays the Arm. It
+    # must not stop the car again after the Arm.
+    bench = _stopped_while_driving()
+    for mission in (Mission.EMERGENCY, Mission.OFF, Mission.READY):
+        bench.checker.car = Car(mission=mission)
+        bench.now += 50
+        bench.send('ana', Kind.HELLO)
+        if bench.poll().state == State.STOPPED:
+            assert bench.send('ana', Kind.ARM).state == State.ARMED
+        bench.send('ana', Kind.HEARTBEAT)
+        assert bench.poll().feed
+    assert bench.send('ana', Kind.GO).state == State.GO
 
 
 def test_a_go_from_an_earlier_arming_is_refused():
@@ -189,11 +282,11 @@ def test_a_lost_link_latches():
         assert not bench.poll().feed
     status = bench.status['ana']
     assert (status.state, status.reason) == (State.STOPPED, Reason.LINK_LOST)
-    assert (status.stopped_by, status.stop_count) == ('ana', 0)
-    assert status.flags == FLAG_CAN_ARM | FLAG_STOPPED_BY_YOU
+    assert (status.state_by, status.stop_count) == ('ana', 0)
+    assert status.flags == FLAG_CAN_ARM | FLAG_STATE_BY_YOU
     # The other phone sees who lost the link too.
     other = bench.send('ben', Kind.HELLO)
-    assert (other.stopped_by, other.flags) == ('ana', 0)
+    assert (other.state_by, other.flags) == ('ana', 0)
     assert bench.send('ana', Kind.ARM).state == State.ARMED
 
 
@@ -240,7 +333,7 @@ def test_a_stop_from_any_paired_phone_needs_no_fresh_challenge(name, challenge):
     bench.go()
     status = bench.send(name, Kind.STOP, action=5, challenge=challenge)
     assert (status.state, status.reason) == (State.STOPPED, Reason.STOP)
-    assert (status.stopped_by, status.stop_count) == (name, 1)
+    assert (status.state_by, status.stop_count) == (name, 1)
     decision = bench.poll()
     assert (decision.feed, decision.go) == (False, False)
 
@@ -313,7 +406,7 @@ def test_an_arm_on_its_way_cannot_release_a_stop_that_nobody_saw():
     for _ in range(5):
         bench.now += 50
         assert bench.send('ana', Kind.ARM, epoch=seen).refusal == Refusal.EPOCH
-    assert bench.status['ana'].stopped_by == 'ben'
+    assert bench.status['ana'].state_by == 'ben'
     assert bench.send('ana', Kind.ARM).state == State.ARMED
 
 
@@ -322,30 +415,30 @@ def test_the_status_names_the_other_person_first():
     bench.arm()
     bench.send('ben', Kind.STOP, action=1)
     ana = bench.send('ana', Kind.STOP, action=1)
-    assert (ana.stopped_by, ana.stop_count, ana.flags & FLAG_STOPPED_BY_YOU) == ('ben', 2, 0)
+    assert (ana.state_by, ana.stop_count, ana.flags & FLAG_STATE_BY_YOU) == ('ben', 2, 0)
     ben = bench.send('ben', Kind.HELLO)
-    assert (ben.stopped_by, ben.stop_count) == ('ana', 2)
+    assert (ben.state_by, ben.stop_count) == ('ana', 2)
     # Ben again: the newest is Ben, and the count is of phones, not presses.
     bench.send('ben', Kind.STOP, action=2)
     cy = bench.send('cy', Kind.HELLO)
-    assert (cy.stopped_by, cy.stop_count) == ('ben', 2)
+    assert (cy.state_by, cy.stop_count) == ('ben', 2)
     bench.settle('ana')
     armed = bench.send('ana', Kind.ARM)
-    assert (armed.state, armed.stopped_by, armed.stop_count) == (State.ARMED, '', 0)
+    assert (armed.state, armed.state_by, armed.stop_count) == (State.ARMED, 'ana', 0)
 
 
 def test_boot_and_clock_name_nobody_but_keep_a_stop():
     bench = Bench()
     status = bench.send('ana', Kind.HELLO)
-    assert (status.reason, status.stopped_by, status.stop_count) == (Reason.BOOT, '', 0)
+    assert (status.reason, status.state_by, status.stop_count) == (Reason.BOOT, '', 0)
     bench.arm()
     bench.poll(bench.now - 1)
     status = bench.send('ana', Kind.HELLO)
-    assert (status.reason, status.stopped_by, status.stop_count) == (Reason.CLOCK, '', 0)
+    assert (status.reason, status.state_by, status.stop_count) == (Reason.CLOCK, '', 0)
     bench.send('ben', Kind.STOP, action=1)
     bench.poll(bench.now - 1)
     status = bench.send('ana', Kind.HELLO)
-    assert (status.reason, status.stopped_by, status.stop_count) == (Reason.CLOCK, 'ben', 1)
+    assert (status.reason, status.state_by, status.stop_count) == (Reason.CLOCK, 'ben', 1)
 
 
 # ----------------------------------------------------------------------

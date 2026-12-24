@@ -5,7 +5,7 @@ import dataclasses
 from estop_bench import Bench, Key, MS
 from lhr_phone_estop.packets import (
     Car, FLAG_ACTIVE, FLAG_CAN_ARM, Kind, Mission, NO_CHALLENGE, parse_phone, Reason,
-    Refusal, State)
+    Refusal, Relay, State)
 from lhr_phone_estop.phone import Mode, PhoneApp
 import pytest
 
@@ -49,6 +49,15 @@ class Pair:
     def screen(self):
         return self.app.screen(int(self.now * MS))
 
+    def headline(self):
+        return self.app.headline(int(self.now * MS))
+
+    def warning(self):
+        return self.app.warning(int(self.now * MS))
+
+    def car(self, mission=Mission.UNKNOWN, relay=Relay.UNKNOWN):
+        self.bench.checker.car = Car(mission=mission, relay=relay)
+
 
 def test_it_sends_20_hz_in_every_mode():
     pair = Pair()
@@ -65,17 +74,20 @@ def test_it_sends_20_hz_in_every_mode():
 def test_arm_go_and_stop():
     pair = Pair()
     pair.arm()
-    assert 'ARMED, you hold the car' in pair.screen()
-    pair.bench.checker.car = Car(mission=Mission.READY)
+    assert 'ARMED | this phone has control' in pair.screen()
+    assert not pair.app.press_go(int(pair.now * MS))  # the car is not READY
+    pair.car(Mission.READY)
+    pair.exchange()
     assert pair.app.press_go(int(pair.now * MS))
     assert pair.exchange().kind == Kind.GO
     assert pair.app.mode == Mode.HOLDING
-    assert pair.screen() == 'GO, you hold the car | mission READY'
+    assert pair.screen() == 'GO | this phone has control | mission READY'
     pair.app.press_stop(int(pair.now * MS))
     assert pair.screen() == 'STOP SENT, NOT CONFIRMED'
     assert pair.exchange().kind == Kind.STOP
     assert pair.app.mode == Mode.IDLE
-    assert pair.screen().startswith('STOPPED: STOP BY ana (you)')
+    assert pair.screen().startswith('STOPPED | STOP BY ana (you)')
+    assert pair.screen().endswith('STOP CONFIRMED')
     assert {p.kind for p in pair.run(300)} == {Kind.HELLO}
 
 
@@ -98,7 +110,7 @@ def test_a_stop_without_a_link_is_a_burst_and_then_goes_on():
     assert len({p.action for p in packets}) == 1
     times = [p.phone_ms - int(start) for p in packets]
     assert times[:12] == [0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 230, 280]
-    assert pair.screen() == 'STOP SENT, NOT CONFIRMED'
+    assert pair.headline() == 'STOP SENT, NOT CONFIRMED'
     pair.link = True
     pair.run(100)
     assert pair.app.mode == Mode.IDLE
@@ -173,7 +185,7 @@ def test_an_arm_is_offered_only_when_bevo_accepts_one():
     pair.exchange()
     assert not pair.app.status.flags & FLAG_CAN_ARM
     assert not pair.app.slide_arm(int(pair.now * MS))
-    assert pair.screen().endswith('the checker restarted, wait | mission UNKNOWN')
+    assert pair.screen().endswith('BOOT, BEVO restarted, wait | mission UNKNOWN')
 
 
 def test_the_screen_when_the_status_is_late():
@@ -185,12 +197,13 @@ def test_the_screen_when_the_status_is_late():
     assert pair.app.screen(int((last + 300) * MS)).startswith('ARMED')
     # The status answers a packet from the same millisecond here.
     late = pair.app.screen(int((last + 301) * MS))
-    assert late == 'NO LINK. Last state: ARMED. BEVO HAS STOPPED THE FEED'
+    assert late == ('NO LINK | last state ARMED | BEVO HAS STOPPED THE FEED'
+                    ' | a Stop may not arrive')
 
 
 def test_the_age_of_a_status_starts_when_its_packet_left():
     pair = Pair()
-    pair.run(200)
+    pair.arm()
     data = pair.app.next_packet(int(pair.now * MS))
     reply = pair.bench.checker.handle(data, 'app', int(pair.now * MS))
     sent = pair.now
@@ -211,7 +224,7 @@ def test_the_arm_screen_names_the_other_person():
     assert pair.app.mode == Mode.IDLE
     pair.app.press_stop(int(pair.now * MS))
     pair.run(100)
-    assert pair.screen().startswith('STOPPED: STOP BY ben, 2 phones pressed Stop')
+    assert 'STOP BY ben, 2 phones pressed Stop' in pair.screen()
 
 
 def test_it_ignores_a_status_that_is_not_for_it():
@@ -235,12 +248,191 @@ def test_it_ignores_a_status_that_is_not_for_it():
 def test_a_refused_go_keeps_the_car_held():
     pair = Pair()
     pair.arm()
+    pair.car(Mission.READY)
+    pair.run(100)
     assert pair.app.press_go(int(pair.now * MS))
+    pair.car(Mission.EMERGENCY)  # the car changed after the press
     pair.exchange()
     assert pair.app.message == f'GO refused: {Refusal.NOT_READY.name}'
     assert pair.app.mode == Mode.HOLDING
     pair.run(1000)
     assert pair.bench.checker.poll(int(pair.now * MS)).feed
+
+
+def test_go_is_offered_only_when_the_car_is_ready():
+    pair = Pair()
+    pair.arm()
+    for mission in Mission:
+        if mission != Mission.DRIVING:  # that latches: nobody gave a Go
+            pair.car(mission)
+            pair.exchange()
+            assert pair.app.press_go(int(pair.now * MS)) is (mission == Mission.READY)
+            pair.exchange()
+
+
+def test_the_feed_is_over_only_for_the_phone_that_had_control():
+    # Ben arms at the same moment as Ana, and then Ana loses the link.
+    pair = Pair()
+    pair.bench.settle('ben')
+    pair.now = pair.bench.now
+    pair.run(250)
+    pair.bench.now = pair.now
+    pair.bench.send('ben', Kind.HELLO)
+    assert pair.app.slide_arm(int(pair.now * MS))
+    assert pair.bench.send('ben', Kind.ARM).state == State.ARMED
+    pair.link = False
+    pair.run(400)
+    assert pair.app.mode == Mode.ARMING
+    assert pair.headline() == 'NO LINK'
+    assert 'BEVO HAS STOPPED THE FEED' not in pair.screen()  # Ben still holds the car
+
+
+def test_an_unconfirmed_stop_also_says_that_the_feed_is_over():
+    pair = Pair()
+    pair.arm()
+    pair.link = False
+    pair.app.press_stop(int(pair.now * MS))
+    pair.run(200)
+    assert 'BEVO HAS STOPPED THE FEED' not in pair.screen()
+    pair.run(200)
+    assert pair.headline() == 'STOP SENT, NOT CONFIRMED'
+    assert 'BEVO HAS STOPPED THE FEED' in pair.screen()
+
+
+def test_the_age_of_a_status_is_right_after_an_hour_without_a_link():
+    pair = Pair()
+    pair.run(200)
+    last = pair.now
+    pair.link = False
+    for minutes in (1, 60):  # more packets than the send times that it keeps
+        pair.run(minutes * 60_000 - (pair.now - last))
+        assert pair.app.status_age_ns(int(pair.now * MS)) == minutes * 60_000 * MS
+
+
+def test_a_late_timer_does_not_lower_the_rate():
+    pair = Pair()
+    times = []
+    for _ in range(100):
+        pair.app.next_packet(pair.app.due_ns + 7 * MS)  # each wake-up is 7 ms late
+        times.append(pair.app.due_ns / MS)
+    assert times == [50 * n for n in range(1, 101)]
+    # A long pause must not end in a burst of the packets that it missed.
+    pair.app.next_packet(10_000 * MS)
+    assert pair.app.due_ns == 10_050 * MS
+
+
+def test_a_restarted_app_says_that_it_gave_up_control():
+    pair = Pair()
+    pair.arm()
+    pair.app = pair.start('ana', session=78)
+    pair.run(100)
+    assert pair.app.status.flags & FLAG_ACTIVE  # BEVO still feeds for a moment
+    assert pair.screen().startswith('ARMED | this phone gave up control')
+
+
+def test_another_phone_that_has_control_is_named():
+    pair = Pair()
+    pair.run(500)
+    pair.bench.now = pair.now
+    pair.bench.arm('ben', others=())
+    pair.now = pair.bench.now
+    pair.exchange()
+    assert pair.screen().startswith('ARMED | ben has control')
+
+
+def test_a_message_ends_when_the_state_changes():
+    pair = Pair()
+    pair.run(500)
+    pair.app.slide_arm(int(pair.now * MS))
+    pair.bench.now = pair.now
+    pair.bench.send('ben', Kind.STOP, action=1)
+    pair.exchange()
+    assert pair.app.message == 'ARM refused: EPOCH'
+    pair.run(500)
+    assert pair.app.message == 'ARM refused: EPOCH'  # the state is the same
+    pair.bench.now = pair.now
+    pair.bench.send('ben', Kind.STOP, action=2)
+    pair.run(100)
+    assert pair.app.message == ''
+
+
+def test_stop_is_ready_only_while_bevo_answers():
+    pair = Pair()
+    assert not pair.app.stop_ready(0)
+    assert pair.screen() == 'NO LINK | a Stop may not arrive'
+    pair.run(200)
+    assert pair.app.stop_ready(int(pair.now * MS))
+    assert 'may not arrive' not in pair.screen()
+    pair.link = False
+    pair.run(400)
+    assert not pair.app.stop_ready(int(pair.now * MS))
+    assert 'a Stop may not arrive' in pair.screen()
+
+
+# ----------------------------------------------------------------------
+# The headline after a Stop
+# ----------------------------------------------------------------------
+WARNING = 'THE CAR MAY STILL MOVE. Use another way to stop the car.'
+
+
+@pytest.mark.parametrize('car, headline', [
+    ({}, 'STOP IS ON'),  # nobody measured the car, so the screen does not say STOPPED
+    ({'mission': Mission.EMERGENCY}, 'STOPPED'),
+    ({'relay': Relay.OPEN}, 'STOPPED'),
+    ({'mission': Mission.EMERGENCY, 'relay': Relay.OPEN}, 'STOPPED'),
+    ({'mission': Mission.DRIVING}, 'STOPPING'),
+    ({'relay': Relay.CLOSED}, 'STOPPING'),
+    ({'mission': Mission.DRIVING, 'relay': Relay.OPEN}, 'STOPPING'),
+    ({'mission': Mission.EMERGENCY, 'relay': Relay.CLOSED}, 'STOPPING')])
+def test_the_headline_after_a_stop(car, headline):
+    pair = Pair()
+    pair.arm()
+    pair.app.press_stop(int(pair.now * MS))
+    pair.car(**car)
+    pair.exchange()
+    stopped = pair.now
+    assert pair.app.message == 'STOP CONFIRMED'
+    assert (pair.headline(), pair.warning()) == (headline, '')
+    pair.run(950)
+    assert pair.warning() == ''
+    pair.run(1000 - (pair.now - stopped))
+    assert pair.headline() == headline
+    assert pair.warning() == (WARNING if headline == 'STOPPING' else '')
+    # The slide would release the latch of a car that may still move.
+    assert pair.app.slide_arm(int(pair.now * MS)) is (headline != 'STOPPING')
+
+
+def test_the_warning_ends_with_the_contradiction():
+    pair = Pair()
+    pair.arm()
+    pair.car(relay=Relay.CLOSED)
+    pair.app.press_stop(int(pair.now * MS))
+    pair.run(1500)
+    assert pair.warning() == WARNING
+    # A second press does not start the 1 s again.
+    pair.app.press_stop(int(pair.now * MS))
+    pair.exchange()
+    assert pair.warning() == WARNING
+    pair.car(relay=Relay.OPEN)
+    pair.run(100)
+    assert (pair.headline(), pair.warning()) == ('STOPPED', '')
+    # The next Stop has its own 1 s.
+    pair.arm()
+    pair.app.press_stop(int(pair.now * MS))
+    pair.car(relay=Relay.CLOSED)
+    pair.exchange()
+    assert (pair.headline(), pair.warning()) == ('STOPPING', '')
+
+
+def test_an_unconfirmed_stop_warns_after_1_s():
+    pair = Pair()
+    pair.arm()
+    pair.link = False
+    pair.app.press_stop(int(pair.now * MS))
+    pair.run(990)
+    assert pair.warning() == ''
+    pair.run(10)
+    assert pair.warning() == WARNING
 
 
 @pytest.mark.parametrize('mode', ['idle', 'holding'])
