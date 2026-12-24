@@ -188,11 +188,24 @@ broker, Kafka, the database and Grafana.
    The old viewer continues to run, but it can refuse a new sign-in until step 7
    ends. Then start the sign-in: `./server_devtool.sh build oauth2_proxy` from
    `stack/`. Do not use `up` here. It starts the core stack and not the proxy.
-6. Point the tunnel's route for `telemetry.lhre.org` at
-   `http://localhost:4180`, for every path. Remove each route that goes
-   directly to the viewer, Grafana or Mosquitto, on **every** hostname.
-   `cloudflared` must run on the server itself. In a container without host
-   networking, its `localhost` is a different one.
+6. Send every public request through the sign-in.
+   - Point the tunnel's route for `telemetry.lhre.org` at
+     `http://localhost:4180`, for every path. `cloudflared` must run on the
+     server itself. In a container without host networking, its `localhost` is
+     a different one.
+   - A server can have more than one route from outside. List the tunnel
+     processes and the Tailscale handlers:
+
+     ```bash
+     ps -C cloudflared -o pid,user,lstart
+     tailscale serve status
+     tailscale funnel status
+     ```
+
+   - Look at the routes of **each** tunnel, on **every** hostname. Remove each
+     route and each handler that goes directly to the viewer, Grafana or
+     Mosquitto (ports 3000, 3001, 8080 and 8081). The sign-in works at
+     `telemetry.lhre.org` only.
 7. Build the viewer and recreate the kafka and ingest projects:
    `./server_devtool.sh build kafka ingest viewer`. This also installs the new
    packages of the viewer, and prints `Installing viewer dependencies`. The old
@@ -202,7 +215,7 @@ broker, Kafka, the database and Grafana.
    people who use them from their own computer.
 
 Then do these checks from a shell that is not signed in. Repeat them for each
-hostname that the tunnel ever had:
+public address from step 6, also for the addresses that you removed:
 
 ```bash
 curl -si https://telemetry.lhre.org/api/dash/messages | head -1
