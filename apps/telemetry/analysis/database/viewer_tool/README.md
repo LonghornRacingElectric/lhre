@@ -226,10 +226,10 @@ banner shows only for a person with `access.manage`.
   install needs no rows.
 - **Lockout guard:** the `telemetry` team always has `access.manage`. The code
   enforces this, and the page cannot change it.
-- **Storage:** table `access_rule` in database `telemetry`. One row replaces
-  the default of one cell. It records who changed it (`changed_by`) and when
-  (`changed_at`). The table keeps no earlier values. A fresh install makes
-  the table from
+- **Storage:** table `access_rule` in database `POSTGRES_DB`, the one that the
+  viewer connects to. One row replaces the default of one cell. It records
+  who changed it (`changed_by`) and when (`changed_at`). The table keeps no
+  earlier values. A fresh install makes the table from
   [`common_schema.sql`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/stack/ingest/common_schema.sql).
   An existing server or local stack needs
   [step 3 of the proxy README](../../../stack/oauth2_proxy/README.md#configure).

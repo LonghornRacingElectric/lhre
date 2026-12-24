@@ -153,7 +153,7 @@ broker, Kafka, the database and Grafana.
      the defaults too, but nobody can change them at `/admin/access`.
 
      ```bash
-     docker exec -i db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d telemetry' <<'SQL'
+     docker exec -i db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
      CREATE TABLE IF NOT EXISTS public.access_rule (
          subject    text        NOT NULL,
          permission text        NOT NULL,
