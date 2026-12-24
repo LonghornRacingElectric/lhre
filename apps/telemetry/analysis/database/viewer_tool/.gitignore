@@ -6,6 +6,8 @@
 
 # dependencies
 /node_modules
+/.node_modules.prev/
+/.node_modules.trash/
 /.pnp
 .pnp.*
 .yarn/*

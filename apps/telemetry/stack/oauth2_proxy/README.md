@@ -173,17 +173,33 @@ broker, Kafka, the database and Grafana.
    one for Angelique. These are not in this repo. If one uses the `electric`
    user, change it to `analysis`. Give `analysis` the same rights in that
    database first.
-5. Start the sign-in: `./server_devtool.sh up oauth2_proxy` from `stack/`.
+5. Get the new code. The pull deletes `prisma/dev.db`, the user database of the
+   old viewer. The pull stops if that file has local changes. So first keep a
+   copy, and put the version from git back. Run this from the root of the repo:
+
+   ```bash
+   git rev-parse HEAD  # Write this commit down.
+   viewer=apps/telemetry/analysis/database/viewer_tool
+   cp "$viewer/prisma/dev.db" ~/viewer-dev.db
+   git checkout -- "$viewer/prisma/dev.db"
+   git pull
+   ```
+
+   The old viewer continues to run, but it can refuse a new sign-in until step 7
+   ends. Then start the sign-in: `./server_devtool.sh up oauth2_proxy` from
+   `stack/`.
 6. Point the tunnel's route for `telemetry.lhre.org` at
    `http://localhost:4180`, for every path. Remove each route that goes
    directly to the viewer, Grafana or Mosquitto, on **every** hostname.
    `cloudflared` must run on the server itself. In a container without host
    networking, its `localhost` is a different one.
 7. Build the viewer and recreate the kafka and ingest projects:
-   `./server_devtool.sh build kafka ingest viewer`. The viewer now refuses a
-   request that did not come through the proxy. Grafana now uses the GitHub
-   sign-in. Postgres and Kafka now stop answering on the tailnet, so first tell
-   the people who use them from their own computer.
+   `./server_devtool.sh build kafka ingest viewer`. This also installs the new
+   packages of the viewer, and prints `Installing viewer dependencies`. The old
+   viewer can fail until the build ends. The new viewer refuses a request that
+   did not come through the proxy. Grafana now uses the GitHub sign-in.
+   Postgres and Kafka now stop answering on the tailnet, so first tell the
+   people who use them from their own computer.
 
 Then do these checks from a shell that is not signed in. Repeat them for each
 hostname that the tunnel ever had:

@@ -284,7 +284,10 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
 (
     viewer_dir="$fixture/viewer"
     calls="$fixture/viewer calls"
+    installed="$viewer_dir/node_modules/.installed-package-lock.json"
     mkdir -p "$viewer_dir/node_modules"
+    echo 'next 1' > "$viewer_dir/package-lock.json"
+    echo 'next 1' > "$installed"
     ensure_viewer_schema() { :; }
     ensure_node() { :; }
     tsc_check="exec -- tsc --noEmit --incremental false -p tsconfig.deploy-check.json"
@@ -312,6 +315,84 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
             exit 1
         fi
     done
+
+    # The packages must match package-lock.json. An old node_modules folder is
+    # not enough: the build then keeps an old Next.js with no warning.
+    full_build=$'npm run lint\nnpm exec -- tsc --noEmit --incremental false -p tsconfig.deploy-check.json\nnpm run build\npm2 startOrReload\npm2 save'
+    packages() { cat "$viewer_dir/node_modules/packages"; }
+    no_leftovers() { [[ ! -e "$viewer_dir/.node_modules.prev" && ! -e "$viewer_dir/.node_modules.trash" ]]; }
+    npm() {
+        echo "npm $*" >> "$calls"
+        if [[ "$*" == ci || "$*" == install ]]; then
+            rm -rf node_modules && mkdir node_modules && cp package-lock.json node_modules/packages
+            if [[ -n "${install_signal:-}" ]]; then
+                local install_shell=$BASHPID
+                kill -s "$install_signal" "$(ps -o ppid= -p "$install_shell" | tr -d ' ')"
+            fi
+        fi
+        case "${fail_step:-none} $*" in "install ci" | "install install" | "lint run lint") return 1 ;; esac
+    }
+    fail_step=none
+    for state in "a changed lock file" "packages of unknown age" "no packages"; do
+        rm -rf "$calls" "$viewer_dir/node_modules" && mkdir "$viewer_dir/node_modules"
+        echo old > "$viewer_dir/node_modules/packages"
+        echo 'next 2' > "$viewer_dir/package-lock.json"
+        case "$state" in
+            "a changed lock file") echo 'next 1' > "$installed" ;;
+            "no packages") rm -rf "$viewer_dir/node_modules" ;;
+        esac
+        up_pm2_component viewer "$viewer_dir" 1
+        [[ "$(cat "$calls")" == $'npm ci\n'"$full_build" && "$(packages)" == 'next 2' ]]
+        no_leftovers
+        rm "$calls"
+        up_pm2_component viewer "$viewer_dir" 1
+        [[ "$(cat "$calls")" == "$full_build" ]]
+    done
+
+    # A failed install or check puts the old packages back. The next build
+    # installs again.
+    for fail_step in install lint; do
+        rm -f "$calls"
+        echo "next for $fail_step" > "$viewer_dir/package-lock.json"
+        if output="$(up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+            echo "a failed $fail_step after a lock change must stop the viewer build" >&2
+            exit 1
+        fi
+        [[ "$output" == *"Restored the previous packages"* && "$(packages)" == 'next 2' ]]
+        no_leftovers
+        if grep -q -e "run build" -e "pm2" "$calls"; then
+            echo "a failed $fail_step must not build or reload" >&2
+            exit 1
+        fi
+    done
+
+    # So does a signal during the install.
+    fail_step=none
+    for install_signal in INT TERM HUP; do
+        rm -f "$calls"
+        if output="$(up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+            echo "a $install_signal during the install must fail the viewer deploy" >&2
+            exit 1
+        fi
+        [[ "$output" == *"Restored the previous packages"* && "$(packages)" == 'next 2' ]]
+        no_leftovers
+        if grep -q -e "run build" -e "pm2" "$calls"; then
+            echo "a $install_signal during the install must not build or reload" >&2
+            exit 1
+        fi
+    done
+    unset install_signal
+
+    # A `kill -9` leaves the old packages aside. The next build starts from them.
+    mv "$viewer_dir/node_modules" "$viewer_dir/.node_modules.prev"
+    mkdir "$viewer_dir/node_modules" && echo partial > "$viewer_dir/node_modules/packages"
+    fail_step=lint
+    if up_pm2_component viewer "$viewer_dir" 1 >/dev/null 2>&1; then exit 1; fi
+    [[ "$(packages)" == 'next 2' ]]
+    no_leftovers
+    fail_step=none
+    up_pm2_component viewer "$viewer_dir" 1
+    [[ "$(packages)" == 'next for lint' ]]
 
     # Model next build: delete all of .next but its cache, write part of a
     # new build, then succeed or fail.
