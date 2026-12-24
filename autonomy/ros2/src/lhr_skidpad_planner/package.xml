@@ -3,7 +3,7 @@
 <package format="3">
   <name>lhr_skidpad_planner</name>
   <version>0.0.0</version>
-  <description>C++ skidpad planner core.</description>
+  <description>Fits the skidpad layout from staging and plans its four timed laps.</description>
   <maintainer email="tanushchauhan@users.noreply.github.com">Tanush Chauhan</maintainer>
   <license>MIT</license>
 
@@ -21,15 +21,17 @@
   <depend>nav_msgs</depend>
   <depend>std_msgs</depend>
   <depend>visualization_msgs</depend>
-  <exec_depend>lhr_cpp</exec_depend>
-  <exec_depend>lhr_track_builder</exec_depend>
+  <!-- The parity adapter. -->
   <exec_depend>python3-numpy</exec_depend>
-  <exec_depend>rclpy</exec_depend>
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
   <test_depend>python3-pytest</test_depend>
+  <!-- The tests take the rules geometry from skidpad_geometry. -->
+  <test_depend>lhr_trackgen</test_depend>
+  <!-- test_parity.py replays sim-time bags with lhr_cpp.parity. -->
+  <test_depend>lhr_cpp</test_depend>
   <test_depend>rosbag2_py</test_depend>
   <test_depend>rosgraph_msgs</test_depend>
 

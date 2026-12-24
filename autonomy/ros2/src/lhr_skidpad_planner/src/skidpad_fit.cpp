@@ -52,6 +52,7 @@ public:
     const double dx = point.x - c.x;
     const double dy = point.y - c.y;
     const double distance = std::hypot(dx, dy);
+    // A detection at the center has no usable radial direction.
     const double safe = std::max(distance, 1e-9);
     return {
       distance - kRadii.at(ring),

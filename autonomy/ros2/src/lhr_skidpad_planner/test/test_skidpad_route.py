@@ -2,7 +2,8 @@
 
 import math
 
-from lhr_track_builder.skidpad_route import SEGMENTS, SkidpadRoute
+from lhr_mission_manager_core import SkidpadLaps
+from lhr_skidpad_planner_core import SEGMENTS, SkidpadRoute
 from lhr_trackgen.skidpad_geometry import CENTER_SEPARATION, MID_RADIUS, route_points
 import numpy as np
 import pytest
@@ -96,3 +97,8 @@ def test_wrong_lap_order_faults():
             break
     # Turning left off the line is off the right circle's route first.
     assert route.fault
+
+
+def test_the_route_counts_laps_with_the_mission_managers_counter():
+    # One lap counter, so the planner and the mission manager cannot disagree.
+    assert isinstance(_route().laps, SkidpadLaps)
