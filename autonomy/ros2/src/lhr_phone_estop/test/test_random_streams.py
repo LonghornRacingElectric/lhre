@@ -69,9 +69,7 @@ class Hostile:
         rng, monitor = self.rng, self.monitor
         self.now += self._wait()
         if rng.random() < 0.2:
-            works = Relay.CLOSED if monitor.last.feed else Relay.OPEN
-            monitor.checker.car = Car(mission=rng.choice((Mission.READY, *Mission)),
-                                      relay=rng.choice((works, works, works, *Relay)))
+            monitor.checker.car = self._car()
         what = rng.random()
         if what < 0.02:
             self.now -= rng.choice((1, 5 * MS, 500 * MS))
@@ -85,6 +83,15 @@ class Hostile:
             if reply:
                 self.challenges.append(reply[32:40])
                 del self.challenges[:-30]
+
+    def _car(self):
+        """Return any car, but often one that does what the state asks for."""
+        state = self.monitor.last.state
+        likely = {State.STOPPED: Mission.READY, State.ARMED: Mission.READY,
+                  State.GO: Mission.DRIVING}[state]
+        works = Relay.OPEN if state == State.STOPPED else Relay.CLOSED
+        return Car(mission=self.rng.choice((*[likely] * 6, *Mission)),
+                   relay=self.rng.choice((works, works, works, *Relay)))
 
     def _wait(self):
         """Return a time step. Go often to the exact edge of the age limit."""
@@ -140,7 +147,8 @@ def test_hostile_packets():
     for what in ('armed', 'go', 'STOP', 'LINK_LOST', 'CLOCK', 'restart', 'noise', 'stale',
                  'copy of a stop', 'refusal NONE', 'refusal STALE', 'refusal EPOCH',
                  'refusal NOT_STEADY', 'refusal OTHER_PHONE', 'refusal NOT_ARMED',
-                 'refusal NOT_READY', 'refusal DRIVING', 'refusal RELAY_CLOSED', 'NO_GO'):
+                 'refusal NOT_READY', 'refusal DRIVING', 'refusal RELAY_CLOSED',
+                 'refusal RELAY_OPEN', 'NO_GO'):
         assert count[what] >= 100, (what, count)
 
 

@@ -53,7 +53,8 @@ if decision.feed:
   and the checker then refuses each Go. It also cannot see a car that
   [drives without a Go](../../../docs/plans/phone-estop-protocol.md#a-car-that-drives-without-a-go),
   or a relay that
-  [does not open](../../../docs/plans/phone-estop-protocol.md#a-relay-that-does-not-open).
+  [does not open](../../../docs/plans/phone-estop-protocol.md#a-relay-that-does-not-open)
+  or [does not close](../../../docs/plans/phone-estop-protocol.md#a-relay-that-does-not-close).
 - Take the log records from `checker.records` and empty the list. The page has
   [the fields](../../../docs/plans/phone-estop-protocol.md#logs-for-200).
 - The [port rules](../../../docs/plans/phone-estop-protocol.md#who-builds-what)
@@ -95,7 +96,7 @@ Then type one step in each line, or pass them as
 
 | Step | Effect |
 | --- | --- |
-| `arm`, `go`, `stop` | Press the button. `arm` and `go` fail if the app does not offer them now. The app offers `go` only when the car reports `READY` |
+| `arm`, `go`, `stop` | Press the button. `arm` and `go` fail if the app does not offer them now. The app offers `go` only when the car reports `READY` and the relay does not read open |
 | `wait 5` | Continue for 5 s |
 | `drop 3` | Lose all packets in both directions for 3 s |
 | `until ready` | Continue until the status shows it, for 120 s at most. Also `can-arm`, `armed`, `go`, `driving` and `stopped` |

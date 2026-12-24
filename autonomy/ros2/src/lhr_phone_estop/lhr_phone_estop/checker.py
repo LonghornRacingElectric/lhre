@@ -258,6 +258,9 @@ class Checker:
             return Refusal.EPOCH
         if self.car.mission != Mission.READY:
             return Refusal.NOT_READY  # also when the mission is unknown
+        if self.car.relay == Relay.OPEN:
+            # The brakes hold the car. It would start when the relay closes.
+            return Refusal.RELAY_OPEN
         self._state = State.GO
         self._new_epoch(phone)
         return Refusal.NONE

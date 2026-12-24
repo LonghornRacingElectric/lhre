@@ -76,7 +76,8 @@ class PhoneApp:
         """Start a GO if the screen offers it. Return whether it does."""
         if (self.mode != Mode.HOLDING or not self.live(now_ns)
                 or self.status.state != State.ARMED
-                or self.status.car.mission != Mission.READY):
+                or self.status.car.mission != Mission.READY
+                or self.status.car.relay == Relay.OPEN):
             return False
         self._press(Mode.GOING, now_ns)
         return True

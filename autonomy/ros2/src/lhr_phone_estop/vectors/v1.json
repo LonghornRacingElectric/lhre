@@ -299,6 +299,27 @@
    "stop_count": 1,
    "state_by": "ana",
    "bytes": "4c48524501800102b18b86ce1389e46d01020304000003f2a0b0c0da032009041121314151617181ffff050000140201616e6100000000000000000000000000"
+  },
+  {
+   "name": "the relay is still open after an Arm, so the Go is refused",
+   "state": "ARMED",
+   "reason": "STOP",
+   "phone_id": "b18b86ce1389e46d",
+   "session": 16909060,
+   "seq": 1070,
+   "epoch": 2695938267,
+   "max_age_ms": 800,
+   "refusal": "RELAY_OPEN",
+   "flags": 5,
+   "challenge": "2232425262728292",
+   "age_ms": 47,
+   "mission": "READY",
+   "fault": 0,
+   "orin_age_ms": 20,
+   "relay": "OPEN",
+   "stop_count": 0,
+   "state_by": "ana",
+   "bytes": "4c48524501800202b18b86ce1389e46d010203040000042ea0b0c0db03200a052232425262728292002f020000140100616e6100000000000000000000000000"
   }
  ],
  "transcript": {

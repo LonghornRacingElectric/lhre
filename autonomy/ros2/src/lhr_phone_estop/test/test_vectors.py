@@ -124,10 +124,11 @@ def test_the_file_has_both_new_codes_of_a_car_that_drives():
     assert {row['reason'] for row in VECTORS['status_packets']} >= {'NO_GO'}
 
 
-def test_the_file_has_the_code_of_a_relay_that_disagrees():
-    rows = {row['refusal']: row for row in VECTORS['status_packets']}
-    row = rows['RELAY_CLOSED']
-    assert (row['state'], row['relay'], row['bytes'][60:62]) == ('STOPPED', 'CLOSED', '09')
+@pytest.mark.parametrize('refusal, state, relay, code', [
+    ('RELAY_CLOSED', 'STOPPED', 'CLOSED', '09'), ('RELAY_OPEN', 'ARMED', 'OPEN', '0a')])
+def test_the_file_has_the_codes_of_a_relay_that_disagrees(refusal, state, relay, code):
+    row = {row['refusal']: row for row in VECTORS['status_packets']}[refusal]
+    assert (row['state'], row['relay'], row['bytes'][60:62]) == (state, relay, code)
 
 
 def test_a_bad_packet_raises_only_badpacket():

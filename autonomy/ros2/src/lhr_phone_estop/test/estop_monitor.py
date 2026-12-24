@@ -13,8 +13,8 @@ It is a second reading of the protocol page and shares no code with checker.py.
     current epoch, steady link, a car whose last report is not DRIVING, and a
     relay that does not read closed.
 4.  GO: only a valid Go gives go: active phone, fresh challenge, current epoch,
-    car ready. There is no way from STOPPED to GO in one step. A car that
-    drives in ARMED latches.
+    car ready, and a relay that does not read open. There is no way from STOPPED
+    to GO in one step. A car that drives in ARMED latches.
 5.  STOP: each new Stop from a paired phone latches at once, whatever its age.
     A copy of a Stop that is already done changes nothing.
 6.  SEEN: an Arm releases only a stop that was on the screen at the press, and
@@ -172,7 +172,8 @@ class Monitor:
             self.stoppers, self.lost, self.changed = [], None, true
             self.note('armed')
         elif (packet.kind == Kind.GO and state == State.ARMED and current
-                and packet.name == self.active and car.mission == Mission.READY):
+                and packet.name == self.active and car.mission == Mission.READY
+                and car.relay in (Relay.UNKNOWN, Relay.CLOSED)):
             assert packet.seen is None or packet.seen >= self.changed, 'SEEN: go'
             self.expect = (State.GO, reason, (epoch + 1) % 2**32)
             self.changed = true
@@ -252,9 +253,11 @@ class Monitor:
             # refusal. So a repeat of an Arm that worked must not be refused.
             worked = name == self.active and status.state >= wanted
             assert (status.refusal == 0) == worked, 'STATUS: wrong refusal'
-        # The operator acts on these two, so they must be true.
+        # The operator acts on these, so they must be true.
         if status.refusal == Refusal.DRIVING:
             assert self.reported == Mission.DRIVING, 'STATUS: the car does not drive'
         if status.refusal == Refusal.RELAY_CLOSED:
             assert status.car.relay == Relay.CLOSED, 'STATUS: the relay is not closed'
+        if status.refusal == Refusal.RELAY_OPEN:
+            assert status.car.relay == Relay.OPEN, 'STATUS: the relay is not open'
         self.note(f'refusal {status.refusal.name}')

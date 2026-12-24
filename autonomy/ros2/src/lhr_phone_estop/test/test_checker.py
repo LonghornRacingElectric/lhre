@@ -260,6 +260,36 @@ def test_a_closed_relay_is_correct_while_bevo_feeds():
     assert bench.poll().feed
 
 
+def test_a_go_is_refused_while_the_relay_reads_open():
+    # The mission would start with the brakes on. The car would move later, by itself.
+    bench = Bench()
+    bench.arm()
+    bench.checker.car = Car(mission=Mission.READY, relay=Relay.OPEN)
+    status = bench.send('ana', Kind.GO)
+    assert (status.state, status.refusal) == (State.ARMED, Refusal.RELAY_OPEN)
+    decision = bench.poll()
+    assert (decision.feed, decision.go) == (True, False)
+    # The relay closes. The refused Go must not wait for this.
+    bench.checker.car = Car(mission=Mission.READY, relay=Relay.CLOSED)
+    bench.send('ana', Kind.HEARTBEAT)
+    assert not bench.poll().go
+    assert bench.send('ana', Kind.GO).state == State.GO
+
+
+def test_an_unknown_relay_does_not_block_a_go():
+    bench = Bench()
+    bench.arm()
+    bench.checker.car = Car(mission=Mission.READY, relay=Relay.UNKNOWN)
+    assert bench.send('ana', Kind.GO).state == State.GO
+
+
+def test_a_go_for_a_car_that_is_not_ready_says_that_first():
+    bench = Bench()
+    bench.arm()
+    bench.checker.car = Car(mission=Mission.OFF, relay=Relay.OPEN)
+    assert bench.send('ana', Kind.GO).refusal == Refusal.NOT_READY
+
+
 def test_a_go_from_an_earlier_arming_is_refused():
     bench = Bench()
     bench.arm()

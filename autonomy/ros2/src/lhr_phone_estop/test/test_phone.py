@@ -3,9 +3,10 @@
 import dataclasses
 
 from estop_bench import Bench, Key, MS
+from lhr_phone_estop import phone
 from lhr_phone_estop.packets import (
-    Car, FLAG_ACTIVE, FLAG_CAN_ARM, Kind, Mission, NO_CHALLENGE, parse_phone, Reason,
-    Refusal, Relay, State)
+    Bad, BadPacket, Car, FLAG_ACTIVE, FLAG_CAN_ARM, Kind, Mission, NO_CHALLENGE,
+    parse_phone, parse_status, Reason, Refusal, Relay, State)
 from lhr_phone_estop.phone import Mode, PhoneApp
 import pytest
 
@@ -254,6 +255,55 @@ def test_an_arm_that_meets_a_closed_relay_says_why():
     assert pair.app.message == 'ARM refused: RELAY_CLOSED'
     assert (pair.app.mode, pair.headline()) == (Mode.IDLE, 'STOPPING')
     assert not pair.app.slide_arm(int(pair.now * MS))
+
+
+@pytest.mark.parametrize('relay', Relay)
+def test_go_is_not_offered_while_the_relay_reads_open(relay):
+    pair = Pair()
+    pair.arm()
+    pair.car(Mission.READY, relay)
+    pair.exchange()
+    assert pair.app.press_go(int(pair.now * MS)) is (relay != Relay.OPEN)
+
+
+def test_a_go_that_meets_an_open_relay_says_why():
+    pair = Pair()
+    pair.arm()
+    pair.car(Mission.READY, Relay.CLOSED)
+    pair.run(100)
+    assert pair.app.press_go(int(pair.now * MS))
+    pair.car(Mission.READY, Relay.OPEN)  # measured after the press
+    pair.exchange()
+    assert pair.app.message == 'GO refused: RELAY_OPEN'
+    assert pair.app.mode == Mode.HOLDING
+
+
+@pytest.mark.parametrize('press, reason', [('arm', Reason.BOOT), ('go', Reason.LINK_LOST)])
+def test_an_app_that_does_not_know_a_refusal_ends_stopped(monkeypatch, press, reason):
+    def older(data):
+        status = parse_status(data)
+        if status.refusal > Refusal.DRIVING:
+            raise BadPacket(Bad.KIND)
+        return status
+
+    monkeypatch.setattr(phone, 'parse_status', older)
+    pair = Pair()
+    if press == 'arm':
+        pair.run(500)
+        assert pair.app.slide_arm(int(pair.now * MS))
+        pair.car(Mission.EMERGENCY, Relay.CLOSED)
+    else:
+        pair.arm()
+        pair.car(Mission.READY)
+        pair.exchange()
+        assert pair.app.press_go(int(pair.now * MS))
+        pair.car(Mission.READY, Relay.OPEN)
+    # It drops the answers, so it returns an old challenge until that is too old.
+    pair.run(400)
+    decision = pair.bench.checker.poll(int(pair.now * MS))
+    assert (decision.state, decision.reason) == (State.STOPPED, reason)
+    assert pair.app.message == {
+        'arm': 'ARM refused: STALE', 'go': 'GO refused: NOT_ARMED'}[press]
 
 
 def test_a_refused_go_keeps_the_car_held():

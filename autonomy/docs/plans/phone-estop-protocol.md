@@ -150,7 +150,8 @@ is too new. It can also be 4 `OTHER_PHONE` (another phone holds the car), 5 `NOT
 reserved for a [stricter rule](#who-may-release-a-stop). Code 8 `DRIVING` refuses
 an Arm while the car [still drives](#a-car-that-drives-without-a-go). Code 9
 `RELAY_CLOSED` refuses an Arm while the relay
-[reads closed](#a-relay-that-does-not-open).
+[reads closed](#a-relay-that-does-not-open). Code 10 `RELAY_OPEN` refuses a Go
+while the relay [reads open](#a-relay-that-does-not-close).
 
 Bytes 42 to 46 come from the car. No CAN message for them exists yet, so BEVO
 sends "unknown" until the telemetry team and ELC agree on one. BEVO must also
@@ -159,7 +160,7 @@ send "unknown" when its last CAN frame for a field is too old.
 **While the mission is unknown, BEVO refuses every Go with `NOT_READY`.** So Go
 cannot work on the car until that CAN message exists. Heartbeats, Arm and Stop
 work without it. **The checks for a car that drives without a Go do not work
-then, because BEVO cannot see it.** While the relay is unknown, its check does
+then, because BEVO cannot see it.** While the relay is unknown, its two checks do
 not work either.
 
 A status packet is smaller than the packet it answers, and BEVO never sends
@@ -176,8 +177,10 @@ version. A phone with the wrong version shows `NO LINK` and can never arm.
 The number stays 1 while this page is a draft, because no phone and no BEVO uses
 the format yet. So a draft can also add a code. A receiver drops a packet with a
 code that it does not know. An app that does not know a refusal then drops each
-answer to its Arm. It shows `NO LINK`, and "no answer" 2 s after the press. The
-car stays stopped.
+answer to its Arm or Go, and gets no new challenge. One age limit later, BEVO
+refuses the Arm with `STALE`. After a Go, it stops the car with `LINK_LOST`. Both
+are safe, but the operator sees the wrong reason. So update the apps first, then
+BEVO.
 
 ## Keys and signatures
 
@@ -288,7 +291,7 @@ BEVO starts in `STOPPED`. `STOPPED` is the latch.
 | any | BEVO's monotonic clock goes back | | `STOPPED`, `CLOCK` |
 | `ARMED` | The car reports `DRIVING` | | `STOPPED`, `NO_GO` |
 | `STOPPED` | `ARM` from any paired phone **(c)** | Fresh challenge, current epoch, steady link, the car's last report is not `DRIVING`, and the relay does not read closed | `ARMED`. The sender is the active phone |
-| `ARMED` | `GO` from the active phone **(b)** | Fresh challenge, current epoch, car reports `READY` | `GO` |
+| `ARMED` | `GO` from the active phone **(b)** | Fresh challenge, current epoch, car reports `READY`, and the relay does not read open | `GO` |
 | any | Anything else | | No change |
 
 - **Why Arm and Go are separate.** Arm closes the relay, so the spring brake
@@ -365,6 +368,17 @@ Arm with `RELAY_CLOSED`.
 
 In `ARMED` and `GO`, BEVO feeds, so a closed relay is correct.
 
+## A relay that does not close
+
+In `ARMED`, the relay must close. If it reads open, the brakes hold the car. After
+a Go, the mission would start on a car that cannot move. The car could then move
+by itself at the moment that the relay closes. So BEVO refuses the Go with
+`RELAY_OPEN`, and the state stays `ARMED`.
+
+- **After each Arm, a Go waits for the relay.** It reads open until BEVO gets the
+  next measurement.
+- **An unknown relay does not refuse a Go**, because the car cannot report it yet.
+
 ## A Stop is easier to accept than a Go
 
 A false stop is annoying. A missed stop is dangerous. So the checks differ:
@@ -379,6 +393,7 @@ A false stop is annoying. A missed stop is dangerous. So the checks differ:
 | The car's last report is not `DRIVING` | **not needed** | needed | |
 | The relay does not read closed | **not needed** | needed | |
 | Car reports `READY` | | | needed |
+| The relay does not read open | **not needed** | | needed |
 
 - **An old Stop stops the car.** A Stop that waited 6 s in a queue is still a
   person who pressed Stop.
@@ -542,7 +557,7 @@ Stop. The last good list stays on BEVO's disk.
   of that screen, not a newer one **(c)**.
 - For a slide or a long press, take the epoch when the finger lands. If the state
   changes before the end of the gesture, send nothing and say so.
-- Offer Go only when the car reports `READY`.
+- Offer Go only when the car reports `READY` and the relay does not read open.
 - In `ARMED` and `GO`, show `state_by`, for example `sam HAS CONTROL`. If BEVO
   names this phone but the app does not hold the car, say that this phone gave up
   control. That occurs after a restart of the app.
