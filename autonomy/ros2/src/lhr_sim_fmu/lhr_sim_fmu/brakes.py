@@ -123,8 +123,8 @@ class ShutdownLoop:
 
     On the car it opens when safety_node maps a latched fault onto it, in the
     mission's EMERGENCY state, and when the heartbeat it watchdogs stops,
-    which covers a dead safety_node. It stays open until a reset re-arms it,
-    which mission_manager reports by leaving EMERGENCY for OFF.
+    which covers a dead safety_node. It stays open until mission_manager
+    reports OFF: after a reset, or when the heartbeat stops in READY.
     """
 
     def __init__(self, heartbeat_timeout_s):
@@ -145,7 +145,7 @@ class ShutdownLoop:
             self._open('safety_latch')
 
     def mission(self, state):
-        """Follow the mission state; EMERGENCY opens, OFF after it re-arms."""
+        """Follow the mission state; EMERGENCY opens, OFF re-arms."""
         self.state = state
         if state == 'EMERGENCY':
             self._open('mission_emergency')

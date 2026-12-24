@@ -3,6 +3,7 @@
 // handlers through to a published tick. Nothing spins an executor or waits
 // on discovery. use_sim_time with no /clock holds the node's time at zero.
 #include <gtest/gtest.h>
+#include <rcl/time.h>
 
 #include <chrono>
 #include <cmath>
@@ -283,6 +284,38 @@ TEST_F(MissionShellTest, HeartbeatsAtOneTimeNeverSettle)
   EXPECT_EQ(shell.core().last_heartbeat(), 0.0);
   EXPECT_EQ(shell.tick().state, State::OFF);
   EXPECT_FALSE(shell.core().safety_settled(0));
+}
+
+TEST_F(MissionShellTest, AHeartbeatThatStopsEndsTheDriveOnTheNodesClock)
+{
+  MissionShell shell(sim_time({
+    {"auto_go", false},
+    {"require_safety_heartbeat", true},
+    {"safety_settle_s", 0.0},
+  }));
+  const auto set_time = [&shell](std::int64_t ns) {
+    return rcl_set_ros_time_override(shell.get_clock()->get_clock_handle(), ns) == RCL_RET_OK;
+  };
+  ASSERT_TRUE(set_time(2'000'000'000));
+  shell.on_centerline(path(1));
+  shell.on_heartbeat(std::make_shared<std_msgs::msg::UInt32>());
+  EXPECT_EQ(shell.tick().state, State::READY);
+  shell.on_go(flag(true));
+  EXPECT_EQ(shell.tick().state, State::DRIVING);
+  ASSERT_TRUE(set_time(2'250'000'000));
+  EXPECT_EQ(shell.tick().state, State::DRIVING);
+  ASSERT_TRUE(set_time(2'250'000'001));
+  EXPECT_EQ(shell.tick().state, State::EMERGENCY);
+}
+
+TEST_F(MissionShellTest, TheMissionsWithoutADriveStillStartTheNode)
+{
+  for (const char * mission : {"manual", "ebs_test"}) {
+    MissionShell shell(sim_time({{"mission", mission}, {"ready_hold_sec", 0.0}}));
+    shell.on_centerline(path(1));
+    shell.tick();
+    EXPECT_EQ(shell.tick().state, State::OFF) << mission;
+  }
 }
 
 TEST_F(MissionShellTest, LayoutDecodesPositionAndYaw)

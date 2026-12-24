@@ -8,6 +8,7 @@ from launch.actions import DeclareLaunchArgument
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
 from lhr_gazebo.joint_cmd_adapter import JointCmdAdapter
+from lhr_mission_manager.mission_core import HEARTBEAT_GAP_S
 from lhr_vehicle import load_vehicle
 import pytest
 import rclpy
@@ -63,8 +64,10 @@ def _subscribed(node):
 
 
 def test_the_default_timeout_is_mission_managers_arming_gap(adapter):
+    # With a longer gap there, the mission would stay in DRIVING while this
+    # stop holds the car.
     node, _, _ = adapter
-    assert node._heartbeat_timeout == TIMEOUT
+    assert node._heartbeat_timeout == TIMEOUT == HEARTBEAT_GAP_S
     assert {HEARTBEAT, STATUS} <= _subscribed(node)
 
 

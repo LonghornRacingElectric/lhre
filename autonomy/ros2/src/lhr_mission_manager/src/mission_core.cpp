@@ -55,6 +55,11 @@ bool MissionCore::known_mission() const
   return std::ranges::find(kMissions, config_.mission) != kMissions.end();
 }
 
+bool MissionCore::driven_mission() const
+{
+  return std::ranges::find(kDrivenMissions, config_.mission) != kDrivenMissions.end();
+}
+
 void MissionCore::on_go(bool data)
 {
   // A go only means something in READY. Keeping one sent in any other state
@@ -114,10 +119,24 @@ void MissionCore::on_layout(double x, double y, double qx, double qy, double qz,
 void MissionCore::on_heartbeat(std::int64_t now_ns)
 {
   const double now = static_cast<double>(now_ns) * 1e-9;
-  if (!last_heartbeat_ || now - *last_heartbeat_ > kHeartbeatGapS) {
+  if (!heartbeat_alive(now)) {
     healthy_since_ = now;
+    // A gap can end between two ticks. The plants brake on that gap too, so
+    // the next tick must still see it.
+    heartbeat_broken_ = true;
   }
   last_heartbeat_ = now;
+}
+
+bool MissionCore::heartbeat_alive(double now) const
+{
+  if (!last_heartbeat_) {
+    return false;
+  }
+  // A clock that goes back (sim time restarting) says nothing about how long
+  // the heartbeat has been silent, so it counts as lost.
+  const double age = now - *last_heartbeat_;
+  return age >= 0.0 && age <= kHeartbeatGapS;
 }
 
 std::vector<Note> MissionCore::count_skidpad(const Pose & pose, const Pose & layout)
@@ -147,8 +166,15 @@ bool MissionCore::safety_settled(std::int64_t now_ns) const
     return true;
   }
   const double now = static_cast<double>(now_ns) * 1e-9;
-  return last_heartbeat_ && now - *last_heartbeat_ <= kHeartbeatGapS &&
-         now - healthy_since_ >= config_.safety_settle_s;
+  return heartbeat_alive(now) && now - healthy_since_ >= config_.safety_settle_s;
+}
+
+bool MissionCore::safety_lost(std::int64_t now_ns) const
+{
+  if (!config_.require_safety_heartbeat) {
+    return false;
+  }
+  return heartbeat_broken_ || !heartbeat_alive(static_cast<double>(now_ns) * 1e-9);
 }
 
 Tick MissionCore::tick(std::int64_t now_ns)
@@ -180,6 +206,15 @@ void MissionCore::tick_off(std::int64_t now_ns, std::vector<Note> & notes)
   // just reset) is stale. A supervisor that is still tripped, like
   // safety_node, keeps sending it and trips READY again.
   emergency_received_ = false;
+  if (!driven_mission()) {
+    if (!waiting_logged_) {
+      notes.push_back(
+        {Note::Level::INFO,
+         "The " + config_.mission + " mission commands no motion: staying in OFF"});
+      waiting_logged_ = true;
+    }
+    return;
+  }
   if (!path_available_) {
     return;
   }
@@ -195,6 +230,7 @@ void MissionCore::tick_off(std::int64_t now_ns, std::vector<Note> & notes)
   waiting_logged_ = false;
   // An e-stop on the same tick as a go wins and leaves that go unused.
   go_received_ = false;
+  heartbeat_broken_ = false;
   transition(State::READY, notes);
   ready_enter_ns_ = now_ns;
 }
@@ -205,6 +241,14 @@ void MissionCore::tick_ready(std::int64_t now_ns, std::vector<Note> & notes)
     // Going via DRIVING would command one tick of motion first.
     emergency_received_ = false;
     transition(State::EMERGENCY, notes);
+    return;
+  }
+  if (safety_lost(now_ns)) {
+    // The car stands still, so this needs no reset. OFF waits for a steady
+    // heartbeat again, and it releases the brake that the plants hold after
+    // a gap. A go in READY would drive against that brake.
+    notes.push_back({Note::Level::INFO, "Safety heartbeat lost in READY"});
+    transition(State::OFF, notes);
     return;
   }
   if (go_received_) {
@@ -236,6 +280,13 @@ void MissionCore::tick_driving(std::int64_t now_ns, std::vector<Note> & notes)
 {
   if (emergency_received_) {
     emergency_received_ = false;
+    transition(State::EMERGENCY, notes);
+    return;
+  }
+  if (safety_lost(now_ns)) {
+    // Latched like any other trip, so the car does not start again by itself
+    // when safety_node comes back.
+    notes.push_back({Note::Level::ERROR, "Safety heartbeat lost in DRIVING"});
     transition(State::EMERGENCY, notes);
     return;
   }
@@ -285,7 +336,7 @@ bool MissionCore::mission_complete(std::int64_t now_ns) const
   if (mission == "skidpad") {
     return skidpad_laps_.complete();
   }
-  // ebs_test, manual: not yet implemented
+  // The other missions never drive (kDrivenMissions).
   return false;
 }
 

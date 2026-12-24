@@ -27,7 +27,7 @@ On the car, a safety heartbeat that stops opens the hardware loop and fires
 the spring brake, whatever software is still alive. The FMU plant stands in
 for that loop in sim_fmu. On this plant the adapter does it (#290): no
 /lhr/safety/heartbeat for heartbeat_timeout_s, while the mission can move,
-ramps the wheels down at ebs_decel_mps2 until the mission resets to OFF.
+ramps the wheels down at ebs_decel_mps2 until the mission goes to OFF.
 It follows sim_fmu's ShutdownLoop heartbeat rule, but only that rule: a
 latch or EMERGENCY still stops the car through mission_manager here.
 """
@@ -170,7 +170,7 @@ class JointCmdAdapter(Node):
         self._last_heartbeat = now
 
     def _on_mission(self, state: str):
-        """Follow the mission state. OFF, which comes only after a reset, closes the stop."""
+        """Follow the mission state. OFF, where the car stands still, closes the stop."""
         self._mission = state
         if state == 'OFF' and self._braking:
             self._braking = False

@@ -847,11 +847,11 @@ and parameters; `mission_impl:=python` runs the Python node until #382 removes i
 
 | Param | Default | Description |
 |-------|---------|-------------|
-| `mission` | `"autocross"` | Selected mission: `inspection`, `manual`, `ebs_test`, `acceleration`, `skidpad`, `autocross` |
+| `mission` | `"autocross"` | Selected mission: `inspection`, `manual`, `ebs_test`, `acceleration`, `skidpad`, `autocross`. Any other name stops the node at startup |
 | `auto_go` | `true` | Auto-transition Ready → Driving after `ready_hold_sec` (convenient for sim) |
 | `ready_hold_sec` | `5.0` | Seconds to wait in Ready before auto-go |
 | `status_hz` | `10.0` | Status publish rate (Hz) |
-| `require_safety_heartbeat` | `false` | Also wait for a steady `/lhr/safety/heartbeat` before Ready (Gazebo sets it with `safety:=true`) |
+| `require_safety_heartbeat` | `false` | Wait for a steady `/lhr/safety/heartbeat` before Ready, and end Ready and Driving when it stops for more than 0.25 s (Gazebo sets it with `safety:=true`) |
 | `safety_settle_s` | `2.0` | Seconds the heartbeat must arrive without a gap |
 
 #### State machine
@@ -862,19 +862,21 @@ stateDiagram-v2
     OFF --> READY: centerline path available (and safety settled)
     READY --> DRIVING: go signal, or auto_go timeout
     DRIVING --> FINISHED: mission complete + vehicle stopped
+    READY --> OFF: safety heartbeat lost
     READY --> EMERGENCY: emergency signal
-    DRIVING --> EMERGENCY: emergency signal
+    DRIVING --> EMERGENCY: emergency signal, or safety heartbeat lost
     EMERGENCY --> OFF: reset signal
     FINISHED --> [*]
 ```
 
 | Transition | Trigger |
 |------------|---------|
-| Off → Ready | Centerline path becomes available. With `require_safety_heartbeat`, the safety heartbeat must also have been steady for `safety_settle_s`, so a sensor that never comes up holds the car in Off rather than tripping it from Ready |
+| Off → Ready | Centerline path becomes available, for a mission that drives (`manual` and `ebs_test` stay in Off). With `require_safety_heartbeat`, the safety heartbeat must also have been steady for `safety_settle_s`, so a sensor that never comes up holds the car in Off rather than tripping it from Ready |
 | Ready → Driving | Go signal received, or auto-go timer expires |
+| Ready → Off | With `require_safety_heartbeat`: no safety heartbeat for more than 0.25 s, or the clock went back. A go on the same tick is lost |
 | Driving → Finished | Mission complete + vehicle speed < 0.5 m/s. In between, `/lhr/mission/complete` is true and the controller brakes |
 | Ready → Emergency | Emergency signal received (straight there, without a tick of Driving) |
-| Driving → Emergency | Emergency signal received |
+| Driving → Emergency | Emergency signal received. With `require_safety_heartbeat`, also a safety heartbeat lost as above, so a dead `safety_node` ends the drive ([why](src/lhr_mission_manager/README.md#lost-safety-heartbeat)) |
 | Emergency → Off | Reset signal received |
 
 An emergency that arrives while Off is dropped, and a reset only counts in
@@ -887,7 +889,7 @@ Mission completion triggers:
 - **inspection**: 28 seconds elapsed
 - **skidpad**: the manager's own count of laps, from odometry in the layout the skidpad planner fitted, reaches 2 right then 2 left; the crossing that ends the fourth lap is the finish line. Like the planner's route, the count survives an emergency and reset, so a car re-armed mid-sequence finishes the laps it has left ([lhr_mission_manager](src/lhr_mission_manager/README.md#skidpad))
 - **acceleration**: odometry says the car has gone 75.30 m along the heading it had when it first began Driving in this launch (the course is fixed, so re-arming after an emergency mid-course keeps the same finish). The staged nose is 0.30 m behind the start line and the finish is 75 m past it, so that's the moment the nose crosses the finish, whatever the overhang
-- **ebs_test, manual**: not yet implemented
+- **ebs_test, manual**: none, because they never start ([why](src/lhr_mission_manager/README.md#missions-that-do-not-drive))
 
 The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/mission/complete`. It sends drive commands only while status is `DRIVING` and the mission is not complete; otherwise it commands speed 0. Finished means stopped, so the braking after the finish happens in Driving. With no mission manager it drives freely, but only while `wait_for_mission` is false (the node default); both demo launches set it true, so there the car stays stopped until the manager says `DRIVING`.
 
@@ -981,7 +983,7 @@ outer = atan(wheelbase / (R + track_width/2))
 | Param | Default | Description |
 |-------|---------|-------------|
 | `cmd_timeout_s` | `0.3` | Command age (s) after which the wheels stop; `0` disables. Launch argument `adapter_cmd_timeout_s` |
-| `heartbeat_timeout_s` | `0.25` | Safety heartbeat gap (s), once armed, after which the wheels ramp down until the mission resets to `OFF`. `0` disables. The node refuses a negative or non-finite value. Launch argument `adapter_heartbeat_timeout_s` |
+| `heartbeat_timeout_s` | `0.25` | Safety heartbeat gap (s), once armed, after which the wheels ramp down until the mission goes to `OFF`. `0` disables. The node refuses a negative or non-finite value. Launch argument `adapter_heartbeat_timeout_s` |
 
 #### fault_injector
 

@@ -33,7 +33,7 @@ def _path():
     return Path(poses=[PoseStamped()])
 
 
-def _acceleration(trip_ms=None, reset_ms=None):
+def _acceleration(trip_ms=None, reset_ms=None, silent_ms=None):
     """
     Return an acceleration run's mission inputs, with the safety heartbeat.
 
@@ -41,14 +41,16 @@ def _acceleration(trip_ms=None, reset_ms=None):
     READY at 3 s and DRIVING at 5 s. It drives off at 10 m/s from x = -2 at
     6 s, crosses the finish at x = 73.3 and brakes from x = 80. With
     ``trip_ms`` the heartbeat stops then and the emergency arrives every
-    50 ms.
+    50 ms. With ``silent_ms`` only the heartbeat stops, from the first time to
+    the second, as when safety_node dies or hangs.
     """
     messages = []
     x, speed = -2.0, 0.0
     for ms in range(500, 20000, 10):
         ns = ms * MS
         messages.append(('/clock', _clock(ns), ns))
-        if ms >= 1000 and ms % 50 == 0 and (trip_ms is None or ms < trip_ms):
+        silent = silent_ms is not None and silent_ms[0] <= ms < silent_ms[1]
+        if ms >= 1000 and ms % 50 == 0 and (trip_ms is None or ms < trip_ms) and not silent:
             messages.append(('/lhr/safety/heartbeat', UInt32(data=ms // 50), ns))
         if ms % 50 == 0:
             # A bag write needs a message to have the topic, as a gate bag
@@ -159,6 +161,22 @@ def test_both_cores_agree_through_a_trip(tripped):
     assert report.passed, report.summary()
     ticks = _ticks(adapter, tripped)
     assert ticks[-1]['state'] == 'EMERGENCY' and not ticks[-1]['complete']
+
+
+@pytest.mark.parametrize('silent_ms, states', [
+    # Silent in READY, then back: the wait and the hold start again.
+    ((4000, 4500), ['OFF', 'READY', 'OFF', 'READY', 'DRIVING']),
+    # Silent in DRIVING with no emergency, then back: no new drive.
+    ((8000, 8300), ['OFF', 'READY', 'DRIVING', 'EMERGENCY']),
+])
+def test_both_cores_agree_when_only_the_heartbeat_stops(tmp_path, silent_ms, states):
+    bag = tmp_path / 'silent'
+    bags.write_messages(bag, _acceleration(silent_ms=silent_ms))
+    adapter = MissionAdapter(ACCEL)
+    report = parity.run(adapter, [bag], sim_time=True)
+    assert report.passed, report.summary()
+    seen = [t['state'] for t in _ticks(adapter, bag)]
+    assert [s for s, before in zip(seen, [None, *seen]) if s != before] == states
 
 
 def test_both_cores_agree_on_a_skidpad_run(skidpad):

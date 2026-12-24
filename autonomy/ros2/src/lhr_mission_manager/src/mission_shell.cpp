@@ -61,7 +61,8 @@ MissionShell::MissionShell(const rclcpp::NodeOptions & options)
   config.ready_hold_sec = declare_parameter("ready_hold_sec", defaults.ready_hold_sec);
   const double status_hz = declare_parameter("status_hz", 10.0);
   // With safety_node running, READY waits for its heartbeat to have been
-  // steady this long (MissionConfig says why).
+  // steady this long (MissionConfig says why), and a heartbeat that stops
+  // ends READY and DRIVING.
   config.require_safety_heartbeat =
     declare_parameter("require_safety_heartbeat", defaults.require_safety_heartbeat);
   config.safety_settle_s = declare_parameter("safety_settle_s", defaults.safety_settle_s);
@@ -83,14 +84,13 @@ MissionShell::MissionShell(const rclcpp::NodeOptions & options)
   core_ = std::make_unique<MissionCore>(config);
 
   if (!core_->known_mission()) {
-    // The list as Python prints it, so both nodes warn the same way.
+    // The list as Python prints it, so both nodes fail with the same text.
     std::string expected = "[";
     for (const auto mission : kMissions) {
       expected += (expected.size() > 1 ? ", '" : "'") + std::string(mission) + "'";
     }
-    RCLCPP_WARN(
-      get_logger(), "Unknown mission \"%s\", expected one of %s]", config.mission.c_str(),
-      expected.c_str());
+    throw std::invalid_argument(
+      "Unknown mission \"" + config.mission + "\", expected one of " + expected + "]");
   }
 
   using std_msgs::msg::Bool;
