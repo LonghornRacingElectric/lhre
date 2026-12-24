@@ -259,6 +259,10 @@ TEST_F(TrackBuilderShellTest, AcceptsTypedOverridesAndSubscribesToTheConeTopic)
   EXPECT_FALSE(shell.get_parameter("boundary_use_color").as_bool());
   EXPECT_EQ(shell.get_parameter("beam_width").as_int(), 5);
   EXPECT_EQ(own_subscriptions(shell, "/test/cones"), 1u);
+  // A best effort subscription can lose a cone map.
+  EXPECT_EQ(
+    shell.get_subscriptions_info_by_topic("/test/cones").at(0).qos_profile().reliability(),
+    rclcpp::ReliabilityPolicy::Reliable);
   EXPECT_EQ(own_subscriptions(shell, "/lhr/vehicle/odom"), 1u);
   EXPECT_EQ(own_publishers(shell, "/lhr/track/centerline"), 1u);
   EXPECT_EQ(own_publishers(shell, "/lhr/track/centerline_markers"), 1u);

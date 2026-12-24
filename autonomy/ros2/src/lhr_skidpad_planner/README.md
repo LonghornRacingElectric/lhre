@@ -44,6 +44,49 @@ colcon test-result --verbose
 Gazebo uses this node for `mission:=skidpad` in both perception modes.
 The kinematic demo has no skidpad mission.
 
+## Tests
+
+- `test_skidpad_fit` (gtest) covers partial and noisy cones, wrong and
+  repeated cones, a large staging error, the limits relative to the prior in
+  each direction, the cones and the arc of each circle, cones on each ring,
+  cones that do not fix the layout, the error limit, the Jacobian and the color
+  check.
+- `test_skidpad_route` (gtest) covers the four laps, the timing line, the
+  exit, the lap order and the largest distance from the route. A car that
+  faces or moves backward must cause a fault, but a small step back of the pose
+  must not. The path must stay at the car on the second lap of each circle.
+- `test_skidpad_core` (gtest) covers the staging prior, the steady fit, the
+  cone range, the color check, the refit steps in position and heading, a
+  layout heading near 180 degrees, cones before the first odometry, old
+  odometry and the latched emergency, also after the odometry stops. A car past
+  the timing line must cause a fault. Each limit refuses zero, negative,
+  infinite and NaN values.
+- `test_skidpad_shell` (gtest) covers the parameters, the topic names, the
+  message conversion and the replay lineage. Each limit must change the
+  planner as the same field of `PlannerConfig` does. The test also runs the
+  node on its topics, with intra-process messages and sim time:
+  - The car drives the complete figure eight in a rotated map. The test
+    calculates the route from the dimensions in rule D.10.1 and compares each
+    path with it. It also checks the layout, the markers and the order of the
+    phases.
+  - The car drives the figure eight again in a map that drifts by 2.6 m. The
+    cones arrive in each tick. The refits must keep the path and the published
+    layout on the cones.
+  - Wrong camera colors and old odometry must empty the path without an
+    emergency. A car off the route must cause an emergency in each tick, also
+    after it comes back.
+- `test_executable.py` runs the installed `skidpad_planner_cpp` with a refused
+  `refit_gain`. It fails if the executable does not find the node in its
+  library, which the build does not check.
+- `test_skidpad_fit.py`, `test_skidpad_route.py` and `test_skidpad_planner.py`
+  run the core through the binding. They cover the fit from what staging sees,
+  outliers, the prior gate, the route order, faults and their escalation.
+- `test_defaults.py` pins the defaults that the Gazebo launch file declares.
+- `test_parity.py` replays synthetic runs. See [Parity](#parity).
+
+The file `test_skidpad_shell.cpp` sets `ROS_AUTOMATIC_DISCOVERY_RANGE` to
+`OFF`. Two runs on one ROS domain then do not disturb each other.
+
 ## Skidpad planning
 
 The figure eight crosses itself, so a centerline built from live cones is
@@ -171,9 +214,6 @@ lap count for the same reason
 
 The Gazebo launch exposes each as `skidpad_<name>` in both perception
 branches ([lhr_gazebo](../lhr_gazebo/README.md#skidpad)).
-`test/test_skidpad_fit.py`, `test_skidpad_route.py` and
-`test_skidpad_planner.py` cover the fit from what staging sees, outliers,
-the prior gate, the route order, faults and their escalation.
 
 ## Parity
 
