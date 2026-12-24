@@ -1,6 +1,6 @@
-// SkidpadLaps and to_layout: lhr_trackgen's test_skidpad.py lap cases,
-// ported, plus the edges. test_cpp_skidpad.py checks the same counter
-// against the Python one pose by pose.
+// SkidpadLaps and to_layout: lhr_trackgen's test_skidpad.py lap cases, plus
+// the edges. test_cpp_skidpad.py checks this counter against lhr_trackgen's
+// pose by pose.
 #include <gtest/gtest.h>
 
 #include <algorithm>

@@ -1,7 +1,6 @@
-// mission_manager's C++ shell: the Python node's name, topics, QoS and
-// parameters around MissionCore (#379, ADR-020). Messages in, core calls,
-// the tick's state, completion and plot number out; the logic is all in the
-// core.
+// mission_manager's C++ shell: name, topics, QoS and parameters around
+// MissionCore (ADR-020). Messages in, core calls, the tick's state,
+// completion and plot number out; the logic is all in the core.
 #pragma once
 
 #include <chrono>
@@ -23,8 +22,8 @@
 namespace lhr_mission_manager
 {
 
-// A double as Python's str() writes it (5.0, 0.25, 1e+16), for log lines
-// that read the same from both nodes.
+// A double as Python's str() writes it (5.0, 0.25, 1e+16), so the log lines
+// read as they did when the node was in Python.
 std::string python_float(double value);
 
 class MissionShell : public rclcpp::Node

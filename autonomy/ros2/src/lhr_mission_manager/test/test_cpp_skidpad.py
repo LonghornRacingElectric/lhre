@@ -1,10 +1,10 @@
 """
 The C++ lap counter against lhr_trackgen's, pose by pose.
 
-The mission manager's C++ core carries its own port of SkidpadLaps and
-to_layout, while the planner and the metrics keep the Python one. Both must
-count the same laps from the same poses, exactly, or the mission completes
-on a different crossing from the planner's route.
+The mission manager and the skidpad planner link the C++ SkidpadLaps and
+to_layout, while lhr_trackgen keeps the Python ones that define the course.
+Both must count the same laps from the same poses, exactly, or the mission
+completes on a different crossing from the route that lhr_trackgen draws.
 """
 
 import math

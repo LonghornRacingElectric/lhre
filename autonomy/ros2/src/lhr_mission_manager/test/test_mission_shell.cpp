@@ -1,9 +1,11 @@
-// The shell: the Python node's parameters (names, types, defaults), the
-// topics it subscribes to under each mission, message decoding, and
-// handlers through to a published tick. Nothing spins an executor or waits
+// The shell: the node's parameters (names, types, defaults), the topics it
+// subscribes to under each mission, message decoding, and handlers through
+// to a published tick. Nothing spins an executor or waits
 // on discovery. use_sim_time with no /clock holds the node's time at zero.
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <limits>
@@ -37,7 +39,7 @@ protected:
   }
 };
 
-TEST_F(MissionShellTest, DeclaresThePythonNodesParametersAndNoOthers)
+TEST_F(MissionShellTest, DeclaresItsParametersAndNoOthers)
 {
   MissionShell shell(sim_time());
   EXPECT_EQ(shell.get_name(), std::string("mission_manager"));
@@ -59,8 +61,8 @@ TEST_F(MissionShellTest, DeclaresThePythonNodesParametersAndNoOthers)
   EXPECT_EQ(expected.size(), 6U);
   std::set<std::string> declared;
   for (const auto & name : shell.list_parameters({}, 0).names) {
-    // Every rclcpp and rclpy node declares these two, and every rclcpp node
-    // the QoS overrides of its own /clock and /parameter_events.
+    // Every rclcpp node declares these two, and the QoS overrides of its own
+    // /clock and /parameter_events.
     if (
       name != "use_sim_time" && name != "start_type_description_service" &&
       name.rfind("qos_overrides.", 0) != 0) {
@@ -96,7 +98,7 @@ TEST_F(MissionShellTest, TakesParameterOverrides)
 TEST_F(MissionShellTest, TicksAtStatusHzTruncatedToNanoseconds)
 {
   EXPECT_EQ(MissionShell(sim_time()).tick_period(), std::chrono::milliseconds(100));
-  // 1 / 30 s is 33333333.33 ns; rclpy keeps the whole nanoseconds.
+  // 1 / 30 s is 33333333.33 ns; the timer keeps the whole nanoseconds.
   EXPECT_EQ(
     MissionShell(sim_time({{"status_hz", 30.0}})).tick_period(),
     std::chrono::nanoseconds(static_cast<std::int64_t>(1.0 / 30.0 * 1e9)));
@@ -104,7 +106,7 @@ TEST_F(MissionShellTest, TicksAtStatusHzTruncatedToNanoseconds)
 
 TEST_F(MissionShellTest, RefusesAStatusRateThatIsNotPositive)
 {
-  // The Python node dies on 1.0 / 0 too; neither can run without a tick.
+  // The node cannot run without a tick.
   EXPECT_THROW(MissionShell(sim_time({{"status_hz", 0.0}})), std::invalid_argument);
   EXPECT_THROW(MissionShell(sim_time({{"status_hz", -5.0}})), std::invalid_argument);
   EXPECT_THROW(
@@ -219,6 +221,81 @@ nav_msgs::msg::Odometry::ConstSharedPtr odom(
   msg->twist.twist.linear.x = vx;
   msg->twist.twist.linear.y = vy;
   return msg;
+}
+
+// A unit quaternion (x, y, z, w) with distinct components, so one read in
+// another order gives another yaw.
+std::array<double, 4> distinct_quaternion()
+{
+  const double norm = std::sqrt(0.1 * 0.1 + 0.3 * 0.3 + 0.5 * 0.5 + 0.8 * 0.8);
+  return {0.1 / norm, 0.3 / norm, 0.5 / norm, 0.8 / norm};
+}
+
+double yaw_of(const std::array<double, 4> & q)
+{
+  return yaw_from_quaternion(q[0], q[1], q[2], q[3]);
+}
+
+TEST(MessageDecoding, AnyOrderButTheReversalChangesTheYaw)
+{
+  // What makes the two field-by-field tests below catch a swapped field. The
+  // one exception is the full reversal: yaw(x, y, z, w) equals yaw(w, z, y, x)
+  // for every quaternion, so reading it reversed changes nothing.
+  const auto q = distinct_quaternion();
+  const std::array<double, 4> reversed = {q[3], q[2], q[1], q[0]};
+  auto order = q;  // ascending, so next_permutation gives every order
+  int orders = 0;
+  do {
+    if (order == q || order == reversed) {
+      EXPECT_EQ(yaw_of(order), yaw_of(q));
+    } else {
+      EXPECT_GT(std::abs(yaw_of(order) - yaw_of(q)), 0.1);
+    }
+    ++orders;
+  } while (std::next_permutation(order.begin(), order.end()));
+  EXPECT_EQ(orders, 24);
+}
+
+TEST_F(MissionShellTest, OdometryReachesTheCoreFieldByField)
+{
+  const auto q = distinct_quaternion();
+  auto msg = std::make_shared<nav_msgs::msg::Odometry>();
+  msg->pose.pose.position.x = 12.5;
+  msg->pose.pose.position.y = -3.25;
+  msg->pose.pose.position.z = 40.0;
+  msg->pose.pose.orientation.x = q[0];
+  msg->pose.pose.orientation.y = q[1];
+  msg->pose.pose.orientation.z = q[2];
+  msg->pose.pose.orientation.w = q[3];
+  msg->twist.twist.linear.x = 3.0;
+  msg->twist.twist.linear.y = 4.0;
+  msg->twist.twist.linear.z = 50.0;  // not part of the speed
+  MissionShell shell(sim_time());
+  shell.on_odom(msg);
+  ASSERT_TRUE(shell.core().pose());
+  EXPECT_EQ(shell.core().pose()->x, 12.5);
+  EXPECT_EQ(shell.core().pose()->y, -3.25);
+  EXPECT_EQ(shell.core().pose()->yaw, yaw_of(q));
+  EXPECT_EQ(shell.core().current_speed(), 5.0);
+}
+
+TEST_F(MissionShellTest, LayoutReachesTheCoreFieldByField)
+{
+  const auto q = distinct_quaternion();
+  auto msg = std::make_shared<geometry_msgs::msg::PoseStamped>();
+  msg->pose.position.x = -7.5;
+  msg->pose.position.y = 20.0;
+  msg->pose.position.z = 40.0;
+  msg->pose.orientation.x = q[0];
+  msg->pose.orientation.y = q[1];
+  msg->pose.orientation.z = q[2];
+  msg->pose.orientation.w = q[3];
+  MissionShell shell(sim_time({{"mission", "skidpad"}}));
+  shell.on_layout(msg);
+  ASSERT_TRUE(shell.core().skidpad_layout());
+  EXPECT_EQ(shell.core().skidpad_layout()->x, -7.5);
+  EXPECT_EQ(shell.core().skidpad_layout()->y, 20.0);
+  EXPECT_EQ(shell.core().skidpad_layout()->yaw, yaw_of(q));
 }
 
 TEST_F(MissionShellTest, HandlersReachTheCoreAndTheTickDecides)

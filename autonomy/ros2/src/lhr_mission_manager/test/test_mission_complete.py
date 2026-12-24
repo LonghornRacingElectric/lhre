@@ -2,7 +2,7 @@
 
 import math
 
-from lhr_mission_manager.mission_core import (
+from lhr_mission_manager_core import (
     ACCEL_FINISH_M, MissionConfig, MissionCore)
 
 

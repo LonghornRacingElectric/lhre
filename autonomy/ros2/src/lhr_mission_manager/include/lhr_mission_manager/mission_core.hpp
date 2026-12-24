@@ -1,11 +1,20 @@
-// What mission_manager decides between its messages and its topics: a
-// line-for-line port of mission_core.py (#379). The shell is only ROS
-// around this, so the parity harness compares everything the node decides.
+// What mission_manager decides between its messages and its topics: the
+// state machine, each mission's completion and the skidpad lap count. The
+// shell is only ROS around this, so the parity harness compares everything
+// the node decides.
 //
-// Time comes in as the node clock's nanoseconds and becomes seconds the two
-// ways the Python node always made it: the safety heartbeat in float
-// seconds (ns * 1e-9), the READY hold and the inspection timer as a
-// duration (ns difference / 1e9).
+// Between the mission completing and the car standing still the state stays
+// DRIVING, and /lhr/mission/complete tells the controller to brake. Skidpad
+// is counted here, not in the planner: every odometry pose goes to this
+// core's own lap counter, in the layout that the skidpad planner fitted. The
+// mission completes on the crossing that ends the fourth lap in the order
+// the rules require (2 right, then 2 left).
+//
+// Time comes in as the node clock's nanoseconds and becomes seconds in two
+// ways: the safety heartbeat in float seconds (ns * 1e-9), the READY hold
+// and the inspection timer as a duration (ns difference / 1e9). The two can
+// round differently at a threshold, so a change of either can move a
+// transition by one tick.
 #pragma once
 
 #include <array>
@@ -21,14 +30,14 @@
 namespace lhr_mission_manager
 {
 
-// The FSAE driverless states (DO.1.1).
+// The driverless states (FSAE Driverless Supplement 2026, DO.1.1).
 enum class State : std::uint8_t
 {
-  OFF,
-  READY,
-  DRIVING,
-  FINISHED,
-  EMERGENCY
+  OFF,       // system idle
+  READY,     // checks passed, waiting for the go signal
+  DRIVING,   // runs the selected mission
+  FINISHED,  // mission complete, vehicle stopped
+  EMERGENCY  // shutdown circuit opened
 };
 
 // The state as /lhr/mission/status spells it.
@@ -52,7 +61,7 @@ inline constexpr double kStoppedMps = 0.5;
 inline constexpr double kHeartbeatGapS = 0.25;
 
 // The node parameters the state machine runs on (status_hz is the shell's
-// timer), with the Python node's defaults.
+// timer), with its defaults.
 struct MissionConfig
 {
   std::string mission = "autocross";

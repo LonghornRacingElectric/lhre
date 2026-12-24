@@ -1,6 +1,6 @@
 """State machine transitions around emergency and reset."""
 
-from lhr_mission_manager.mission_core import MissionConfig, MissionCore
+from lhr_mission_manager_core import MissionConfig, MissionCore
 
 
 def _core():

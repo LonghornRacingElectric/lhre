@@ -1,9 +1,9 @@
 """
-mission_manager's parity adapter: both MissionCores on the node's recorded inputs.
+mission_manager's parity adapter: the MissionCore on the node's recorded inputs.
 
 ``ros2 run lhr_cpp parity --adapter lhr_mission_manager.parity:MissionAdapter
---sim-time`` replays gate and fault-matrix bags through the Python
-MissionCore and the C++ one in lockstep and compares every tick: the state,
+--sim-time`` replays gate and fault-matrix bags through the MissionCore and
+compares every tick with a recording of an earlier build: the state,
 completion, the plot number, the log lines, the acceleration distance and the
 skidpad laps, plus the notes each odometry message logs (lhr_cpp's README,
 "Parity harness"). The node subscribes to what its parameters say, so the
@@ -11,20 +11,43 @@ adapter does too: give the run's parameters with ``--params``.
 
 /lhr/mission/go and /lhr/mission/reset are not inputs: gated runs never
 publish them, and the harness refuses a bag without an input topic. The unit
-tests cover both on both cores. The gate runners record neither the
+tests cover both. The gate runners record neither the
 emergency, the heartbeat nor the skidpad layout by default; add them with
 RECORD_TOPICS (this package's README says how).
 """
 
-from lhr_mission_manager import mission_core
-import lhr_mission_manager_core
+from lhr_mission_manager_core import MissionConfig, MissionCore
+
+# MissionConfig's fields, which are the node's parameters but for status_hz.
+PARAMETERS = tuple(name for name in dir(MissionConfig) if not name.startswith('_'))
+
+
+def config_from_params(params):
+    """
+    Return the MissionConfig mission_manager runs with.
+
+    ``params`` maps parameter names to values, the defaults filling any that
+    are missing.
+    """
+    defaults = MissionConfig()
+    values = {}
+    for name in PARAMETERS:
+        default = getattr(defaults, name)
+        value = params.get(name, default)
+        if isinstance(default, bool):
+            values[name] = bool(value)
+        elif isinstance(default, float):
+            values[name] = float(value)
+        else:
+            values[name] = str(value)
+    return MissionConfig(**values)
 
 
 class _Node:
-    """One MissionCore fed the way mission_manager feeds it."""
+    """The MissionCore fed the way mission_manager feeds it."""
 
-    def __init__(self, module, config):
-        self.core = module.MissionCore(config)
+    def __init__(self, config):
+        self.core = MissionCore(config)
         core = self.core
         # Every method and the lap counter looked up once, so the timing
         # harness times the call and not the lookup (on the binding, each
@@ -62,12 +85,12 @@ class _Node:
 
 
 class MissionAdapter:
-    """Feeds both MissionCores what mission_manager would receive and compares its ticks."""
+    """Feeds the MissionCore what mission_manager would receive and returns its ticks."""
 
     node_name = 'mission_manager'
 
     def __init__(self, params):
-        self.config = mission_core.config_from_params(params)
+        self.config = config_from_params(params)
         # What the node subscribes to with these parameters.
         self.inputs = {
             'emergency': '/lhr/mission/emergency',
@@ -79,7 +102,7 @@ class MissionAdapter:
             self.inputs['heartbeat'] = '/lhr/safety/heartbeat'
         if self.config.mission == 'skidpad':
             self.inputs['layout'] = '/lhr/skidpad/layout'
-        # rclpy's create_timer truncates the period to whole nanoseconds.
+        # The shell's timer truncates the period to whole nanoseconds.
         self.tick_period_ns = int(1.0 / float(params.get('status_hz', 10.0)) * 1e9)
 
     def decode(self, name, msg):
@@ -98,10 +121,5 @@ class MissionAdapter:
             return None  # only arrival matters
         raise ValueError(f'unknown input {name}')
 
-    def python(self):
-        return _Node(mission_core, self.config)
-
-    def cpp(self):
-        config = lhr_mission_manager_core.MissionConfig(**{
-            name: getattr(self.config, name) for name in mission_core.PARAMETERS})
-        return _Node(lhr_mission_manager_core, config)
+    def core(self):
+        return _Node(self.config)

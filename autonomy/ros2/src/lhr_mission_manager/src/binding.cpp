@@ -1,7 +1,6 @@
-// The C++ mission core for Python: the same names and arguments as
-// mission_core.py, so test_cpp_core.py runs the Python tests on it
-// unchanged and the parity adapter feeds both cores the same way. States,
-// laps and note levels cross as the strings Python uses.
+// The mission core for Python: the package's Python tests and the parity
+// adapter (lhr_mission_manager.parity) run the core through it. States, laps
+// and note levels cross as strings.
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
@@ -23,8 +22,8 @@ using lhr_mission_manager::MissionConfig;
 using lhr_mission_manager::Note;
 using lhr_mission_manager::Pose;
 
-// MissionConfig(**fields), like the dataclass: every field has a default,
-// and any other name is an error.
+// MissionConfig(**fields): every field has a default, and any other name is
+// an error.
 MissionConfig make_config(const py::kwargs & kwargs)
 {
   MissionConfig config;
@@ -47,7 +46,7 @@ MissionConfig make_config(const py::kwargs & kwargs)
   return config;
 }
 
-// A pose as the Python core's (x, y, yaw) tuple, or None.
+// A pose as an (x, y, yaw) tuple, or None.
 py::object pose_tuple(const std::optional<Pose> & pose)
 {
   if (!pose) {
@@ -62,7 +61,7 @@ std::string level_name(Note::Level level) { return level == Note::Level::ERROR ?
 
 PYBIND11_MODULE(lhr_mission_manager_core, m)
 {
-  m.doc() = "The C++ mission core: mission_core.py's API on the C++ port.";
+  m.doc() = "The mission core: the state machine and the skidpad lap count with no ROS.";
 
   using lhr_mission_manager::State;
   py::dict state_num;

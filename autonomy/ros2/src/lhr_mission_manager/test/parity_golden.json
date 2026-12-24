@@ -1,0 +1,50 @@
+{
+ "acceleration": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   ".length": {"count": 975, "exact": "fff3332fa84f66b3"},
+   "complete": {"count": 194, "exact": "d297d6bc5ca61e36"},
+   "distance": {"count": 194, "sums": [0.0, -3.144017170272, -127.7116535488, -19.37854420517, 282.5076226619, 366.5935346149, -11.94180358114]},
+   "keys": {"count": 194, "exact": "4c162e714e575db5"},
+   "laps.length": {"count": 194, "exact": "dcdc6587054c84f2"},
+   "notes.length": {"count": 194, "exact": "22a2d8706654b046"},
+   "notes[*].length": {"count": 5, "exact": "aec0de0b427c2a89"},
+   "notes[*][*]": {"count": 10, "exact": "e527524f1382ad55"},
+   "state": {"count": 194, "exact": "e333696d69541888"},
+   "state_num": {"count": 194, "sums": [1.961181626346, 13.46201129297, -16.4427100834, -1.988907405414, 8.506030608196, 13.029924395, -0.4244504692797]}
+  }
+ },
+ "skidpad": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   ".length": {"count": 795, "exact": "a2e7695f01b787c2"},
+   "[*].length": {"count": 5, "exact": "aec0de0b427c2a89"},
+   "[*][*]": {"count": 10, "exact": "92eacbab26cbfc28"},
+   "complete": {"count": 79, "exact": "6c2cf4bc4202aa63"},
+   "distance": {"count": 79, "sums": [-11.45015508003, 25.30597310803, -65.24364759622]},
+   "keys": {"count": 79, "exact": "ff78eb5edc0d69ac"},
+   "laps.length": {"count": 79, "exact": "362f19b56ac8b2cc"},
+   "laps[*]": {"count": 156, "exact": "7abf7cb26583e0af"},
+   "notes.length": {"count": 79, "exact": "47ff2e93e858ae5d"},
+   "notes[*].length": {"count": 4, "exact": "970debe8942b0154"},
+   "notes[*][*]": {"count": 8, "exact": "fa4988a527b9bc3e"},
+   "state": {"count": 79, "exact": "cbb4e0d0d8768c0a"},
+   "state_num": {"count": 79, "sums": [3.826043664026, 14.76987192936, -20.60325713565]}
+  }
+ },
+ "trip": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   ".length": {"count": 975, "exact": "fff3332fa84f66b3"},
+   "complete": {"count": 194, "exact": "506539732483b51d"},
+   "distance": {"count": 194, "sums": [0.0, -3.144017170272, -127.7116535488, -19.37854420517, 282.5076226619, 366.5935346149, -11.94180358114]},
+   "keys": {"count": 194, "exact": "4c162e714e575db5"},
+   "laps.length": {"count": 194, "exact": "dcdc6587054c84f2"},
+   "notes.length": {"count": 194, "exact": "b7904ec96f08463a"},
+   "notes[*].length": {"count": 4, "exact": "970debe8942b0154"},
+   "notes[*][*]": {"count": 8, "exact": "e6c1282ab5736663"},
+   "state": {"count": 194, "exact": "d8088ef02538a6d6"},
+   "state_num": {"count": 194, "sums": [1.961181626346, 10.56918848173, -32.8854201668, -3.977814810829, 14.62978329269, 17.37323252667, -0.5659339590396]}
+  }
+ }
+}
