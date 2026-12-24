@@ -532,6 +532,33 @@ TEST_F(DetectorShellTest, DeskewsATimedCloudWithThePosesAtItsFirstAndLastPoint)
   }
 }
 
+TEST_F(DetectorShellTest, DeskewsACloudWhosePointTimesAreNotInOrder)
+{
+  // A PointCloud2 message does not promise that its points are in the order of their times. The car
+  // drives at 10 m/s toward a cone 4 m ahead.
+  constexpr double kFirst = 1e9;
+  constexpr double kLast = 1.1e9;
+  const auto seen = [](double time_ns) {
+    return std::array<float, 3>{time_ns == kFirst ? 4.F : 3.F, 2.F, .2F};
+  };
+  for (const auto & times : std::vector<std::vector<double>>{
+         {kLast, kFirst, kLast}, {kFirst, kLast, kFirst}, {kLast, kLast, kFirst}}) {
+    SCOPED_TRACE(testing::PrintToString(times));
+    DetectorShell shell(rclcpp::NodeOptions{});
+    mount(shell);
+    shell.on_odom(odom(1));
+    auto pose = odom(1);
+    pose.header.stamp.nanosec = 200000000;
+    pose.pose.pose.position.x = 2.0;
+    shell.on_odom(pose);
+    shell.on_cloud(timed_cloud({seen(times[0]), seen(times[1]), seen(times[2])}, times));
+    EXPECT_NO_THROW(shell.process());
+    ASSERT_EQ(shell.core().cone_map.size(), 1U);
+    EXPECT_NEAR(shell.core().cone_map[0][0], 4.0, 1e-6);
+    EXPECT_NEAR(shell.core().cone_map[0][1], 2.0, 1e-6);
+  }
+}
+
 TEST_F(DetectorShellTest, InfinitePoseAtTheLastPointCannotStopTheNode)
 {
   DetectorShell shell(rclcpp::NodeOptions{});
@@ -617,6 +644,24 @@ TEST_F(DetectorShellTest, RejectsMissingTimestampAndFrame)
   shell.process();
   EXPECT_EQ(shell.pending_count(), 0U);
   EXPECT_FALSE(shell.core().last_scan_ns.has_value());
+}
+
+TEST_F(DetectorShellTest, ACloudWithoutAFrameOrAStampKeepsTheScansBeforeIt)
+{
+  auto no_frame = cloud(2);
+  no_frame->header.frame_id.clear();
+  for (const auto & bad : {no_frame, cloud(0)}) {
+    SCOPED_TRACE(bad->header.frame_id.empty() ? "no frame" : "no stamp");
+    DetectorShell shell(rclcpp::NodeOptions{});
+    mount(shell);
+    shell.on_odom(odom(1));
+    shell.on_cloud(cloud(1));
+    shell.on_cloud(bad);
+    shell.process();
+    EXPECT_EQ(shell.core().last_scan_ns, 1000000000LL);
+    EXPECT_EQ(shell.core().cone_map.size(), 1U);
+    EXPECT_EQ(shell.pending_count(), 0U);
+  }
 }
 
 TEST_F(DetectorShellTest, ExpiresOnlyWhenNoScanResolves)

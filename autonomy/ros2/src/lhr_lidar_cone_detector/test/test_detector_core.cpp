@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Geometry>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -297,6 +298,35 @@ TEST(Detector, DeskewsAScanWhosePointsShareOneTime)
   ASSERT_EQ(core.cone_map.size(), 1U);
   EXPECT_DOUBLE_EQ(core.cone_map[0][0], 17.0);
   EXPECT_DOUBLE_EQ(core.cone_map[0][1], 2.0);
+}
+
+TEST(Detector, DeskewsATurnOfAPitchedOrRolledCar)
+{
+  DetectorConfig config;
+  config.min_cluster_points = 1;
+  config.classify_sides = false;
+  // The car turns by 0.2 rad about its own vertical axis during the scan.
+  const std::array<Eigen::Vector3d, 2> tilt_axes{
+    Eigen::Vector3d::UnitX(), Eigen::Vector3d::UnitY()};
+  for (const auto & axis : tilt_axes) {
+    SCOPED_TRACE(axis.transpose());
+    const auto car = [&axis](double turn) -> Eigen::Isometry3d {
+      return Eigen::Translation3d(10.0, -3.0, 0.5) * Eigen::AngleAxisd(0.2, axis) *
+             Eigen::AngleAxisd(turn, Eigen::Vector3d::UnitZ());
+    };
+    // One return, in the middle of the scan.
+    const std::vector<double> times{2.0};
+    const Eigen::Vector3d expected = car(0.1) * Eigen::Vector3d(6.0, 3.0, 0.25);
+    DetectorCore core(config);
+    EXPECT_EQ(
+      core.process(
+        std::vector<float>{6.F, 3.F, .25F}, 1, Eigen::Isometry3d::Identity(), car(0.0),
+        Deskew{times, 1, car(0.0), 3, car(0.2)}),
+      1);
+    ASSERT_EQ(core.cone_map.size(), 1U);
+    EXPECT_NEAR(core.cone_map[0][0], expected.x(), 1e-9);
+    EXPECT_NEAR(core.cone_map[0][1], expected.y(), 1e-9);
+  }
 }
 
 TEST(Detector, LinksPointsUpToTheClusterRadiusInEveryDirection)

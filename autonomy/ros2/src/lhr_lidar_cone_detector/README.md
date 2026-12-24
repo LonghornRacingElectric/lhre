@@ -140,8 +140,9 @@ Python shell. Use node mode for the C++ node's cost.
   history limits, duplicates, transitive clusters, the cluster radius in every
   direction, cone size limits, the merge radius, side confirmations, the
   correction of a wrong side, the boundary gap angle, a scan whose points
-  share one time and independent detector instances. After a time jump back,
-  the map and the sides must start again.
+  share one time, a turn during the scan of a pitched or rolled car and
+  independent detector instances. After a time jump back, the map and the
+  sides must start again.
 - `test_ground_plane` (gtest) covers the fit's fallbacks (empty, too few
   candidates and inliers, points on a line or a narrow strip, tilt and offset
   at their limits), the trim passes, the candidate ring, window and car box,
@@ -151,7 +152,9 @@ Python shell. Use node mode for the C++ node's cost.
 - `test_detector_shell` (gtest) covers parameters, topic names and QoS,
   the ground topic and settings, cloud decoding, transforms, the bounded
   pending-scan queue, late and infinite poses, the configured mount, marker
-  replacement and the debug markers for a subscriber. It also runs the node on
+  replacement and the debug markers for a subscriber. The points of a cloud
+  can have their times in any order. A cloud without a frame or a stamp must
+  not remove the scans that wait before it. The test also runs the node on
   its topics, with intra-process messages and sim time. A car at 12 m/s turns
   between two rows of cones on sloped ground, and its mount moves. Each pose
   arrives one timer tick after its scan. The node must then publish one cone
