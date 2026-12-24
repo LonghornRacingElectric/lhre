@@ -25,7 +25,8 @@ NODES = {
     'pursuit_node_cpp': ('lhr_control', [
         'lookahead_dist', 'lookahead_min', 'lookahead_curvature_gain',
         'a_lat_max', 'v_min', 'v_max', 'max_accel', 'max_decel']),
-    'mission_manager_cpp': ('lhr_mission_manager', ['mission', 'auto_go', 'ready_hold_sec']),
+    'mission_manager_cpp': ('lhr_mission_manager', [
+        'mission', 'auto_go', 'ready_hold_sec', 'autocross_finish_m', 'keep_lapping']),
     'inertial_sim': (InertialSim, ['wheel_scale_error', 'wheel_speed_noise_std']),
     'publish_cones': (ConePublisher, ['seed', 'track_style', 'num_waypoints',
                                       'width_m', 'cone_spacing_m']),
@@ -47,6 +48,8 @@ OVERRIDES = {
     'mission': ('inspection', 'inspection'),
     'auto_go': ('false', False),
     'ready_hold_sec': ('0', 0.0),
+    'autocross_finish_m': ('8', 8.0),
+    'keep_lapping': ('true', True),
     'gyro_bias': ('1', 1.0),
     'wheel_scale_error': ('2', 2.0),
     'wheel_speed_noise_std': ('1', 1.0),

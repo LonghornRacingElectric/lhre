@@ -67,9 +67,12 @@ TEST_F(MissionShellTest, DeclaresItsParametersAndNoOthers)
   MissionShell shell(sim_time());
   EXPECT_EQ(shell.get_name(), std::string("mission_manager"));
   const std::map<std::string, double> doubles = {
-    {"ready_hold_sec", 5.0}, {"status_hz", 10.0}, {"safety_settle_s", 2.0}};
+    {"ready_hold_sec", 5.0},
+    {"status_hz", 10.0},
+    {"safety_settle_s", 2.0},
+    {"autocross_finish_m", 10.0}};
   const std::map<std::string, bool> bools = {
-    {"auto_go", true}, {"require_safety_heartbeat", false}};
+    {"auto_go", true}, {"require_safety_heartbeat", false}, {"keep_lapping", false}};
   std::set<std::string> expected = {"mission"};
   // as_double() and the others throw on the wrong type, so these check it.
   EXPECT_EQ(shell.get_parameter("mission").as_string(), "autocross");
@@ -81,7 +84,7 @@ TEST_F(MissionShellTest, DeclaresItsParametersAndNoOthers)
     EXPECT_EQ(shell.get_parameter(name).as_bool(), value) << name;
     expected.insert(name);
   }
-  EXPECT_EQ(expected.size(), 6U);
+  EXPECT_EQ(expected.size(), 8U);
   std::set<std::string> declared;
   for (const auto & name : shell.list_parameters({}, 0).names) {
     // Every rclcpp node declares these two, and the QoS overrides of its own
@@ -100,6 +103,8 @@ TEST_F(MissionShellTest, DeclaresItsParametersAndNoOthers)
   EXPECT_EQ(shell.core().config().ready_hold_sec, defaults.ready_hold_sec);
   EXPECT_EQ(shell.core().config().require_safety_heartbeat, defaults.require_safety_heartbeat);
   EXPECT_EQ(shell.core().config().safety_settle_s, defaults.safety_settle_s);
+  EXPECT_EQ(shell.core().config().autocross_finish_m, defaults.autocross_finish_m);
+  EXPECT_EQ(shell.core().config().keep_lapping, defaults.keep_lapping);
 }
 
 TEST_F(MissionShellTest, TakesParameterOverrides)
@@ -110,12 +115,24 @@ TEST_F(MissionShellTest, TakesParameterOverrides)
     {"ready_hold_sec", 0.0},
     {"require_safety_heartbeat", true},
     {"safety_settle_s", 3.5},
+    {"autocross_finish_m", 8.5},
+    {"keep_lapping", true},
   }));
   EXPECT_EQ(shell.core().config().mission, "acceleration");
   EXPECT_FALSE(shell.core().config().auto_go);
   EXPECT_EQ(shell.core().config().ready_hold_sec, 0.0);
   EXPECT_TRUE(shell.core().config().require_safety_heartbeat);
   EXPECT_EQ(shell.core().config().safety_settle_s, 3.5);
+  EXPECT_EQ(shell.core().config().autocross_finish_m, 8.5);
+  EXPECT_TRUE(shell.core().config().keep_lapping);
+}
+
+TEST_F(MissionShellTest, RefusesAnAutocrossFinishThatTheCarCannotStopAfter)
+{
+  for (const double finish : {-1.0, 31.0, std::numeric_limits<double>::quiet_NaN()}) {
+    EXPECT_THROW(MissionShell(sim_time({{"autocross_finish_m", finish}})), std::invalid_argument)
+      << finish;
+  }
 }
 
 TEST_F(MissionShellTest, TicksAtStatusHzTruncatedToNanoseconds)
@@ -190,9 +207,10 @@ std::set<std::string> topics(const MissionShell & shell)
 
 TEST_F(MissionShellTest, SubscribesToTheHeartbeatAndLayoutOnlyWhenTheyMatter)
 {
-  const std::set<std::string> always = {"/lhr/mission/go",    "/lhr/mission/emergency",
-                                        "/lhr/mission/reset", "/lhr/track/centerline",
-                                        "/lhr/vehicle/odom",  "/lhr/metrics/lap_complete"};
+  // Nothing from the sim's scorer: the car has none.
+  const std::set<std::string> always = {
+    "/lhr/mission/go", "/lhr/mission/emergency", "/lhr/mission/reset", "/lhr/track/centerline",
+    "/lhr/vehicle/odom"};
   EXPECT_EQ(topics(MissionShell(sim_time())), always);
   std::set<std::string> safety = always;
   safety.insert("/lhr/safety/heartbeat");
@@ -204,8 +222,7 @@ TEST_F(MissionShellTest, SubscribesToTheHeartbeatAndLayoutOnlyWhenTheyMatter)
 
 TEST_F(MissionShellTest, SubscribesReliably)
 {
-  // lhr_metrics sends a lap once, and the operator sends a go or a reset once. A best-effort
-  // subscription can lose them.
+  // The operator sends a go or a reset once. A best-effort subscription can lose it.
   const MissionShell shell(sim_time({{"mission", "skidpad"}, {"require_safety_heartbeat", true}}));
   for (const auto & name : shell.subscribed_topics()) {
     int found = 0;
@@ -364,6 +381,16 @@ geometry_msgs::msg::Quaternion tilted()
 }
 const double kTiltedYaw = std::atan(7.0);
 
+// A pose on a lap round a 15 m circle, which starts at (1, 2) with a heading of 0.5 rad.
+nav_msgs::msg::Odometry::ConstSharedPtr lap_pose(double turned, double speed)
+{
+  const double ahead = 15.0 * std::sin(turned);
+  const double left = 15.0 * (1.0 - std::cos(turned));
+  return odom(
+    1.0 + ahead * std::cos(0.5) - left * std::sin(0.5),
+    2.0 + ahead * std::sin(0.5) + left * std::cos(0.5), 0.5 + turned, speed);
+}
+
 TEST_F(MissionShellTest, HandlersReachTheCoreAndTheTickDecides)
 {
   MissionShell shell(sim_time({{"ready_hold_sec", 0.0}}));
@@ -382,11 +409,23 @@ TEST_F(MissionShellTest, HandlersReachTheCoreAndTheTickDecides)
   EXPECT_NEAR(shell.core().pose()->yaw, 0.5, 1e-15);
   EXPECT_EQ(shell.core().current_speed(), 5.0);
 
-  // A lap, then a stop: complete, then FINISHED.
-  shell.on_lap_complete(flag(false));
   EXPECT_FALSE(shell.tick().complete);
-  shell.on_lap_complete(flag(true));
+  EXPECT_FALSE(shell.core().autocross_lap().end());
   Tick tick = shell.tick();
+
+  // A stop anywhere but past the finish is no FINISHED.
+  shell.on_odom(odom(1.0, 2.0, 0.5, 0.0));
+  EXPECT_EQ(shell.tick().state, State::DRIVING);
+
+  // A lap round a 15 m circle from that pose, then a stop: complete, then
+  // FINISHED.
+  double a = 0.0;
+  for (; !tick.complete && a < 4.0 * std::numbers::pi; a += 0.02) {
+    shell.on_odom(lap_pose(a, 5.0));
+    tick = shell.tick();
+  }
+  // 10 m ahead of the start is 0.73 rad into the second lap.
+  EXPECT_NEAR(a, 2.0 * std::numbers::pi + 0.75, 0.05);
   EXPECT_TRUE(tick.complete);
   EXPECT_EQ(tick.state, State::DRIVING);
   shell.on_odom(odom(1.0, 2.0, 0.5, 0.0));
@@ -539,7 +578,6 @@ public:
     go = peer_->create_publisher<std_msgs::msg::Bool>(topic("/lhr/mission/go"), 10);
     emergency = peer_->create_publisher<std_msgs::msg::Bool>(topic("/lhr/mission/emergency"), 10);
     reset = peer_->create_publisher<std_msgs::msg::Bool>(topic("/lhr/mission/reset"), 10);
-    lap = peer_->create_publisher<std_msgs::msg::Bool>(topic("/lhr/metrics/lap_complete"), 10);
     centerline = peer_->create_publisher<nav_msgs::msg::Path>(topic("/lhr/track/centerline"), 10);
     odometry = peer_->create_publisher<nav_msgs::msg::Odometry>(topic("/lhr/vehicle/odom"), 10);
     heartbeat = peer_->create_publisher<std_msgs::msg::UInt32>(topic("/lhr/safety/heartbeat"), 10);
@@ -592,7 +630,6 @@ public:
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr go;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr emergency;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr reset;
-  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr lap;
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr centerline;
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odometry;
   rclcpp::Publisher<std_msgs::msg::UInt32>::SharedPtr heartbeat;
@@ -607,9 +644,9 @@ private:
     std::vector<std::string> args{"--ros-args"};
     for (const char * name :
          {"/clock", "/lhr/mission/go", "/lhr/mission/emergency", "/lhr/mission/reset",
-          "/lhr/track/centerline", "/lhr/vehicle/odom", "/lhr/metrics/lap_complete",
-          "/lhr/safety/heartbeat", "/lhr/skidpad/layout", "/lhr/mission/status",
-          "/lhr/mission/complete", "/lhr/debug/mission_state"}) {
+          "/lhr/track/centerline", "/lhr/vehicle/odom", "/lhr/safety/heartbeat",
+          "/lhr/skidpad/layout", "/lhr/mission/status", "/lhr/mission/complete",
+          "/lhr/debug/mission_state"}) {
       args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
     }
     result.arguments(args);
@@ -650,11 +687,17 @@ TEST_F(MissionShellTest, DrivesAnAutocrossLapFromTopicsOnTheSimClock)
     expect(ms, kReady);
   }
   expect(350, kDriving);
-  io.send(*io.odometry, *odom(1.0, 2.0, 0.5, 5.0));
-  io.send(*io.lap, *flag(true));
-  expect(400, kBraking);
-  io.send(*io.odometry, *odom(1.0, 2.0, 0.5, 0.4));
-  expect(450, kFinished);
+  constexpr double kLap = 2.0 * std::numbers::pi;
+  for (double turned = 0.0; turned < kLap + 0.7; turned += 0.1) {
+    io.send(*io.odometry, *lap_pose(turned, 5.0));
+  }
+  // 9 m past the start pose, and the finish is at 10 m.
+  expect(400, kDriving);
+  io.send(*io.odometry, *lap_pose(kLap + 0.75, 5.0));
+  io.send(*io.odometry, *lap_pose(kLap + 0.8, 5.0));
+  expect(450, kBraking);
+  io.send(*io.odometry, *lap_pose(kLap + 0.8, 0.4));
+  expect(500, kFinished);
 }
 
 TEST_F(MissionShellTest, ObeysTheGoEmergencyAndResetTopics)

@@ -217,8 +217,10 @@ def test_a_lost_heartbeat_ends_a_finish_that_waits_for_a_finite_speed():
 
 
 def test_finished_does_not_need_the_heartbeat():
-    mm = _driving(mission='autocross')
-    mm.on_lap_complete(True)
+    mm = _driving(mission='acceleration')
+    mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    mm.tick(READY_AT)
+    mm.on_odom(ACCEL_FINISH_M, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0)
     assert mm.tick(READY_AT).state == 'FINISHED'
     assert mm.tick(READY_AT + 10 * S).state == 'FINISHED'
 

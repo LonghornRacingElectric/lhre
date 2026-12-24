@@ -10,11 +10,12 @@
 # BASELINE=1 adds one truth-stack run per seed (perception:=sim
 # estimator:=truth) for comparison only, and names its own arguments. A run
 # ends SETTLE_S sim seconds after the mission reaches FINISHED or EMERGENCY,
-# or after metrics ends the run without a lap (an invalid lap leaves the
-# mission DRIVING), or at RUN_S sim seconds. So a slow machine runs the same
-# campaign, only longer. Wall time only catches a hung sim: /clock stopped
-# for HANG_S (#227). score_gate.py then writes $OUT/results.csv and
-# $OUT/summary.md.
+# or after metrics ends the run without a lap (the mission does not know of an
+# invalid lap), or at RUN_S sim seconds. So a slow machine runs the same
+# campaign, only longer. The mission finds the end of its own lap, as on the
+# car, and metrics only judges it (#607). Wall time only catches a hung sim:
+# /clock stopped for HANG_S (#227). score_gate.py then writes
+# $OUT/results.csv and $OUT/summary.md.
 #
 #   ../testing/tools/gate/run_gate.sh
 #   SEEDS=1 REPEATS=1 ACCEL_REPEATS=1 SKIDPAD_REPEATS=1 ../testing/tools/gate/run_gate.sh

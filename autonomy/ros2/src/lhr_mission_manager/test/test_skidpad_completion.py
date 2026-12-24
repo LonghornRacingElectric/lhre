@@ -118,12 +118,16 @@ def test_no_count_without_a_layout_or_before_driving():
     assert mission.skidpad_laps.started and list(mission.skidpad_laps.laps) == []
 
 
-def test_a_lap_complete_from_metrics_does_not_finish_skidpad():
+def test_an_autocross_lap_does_not_finish_skidpad():
     mission = _mission()
     _layout(mission)
     _drive(mission)
-    mission.on_lap_complete(True)
+    for i in range(356):  # one lap of a 15 m circle
+        a = 0.02 * i
+        mission.on_odom(15.0 * math.sin(a), 15.0 * (1.0 - math.cos(a)),
+                        0.0, 0.0, math.sin(a / 2), math.cos(a / 2), 5.0, 0.0)
     mission.tick(0)
+    assert not mission.autocross_lap.started
     assert not mission.complete
 
 

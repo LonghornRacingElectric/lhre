@@ -170,7 +170,9 @@ def run_case(case, output, sim_seconds, wall_timeout):
     """Launch one case and always stop its entire process group."""
     output.mkdir(parents=True, exist_ok=True)
     args = ['ros2', 'launch', 'lhr_demo', 'mvs_demo.launch.py',
-            'perception:=lidar', 'enable_metrics:=false', 'vehicle_mesh:=false']
+            'perception:=lidar', 'enable_metrics:=false', 'vehicle_mesh:=false',
+            # The probe ends the run on truth, not the mission on its estimate.
+            'keep_lapping:=true']
     args += [f'{key}:={value}' for key, value in case.items()]
     started = time.monotonic()
     probe = StudyProbe()
