@@ -269,11 +269,15 @@ TEST(EkfCore, AgreesWithAnIndependentFilterThroughALeftAndARightTurn)
   // So near to pi that the first gyro correction crosses it.
   const double seed_yaw = kPi - 0.001;
   ASSERT_TRUE(core.seed_pose(3.0, -2.0, seed_yaw));
-  ReferenceFilter reference{{3.0, -2.0, seed_yaw, 0.0, 0.0}, VehicleEkf{}.covariance()};
+  // The safety node reads the variances of x and y.
+  const VehicleEkf::State start_variance{1.0, 1.0, 0.1, 0.1, 0.1};
+  ReferenceFilter reference{{3.0, -2.0, seed_yaw, 0.0, 0.0}, start_variance.asDiagonal()};
 
+  constexpr int kStopTick = 360;
   for (int i = 0; i < 400; ++i) {
     SCOPED_TRACE(i);
-    const std::int64_t interval_ns = 10'000'000 * (1 + i % 5);
+    // Not a whole number of milliseconds, as on the car.
+    const std::int64_t interval_ns = 10'000'000 * (1 + i % 5) + 654'321;
     stamp_ns += interval_ns;
     const auto estimate = core.tick(stamp_ns);
     reference.predict(static_cast<double>(interval_ns) * 1e-9, accel_x, config);
@@ -288,7 +292,7 @@ TEST(EkfCore, AgreesWithAnIndependentFilterThroughALeftAndARightTurn)
     ASSERT_GE(estimate->yaw, -kPi);
     ASSERT_LT(estimate->yaw, kPi);
     const VehicleEkf::State variance(estimate->variance.data());
-    // The finite differences give an error of 2e-7. The covariance grows to 51.
+    // The finite differences give an error of 7e-8. The covariance grows to 18.
     ASSERT_LT((variance - reference.covariance.diagonal()).norm(), 1e-6);
     ASSERT_LT((core.covariance() - reference.covariance).norm(), 1e-6);
 
@@ -296,19 +300,31 @@ TEST(EkfCore, AgreesWithAnIndependentFilterThroughALeftAndARightTurn)
     if (i == 150) {
       ASSERT_GT(reference.state(kYaw), kPi + 0.5);
     }
-    accel_x = 2.0 * std::sin(0.05 * i);
-    const double yaw_rate = (i < 150 ? 1.0 : -1.0) * (0.6 + 0.4 * std::sin(0.03 * i));
+    // The car drives forward, in reverse and forward again. Then it stops, and the gyro has a small
+    // offset.
+    accel_x = 0.0;
+    double yaw_rate = 0.01;
+    double speed = 0.0;
+    double wheel_difference = 0.0;
+    if (i < kStopTick) {
+      accel_x = 2.0 * std::sin(0.05 * i);
+      yaw_rate = (i < 150 ? 1.0 : -1.0) * (0.6 + 0.4 * std::sin(0.03 * i));
+      speed = 2.0 + 4.0 * std::sin(0.04 * i);
+      wheel_difference = 1.0;
+    }
     core.imu(accel_x, yaw_rate);
     reference.correct(kYawRate, yaw_rate, config.yaw_rate_variance);
     ASSERT_GE(core.state()(kYaw), -kPi);
     ASSERT_LT(core.state()(kYaw), kPi);
     if (i % 3 == 0) {
-      const double speed = 4.0 + 2.0 * std::sin(0.04 * i);
-      core.wheels((speed - 0.5) / config.wheel_radius, (speed + 0.5) / config.wheel_radius);
+      core.wheels(
+        (speed - 0.5 * wheel_difference) / config.wheel_radius,
+        (speed + 0.5 * wheel_difference) / config.wheel_radius);
       reference.correct(kV, speed, config.speed_variance);
     }
   }
   EXPECT_LT(reference.state(kYaw), kPi - 0.5);
+  EXPECT_NEAR(core.state()(kV), 0.0, 0.05);
 }
 
 // Wide limits that a useful tuning keeps, not the gains of the present one. The launch files set

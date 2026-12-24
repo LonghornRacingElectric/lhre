@@ -297,9 +297,13 @@ TEST_F(EkfShellTest, FollowsATurnAndPublishesOnceEachPeriod)
   constexpr double kTurn = 0.6;
   constexpr double kHalfTrack = 0.6;
   constexpr double kSeconds = 2.0;
-  std::vector<std::int64_t> expected_stamps;
-  for (std::int64_t now_ms = 10; now_ms <= 2000; now_ms += 10) {
-    const double speed = kAccel * static_cast<double>(now_ms) * 1e-3;
+  // The car stands still until the first estimate, so the first interval does not change the result.
+  constexpr std::int64_t kStartMs = 50;
+  io.tick(kStartMs * 1'000'000);
+  std::vector<std::int64_t> expected_stamps{kStartMs * 1'000'000};
+  for (std::int64_t drive_ms = 10; drive_ms <= 2000; drive_ms += 10) {
+    const std::int64_t now_ms = kStartMs + drive_ms;
+    const double speed = kAccel * static_cast<double>(drive_ms) * 1e-3;
     Imu imu;
     imu.linear_acceleration.x = kAccel;
     imu.linear_acceleration.y = speed * kTurn;
@@ -344,13 +348,23 @@ TEST_F(EkfShellTest, FollowsATurnAndPublishesOnceEachPeriod)
 TEST_F(EkfShellTest, UsesEachWaitingSampleAndNoIncompleteWheelMessage)
 {
   EkfShellIo io(false, false);
+  // The first estimate gives the start variances, so the first interval does not change the result.
+  io.tick(50'000'000);
+  ASSERT_EQ(io.odometry.size(), 1u);
+  const auto start = io.odometry.front().twist;
+  // A missing name or velocity does not mean that the car stands still. The node must also use the
+  // complete messages that follow.
+  JointState wheels;
+  wheels.name = {"back_l"};
+  wheels.velocity = {0.0};
+  io.wheels->publish(wheels);
+  wheels.name = {"back_l", "back_r"};
+  io.wheels->publish(wheels);
   // One 50 ms period of a 200 Hz sensor. All samples wait before the node reads the first one.
   constexpr int kSamples = 10;
   double yaw_rate_sum = 0.0;
   double speed_sum = 0.0;
   Imu imu;
-  JointState wheels;
-  wheels.name = {"back_l", "back_r"};
   for (int i = 1; i <= kSamples; ++i) {
     imu.linear_acceleration.x = 0.5 * i;
     imu.angular_velocity.z = 0.1 * i;
@@ -360,23 +374,16 @@ TEST_F(EkfShellTest, UsesEachWaitingSampleAndNoIncompleteWheelMessage)
     speed_sum += (10.0 + i) * kWheelRadius;
     io.wheels->publish(wheels);
   }
-  // A missing velocity or name does not mean that the car stands still.
-  wheels.velocity = {0.0};
-  io.wheels->publish(wheels);
-  wheels.name = {"back_l"};
-  io.wheels->publish(wheels);
   io.spin();
-  io.tick(50'000'000);
+  io.tick(100'000'000);
 
-  ASSERT_EQ(io.odometry.size(), 1u);
-  const auto & twist = io.odometry.front().twist;
-  // Before the first prediction, each state is the weighted mean of its start value of 0 and its
-  // samples. The prediction then adds the last acceleration.
+  ASSERT_EQ(io.odometry.size(), 2u);
+  const auto & twist = io.odometry.back().twist;
+  // Before the prediction, each state is the weighted mean of its start value of 0 and its samples.
+  // The prediction then adds the last acceleration.
   constexpr double dt = 0.05;
-  const VehicleEkf::Covariance start = VehicleEkf{}.covariance();
-  const double speed_variance = 1.0 / (1.0 / start(kV, kV) + kSamples / kSpeedVariance);
-  const double yaw_rate_variance =
-    1.0 / (1.0 / start(kYawRate, kYawRate) + kSamples / kYawRateVariance);
+  const double speed_variance = 1.0 / (1.0 / start.covariance[0] + kSamples / kSpeedVariance);
+  const double yaw_rate_variance = 1.0 / (1.0 / start.covariance[35] + kSamples / kYawRateVariance);
   EXPECT_NEAR(
     twist.twist.linear.x,
     speed_variance * speed_sum / kSpeedVariance + imu.linear_acceleration.x * dt, 1e-9);
@@ -384,6 +391,50 @@ TEST_F(EkfShellTest, UsesEachWaitingSampleAndNoIncompleteWheelMessage)
   EXPECT_NEAR(twist.covariance[0], speed_variance + kSigmaAccel * kSigmaAccel * dt * dt, 1e-9);
   EXPECT_NEAR(
     twist.covariance[35], yaw_rate_variance + kSigmaYawAccel * kSigmaYawAccel * dt * dt, 1e-9);
+}
+
+TEST_F(EkfShellTest, KeepsAFractionalPublishRate)
+{
+  auto options = shell_options(false, false);
+  options.append_parameter_override("publish_hz", 12.5);
+  EkfShellIo io(options);
+  for (std::int64_t now_ms = 10; now_ms <= 400; now_ms += 10) {
+    io.tick(now_ms * 1'000'000);
+  }
+  std::vector<std::int64_t> stamps_ms;
+  for (const auto & odom : io.odometry) {
+    stamps_ms.push_back(rclcpp::Time(odom.header.stamp).nanoseconds() / 1'000'000);
+  }
+  EXPECT_EQ(stamps_ms, (std::vector<std::int64_t>{80, 160, 240, 320, 400}));
+}
+
+// A replay that starts again sends the clock back. The node must not wait for the old time.
+TEST_F(EkfShellTest, ContinuesWhenTheClockGoesBack)
+{
+  EkfShellIo io(false, false);
+  constexpr double kAccel = 2.0;
+  Imu imu;
+  imu.linear_acceleration.x = kAccel;
+  io.imu->publish(imu);
+  for (std::int64_t now_ms = 50; now_ms <= 1000; now_ms += 50) {
+    io.tick(now_ms * 1'000'000);
+  }
+  ASSERT_FALSE(io.odometry.empty());
+  io.odometry.clear();
+  for (std::int64_t now_ms = 100; now_ms <= 500; now_ms += 50) {
+    io.tick(now_ms * 1'000'000);
+  }
+
+  ASSERT_FALSE(io.odometry.empty());
+  const auto & first = io.odometry.front();
+  const auto & last = io.odometry.back();
+  const double first_s = rclcpp::Time(first.header.stamp).seconds();
+  const double last_s = rclcpp::Time(last.header.stamp).seconds();
+  // Two periods after the jump at most.
+  EXPECT_LE(first_s, 0.2);
+  EXPECT_DOUBLE_EQ(last_s, 0.5);
+  EXPECT_NEAR(
+    last.twist.twist.linear.x - first.twist.twist.linear.x, kAccel * (last_s - first_s), 1e-9);
 }
 
 // On the car, the node uses the system clock, which is far from 0. Simulated time is 0 while the
