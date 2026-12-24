@@ -34,7 +34,8 @@ reviewed it. These points are open:
 
 - The age limit. [#200](https://github.com/LonghornRacingElectric/lhre/issues/200)
   picks it ([the age limit](#the-age-limit)).
-- The CAN message for Go, the mission, the fault and the mission reset.
+- The [CAN message](#what-the-can-message-must-carry) for Go, the mission, the fault
+  and the mission reset.
 - The telemetry team's agreement to
   [pairing with GitHub sign-in](#pairing-with-github-sign-in).
 
@@ -326,6 +327,10 @@ BEVO starts in `STOPPED`. `STOPPED` is the latch.
   [stops the car](#a-go-that-starts-no-drive) after `go_ms`. Then arm and press Go
   again. BEVO also latches at a drive after the Go is
   [used up](#a-car-that-drives-without-a-go).
+- **The feed goes on after a run.** In `FINISHED` and `EMERGENCY`, BEVO stays in `GO`
+  until a person presses Stop. An open relay is an emergency brake, and we do not
+  want one at the end of each good run. If the car starts to drive again in that
+  time, BEVO latches with `NO_GO`.
 - **Arm does not reset the mission.** After a Stop, `mission_manager` stays in
   `EMERGENCY` until it gets a reset. Version 1 has no command for that. In the
   simulation, a person sends the reset. How the car gets it is still a
@@ -430,8 +435,10 @@ but for less than `max_age_ms`, also causes this.
   stays invisible.
 - **The sense line needs a filter.** A contact can bounce when it closes. Without a
   filter, a bounce can look like an opening, and the Arm ends.
-- **ELC must say what the sense line measures.** If it measures the full relay
-  chain, each other stop in that chain also latches BEVO. That is safe.
+- **ELC must say what the sense line measures.** It must measure this relay alone. If
+  it measures the full relay chain, each other stop in that chain also latches BEVO.
+  That is safe, but another open stop can then hide a relay that
+  [does not open](#a-relay-that-does-not-open).
 
 ## A relay that does not close
 
@@ -711,6 +718,22 @@ the end's own monotonic clock. No record needs a common clock.
 
 Match the two logs by `session` and `seq`.
 
+## What the CAN message must carry
+
+This is a request to the telemetry team and ELC. Nothing of it exists yet.
+
+| Direction | Content | Reason |
+| --- | --- | --- |
+| BEVO to the Orin | Each accepted Go, once | A repeat could start the car at a later `READY` |
+| Orin to BEVO | The mission, at each change and also at a steady rate | The checks of Arm, Go and each drive need it. The steady rate shows that the Orin is not silent |
+| Orin to BEVO | **A drive counter.** It adds 1 each time that the mission changes to `DRIVING` | If the reports stop for some time, BEVO cannot see that the car stopped and started again. The counter shows it. Then the second drive can latch with `NO_GO` |
+| Orin to BEVO | The fault | The phone shows it |
+| Relay sense to BEVO | The relay, and each opening since the last report | A short opening must also latch |
+
+- Start the drive counter at a random number each time that `mission_manager`
+  starts. A restart then also changes it.
+- Who sends the mission reset is still open.
+
 ## Who builds what
 
 | Part | Owner |
@@ -782,15 +805,13 @@ BEVO does not stop the car in these cases yet. We tried each one with the
 reference checker:
 
 - **The relay opens and closes again between two relay reports.** Nothing latches,
-  so the car can move again with no new Arm. The CAN message can prevent this if it
-  shows each opening in the next report.
-- **The mission becomes silent in `GO`.** The feed goes on, and BEVO cannot see a
-  second drive. A number in the CAN message that adds 1 at each drive would show it.
-- **The run ends.** The feed goes on in `FINISHED` and `EMERGENCY` until a person
-  presses Stop.
+  so the car can move again with no new Arm. The
+  [CAN message](#what-the-can-message-must-carry) can prevent this.
+- **The mission becomes silent during a drive.** The feed goes on, and BEVO cannot see
+  a second drive. The drive counter in the CAN message can prevent this.
 - **The relay read closed and then became silent, or BEVO restarted and the mission
-  is silent.** BEVO accepts an Arm, because "unknown" does not refuse. When the CAN
-  message exists, "unknown" can refuse an Arm.
+  is silent.** BEVO accepts an Arm, because "unknown" does not refuse. This stays
+  until the CAN message exists. After that, "unknown" can refuse an Arm.
 
 These points are also open:
 

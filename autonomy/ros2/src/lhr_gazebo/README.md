@@ -868,6 +868,9 @@ the checker stops it with `NO_GO`.
 The car must change to `DRIVING` at most 5 s after a Go, in real time. If it does not,
 the checker stops it with `GO_UNUSED`. No launch argument changes this time.
 
+The simulation has no relay, so the node reports it as unknown. The checks of the
+relay do nothing here.
+
 | Argument | Default | Meaning |
 | --- | --- | --- |
 | `phone_estop` | `false` | Start the node. The launch refuses it without `safety:=true` and `auto_go:=false` |
