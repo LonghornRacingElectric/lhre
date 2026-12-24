@@ -186,8 +186,8 @@ broker, Kafka, the database and Grafana.
    ```
 
    The old viewer continues to run, but it can refuse a new sign-in until step 7
-   ends. Then start the sign-in: `./server_devtool.sh up oauth2_proxy` from
-   `stack/`.
+   ends. Then start the sign-in: `./server_devtool.sh build oauth2_proxy` from
+   `stack/`. Do not use `up` here. It starts the core stack and not the proxy.
 6. Point the tunnel's route for `telemetry.lhre.org` at
    `http://localhost:4180`, for every path. Remove each route that goes
    directly to the viewer, Grafana or Mosquitto, on **every** hostname.
