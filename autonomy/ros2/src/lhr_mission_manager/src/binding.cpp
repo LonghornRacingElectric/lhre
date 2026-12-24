@@ -165,6 +165,7 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def_property_readonly("path_available", &MissionCore::path_available)
     .def_property_readonly("lap_complete", &MissionCore::lap_complete)
     .def_property_readonly("current_speed", &MissionCore::current_speed)
+    .def_property_readonly("odom_finite", &MissionCore::odom_finite)
     .def_property_readonly("pose", [](const MissionCore & self) { return pose_tuple(self.pose()); })
     .def_property_readonly(
       "start_pose", [](const MissionCore & self) { return pose_tuple(self.start_pose()); })

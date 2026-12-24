@@ -186,6 +186,10 @@ void MissionShell::on_odom(const nav_msgs::msg::Odometry::ConstSharedPtr & odom)
   const auto & q = odom->pose.pose.orientation;
   const auto & v = odom->twist.twist.linear;
   log(core_->on_odom(p.x, p.y, q.x, q.y, q.z, q.w, v.x, v.y));
+  if (!core_->odom_finite()) {
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), steady_clock_, 5000, "Ignored a NaN or an infinity in the odometry.");
+  }
 }
 
 void MissionShell::on_lap_complete(const std_msgs::msg::Bool::ConstSharedPtr & msg)

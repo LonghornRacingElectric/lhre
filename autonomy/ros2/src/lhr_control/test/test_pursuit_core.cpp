@@ -10,6 +10,8 @@
 #include <numbers>
 #include <optional>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "lhr_control/pursuit.hpp"
@@ -210,6 +212,81 @@ TEST(PursuitCore, RequiresFinitePositiveGeometryAndRate)
   c.control_hz = 0.0;
   EXPECT_THROW(PursuitCore{c}, std::invalid_argument);
   EXPECT_NO_THROW(PursuitCore{config()});
+}
+
+// The text of the core's error, or empty if it takes the parameters.
+std::string refusal(const PursuitConfig & c)
+{
+  try {
+    const PursuitCore core(c);
+  } catch (const std::invalid_argument & error) {
+    return error.what();
+  }
+  return {};
+}
+
+TEST(PursuitCore, RefusesEveryNonFiniteParameterByName)
+{
+  using Field = double PursuitConfig::*;
+  const std::vector<std::pair<std::string, Field>> fields{
+    {"lookahead_dist", &PursuitConfig::lookahead_dist},
+    {"lookahead_min", &PursuitConfig::lookahead_min},
+    {"lookahead_curvature_gain", &PursuitConfig::lookahead_curvature_gain},
+    {"max_steer", &PursuitConfig::max_steer},
+    {"wheelbase", &PursuitConfig::wheelbase},
+    {"control_hz", &PursuitConfig::control_hz},
+    {"path_timeout_sec", &PursuitConfig::path_timeout_sec},
+    {"a_lat_max", &PursuitConfig::a_lat_max},
+    {"v_min", &PursuitConfig::v_min},
+    {"v_max", &PursuitConfig::v_max},
+    {"kappa_eps", &PursuitConfig::kappa_eps},
+    {"max_accel", &PursuitConfig::max_accel},
+    {"max_decel", &PursuitConfig::max_decel}};
+  constexpr double kInf = std::numeric_limits<double>::infinity();
+  for (const auto & [name, field] : fields) {
+    for (const double value : {std::numeric_limits<double>::quiet_NaN(), kInf, -kInf}) {
+      auto c = config();
+      c.*field = value;
+      EXPECT_EQ(refusal(c).rfind("Set " + name + " to a finite ", 0), 0U) << name << " " << value;
+    }
+  }
+}
+
+TEST(PursuitCore, RefusesSpeedParametersThatFailOpen)
+{
+  using Field = double PursuitConfig::*;
+  for (const Field field :
+       {&PursuitConfig::a_lat_max, &PursuitConfig::kappa_eps, &PursuitConfig::max_accel,
+        &PursuitConfig::max_decel}) {
+    for (const double value : {0.0, -3.0}) {
+      auto c = config();
+      c.*field = value;
+      EXPECT_FALSE(refusal(c).empty());
+    }
+  }
+  auto c = config();
+  c.v_min = 5.0;
+  c.v_max = 4.9;
+  EXPECT_EQ(refusal(c), "Require 0 <= v_min <= v_max.");
+  c.v_max = 5.0;
+  EXPECT_EQ(refusal(c), "");
+  c.v_min = -0.1;
+  EXPECT_EQ(refusal(c), "Require 0 <= v_min <= v_max.");
+}
+
+// Without the int64 guard on the window, idx - window overflows, which the
+// UBSan job reports.
+TEST(PursuitCore, TakesTheLargestAndSmallestCurvatureWindows)
+{
+  const auto path = circle_points(10.0);
+  for (const std::int64_t window :
+       {std::numeric_limits<std::int64_t>::max(), std::numeric_limits<std::int64_t>::min()}) {
+    for (const bool closed : {true, false}) {
+      for (const std::size_t index : {std::size_t{0}, std::size_t{50}, std::size_t{99}}) {
+        EXPECT_TRUE(std::isfinite(estimate_curvature(path, index, window, closed)));
+      }
+    }
+  }
 }
 
 class MissionGate : public ::testing::Test

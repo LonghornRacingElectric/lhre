@@ -16,6 +16,7 @@ from lhr_control.pursuit import PursuitConfig, PursuitCore
 from lhr_control.pursuit_node import PurePursuit
 from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry, Path
+import pytest
 import rclpy
 from rclpy.parameter import Parameter
 from std_msgs.msg import Bool, String
@@ -80,6 +81,12 @@ def test_parameters_reach_the_core():
     assert set(overrides) == {field.name for field in fields(PursuitConfig)}
     with node(**overrides) as pursuit:
         assert pursuit._core.config == PursuitConfig(**overrides)
+
+
+def test_a_non_finite_parameter_stops_the_node_at_startup():
+    with pytest.raises(ValueError, match='a_lat_max'):
+        with node(a_lat_max=math.nan):
+            pass
 
 
 def test_messages_reach_the_core_and_every_topic_is_published():

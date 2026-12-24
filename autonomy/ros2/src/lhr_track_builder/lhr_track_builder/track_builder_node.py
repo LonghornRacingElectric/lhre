@@ -36,6 +36,8 @@ def odom_pose(msg: Odometry) -> Tuple[float, float, float]:
     yaw = math.atan2(
         2.0 * (q.w * q.z + q.x * q.y),
         1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+    if not all(math.isfinite(value) for value in (q.x, q.y, q.z, q.w)):
+        yaw = math.nan  # atan2 of an infinity can be finite
     return msg.pose.pose.position.x, msg.pose.pose.position.y, yaw
 
 
@@ -114,6 +116,11 @@ class TrackBuilder(Node, TrackBuilderCore):
     def _on_timer(self):
         """Compute centerline and publish Path + debug markers."""
         midpoints = self.tick()
+        if not self.odom_finite:
+            self.get_logger().warning(
+                'Published no centerline: the odometry has a NaN or an infinity.',
+                throttle_duration_sec=5.0)
+            return
         if not midpoints:
             self._publish_path([], self.get_clock().now().to_msg())
             return

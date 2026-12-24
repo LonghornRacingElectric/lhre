@@ -5,6 +5,7 @@
 #include <cinttypes>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <rclcpp_components/register_node_macro.hpp>
 #include <stdexcept>
 #include <visualization_msgs/msg/marker.hpp>
@@ -96,7 +97,11 @@ std::int64_t cone_observations(
 std::array<double, 3> odom_pose(const Odometry & msg)
 {
   const auto & q = msg.pose.pose.orientation;
-  const double yaw = std::atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+  double yaw = std::atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+  if (!std::isfinite(q.x) || !std::isfinite(q.y) || !std::isfinite(q.z) || !std::isfinite(q.w)) {
+    // atan2 of an infinity can be finite.
+    yaw = std::numeric_limits<double>::quiet_NaN();
+  }
   return {msg.pose.pose.position.x, msg.pose.pose.position.y, yaw};
 }
 
@@ -238,9 +243,15 @@ void TrackBuilderShell::on_odom(const Odometry::ConstSharedPtr & msg)
   core_.odom(x, y, yaw);
 }
 
-Path TrackBuilderShell::publish_centerline()
+std::optional<Path> TrackBuilderShell::publish_centerline()
 {
   const auto points = core_.tick();
+  if (!core_.odom_finite()) {
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), steady_clock_, 5000,
+      "Published no centerline: the odometry has a NaN or an infinity.");
+    return std::nullopt;
+  }
   const auto published_at = get_clock()->now();
   const builtin_interfaces::msg::Time stamp = published_at;
   auto path = make_path(points, stamp, config_.frame_id);

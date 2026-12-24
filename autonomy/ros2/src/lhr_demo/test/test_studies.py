@@ -2,11 +2,16 @@
 
 import math
 
-from lhr_demo.studies import StudyProbe
+from lhr_demo.studies import speed_limits, StudyProbe
 from nav_msgs.msg import Odometry
 import pytest
 import rclpy
 from visualization_msgs.msg import Marker, MarkerArray
+
+
+@pytest.mark.parametrize('v_max, v_min', [(4.0, 2.0), (2.0, 2.0), (1.5, 1.5)])
+def test_a_slow_study_lowers_v_min_too(v_max, v_min):
+    assert speed_limits(v_max) == {'v_max': v_max, 'v_min': v_min}
 
 
 def test_probe_requires_full_forward_lap_and_counts_stops_and_offtrack():

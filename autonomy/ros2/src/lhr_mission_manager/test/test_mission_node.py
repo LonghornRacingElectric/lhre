@@ -10,6 +10,7 @@ Not rerun on the C++ core (test_cpp_core.py): the shell has its own gtests.
 from contextlib import contextmanager
 from itertools import permutations
 import math
+from unittest.mock import Mock
 
 from geometry_msgs.msg import PoseStamped
 from lhr_mission_manager.mission_core import MissionConfig, Note, yaw_from_quaternion
@@ -78,6 +79,24 @@ def test_odometry_reaches_the_core_field_by_field():
         manager._odom_cb(msg)
         assert manager._core.pose == (12.5, -3.25, yaw_from_quaternion(*Q))
         assert manager._core.current_speed == 5.0
+
+
+def test_a_nan_is_ignored_with_a_throttled_warning():
+    good, bad = Odometry(), Odometry()
+    good.pose.pose.position.x = 12.5
+    good.twist.twist.linear.x = 3.0
+    bad.pose.pose.position.x = math.nan
+    bad.twist.twist.linear.x = math.nan
+    with node() as manager:
+        logger = Mock()
+        manager.get_logger = lambda: logger
+        manager._odom_cb(good)
+        logger.warning.assert_not_called()
+        manager._odom_cb(bad)
+        assert manager._core.pose[0] == 12.5
+        assert manager._core.current_speed == 3.0
+        logger.warning.assert_called_once()
+        assert logger.warning.call_args.kwargs == {'throttle_duration_sec': 5.0}
 
 
 def test_layout_reaches_the_core_field_by_field():

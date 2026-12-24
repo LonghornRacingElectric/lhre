@@ -107,6 +107,10 @@ class MissionManager(Node):
         p, q = msg.pose.pose.position, msg.pose.pose.orientation
         v = msg.twist.twist.linear
         self._log(self._core.on_odom(p.x, p.y, q.x, q.y, q.z, q.w, v.x, v.y))
+        if not self._core.odom_finite:
+            self.get_logger().warning(
+                'Ignored a NaN or an infinity in the odometry.',
+                throttle_duration_sec=5.0)
 
     def _lap_complete_cb(self, msg: Bool):
         self._core.on_lap_complete(msg.data)

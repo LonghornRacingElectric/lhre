@@ -89,8 +89,10 @@ struct PursuitCommand
 class PursuitCore
 {
 public:
-  // Throws std::invalid_argument unless wheelbase, max_steer and control_hz
-  // are finite and positive.
+  // Throws std::invalid_argument, with the parameter's name, for a NaN or an
+  // infinity in any parameter. wheelbase, max_steer, control_hz, a_lat_max,
+  // kappa_eps, max_accel and max_decel must be positive. The speeds must obey
+  // 0 <= v_min <= v_max.
   explicit PursuitCore(const PursuitConfig & config);
 
   void centerline(std::span<const Point> points, std::int64_t stamp_ns);
