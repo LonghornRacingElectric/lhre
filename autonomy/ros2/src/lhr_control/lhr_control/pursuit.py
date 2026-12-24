@@ -65,7 +65,7 @@ class PursuitTarget:
 
 @dataclass(frozen=True, slots=True)
 class PursuitCommand:
-    """One drive command. A stop has no target."""
+    """One drive command. A stop has no target and holds the last steering angle."""
 
     speed: float
     steering_angle: float
@@ -209,6 +209,7 @@ class PursuitCore:
         self._have_odom = False
         self._ld = config.lookahead_dist
         self._v_prev = 0.0
+        self._last_steer = 0.0
         self._mission_status = ''  # empty means no manager: run freely
         self._mission_complete = False
         self._non_finite_input = ''
@@ -342,6 +343,7 @@ class PursuitCore:
             floor = c.v_min if c.closed_path else 0.0
             v_cmd = max(floor, min(c.v_max, self._v_prev + dv))
         self._v_prev = v_cmd
+        self._last_steer = steer
         return PursuitCommand(v_cmd, steer, PursuitTarget(gx, gy, kappa))
 
     def _first_non_finite_input(self) -> str:
@@ -355,4 +357,6 @@ class PursuitCore:
 
     def _stop(self) -> PursuitCommand:
         self._v_prev = 0.0
-        return PursuitCommand(0.0, 0.0)
+        # The car still rolls after a stop. In a corner, straight wheels would
+        # take it over the outside cones (#606).
+        return PursuitCommand(0.0, self._last_steer)

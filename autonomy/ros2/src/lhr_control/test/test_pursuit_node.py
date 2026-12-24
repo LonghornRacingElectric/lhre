@@ -126,8 +126,10 @@ def test_messages_reach_the_core_and_every_topic_is_published():
         assert pursuit._cmd_pub.messages[-1].drive.speed == 0.0
         pursuit._status_cb(String(data='READY'))
         pursuit._control_loop()
-        stop = pursuit._cmd_pub.messages[-1].drive
-        assert stop.speed == stop.steering_angle == 0.0
+        brake, stop = (message.drive for message in pursuit._cmd_pub.messages[-2:])
+        assert stop.speed == 0.0
+        # A stop holds the last steering angle.
+        assert stop.steering_angle == brake.steering_angle != 0.0
         # A stop publishes no goal point.
         assert len(pursuit._la_pub.messages) == 2
 
