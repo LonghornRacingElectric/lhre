@@ -75,6 +75,15 @@ def test_arming_edge_fires_once_per_arming():
     assert edges == [False, True, False, False, False, True]
 
 
+def test_a_reset_while_armed_is_not_a_new_arming():
+    # A new arming centres a new fence, so a reset must not look like one.
+    latch = SafetyLatch()
+    assert latch.step(Fault.NONE, 'DRIVING').newly_armed
+    latch.step(Fault.CMD_STALE, 'DRIVING')
+    latch.reset()
+    assert not latch.step(Fault.NONE, 'DRIVING').newly_armed
+
+
 # --- A dead mission_manager through the monitor and the latch together (#127) ---
 
 CFG = SafetyConfig(wheelbase_m=1.5494, max_speed_mps=15.0)

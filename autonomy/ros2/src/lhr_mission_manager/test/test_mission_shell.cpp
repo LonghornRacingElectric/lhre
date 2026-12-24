@@ -1,7 +1,8 @@
 // The shell: the node's parameters (names, types, defaults), the topics it
 // subscribes to under each mission, message decoding, and handlers through
-// to a published tick. Nothing spins an executor or waits
-// on discovery. use_sim_time with no /clock holds the node's time at zero.
+// to a tick. use_sim_time with no /clock holds the node's time at zero. The
+// MissionShellIo tests run the node on its topics. No test waits on
+// discovery.
 #include <gtest/gtest.h>
 #include <rcl/time.h>
 
@@ -9,13 +10,18 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <rclcpp/rclcpp.hpp>
+#include <rosgraph_msgs/msg/clock.hpp>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "lhr_mission_manager/mission_shell.hpp"
@@ -180,6 +186,24 @@ TEST_F(MissionShellTest, SubscribesToTheHeartbeatAndLayoutOnlyWhenTheyMatter)
   EXPECT_EQ(topics(MissionShell(sim_time({{"mission", "skidpad"}}))), skidpad);
 }
 
+TEST_F(MissionShellTest, SubscribesReliably)
+{
+  // lhr_metrics sends a lap once, and the operator sends a go or a reset once. A best-effort
+  // subscription can lose them.
+  const MissionShell shell(sim_time({{"mission", "skidpad"}, {"require_safety_heartbeat", true}}));
+  for (const auto & name : shell.subscribed_topics()) {
+    int found = 0;
+    for (const auto & endpoint : shell.get_subscriptions_info_by_topic(name)) {
+      if (endpoint.node_name() == shell.get_name()) {
+        ++found;
+        EXPECT_EQ(endpoint.qos_profile().reliability(), rclcpp::ReliabilityPolicy::Reliable)
+          << name;
+      }
+    }
+    EXPECT_GE(found, 1) << name;
+  }
+}
+
 TEST(PythonFloat, WritesDoublesAsPythonsStrDoes)
 {
   const std::vector<std::pair<double, std::string>> cases = {
@@ -308,6 +332,21 @@ TEST_F(MissionShellTest, LayoutReachesTheCoreFieldByField)
   EXPECT_EQ(shell.core().skidpad_layout()->y, 20.0);
   EXPECT_EQ(shell.core().skidpad_layout()->yaw, yaw_of(q));
 }
+
+// Four different components, so that a swapped field changes the heading. The
+// rotation matrix turns the x axis to (4, 28, -10) / 30: a heading of atan(7),
+// along (1, 7) / sqrt(50).
+geometry_msgs::msg::Quaternion tilted()
+{
+  const double scale = 1.0 / std::sqrt(30.0);
+  geometry_msgs::msg::Quaternion q;
+  q.x = scale;
+  q.y = 2.0 * scale;
+  q.z = 3.0 * scale;
+  q.w = 4.0 * scale;
+  return q;
+}
+const double kTiltedYaw = std::atan(7.0);
 
 TEST_F(MissionShellTest, HandlersReachTheCoreAndTheTickDecides)
 {
@@ -445,13 +484,231 @@ TEST_F(MissionShellTest, LayoutDecodesPositionAndYaw)
   auto layout = std::make_shared<geometry_msgs::msg::PoseStamped>();
   layout->pose.position.x = 12.0;
   layout->pose.position.y = -40.0;
-  layout->pose.orientation.z = std::sin(1.1);
-  layout->pose.orientation.w = std::cos(1.1);
+  layout->pose.orientation = tilted();
   shell.on_layout(layout);
   ASSERT_TRUE(shell.core().skidpad_layout());
   EXPECT_EQ(shell.core().skidpad_layout()->x, 12.0);
   EXPECT_EQ(shell.core().skidpad_layout()->y, -40.0);
-  EXPECT_NEAR(shell.core().skidpad_layout()->yaw, 2.2, 1e-12);
+  EXPECT_NEAR(shell.core().skidpad_layout()->yaw, kTiltedYaw, 1e-12);
+}
+
+constexpr char kPrefix[] = "/mission_shell_test";
+
+std::string topic(const char * name) { return std::string(kPrefix) + name; }
+
+// What the node publishes at one tick: the status, the completion and the plot number.
+using Output = std::tuple<std::string, bool, float>;
+const Output kOff{"OFF", false, 0.0F};
+const Output kReady{"READY", false, 1.0F};
+const Output kDriving{"DRIVING", false, 2.0F};
+const Output kBraking{"DRIVING", true, 2.0F};
+const Output kFinished{"FINISHED", true, 3.0F};
+const Output kEmergency{"EMERGENCY", false, 4.0F};
+
+// The real node and a peer on its topics, on sim time. Both use intra-process messages, so
+// spin_all() delivers everything without a wait for DDS discovery.
+class MissionShellIo
+{
+public:
+  explicit MissionShellIo(std::vector<rclcpp::Parameter> overrides)
+  : peer_(std::make_shared<rclcpp::Node>(
+      "mission_shell_test_peer",
+      rclcpp::NodeOptions{}.use_global_arguments(false).use_intra_process_comms(true)))
+  {
+    go = peer_->create_publisher<std_msgs::msg::Bool>(topic("/lhr/mission/go"), 10);
+    emergency = peer_->create_publisher<std_msgs::msg::Bool>(topic("/lhr/mission/emergency"), 10);
+    reset = peer_->create_publisher<std_msgs::msg::Bool>(topic("/lhr/mission/reset"), 10);
+    lap = peer_->create_publisher<std_msgs::msg::Bool>(topic("/lhr/metrics/lap_complete"), 10);
+    centerline = peer_->create_publisher<nav_msgs::msg::Path>(topic("/lhr/track/centerline"), 10);
+    odometry = peer_->create_publisher<nav_msgs::msg::Odometry>(topic("/lhr/vehicle/odom"), 10);
+    heartbeat = peer_->create_publisher<std_msgs::msg::UInt32>(topic("/lhr/safety/heartbeat"), 10);
+    layout_ = peer_->create_publisher<geometry_msgs::msg::PoseStamped>(
+      topic("/lhr/skidpad/layout"), rclcpp::QoS(1).reliable().transient_local());
+    clock_ =
+      peer_->create_publisher<rosgraph_msgs::msg::Clock>(topic("/clock"), rclcpp::ClockQoS());
+    status_sub_ = peer_->create_subscription<std_msgs::msg::String>(
+      topic("/lhr/mission/status"), 10,
+      [this](const std_msgs::msg::String & msg) { status_.push_back(msg); });
+    complete_sub_ = peer_->create_subscription<std_msgs::msg::Bool>(
+      topic("/lhr/mission/complete"), 10,
+      [this](const std_msgs::msg::Bool & msg) { complete_.push_back(msg); });
+    state_num_sub_ = peer_->create_subscription<std_msgs::msg::Float32>(
+      topic("/lhr/debug/mission_state"), 10,
+      [this](const std_msgs::msg::Float32 & msg) { state_num_.push_back(msg); });
+    // The planner can publish its latched layout before this node starts.
+    geometry_msgs::msg::PoseStamped layout;
+    layout.pose.position.x = 12.0;
+    layout.pose.position.y = -40.0;
+    layout.pose.orientation = tilted();
+    layout_->publish(layout);
+    shell_ = std::make_shared<MissionShell>(options(std::move(overrides)));
+    executor_.add_node(shell_);
+    executor_.add_node(peer_);
+  }
+
+  template <typename MessageT>
+  void send(rclcpp::Publisher<MessageT> & publisher, const MessageT & msg)
+  {
+    publisher.publish(msg);
+    executor_.spin_all(std::chrono::nanoseconds{0});
+  }
+
+  // Moves the clock to a tick of the timer. The node must publish on each topic once, and only at
+  // a tick.
+  Output tick(std::int64_t now_ms)
+  {
+    send(*clock_, rosgraph_msgs::msg::Clock().set__clock(rclcpp::Time(now_ms * 1'000'000)));
+    const auto only = [now_ms](auto & messages) {
+      EXPECT_EQ(messages.size(), 1U) << "at " << now_ms << " ms";
+      messages.resize(1);
+      const auto data = messages.front().data;
+      messages.clear();
+      return data;
+    };
+    return {only(status_), only(complete_), only(state_num_)};
+  }
+
+  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr go;
+  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr emergency;
+  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr reset;
+  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr lap;
+  rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr centerline;
+  rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odometry;
+  rclcpp::Publisher<std_msgs::msg::UInt32>::SharedPtr heartbeat;
+
+private:
+  static rclcpp::NodeOptions options(std::vector<rclcpp::Parameter> overrides)
+  {
+    overrides.emplace_back("use_sim_time", true);
+    rclcpp::NodeOptions result;
+    result.parameter_overrides(overrides);
+    result.use_global_arguments(false).use_intra_process_comms(true).use_clock_thread(false);
+    std::vector<std::string> args{"--ros-args"};
+    for (const char * name :
+         {"/clock", "/lhr/mission/go", "/lhr/mission/emergency", "/lhr/mission/reset",
+          "/lhr/track/centerline", "/lhr/vehicle/odom", "/lhr/metrics/lap_complete",
+          "/lhr/safety/heartbeat", "/lhr/skidpad/layout", "/lhr/mission/status",
+          "/lhr/mission/complete", "/lhr/debug/mission_state"}) {
+      args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
+    }
+    result.arguments(args);
+    return result;
+  }
+
+  rclcpp::Node::SharedPtr peer_;
+  std::shared_ptr<MissionShell> shell_;
+  rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr layout_;
+  rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr status_sub_;
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr complete_sub_;
+  rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr state_num_sub_;
+  std::vector<std_msgs::msg::String> status_;
+  std::vector<std_msgs::msg::Bool> complete_;
+  std::vector<std_msgs::msg::Float32> state_num_;
+  rclcpp::executors::SingleThreadedExecutor executor_;
+};
+
+TEST_F(MissionShellTest, DrivesAnAutocrossLapFromTopicsOnTheSimClock)
+{
+  // No tick is on a limit: READY after 150 ms of heartbeats, DRIVING after 150 ms of READY.
+  MissionShellIo io(
+    {{"status_hz", 20.0},
+     {"ready_hold_sec", 0.12},
+     {"require_safety_heartbeat", true},
+     {"safety_settle_s", 0.12}});
+  io.send(*io.centerline, *path(4));
+  // The heartbeat goes on for the whole drive: a gap over 250 ms is an emergency.
+  const auto expect = [&io](int ms, const auto & expected) {
+    EXPECT_EQ(io.tick(ms), expected) << ms << " ms";
+    io.send(*io.heartbeat, std_msgs::msg::UInt32());
+  };
+  for (const int ms : {50, 100, 150}) {
+    expect(ms, kOff);
+  }
+  for (const int ms : {200, 250, 300}) {
+    expect(ms, kReady);
+  }
+  expect(350, kDriving);
+  io.send(*io.odometry, *odom(1.0, 2.0, 0.5, 5.0));
+  io.send(*io.lap, *flag(true));
+  expect(400, kBraking);
+  io.send(*io.odometry, *odom(1.0, 2.0, 0.5, 0.4));
+  expect(450, kFinished);
+}
+
+TEST_F(MissionShellTest, ObeysTheGoEmergencyAndResetTopics)
+{
+  MissionShellIo io({{"auto_go", false}, {"ready_hold_sec", 0.0}});
+  io.send(*io.centerline, *path(1));
+  EXPECT_EQ(io.tick(100), kReady);
+  EXPECT_EQ(io.tick(200), kReady);
+  io.send(*io.go, *flag(true));
+  EXPECT_EQ(io.tick(300), kDriving);
+  io.send(*io.emergency, *flag(true));
+  EXPECT_EQ(io.tick(400), kEmergency);
+  EXPECT_EQ(io.tick(500), kEmergency);
+  io.send(*io.reset, *flag(true));
+  EXPECT_EQ(io.tick(600), kOff);
+}
+
+TEST_F(MissionShellTest, AccelerationEnds75Point3MetresAlongTheStartHeading)
+{
+  MissionShellIo io({{"mission", "acceleration"}, {"ready_hold_sec", 0.0}});
+  // A heading 1 degree off reads 75.31 m as less than 75.30 m.
+  const auto drive_to = [&io](double metres, double speed) {
+    auto msg = *odom(3.0 + metres / std::sqrt(50.0), -2.0 + 7.0 * metres / std::sqrt(50.0), 0, 0);
+    msg.pose.pose.orientation = tilted();
+    msg.twist.twist.linear.x = 0.6 * speed;
+    msg.twist.twist.linear.y = 0.8 * speed;
+    io.send(*io.odometry, msg);
+  };
+  io.send(*io.centerline, *path(1));
+  drive_to(0.0, 0.0);
+  EXPECT_EQ(io.tick(100), kReady);
+  EXPECT_EQ(io.tick(200), kDriving);
+  drive_to(75.29, 20.0);
+  EXPECT_EQ(io.tick(300), kDriving);
+  drive_to(75.31, 20.0);
+  EXPECT_EQ(io.tick(400), kBraking);
+  // A correction of the position estimate must not release the brakes.
+  drive_to(75.2, 20.0);
+  EXPECT_EQ(io.tick(500), kBraking);
+  drive_to(100.0, 0.6);
+  EXPECT_EQ(io.tick(600), kBraking);
+  drive_to(100.0, 0.4);
+  EXPECT_EQ(io.tick(700), kFinished);
+}
+
+TEST_F(MissionShellTest, SkidpadCompletesOnTheFourthLapInTheLatchedLayout)
+{
+  MissionShellIo io({{"mission", "skidpad"}, {"ready_hold_sec", 0.0}});
+  // A layout-frame pose in the map: the layout is at (12, -40) with a heading of atan(7).
+  const auto drive_to = [&io](double x, double y, double yaw) {
+    const double c = 1.0 / std::sqrt(50.0);
+    const double s = 7.0 / std::sqrt(50.0);
+    io.send(
+      *io.odometry, *odom(12.0 + c * x - s * y, -40.0 + s * x + c * y, yaw + kTiltedYaw, 5.0));
+  };
+  io.send(*io.centerline, *path(1));
+  EXPECT_EQ(io.tick(100), kReady);
+  EXPECT_EQ(io.tick(200), kDriving);
+  constexpr double kPi = std::numbers::pi;
+  constexpr double kRadius = 9.125;  // the middle of the lane (D.10.1)
+  drive_to(0.0, -1.0, kPi / 2.0);
+  drive_to(0.0, 1.0, kPi / 2.0);
+  int now_ms = 200;
+  int step = 0;
+  for (const double side : {1.0, 1.0, -1.0, -1.0}) {
+    for (int i = 1; i <= 12; ++i) {
+      const double turned = 2.0 * kPi * i / 12.0 + 0.1;
+      drive_to(
+        side * kRadius * (1.0 - std::cos(turned)), kRadius * std::sin(turned),
+        kPi / 2.0 - side * turned);
+      now_ms += 100;
+      ++step;
+      EXPECT_EQ(io.tick(now_ms), step < 48 ? kDriving : kBraking) << "step " << step;
+    }
+  }
 }
 
 }  // namespace
