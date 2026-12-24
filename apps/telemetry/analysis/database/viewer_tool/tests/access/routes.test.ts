@@ -106,7 +106,7 @@ const OPEN: Record<string, string> = {
   "query/route.ts POST": "Reads data through the query gateway. Scripts also call it with QUERY_API_TOKEN.",
   "motec/export/route.ts POST": "Builds a download from stored data. It changes nothing that others see.",
   "motec/live/export-lap/route.ts POST": "Builds a download of one lap. It changes nothing that others see.",
-  "motec/live/presence/route.ts POST": "Every trackside client sends its heartbeat here. The force action checks trackside.lead.",
+  "motec/live/presence/route.ts POST": "Every trackside client sends its heartbeat here. The force action checks trackside.lead. The others check the person (tests/trackside/presence.test.ts).",
 };
 
 it("checks a permission in every write route that is not on the open list", () => {

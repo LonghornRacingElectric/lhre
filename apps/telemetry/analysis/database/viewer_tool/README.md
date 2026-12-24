@@ -207,7 +207,7 @@ every page. Only the routes that write check the matrix.
 | `car.send` | Change the race plan, the dash messages and the dash layouts. These reach the car. | `telemetry` team |
 | `buffer.reset` | Empty the Kafka message buffers of the live pages (`/api/reset-buffer`). | `telemetry` team |
 | `classifier.edit` | Change the thresholds of the car status classifier (`/api/car-status/config`). | `telemetry` team |
-| `trackside.lead` | Take control of a live session from its leader at once. | `telemetry` team |
+| `trackside.lead` | Take control of a live session from its leader at once. Without it, a person can [ask the leader](src/lib/trackside/README.md). | `telemetry` team |
 | `driveday.edit` | Change drive days, events, laps, tracks, track mapping, LogSync files and the other analysis data. | Every member |
 | `access.manage` | Change the matrix at `/admin/access`. | `telemetry` team, always |
 

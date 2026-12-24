@@ -111,6 +111,6 @@ it("lets only a person with trackside.lead force leadership of a live session", 
       method: "POST", headers, body: JSON.stringify({ clientId, action }),
     }))).json();
   await post("first", undefined, member);
-  expect(await post("second", "force", member)).toMatchObject({ role: "mirror", leader: "first" });
-  expect(await post("second", "force", admin)).toMatchObject({ role: "leader", leader: "second" });
+  expect(await post("second", "force", member)).toMatchObject({ role: "mirror", leader: "driver/first" });
+  expect(await post("second", "force", admin)).toMatchObject({ role: "leader", leader: "lead/second" });
 });

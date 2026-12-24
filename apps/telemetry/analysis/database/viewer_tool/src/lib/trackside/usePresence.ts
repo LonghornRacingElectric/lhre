@@ -33,8 +33,12 @@ export interface Presence {
   denyLeader: (target: string) => void;
   /** Seize leadership at once. The server ignores it without trackside.lead. */
   forceLeader: () => void;
-  /** Session starter reclaim: instantly seize leadership on rejoin. Gated
-   *  client-side by sessionInfo.starterId === clientId. */
+  /** Tell the server that this leader started a new session. */
+  startSession: (session: string) => void;
+  /** The id of the live session that this person started, on any of their computers. */
+  startedSession: string | null;
+  /** Session starter reclaim: instantly seize leadership on rejoin. The server
+   *  ignores it from a person who did not start the session. */
   claimAsStarter: () => void;
   /** Leader locked to one client: no auto-hop while its phone sleeps. */
   locked: boolean;
@@ -60,9 +64,9 @@ function getClientId(): string {
 }
 
 export function usePresence(enabled: boolean): Presence {
-  const [s, setS] = useState<Omit<Presence, 'requestLeader' | 'grantLeader' | 'denyLeader' | 'setName' | 'forceLeader' | 'claimAsStarter' | 'lockLeader' | 'unlockLeader' | 'takeLeader'>>({
+  const [s, setS] = useState<Omit<Presence, 'requestLeader' | 'grantLeader' | 'denyLeader' | 'setName' | 'forceLeader' | 'startSession' | 'claimAsStarter' | 'lockLeader' | 'unlockLeader' | 'takeLeader'>>({
     role: 'connecting', isMirror: false, clients: 1, max: 3, leader: null, clientId: '', name: '', requests: [], requested: false,
-    locked: false, leaderName: '', leaderAway: false,
+    locked: false, leaderName: '', leaderAway: false, startedSession: null,
   });
   const stopRef = useRef(false);
   const idRef = useRef('');
@@ -83,6 +87,7 @@ export function usePresence(enabled: boolean): Presence {
       locked: !!j.locked,
       leaderName: typeof j.leaderName === 'string' ? j.leaderName : '',
       leaderAway: !!j.leaderAway,
+      startedSession: typeof j.startedSession === 'string' ? j.startedSession : null,
     });
   }, []);
 
@@ -130,10 +135,11 @@ export function usePresence(enabled: boolean): Presence {
   const grantLeader = useCallback((target: string) => { void post({ action: 'grant', target }); }, [post]);
   const denyLeader = useCallback((target: string) => { void post({ action: 'deny', target }); }, [post]);
   const forceLeader = useCallback(() => { void post({ action: 'force' }); }, [post]);
+  const startSession = useCallback((session: string) => { void post({ action: 'start', session }); }, [post]);
   const claimAsStarter = useCallback(() => { void post({ action: 'claim_starter' }); }, [post]);
   const lockLeader = useCallback(() => { void post({ action: 'lock' }); }, [post]);
   const unlockLeader = useCallback(() => { void post({ action: 'unlock' }); }, [post]);
   const takeLeader = useCallback(() => { void post({ action: 'take' }); }, [post]);
 
-  return { ...s, setName, requestLeader, grantLeader, denyLeader, forceLeader, claimAsStarter, lockLeader, unlockLeader, takeLeader };
+  return { ...s, setName, requestLeader, grantLeader, denyLeader, forceLeader, startSession, claimAsStarter, lockLeader, unlockLeader, takeLeader };
 }

@@ -13,12 +13,18 @@
 // stays a mirror. If the locked leader is away (silent > TTL), any client can
 // explicitly TAKE control; unlock returns to the hop-on-leave behaviour.
 //
+// WHO: a browser makes its own clientId, and each client can read the leader's.
+// So the server puts the person's login in front of it. A request can then act
+// only as a client of the person who sent it.
+//
 // State is in-process (single `next start` instance) — fine for a trackside box.
 // Clients heartbeat ~every 4s; a client is dropped after TTL_MS of silence.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
+import { accessUser } from "@/lib/access";
+import { readStarter, writeStarter } from "@/lib/trackside/sessionCache";
 import { refusal } from "@/lib/withPermission";
 
 type Client = { id: string; firstSeen: number; lastSeen: number; name: string };
@@ -51,7 +57,7 @@ function leaderId(): string | null {
   return leader?.id ?? null;
 }
 
-function snapshot(clientId: string, now: number) {
+function snapshot(clientId: string, now: number, startedSession: string | null) {
   const leader = leaderId();
   const isLeader = leader === clientId;
   return {
@@ -67,20 +73,26 @@ function snapshot(clientId: string, now: number) {
     leaderName: (leader && clients.get(leader)?.name) || '',
     // Locked leader silent > TTL — mirrors may take control.
     leaderAway: state.locked && away(leader ? clients.get(leader) : undefined, now),
+    // The live session that this person started. They can take it back.
+    startedSession,
   };
 }
 
 export async function POST(req: NextRequest) {
-  const now = Date.now();
+  const user = accessUser(req.headers);
+  if (!user) return NextResponse.json({ error: "Sign in at https://telemetry.lhre.org." }, { status: 401 });
   const body = (await req.json().catch(() => ({}))) as {
     clientId?: string; name?: string; leave?: boolean;
-    action?: "request" | "grant" | "deny" | "force" | "claim_starter" | "lock" | "unlock" | "take";
-    target?: string;
+    action?: "request" | "grant" | "deny" | "force" | "start" | "claim_starter" | "lock" | "unlock" | "take";
+    target?: string; session?: string;
   };
-  const clientId = typeof body.clientId === "string" ? body.clientId : "";
-  if (!clientId) return NextResponse.json({ error: "clientId required" }, { status: 400 });
+  if (typeof body.clientId !== "string" || !body.clientId) return NextResponse.json({ error: "clientId required" }, { status: 400 });
+  const clientId = `${user.name}/${body.clientId}`;
   const name = (typeof body.name === "string" ? body.name : "").slice(0, 40);
+  const starter = await readStarter();
+  let startedSession = starter?.login === user.name ? starter.session : null;
 
+  const now = Date.now();
   prune(now);
 
   if (body.leave) {
@@ -132,14 +144,19 @@ export async function POST(req: NextRequest) {
   } else if (body.action === "take") {
     // Escape hatch for a locked leader whose phone died; the lock carries over.
     if (leaderAway) { state.designated = clientId; requests.delete(clientId); }
-  } else if (body.action === "claim_starter" && (!state.locked || leaderAway)) {
-    // The user who originally started the active session reclaims control on
-    // rejoin. The frontend gates this with sessionInfo.starterId ===
-    // clientId, so only that user's browser will fire it. We trust the action
-    // at trackside scale (no banking-grade auth needed here).
+  } else if (body.action === "start" && typeof body.session === "string") {
+    // The leader started a new session.
+    if (clientId === leader) {
+      startedSession = body.session;
+      await writeStarter({ session: startedSession, login: user.name })
+        .catch((error) => console.error("Cannot save who started the live session:", error));
+    }
+  } else if (body.action === "claim_starter" && startedSession && (!state.locked || leaderAway)) {
+    // The person who started the live session takes control back when they
+    // return, from any of their computers.
     state.designated = clientId;
     requests.delete(clientId);
   }
 
-  return NextResponse.json(snapshot(clientId, now));
+  return NextResponse.json(snapshot(clientId, now, startedSession));
 }

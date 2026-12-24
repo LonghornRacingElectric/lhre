@@ -2041,11 +2041,10 @@ function App() {
       metadata: { ...metadataDraft, driver: draft.driver.trim(), venue: draft.venue.trim(), event: draft.eventType, session: draft.name.trim() },
       plan: { targetLaps, targetEnergyKwh, soeCutoffCellV },
       setup: { ...driveDaySetup } as Record<string, string | number | boolean>,
-      // Stamp the starter so this user can reclaim leader on rejoin.
-      starterId: presence.clientId || undefined,
     };
     upsertSession(info);
     setSessionInfo(info);
+    presence.startSession(info.id); // So this person can take control back when they return.
     // Back the session with a drive_day record (status=2) so event flags + laps
     // persist to the classifier. Sequenced (end prior → create) so end-event
     // can't close the day we just made; async + resilient (session works regardless).
@@ -2740,7 +2739,7 @@ function App() {
   function isRestorableSession(saved: SavedSession | null | undefined): saved is SavedSession {
     // A session is restorable if there's ANY state worth restoring: a sessionInfo
     // (so the just-started session with no laps yet still comes back on reload,
-    // along with its drive-day setup, plan, and starterId), or accumulated lap /
+    // along with its drive-day setup and plan), or accumulated lap /
     // sample data. Earlier this required lap/sample data and would silently drop
     // a fresh session on reload — leaving the cone-flag row asking to "start a
     // session" again even though the user had just started one.
@@ -3956,7 +3955,7 @@ function App() {
               is back, but another client became leader while they were gone
               (their TTL expired). One-click reclaim instead of having to wait
               on the current leader to grant a transfer. */}
-          {isMirror && presence.clientId && sessionInfo?.starterId === presence.clientId && !starterReclaimDismissed ? (
+          {isMirror && sessionInfo && presence.startedSession === sessionInfo.id && !starterReclaimDismissed ? (
             <div className="resumeBanner">
               <span>
                 You started <strong>{sessionInfo.name}</strong> — take back control?

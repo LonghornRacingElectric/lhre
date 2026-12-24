@@ -15,4 +15,23 @@ up to 2 s late. Mirror tabs still poll every 2 s while the stream is down.
 The bus works because pm2 runs the viewer as one process. Do not run the
 viewer in pm2 cluster mode without a shared bus.
 
+One client leads the live session, and the other clients mirror it
+([`presence/route.ts`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/database/viewer_tool/src/app/api/motec/live/presence/route.ts)).
+A client is one browser of one person. The server names it
+`<GitHub login>/<clientId>`, so nobody can act as the client of another person.
+The lead moves to another client in these ways only:
+
+- The leader grants a request.
+- The leader leaves, or sends nothing for 12 s, and did not lock the lead. Then
+  the client that connected first leads.
+- The leader locked the lead and sends nothing for 12 s. Then each client can
+  take it.
+- A person with `trackside.lead` takes it. A lock does not stop them.
+- The person who started the session takes it back, from any of their computers.
+  A lock stops them while the leader is active.
+
+`starter.json`, next to the saved session, holds the person who started it.
+So this still works after a restart of the viewer. The clients themselves are in
+memory only. After a restart, the first client that connects leads.
+
 Tests run with `npm run test:driveday -- tests/trackside`.
