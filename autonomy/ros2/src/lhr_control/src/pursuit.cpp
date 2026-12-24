@@ -131,6 +131,15 @@ std::optional<Lookahead> lookahead_from(
   return Lookahead{index, path[index].x, path[index].y};
 }
 
+// The part of (dx, dy) in the direction from a to b, two different points.
+double along(const Point & a, const Point & b, double dx, double dy)
+{
+  const double step_x = b.x - a.x;
+  const double step_y = b.y - a.y;
+  const double length = python_hypot(step_x, step_y);
+  return dx * (step_x / length) + dy * (step_y / length);
+}
+
 bool all_finite(std::span<const Point> path) noexcept
 {
   return std::all_of(path.begin(), path.end(), [](const Point & point) {
@@ -271,6 +280,38 @@ std::optional<Lookahead> find_lookahead(
   return lookahead_from(path, closest_index(path, x, y), x, y, yaw, lookahead, closed);
 }
 
+double remaining_distance(std::span<const Point> path, std::size_t closest, double x, double y)
+{
+  if (closest >= path.size()) {
+    throw std::out_of_range("The closest index is past the end of the path.");
+  }
+  const Point & here = path[closest];
+  const double dx = here.x - x;
+  const double dy = here.y - y;
+  // A repeated point gives no direction, so look for one that is different.
+  const auto differs = [&here](const Point & p) { return p.x != here.x || p.y != here.y; };
+  const auto head = path.first(closest);
+  const auto tail = path.subspan(closest + 1);
+  const auto before = std::find_if(head.rbegin(), head.rend(), differs);
+  const auto after = std::find_if(tail.begin(), tail.end(), differs);
+  const bool has_before = before != head.rend();
+  const bool has_after = after != tail.end();
+  if (!has_before && !has_after) {
+    return python_hypot(dx, dy);
+  }
+  // How far the car is before the point on the step to it, and past the
+  // point on the step from it. The larger one is on the nearer step. Outside
+  // a corner, neither is positive.
+  const double to_go = has_before ? along(*before, here, dx, dy) : along(here, *after, dx, dy);
+  const double past = has_after ? -along(here, *after, dx, dy) : -along(*before, here, dx, dy);
+  const double gap = to_go > past ? std::max(0.0, to_go) : -std::max(0.0, past);
+  PythonSum steps;
+  for (std::size_t i = closest; i + 1 < path.size(); ++i) {
+    steps.add(python_hypot(path[i].x - path[i + 1].x, path[i].y - path[i + 1].y));
+  }
+  return std::max(0.0, gap + steps.result());
+}
+
 PursuitCore::PursuitCore(const PursuitConfig & config)
 : config_(validated(config)), dt_(1.0 / config_.control_hz), lookahead_(config_.lookahead_dist)
 {
@@ -329,15 +370,6 @@ std::string_view PursuitCore::first_non_finite_input() const noexcept
     return "previous_speed";
   }
   return {};
-}
-
-double PursuitCore::remaining_distance(std::size_t closest) const
-{
-  PythonSum along;
-  for (std::size_t i = closest; i + 1 < path_.size(); ++i) {
-    along.add(python_hypot(path_[i].x - path_[i + 1].x, path_[i].y - path_[i + 1].y));
-  }
-  return python_hypot(path_[closest].x - x_, path_[closest].y - y_) + along.result();
 }
 
 std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
@@ -411,7 +443,8 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
     double v_des = std::sqrt(c.a_lat_max / std::max(std::fabs(kappa), c.kappa_eps));
     v_des = std::max(c.v_min, std::min(c.v_max, v_des));
     if (!c.closed_path) {
-      v_des = std::min(v_des, std::sqrt(2.0 * c.max_decel * remaining_distance(closest)));
+      const double remaining = remaining_distance(path_, closest, x_, y_);
+      v_des = std::min(v_des, std::sqrt(2.0 * c.max_decel * remaining));
     }
     const double dv =
       std::max(-c.max_decel * dt_, std::min(c.max_accel * dt_, v_des - previous_speed_));

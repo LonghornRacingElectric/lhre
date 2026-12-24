@@ -22,7 +22,7 @@ import numpy as np
 
 
 # Recorded when `record:=true`. An explicit list rather than --all: the
-# viz topics republish every cone marker at rate and would dominate the
+# viz topics send every cone marker in each message and would dominate the
 # bag, and this list doubles as a statement of what the seam between
 # lanes actually is. A topic nothing publishes in a given mode costs
 # nothing, so `/lhr/lidar/points` stays in: lhr_lidar_sim publishes it

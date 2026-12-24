@@ -45,9 +45,10 @@ paths, or paths with no forward target produce a zero-speed command. That
 command [holds the steering angle](#steering-while-the-car-stops).
 
 Open-path speeds respect acceleration limits from zero and decrease with the
-available stopping distance to the path end, even below `v_min`. A missing
-forward corridor therefore causes a stop rather than a turn back toward the
-start of the path. These checks use only the perceived path, not track truth.
+[distance to the path end](#stop-at-the-end-of-an-open-path), even below
+`v_min`. A missing forward corridor therefore causes a stop rather than a
+turn back toward the start of the path. These checks use only the perceived
+path, not track truth.
 
 Past the finish, `/lhr/mission/complete` brakes to zero while the mission
 is still Driving (Finished means stopped). Steering keeps following the
@@ -71,6 +72,45 @@ Other steering and speed parameters are listed in the
 [workspace reference](../../README.md#lhr_control-pursuit_node).
 The controller still assumes ideal vehicle state and actuation; closed-loop
 simulation does not validate hardware behavior.
+
+## Stop at the end of an open path
+
+On an open path, the speed is not more than
+`sqrt(2 * max_decel * remaining)`. `remaining` is the distance along the path
+from the car to the last point. So the car brakes for the last point if the
+path does not become longer
+([#617](https://github.com/LonghornRacingElectric/lhre/issues/617)).
+
+`remaining_distance()` in the core calculates `remaining`. It finds the
+place on the path that is nearest to the car, on the step to the closest
+point or on the step from it. It measures from that place, not from the
+closest point:
+
+| Case | `remaining` |
+| --- | --- |
+| The closest point is behind the car | Shorter than the distance from that point |
+| The closest point is ahead of the car | Longer than the distance from that point |
+| The car is beside the path | The offset to the side does not change it |
+| The car is before the first point | The first step continues back in a straight line |
+| The car is past the last point | 0 |
+| Repeated points | They have no direction, so the next different point gives it |
+| One point only | The straight distance from the car |
+
+The first form added the distance to the closest point in each case. With
+the closest point behind the car, `remaining` was too long by up to one step
+between the points, and the car braked too late.
+
+The car still stops past the last point, for three reasons:
+
+- Each command is for the start of its tick. On a straight path this gives
+  `v_max / (2 * control_hz)`: 0.125 m with the values of the Gazebo launch,
+  for each distance between the points.
+- In a tight corner the car drives inside the path, so the path ends sooner.
+- The speed of the car follows the command with a delay, and the controller
+  does not read the measured speed. In Gazebo with the FMU plant, the car
+  was about 0.7 m/s faster than the command while it braked from 4.8 m/s. It
+  stopped 1.27 m to 1.33 m past the last point in three runs. With the first
+  form it stopped 1.54 m to 1.79 m past it. Nobody measured this on Orion.
 
 ## Steering while the car stops
 
@@ -246,7 +286,6 @@ The gtests also have these cases, which are not in the Python files:
   analytic values.
 - A corner ahead of the car near the end of an open path. The speed comes from
   the corner, and the lookahead comes from the straight.
-- The distance to the path end from a car between two points.
 - An open path with no odometry yet. The car must not start.
 - The first speed after a stop with no path point ahead. It starts from 0.
 - A zigzag path, for `curvature_window` and the `v_min` floor.
@@ -260,10 +299,12 @@ The gtests also have these cases, which are not in the Python files:
 | `test_mission_gate.py`, `test_open_path.py`, `test_pursuit_geometry.py` | The cases above, on the core through the binding |
 | `test_non_finite.py` | NaN and infinite inputs give no command |
 | `test_stop_steering.py` | Each stop holds the last steering angle, and the angle is 0 before the first drive command |
+| `test_path_end.py` | The distance to the end of an open path, and the stop of a kinematic car at the end of a straight and of a curve |
+| `test_path_end.cpp` | The cases of `test_path_end.py` as gtests. Labeled `core` |
 | `test_pursuit_core.cpp` | The cases as gtests, with the modulo, hypot and index edges. Labeled `core`, so CI also runs it under ThreadSanitizer |
 | `test_pursuit_shell.cpp` | The node's parameters, overrides, refused types and rates, message decoding and encoding, reliable subscriptions, the node on its topics with a simulated clock, and steps of the system clock |
 | `test_binding.py` | `python_hypot` against `math.hypot`, the config fields, the [parameter checks](#parameter-checks) and the binding's argument checks |
-| `test_parity.py` | The core on a closed-loop sim-time bag and on 400 random runs, against `parity_golden.json`, recorded from the Python core before its removal ([golden files](../lhr_cpp/README.md#golden-files)) |
+| `test_parity.py` | The core on a closed-loop sim-time bag and on 400 random runs, and `remaining_distance` on 20,000 random paths, against `parity_golden.json`, recorded from the Python core before its removal ([golden files](../lhr_cpp/README.md#golden-files)) |
 | `test_executable.py` | The installed `pursuit_node_cpp` with a refused `control_hz`. The test fails if the executable does not find the node in its library, which the build does not check |
 
 The topic tests in `test_pursuit_shell.cpp` use intra-process messages. They

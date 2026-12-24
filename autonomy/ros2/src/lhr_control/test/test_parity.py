@@ -6,6 +6,7 @@ import random
 
 from geometry_msgs.msg import PoseStamped
 from lhr_control.parity import PursuitAdapter
+import lhr_control_core
 from lhr_cpp import bags, parity
 from nav_msgs.msg import Odometry, Path as PathMessage
 from rosgraph_msgs.msg import Clock
@@ -271,3 +272,22 @@ def test_non_finite_inputs_give_the_recorded_ticks():
     assert refused > 2_000
     assert stops > 500
     _check_blocks('non_finite', ticks_by_seed, 10)
+
+
+def test_remaining_distance_gives_the_recorded_distances():
+    """Random turns, sharp and flat, with repeated points and one-point paths (#617)."""
+    rng = random.Random(617)
+    outputs = []
+    for _ in range(20_000):
+        path = [(rng.uniform(-20., 20.), rng.uniform(-20., 20.))]
+        for _ in range(rng.randrange(8)):
+            x, y = path[-1]
+            path.append(rng.choice([
+                (x, y), (x + rng.uniform(0., 4.), y),
+                (x + rng.gauss(0., 2.), y + rng.gauss(0., 2.))]))
+        x, y = rng.choice(path)
+        x, y = x + rng.gauss(0., 1.), y + rng.gauss(0., 1.)
+        closest = lhr_control_core.closest_index(path, x, y)
+        outputs.append({'closest': closest, 'remaining': lhr_control_core.remaining_distance(
+            path, closest, x, y)})
+    assert not parity.check_golden(GOLDEN, 'remaining_distance', outputs)
