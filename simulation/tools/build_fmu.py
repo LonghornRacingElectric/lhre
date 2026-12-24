@@ -77,7 +77,7 @@ equation
   rearReferenceZ = pVehicle.chassis.rearAxle.geometry.wheelCenter[3];
   rearPosition = chassis.chassisFrame.r_0 + Modelica.Mechanics.MultiBody.Frames.resolve1(
     chassis.chassisFrame.R,
-    {{rearReferenceX, rearReferenceY, rearReferenceZ}} - chassis.chassisReferencePosition);
+    {{rearReferenceX, rearReferenceY, rearReferenceZ}} - pVehicle.chassis.frame.mass.rCM);
   forwardAxis = Modelica.Mechanics.MultiBody.Frames.resolve1(chassis.chassisFrame.R, {{1,0,0}});
   rearX = rearPosition[1];
   rearY = rearPosition[2];
@@ -86,7 +86,7 @@ equation
   rearV = -sin(rearYaw)*der(rearX) + cos(rearYaw)*der(rearY);
   rearYawRate = yawVel;
   imuLeverArm = {{rearReferenceX + imuForwardOfRear, 0, rearReferenceZ + imuHeightAboveRear}}
-    - chassis.chassisReferencePosition;
+    - pVehicle.chassis.frame.mass.rCM;
   imuPosition = chassis.chassisFrame.r_0 + Modelica.Mechanics.MultiBody.Frames.resolve1(
     chassis.chassisFrame.R, imuLeverArm);
   imuSpecificForce = chassis.bodyAcceleration
