@@ -52,14 +52,14 @@ def off_car(points, bases):
 
 def smear(points, cones):
     """Return the distances from the cone sides of the points on cones, above the base slab."""
-    out = []
-    for cone in cones:
-        base = np.array([cone['x'], cone['y'], cone['z']])
-        near = points[(np.hypot(*(points - base)[:, :2].T) < .45) & (points[:, 2] - base[2] > .06)
-                      & (points[:, 2] - base[2] < .5)]
-        if len(near):
-            out.append(surface_distance(near, cone['class'], base))
-    return np.concatenate(out) if out else np.zeros(0)
+    cones = list(cones)
+    bases = np.array([[c['x'], c['y'], c['z']] for c in cones])
+    across = np.linalg.norm(points[:, None, :2] - bases[None, :, :2], axis=2)
+    nearest = across.argmin(axis=1)
+    height = points[:, 2] - bases[nearest, 2]
+    close = (across.min(axis=1) < .45) & (height > .06) & (height < .5)
+    out = [surface_distance(points[close & (nearest == i)], cone['class'], bases[i]) for i, cone in enumerate(cones)]
+    return np.concatenate(out)
 
 
 def draw(picture, frame, points, camera, info, scale=1):

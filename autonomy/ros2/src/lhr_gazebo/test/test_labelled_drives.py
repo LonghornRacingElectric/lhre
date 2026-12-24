@@ -66,7 +66,8 @@ def _info(tools, ns):
 
 def _label(cone, box, distance, **changes):
     return {'id': cone['id'], 'class': cone['class'], 'box': box,
-            'visible_px': box[2] * box[3] // 2, 'distance_m': distance, 'occlusion': 0., 'truncated': False, **changes}
+            'visible_px': box[2] * box[3] // 2, 'distance_m': distance,
+            'occlusion': 0., 'truncated': False, **changes}
 
 
 def _drive(tools, folder, cones, shift_px=0, speed=5.):
@@ -267,6 +268,15 @@ def test_the_check_passes_a_good_drive(tools, drive, tmp_path):
 def test_the_check_finds_boxes_that_miss_their_cones(tools, tmp_path):
     shifted = _drive(tools, tmp_path / 'shifted', CONES, shift_px=4)
     assert tools[3].check(shifted)['box_error_px_body']['median'] > 3.
+
+
+def test_a_point_counts_only_for_its_nearest_cone(tools):
+    check = tools[3]
+    cones = [{'class': 'blue', 'x': 5., 'y': y, 'z': 0.} for y in (0., .4)]
+    height, radius = check.cone_shape('blue')[-1, 2], check.cone_shape('blue')[0, 0]
+    points = np.array([[5. - abs(radius) / 2, c['y'], height / 2] for c in cones])
+    assert np.allclose(check.smear(points, cones), 0., atol=1e-9)
+    assert len(check.smear(points + [0., 5., 0.], cones)) == 0
 
 
 def test_the_real_classifier_scores_a_clean_drive_as_all_right(tools, drive):
