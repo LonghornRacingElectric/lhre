@@ -31,6 +31,10 @@ wheel speeds, steering, and seed odometry. Keep its `bag/` and `args.txt`
 together. The original headroom recordings use a simulated sensor workload.
 Record a real bench session separately if the comparison needs real sensor data.
 
+The Python nodes left the repo with
+[#382](https://github.com/LonghornRacingElectric/lhre/issues/382).
+Build a revision from before that change to compare the two versions.
+
 Run from the repository root. This example selects the detector implementation.
 Add launch overrides for each port in a whole-stack comparison. Give the
 executables installed by the builds under test.

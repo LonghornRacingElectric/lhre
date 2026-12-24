@@ -13,8 +13,8 @@ Compare three ground estimates for lidar_cone_detector (#464).
 - band and truth are references: the fixed base_link band, and the true
   ground (sim) or the floor fitted to the whole recording (bench).
 
-Each estimate replaces only the detector's _plane_heights, so the car
-crop, range filter, stacking, clustering and cone test are the node's own.
+Each estimate replaces only the detector's ground step, so the car crop,
+range filter, stacking, clustering and cone test are the node's own C++ core.
 
 Sim: lhr_lidar_sim's Mid-360 caster with #462's body roll and pitch inputs
 and self-occlusion 'surface', on a scripted drive. Bench: the 10/4 tripod
@@ -31,21 +31,19 @@ from pathlib import Path
 import time
 
 from geometry_msgs.msg import TransformStamped
+from lhr_lidar_cone_detector.config import car_box, detector_config
+from lhr_lidar_cone_detector.ground_plane import (
+    fit_ground_plane, GroundFitConfig, GroundPlane, OK)
+from lhr_lidar_cone_detector_core import DetectorCore
 from lhr_lidar_sim.self_occlusion import car_triangles
 from lhr_lidar_sim.sensor import Mid360Sensor, rotation_zyx
-from lhr_perception.ground_plane import fit_ground_plane, GroundFitConfig, GroundPlane, OK
-from lhr_perception.lidar_cone_detector import car_box, LidarConeDetector
 from lhr_vehicle import load_vehicle
-from nav_msgs.msg import Odometry
 import numpy as np
-import rclpy
-from rclpy.parameter import Parameter
 from rclpy.serialization import deserialize_message
 import rosbag2_py
 from rosidl_runtime_py.utilities import get_message
 from scipy.spatial.transform import Rotation
 from sensor_msgs_py import point_cloud2
-from std_msgs.msg import Header
 
 G = 9.80665
 # A detection further than this from every real cone is a false cone (#462).
@@ -178,58 +176,61 @@ class Frame:
     imu: tuple = (0.0, 0.0)
 
 
-class Detector(LidarConeDetector):
-    """The production node with its ground step swapped for one estimate."""
+class Detector:
+    """
+    The production detector core with its ground step swapped for one estimate.
 
-    def __init__(self, estimate):
-        super().__init__(parameter_overrides=[Parameter('ground_model', value='plane')])
+    Only the height band reads z. So the core runs its fixed band on points
+    whose z is already the height above the estimated ground.
+    """
+
+    def __init__(self, estimate, mount):
+        self.core = DetectorCore(detector_config({'ground_model': 'band'}, VEHICLE))
         self.estimate = estimate
-        self.frame = None
+        self.rotation = Rotation.from_quat(
+            [getattr(mount.transform.rotation, k) for k in 'xyzw'])
+        self.offset = np.array([getattr(mount.transform.translation, k) for k in 'xyz'])
+        # The points are in base_link's axes, about the sensor's place on the
+        # ground, because the core measures the range from the sensor.
+        self.sensor_to_base = np.eye(4)
+        self.sensor_to_base[:2, 3] = self.offset[:2]
         self.ground_cpu, self.reasons, self.used = [], [], []
 
-    def _plane_heights(self, points, sensor_xy, stamp):
+    def process(self, frame):
+        """Run one scan. Return its detections in the map frame."""
+        points = self.rotation.apply(frame.cloud) + self.offset
         start = time.thread_time()
-        plane, reason = self.estimate(points, sensor_xy, self.frame)
+        plane, reason = self.estimate(points, tuple(self.offset[:2]), frame)
         heights = points[:, 2] if plane is None else plane.heights(points)
         self.ground_cpu.append(time.thread_time() - start)
         self.reasons.append(reason)
         self.used.append(plane)
-        return heights
-
-
-def stamp(header_or_odom, stamp_ns):
-    header_or_odom.stamp.sec, header_or_odom.stamp.nanosec = divmod(stamp_ns, 1_000_000_000)
+        x, y, yaw = frame.pose
+        base_to_map = np.eye(4)
+        base_to_map[:2, :2] = [[math.cos(yaw), -math.sin(yaw)], [math.sin(yaw), math.cos(yaw)]]
+        base_to_map[:2, 3] = x, y
+        cloud = np.column_stack([points[:, :2] - self.offset[:2], heights])
+        self.core.process(np.ascontiguousarray(cloud, dtype=np.float32), frame.stamp_ns,
+                          self.sensor_to_base, base_to_map)
+        return self.core.last_scan
 
 
 def replay(frames, name, mount, cones):
     """Run one estimate over the frames and score each scan's detections."""
-    detector = Detector(Hybrid() if name == 'hybrid' else ESTIMATES[name])
-    detector._tf_buffer.set_transform_static(mount, 'replay')
+    detector = Detector(Hybrid() if name == 'hybrid' else ESTIMATES[name], mount)
     false, hits, scan_cpu = [], np.zeros(len(cones), dtype=int), []
     for frame in frames:
-        detector.frame = frame
-        odom = Odometry()
-        odom.header.frame_id, odom.child_frame_id = 'map', 'base_link'
-        stamp(odom.header, frame.stamp_ns)
-        odom.pose.pose.position.x, odom.pose.pose.position.y = frame.pose[:2]
-        q = odom.pose.pose.orientation
-        q.z, q.w = math.sin(frame.pose[2] / 2.0), math.cos(frame.pose[2] / 2.0)
-        detector._odom_cb(odom)
-        header = Header(frame_id=mount.child_frame_id)
-        stamp(header, frame.stamp_ns)
-        detector._cloud_cb(point_cloud2.create_cloud_xyz32(header, frame.cloud))
         start = time.thread_time()
-        detector._process()
+        scan = detector.process(frame)
         scan_cpu.append(time.thread_time() - start)
-        scan = detector.last_scan
-        if scan is None or scan.stamp_ns != frame.stamp_ns:
+        if scan is None or scan[0] != frame.stamp_ns:
             raise RuntimeError(f'Detector did not process the scan at {frame.stamp_ns}')
-        found = np.asarray(scan.positions).reshape(-1, 2)
+        found = np.asarray(scan[1]).reshape(-1, 2)
         distance = np.linalg.norm(found[:, None] - cones[None], axis=2)
         false.append(int((distance.min(axis=1) > MATCH_M).sum()) if len(found) else 0)
         if len(found):
             hits += distance.min(axis=0) <= MATCH_M
-    mapped = np.array([entry[:2] for entry in detector._cone_map]).reshape(-1, 2)
+    mapped = np.array([entry[:2] for entry in detector.core.cone_map]).reshape(-1, 2)
     map_false = int((np.linalg.norm(mapped[:, None] - cones[None], axis=2).min(axis=1)
                      > MATCH_M).sum()) if len(mapped) else 0
     errors = [tilt_error_deg(plane, frame.truth) for plane, frame in zip(detector.used, frames)]
@@ -247,7 +248,6 @@ def replay(frames, name, mount, cones):
         'ground_cpu_ms_median': 1e3 * float(np.median(detector.ground_cpu)),
         'scan_cpu_ms_median': 1e3 * float(np.median(scan_cpu)),
     }
-    detector.destroy_node()
     return result
 
 
@@ -544,8 +544,6 @@ def main():
     if args.bags is None:
         parser.error('--bags is required unless --summary')
     self_check()
-    rclpy.init()
-    rclpy.logging.set_logger_level('lidar_cone_detector', rclpy.logging.LoggingSeverity.WARN)
     rows = []
 
     def run(source, case, frames, mount, cones, seed='', **extra):
@@ -595,7 +593,6 @@ def main():
         for row in rows:
             writer.writerow({k: f'{v:.4g}' if isinstance(v, float) else v
                              for k, v in row.items()})
-    rclpy.shutdown()
     summarize(args.out)
 
 

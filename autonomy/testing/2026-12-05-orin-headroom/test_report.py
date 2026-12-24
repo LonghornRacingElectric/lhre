@@ -1,10 +1,14 @@
-"""Tests for scan counts and command age from both detector implementations."""
+"""Tests for the report's scan counts and command age, and for headroom.sh's failed starts."""
 
 import csv
 import importlib.util
 import json
 import math
+import os
 from pathlib import Path
+import re
+import shutil
+import subprocess
 import sys
 from types import ModuleType, SimpleNamespace
 
@@ -289,3 +293,66 @@ def test_report_traces_cpp_command_back_to_the_scan(tmp_path):
     assert summary['kept'] == 1
     assert summary['cmds'] == 1
     assert summary['age_p50'] == 50
+
+
+HERE = Path(__file__).resolve().parent
+SLEEP = 'import time\ntime.sleep(60)\n'
+
+
+def _script(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(0o755)
+
+
+def _headroom(root, detector):
+    """Run headroom.sh on the bare detector in a workspace of stand-in programs."""
+    here = root / 'autonomy/testing/headroom'
+    for name in ('procsample.py', 'probe.py'):
+        _script(here / name, SLEEP)
+    _script(here / 'player.py', 'import sys\nopen(sys.argv[2], "w").close()\n')
+    for name in ('headroom.sh', 'lock.sh'):
+        shutil.copy(HERE / name, here)
+    for name in ('scripts/_ros_env.sh', 'install/setup.bash'):
+        _script(root / 'autonomy/ros2' / name, '')
+    if detector:
+        _script(root / 'autonomy/ros2' / _detector_path(), f'#!/bin/bash\n{detector}\n')
+    for name, body in {'jetperf': 'echo clocks: stock', 'nvpmodel': 'echo NV Power Mode: MAXN',
+                       'tegrastats': 'exec sleep 60'}.items():
+        _script(root / 'bin' / name, f'#!/bin/bash\n{body}\n')
+    environment = {**os.environ, 'PATH': f'{root}/bin:{os.environ["PATH"]}',
+                   'OUT_ROOT': str(root / 'runs'), 'BENCH_LOCK': str(root / 'lock'),
+                   'SETTLE_S': '1', 'STACK': 'detector-defaults'}
+    return subprocess.run(['bash', here / 'headroom.sh', 'label', 'bag'], env=environment,
+                          capture_output=True, text=True, timeout=60)
+
+
+def _detector_path():
+    """Return the detector that STACK=detector-defaults starts, from the workspace."""
+    return re.search(r'"\$WS/(install/[^"]+)"', (HERE / 'headroom.sh').read_text()).group(1)
+
+
+def test_headroom_starts_a_detector_that_the_workspace_builds():
+    """The script named the Python detector until #382 removed it."""
+    _, package, _, folder, executable = _detector_path().split('/')
+    assert package == folder
+    cmake = (HERE.parents[1] / 'ros2/src' / package / 'CMakeLists.txt').read_text()
+    assert f'EXECUTABLE {executable} ' in cmake
+
+
+def test_headroom_fails_when_the_stack_does_not_run(tmp_path):
+    """A stack that is missing, or that stops, must not look like a finished run."""
+    for name, detector, reason in (('missing', None, 'lidar_cone_detector'),
+                                   ('stopped', 'echo no pose; exit 3', 'no pose')):
+        result = _headroom(tmp_path / name, detector)
+        assert result.returncode == 1, result
+        assert 'the stack stopped in its first 1 s' in result.stderr
+        assert reason in result.stderr
+        assert 'done' not in result.stdout
+        assert not (tmp_path / name / 'runs/label/player.json').exists()
+
+
+def test_headroom_finishes_when_the_stack_runs(tmp_path):
+    result = _headroom(tmp_path, 'exec sleep 60')
+    assert result.returncode == 0, result
+    assert 'run label done' in result.stdout

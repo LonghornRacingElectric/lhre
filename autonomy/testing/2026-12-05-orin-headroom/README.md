@@ -431,6 +431,13 @@ On the Jetson, after `../../ros2/scripts/build.sh`:
 python3 report.py ~/hr-data/runs/*       # tables
 ```
 
+The Python nodes left the repo with
+[#382](https://github.com/LonghornRacingElectric/lhre/issues/382), so a run now
+measures the C++ nodes. To repeat the numbers above, use a commit under
+[Data](#data). `STACK=detector-defaults` starts the C++ detector. It has the
+defaults of the Python detector in this campaign, plus `ground_model`, which is
+`plane` since 12/8 ([#469](https://github.com/LonghornRacingElectric/lhre/pull/469)).
+
 `campaign.sh` reads the recorded runs from `INPUTS` (default
 `~/hr-data/inputs/gate/runs`) and the 10/4 recordings, as `.mcap` files
 from SharePoint, from `REAL` (default `~/bench/replay/bags`), and stops if
@@ -439,7 +446,8 @@ either is empty.
 runs one replay (`headroom.sh <label> <bag> <gazebo_demo args>`);
 `CAP_KHZ` pins every CPU core at that clock for it and puts the old limits
 back afterwards. That writes the cpufreq limits with sudo, so the sweep
-needs passwordless sudo (jet-sone has it).
+needs passwordless sudo (jet-sone has it). It exits with an error if the stack
+is not running after `SETTLE_S`.
 The report counts distinct processed scan stamps in the replay window.
 A dash means the report has no samples for that metric.
 Change the power mode with `sudo nvpmodel -m 0` (MAXN) or `-m 2` (30 W) and
