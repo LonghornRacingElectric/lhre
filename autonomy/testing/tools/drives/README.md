@@ -13,8 +13,10 @@ The recorder has the GPL-3.0 licence and uses the files here. The files here
 have the MIT licence and never import the recorder
 ([ADR-040](../../../../docs/architecture/040-gpl-beamng-folder.md)).
 
-Drives never go in git. They are on SharePoint, as the
-[testing README](../../README.md) describes for recordings.
+Drives never go in git. The first eight are on SharePoint, in
+`LHR Electric/Design/_VMS_/Autonomous/Test Data/2026-12-23-beamng-drives`.
+Put a new set beside them, as the [testing README](../../README.md) describes
+for recordings.
 
 | File | What it does |
 | ---- | ------------ |
