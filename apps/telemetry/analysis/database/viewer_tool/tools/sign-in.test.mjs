@@ -38,10 +38,11 @@ test('a viewer behind the sign-in proxy', async t => {
   });
 
   await t.test('serves a signed-in person, logo included', async () => {
-    // With no Postgres, the viewer cannot read the access rules, so it grants nothing.
-    assert.deepEqual(await (await fetch(`${url}/api/me`, { headers: signedIn })).json(),
-      { name: 'driver', teams: [], permissions: [], accessError: 'The viewer cannot read its access rules.' });
-    assert.equal((await fetch(`${url}/api/dash/raceplan`, { method: 'PUT', headers: signedIn, body: '{}' })).status, 503);
+    // With no Postgres, the default matrix applies. A person outside the telemetry team can only edit drive-day data.
+    const me = await (await fetch(`${url}/api/me`, { headers: signedIn })).json();
+    assert.deepEqual([me.name, me.teams, me.permissions], ['driver', [], ['driveday.edit']]);
+    assert.match(me.accessError, /default matrix applies/);
+    assert.equal((await fetch(`${url}/api/dash/raceplan`, { method: 'PUT', headers: signedIn, body: '{}' })).status, 403);
     const html = await (await fetch(`${url}/trackside-live`, { headers: signedIn })).text();
     assert.doesNotMatch(html, /_next\/image/);
     assert.equal((await fetch(`${url}/telem_logo.png`, { headers: signedIn })).status, 200);
