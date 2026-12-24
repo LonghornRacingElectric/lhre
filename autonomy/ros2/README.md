@@ -925,6 +925,8 @@ lateral offset in the car frame sets the steering:
 
 Speed is planned from path curvature:
 `v = clamp(sqrt(a_lat_max / |kappa|), v_min, v_max)` with acceleration limiting.
+On an open path, `v` is also not more than `sqrt(2 * max_decel * remaining)`,
+so that the car can [stop at the end of the path](src/lhr_control/README.md#stop-at-the-end-of-an-open-path).
 
 | Param | Default | Description |
 |-------|---------|-------------|
