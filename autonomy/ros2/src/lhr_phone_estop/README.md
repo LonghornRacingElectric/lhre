@@ -47,6 +47,9 @@ if decision.feed:
 
 - `Config` has no default for `max_age_ms`.
   [#200](https://github.com/LonghornRacingElectric/lhre/issues/200) picks it.
+- `settle_ms` (2,000) is the time that a link must be fresh before an Arm. `go_ms`
+  (5,000) is the time that the car has to
+  [start after a Go](../../../docs/plans/phone-estop-protocol.md#a-go-that-starts-no-drive).
 - `now_ns` must come from a monotonic clock that also counts while the computer
   sleeps. If it goes back, the checker latches Stop.
 - Set `checker.car` to the newest state of the car. "Unknown" is the default,

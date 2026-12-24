@@ -33,11 +33,12 @@ class Key:
 class Bench:
     """One checker and hand-made packets, with the time in milliseconds."""
 
-    def __init__(self, phones=('ana', 'ben'), max_age_ms=300, settle_ms=200, seed=1):
+    def __init__(self, phones=('ana', 'ben'), max_age_ms=300, settle_ms=200, seed=1, **config):
         self.random = random.Random(seed)
         self.keys = {name: Key(name) for name in (*phones, 'mallory')}
         self.checker = Checker({name: self.keys[name].public for name in phones},
-                               Config(max_age_ms, settle_ms), 0, self.random.randbytes)
+                               Config(max_age_ms, settle_ms, **config), 0,
+                               self.random.randbytes)
         self.now = 0
         self.seq = 0
         self.status = {}  # phone -> its newest status

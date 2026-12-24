@@ -173,6 +173,10 @@ def status_packets(a):
             State.STOPPED, Reason.RELAY_OPENED, a.id, 0x01020304, 1100, 0xA0B0C0DD, 800,
             bytes.fromhex('3343536373839303'), Refusal.NONE, 2, 0xFFFF,
             Car(Mission.EMERGENCY, 0, 20, Relay.OPEN))),
+        ('the car did not start in time after the Go', StatusPacket(
+            State.STOPPED, Reason.GO_UNUSED, a.id, 0x01020304, 1300, 0xA0B0C0E0, 800,
+            bytes.fromhex('4454647484940414'), Refusal.NONE, 0, 0xFFFF,
+            Car(Mission.READY, 0, 20, Relay.CLOSED))),
     ]
     return [{'name': name, **status_fields(status), 'bytes': status.to_bytes().hex()}
             for name, status in rows]
@@ -181,15 +185,16 @@ def status_packets(a):
 class Transcript:
     """Drive the checker and write down each input and each output."""
 
-    def __init__(self, a, b, max_age_ms, settle_ms):
-        self.config = {'max_age_ms': max_age_ms, 'settle_ms': settle_ms, 'start_ns': 0}
+    def __init__(self, a, b, max_age_ms, settle_ms, go_ms):
+        self.config = {'max_age_ms': max_age_ms, 'settle_ms': settle_ms, 'go_ms': go_ms,
+                       'start_ns': 0}
         self.random = []
         self.steps = []
         self.status = {}  # phone -> its newest status
         self.seq = 0
         self.checker = Checker(
-            {'rfc6979': a.public, 'rfc5903': b.public}, Config(max_age_ms, settle_ms), 0,
-            self._random)
+            {'rfc6979': a.public, 'rfc5903': b.public},
+            Config(max_age_ms, settle_ms, go_ms), 0, self._random)
 
     def _random(self, count):
         # A plain pattern. A real checker needs a secure random source.
@@ -225,7 +230,7 @@ class Transcript:
 
 
 def transcript(a, b):
-    t = Transcript(a, b, max_age_ms=300, settle_ms=200)
+    t = Transcript(a, b, max_age_ms=300, settle_ms=200, go_ms=100)
     t.step(0, 'the checker starts', None)
     t.send(10 * MS, 'first contact: no challenge yet', a, Kind.HELLO)
     t.send(60 * MS, 'the first proof', a, Kind.HELLO)
@@ -282,6 +287,15 @@ def transcript(a, b):
            epoch=t.epoch(a), relay=Relay.UNKNOWN)
     t.step(1250 * MS, 'an open relay after a Go. It never read closed after this Arm', None,
            relay=Relay.OPEN)
+    t.send(1260 * MS, 'a new Arm', a, Kind.ARM, action=16, epoch=t.epoch(a) + 1)
+    t.send(1270 * MS, 'a Go', a, Kind.GO, action=17, epoch=t.epoch(a), relay=Relay.CLOSED)
+    t.send(1300 * MS, 'the car reports nothing: the time for a drive goes on', a,
+           Kind.HEARTBEAT, action=17, mission=Mission.UNKNOWN)
+    t.send(1340 * MS, 'the car did not start yet', a, Kind.HEARTBEAT, action=17,
+           mission=Mission.READY)
+    t.step(1370 * MS, 'the Go is exactly go_ms old', None)
+    t.step(1370 * MS + 1, 'one nanosecond more, and the car starts now', None,
+           mission=Mission.DRIVING)
     return {'config': t.config, 'random': t.random, 'steps': t.steps}
 
 

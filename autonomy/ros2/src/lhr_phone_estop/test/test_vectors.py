@@ -96,8 +96,9 @@ def test_the_transcript():
         assert len(data) == count
         return data
 
-    checker = Checker(KEYS, Config(config['max_age_ms'], config['settle_ms']),
-                      config['start_ns'], random_bytes)
+    checker = Checker(
+        KEYS, Config(config['max_age_ms'], config['settle_ms'], config['go_ms']),
+        config['start_ns'], random_bytes)
     for step in transcript['steps']:
         checker.car = Car(mission=Mission[step['mission']], relay=Relay[step['relay']])
         if step['packet'] is not None:
@@ -131,9 +132,11 @@ def test_the_file_has_the_codes_of_a_relay_that_disagrees(refusal, state, relay,
     assert (row['state'], row['relay'], row['bytes'][60:62]) == (state, relay, code)
 
 
-def test_the_file_has_the_code_of_a_relay_that_opened():
-    row = {row['reason']: row for row in VECTORS['status_packets']}['RELAY_OPENED']
-    assert (row['state'], row['relay'], row['bytes'][14:16]) == ('STOPPED', 'OPEN', '06')
+@pytest.mark.parametrize('reason, relay, code', [
+    ('RELAY_OPENED', 'OPEN', '06'), ('GO_UNUSED', 'CLOSED', '07')])
+def test_the_file_has_the_codes_of_a_feed_that_ended(reason, relay, code):
+    row = {row['reason']: row for row in VECTORS['status_packets']}[reason]
+    assert (row['state'], row['relay'], row['bytes'][14:16]) == ('STOPPED', relay, code)
 
 
 def test_a_bad_packet_raises_only_badpacket():

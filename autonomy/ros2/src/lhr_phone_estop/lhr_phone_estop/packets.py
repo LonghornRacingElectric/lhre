@@ -58,6 +58,7 @@ class Reason(IntEnum):
     CLOCK = 4
     NO_GO = 5  # the car started to drive, and no phone gave a Go for that drive
     RELAY_OPENED = 6  # the relay opened while the checker fed the timer
+    GO_UNUSED = 7  # a phone gave Go, and the car did not start to drive in time
 
 
 class Refusal(IntEnum):

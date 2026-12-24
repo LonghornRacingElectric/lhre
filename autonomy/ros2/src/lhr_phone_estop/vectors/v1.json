@@ -341,12 +341,34 @@
    "stop_count": 0,
    "state_by": "",
    "bytes": "4c48524501800106b18b86ce1389e46d010203040000044ca0b0c0dd032000023343536373839303ffff05000014010000000000000000000000000000000000"
+  },
+  {
+   "name": "the car did not start in time after the Go",
+   "state": "STOPPED",
+   "reason": "GO_UNUSED",
+   "phone_id": "b18b86ce1389e46d",
+   "session": 16909060,
+   "seq": 1300,
+   "epoch": 2695938272,
+   "max_age_ms": 800,
+   "refusal": "NONE",
+   "flags": 0,
+   "challenge": "4454647484940414",
+   "age_ms": 65535,
+   "mission": "READY",
+   "fault": 0,
+   "orin_age_ms": 20,
+   "relay": "CLOSED",
+   "stop_count": 0,
+   "state_by": "",
+   "bytes": "4c48524501800107b18b86ce1389e46d0102030400000514a0b0c0e0032000004454647484940414ffff02000014020000000000000000000000000000000000"
   }
  ],
  "transcript": {
   "config": {
    "max_age_ms": 300,
    "settle_ms": 200,
+   "go_ms": 100,
    "start_ns": 0
   },
   "random": [
@@ -385,7 +407,11 @@
    "21405f7e9dbcdbfa",
    "3251708faecdec0b",
    "436281a0bfdefd1c",
-   "547392b1d0ef0e2d"
+   "547392b1d0ef0e2d",
+   "6584a3c2e1001f3e",
+   "7695b4d3f211304f",
+   "87a6c5e403224160",
+   "98b7d6f514335271"
   ],
   "steps": [
    {
@@ -1017,6 +1043,90 @@
     "state": "STOPPED",
     "reason": "RELAY_OPENED",
     "epoch": 18890604
+   },
+   {
+    "note": "a new Arm",
+    "t_ns": 1260000000,
+    "mission": "READY",
+    "relay": "OPEN",
+    "packet": "4c48524501040000b18b86ce1389e46d010203040000002201203f6c00000010547392b1d0ef0e2d00000000000000006b3aae7892e2ccb904fdef43ce29fdc499d9796aaa3f3f7747e22aa1e347a197f1dfd9ab77f5b6894121786d13d829af2216eb40cf3995fea1be24631074f794",
+    "reply": "4c48524501800206b18b86ce1389e46d010203040000002201203f6d012c00056584a3c2e1001f3e001402ffffff010072666336393739000000000000000000",
+    "refusal": "NONE",
+    "feed": true,
+    "go": false,
+    "state": "ARMED",
+    "reason": "RELAY_OPENED",
+    "epoch": 18890605
+   },
+   {
+    "note": "a Go",
+    "t_ns": 1270000000,
+    "mission": "READY",
+    "relay": "CLOSED",
+    "packet": "4c48524501050000b18b86ce1389e46d010203040000002301203f6d000000116584a3c2e1001f3e0000000000000000064cb47192b6be583b5bde59f53ebc67a3ca9ea3c5efdbff8d63db8ce22b8691bb98bdabad21ade9c9e4053c01f21f98c0f30dea60d721d1948c172f56d0e9b8",
+    "reply": "4c48524501800306b18b86ce1389e46d010203040000002301203f6e012c00057695b4d3f211304f000a02ffffff020072666336393739000000000000000000",
+    "refusal": "NONE",
+    "feed": true,
+    "go": true,
+    "state": "GO",
+    "reason": "RELAY_OPENED",
+    "epoch": 18890606
+   },
+   {
+    "note": "the car reports nothing: the time for a drive goes on",
+    "t_ns": 1300000000,
+    "mission": "UNKNOWN",
+    "relay": "CLOSED",
+    "packet": "4c48524501020000b18b86ce1389e46d010203040000002400000000000000117695b4d3f211304f00000000000000007ae71fda7a08a19b87083df381edc48dd98ed1af2861da0071acab5349121fe7a85f80b1a76eebbe0ad03d2d5ff43df5fdaf81a1bde517c491798d583279cf06",
+    "reply": "4c48524501800306b18b86ce1389e46d010203040000002401203f6e012c000587a6c5e403224160001e00ffffff020072666336393739000000000000000000",
+    "refusal": "NONE",
+    "feed": true,
+    "go": true,
+    "state": "GO",
+    "reason": "RELAY_OPENED",
+    "epoch": 18890606
+   },
+   {
+    "note": "the car did not start yet",
+    "t_ns": 1340000000,
+    "mission": "READY",
+    "relay": "CLOSED",
+    "packet": "4c48524501020000b18b86ce1389e46d0102030400000025000000000000001187a6c5e4032241600000000000000000bdf662fdccf98ceecee533b4000dbe4df18f0be54779405679222e258118325dcdcb2f17602ddec5d63f791de581dd6a5abbcaac490f838d0b1be459676a9946",
+    "reply": "4c48524501800306b18b86ce1389e46d010203040000002501203f6e012c000598b7d6f514335271002802ffffff020072666336393739000000000000000000",
+    "refusal": "NONE",
+    "feed": true,
+    "go": true,
+    "state": "GO",
+    "reason": "RELAY_OPENED",
+    "epoch": 18890606
+   },
+   {
+    "note": "the Go is exactly go_ms old",
+    "t_ns": 1370000000,
+    "mission": "READY",
+    "relay": "CLOSED",
+    "packet": null,
+    "reply": null,
+    "refusal": null,
+    "feed": true,
+    "go": true,
+    "state": "GO",
+    "reason": "RELAY_OPENED",
+    "epoch": 18890606
+   },
+   {
+    "note": "one nanosecond more, and the car starts now",
+    "t_ns": 1370000001,
+    "mission": "DRIVING",
+    "relay": "CLOSED",
+    "packet": null,
+    "reply": null,
+    "refusal": null,
+    "feed": false,
+    "go": false,
+    "state": "STOPPED",
+    "reason": "GO_UNUSED",
+    "epoch": 18890607
    }
   ]
  }

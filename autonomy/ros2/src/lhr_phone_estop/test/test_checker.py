@@ -273,6 +273,93 @@ def test_a_second_drive_latches_at_the_poll():
     assert (decision.feed, decision.reason) == (False, Reason.NO_GO)
 
 
+# ----------------------------------------------------------------------
+# A Go that starts no drive
+# ----------------------------------------------------------------------
+GO_MS = 5000  # the default
+
+
+def _hold(bench, ms, mission=None, kind=Kind.HEARTBEAT):
+    """Let Ana hold the car for ms. Return the last decision."""
+    if mission is not None:
+        bench.checker.car = Car(mission=mission)
+    end = bench.now + ms
+    while bench.now < end:
+        bench.now = min(bench.now + 50, end)
+        bench.send('ana', kind, epoch=bench.poll().epoch)
+    return bench.poll()
+
+
+@pytest.mark.parametrize('missions', [
+    [Mission.READY],  # the Orin never got the Go
+    [Mission.UNKNOWN],  # nobody can see a drive, so nobody can see that it is the right one
+    [Mission.READY, Mission.UNKNOWN],
+    [Mission.EMERGENCY],  # the Orin lost the Go
+    [Mission.READY, Mission.OFF, Mission.UNKNOWN, Mission.READY],
+])
+def test_a_go_that_starts_no_drive_latches(missions):
+    bench = Bench()
+    bench.go()
+    epoch = bench.poll().epoch
+    for mission in missions:
+        decision = _hold(bench, GO_MS / len(missions), mission)
+    # Exactly go_ms is in time. One nanosecond more is not.
+    assert (decision.go, decision.epoch) == (True, epoch)
+    decision = bench.checker.poll(int(bench.now * MS) + 1)
+    assert (decision.state, decision.feed, decision.go) == (State.STOPPED, False, False)
+    assert (decision.reason, decision.epoch) == (Reason.GO_UNUSED, (epoch + 1) % 2**32)
+    bench.now += 1
+    status = bench.send('ana', Kind.HEARTBEAT)
+    assert (status.state_by, status.stop_count, status.flags) == ('', 0, FLAG_CAN_ARM)
+    # A new Arm and a new Go get the full time again.
+    bench.go()
+    assert _hold(bench, GO_MS, Mission.READY).go
+
+
+@pytest.mark.parametrize('after', [
+    Mission.DRIVING, Mission.UNKNOWN, Mission.FINISHED, Mission.EMERGENCY])
+def test_a_drive_that_started_in_time_has_no_time_limit(after):
+    # The feed goes on after the run too. An open relay is an emergency brake.
+    bench = Bench()
+    bench.go()
+    _hold(bench, GO_MS - 50, Mission.READY)
+    assert _hold(bench, 50, Mission.UNKNOWN).go
+    bench.checker.car = Car(mission=Mission.DRIVING)
+    assert bench.poll().go  # exactly go_ms after the Go
+    assert _hold(bench, 3 * GO_MS, after).go
+
+
+def test_a_drive_that_starts_too_late_latches():
+    bench = Bench()
+    bench.go()
+    _hold(bench, GO_MS, Mission.READY)
+    bench.checker.car = Car(mission=Mission.DRIVING)
+    decision = bench.checker.poll(int(bench.now * MS) + 1)
+    assert (decision.feed, decision.reason) == (False, Reason.GO_UNUSED)
+
+
+def test_the_time_for_a_drive_starts_at_the_go():
+    bench = Bench()
+    bench.arm()
+    assert _hold(bench, 2 * GO_MS, Mission.READY).state == State.ARMED  # no limit here
+    assert bench.send('ana', Kind.GO).state == State.GO
+    assert _hold(bench, GO_MS).go
+    # A stopped Go leaves no time behind for the next one.
+    bench.send('ben', Kind.STOP, action=1)
+    bench.go()
+    assert _hold(bench, GO_MS - 1000).go
+    bench.send('ben', Kind.STOP, action=2)
+    bench.arm()
+    assert _hold(bench, 2 * GO_MS, Mission.READY).state == State.ARMED
+
+
+def test_a_repeat_of_the_go_does_not_give_more_time():
+    bench = Bench()
+    bench.go()
+    assert _hold(bench, GO_MS, kind=Kind.GO).go
+    assert bench.poll(bench.now + 1).reason == Reason.GO_UNUSED
+
+
 def test_a_new_run_after_a_stop_does_not_latch():
     # DRIVING stays on its way for a moment after a Stop. It delays the Arm. It
     # must not stop the car again after the Arm.
@@ -471,6 +558,18 @@ def test_two_causes_at_one_moment_give_the_first_reason(ms, mission, reason):
     assert bench.send('ben', Kind.STOP, action=1).reason == Reason.STOP
 
 
+@pytest.mark.parametrize('late, reason', [(1, Reason.GO_UNUSED), (301, Reason.LINK_LOST)])
+@pytest.mark.parametrize('mission', [Mission.READY, Mission.DRIVING])
+def test_the_end_of_a_go_comes_before_the_reports_and_after_the_link(mission, late, reason):
+    bench = Bench()
+    bench.go()
+    _report(bench, Mission.OFF)  # so a drive would latch too
+    epoch = _hold(bench, GO_MS - 50, Mission.READY).epoch
+    bench.checker.car = Car(mission=mission, relay=Relay.OPEN)
+    decision = bench.poll(bench.now + late)
+    assert (decision.reason, decision.epoch) == (reason, (epoch + 1) % 2**32)  # one latch
+
+
 def test_a_go_from_an_earlier_arming_is_refused():
     bench = Bench()
     bench.arm()
@@ -601,6 +700,7 @@ def test_a_stop_from_any_paired_phone_needs_no_fresh_challenge(name, challenge):
 def test_a_stop_that_waited_in_a_queue_still_stops():
     bench = Bench()
     bench.go()
+    bench.checker.car = Car(mission=Mission.DRIVING)
     stop = bench.packet('ben', Kind.STOP, action=1)
     for _ in range(130):
         bench.now += 50
@@ -870,11 +970,19 @@ def test_a_random_source_that_gives_zero_is_asked_again():
     assert bench.send('ana', Kind.HELLO).challenge == b'12345678'
 
 
-@pytest.mark.parametrize('field', ['max_age_ms', 'settle_ms'])
+@pytest.mark.parametrize('field', ['max_age_ms', 'settle_ms', 'go_ms'])
 @pytest.mark.parametrize('value', [0, -1, 10_001, 0.5, 300.0, float('nan'), True, None, '300'])
 def test_a_bad_config_is_refused(field, value):
     with pytest.raises(ValueError, match=field):
         Config(**{'max_age_ms': 300, field: value})
+
+
+def test_the_time_for_a_drive_can_be_set():
+    assert Config(300).go_ms == GO_MS
+    bench = Bench(go_ms=100)
+    bench.go()
+    assert _hold(bench, 100).go
+    assert bench.poll(bench.now + 1).reason == Reason.GO_UNUSED
 
 
 def test_the_age_limit_has_no_default():

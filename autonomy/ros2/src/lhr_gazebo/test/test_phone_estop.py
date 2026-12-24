@@ -305,6 +305,27 @@ def test_a_second_drive_with_the_old_go_stops_the_car(car):
     assert car.node.checker.poll(car.ns).reason == Reason.NO_GO
 
 
+@pytest.mark.parametrize('mission', ['READY', None])  # None: mission_manager died
+def test_a_go_that_starts_no_drive_stops_the_car(car, mission):
+    car.arm()
+    car.mission = 'READY'
+    car.run(100)
+    assert car.app.press_go(car.ns)
+    car.run(20)
+    assert car.take()[2] == [True]
+    car.mission = mission
+    car.run(4900)
+    heartbeats, emergencies, _ = car.take()
+    assert heartbeats and emergencies == []
+    car.run(200)
+    car.take()
+    car.run(1000)
+    heartbeats, emergencies, goes = car.take()
+    assert (heartbeats, goes) == ([], [])
+    assert emergencies and all(emergencies)
+    assert car.node.checker.poll(car.ns).reason == Reason.GO_UNUSED
+
+
 @pytest.mark.parametrize('mission', ['DRIVING', None])  # None: mission_manager died
 def test_a_missed_stop_blocks_the_next_arm(car, mission):
     car.arm()

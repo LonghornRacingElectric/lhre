@@ -34,9 +34,10 @@ class Config:
 
     max_age_ms: int
     settle_ms: int = 2000  # how long a link must be fresh before an ARM
+    go_ms: int = 5000  # the car must start to drive in this time after a GO
 
     def __post_init__(self):
-        for name in ('max_age_ms', 'settle_ms'):
+        for name in ('max_age_ms', 'settle_ms', 'go_ms'):
             value = getattr(self, name)
             if type(value) is not int or not 0 < value <= 10_000:
                 raise ValueError(f'{name} must be a whole number from 1 to 10000, not {value!r}')
@@ -94,6 +95,7 @@ class Checker:
         self._lost = None  # the phone whose link was lost, until the next change
         self._drives = False  # the last mission that the car reported was DRIVING
         self._may_drive = False  # a phone gave Go, and it is not used up
+        self._go_ns = None  # the time of a Go that did not start a drive yet
         self._must_stay_closed = False  # the relay did close, or there is a Go
         self._log_state(None)
 
@@ -156,6 +158,9 @@ class Checker:
             self._challenges.popleft()
         if self._state != State.STOPPED and now_ns - self._proof_ns > self._max_age_ns:
             self._latch(Reason.LINK_LOST, self._active)
+        if self._go_ns is not None and now_ns - self._go_ns > self.config.go_ms * MS:
+            # Also after silence: the car reported READY at the Go, so it can report.
+            self._latch(Reason.GO_UNUSED, None)
         if self.car.mission != Mission.UNKNOWN:
             # Silence does not end a drive: the controller can still have the
             # last mission. A car that never reported one can arm.
@@ -164,8 +169,10 @@ class Checker:
             # still arrive for a moment. Any other report uses up the Go.
             if not self._drives and (drove or self.car.mission != Mission.READY):
                 self._may_drive = False
-        if self._drives and not self._may_drive and self._state != State.STOPPED:
-            self._latch(Reason.NO_GO, None)
+        if self._drives:
+            self._go_ns = None
+            if not self._may_drive and self._state != State.STOPPED:
+                self._latch(Reason.NO_GO, None)
         # Silence changes nothing here. After an Arm, the relay needs a moment to close.
         if self._state != State.STOPPED and self.car.relay == Relay.CLOSED:
             self._must_stay_closed = True
@@ -179,6 +186,7 @@ class Checker:
         self._active = None
         self._proof_ns = None
         self._may_drive = self._must_stay_closed = False
+        self._go_ns = None
         self._lost = phone if reason == Reason.LINK_LOST else None
         self._new_epoch(phone)
 
@@ -275,6 +283,7 @@ class Checker:
             return Refusal.RELAY_OPEN
         self._state = State.GO
         self._may_drive = self._must_stay_closed = True
+        self._go_ns = self._now
         self._new_epoch(phone)
         return Refusal.NONE
 

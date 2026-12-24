@@ -865,6 +865,9 @@ example after a trip of `safety_node`, the phone still shows `GO`. Press Stop, s
 the reset, then arm and press Go. If the car starts to drive again with the old Go,
 the checker stops it with `NO_GO`.
 
+The car must change to `DRIVING` at most 5 s after a Go, in real time. If it does not,
+the checker stops it with `GO_UNUSED`. No launch argument changes this time.
+
 | Argument | Default | Meaning |
 | --- | --- | --- |
 | `phone_estop` | `false` | Start the node. The launch refuses it without `safety:=true` and `auto_go:=false` |

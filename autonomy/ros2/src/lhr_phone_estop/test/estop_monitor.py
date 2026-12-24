@@ -16,6 +16,7 @@ It is a second reading of the protocol page and shares no code with checker.py.
     car ready, and a relay that does not read open. There is no way from STOPPED
     to GO in one step. A car that drives in ARMED latches. So does a car that
     drives in GO, unless it is the one drive that follows the READY of that Go.
+    That drive must start at most go_ms after the Go, or the car latches.
 5.  STOP: each new Stop from a paired phone latches at once, whatever its age.
     A copy of a Stop that is already done changes nothing.
 6.  SEEN: an Arm releases only a stop that was on the screen at the press, and
@@ -71,6 +72,7 @@ class Monitor:
         self.old = set(old_challenges)
         self.limit = checker.config.max_age_ms * MS
         self.settle = checker.config.settle_ms * MS
+        self.patience = checker.config.go_ms * MS
         self.issued = {}  # challenge -> first reply that carried it
         self.fresh = {name: [] for name in ids}  # (arrival, issue) of fresh packets
         self.stops = {}  # (name, session) -> newest action
@@ -80,6 +82,7 @@ class Monitor:
         self.proof = None
         self.sent = None  # true time of the newest packet of the active phone
         self.reported = None  # the last mission that was not UNKNOWN
+        self.go = None  # when the checker took the Go
         self.run = []  # what the car did since the Go, without UNKNOWN and repeats
         self.relays = []  # what the relay did since the Arm, without UNKNOWN and repeats
         self.changed = 0  # true time of the last change of the epoch
@@ -136,6 +139,12 @@ class Monitor:
             self._latch(Reason.CLOCK, true=true)
         elif self.active and now - self.proof > self.limit:
             self._latch(Reason.LINK_LOST, lost=self.active, true=true)
+        if (self.expect[0] == State.GO and now - self.go > self.patience
+                and Mission.DRIVING not in self.run):
+            self.note('late drive' if self.checker.car.mission == Mission.DRIVING
+                      else 'silent go' if self.checker.car.mission == Mission.UNKNOWN
+                      else 'unused go')
+            self._latch(Reason.GO_UNUSED, true=true)
         mission = self.checker.car.mission
         if mission != Mission.UNKNOWN:
             self.reported = mission
@@ -198,6 +207,7 @@ class Monitor:
             assert packet.seen is None or packet.seen >= self.changed, 'SEEN: go'
             self.expect = (State.GO, reason, (epoch + 1) % 2**32)
             self.changed = true
+            self.go = now
             self.run = [Mission.READY]
             self.note('go')
         elif packet.kind in (Kind.ARM, Kind.GO):
