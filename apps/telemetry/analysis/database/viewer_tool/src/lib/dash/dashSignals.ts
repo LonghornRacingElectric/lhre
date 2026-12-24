@@ -84,6 +84,8 @@ export interface DashSignals {
     publishEnergyDelta: (wh: number | null) => void;
     publishEnergyDeltaStatic: (wh: number | null) => void;
     publishLapsRemaining: (laps: number | null) => void;
+    /** Stop the keepalive of the target power and the deltas, until the next publish of each. */
+    stopKeepalive: () => void;
     /** Command the VCU's params table by event_mode (1=accel 2=skid 3=autox 4=endur).
      *  Relayed by dashd onto CAN as the 0x029 VCU Mode Command (byte0=mode). */
     publishEventMode: (mode: number) => void;
@@ -296,6 +298,10 @@ export function useDashSignals(): DashSignals {
         if (laps !== null) publish('lapsRemaining', laps);
     }, [publish]);
 
+    const stopKeepalive = useCallback(() => {
+        for (const value of [targetPowerRef, lapDeltaRef, energyDeltaRef, energyDeltaStaticRef, lapsRemainingRef]) value.current = null;
+    }, []);
+
     const sendLap = useCallback((value?: number) => {
         // Caller passes an ABSOLUTE lap number (the website's authoritative
         // count). dashd adopts this directly so the dash displays the same
@@ -462,6 +468,7 @@ export function useDashSignals(): DashSignals {
         publishEnergyDelta,
         publishEnergyDeltaStatic,
         publishLapsRemaining,
+        stopKeepalive,
         publishEventMode,
         sendLap,
         republishLap,

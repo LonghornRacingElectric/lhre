@@ -1024,16 +1024,23 @@ function App() {
     if (dashSignals.status === "idle") dashSignals.connect();
   }, [isMirror, dashSignals.status, dashSignals.connect]);
 
-  // Persist + live-publish the dash power budget. Re-publishing on every change
-  // keeps the on-car dash's energy bar in sync the instant the strategist
-  // adjusts it; the hook's keepalive covers the gaps in between.
+  // The keepalive repeats this page's last values every second. When a leader
+  // becomes a mirror, stop it. Otherwise the driver sees the old values and the
+  // new leader's in turn.
+  useEffect(() => {
+    if (isMirror) dashSignals.stopKeepalive();
+  }, [isMirror, dashSignals.stopKeepalive]);
+
+  // Persist + live-publish the dash power budget (leader only). Re-publishing on
+  // every change keeps the on-car dash's energy bar in sync the instant the
+  // strategist adjusts it; the hook's keepalive covers the gaps in between.
   useEffect(() => {
     localStorage.setItem("dash-target-power", String(dashTargetPower));
     localStorage.setItem("dash-power-mode", dashPowerMode);
-    if (canSendToDash && effectiveTargetPowerKw != null && Number.isFinite(effectiveTargetPowerKw)) {
+    if (!isMirror && canSendToDash && effectiveTargetPowerKw != null && Number.isFinite(effectiveTargetPowerKw)) {
       dashSignals.publishTargetPower(Math.round(effectiveTargetPowerKw));
     }
-  }, [dashTargetPower, dashPowerMode, effectiveTargetPowerKw, canSendToDash, dashSignals.publishTargetPower]);
+  }, [dashTargetPower, dashPowerMode, effectiveTargetPowerKw, isMirror, canSendToDash, dashSignals.publishTargetPower]);
 
   // Push the live dynamic per-lap energy budget (Wh) to the dash whenever it
   // changes, so the driver sees the same Wh/lap target as trackside. Leader only.

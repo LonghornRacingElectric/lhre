@@ -19,6 +19,8 @@ One client leads the live session, and the other clients mirror it
 ([`presence/route.ts`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/database/viewer_tool/src/app/api/motec/live/presence/route.ts)).
 A client is one browser of one person. The server names it
 `<GitHub login>/<clientId>`, so nobody can act as the client of another person.
+Only the leader's page sends to the car's dash. A leader that becomes a mirror
+also stops the values that its page repeats every second.
 The lead moves to another client in these ways only:
 
 - The leader grants a request.
