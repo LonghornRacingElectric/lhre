@@ -36,6 +36,9 @@ void drive_lap(SkidpadRoute & route, bool right, double lateral = 0.0)
     route.update({x, y, kNorth - direction * angle});
     ASSERT_TRUE(route.fault().empty()) << route.fault();
     EXPECT_NEAR(route.cte(), std::abs(lateral), 0.02);
+    // The path stays at the car on the second lap of a circle too.
+    const Point start = route.window(10.0).front();
+    EXPECT_LT(std::hypot(start.x - x, start.y - y), 1.0) << i;
   }
 }
 
@@ -56,7 +59,8 @@ TEST(SkidpadRoute, FollowsFourTimedLapsAndFinishesOnTheExit)
   EXPECT_EQ(route.label(), "EXIT");
   EXPECT_TRUE(route.laps().complete());
   EXPECT_FALSE(route.done());
-  for (int i = 1; i <= 60; ++i) {
+  // The car can stop just before the end of the path.
+  for (int i = 1; i <= 59; ++i) {
     route.update({-0.3, 0.25 * i, kNorth});
   }
   EXPECT_TRUE(route.fault().empty()) << route.fault();
@@ -98,10 +102,31 @@ TEST(SkidpadRoute, LeavingTheRouteLatchesAFault)
 {
   SkidpadRoute route(-17.0, 15.0, 1.0);
   route.update({0.0, -16.0, kNorth});
+  route.update({1.0, -15.5, kNorth});
+  EXPECT_TRUE(route.fault().empty()) << "at the limit: " << route.fault();
   route.update({1.2, -15.0, kNorth});
   EXPECT_EQ(route.fault(), "1.20 m off the route on ENTRY");
   route.update({0.0, -15.0, kNorth});
   EXPECT_EQ(route.fault(), "1.20 m off the route on ENTRY");
+}
+
+TEST(SkidpadRoute, FacingOrMovingBackwardFaults)
+{
+  SkidpadRoute spun(-17.0, 15.0, 1.0);
+  spun.update({0.0, -16.0, kNorth});
+  ASSERT_TRUE(spun.fault().empty()) << spun.fault();
+  spun.update({0.0, -16.0, -kNorth});
+  EXPECT_FALSE(spun.fault().empty());
+
+  SkidpadRoute reversed(-17.0, 15.0, 1.0);
+  for (int i = 0; i <= 24; ++i) {
+    reversed.update({0.0, -16.0 + 0.25 * i, kNorth});
+  }
+  ASSERT_TRUE(reversed.fault().empty()) << reversed.fault();
+  for (int i = 1; i <= 12; ++i) {
+    reversed.update({0.0, -10.0 - 0.25 * i, kNorth});
+  }
+  EXPECT_FALSE(reversed.fault().empty());
 }
 
 TEST(SkidpadRoute, HeadingOutsideTheTimingGateDoesNotAdvanceTheRoute)
