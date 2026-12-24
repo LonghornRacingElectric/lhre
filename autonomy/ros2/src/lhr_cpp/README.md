@@ -24,7 +24,7 @@ warning set (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion
 | `lhr_add_core(<target> SOURCES ... [LINK ...] [INCLUDE_DIR dir])` | The node's logic as a static library. Headers from `include/` unless `INCLUDE_DIR` says otherwise. `LINK` is for non-ROS libraries such as `Eigen3::Eigen` |
 | `lhr_add_shell(<target> PLUGIN <class> EXECUTABLE <name> CORE <core> SOURCES ... [LINK ...])` | The rclcpp component around a core, registered with `rclcpp_components` so launch can load `PLUGIN` into any container. `EXECUTABLE` runs it alone on a single-threaded executor. Links `rclcpp` and `rclcpp_components` itself; `LINK` adds message targets. Adds the test `<target>_threads` (see [Sanitizers](#sanitizers)) |
 | `lhr_add_binding(<module> CORE <core> SOURCES ...)` | A pybind11 module of the core, installed on the package's Python path, for parity tests and offline tools |
-| `lhr_add_gtest(<name> SOURCES ... [LINK ...])` | A gtest under the same flags. Link the core to test it alone, or the shell to test its parameters and message handling. A test that reaches no ROS is labeled `core` and also runs under TSan (see [Sanitizers](#sanitizers)) |
+| `lhr_add_gtest(<name> SOURCES ... [LINK ...])` | A gtest under the same flags. Link the core to test it alone, or the shell to test its parameters and message handling. A test that reaches no ROS is labeled `core` and also runs under TSan (see [Sanitizers](#sanitizers)). `colcon test` and `ctest` run it with `ROS_AUTOMATIC_DISCOVERY_RANGE=OFF`: packages are tested at the same time on the same topic names, and a test must not find the nodes of another one. Nodes in one process still connect |
 | `lhr_add_lint_tests()` | clang-format and clang-tidy tests for the package (see [Lint](#lint)). Required: configure fails if a package with a core builds tests without it |
 
 **A core can't use ROS.** `lhr_add_core` fails the configure step if a core
@@ -455,7 +455,8 @@ The `cmake_*` tests are the core-rule projects above, plus
 `cmake_core_without_lint`, which must fail because it leaves out
 `lhr_add_lint_tests()`, `cmake_gtest_labels`, which checks that only a
 gtest reaching no ROS is labeled `core` (not one linking ROS directly,
-through a library, or through an imported target only its name gives away),
+through a library, or through an imported target only its name gives away)
+and that discovery is off for each gtest,
 and the two `cmake_build_type_*` cases. The `shell_threads_*` tests run a
 shell's `<target>_threads` test the way a port's `colcon test` does: it must
 fail a shell that starts a thread, makes a callback group (two headers down)
