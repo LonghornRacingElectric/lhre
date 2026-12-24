@@ -118,7 +118,8 @@ page or a 401, also when it sends a valid `QUERY_API_TOKEN`.
 ## Configure
 
 Do these steps in this order, and not during a drive. Step 7 restarts the
-broker, Kafka, the database and Grafana.
+broker, Kafka, the database and Grafana. If the sign-in fails in step 6 or 7,
+[go back](#go-back).
 
 1. Ask an owner of the GitHub organization to create an OAuth app in the
    **organization's** settings, under Developer settings. An app in a personal
@@ -188,7 +189,8 @@ broker, Kafka, the database and Grafana.
    The old viewer continues to run, but it can refuse a new sign-in until step 7
    ends. Then start the sign-in: `./server_devtool.sh build oauth2_proxy` from
    `stack/`. Do not use `up` here. It starts the core stack and not the proxy.
-6. Send every public request through the sign-in.
+6. Send every public request through the sign-in. Write down each route before
+   you change it.
    - Point the tunnel's route for `telemetry.lhre.org` at
      `http://localhost:4180`, for every path. `cloudflared` must run on the
      server itself. In a container without host networking, its `localhost` is
@@ -206,6 +208,10 @@ broker, Kafka, the database and Grafana.
      route and each handler that goes directly to the viewer, Grafana or
      Mosquitto (ports 3000, 3001, 8080 and 8081). The sign-in works at
      `telemetry.lhre.org` only.
+   - Open <https://telemetry.lhre.org> with two GitHub accounts: a member of the
+     `telemetry` team, and another member of the organization. Both must pass
+     the GitHub sign-in and then see the login page of the old viewer. Do step 7
+     only if both do.
 7. Build the viewer and recreate the kafka and ingest projects:
    `./server_devtool.sh build kafka ingest viewer`. This also installs the new
    packages of the viewer, and prints `Installing viewer dependencies`. The old
@@ -227,6 +233,10 @@ curl -si --http1.1 --max-time 10 https://telemetry.lhre.org/mqtt \
 
 The first two must not return 200. The last must not return 101.
 
+Then open <https://telemetry.lhre.org/api/me> with the two accounts from step 6.
+Only the answer for the member of the `telemetry` team may have `telemetry` in
+`teams`. If an answer has `accessError`, do step 3 again.
+
 Then run this from another computer on the tailnet. Only 1883 may answer:
 
 ```bash
@@ -234,6 +244,38 @@ for port in 1883 1885 3000 3001 5432 8080 8081 9092 29092 50051; do
   nc -zw2 <server> "$port" && echo "$port is open"
 done
 ```
+
+### Go back
+
+Do these steps in this order. After step 7, Grafana trusts the headers of each
+request, so no public route may go to it directly before you build the old one.
+
+1. Get the old code and the old user database back. Use the commit that you
+   wrote down in step 5. Run this from the root of the repo:
+
+   ```bash
+   viewer=apps/telemetry/analysis/database/viewer_tool
+   git checkout <old commit>
+   cp ~/viewer-dev.db "$viewer/prisma/dev.db"
+   ```
+
+2. Start the old services from the same shell.
+   - If you did not start step 7, run `pm2 restart viewer_tool`.
+   - If you started step 7, install the old packages, then build. The old
+     `server_devtool.sh` does not install the packages:
+
+     ```bash
+     (cd "$viewer" && npm ci) &&
+       (cd apps/telemetry/stack && ./server_devtool.sh build kafka ingest viewer)
+     ```
+
+3. Put back the routes that you wrote down in step 6.
+4. Stop the sign-in: `docker rm -f oauth2_proxy access_check`.
+
+The database changes from step 3 and the new keys in `.env` can stay. The old
+viewer needs `NEXTAUTH_SECRET` and `AUTH_DATABASE_URL`, so keep them in `.env`
+until the new sign-in works. To try again, start at step 5, and run
+`git checkout main` before `git pull`.
 
 ## Things to know
 
