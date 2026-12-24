@@ -60,7 +60,8 @@ all the node runs freely, for tests and standalone use, unless
 `wait_for_mission` is set. Both demo launches set it, since they always
 start a mission manager: otherwise a path that arrives before the
 manager's first status moves the car before the mission exists. It is
-not a launch argument for that reason.
+not a launch argument for that reason. `scripts/run_control.sh` sets it too. To
+drive with no mission manager, add `-p wait_for_mission:=false` to the script.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
