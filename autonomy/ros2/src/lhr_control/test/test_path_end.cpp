@@ -187,6 +187,25 @@ TEST(PathEnd, TheSpeedCanStopTheCarAtTheEnd)
   }
 }
 
+TEST(PathEnd, TheSpeedCountsTheDistanceAroundACorner)
+{
+  // The car has 1.6 m to the corner and 2 m after it. The goal is the last
+  // point, so a distance from the goal and not from the closest point is 2 m.
+  auto c = launch_config();
+  c.max_accel = 1000.0;
+  c.max_decel = 1.0;
+  c.control_hz = 0.1;
+  c.a_lat_max = 1e6;
+  PursuitCore core(c);
+  core.centerline(Path{{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}, {3.0, 0.0}, {3.0, 1.0}, {3.0, 2.0}}, 0);
+  set_pose(core, 1.4, 0.0, 0.0);
+  const auto command = core.tick(0);
+  ASSERT_TRUE(command && command->target);
+  EXPECT_EQ(command->target->x, 3.0);
+  EXPECT_EQ(command->target->y, 2.0);
+  EXPECT_NEAR(command->speed, std::sqrt(2.0 * 1.0 * 3.6), 1e-12);
+}
+
 TEST(PathEnd, AClosedPathHasNoEnd)
 {
   // The same points, with the car 0.1 m before the last one.

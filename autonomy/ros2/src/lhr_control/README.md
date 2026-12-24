@@ -94,8 +94,8 @@ Node cleanup tolerates an already-stopped ROS context after launch shutdown.
 
 On an open path, the speed is not more than
 `sqrt(2 * max_decel * remaining)`. `remaining` is the distance along the path
-from the car to the last point. So the car can stop there if the path does
-not become longer
+from the car to the last point. So the car brakes for the last point if the
+path does not become longer
 ([#617](https://github.com/LonghornRacingElectric/lhre/issues/617)).
 
 `remaining_distance()` in both cores calculates `remaining`. It finds the
@@ -117,11 +117,17 @@ The first form added the distance to the closest point in each case. With
 the closest point behind the car, `remaining` was too long by up to one step
 between the points, and the car braked too late.
 
-The car still stops a little late, because each command is for the start of
-its tick. On a straight path this is `v_max / (2 * control_hz)`: 0.125 m with
-the values of the Gazebo launch, for each distance between the points. That
-number is for a car that takes each command at once. In a tight corner the
-car drives inside the path, so the path ends sooner and the value is larger.
+The car still stops past the last point, for three reasons:
+
+- Each command is for the start of its tick. On a straight path this gives
+  `v_max / (2 * control_hz)`: 0.125 m with the values of the Gazebo launch,
+  for each distance between the points.
+- In a tight corner the car drives inside the path, so the path ends sooner.
+- The speed of the car follows the command with a delay, and the controller
+  does not read the measured speed. In Gazebo with the FMU plant, the car
+  was about 0.7 m/s faster than the command while it braked from 4.8 m/s. It
+  stopped 1.27 m to 1.33 m past the last point in three runs. With the first
+  form it stopped 1.54 m to 1.79 m past it. Nobody measured this on Orion.
 
 ## Steering while the car stops
 
@@ -304,7 +310,6 @@ The gtests also have these cases, which are not in the Python files:
   analytic values.
 - A corner ahead of the car near the end of an open path. The speed comes from
   the corner, and the lookahead comes from the straight.
-- The distance to the path end from a car between two points.
 - An open path with no odometry yet. The car must not start.
 - The first speed after a stop with no path point ahead. It starts from 0.
 - A zigzag path, for `curvature_window` and the `v_min` floor.

@@ -120,6 +120,18 @@ def test_the_speed_can_stop_the_car_at_the_end(x, left, y):
     assert core.tick(0).speed == pytest.approx(math.sqrt(2.0 * 1.0 * left), abs=1e-12)
 
 
+def test_the_speed_counts_the_distance_around_a_corner():
+    # The car has 1.6 m to the corner and 2 m after it. The goal is the last
+    # point, so a distance from the goal and not from the closest point is 2 m.
+    core = make(max_accel=1000.0, max_decel=1.0, control_hz=0.1, a_lat_max=1e6)
+    path = [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (3.0, 1.0), (3.0, 2.0)]
+    core.centerline(path, 0)
+    set_pose(core, 1.4, 0.0, 0.0)
+    command = core.tick(0)
+    assert (command.target.x, command.target.y) == path[-1]
+    assert command.speed == pytest.approx(math.sqrt(2.0 * 1.0 * 3.6), abs=1e-12)
+
+
 def test_a_closed_path_has_no_end():
     # The same points, with the car 0.1 m before the last one.
     core = make(closed_path=True)
