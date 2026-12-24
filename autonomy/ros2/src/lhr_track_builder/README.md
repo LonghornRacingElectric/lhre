@@ -388,6 +388,44 @@ One case is not checked. The Python node's `boundary_graph` used NumPy dot
 products, and a BLAS library with fused multiply-add on jet-sone could differ
 in the last bit. That can change only a threshold decision, never a midpoint.
 
+### Tests
+
+- `test_track_builder_core` (gtest) runs the cases of `test_chaining.py`,
+  `test_boundary.py` and `test_centerline.py` in C++, so that they also run
+  under the sanitizers. It has more cases for the rest of the core:
+  - the step limit, the unit of the distance cost and the direction of a
+    `greedy` path
+  - the pair order of `nearest` and both width limits of `classified`
+  - for `boundary`, the start of the path on a track that is not along the
+    map's x axis, and which cone colors confirm a pair
+  - for `boundary_graph`, each limit that ends the route, the turn limit, a
+    route behind the car, a route onto a boundary and a dead end near the car
+- `test_track_builder_shell` (gtest) covers the parameters (names, defaults,
+  overrides and rejections), the message decoding and encoding, NaN cones and
+  the replay trace. Two tests cover the wiring:
+  - `GivesEachParameterToTheCore` changes one core parameter at a time. The
+    path must change as the core's path does.
+  - `PublishesTheCenterlineFromTopicsOnTheTimer` sends a latched cone map,
+    odometry and `/clock` to the running node with intra-process messages. It
+    works out the centerline of a straight track by hand. Each published path
+    and marker array must match it: points, frame and stamp. An empty map must
+    give an empty path.
+
+  The file turns DDS discovery off. Two runs on one ROS domain thus do not
+  receive the messages of each other.
+- `test_chaining.py`, `test_boundary.py` and `test_centerline.py` run on the
+  core through the binding. `test_numerics.py` compares the math with Python
+  and the triangles with SciPy.
+- `test_parity.py` replays a synthetic bag with five settings. It also gives
+  the core bad odometry, and 100 random cone maps for each strategy and
+  chaining algorithm. It compares the centerlines with `parity_golden.json`,
+  recorded from the Python core before its removal
+  ([golden files](../lhr_cpp/README.md#golden-files)).
+
+No test covers the durability of the two outputs. The controller and the
+mission manager read the path with volatile subscriptions, so a latched output
+changes nothing for the car.
+
 ### Parity and timing
 
 `lhr_track_builder.parity:TrackBuilderAdapter` feeds the core each recorded
@@ -434,10 +472,6 @@ After the change, run them again with `--baseline before-core.json` and
 `--baseline before-node.json`. `track-builder.yaml` holds the run's node
 parameters, from `ros2 param dump /track_builder`. The node publishes on a 5 Hz
 timer, so read the CPU column of node timing, not its count of answered inputs.
-
-`test_parity.py` replays a synthetic run with five settings and compares the
-centerlines with `parity_golden.json`, recorded from the Python core before its
-removal ([golden files](../lhr_cpp/README.md#golden-files)).
 
 ### Results of the port
 

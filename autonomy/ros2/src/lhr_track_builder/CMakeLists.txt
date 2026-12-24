@@ -29,11 +29,12 @@ lhr_add_binding(lhr_track_builder_core CORE track_builder_core SOURCES src/bindi
 ament_python_install_package(${PROJECT_NAME})
 
 if(BUILD_TESTING)
+  find_package(rosgraph_msgs REQUIRED)
   lhr_add_lint_tests()
   lhr_add_gtest(test_track_builder_core SOURCES test/test_track_builder_core.cpp
     LINK track_builder_core)
   lhr_add_gtest(test_track_builder_shell SOURCES test/test_track_builder_shell.cpp
-    LINK track_builder_shell)
+    LINK track_builder_shell ${rosgraph_msgs_TARGETS})
   find_package(ament_cmake_pytest REQUIRED)
   # The whole folder, so a new test file runs without a CMake change, and
   # from the package source as colcon ran it before: the flake8 and pep257

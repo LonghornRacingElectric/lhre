@@ -325,18 +325,31 @@ colcon test-result --verbose
   reset, a clock that goes back, and no change without the parameter.
 - The gtests `test_mission_core` and `test_skidpad_laps` have the same cases
   in C++, edges included, so they also run under ASan, UBSan and TSan
-  (`scripts/sanitize.sh`). `test_mission_shell` checks the shell: the eight
-  parameters by name, type and default and no others, overrides, the timer
-  period, the refused rates, mission names and finish distances, which topics
-  each mission
-  subscribes to, message decoding, the warning for bad odometry, and handlers
-  through to a tick.
+  (`scripts/sanitize.sh`). Some cases are only here: a restart after an
+  emergency, an emergency in the same tick as a go or a finish, a false
+  message after a true one, a new path during the hold in READY, a second
+  layout, a crossing after a trip, and the lane, heading and turn limits at
+  the timing line.
 - The gtest `test_autocross_lap` has one case for each condition of the
   [autocross finish](#autocross): lanes near the start in both directions, a
   drifted pose, a gap and a jump in the odometry, a start off the course, a
   car that stands on the line and a lap driven backwards.
 - `test_autocross_courses.py` drives every course that the sim can generate,
   both ways and from many start places, with and without a gyro bias.
+- The gtest `test_mission_shell` checks the shell: the eight parameters by
+  name, type and default and no others, overrides, the timer period, the
+  refused rates, mission names and finish distances, which topics each mission
+  subscribes to and that they are reliable, message decoding, the warning for
+  bad odometry, and handlers through to a tick. It also runs the node on its
+  topics, with intra-process messages and sim time. The runs are an autocross
+  lap with the safety heartbeat, the go, emergency and reset topics, the
+  75.30 m acceleration finish with roll and pitch in the odometry, and four
+  skidpad laps on a layout that the planner latched before the node started.
+  At each tick, the node must publish the expected status, completion and plot
+  number once.
+- `test_executable.py` runs the installed `mission_manager_cpp` with a refused
+  rate. It fails if the executable does not find the node in its library,
+  which the build does not check.
 - `test_parity.py` writes sim-time bags (an acceleration run, a trip, runs
   where only the heartbeat stops, a skidpad run, a skidpad run with NaN and
   infinite odometry), replays them and compares them with

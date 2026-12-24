@@ -3,13 +3,17 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <optional>
+#include <rosgraph_msgs/msg/clock.hpp>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -22,13 +26,21 @@ namespace
 {
 
 using nav_msgs::msg::Odometry;
+using nav_msgs::msg::Path;
+using rosgraph_msgs::msg::Clock;
 using visualization_msgs::msg::Marker;
 using visualization_msgs::msg::MarkerArray;
 
 class TrackBuilderShellTest : public ::testing::Test
 {
 protected:
-  static void SetUpTestSuite() { rclcpp::init(0, nullptr); }
+  static void SetUpTestSuite()
+  {
+    // Another run of this file on the same ROS domain uses the same topics. Without discovery, the
+    // nodes of the two processes do not find each other. Intra-process messages do not need it.
+    ASSERT_EQ(setenv("ROS_AUTOMATIC_DISCOVERY_RANGE", "OFF", 1), 0);
+    rclcpp::init(0, nullptr);
+  }
   static void TearDownTestSuite() { rclcpp::shutdown(); }
 };
 
@@ -233,6 +245,7 @@ TEST_F(TrackBuilderShellTest, RefusesInvalidSettings)
 {
   for (const auto & override_ : std::vector<rclcpp::Parameter>{
          {"publish_hz", 0.0},
+         {"publish_hz", std::numeric_limits<double>::infinity()},
          {"publish_hz", 1e-12},
          {"pairing_strategy", "closest"},
          {"chaining_alg", "spiral"},
@@ -414,6 +427,213 @@ TEST_F(TrackBuilderShellTest, PublishesNothingForNonFiniteOdometry)
   // One warning in the 5 s of the throttle.
   const auto log = testing::internal::GetCapturedStderr();
   EXPECT_EQ(occurrences(log, "the odometry has a NaN"), 1u) << log;
+}
+
+// Each parameter that the core reads must change the path as the same change to the core's own
+// config does. The cones are an uneven left turn on which all of these changes show.
+TEST_F(TrackBuilderShellTest, GivesEachParameterToTheCore)
+{
+  using Config = TrackBuilderConfig;
+  auto cones = std::make_shared<MarkerArray>();
+  cones->markers = {cone("left_cones", 0, 0.2, 1.6),  cone("right_cones", 1, 0.2, -1.5),
+                    cone("cones", 2, 2.0, 1.5),       cone("right_cones", 3, 2.7, -1.7),
+                    cone("left_cones", 4, 4.4, 1.9),  cone("right_cones", 5, 5.2, -0.8),
+                    cone("left_cones", 6, 6.2, 2.9),  cone("cones", 7, 8.9, 0.0),
+                    cone("left_cones", 8, 7.4, 3.9),  cone("right_cones", 9, 9.8, 1.9),
+                    cone("left_cones", 10, 9.2, 5.7), cone("right_cones", 11, 12.1, 4.1),
+                    cone("left_cones", 12, 9.8, 7.6), cone("right_cones", 13, 13.2, 6.0),
+                    cone("cones", 14, 10.7, 9.3),     cone("cones", 15, 14.2, 9.0)};
+  auto odom = std::make_shared<Odometry>();
+  odom->pose.pose.position.x = 0.3;
+  odom->pose.pose.position.y = -0.2;
+  odom->pose.pose.orientation.z = std::sin(0.05);
+  odom->pose.pose.orientation.w = std::cos(0.05);
+  const auto core_path = [&](const Config & config) {
+    TrackBuilderCore core(config);
+    std::vector<ConeObservation> observations;
+    cone_observations(*cones, observations);
+    core.cones(observations);
+    const auto [x, y, yaw] = odom_pose(*odom);
+    core.odom(x, y, yaw);
+    return core.tick();
+  };
+  const auto check =
+    [&](const Config & base, const std::string & name, auto Config::*field, auto value) {
+      SCOPED_TRACE(name);
+      auto changed = base;
+      changed.*field = value;
+      const auto want = core_path(changed);
+      ASSERT_FALSE(want.empty());
+      ASSERT_NE(want, core_path(base));
+      rclcpp::NodeOptions options;
+      options.append_parameter_override("pairing_strategy", base.pairing_strategy);
+      options.append_parameter_override("chaining_alg", base.chaining_alg);
+      options.append_parameter_override(name, value);
+      TrackBuilderShell shell(options);
+      shell.on_cones(cones);
+      shell.on_odom(odom);
+      const auto path = shell.publish_centerline();
+      ASSERT_TRUE(path);
+      std::vector<Point> got;
+      for (const auto & pose : path->poses) {
+        got.push_back({pose.pose.position.x, pose.pose.position.y});
+      }
+      EXPECT_EQ(got, want);
+    };
+  const Config greedy;
+  check(greedy, "max_points", &Config::max_points, 3);
+  check(greedy, "track_width", &Config::track_width, 5.0);
+  check(greedy, "track_width_tolerance", &Config::track_width_tolerance, 0.4);
+  check(greedy, "boundary_use_color", &Config::boundary_use_color, false);
+  check(greedy, "min_step_m", &Config::min_step_m, 1.5);
+  check(greedy, "max_step_m", &Config::max_step_m, 1.3);
+  check(greedy, "max_turn_deg", &Config::max_turn_deg, 20.0);
+  check(greedy, "distance_weight", &Config::distance_weight, 6.0);
+  check(greedy, "heading_weight", &Config::heading_weight, 6.0);
+  Config beam;
+  beam.chaining_alg = "fixed_width_beam_search";
+  check(beam, "beam_width", &Config::beam_width, 1);
+  check(beam, "beam_depth", &Config::beam_depth, 2);
+  Config graph;
+  graph.pairing_strategy = "boundary_graph";
+  check(graph, "planning_horizon_m", &Config::planning_horizon_m, 5.0);
+  check(graph, "max_path_gap_m", &Config::max_path_gap_m, 1.5);
+  check(graph, "max_path_turn_deg", &Config::max_path_turn_deg, 40.0);
+}
+
+constexpr char kPrefix[] = "/track_builder_shell_test";
+
+std::string topic(const char * name) { return std::string(kPrefix) + name; }
+
+// The real node and a peer on its topics, on sim time. Both use intra-process messages, so spin()
+// delivers everything without a wait for DDS discovery. The peer has the QoS of the car's nodes:
+// the cone map is latched, and the odometry and the controller's path are not.
+class TrackBuilderShellIo
+{
+public:
+  // The cone map is out before the node starts, as when only the track builder restarts.
+  explicit TrackBuilderShellIo(const MarkerArray & latched_cones)
+  : peer_(std::make_shared<rclcpp::Node>(
+      "track_builder_shell_test_peer",
+      rclcpp::NodeOptions{}.use_global_arguments(false).use_intra_process_comms(true)))
+  {
+    cones_ = peer_->create_publisher<MarkerArray>(
+      topic("/lhr/sensor/cones_detected"), rclcpp::QoS(1).reliable().transient_local());
+    odom_ = peer_->create_publisher<Odometry>(topic("/lhr/vehicle/odom"), 10);
+    clock_ = peer_->create_publisher<Clock>(topic("/clock"), rclcpp::ClockQoS());
+    path_sub_ = peer_->create_subscription<Path>(
+      topic("/lhr/track/centerline"), 10, [this](const Path & msg) { paths.push_back(msg); });
+    marker_sub_ = peer_->create_subscription<MarkerArray>(
+      topic("/lhr/track/centerline_markers"), 10,
+      [this](const MarkerArray & msg) { markers.push_back(msg); });
+    executor_.add_node(peer_);
+    send(latched_cones);
+    shell_ = std::make_shared<TrackBuilderShell>(options());
+    executor_.add_node(shell_);
+    spin();
+  }
+
+  void send(const MarkerArray & msg)
+  {
+    cones_->publish(msg);
+    spin();
+  }
+  void send(const Odometry & msg)
+  {
+    odom_->publish(msg);
+    spin();
+  }
+  void tick(const rclcpp::Time & now)
+  {
+    clock_->publish(Clock().set__clock(now));
+    spin();
+  }
+
+  std::vector<Path> paths;
+  std::vector<MarkerArray> markers;
+
+private:
+  static rclcpp::NodeOptions options()
+  {
+    rclcpp::NodeOptions result;
+    result.use_global_arguments(false).use_intra_process_comms(true).use_clock_thread(false);
+    std::vector<std::string> args{"--ros-args"};
+    for (const char * name :
+         {"/clock", "/lhr/sensor/cones_detected", "/lhr/vehicle/odom", "/lhr/track/centerline",
+          "/lhr/track/centerline_markers"}) {
+      args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
+    }
+    result.arguments(args);
+    result.parameter_overrides(
+      {{"use_sim_time", true}, {"publish_hz", 4.0}, {"frame_id", "test_map"}});
+    return result;
+  }
+
+  void spin() { executor_.spin_all(std::chrono::nanoseconds{0}); }
+
+  rclcpp::Node::SharedPtr peer_;
+  std::shared_ptr<TrackBuilderShell> shell_;
+  rclcpp::Publisher<MarkerArray>::SharedPtr cones_;
+  rclcpp::Publisher<Odometry>::SharedPtr odom_;
+  rclcpp::Publisher<Clock>::SharedPtr clock_;
+  rclcpp::Subscription<Path>::SharedPtr path_sub_;
+  rclcpp::Subscription<MarkerArray>::SharedPtr marker_sub_;
+  rclcpp::executors::SingleThreadedExecutor executor_;
+};
+
+TEST_F(TrackBuilderShellTest, PublishesTheCenterlineFromTopicsOnTheTimer)
+{
+  // A straight track along +y at x = 10 m, with a gate each 2 m from y = 0 m to y = 10 m. The
+  // gates and the diagonals between them give a centerline point on each meter.
+  MarkerArray track;
+  for (int i = 0; i < 6; ++i) {
+    track.markers.push_back(cone("left_cones", i, 8.25, 2.0 * i));
+    track.markers.push_back(cone("right_cones", i, 11.75, 2.0 * i));
+  }
+  const auto car_at = [](double y) {
+    Odometry msg;
+    msg.pose.pose.position.x = 10.0;
+    msg.pose.pose.position.y = y;
+    // 90 degrees of yaw.
+    msg.pose.pose.orientation.z = std::numbers::sqrt2 / 2.0;
+    msg.pose.pose.orientation.w = std::numbers::sqrt2 / 2.0;
+    return msg;
+  };
+  const auto from_meter = [](int first) {
+    std::vector<Point> points;
+    for (int y = first; y <= 10; ++y) {
+      points.push_back({10.0, static_cast<double>(y)});
+    }
+    return points;
+  };
+  const auto at_ms = [](std::int64_t ms) { return rclcpp::Time(ms * 1'000'000); };
+
+  TrackBuilderShellIo io(track);
+  io.send(car_at(4.2));
+  // Only the timer publishes, on sim time. At 4 Hz it is due at each multiple of 250 ms.
+  EXPECT_TRUE(io.paths.empty());
+  io.tick(at_ms(10'050));
+  ASSERT_EQ(io.paths.size(), 1U);
+  EXPECT_EQ(io.paths[0], make_path(from_meter(4), at_ms(10'050), "test_map"));
+  ASSERT_EQ(io.markers.size(), 1U);
+  EXPECT_EQ(io.markers[0], make_markers(from_meter(4), at_ms(10'050), "test_map"));
+
+  io.send(car_at(7.1));
+  io.tick(at_ms(10'240));
+  EXPECT_EQ(io.paths.size(), 1U);
+  io.tick(at_ms(10'260));
+  ASSERT_EQ(io.paths.size(), 2U);
+  EXPECT_EQ(io.paths[1], make_path(from_meter(7), at_ms(10'260), "test_map"));
+  ASSERT_EQ(io.markers.size(), 2U);
+  EXPECT_EQ(io.markers[1], make_markers(from_meter(7), at_ms(10'260), "test_map"));
+
+  // An empty map must give an empty path. The controller stops the car for an empty path, but it
+  // follows an old path until its timeout.
+  io.send(MarkerArray{});
+  io.tick(at_ms(10'510));
+  ASSERT_EQ(io.paths.size(), 3U);
+  EXPECT_EQ(io.paths[2], make_path({}, at_ms(10'510), "test_map"));
+  EXPECT_EQ(io.markers.size(), 2U);
 }
 
 TEST(ConeDecoding, KeepsAddedConesInTheirNamespaces)

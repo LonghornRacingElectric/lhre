@@ -298,9 +298,9 @@ TEST(AutocrossLap, ALaneAcrossTheFinishIsNotTheFinish)
   // After 270 degrees a lane comes in from the left, square to the start lane
   // and 15 m ahead of the start. It turns back 9 m beside the start lane.
   const std::vector<Piece> pieces = {
-    straight(80.0),       arc(10.0, kPi / 2.0), straight(30.0),        arc(10.0, kPi / 2.0),
-    straight(55.0),       arc(10.0, kPi / 2.0), straight(21.0),        arc(10.0, -kPi / 2.0),
-    straight(15.0),       arc(kHairpinM, kPi),  straight(10.0)};
+    straight(80.0), arc(10.0, kPi / 2.0), straight(30.0), arc(10.0, kPi / 2.0),
+    straight(55.0), arc(10.0, kPi / 2.0), straight(21.0), arc(10.0, -kPi / 2.0),
+    straight(15.0), arc(kHairpinM, kPi),  straight(10.0)};
   for (const auto & course : {pieces, mirrored(pieces)}) {
     const auto finish = drive(laps(course, 2));
     EXPECT_EQ(finish.end, End::FINISH);
