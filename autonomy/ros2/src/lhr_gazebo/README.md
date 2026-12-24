@@ -843,10 +843,18 @@ ros2 run lhr_phone_estop phone_estop_sender run ~/estop-keys ana --port 47396 \
   --script "until can-arm, arm, until ready, go, until driving, wait 5, stop, wait 5"
 ```
 
-After a Stop, the mission needs its own reset. Arm on the phone, send
-`ros2 topic pub --once /lhr/mission/reset std_msgs/msg/Bool "{data: true}"`,
-then press Go when the car is ready. Arm does not send the reset, because that
-would also clear a trip of `safety_node`.
+The first Arm needs no reset. The mission stays `OFF` until the phone holds the
+car, because `mission_manager` waits for the heartbeat. After a Stop or a lost
+link, the mission needs its own reset. Send this, then arm, and press Go when
+the car is ready:
+
+```bash
+ros2 topic pub --once -w 2 /lhr/mission/reset std_msgs/msg/Bool "{data: true}"
+```
+
+`-w 2` waits for both nodes that listen, `mission_manager` and `safety_node`.
+Arm does not send the reset, because that would also clear a trip of
+`safety_node`.
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
