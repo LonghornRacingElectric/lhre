@@ -848,7 +848,7 @@ def _launch_setup(context: LaunchContext):
         # No use_sim_time: the node reads no clock (its TF carries the joint
         # states' stamps), and /clock at a slowed run's 600 Hz cost it half a core.
         viewer_nodes.append(Node(
-            package='lhr_vehicle',
+            package='lhr_vehicle_viz',
             executable='vehicle_scene',
             name='vehicle_scene',
             parameters=[{
@@ -870,7 +870,7 @@ def _launch_setup(context: LaunchContext):
         ))
         if not external_plant:
             viewer_nodes.append(Node(
-                package='lhr_vehicle',
+                package='lhr_vehicle_viz',
                 executable='vehicle_viz',
                 name='vehicle_viz',
                 parameters=[{'use_mesh': False, 'use_sim_time': True}],

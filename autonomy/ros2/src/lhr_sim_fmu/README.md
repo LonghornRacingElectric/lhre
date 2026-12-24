@@ -412,7 +412,7 @@ at every accepted step and at the initial state, stamped like odometry, in
 every mode. `vehicle_scene` turns it into one TF frame per CAD part, so
 Foxglove shows the body roll, pitch and heave, the suspension follow the
 springs, and the wheels steer and spin
-([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)). It is
+([moving parts](../lhr_vehicle_viz/README.md#moving-parts-in-foxglove)). It is
 its own topic, not TF, because this node's `/tf` becomes `/tf_truth` in EKF
 mode, and recordings drop `/tf_truth`. Every value is at true scale.
 Nothing in the driving stack reads it.

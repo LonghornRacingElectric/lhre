@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from foxglove_msgs.msg import SceneUpdate
 from lhr_vehicle import record_qos_path
 from lhr_vehicle.articulation import frame_poses, joint_values, load_parts
-from lhr_vehicle.vehicle_scene_node import (
+from lhr_vehicle_viz.vehicle_scene_node import (
     JOINTS_TOPIC, MEDIA_TYPE, SCENE_TOPIC, scene_update, VehicleSceneNode)
 import pytest
 import rclpy

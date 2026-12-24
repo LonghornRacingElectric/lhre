@@ -81,7 +81,7 @@ spring travel ([lhr_sim_fmu](../lhr_sim_fmu/README.md#body-and-wheel-motion)),
 and the CAD parts they move, whose frames ride on `/tf`. On the FMU this
 launch starts `vehicle_scene` in place of `vehicle_viz`, as the Gazebo
 launch does, so the bag replays the moving car
-([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)). The
+([moving parts](../lhr_vehicle_viz/README.md#moving-parts-in-foxglove)). The
 scene is sent once, so the recorder asks for it as transient local with
 `lhr_vehicle`'s `config/record_qos.yaml` instead of inferring its QoS.
 `show_driver:=true` adds the seated driver there, as in the Gazebo launch;

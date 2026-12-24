@@ -31,8 +31,9 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_demo` | Launch file that starts the full kinematic stack in one command |
 | `lhr_jetson` | Tools for the Jetson car computer. `jetperf` pins its clocks only while a run or a mission needs them, instead of `jetson_clocks` holding them at max (about 4 W) all the time. Not a ROS node. See [its README](src/lhr_jetson/README.md) |
 | `lhr_vehicle` | Orion's physical parameters (`vehicle/vehicle.yml` and `vehicle/autonomy.yml`) and their Python and C++ loaders, the single source for wheelbase, track, steering limits, masses and sensor mounts. See [its README](src/lhr_vehicle/README.md) |
-| `lhr_cpp` | Shared CMake helpers for C++ node packages (core, component shell, binding, gtest, lint, sanitizers), the launch switch that picks a node's Python or C++ version, the parity harness (`ros2 run lhr_cpp parity`) that proves the two match on recorded data, and the timing harness (`ros2 run lhr_cpp timing`) that measures both per message. See [its README](src/lhr_cpp/README.md) |
-| `lhr_cpp_example` | The template C++ node package: a small range-count node as a Python node and its C++ port, with core, shell, binding, parity adapter, launch switch and their tests. Built and tested, never launched on the car. See [its README](src/lhr_cpp_example/README.md) |
+| `lhr_vehicle_viz` | The Python viewer nodes that draw Orion in Foxglove, for the sims and for bags. Not for the car. See [its README](src/lhr_vehicle_viz/README.md) |
+| `lhr_cpp` | Shared CMake helpers for C++ node packages (core, component shell, binding, gtest, lint, sanitizers), the parity harness (`ros2 run lhr_cpp parity`) that shows whether a change moves a core's outputs on recorded data, and the timing harness (`ros2 run lhr_cpp timing`) that measures a node per message. See [its README](src/lhr_cpp/README.md) |
+| `lhr_cpp_example` | The template C++ node package: a small range-count node with its core, shell, binding, parity adapter and their tests. Built and tested, never launched on the car. See [its README](src/lhr_cpp_example/README.md) |
 
 ## Data flow
 
@@ -657,7 +658,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/scene/clutter` | `visualization_msgs/MarkerArray` | Latched trackside clutter boxes the caster hits, from `lhr_lidar_sim` with `clutter_profile:=trackside` |
 | `/lhr/vehicle/body` | `visualization_msgs/MarkerArray` | Latched car body for viewers, from `vehicle_viz` (kinematic stack, and Gazebo `foxglove:=true` on its own plant) |
 | `/lhr/vehicle/joint_states` | `sensor_msgs/JointState` | FMU body heave, roll and pitch, front steer, wheel spin and spring travel at every accepted step, at true scale; travel only when the artifact has spring lengths. See [body and wheel motion](src/lhr_sim_fmu/README.md#body-and-wheel-motion) |
-| `/lhr/vehicle/scene` | `foxglove_msgs/SceneUpdate` | Latched CAD parts (body, uprights, wheels, suspension links; the driver with `show_driver:=true`) with their meshes embedded, one `orion_*` TF frame each, from `vehicle_scene` (every `plant:=fmu` run, so the gate and fault bags hold it). See [moving parts](src/lhr_vehicle/README.md#moving-parts-in-foxglove) |
+| `/lhr/vehicle/scene` | `foxglove_msgs/SceneUpdate` | Latched CAD parts (body, uprights, wheels, suspension links; the driver with `show_driver:=true`) with their meshes embedded, one `orion_*` TF frame each, from `vehicle_scene` (every `plant:=fmu` run, so the gate and fault bags hold it). See [moving parts](src/lhr_vehicle_viz/README.md#moving-parts-in-foxglove) |
 | `/lhr/sim/body_pose` | `nav_msgs/Odometry` | FMU truth pose carried by the body's roll, pitch and heave, at every accepted step. Gazebo's sensor rig and the Mid-360 caster ride it. See [body pose](src/lhr_sim_fmu/README.md#body-pose-for-the-sensors) |
 | `/lhr/sim/provenance` | `std_msgs/String` | Latched BobSim/vehicle identity; FMU mode also records the artifact manifest |
 | `/lhr/sim/fmu_step_timing` | `std_msgs/String` | Accepted FMU call duration, simulation interval and speed |

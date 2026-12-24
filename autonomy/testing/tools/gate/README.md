@@ -62,7 +62,7 @@ of meshes plus 220 kB per sim second (37 part frames at 50 Hz), 21 MB for
 an 80 s autocross. The scene is sent once at startup, so both runners
 pass lhr_vehicle's `config/record_qos.yaml` to `ros2 bag record`, which
 then asks for it as transient local instead of inferring the QoS from
-whoever publishes; the [moving parts](../../../ros2/src/lhr_vehicle/README.md#moving-parts-in-foxglove)
+whoever publishes; the [moving parts](../../../ros2/src/lhr_vehicle_viz/README.md#moving-parts-in-foxglove)
 section says when inferring loses it. A missing file stops the runner
 before any run.
 Skidpad is in the matrix because `lhr_gazebo/worlds/skidpad_seed1.sdf` is

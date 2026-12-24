@@ -7,7 +7,7 @@
 # publisher on the topic, such as a republisher, makes it ask for volatile,
 # and a recorder that starts after the one publish then never gets the
 # scene. Pinned here, it does. Must stay compatible with the publisher in
-# vehicle_scene_node.py; test_vehicle_scene.py checks that.
+# vehicle_scene_node.py (lhr_vehicle_viz); test_vehicle_scene.py there checks that.
 /lhr/vehicle/scene:
   history: keep_last
   depth: 1
