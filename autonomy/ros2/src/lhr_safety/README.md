@@ -20,7 +20,7 @@ gap over 0.25 s ends READY (back to OFF) and DRIVING (to EMERGENCY)
 | Fault | Trips when | Reads |
 |---|---|---|
 | `CLOCK_STEP` | The system clock moved more than 0.05 s against the steady clock between two ticks ([below](#a-step-of-the-system-clock)) | the clocks of the computer |
-| `ODOM_STALE` | No odometry for `odom_timeout_s` (the EKF or bridge died or hung) | `/lhr/vehicle/odom` |
+| `ODOM_STALE` | No odometry for `odom_timeout_s` (the EKF or bridge died or hung), or no tick for that time ([below](#a-freeze-of-the-computer)) | `/lhr/vehicle/odom` |
 | `EKF_DIVERGED` | Any non-finite field, speed over `max_speed_factor` x the car's top speed from `autonomy.yml`, or (once enabled) position standard deviation over `max_position_std_m` | `/lhr/vehicle/odom` |
 | `IMU_STALE` | No IMU sample for `imu_timeout_s` (only with `monitor_imu`). The EKF predicts on its own timer, so after the IMU dies its odometry stays fresh and finite and `ODOM_STALE` never fires; the pose drifts on the last yaw rate and acceleration instead | `/lhr/imu/data` |
 | `WHEEL_STALE` | No wheel speeds for `wheel_timeout_s` (only with `monitor_wheels`), for the same reason | `/lhr/sensor/wheel_speeds` |
@@ -85,6 +85,23 @@ check finds a step in time, so `safety_node` trips on the step itself
 - With `use_sim_time` both clocks are `/clock`, so this check never trips. A
   `/clock` that goes back makes the ages negative, and a negative age counts
   as stale.
+
+### A freeze of the computer
+
+With no CPU time, all nodes can stand still together while the car drives on.
+After more than 0.5 s, `ekf_node` keeps its last pose
+([a gap in the prediction](../lhr_state_estimation/README.md#a-gap-in-the-prediction)).
+The pose is then wrong by the distance that the car drove, so `safety_node` must
+trip:
+
+- After one freeze, the late tick runs before the messages that wait. It finds
+  the old ages.
+- With two freezes in a row, the second one can start just after that tick. The
+  node then already has the messages. They run before the next tick and make
+  every age new.
+- So a tick also trips `ODOM_STALE` when the last one is more than
+  `odom_timeout_s` old. The fault stays for one tick, and it latches as usual
+  in `READY` and `DRIVING`.
 
 The uncertainty bound is off by default (`max_position_std_m: 0`). Without
 GNSS the EKF's position variance starts at 1 m² and only grows, so any bound
@@ -352,8 +369,8 @@ This package's own tests:
   also covers the latch and the reset, the new fence at the next arming,
   odometry that is not finite, the measured angle, the source of the yaw rate,
   a cone map from before the start, messages that wait in a queue together,
-  the QoS of each topic, and the tick rate. When you add an input or an output
-  to the node, add it here.
+  a freeze of the node, the QoS of each topic, and the tick rate. When you add
+  an input or an output to the node, add it here.
 - `test_parity.py` replays three synthetic runs and compares them with
   `parity_golden.json`, recorded from the Python core before its removal
   ([golden files](../lhr_cpp/README.md#golden-files)).

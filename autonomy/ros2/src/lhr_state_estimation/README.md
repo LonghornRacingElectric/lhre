@@ -92,9 +92,16 @@ interval that is negative or longer than 0.5 s:
 - It does not go back to its start pose either. No sensor measures the
   position, so only a new start of the node can do that.
 
-The pose is then wrong by the distance that the car drove in the gap. But
-`safety_node` has tripped by then: `ODOM_STALE` needs only 0.25 s without
-odometry. A shorter interval is a late tick, and the filter predicts over it.
+The pose is then wrong by the distance that the car drove in the gap. So
+`safety_node` always trips `ODOM_STALE` on such a gap, with the default
+`odom_timeout_s` of 0.25 s:
+
+- When only `ekf_node` stands still, it trips 0.25 s after the last odometry.
+- When the whole computer stands still, it trips in its next tick
+  ([a freeze of the computer](../lhr_safety/README.md#a-freeze-of-the-computer)).
+  At 5 m/s the pose is then 3 m behind after 0.6 s, and 15 m after 3 s.
+
+An interval of 0.5 s or less is a late tick, and the filter predicts over it.
 `publish_hz` must be 4 Hz or more, so that two periods fit in the limit.
 
 ## Running it

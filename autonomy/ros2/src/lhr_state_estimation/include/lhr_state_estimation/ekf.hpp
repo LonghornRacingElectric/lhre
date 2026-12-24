@@ -64,8 +64,9 @@ private:
 };
 
 // The limit that ekf_node gives to EkfConfig::max_interval_s. safety_node trips
-// ODOM_STALE after 0.25 s without odometry, so a refused interval always comes
-// with a fault. An interval under that is a late tick, and the car did drive it.
+// ODOM_STALE after 0.25 s without odometry or without a tick of its own. So a
+// refused interval always comes with a fault, also when the whole computer stood
+// still. An interval under the limit is a late tick, and the car did drive it.
 inline constexpr double kMaxIntervalS = 0.5;
 
 // The process terms (sigma_accel in m/s^2, sigma_yaw_accel in rad/s^2) say how

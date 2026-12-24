@@ -524,6 +524,7 @@ TEST_F(SafetyShellTest, AfterAStepAStreamThatStopsTripsInItsOwnTime)
     // Past the hold of CLOCK_STEP, with every stream fresh for the last time.
     set_clocks(shell, *steady, 2000 * kMs, step);
     feed_driving(shell, shell.now().seconds(), "none");
+    shell.tick();
     set_clocks(shell, *steady, 2200 * kMs, step);
     EXPECT_EQ(shell.tick().live, Fault::NONE);
     // odom_timeout_s is 0.25 s.

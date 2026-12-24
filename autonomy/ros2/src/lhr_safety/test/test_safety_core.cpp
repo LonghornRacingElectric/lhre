@@ -373,6 +373,26 @@ TEST(SafetyCore, AStepInOffStopsTheHeartbeatButDoesNotTrip)
   EXPECT_NEAR(0.05 * silent, 1.0, 0.051);
 }
 
+TEST(SafetyCore, ALateTickTripsWhenEveryAgeIsNew)
+{
+  // Every stream is new in each tick, so only the time between the ticks
+  // shows the freeze. The limit is odom_timeout_s, which is 0.25 s. A clock
+  // that goes back (a sim reset) counts as late, as it does for the ages.
+  for (const double gap : {0.05, 0.25, 0.251, 0.6, 3.0, -0.5}) {
+    SCOPED_TRACE(gap);
+    const bool late = gap > 0.25 || gap < 0.0;
+    SafetyCore core(kCfg, 0.0);
+    EXPECT_EQ(step(core, 1.0, "DRIVING").live, Fault::NONE);
+    Tick tick = step(core, 1.0 + gap, "DRIVING");
+    EXPECT_EQ(tick.live, late ? Fault::ODOM_STALE : Fault::NONE);
+    EXPECT_EQ(tick.decision.newly_tripped, late);
+    // One tick has the fault. The latch waits for a reset.
+    tick = step(core, 1.05 + gap, "DRIVING");
+    EXPECT_EQ(tick.live, Fault::NONE);
+    EXPECT_EQ(tick.decision.emergency, late);
+  }
+}
+
 TEST(SafetyCore, StatusFieldsWhenHealthy)
 {
   SafetyCore core(kCfg, 0.0);

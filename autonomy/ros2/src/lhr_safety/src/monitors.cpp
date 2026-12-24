@@ -19,6 +19,10 @@ void SafetyMonitor::on_clock(double now, double stamp)
     clock_step_at_ = now;
   }
   clock_offset_ = offset;
+  // After a freeze, the messages that waited can run before this check. Then
+  // every age is new again, and only the time between two checks shows it.
+  late_ = last_check_ && age(last_check_, now) > config_.odom_timeout_s;
+  last_check_ = now;
 }
 
 void SafetyMonitor::on_lidar(double now) { last_lidar_ = now; }
@@ -212,7 +216,7 @@ Fault SafetyMonitor::check(double now)
   if (clock_step_at_ && now - *clock_step_at_ < kClockStepHoldS) {
     return Fault::CLOCK_STEP;
   }
-  if (age(last_odom_, now) > config_.odom_timeout_s) {
+  if (late_ || age(last_odom_, now) > config_.odom_timeout_s) {
     return Fault::ODOM_STALE;
   }
   if (diverged) {

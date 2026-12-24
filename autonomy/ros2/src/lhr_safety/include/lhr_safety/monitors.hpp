@@ -193,6 +193,9 @@ private:
   // stamp - now at the last check, and when it last changed too much.
   std::optional<double> clock_offset_;
   std::optional<double> clock_step_at_;
+  // The last check, and whether the one before it was older than odom_timeout_s.
+  std::optional<double> last_check_;
+  bool late_ = false;
   std::optional<double> last_lidar_;
   std::optional<double> last_odom_;
   std::optional<double> last_cmd_;
