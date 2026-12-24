@@ -567,14 +567,12 @@ TEST(OpenPath, FollowsAnArcInEachDirectionAndMapHeading)
 
 // The car is on a straight and the goal is in a corner near the end of the path. A curvature window
 // that wraps to the other end of the path reads the wrong curvature at both places.
-TEST(OpenPath, TakesTheSpeedFromTheCornerAheadAndTheLookaheadFromTheStraight)
+TEST(OpenPath, ReadsTheCurvatureOfTheCornerAheadAndTheLookaheadOfTheStraight)
 {
   constexpr double kRadius = 3.0;
   auto c = open_config();
   c.curvature_window = 2;
   c.lookahead_dist = 3.5;
-  c.max_accel = 1000.0;
-  c.max_decel = 1000.0;
   for (const int side : {-1, 1}) {
     const auto path = corner(6, 2.0, kRadius, side, {0.0, 0.0}, 0.0);
     PursuitCore core(c);
@@ -585,7 +583,6 @@ TEST(OpenPath, TakesTheSpeedFromTheCornerAheadAndTheLookaheadFromTheStraight)
     ASSERT_TRUE(cmd.target);
     EXPECT_EQ(cmd.target->x, path[4].x) << side;
     EXPECT_NEAR(cmd.target->curvature, side / kRadius, 1e-9) << side;
-    EXPECT_NEAR(cmd.speed, std::sqrt(c.a_lat_max * kRadius), 1e-9) << side;
   }
 }
 
@@ -601,22 +598,21 @@ TEST(OpenPath, EndpointSpeedCountsTheDistanceFromTheCar)
 
 // A noisy path is a zigzag. A window of 2 reads each second point, and these are on a line. The car
 // is at a point in the middle, so that the ends of the path do not count.
-TEST(OpenPath, ZigzagKeepsTheMinimumSpeedUnlessTheWindowSkipsIt)
+TEST(OpenPath, ZigzagKeepsTheMinimumLookaheadUnlessTheWindowSkipsIt)
 {
   std::vector<Point> zigzag;
   for (int x = 0; x < 40; ++x) {
     zigzag.push_back({static_cast<double>(x), x % 2 == 0 ? 0.0 : 1.0});
   }
   auto c = open_config();
-  c.a_lat_max = 1.0;
   for (const auto & [window, expected] :
-       {std::pair{1, c.v_min}, std::pair{2, c.v_min + c.max_accel / c.control_hz}}) {
+       {std::pair{1, c.lookahead_min}, std::pair{2, c.lookahead_dist}}) {
     c.curvature_window = window;
     PursuitCore core(c);
     set_pose(core, 10.0);
     core.centerline(zigzag, 0);
-    core.set_previous_speed(c.v_min);
-    EXPECT_NEAR(command(core).speed, expected, 1e-12) << window;
+    static_cast<void>(command(core));
+    EXPECT_NEAR(core.lookahead(), expected, 1e-12) << window;
   }
 }
 
