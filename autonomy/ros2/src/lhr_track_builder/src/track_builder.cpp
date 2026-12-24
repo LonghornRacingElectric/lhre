@@ -1,6 +1,7 @@
 #include "lhr_track_builder/track_builder.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cmath>
 #include <limits>
@@ -231,8 +232,7 @@ std::vector<Point> pair_classified_cones(
 }
 
 TrackBuilderCore::TrackBuilderCore(const TrackBuilderConfig & config)
-: chaining_name_(config.chaining_alg),
-  max_points_(config.max_points),
+: max_points_(config.max_points),
   track_width_(config.track_width),
   track_width_tolerance_(config.track_width_tolerance),
   boundary_use_color_(config.boundary_use_color),
@@ -248,11 +248,23 @@ TrackBuilderCore::TrackBuilderCore(const TrackBuilderConfig & config)
   min_turn_cos_(std::cos(radians(config.max_path_turn_deg))),
   delaunay_(std::make_unique<Delaunay>())
 {
-  for (const double value :
-       {config.min_step_m, config.max_step_m, config.max_turn_deg, config.distance_weight,
-        config.heading_weight}) {
+  // A NaN fails every comparison, so without this a bad value would only show
+  // as a wrong path (#565).
+  const std::array<std::pair<const char *, double>, 11> floats{
+    {{"publish_hz", config.publish_hz},
+     {"track_width", config.track_width},
+     {"track_width_tolerance", config.track_width_tolerance},
+     {"planning_horizon_m", config.planning_horizon_m},
+     {"max_path_gap_m", config.max_path_gap_m},
+     {"max_path_turn_deg", config.max_path_turn_deg},
+     {"min_step_m", config.min_step_m},
+     {"max_step_m", config.max_step_m},
+     {"max_turn_deg", config.max_turn_deg},
+     {"distance_weight", config.distance_weight},
+     {"heading_weight", config.heading_weight}}};
+  for (const auto & [name, value] : floats) {
     if (!std::isfinite(value)) {
-      throw std::invalid_argument("Chaining parameters must be finite");
+      throw std::invalid_argument(std::string("Set ") + name + " to a finite value.");
     }
   }
   const bool steps_ordered = 0.0 <= config.min_step_m && config.min_step_m < config.max_step_m;
@@ -289,15 +301,17 @@ TrackBuilderCore::TrackBuilderCore(const TrackBuilderConfig & config)
       "Unknown pairing_strategy '" + strategy + "'; choose nearest, boundary, classified");
   }
 
-  // An unknown chaining_alg fails in chaining_or_throw(), only when a path needs chaining.
-  if (chaining_name_ == "greedy") {
+  const std::string & chaining = config.chaining_alg;
+  if (chaining == "greedy") {
     chaining_ = Chaining::kGreedy;
-  } else if (chaining_name_ == "constrained_greedy") {
+  } else if (chaining == "constrained_greedy") {
     chaining_ = Chaining::kConstrainedGreedy;
-  } else if (chaining_name_ == "fixed_width_beam_search") {
+  } else if (chaining == "fixed_width_beam_search") {
     chaining_ = Chaining::kBeamSearch;
   } else {
-    chaining_ = Chaining::kUnknown;
+    throw std::invalid_argument(
+      "Unknown chaining_alg '" + chaining +
+      "'; choose greedy, constrained_greedy, fixed_width_beam_search");
   }
 }
 
@@ -367,10 +381,14 @@ void TrackBuilderCore::odom(double x, double y, double yaw)
   vehicle_y_ = y;
   vehicle_yaw_ = yaw;
   have_odom_ = true;
+  odom_finite_ = std::isfinite(x) && std::isfinite(y) && std::isfinite(yaw);
 }
 
 std::vector<Point> TrackBuilderCore::tick()
 {
+  if (!odom_finite_) {
+    return {};
+  }
   switch (pairing_) {
     case Pairing::kNearest:
       return pair_nearest();
@@ -790,16 +808,6 @@ bool TrackBuilderCore::sectored(Chaining chaining)
   return chaining == Chaining::kConstrainedGreedy || chaining == Chaining::kBeamSearch;
 }
 
-TrackBuilderCore::Chaining TrackBuilderCore::chaining_or_throw() const
-{
-  if (chaining_ == Chaining::kUnknown) {
-    throw std::invalid_argument(
-      "Unknown chaining_alg '" + chaining_name_ +
-      "'; choose greedy, constrained_greedy, fixed_width_beam_search");
-  }
-  return chaining_;
-}
-
 std::vector<Point> TrackBuilderCore::run_chaining(
   Chaining chaining, std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs)
 {
@@ -810,8 +818,6 @@ std::vector<Point> TrackBuilderCore::run_chaining(
       return constrained_greedy(points, start, pairs);
     case Chaining::kBeamSearch:
       return fixed_width_beam_search(points, start, pairs);
-    case Chaining::kUnknown:
-      break;
   }
   return {};
 }
@@ -819,7 +825,6 @@ std::vector<Point> TrackBuilderCore::run_chaining(
 std::vector<Point> TrackBuilderCore::chain_path_from_vehicle(
   std::span<const Point> points, std::optional<Pairs> pairs)
 {
-  const Chaining chaining = chaining_or_throw();
   check_pairs(points, pairs);
   if (points.empty()) {
     return {};
@@ -859,9 +864,9 @@ std::vector<Point> TrackBuilderCore::chain_path_from_vehicle(
   }
   const std::size_t start = nearest_facing.found ? nearest_facing.index : nearest.index;
 
-  auto ordered = run_chaining(chaining, points, start, pairs);
+  auto ordered = run_chaining(chaining_, points, start, pairs);
   // The sector algorithms choose the direction before they extend the path.
-  if (sectored(chaining)) {
+  if (sectored(chaining_)) {
     return ordered;
   }
   if (ordered.size() >= 2) {
@@ -878,12 +883,11 @@ std::vector<Point> TrackBuilderCore::chain_path_from_vehicle(
 std::vector<Point> TrackBuilderCore::chain_path_without_vehicle(
   std::span<const Point> points, std::optional<Pairs> pairs)
 {
-  const Chaining chaining = chaining_or_throw();
   check_pairs(points, pairs);
   if (points.empty()) {
     return {};
   }
-  return run_chaining(chaining, points, 0, pairs);
+  return run_chaining(chaining_, points, 0, pairs);
 }
 
 std::vector<Point> TrackBuilderCore::greedy_chain_path(

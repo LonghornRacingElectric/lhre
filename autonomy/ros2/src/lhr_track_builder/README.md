@@ -312,7 +312,8 @@ component shell
 | ROS | `track_builder_shell.hpp`, `src/track_builder_shell.cpp` |
 | Binding | `src/binding.cpp` (`lhr_track_builder_core`) |
 
-The core has three calls. `cones(observations)` replaces the cone map, `odom(x, y, yaw)` stores the pose, and `tick()` returns the centerline for the
+The core has three calls. `cones(observations)` replaces the cone map,
+`odom(x, y, yaw)` stores the pose, and `tick()` returns the centerline for the
 timer to publish. `TrackBuilderConfig` holds the parameter defaults, and the
 shell declares each parameter from it. No parameter comes from `vehicle/`.
 
@@ -325,11 +326,38 @@ next cone map. The exception escaped the timer, and in a component container
 that stops every node, the drivers included. An observation that is dropped
 does not move a cone with the same ID.
 
-Two settings do not fail at startup:
+The node refuses these parameters at startup
+([#565](https://github.com/LonghornRacingElectric/lhre/issues/565)):
 
-- An unknown `chaining_alg` stops the node only when three or more midpoints
-  need chaining.
-- A negative `max_points` drops points from the end of the path.
+- A NaN or an infinity in any parameter that is a float.
+- An unknown `chaining_alg`. Before, the node started, and the timer threw
+  when a path had three or more midpoints.
+- An unknown `pairing_strategy`, or a chaining parameter outside the limits
+  in [Chaining](#chaining).
+
+A negative `max_points` does not fail. It drops points from the end of the
+path.
+
+With a NaN or an infinity in the odometry pose, the node publishes no
+centerline and logs a warning at most once in 5 s. All four strategies do
+the same. The path starts at the car, so no path is right. Before,
+`boundary`, `nearest` and `classified` published a wrong path. With a bad
+position, it started at the first cones in the map. With a bad yaw, it
+started at the car and could run backwards. The next finite pose gives a
+centerline again. `odom_finite` on the core is false while the pose is bad.
+
+The node sends nothing, not an empty path, so the track builder does not
+stop the car for one bad sample. The stop for a longer fault comes from two
+other nodes:
+
+- `safety_node` trips on a bad position in the odometry (`EKF_DIVERGED`),
+  after one sample. It does not read the orientation.
+- `pure_pursuit` sends no command on a bad pose, and `safety_node` then
+  trips on `CMD_STALE`. Without `safety_node`, `pure_pursuit` commands zero
+  speed when an open path is older than `path_timeout_sec` (1 s).
+
+`boundary_graph` published an empty path before, which stopped the car at
+once. Without `safety_node`, that stop now takes up to `path_timeout_sec`.
 
 ### Same output to the last bit
 

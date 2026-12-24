@@ -751,8 +751,10 @@ follows the FMU plant's heartbeat rule:
 3. It opens when the heartbeat has been silent for more than
    `adapter_heartbeat_timeout_s` (0.25 s). A gap of exactly the timeout does
    not open it. A sim clock that jumps backwards opens it too.
-4. It stays open until the mission status is `OFF`, which comes only after a
-   reset. A heartbeat that comes back does not close it.
+4. It stays open until the mission status is `OFF`. That comes after a reset,
+   or, when the heartbeat stops in `READY`, at `mission_manager`'s next tick
+   ([lost heartbeat](../lhr_mission_manager/README.md#lost-safety-heartbeat)).
+   A heartbeat that comes back does not close it.
 
 While it is open, the adapter ignores the speed command. It ramps the wheels
 down from the speed it last sent, at `ebs_decel_mps2` (6 m/s²) with no
@@ -764,11 +766,13 @@ stop opens, with the heartbeat gap, and once when it closes.
 It does not open on `safety_node`'s latch or on `EMERGENCY`. On this plant
 `mission_manager` stops the car first after every latch. It should reach
 `EMERGENCY` within about one 10 Hz status, before the heartbeat gap, and the
-stop does not count in `EMERGENCY`. So the heartbeat stop is faster than the
-`mission_manager` path only when nothing reaches `EMERGENCY`: a dead
-`mission_manager` (`mission_kill`), or a dead or hung `safety_node`. Every
-other trip stops as it did before. `test_heartbeat_stop.py` pins the rule,
-the ramp and the launch wiring.
+stop does not count in `EMERGENCY`. So the heartbeat stop acts only when no
+emergency arrives: a dead `mission_manager` (`mission_kill`), or a dead or
+hung `safety_node`. After the second, `mission_manager` also goes to
+`EMERGENCY` at the same 0.25 s limit. Its 10 Hz tick or the adapter's 20 Hz
+timer can be first, and the wheels ramp down at the same 6 m/s² in both
+cases. Every other trip stops as it did before. `test_heartbeat_stop.py` pins
+the rule, the ramp and the launch wiring.
 
 On 12/20 on hil, `mission_kill` stopped the Gazebo car at 3, 5 and 8 m/s,
 where it used to drive on. The 20 Hz timer opened the stop at a gap of

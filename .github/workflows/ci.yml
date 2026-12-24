@@ -668,7 +668,8 @@ jobs:
       - name: Test perception benchmark tools
         run: |
           python3 -m pytest -q ../testing/tools/perception_zero_copy/test_benchmark.py \
-            ../testing/2026-12-05-orin-headroom/test_report.py
+            ../testing/2026-12-05-orin-headroom/test_report.py \
+            ../testing/2026-12-23-orin-cpp-stack/test_reports.py
 
       - name: Report test results
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}

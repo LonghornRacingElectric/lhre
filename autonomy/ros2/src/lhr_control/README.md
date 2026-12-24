@@ -28,7 +28,7 @@ The core takes these events: `centerline(points, stamp_ns)`,
 control period, or nothing. A command without a target is a stop, and the
 node then publishes only `/lhr/vehicle/cmd`. The core never reads files.
 The shell fills `wheelbase` and `max_steer` from `load_vehicle()`, and the
-core refuses a missing or non-positive value for these and `control_hz`.
+core checks the [parameters](#parameter-checks) at startup.
 The core reuses its path buffer, so a control tick allocates no memory.
 
 ## Closed tracks and local paths
@@ -41,7 +41,8 @@ closed-path setting despite the same forward-prefix producer (left as is
 when [#92](https://github.com/LonghornRacingElectric/lhre/issues/92) closed).
 Open-path lookahead and curvature estimates do not wrap between
 the two endpoints. Targets behind the vehicle are rejected. Empty paths, expired local
-paths, or paths with no forward target produce a zero-speed command.
+paths, or paths with no forward target produce a zero-speed command. That
+command [holds the steering angle](#steering-while-the-car-stops).
 
 Open-path speeds respect acceleration limits from zero and decrease with the
 available stopping distance to the path end, even below `v_min`. A missing
@@ -71,6 +72,32 @@ Other steering and speed parameters are listed in the
 The controller still assumes ideal vehicle state and actuation; closed-loop
 simulation does not validate hardware behavior.
 
+## Steering while the car stops
+
+Each stop command has speed 0 and the last steering angle that the node
+commanded ([#606](https://github.com/LonghornRacingElectric/lhre/issues/606)).
+A stop comes from a mission status that is not Driving, an empty path, an
+old open path, or a path with no point ahead. The car still rolls after the
+command. If a stop in a corner set the angle to 0, the car would leave the
+corner in a straight line and could hit the outside cones.
+
+| When | Steering angle |
+| --- | --- |
+| Before the first drive command, also after a restart of the node | 0 |
+| Braking past the finish, with a path | Follows the path |
+| Finished or Emergency | Holds the last angle |
+| Off and Ready after a reset | Holds the angle of the last run |
+| Driving again, or a path that comes back | Follows the path from the first tick. The speed starts from 0 |
+| A NaN or an infinite input | The node sends no command. The held angle does not change |
+
+After a reset the wheels stay where the last run left them, until the next
+drive command. `safety_node` compares the measured angle with this held
+angle. If a person turns the wheels by hand while the car is Off, it may
+report `STEER_TRACKING`.
+
+It is still open whether the steering motor keeps its power in an
+emergency. Without power, the motor cannot hold the angle.
+
 ## NaN and infinite inputs
 
 A NaN or an infinity in the odometry pose, in a path point or in the
@@ -88,6 +115,24 @@ values still go out: the mission gate and an expired open path. The
 check covers the quaternion as well as the yaw, because an infinite
 component can give a finite yaw. The core's `non_finite_input` names
 the input: `odom`, `centerline` or `previous_speed`.
+
+## Parameter checks
+
+The core refuses bad parameters at startup, so the node does not start.
+The error names the parameter
+([#562](https://github.com/LonghornRacingElectric/lhre/issues/562)):
+
+- A NaN or an infinity in any parameter that is a float. The clamps hide a
+  NaN: with a NaN `a_lat_max`, the target speed was always `v_max`.
+- Zero or less in `wheelbase`, `max_steer`, `control_hz`, `a_lat_max`,
+  `kappa_eps`, `max_accel` or `max_decel`. With a negative `a_lat_max`, the
+  core commanded `v_max`.
+- Speed limits that do not obey `0 <= v_min <= v_max`. With `v_min` above
+  `v_max`, a closed path commanded more than `v_max`. An open path has no
+  `v_min` floor, but the check is the same. So when you set `v_max` below
+  the default `v_min` (2 m/s), set `v_min` too.
+
+The ignored `target_speed` parameter is not checked.
 
 ## Lookahead on the tightest turns
 
@@ -197,9 +242,11 @@ stale/empty paths, forward targets and acceleration from rest.
 | File | What it checks |
 | --- | --- |
 | `test_mission_gate.py`, `test_open_path.py`, `test_pursuit_geometry.py` | The cases above, on the core through the binding |
+| `test_non_finite.py` | NaN and infinite inputs give no command |
+| `test_stop_steering.py` | Each stop holds the last steering angle, and the angle is 0 before the first drive command |
 | `test_pursuit_core.cpp` | The cases as gtests, with the modulo, hypot and index edges. Labeled `core`, so CI also runs it under ThreadSanitizer |
 | `test_pursuit_shell.cpp` | The node's parameters, overrides, refused types and rates, message decoding and encoding, and one timer tick on a simulated clock |
-| `test_binding.py` | `python_hypot` against `math.hypot`, the config fields and the binding's argument checks |
+| `test_binding.py` | `python_hypot` against `math.hypot`, the config fields, the [parameter checks](#parameter-checks) and the binding's argument checks |
 | `test_parity.py` | The core on a closed-loop sim-time bag and on 400 random runs, against `parity_golden.json`, recorded from the Python core before its removal ([golden files](../lhr_cpp/README.md#golden-files)) |
 
 These tests exercise the core and callbacks directly. They do not measure

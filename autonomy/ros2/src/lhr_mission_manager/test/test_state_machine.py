@@ -207,11 +207,14 @@ def test_ticks_report_state_completion_and_notes():
     assert (tick.state, tick.state_num) == ('EMERGENCY', 4.0)
 
 
-def test_unknown_mission_runs_but_never_completes():
+def test_unknown_mission_never_drives():
+    # The node refuses the name at startup. The core alone stays in OFF.
     mm = MissionCore(MissionConfig(mission='rally', ready_hold_sec=0.0))
-    assert not mm.known_mission
-    _drive(mm)
+    assert not mm.known_mission and not mm.driven_mission
+    mm.on_centerline(1)
+    mm.on_go(True)
     mm.on_lap_complete(True)
     mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0)
-    mm.tick(0)
-    assert mm.state == 'DRIVING' and not mm.complete
+    for t in range(10):
+        mm.tick(t * 100_000_000)
+        assert mm.state == 'OFF' and not mm.complete

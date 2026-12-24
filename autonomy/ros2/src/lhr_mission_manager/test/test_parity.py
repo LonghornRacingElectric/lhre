@@ -1,6 +1,8 @@
 """mission_manager's parity adapter, end to end on recorded sim-time bags."""
 
+import copy
 import math
+from operator import attrgetter
 from pathlib import Path as FilePath
 
 from geometry_msgs.msg import PoseStamped
@@ -35,7 +37,7 @@ def _path():
     return Path(poses=[PoseStamped()])
 
 
-def _acceleration(trip_ms=None, reset_ms=None):
+def _acceleration(trip_ms=None, reset_ms=None, silent_ms=None):
     """
     Return an acceleration run's mission inputs, with the safety heartbeat.
 
@@ -43,14 +45,16 @@ def _acceleration(trip_ms=None, reset_ms=None):
     READY at 3 s and DRIVING at 5 s. It drives off at 10 m/s from x = -2 at
     6 s, crosses the finish at x = 73.3 and brakes from x = 80. With
     ``trip_ms`` the heartbeat stops then and the emergency arrives every
-    50 ms.
+    50 ms. With ``silent_ms`` only the heartbeat stops, from the first time to
+    the second, as when safety_node dies or hangs.
     """
     messages = []
     x, speed = -2.0, 0.0
     for ms in range(500, 20000, 10):
         ns = ms * MS
         messages.append(('/clock', _clock(ns), ns))
-        if ms >= 1000 and ms % 50 == 0 and (trip_ms is None or ms < trip_ms):
+        silent = silent_ms is not None and silent_ms[0] <= ms < silent_ms[1]
+        if ms >= 1000 and ms % 50 == 0 and (trip_ms is None or ms < trip_ms) and not silent:
             messages.append(('/lhr/safety/heartbeat', UInt32(data=ms // 50), ns))
         if ms % 50 == 0:
             # A bag write needs a message to have the topic, as a gate bag
@@ -153,11 +157,54 @@ def test_a_trip_gives_the_recorded_ticks(tripped):
     assert ticks[-1]['state'] == 'EMERGENCY' and not ticks[-1]['complete']
 
 
+@pytest.mark.parametrize('entry, silent_ms, states', [
+    # Silent in READY, then back: the wait and the hold start again.
+    ('silent_in_ready', (4000, 4500), ['OFF', 'READY', 'OFF', 'READY', 'DRIVING']),
+    # Silent in DRIVING with no emergency, then back: no new drive.
+    ('silent_in_driving', (8000, 8300), ['OFF', 'READY', 'DRIVING', 'EMERGENCY']),
+])
+def test_a_heartbeat_that_stops_gives_the_recorded_ticks(tmp_path, entry, silent_ms, states):
+    bag = tmp_path / 'silent'
+    bags.write_messages(bag, _acceleration(silent_ms=silent_ms))
+    run, ticks = _run(MissionAdapter(ACCEL), bag)
+    assert not parity.check_golden(GOLDEN, entry, run.outputs())
+    seen = [tick['state'] for tick in ticks]
+    assert [s for s, before in zip(seen, [None, *seen]) if s != before] == states
+
+
 def test_a_skidpad_run_gives_the_recorded_ticks(skidpad):
     adapter = MissionAdapter({'mission': 'skidpad', 'ready_hold_sec': 0.5})
     assert set(adapter.inputs) == {'emergency', 'centerline', 'odom', 'lap_complete', 'layout'}
     run, ticks = _run(adapter, skidpad)
     assert not parity.check_golden(GOLDEN, 'skidpad', run.outputs())
+    assert ticks[-1]['laps'] == ['right', 'right', 'left', 'left']
+    assert ticks[-1]['state'] == 'FINISHED'
+
+
+def test_non_finite_odometry_gives_the_recorded_ticks(tmp_path):
+    """Every 7th sample is bad, one field at a time. The laps are the clean run's."""
+    messages = _skidpad()
+    fields = [('pose.pose.position', 'x'), ('pose.pose.position', 'y'),
+              ('pose.pose.orientation', 'z'), ('twist.twist.linear', 'x')]
+    seen = bad = 0
+    mixed = []
+    for topic, msg, stamp in messages:
+        mixed.append((topic, msg, stamp))
+        if topic != '/lhr/vehicle/odom':
+            continue
+        seen += 1
+        if seen % 7 == 0:
+            broken = copy.deepcopy(msg)
+            path, name = fields[bad % len(fields)]
+            setattr(attrgetter(path)(broken), name, (math.nan, math.inf, -math.inf)[bad % 3])
+            mixed.append((topic, broken, stamp + 1))
+            bad += 1
+    assert bad > 100
+    bag = tmp_path / 'mixed'
+    bags.write_messages(bag, mixed)
+    adapter = MissionAdapter({'mission': 'skidpad', 'ready_hold_sec': 0.5})
+    run, ticks = _run(adapter, bag)
+    assert not parity.check_golden(GOLDEN, 'skidpad_bad_odom', run.outputs())
     assert ticks[-1]['laps'] == ['right', 'right', 'left', 'left']
     assert ticks[-1]['state'] == 'FINISHED'
 

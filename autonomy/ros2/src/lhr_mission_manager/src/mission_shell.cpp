@@ -61,7 +61,8 @@ MissionShell::MissionShell(const rclcpp::NodeOptions & options)
   config.ready_hold_sec = declare_parameter("ready_hold_sec", defaults.ready_hold_sec);
   const double status_hz = declare_parameter("status_hz", 10.0);
   // With safety_node running, READY waits for its heartbeat to have been
-  // steady this long (MissionConfig says why).
+  // steady this long (MissionConfig says why), and a heartbeat that stops
+  // ends READY and DRIVING.
   config.require_safety_heartbeat =
     declare_parameter("require_safety_heartbeat", defaults.require_safety_heartbeat);
   config.safety_settle_s = declare_parameter("safety_settle_s", defaults.safety_settle_s);
@@ -87,9 +88,8 @@ MissionShell::MissionShell(const rclcpp::NodeOptions & options)
     for (const auto mission : kMissions) {
       expected += (expected.size() > 1 ? ", '" : "'") + std::string(mission) + "'";
     }
-    RCLCPP_WARN(
-      get_logger(), "Unknown mission \"%s\", expected one of %s]", config.mission.c_str(),
-      expected.c_str());
+    throw std::invalid_argument(
+      "Unknown mission \"" + config.mission + "\", expected one of " + expected + "]");
   }
 
   using std_msgs::msg::Bool;
@@ -185,6 +185,10 @@ void MissionShell::on_odom(const nav_msgs::msg::Odometry::ConstSharedPtr & odom)
   const auto & q = odom->pose.pose.orientation;
   const auto & v = odom->twist.twist.linear;
   log(core_->on_odom(p.x, p.y, q.x, q.y, q.z, q.w, v.x, v.y));
+  if (!core_->odom_finite()) {
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), steady_clock_, 5000, "Ignored a NaN or an infinity in the odometry.");
+  }
 }
 
 void MissionShell::on_lap_complete(const std_msgs::msg::Bool::ConstSharedPtr & msg)

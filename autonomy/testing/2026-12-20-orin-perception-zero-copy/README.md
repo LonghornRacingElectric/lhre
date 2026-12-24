@@ -3,7 +3,8 @@ campaign:
   question: >-
     What is the Orin cost of the live perception handoffs and matched perception replay?
   status: >-
-    Live handoffs and matched perception replays measured. Integrated C++ replay pending.
+    Live handoffs and matched perception replays measured. The 2026-12-23
+    campaign compares the stack with all C++ nodes
   data: "[SharePoint](https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/Test%20Data/2026-12-20-orin-perception-zero-copy)"
 ---
 # Orin perception zero-copy, 2026-12-20
@@ -12,8 +13,9 @@ campaign:
 
 The live traces measured the Mid-360 and ZED handoffs with intra-process
 communication enabled and disabled. Matched replays measured both
-perception implementations at MAXN and 30 W. The final comparison still
-needs the integrated C++ stack.
+perception implementations at MAXN and 30 W. The
+[2026-12-23 campaign](../2026-12-23-orin-cpp-stack/README.md) has the final
+comparison, with all C++ nodes and three repeats of each measurement.
 
 [PR #473](https://github.com/LonghornRacingElectric/lhre/pull/473) added the
 component launch and benchmark tools. Use the [tool guide](../tools/perception_zero_copy/README.md)
@@ -335,8 +337,12 @@ Each value is the mean CPU time in cores over the replay window.
 ### Repeat the replays
 
 Build a revision that includes [#549](https://github.com/LonghornRacingElectric/lhre/pull/549)
-and its fusion base before using this recipe. The trace launch argument
-requires #549. From the repository root, print the matched commands.
+and the C++ fusion port
+([#534](https://github.com/LonghornRacingElectric/lhre/pull/534)) before you use
+this recipe. `trace_replay_lineage` requires #549, and `fusion_impl:=cpp`
+requires #534. Use a revision from before
+[#382](https://github.com/LonghornRacingElectric/lhre/issues/382), which
+removed the Python nodes. From the repository root, print the matched commands.
 
 ```sh
 tools=autonomy/testing/tools/perception_zero_copy

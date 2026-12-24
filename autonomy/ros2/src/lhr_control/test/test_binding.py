@@ -58,6 +58,52 @@ def test_the_core_refuses_a_missing_geometry():
         lhr_control_core.PursuitCore(config(max_steer=0.4, wheelbase=1.5, control_hz=0.0))
 
 
+GEOMETRY = {'max_steer': 0.4, 'wheelbase': 1.5}
+FLOATS = [name for name, default in DEFAULTS.items() if type(default) is float]
+POSITIVE = ('max_steer', 'wheelbase', 'control_hz', 'a_lat_max', 'kappa_eps', 'max_accel',
+            'max_decel')
+
+
+def refusal(**values):
+    """Return the core's error text for these parameters, or '' if it takes them."""
+    config = lhr_control_core.PursuitConfig(**{**GEOMETRY, **values})
+    try:
+        lhr_control_core.PursuitCore(config)
+    except ValueError as error:
+        return str(error)
+    return ''
+
+
+@pytest.mark.parametrize('value', [math.nan, math.inf, -math.inf])
+@pytest.mark.parametrize('name', FLOATS)
+def test_refuses_a_non_finite_parameter_by_name(name, value):
+    """A NaN a_lat_max passed the clamps, so the target speed was always v_max (#562)."""
+    positive = 'positive ' if name in POSITIVE else ''
+    assert refusal(**{name: value}) == f'Set {name} to a finite {positive}value.'
+
+
+def test_every_float_parameter_is_in_the_non_finite_test():
+    # 13 parameters. An empty list would pass without a check.
+    assert len(FLOATS) == 13
+    assert refusal() == ''
+
+
+@pytest.mark.parametrize('value', [0.0, -3.0])
+@pytest.mark.parametrize('name', POSITIVE)
+def test_refuses_a_parameter_that_must_be_positive(name, value):
+    """A negative a_lat_max made the core command v_max (#542)."""
+    assert refusal(**{name: value}) == f'Set {name} to a finite positive value.'
+
+
+@pytest.mark.parametrize('v_min, v_max, taken', [
+    (0.0, 0.0, True), (0.0, 5.0, True), (5.0, 5.0, True),
+    (5.0, 4.9, False), (-0.1, 5.0, False), (-2.0, -1.0, False),
+])
+def test_requires_ordered_speed_limits(v_min, v_max, taken):
+    want = '' if taken else 'Require 0 <= v_min <= v_max.'
+    assert refusal(v_min=v_min, v_max=v_max) == want
+
+
 def test_refuses_a_closed_curvature_index_past_the_end():
     with pytest.raises(IndexError):
         lhr_control_core.estimate_curvature([(0., 0.), (1., 0.), (1., 1.)], 3, 1, True)

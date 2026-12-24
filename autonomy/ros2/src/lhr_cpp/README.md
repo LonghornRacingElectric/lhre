@@ -346,10 +346,10 @@ round the last bit the other way. An error of more than 64 times the tolerance i
 one value always shows. For this reason, give the tolerances that the small bags
 need, not those of a comparison of two builds on whole recordings.
 
-The Python nodes wrote the first golden files, at the last commit that had both
+The Python nodes wrote the first golden files, at commits of `main` that had both
 versions ([#382](https://github.com/LonghornRacingElectric/lhre/issues/382)),
 and the C++ cores matched them there. So these tests still hold the cores to the
-behavior that passed the gate. Each entry says in `recorded` which code wrote it.
+behavior of the Python nodes. Each entry says in `recorded` which code wrote it.
 The tests of a golden file fix the numbers of `vehicle/` that they use, so an edit
 of the vehicle does not change a golden file.
 

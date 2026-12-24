@@ -24,6 +24,12 @@ It reports acquisition progress every 5 s.
 The C++ `PlannerConfig` holds the parameter defaults. `defaults.py` reads them
 through the binding, so that the launch file and the node have one source.
 
+The first fit starts from the staging rule: the foremost point of the car is
+15 m behind the timing line. `SkidpadShell` reads this point from the vehicle
+files. It is the front of the body or of the front wheels, whichever is
+further forward. The planner rejects a layout that is more than
+`fit_max_offset_m` (default 1.5 m) from this position.
+
 ## Run the node
 
 From `autonomy/ros2`, build and test the package in the ROS 2 workspace.

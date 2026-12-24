@@ -17,6 +17,7 @@ from visualization_msgs.msg import Marker, MarkerArray
 ODOM = '/lhr/vehicle/odom'
 # What the Python core gave on these runs before its removal (#382).
 GOLDEN = Path(__file__).with_name('parity_golden.json')
+STRATEGIES = ['boundary', 'boundary_graph', 'nearest', 'classified']
 
 
 def _clock(ns):
@@ -92,6 +93,69 @@ def test_the_core_publishes_the_recorded_centerlines(bag, entry, params):
     assert not parity.check_golden(GOLDEN, entry, outputs)
     # 40 clock steps of 50 ms give 9 ticks of 200 ms after the first clock sample.
     assert (run.messages, run.ticks, len(outputs), run.skipped) == (50, 9, 9, 0)
+
+
+@pytest.mark.parametrize('strategy', STRATEGIES)
+def test_non_finite_odometry_gives_only_the_recorded_centerlines(tmp_path, strategy):
+    """The pose is bad in ticks 3 to 5 of 9, and only those publish nothing."""
+    rng = np.random.default_rng(565)
+    events = [('/clock', _clock(5_000_000_000)), (GATE_CONE_TOPIC, _cones(rng, 4))]
+    for step in range(1, 40):
+        events.append((ODOM, _odom(math.nan if 9 <= step <= 20 else 0.1 * step, 0.0)))
+        events.append(('/clock', _clock(5_000_000_000 + step * 50_000_000)))
+    path = tmp_path / 'bad_odom'
+    bags.write_messages(path, [(topic, msg, 10_000_000_000 + i * 1000)
+                               for i, (topic, msg) in enumerate(events)])
+    run = parity.record(TrackBuilderAdapter({'pairing_strategy': strategy}), [path], sim_time=True)
+    outputs = run.outputs()
+    assert not parity.check_golden(GOLDEN, f'bad_odom_{strategy}', outputs)
+    assert (run.ticks, len(outputs)) == (9, 6)
+
+
+def _random_map(rng):
+    """Return a noisy corridor with gaps, stray, repeated and mislabeled cones."""
+    observations = []
+    bend = rng.uniform(-0.06, 0.06)
+    x = y = heading = 0.0
+    for i in range(int(rng.integers(0, 16))):
+        for side, sign in ((0, 1.0), (1, -1.0)):
+            if rng.random() < 0.1:
+                continue
+            label = side if rng.random() < 0.8 else int(rng.integers(0, 3))
+            noise = rng.normal(0.0, 0.1, 2)
+            observations.append((
+                label, int(rng.integers(0, 40)) if rng.random() < 0.1 else 2 * i + side,
+                float(x - sign * 1.75 * math.sin(heading) + noise[0]),
+                float(y + sign * 1.75 * math.cos(heading) + noise[1])))
+        x += 2.5 * math.cos(heading)
+        y += 2.5 * math.sin(heading)
+        heading += 2.5 * bend
+    for observation in list(observations):
+        if rng.random() < 0.05:
+            observations.append((*observation[:2], math.nan, observation[3]))
+    return observations
+
+
+@pytest.mark.parametrize('chaining', ['greedy', 'constrained_greedy', 'fixed_width_beam_search'])
+@pytest.mark.parametrize('strategy', STRATEGIES)
+def test_random_maps_give_the_recorded_centerlines(strategy, chaining):
+    """100 seeded maps, two poses each. One pose in five has a NaN or an infinity."""
+    rng = np.random.default_rng(565)
+    adapter = TrackBuilderAdapter({'pairing_strategy': strategy, 'chaining_alg': chaining})
+    core = adapter.core().core
+    outputs = []
+    for _ in range(100):
+        core.cones(_random_map(rng))
+        for _ in range(2):
+            pose = [float(v) for v in rng.uniform((-2.0, -1.0, -0.5), (20.0, 1.0, 0.5))]
+            if rng.random() < 0.2:
+                pose[rng.integers(3)] = float(rng.choice([math.nan, math.inf, -math.inf]))
+            core.odom(*pose)
+            outputs.append({'path': core.tick(), 'finite': core.odom_finite})
+            assert core.odom_finite == all(map(math.isfinite, pose))
+    assert not parity.check_golden(GOLDEN, f'random_maps_{strategy}_{chaining}', outputs)
+    assert sum(len(output['path']) > 2 for output in outputs) > 25
+    assert sum(not output['finite'] for output in outputs) > 20
 
 
 def test_the_bag_gives_a_centerline(bag):
@@ -183,3 +247,5 @@ def test_odometry_gives_the_planar_yaw():
     assert (x, y) == (3.0, -2.0)
     assert yaw == pytest.approx(math.atan2(2.0 * (4.0 * 3.0 + 1.0 * 2.0) / 30.0,
                                            1.0 - 2.0 * (4.0 + 9.0) / 30.0))
+    q.z = math.inf  # atan2 gives a finite yaw for this one
+    assert math.isnan(odom_pose(msg)[2])

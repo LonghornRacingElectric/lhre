@@ -47,6 +47,10 @@ double state_number(State state);
 
 inline constexpr std::array<std::string_view, 6> kMissions = {
   "inspection", "manual", "ebs_test", "acceleration", "skidpad", "autocross"};
+// The missions that may leave OFF. In manual a person drives, and nothing
+// plans the EBS test's run yet, so neither may command motion.
+inline constexpr std::array<std::string_view, 4> kDrivenMissions = {
+  "inspection", "acceleration", "skidpad", "autocross"};
 
 // Acceleration finishes when the nose crosses the finish line: 75 m from
 // the start line (FSAE D.9.1) plus the 0.30 m the nose is staged behind it
@@ -57,7 +61,10 @@ inline constexpr double kInspectionS = 28.0;
 // Below this the car counts as stopped, so a completed mission is FINISHED.
 inline constexpr double kStoppedMps = 0.5;
 // safety_node beats at 20 Hz while its checks pass. Silence longer than
-// this means a check failed, so the settle period starts over.
+// this means that a check failed or that the node died: the settle period
+// starts over, and READY or DRIVING ends. The simulated plants fire their
+// brake at the same limit and hold it until OFF, so a longer limit here
+// would leave the mission in DRIVING with the brake on.
 inline constexpr double kHeartbeatGapS = 0.25;
 
 // The node parameters the state machine runs on (status_hz is the shell's
@@ -107,8 +114,10 @@ public:
   explicit MissionCore(MissionConfig config);
 
   const MissionConfig & config() const { return config_; }
-  // Whether the mission is one of kMissions (the shell warns if not).
+  // Whether the mission is one of kMissions (the shell refuses any other).
   bool known_mission() const;
+  // Whether the mission is one of kDrivenMissions.
+  bool driven_mission() const;
 
   // Inputs: update cached state only.
   void on_go(bool data);
@@ -116,7 +125,10 @@ public:
   void on_reset(bool data);
   // One /lhr/track/centerline, by its number of poses.
   void on_centerline(std::size_t poses);
-  // One /lhr/vehicle/odom; returns the skidpad count's notes.
+  // One /lhr/vehicle/odom; returns the skidpad count's notes. The pose and
+  // the speed are checked apart, and a non-finite one keeps its last finite
+  // value (#563). A car with a good pose and a NaN velocity still drives, so
+  // its finish must still count. The shell warns when odom_finite() is false.
   std::vector<Note> on_odom(
     double x, double y, double qx, double qy, double qz, double qw, double vx, double vy);
   void on_lap_complete(bool data);
@@ -127,6 +139,8 @@ public:
 
   // Whether safety_node has said all is well, unbroken, for the settle time.
   bool safety_settled(std::int64_t now_ns) const;
+  // Whether that heartbeat has stopped since READY began, also if it is back.
+  bool safety_lost(std::int64_t now_ns) const;
   // Evaluate transitions as the shell's timer does; return what it publishes.
   Tick tick(std::int64_t now_ns);
   // Distance along the heading the car had when DRIVING began.
@@ -136,7 +150,10 @@ public:
   bool complete() const { return complete_; }
   bool path_available() const { return path_available_; }
   bool lap_complete() const { return lap_complete_; }
+  // The last finite speed, or 0 before the first one.
   double current_speed() const { return current_speed_; }
+  // Whether the last odometry sample was finite.
+  bool odom_finite() const { return odom_finite_; }
   const std::optional<Pose> & pose() const { return pose_; }
   const std::optional<Pose> & start_pose() const { return start_pose_; }
   const std::optional<Pose> & skidpad_layout() const { return skidpad_layout_; }
@@ -145,6 +162,7 @@ public:
   const std::optional<double> & last_heartbeat() const { return last_heartbeat_; }
 
 private:
+  bool heartbeat_alive(double now) const;
   std::vector<Note> count_skidpad(const Pose & pose, const Pose & layout);
   void tick_off(std::int64_t now_ns, std::vector<Note> & notes);
   void tick_ready(std::int64_t now_ns, std::vector<Note> & notes);
@@ -167,13 +185,16 @@ private:
   bool lap_complete_ = false;
   bool complete_ = false;
   double current_speed_ = 0.0;
+  bool speed_known_ = true;  // false if FINISHED must not use current_speed_
+  bool odom_finite_ = true;
   std::optional<Pose> pose_;            // from odometry
   std::optional<Pose> start_pose_;      // pose on entering DRIVING
   std::optional<Pose> skidpad_layout_;  // the fitted layout
   SkidpadLaps skidpad_laps_;
   std::optional<double> last_heartbeat_;  // seconds
   double healthy_since_ = 0.0;            // start of the current unbroken run
-  bool waiting_logged_ = false;
+  bool heartbeat_broken_ = false;         // a run ended since READY began
+  bool waiting_logged_ = false;           // why the car waits in OFF
 };
 
 }  // namespace lhr_mission_manager

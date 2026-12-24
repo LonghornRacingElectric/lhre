@@ -6,7 +6,9 @@ Compare the Python and C++ car stacks with the same recording.
 See [#381](https://github.com/LonghornRacingElectric/lhre/issues/381).
 
 See the [Orin zero-copy campaign](../../2026-12-20-orin-perception-zero-copy/README.md)
-for the live measurements, matched replay results, and raw data.
+for the live measurements, matched replay results, and raw data. The
+[Orin C++ stack campaign](../../2026-12-23-orin-cpp-stack/README.md) has
+scripts that run the whole comparison. They also count the lost messages.
 
 ## Before a run
 

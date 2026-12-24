@@ -32,6 +32,8 @@ def odom_pose(msg):
     """Return the planar (x, y, yaw) of an odometry message."""
     q = msg.pose.pose.orientation
     yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+    if not all(map(math.isfinite, (q.x, q.y, q.z, q.w))):
+        yaw = math.nan  # atan2 of an infinity can be finite
     return msg.pose.pose.position.x, msg.pose.pose.position.y, yaw
 
 
@@ -50,11 +52,14 @@ class _Node:
             self.core.odom(*data)
 
     def tick(self, stamp_ns):
-        """Return the centerline that the timer publishes."""
+        """Return the centerline that the timer publishes, or None for no centerline."""
+        points = self.core.tick()
+        if not self.core.odom_finite:
+            return None
         sec, nanosec = divmod(stamp_ns, 1_000_000_000)
         return {'centerline': {
             'header': {'stamp': {'sec': sec, 'nanosec': nanosec}, 'frame_id': self._frame_id},
-            'poses': [{'x': x, 'y': y} for x, y in self.core.tick()],
+            'poses': [{'x': x, 'y': y} for x, y in points],
         }}
 
 

@@ -59,7 +59,7 @@ struct PursuitTarget
   double curvature;
 };
 
-// One drive command. A stop has no target.
+// One drive command. A stop has no target and holds the last steering angle.
 struct PursuitCommand
 {
   double speed = 0.0;
@@ -91,8 +91,10 @@ struct PursuitCommand
 class PursuitCore
 {
 public:
-  // Throws std::invalid_argument unless wheelbase, max_steer and control_hz
-  // are finite and positive.
+  // Throws std::invalid_argument, with the parameter's name, for a NaN or an
+  // infinity in any parameter. wheelbase, max_steer, control_hz, a_lat_max,
+  // kappa_eps, max_accel and max_decel must be positive. The speeds must obey
+  // 0 <= v_min <= v_max.
   explicit PursuitCore(const PursuitConfig & config);
 
   // stamp_ns is when the path arrived. An open path expires from then.
@@ -137,6 +139,7 @@ private:
   bool have_odom_ = false;
   double lookahead_;
   double previous_speed_ = 0.0;
+  double last_steering_ = 0.0;
   // No status at all means no mission manager: run freely.
   bool have_status_ = false;
   bool driving_ = false;

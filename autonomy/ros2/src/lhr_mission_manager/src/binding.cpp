@@ -78,6 +78,11 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     missions.append(std::string(mission));
   }
   m.attr("MISSIONS") = missions;
+  py::list driven_missions;
+  for (const auto mission : lhr_mission_manager::kDrivenMissions) {
+    driven_missions.append(std::string(mission));
+  }
+  m.attr("DRIVEN_MISSIONS") = driven_missions;
   m.attr("ACCEL_FINISH_M") = lhr_mission_manager::kAccelFinishM;
   m.attr("INSPECTION_S") = lhr_mission_manager::kInspectionS;
   m.attr("STOPPED_MPS") = lhr_mission_manager::kStoppedMps;
@@ -152,12 +157,14 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def(py::init<MissionConfig>(), py::arg("config"))
     .def_property_readonly("config", &MissionCore::config)
     .def_property_readonly("known_mission", &MissionCore::known_mission)
+    .def_property_readonly("driven_mission", &MissionCore::driven_mission)
     .def_property_readonly(
       "state", [](const MissionCore & self) { return std::string(state_name(self.state())); })
     .def_property_readonly("complete", &MissionCore::complete)
     .def_property_readonly("path_available", &MissionCore::path_available)
     .def_property_readonly("lap_complete", &MissionCore::lap_complete)
     .def_property_readonly("current_speed", &MissionCore::current_speed)
+    .def_property_readonly("odom_finite", &MissionCore::odom_finite)
     .def_property_readonly("pose", [](const MissionCore & self) { return pose_tuple(self.pose()); })
     .def_property_readonly(
       "start_pose", [](const MissionCore & self) { return pose_tuple(self.start_pose()); })
@@ -179,6 +186,7 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
       py::arg("qy"), py::arg("qz"), py::arg("qw"))
     .def("on_heartbeat", &MissionCore::on_heartbeat, py::arg("now_ns"))
     .def("safety_settled", &MissionCore::safety_settled, py::arg("now_ns"))
+    .def("safety_lost", &MissionCore::safety_lost, py::arg("now_ns"))
     .def("tick", &MissionCore::tick, py::arg("now_ns"))
     .def("distance_driven", &MissionCore::distance_driven);
 }

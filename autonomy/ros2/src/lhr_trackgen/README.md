@@ -118,7 +118,9 @@ the next, and says which circle each went round from the heading the car
 turned through in between, not from where a planner thinks it is. A
 crossing after less than three quarters of a turn is jitter on the line
 and counts for nothing; a lap out of the 2 right, 2 left order fails the
-count for good, as incorrect laps are a DNF.
+count for good, as incorrect laps are a DNF. A pose with a NaN or an
+infinity is skipped
+([#406](https://github.com/LonghornRacingElectric/lhre/issues/406)).
 
 `generate_skidpad_track` returns the blue and yellow rings and
 `skidpad_orange` the orange cones; seed and the generic track options do not

@@ -137,6 +137,8 @@ TEST_F(PursuitShellTest, RefusesMistypedOverridesAndBadRates)
   }
   options.parameter_overrides({{"wheelbase", 0.0}});
   EXPECT_THROW(PursuitShell{options}, std::invalid_argument);
+  options.parameter_overrides({{"a_lat_max", std::numeric_limits<double>::quiet_NaN()}});
+  EXPECT_THROW(PursuitShell{options}, std::invalid_argument);
 }
 
 TEST(PathDecoding, ReadsXAndYInOrderAndReusesTheBuffer)
@@ -349,7 +351,8 @@ TEST_F(PursuitShellTest, TurnsMessagesIntoCommandsOnTheTimer)
   io.tick(150'000'000);
   ASSERT_EQ(io.commands.size(), 3U);
   EXPECT_EQ(io.commands.back().drive.speed, 0.0F);
-  EXPECT_EQ(io.commands.back().drive.steering_angle, 0.0F);
+  // A stop holds the last steering angle, which is not zero here.
+  EXPECT_EQ(io.commands.back().drive.steering_angle, io.commands[1].drive.steering_angle);
   // A stop publishes no goal point and no debug values.
   EXPECT_EQ(io.markers.size(), 2U);
   EXPECT_EQ(io.curvatures.size(), 2U);
@@ -452,9 +455,12 @@ TEST_F(PursuitShellTest, TracesPathFollowingAndCompletionBraking)
   EXPECT_GT(io.commands.front().drive.speed, 0.0F);
   EXPECT_EQ(io.commands[1].drive.speed, 0.0F);
   EXPECT_NE(io.commands[1].drive.steering_angle, 0.0F);
-  EXPECT_EQ(io.commands[2].drive.steering_angle, 0.0F);
+  // Commands 2 and 4 stop on an old and on an empty path, and hold the angle.
+  EXPECT_EQ(io.commands[2].drive.speed, 0.0F);
+  EXPECT_EQ(io.commands[2].drive.steering_angle, io.commands[1].drive.steering_angle);
   EXPECT_NE(io.commands[3].drive.steering_angle, 0.0F);
-  EXPECT_EQ(io.commands[4].drive.steering_angle, 0.0F);
+  EXPECT_EQ(io.commands[4].drive.speed, 0.0F);
+  EXPECT_EQ(io.commands[4].drive.steering_angle, io.commands[3].drive.steering_angle);
   EXPECT_NE(log.find("LHR_HEADROOM_CMD path_ns=1 cmd_ns=50000000"), std::string::npos);
   EXPECT_NE(log.find("LHR_HEADROOM_CMD path_ns=51000000 cmd_ns=100000000"), std::string::npos);
   EXPECT_NE(log.find("LHR_HEADROOM_CMD path_ns=0 cmd_ns=150000000"), std::string::npos);

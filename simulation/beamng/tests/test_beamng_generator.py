@@ -426,7 +426,7 @@ def test_mit_code_does_not_import_the_gpl_folder():
     # simulation/beamng is GPL-3.0 (ADR-040). Code outside it is MIT and must not import it.
     root = b.SIMULATION.parent
     found = []
-    for folder in ("simulation/tools", "simulation/studies", "simulation/tests", "tools", "apps", "vehicle"):
+    for folder in ("simulation/tools", "simulation/studies", "simulation/tests", "tools", "apps", "vehicle", "autonomy"):
         for path in (root / folder).rglob("*.py"):
             text = path.read_text(encoding="utf-8", errors="replace")
             if any(line.lstrip().startswith(("import beamng", "from beamng")) for line in text.splitlines()):

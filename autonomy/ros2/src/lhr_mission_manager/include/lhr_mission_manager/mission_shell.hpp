@@ -56,6 +56,8 @@ private:
 
   std::unique_ptr<MissionCore> core_;
   std::chrono::nanoseconds tick_period_{0};
+  // Throttles the warnings on the steady clock, not on sim time.
+  rclcpp::Clock steady_clock_{RCL_STEADY_TIME};
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr complete_pub_;
   rclcpp::Publisher<std_msgs::msg::Float32>::SharedPtr state_num_pub_;

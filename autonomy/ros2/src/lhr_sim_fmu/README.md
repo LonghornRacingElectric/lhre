@@ -349,8 +349,11 @@ the same watchdog
 watchdog arms on the first heartbeat. Without `safety:=true`, only an
 `EMERGENCY` status fires the EBS, and nothing does in normal running.
 
-The loop stays open until `mission_manager` goes from `EMERGENCY` to `OFF`
-on a reset. A heartbeat that comes back does not close it. Each change goes
+The loop stays open until `mission_manager` goes to `OFF`: from `EMERGENCY`
+on a reset, or from `READY` when the heartbeat stops there. A lost heartbeat
+in `DRIVING` also sends `mission_manager` to `EMERGENCY`, at the same 0.25 s
+limit, so the reason can be `heartbeat_lost` or `mission_emergency`. A
+heartbeat that comes back does not close the loop. Each change goes
 to the log and to transient-local `/lhr/sim/ebs` as JSON (`engaged`,
 `reason`, `fmu_time_sec`, `speed_mps`). Each record on
 `/lhr/sim/fmu_step_timing` also carries `ebs`, the reason or null.

@@ -66,6 +66,22 @@ def test_a_wandering_car_counts_the_same(seed):
     _feed_both(poses)
 
 
+@pytest.mark.parametrize('seed', range(5))
+def test_non_finite_poses_count_the_same(seed):
+    # The rules route with NaN and infinite fields mixed in: both skip them.
+    rng = random.Random(seed)
+    points, _ = route_points(-16.0, 12.0)
+    poses = []
+    for pose in _headed(points):
+        poses.append(pose)
+        if rng.random() < 0.3:
+            bad = list(pose)
+            for field in rng.sample(range(3), rng.randint(1, 3)):
+                bad[field] = rng.choice([math.nan, math.inf, -math.inf])
+            poses.append(tuple(bad))
+    assert _feed_both(poses).complete
+
+
 def test_the_limits_are_passed_through():
     narrow = {'gate_half_width': 0.5, 'max_heading_error': 0.2}
     poses = [(0.4, -1.0, math.pi / 2), (0.4, 1.0, math.pi / 2),

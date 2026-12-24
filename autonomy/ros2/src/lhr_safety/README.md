@@ -11,7 +11,9 @@ from firing by actively saying all is well; it can never block a stop. The
 heartbeat only advances while every check passes and nothing is latched, so
 a fault, a crash or a hang all look the same to whatever is listening.
 `mission_manager` already listens: with `safety:=true`, READY waits for
-`safety_settle_s` (2.0 s) of heartbeat with no gap over 0.25 s.
+`safety_settle_s` (2.0 s) of heartbeat with no gap over 0.25 s. After that, a
+gap over 0.25 s ends READY (back to OFF) and DRIVING (to EMERGENCY)
+([lost heartbeat](../lhr_mission_manager/README.md#lost-safety-heartbeat)).
 
 ## Checks
 
@@ -277,10 +279,10 @@ arguments:
   stopped for `adapter_heartbeat_timeout_s` (0.25 s)
   ([heartbeat stop](../lhr_gazebo/README.md#heartbeat-stop),
   [#290](https://github.com/LonghornRacingElectric/lhre/issues/290)). On that
-  plant the heartbeat stop is faster than the `mission_manager` path only
-  when nothing reaches `EMERGENCY`: a dead `mission_manager`, or a dead or
-  hung `safety_node`. The fault tools' `mission_kill` is in the default
-  matrix.
+  plant the heartbeat stop acts only when no emergency arrives: a dead
+  `mission_manager`, or a dead or hung `safety_node`. After the second,
+  `mission_manager` also goes to `EMERGENCY` at the same 0.25 s limit. The
+  fault tools' `mission_kill` is in the default matrix.
 - Thresholds are starting points; #117 measures time to trip and stop
   distance against the PDR table with
   [the fault injection tools](../../../testing/tools/fault_injection/README.md).
@@ -324,4 +326,6 @@ each branch (`test_skidpad_launch.py` for the
 skidpad planner's), and `lhr_mission_manager`'s
 `test_state_machine.py` covers the emergency and reset transitions.
 `lhr_mission_manager`'s `test_safety_settle.py` and `lhr_gazebo`'s
-`test_safety_prearm.py` cover the heartbeat wait before READY.
+`test_safety_prearm.py` cover the heartbeat wait before READY, and
+`lhr_mission_manager`'s `test_drive_guards.py` covers a heartbeat that stops
+later.

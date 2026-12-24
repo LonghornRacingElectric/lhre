@@ -9,6 +9,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -234,7 +235,9 @@ TEST_F(TrackBuilderShellTest, RefusesInvalidSettings)
          {"publish_hz", 0.0},
          {"publish_hz", 1e-12},
          {"pairing_strategy", "closest"},
+         {"chaining_alg", "spiral"},
          {"min_step_m", 5.0},
+         {"track_width", std::numeric_limits<double>::quiet_NaN()},
          {"beam_depth", 0}}) {
     rclcpp::NodeOptions options;
     options.parameter_overrides({override_});
@@ -247,7 +250,9 @@ TEST_F(TrackBuilderShellTest, BuildsTheCenterlineFromCallbacks)
   rclcpp::NodeOptions options;
   options.parameter_overrides({{"frame_id", "test_map"}, {"pairing_strategy", "classified"}});
   TrackBuilderShell shell(options);
-  EXPECT_TRUE(shell.publish_centerline().poses.empty());
+  const auto empty = shell.publish_centerline();
+  ASSERT_TRUE(empty);
+  EXPECT_TRUE(empty->poses.empty());
 
   auto cones = std::make_shared<MarkerArray>();
   for (int i = 0; i < 3; ++i) {
@@ -260,10 +265,11 @@ TEST_F(TrackBuilderShellTest, BuildsTheCenterlineFromCallbacks)
   odom->pose.pose.orientation.w = 1.0;
   shell.on_odom(odom);
   const auto path = shell.publish_centerline();
-  EXPECT_EQ(path.header.frame_id, "test_map");
-  ASSERT_EQ(path.poses.size(), 2u);
-  EXPECT_DOUBLE_EQ(path.poses[0].pose.position.x, 2.0);
-  EXPECT_DOUBLE_EQ(path.poses[1].pose.position.x, 4.0);
+  ASSERT_TRUE(path);
+  EXPECT_EQ(path->header.frame_id, "test_map");
+  ASSERT_EQ(path->poses.size(), 2u);
+  EXPECT_DOUBLE_EQ(path->poses[0].pose.position.x, 2.0);
+  EXPECT_DOUBLE_EQ(path->poses[1].pose.position.x, 4.0);
 }
 
 TEST_F(TrackBuilderShellTest, DropsANanConeInsteadOfThrowingFromTheTimer)
@@ -280,17 +286,19 @@ TEST_F(TrackBuilderShellTest, DropsANanConeInsteadOfThrowingFromTheTimer)
   }
   shell.on_cones(cones);
   const auto want = shell.publish_centerline();
-  ASSERT_GT(want.poses.size(), 3u);
+  ASSERT_TRUE(want);
+  ASSERT_GT(want->poses.size(), 3u);
 
   cones->markers.insert(
     cones->markers.begin() + 3, cone("cones", 9, std::numeric_limits<double>::quiet_NaN(), 0.0));
   cones->markers.push_back(cone("left_cones", 7, 6.0, std::numeric_limits<double>::infinity()));
   shell.on_cones(cones);
-  nav_msgs::msg::Path got;
+  std::optional<nav_msgs::msg::Path> got;
   ASSERT_NO_THROW(got = shell.publish_centerline());
-  ASSERT_EQ(got.poses.size(), want.poses.size());
-  for (std::size_t i = 0; i < got.poses.size(); ++i) {
-    EXPECT_EQ(got.poses[i].pose.position, want.poses[i].pose.position) << i;
+  ASSERT_TRUE(got);
+  ASSERT_EQ(got->poses.size(), want->poses.size());
+  for (std::size_t i = 0; i < got->poses.size(); ++i) {
+    EXPECT_EQ(got->poses[i].pose.position, want->poses[i].pose.position) << i;
   }
 }
 
@@ -318,11 +326,12 @@ TEST_F(TrackBuilderShellTest, TracesTheMapUsedByEachPublishedPath)
   testing::internal::CaptureStderr();
   const auto path = shell.publish_centerline();
   const auto log = testing::internal::GetCapturedStderr();
-  ASSERT_FALSE(path.poses.empty());
+  ASSERT_TRUE(path);
+  ASSERT_FALSE(path->poses.empty());
   EXPECT_NE(
     log.find(
       "LHR_HEADROOM_PATH map_ns=7 path_ns=" +
-      std::to_string(rclcpp::Time(path.header.stamp).nanoseconds())),
+      std::to_string(rclcpp::Time(path->header.stamp).nanoseconds())),
     std::string::npos);
 
   cones->markers.back().header.stamp.nanosec = 8;
@@ -330,14 +339,16 @@ TEST_F(TrackBuilderShellTest, TracesTheMapUsedByEachPublishedPath)
   testing::internal::CaptureStderr();
   const auto mixed = shell.publish_centerline();
   const auto mixed_log = testing::internal::GetCapturedStderr();
-  EXPECT_FALSE(mixed.poses.empty());
+  ASSERT_TRUE(mixed);
+  EXPECT_FALSE(mixed->poses.empty());
   EXPECT_NE(mixed_log.find("LHR_HEADROOM_PATH map_ns=0 path_ns="), std::string::npos);
 
   shell.on_cones(std::make_shared<MarkerArray>());
   testing::internal::CaptureStderr();
   const auto empty = shell.publish_centerline();
   const auto empty_log = testing::internal::GetCapturedStderr();
-  EXPECT_TRUE(empty.poses.empty());
+  ASSERT_TRUE(empty);
+  EXPECT_TRUE(empty->poses.empty());
   EXPECT_NE(empty_log.find("LHR_HEADROOM_PATH map_ns=0 path_ns="), std::string::npos);
 }
 
@@ -367,18 +378,42 @@ TEST_F(TrackBuilderShellTest, TracesTheMapWhenTheCoreDropsOneOfItsCones)
   EXPECT_NE(log.find("LHR_HEADROOM_PATH map_ns=7 path_ns="), std::string::npos) << log;
 }
 
-TEST_F(TrackBuilderShellTest, UnknownChainingThrowsFromTheTimer)
+TEST_F(TrackBuilderShellTest, PublishesNothingForNonFiniteOdometry)
 {
-  rclcpp::NodeOptions options;
-  options.parameter_overrides({{"chaining_alg", "spiral"}});
-  TrackBuilderShell shell(options);
+  TrackBuilderShell shell(rclcpp::NodeOptions{});
   auto cones = std::make_shared<MarkerArray>();
-  for (int i = 0; i < 3; ++i) {
-    cones->markers.push_back(cone("left_cones", i, 2.0 * i, 1.75));
-    cones->markers.push_back(cone("right_cones", i, 2.0 * i, -1.75));
+  for (int i = 0; i < 6; ++i) {
+    cones->markers.push_back(cone("left_cones", i, 3.0 * i, 1.75));
+    cones->markers.push_back(cone("right_cones", i, 3.0 * i, -1.75));
   }
   shell.on_cones(cones);
-  EXPECT_THROW(shell.publish_centerline(), std::invalid_argument);
+  Odometry good;
+  good.pose.pose.orientation.w = 1.0;
+  shell.on_odom(std::make_shared<Odometry>(good));
+  const auto want = shell.publish_centerline();
+  ASSERT_TRUE(want);
+
+  auto nan_x = good;
+  nan_x.pose.pose.position.x = std::numeric_limits<double>::quiet_NaN();
+  auto inf_y = good;
+  inf_y.pose.pose.position.y = -std::numeric_limits<double>::infinity();
+  auto nan_quaternion = good;
+  nan_quaternion.pose.pose.orientation.w = std::numeric_limits<double>::quiet_NaN();
+  // atan2 gives a finite yaw for this one.
+  auto inf_quaternion = good;
+  inf_quaternion.pose.pose.orientation.z = std::numeric_limits<double>::infinity();
+  testing::internal::CaptureStderr();
+  for (const auto & bad : {nan_x, inf_y, nan_quaternion, inf_quaternion}) {
+    shell.on_odom(std::make_shared<Odometry>(bad));
+    EXPECT_FALSE(shell.publish_centerline());
+    shell.on_odom(std::make_shared<Odometry>(good));
+    const auto got = shell.publish_centerline();
+    // An EXPECT, because an ASSERT here would leave the capture open.
+    EXPECT_TRUE(got && got->poses.size() == want->poses.size());
+  }
+  // One warning in the 5 s of the throttle.
+  const auto log = testing::internal::GetCapturedStderr();
+  EXPECT_EQ(occurrences(log, "the odometry has a NaN"), 1u) << log;
 }
 
 TEST(ConeDecoding, KeepsAddedConesInTheirNamespaces)
