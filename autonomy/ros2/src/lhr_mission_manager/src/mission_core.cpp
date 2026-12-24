@@ -57,7 +57,9 @@ bool MissionCore::known_mission() const
 
 void MissionCore::on_go(bool data)
 {
-  if (data) {
+  // A go only means something in READY. Keeping one sent in any other state
+  // would start the car by itself at the next READY, also after a reset.
+  if (data && state_ == State::READY) {
     go_received_ = true;
   }
 }
@@ -191,6 +193,8 @@ void MissionCore::tick_off(std::int64_t now_ns, std::vector<Note> & notes)
     return;
   }
   waiting_logged_ = false;
+  // An e-stop on the same tick as a go wins and leaves that go unused.
+  go_received_ = false;
   transition(State::READY, notes);
   ready_enter_ns_ = now_ns;
 }
