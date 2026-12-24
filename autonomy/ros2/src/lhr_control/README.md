@@ -60,9 +60,10 @@ paths, or paths with no forward target produce a zero-speed command. That
 command [holds the steering angle](#steering-while-the-car-stops).
 
 Open-path speeds respect acceleration limits from zero and decrease with the
-available stopping distance to the path end, even below `v_min`. A missing
-forward corridor therefore causes a stop rather than a turn back toward the
-start of the path. These checks use only the perceived path, not track truth.
+[distance to the path end](#stop-at-the-end-of-an-open-path), even below
+`v_min`. A missing forward corridor therefore causes a stop rather than a
+turn back toward the start of the path. These checks use only the perceived
+path, not track truth.
 
 Past the finish, `/lhr/mission/complete` brakes to zero while the mission
 is still Driving (Finished means stopped). Steering keeps following the
@@ -88,6 +89,39 @@ The controller still assumes ideal vehicle state and actuation; closed-loop
 simulation does not validate hardware behavior.
 
 Node cleanup tolerates an already-stopped ROS context after launch shutdown.
+
+## Stop at the end of an open path
+
+On an open path, the speed is not more than
+`sqrt(2 * max_decel * remaining)`. `remaining` is the distance along the path
+from the car to the last point. So the car can stop there if the path does
+not become longer
+([#617](https://github.com/LonghornRacingElectric/lhre/issues/617)).
+
+`remaining_distance()` in both cores calculates `remaining`. It finds the
+place on the path that is nearest to the car, on the step to the closest
+point or on the step from it. It measures from that place, not from the
+closest point:
+
+| Case | `remaining` |
+| --- | --- |
+| The closest point is behind the car | Shorter than the distance from that point |
+| The closest point is ahead of the car | Longer than the distance from that point |
+| The car is beside the path | The offset to the side does not change it |
+| The car is before the first point | The first step continues back in a straight line |
+| The car is past the last point | 0 |
+| Repeated points | They have no direction, so the next different point gives it |
+| One point only | The straight distance from the car |
+
+The first form added the distance to the closest point in each case. With
+the closest point behind the car, `remaining` was too long by up to one step
+between the points, and the car braked too late.
+
+The car still stops a little late, because each command is for the start of
+its tick. On a straight path this is `v_max / (2 * control_hz)`: 0.125 m with
+the values of the Gazebo launch, for each distance between the points. That
+number is for a car that takes each command at once. In a tight corner the
+car drives inside the path, so the path ends sooner and the value is larger.
 
 ## Steering while the car stops
 
@@ -268,11 +302,13 @@ stale/empty paths, forward targets and acceleration from rest.
 | `test_mission_gate.py`, `test_open_path.py`, `test_pursuit_geometry.py` | The cases above, on the Python core |
 | `test_non_finite.py` | NaN and infinite inputs give no command, on the Python core |
 | `test_stop_steering.py` | Each stop holds the last steering angle, and the angle is 0 before the first drive command, on the Python core |
-| `test_cpp_core.py` | The same five files again, unchanged, on the C++ core through the binding |
+| `test_path_end.py` | The distance to the end of an open path, and the stop of a kinematic car at the end of a straight and of a curve, on the Python core |
+| `test_path_end.cpp` | The cases of `test_path_end.py` as gtests. Labeled `core` |
+| `test_cpp_core.py` | The same six files again, unchanged, on the C++ core through the binding |
 | `test_pursuit_core.cpp` | The cases as gtests, with Python's modulo, hypot and index edges. Labeled `core`, so CI also runs it under ThreadSanitizer |
 | `test_pursuit_shell.cpp` | The C++ node's parameters, overrides, refused types and rates, message decoding and encoding, and one timer tick on a simulated clock |
 | `test_pursuit_node.py` | The Python node's parameters and message fields |
-| `test_binding.py` | `python_hypot` against `math.hypot`, the config fields, the [parameter checks](#parameter-checks) on both cores and the binding's argument checks |
+| `test_binding.py` | `python_hypot` against `math.hypot`, `remaining_distance` of both cores on 20,000 random paths, the config fields, the [parameter checks](#parameter-checks) on both cores and the binding's argument checks |
 | `test_parity.py` | The parity harness on a closed-loop sim-time bag, and exact agreement of the cores on 300 random runs |
 
 These tests exercise the cores and callbacks directly. They do not measure

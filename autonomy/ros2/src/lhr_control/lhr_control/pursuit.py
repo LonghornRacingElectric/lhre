@@ -192,6 +192,46 @@ def _lookahead_from(path: Sequence[Point], best_idx: int, x: float, y: float, ya
     return Lookahead(idx, path[idx][0], path[idx][1])
 
 
+def remaining_distance(path: Sequence[Point], closest: int, x: float, y: float) -> float:
+    """
+    Return the distance along an open path from the car at (x, y) to its end.
+
+    ``closest`` is the index from closest_index(). The distance starts at the
+    place on the path nearest to the car, on the step to that point or on the
+    step from it. So a point behind the car makes the distance shorter, and a
+    car beside the path does not change it. The first and the last step
+    continue in a straight line past the ends of the path. The result is
+    never negative.
+    """
+    here = path[closest]
+    dx, dy = here[0] - x, here[1] - y
+    # A repeated point gives no direction, so look for one that is different.
+    before = next((p for p in reversed(path[:closest]) if _differ(p, here)), None)
+    after = next((p for p in path[closest + 1:] if _differ(p, here)), None)
+    if before is None and after is None:
+        return math.hypot(dx, dy)
+    # How far the car is before the point on the step to it, and past the
+    # point on the step from it. The larger one is on the nearer step. Outside
+    # a corner, neither is positive.
+    step_to = (before, here) if before else (here, after)
+    step_from = (here, after) if after else (before, here)
+    to_go = _along(*step_to, dx, dy)
+    past = -_along(*step_from, dx, dy)
+    gap = max(0.0, to_go) if to_go > past else -max(0.0, past)
+    return max(0.0, gap + sum(math.dist(a, b) for a, b in pairwise(path[closest:])))
+
+
+def _differ(a: Point, b: Point) -> bool:
+    return a[0] != b[0] or a[1] != b[1]
+
+
+def _along(a: Point, b: Point, dx: float, dy: float) -> float:
+    """Return the part of (dx, dy) in the direction from a to b."""
+    step_x, step_y = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(step_x, step_y)
+    return dx * (step_x / length) + dy * (step_y / length)
+
+
 class PursuitCore:
     """Pure pursuit steering and speed planning on the node's inputs."""
 
@@ -332,10 +372,7 @@ class PursuitCore:
             v_des = math.sqrt(c.a_lat_max / max(abs(kappa), c.kappa_eps))
             v_des = max(c.v_min, min(c.v_max, v_des))
             if not c.closed_path:
-                path = self._path
-                remaining = math.hypot(path[closest_idx][0] - self._x,
-                                       path[closest_idx][1] - self._y)
-                remaining += sum(math.dist(a, b) for a, b in pairwise(path[closest_idx:]))
+                remaining = remaining_distance(self._path, closest_idx, self._x, self._y)
                 v_des = min(v_des, math.sqrt(2.0 * c.max_decel * remaining))
 
             dv = v_des - self._v_prev
