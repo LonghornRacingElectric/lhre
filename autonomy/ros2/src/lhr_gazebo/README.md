@@ -809,6 +809,61 @@ The FMU plant uses `fmu_command_timeout_sec` and
 until [#200](https://github.com/LonghornRacingElectric/lhre/issues/200)
 picks the car's.
 
+## Phone e-stop
+
+`phone_estop:=true` lets a phone, or the test sender, stop the simulated car
+([#396](https://github.com/LonghornRacingElectric/lhre/issues/396)). It is for
+tests of the [message format](../../../docs/plans/phone-estop-protocol.md),
+which is a draft. It is off by default, and a default launch starts the same
+nodes with the same parameters and topics as before.
+
+The `phone_estop` node stands in for BEVO and its hardware timer. It runs the
+[reference checker](../lhr_phone_estop/README.md) on a UDP port of localhost.
+
+1. The launch moves `safety_node`'s heartbeat to `/lhr/safety/heartbeat_raw`.
+2. The node passes a heartbeat on to `/lhr/safety/heartbeat` only while the
+   checker feeds.
+3. While the checker does not feed, the node publishes `/lhr/mission/emergency`.
+4. It publishes `/lhr/mission/go` once for each accepted Go.
+
+So a Stop or a lost link uses the stop paths that exist. `mission_manager`
+goes to `EMERGENCY`. If `mission_manager` is dead, the
+[heartbeat stop](#heartbeat-stop) brakes the car. If the node dies, the
+heartbeat stops too.
+
+To try it, make a throwaway key, start the car, then send from a second
+terminal:
+
+```bash
+ros2 run lhr_phone_estop phone_estop_sender new-key ~/estop-keys ana
+./scripts/run_gazebo_demo.sh safety:=true auto_go:=false phone_estop:=true \
+  phone_estop_keys:=$HOME/estop-keys/phones.txt phone_estop_max_age_ms:=<ms>
+
+ros2 run lhr_phone_estop phone_estop_sender run ~/estop-keys ana --port 47396 \
+  --script "until can-arm, arm, until ready, go, until driving, wait 5, stop, wait 5"
+```
+
+After a Stop, the mission needs its own reset. Arm on the phone, send
+`ros2 topic pub --once /lhr/mission/reset std_msgs/msg/Bool "{data: true}"`,
+then press Go when the car is ready. Arm does not send the reset, because that
+would also clear a trip of `safety_node`.
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `phone_estop` | `false` | Start the node. The launch refuses it without `safety:=true` and `auto_go:=false` |
+| `phone_estop_max_age_ms` | 0 | Age limit of the phone link in milliseconds. 0 means not set, and the launch refuses it. [#200](https://github.com/LonghornRacingElectric/lhre/issues/200) picks the car's |
+| `phone_estop_keys` | empty | Key list file with the public keys. The launch refuses a file that does not exist |
+| `phone_estop_port` | 47396 | UDP port on 127.0.0.1 |
+| `phone_estop_settle_ms` | 2000 | Milliseconds that the link must be fresh before an Arm |
+| `phone_estop_log` | empty | File for the checker log, one JSON record in each line |
+
+The node uses the real clock of the computer, not sim time. When a simulation
+runs slower than real time, the car moves less during the age limit than the
+real car would. So do not read a stop distance for the car from it.
+
+`test_phone_estop.py` pins the wiring in both perception branches, the refused
+combinations and the node.
+
 ## Fault injection
 
 `fault:=<kind>` starts `fault_injector`, which breaks one thing

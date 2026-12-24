@@ -93,6 +93,7 @@ nav:
       - Mid-360 Lidar Sim: autonomy/ros2/src/lhr_lidar_sim/README.md
       - State Estimation: autonomy/ros2/src/lhr_state_estimation/README.md
       - Safety Monitor: autonomy/ros2/src/lhr_safety/README.md
+      - Phone E-Stop Checker: autonomy/ros2/src/lhr_phone_estop/README.md
       - Jetson Clocks (jetperf): autonomy/ros2/src/lhr_jetson/README.md
       - C++ Helpers (lhr_cpp): autonomy/ros2/src/lhr_cpp/README.md
       - C++ Example Node: autonomy/ros2/src/lhr_cpp_example/README.md
@@ -105,6 +106,7 @@ nav:
           - Colored Map Fusion Design: autonomy/docs/plans/camera-lidar-fusion-design.md
           - ZED 2i Stereo: autonomy/docs/plans/zed2i-stereo.md
           - ZED 2i Implementation: autonomy/docs/plans/zed2i-stereo-implementation.md
+          - Phone E-Stop Messages: autonomy/docs/plans/phone-estop-protocol.md
           - On-Car Architecture: autonomy/docs/plans/on-car-architecture.md
           - Porting a Node to C++: autonomy/docs/plans/cpp-port.md
           - MVP Pass Criteria: autonomy/docs/plans/mvp-pass-criteria.md

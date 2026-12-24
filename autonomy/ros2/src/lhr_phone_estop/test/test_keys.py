@@ -22,21 +22,15 @@ def test_a_key_list_with_comments():
     (f'ana 02{ANA.public.hex()[2:66]}', '65 bytes'),
     (f'ana 05{ANA.public.hex()[2:]}', '65 bytes'),
     ('ana 04' + '11' * 64, 'line 2'),  # not a point of P-256
-    (f'ben {ANA.public.hex()}', 'twice'),
-    (f'ana {BEN.public.hex()}\nana {ANA.public.hex()}', 'twice'),
+    (f'ben {ANA.public.hex()}', 'line 2.*twice'),  # the same name
+    (f'ana {BEN.public.hex()}', 'line 2.*twice'),  # the same key
     (f'ana.b {ANA.public.hex()}', 'letters'),
     (f'seventeen-letters {ANA.public.hex()}', 'letters'),
     (f'\u00e4na {ANA.public.hex()}', 'letters'),
 ])
 def test_a_bad_line_is_refused_and_named(line, message):
     with pytest.raises(ValueError, match=message):
-        parse_key_list(f'ben {BEN.public.hex()}\n{line}\n' if 'BEN' not in line
-                       else line)
-
-
-def test_the_same_key_under_two_names_is_refused():
-    with pytest.raises(ValueError, match='line 2.*twice'):
-        parse_key_list(f'ana {ANA.public.hex()}\nana2 {ANA.public.hex()}')
+        parse_key_list(f'ben {BEN.public.hex()}\n{line}\n')
 
 
 def test_a_signature_needs_the_key_the_data_and_the_length():

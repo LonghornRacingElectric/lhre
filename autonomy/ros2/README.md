@@ -22,6 +22,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_metrics` | Cross-track error, off-track count, and lap detection (CSV output) |
 | `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence and steering checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. C++ (`safety_node_cpp`, the default) and Python (`safety_impl:=python`). Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
 | `lhr_gazebo` | Gazebo Harmonic physics simulation: vehicle with direct joint control, ground-truth odometry, LiDAR sensor, Foxglove viewer topics |
+| `lhr_phone_estop` | Draft message format of the phone e-stop: the reference checker for BEVO, fixed test bytes and a test sender. No ROS imports. Gazebo runs it with `phone_estop:=true`. See [its README](src/lhr_phone_estop/README.md) |
 | `lhr_perception` | LiDAR pointcloud clustering, timestamp-aligned persistent mapping, and geometry-based track-side inference |
 | `lhr_lidar_cone_detector` | The C++ port of `lidar_cone_detector` ([#372](https://github.com/LonghornRacingElectric/lhre/issues/372)): core, shell, binding and parity adapter. C++ is the default. Set `detector_impl:=python` to select Python. See [its README](src/lhr_lidar_cone_detector/README.md) |
 | `lhr_camera_lidar_fusion` | The C++ port of `camera_lidar_fusion` ([#373](https://github.com/LonghornRacingElectric/lhre/issues/373)): core, shell, binding and parity adapter. C++ is the default. Set `fusion_impl:=python` to select Python. See [its README](src/lhr_camera_lidar_fusion/README.md) |
@@ -638,8 +639,9 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/mission/status` | `std_msgs/String` | Driverless system status (`OFF`, `READY`, `DRIVING`, `FINISHED`, `EMERGENCY`) |
 | `/lhr/mission/go` | `std_msgs/Bool` | Go signal — triggers Ready → Driving transition |
 | `/lhr/mission/complete` | `std_msgs/Bool` | Every tick: the mission is complete. The car brakes in Driving until it stops, then goes Finished |
-| `/lhr/mission/emergency` | `std_msgs/Bool` | Emergency stop: triggers Ready/Driving → Emergency. `safety_node` publishes it every tick while tripped |
+| `/lhr/mission/emergency` | `std_msgs/Bool` | Emergency stop: triggers Ready/Driving → Emergency. `safety_node` publishes it every tick while tripped. `phone_estop` does the same while the phone does not hold the car |
 | `/lhr/safety/heartbeat` | `std_msgs/UInt32` | Counter that advances only while every safety check passes and no trip is latched |
+| `/lhr/safety/heartbeat_raw` | `std_msgs/UInt32` | `safety_node`'s own heartbeat under `phone_estop:=true` (Gazebo). The `phone_estop` node passes it on to `/lhr/safety/heartbeat` while the phone holds the car |
 | `/lhr/safety/status` | `diagnostic_msgs/DiagnosticStatus` | Safety state: `OK` or the fault name, with code, latch and heartbeat |
 | `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency → Off, and clears `safety_node`'s latch |
 | `/lhr/metrics/lap_complete` | `std_msgs/Bool` | Published by metrics node when a lap is completed |
