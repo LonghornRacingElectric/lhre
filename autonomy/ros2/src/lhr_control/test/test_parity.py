@@ -1,4 +1,4 @@
-"""pursuit_node's parity adapter, end to end on a sim-time bag, and on random inputs."""
+"""pure_pursuit's parity adapter on a sim-time bag and on random inputs, against golden outputs."""
 
 import math
 from pathlib import Path
@@ -12,6 +12,12 @@ from rosgraph_msgs.msg import Clock
 from std_msgs.msg import Bool, String
 
 MS = 1_000_000
+# What the Python core gave on these runs before its removal (#382).
+GOLDEN = Path(__file__).with_name('parity_golden.json')
+# The numbers of vehicle/ on 2026-12-23. They are fixed here, so an edit of
+# the vehicle does not change the golden.
+VEHICLE = {'wheelbase': 1.5494, 'max_steer': 0.55}
+BAG_PARAMS = {**VEHICLE, 'closed_path': False, 'wait_for_mission': True, 'v_max': 6.0}
 TOLERANCES = Path(__file__).resolve().parents[1] / 'config' / 'pursuit_parity_tolerances.yaml'
 
 
@@ -48,7 +54,7 @@ def _track(s):
 
 def _drive(params):
     """
-    Return a closed-loop run on the Python core as bag messages.
+    Return a closed-loop run on the core as bag messages.
 
     The mission is OFF for 1 s, then DRIVING. The path is a 15 m forward
     prefix of the track, sampled every metre, at 10 Hz. A kinematic car
@@ -56,7 +62,7 @@ def _drive(params):
     the run ends braking, and the path stops at 9.5 s, so it ends stale.
     """
     adapter = PursuitAdapter(params)
-    core = adapter.python()
+    core = adapter.core()
     wheelbase = adapter.values['wheelbase']
     messages, x, y, yaw, s_car, speed, steer = [], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
     next_tick = None
@@ -90,20 +96,34 @@ def _drive(params):
     return messages, s_car
 
 
-def test_parity_on_a_closed_loop_sim_time_bag(tmp_path):
-    params = {'closed_path': False, 'wait_for_mission': True, 'v_max': 6.0}
-    messages, travelled = _drive(params)
-    assert travelled > 15.0, 'the synthetic car barely moved'
-    bag = tmp_path / 'pursuit'
+def _replay(params, messages, bag):
+    """Replay the messages as a sim-time bag; return the recording and the golden's problems."""
     bags.write_messages(bag, messages)
-    report = parity.run(PursuitAdapter(params), [bag], parity.Tolerances.from_yaml(TOLERANCES),
-                        sim_time=True)
-    assert report.passed, report.summary()
+    recording = parity.record(PursuitAdapter(params), [bag], sim_time=True)
+    problems = parity.check_golden(
+        GOLDEN, 'closed_loop', recording.outputs(), parity.Tolerances.from_yaml(TOLERANCES))
+    return recording, problems
+
+
+def test_parity_on_a_closed_loop_sim_time_bag(tmp_path):
+    messages, travelled = _drive(BAG_PARAMS)
+    assert travelled > 15.0, 'the synthetic car barely moved'
+    run, problems = _replay(BAG_PARAMS, messages, tmp_path / 'pursuit')
+    assert not problems
     clocks = sum(1 for topic, _, _ in messages if topic == '/clock')
-    assert report.messages == len(messages) - clocks
-    assert report.skipped == 0
+    assert run.messages == len(messages) - clocks
+    assert run.skipped == 0
     # A 20 Hz timer over 11 s, every tick answered: stopped, driving, braking or stale.
-    assert report.ticks == report.outputs == 219
+    assert run.ticks == len(run.outputs()) == 219
+
+
+def test_a_core_that_drifts_fails_on_the_field(tmp_path, monkeypatch):
+    # Never write these outputs over the entry of the closed-loop run.
+    monkeypatch.delenv(parity.RECORD_GOLDEN, raising=False)
+    messages, _ = _drive(BAG_PARAMS)
+    _, problems = _replay({**BAG_PARAMS, 'wheelbase': 1.5495}, messages, tmp_path / 'pursuit')
+    # The wheelbase changes the steering angle and nothing else.
+    assert {path for path, *_ in problems} == {'cmd.steering_angle.sums'}
 
 
 def test_decoding_reads_every_input():
@@ -152,14 +172,29 @@ def _random_params(rng):
     return params
 
 
-def test_cores_agree_exactly_on_random_inputs():
-    """Every output of 300 random runs matches to the bit, stops and stale paths included."""
-    exact = parity.Tolerances()
+def _tick(replay, stamp):
+    """Tick once. The golden also gets the ticks that send nothing."""
+    output = replay.tick(stamp)
+    return output, {'answered': output is not None, **(output or {})}
+
+
+def _check_blocks(name, ticks_by_seed, seeds_per_block):
+    """Compare each block of seeds with its own golden entry."""
+    for first in range(0, len(ticks_by_seed), seeds_per_block):
+        block = ticks_by_seed[first:first + seeds_per_block]
+        entry = f'{name}_{first:03}'
+        problems = parity.check_golden(GOLDEN, entry, [tick for ticks in block for tick in ticks])
+        assert not problems, f'{entry}: {problems[:3]}'
+
+
+def test_random_inputs_give_the_recorded_ticks():
+    """Every tick of 300 random runs, stops and stale paths included."""
     outputs = 0
+    ticks_by_seed = []
     for seed in range(300):
         rng = random.Random(seed)
-        adapter = PursuitAdapter(_random_params(rng))
-        replays = (adapter.python(), adapter.cpp())
+        replay = PursuitAdapter({**VEHICLE, **_random_params(rng)}).core()
+        ticks_by_seed.append([])
         stamp = 1_000_000_000
         for _ in range(400):
             stamp += rng.randint(1, 80 * MS)
@@ -177,14 +212,13 @@ def test_cores_agree_exactly_on_random_inputs():
             elif event < 0.48:
                 feed = ('complete', rng.random() < 0.3)
             else:
-                expected, actual = (replay.tick(stamp) for replay in replays)
-                problems = parity.compare(expected, actual, exact)
-                assert not problems, f'seed {seed}: {problems[:3]}'
-                outputs += expected is not None
+                output, tick = _tick(replay, stamp)
+                ticks_by_seed[-1].append(tick)
+                outputs += output is not None
                 continue
-            for replay in replays:
-                replay.feed(*feed, stamp)
+            replay.feed(*feed, stamp)
     assert outputs > 20_000
+    _check_blocks('random', ticks_by_seed, 20)
 
 
 def _spoil(rng, values):
@@ -194,14 +228,14 @@ def _spoil(rng, values):
     return tuple(values)
 
 
-def test_cores_agree_on_non_finite_inputs():
-    """Both cores send nothing on the same ticks, and send no target from a bad input (#554)."""
-    exact = parity.Tolerances()
+def test_non_finite_inputs_give_the_recorded_ticks():
+    """The core sends nothing on the recorded ticks, and no target from a bad input (#554)."""
     refused = stops = 0
+    ticks_by_seed = []
     for seed in range(100):
         rng = random.Random(554_000 + seed)
-        adapter = PursuitAdapter(_random_params(rng))
-        replays = (adapter.python(), adapter.cpp())
+        replay = PursuitAdapter({**VEHICLE, **_random_params(rng)}).core()
+        ticks_by_seed.append([])
         stamp = 1_000_000_000
         bad_pose = bad_path = False
         for _ in range(300):
@@ -225,16 +259,15 @@ def test_cores_agree_on_non_finite_inputs():
             elif event < 0.48:
                 feed = ('complete', rng.random() < 0.3)
             else:
-                expected, actual = (replay.tick(stamp) for replay in replays)
-                problems = parity.compare(expected, actual, exact)
-                assert not problems, f'seed {seed}: {problems[:3]}'
+                output, tick = _tick(replay, stamp)
+                ticks_by_seed[-1].append(tick)
                 if bad_pose or bad_path:
                     # Only a stop that reads neither input can go out.
-                    assert expected is None or 'lookahead' not in expected, f'seed {seed}'
-                    refused += expected is None
-                    stops += expected is not None
+                    assert output is None or 'lookahead' not in output, f'seed {seed}'
+                    refused += output is None
+                    stops += output is not None
                 continue
-            for replay in replays:
-                replay.feed(*feed, stamp)
+            replay.feed(*feed, stamp)
     assert refused > 2_000
     assert stops > 500
+    _check_blocks('non_finite', ticks_by_seed, 10)

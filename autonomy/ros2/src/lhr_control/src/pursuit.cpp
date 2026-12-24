@@ -11,7 +11,7 @@ namespace lhr_control
 namespace
 {
 
-// Python's % for a positive divisor: the result is never negative.
+// The modulo for a positive divisor that is never negative, as Python's %.
 std::int64_t python_mod(std::int64_t value, std::int64_t divisor)
 {
   const std::int64_t r = value % divisor;

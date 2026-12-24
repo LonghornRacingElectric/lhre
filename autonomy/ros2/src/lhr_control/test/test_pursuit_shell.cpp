@@ -10,6 +10,7 @@
 #include <limits>
 #include <memory>
 #include <rosgraph_msgs/msg/clock.hpp>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -38,7 +39,7 @@ protected:
   static void TearDownTestSuite() { rclcpp::shutdown(); }
 };
 
-TEST_F(PursuitShellTest, DeclaresThePythonParametersWithTheirTypesAndDefaults)
+TEST_F(PursuitShellTest, DeclaresItsParametersAndNoOthers)
 {
   PursuitShell shell(rclcpp::NodeOptions{});
   const auto vehicle = lhr_vehicle::load_vehicle();
@@ -65,6 +66,22 @@ TEST_F(PursuitShellTest, DeclaresThePythonParametersWithTheirTypesAndDefaults)
   EXPECT_EQ(shell.get_parameter("target_speed").as_double(), 5.0);
   EXPECT_EQ(shell.config().wheelbase, vehicle.wheelbase_m);
   EXPECT_EQ(shell.config().max_steer, vehicle.max_steer_rad);
+  std::set<std::string> declared;
+  for (const auto & name : shell.list_parameters({}, 0).names) {
+    // Every rclcpp node declares these two, and the QoS overrides of its own
+    // /clock and /parameter_events.
+    if (
+      name != "use_sim_time" && name != "start_type_description_service" &&
+      name.rfind("qos_overrides.", 0) != 0) {
+      declared.insert(name);
+    }
+  }
+  EXPECT_EQ(
+    declared, (std::set<std::string>{
+                "lookahead_dist", "lookahead_min", "lookahead_curvature_gain", "max_steer",
+                "wheelbase", "control_hz", "closed_path", "path_timeout_sec", "wait_for_mission",
+                "a_lat_max", "v_min", "v_max", "kappa_eps", "curvature_window", "max_accel",
+                "max_decel", "target_speed", "trace_replay_lineage"}));
 }
 
 TEST_F(PursuitShellTest, PassesOverridesToTheCore)
@@ -314,20 +331,29 @@ TEST_F(PursuitShellTest, TurnsMessagesIntoCommandsOnTheTimer)
   ASSERT_EQ(io.speeds.size(), 1U);
   EXPECT_EQ(io.speeds.front(), static_cast<float>(want->speed));
 
+  // Completion alone brakes, still on the path.
   Bool done;
   done.data = true;
   io.complete->publish(done);
-  String ready;
-  ready.data = "READY";
-  io.status->publish(ready);
+  io.spin();
   io.tick(100'000'000);
   ASSERT_EQ(io.commands.size(), 2U);
   EXPECT_EQ(io.commands.back().drive.speed, 0.0F);
+  EXPECT_NE(io.commands.back().drive.steering_angle, 0.0F);
+  EXPECT_EQ(io.markers.size(), 2U);
+
+  String ready;
+  ready.data = "READY";
+  io.status->publish(ready);
+  io.spin();
+  io.tick(150'000'000);
+  ASSERT_EQ(io.commands.size(), 3U);
+  EXPECT_EQ(io.commands.back().drive.speed, 0.0F);
   EXPECT_EQ(io.commands.back().drive.steering_angle, 0.0F);
   // A stop publishes no goal point and no debug values.
-  EXPECT_EQ(io.markers.size(), 1U);
-  EXPECT_EQ(io.curvatures.size(), 1U);
-  EXPECT_EQ(io.speeds.size(), 1U);
+  EXPECT_EQ(io.markers.size(), 2U);
+  EXPECT_EQ(io.curvatures.size(), 2U);
+  EXPECT_EQ(io.speeds.size(), 2U);
 }
 
 TEST_F(PursuitShellTest, PublishesNothingForANanPoseUntilAFiniteOneArrives)
@@ -349,11 +375,20 @@ TEST_F(PursuitShellTest, PublishesNothingForANanPoseUntilAFiniteOneArrives)
   io.odom->publish(odom);
   io.status->publish(driving);
   io.spin();
+  ::testing::internal::CaptureStdout();
+  ::testing::internal::CaptureStderr();
   io.tick(50'000'000);
   io.tick(100'000'000);
+  const auto log =
+    ::testing::internal::GetCapturedStderr() + ::testing::internal::GetCapturedStdout();
   // #554: this was full left lock at v_min.
   EXPECT_TRUE(io.commands.empty());
   EXPECT_TRUE(io.markers.empty());
+  // Two ticks sent nothing, but the throttle lets only the first one warn.
+  const std::string warning = "Sent no drive command: the odom input has a NaN or an infinity.";
+  const auto first = log.find(warning);
+  ASSERT_NE(first, std::string::npos) << log;
+  EXPECT_EQ(log.find(warning, first + warning.size()), std::string::npos) << log;
 
   odom.pose.pose.position.x = 2.0;
   io.odom->publish(odom);

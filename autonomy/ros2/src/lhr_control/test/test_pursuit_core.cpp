@@ -1,5 +1,6 @@
-// The Python tests' cases on the C++ core, with the edges that only C++ can
-// get wrong: Python's modulo, hypot and sum, and index bounds.
+// The cases of the Python tests in C++, so they also run under the
+// sanitizers, and the arithmetic edges: the modulo, the hypot and the sum
+// that round as Python's, and the index bounds.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -149,7 +150,7 @@ TEST(Geometry, OpenCurvatureDoesNotConnectThePathEnds)
 {
   const std::vector<Point> path{{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}, {100.0, 100.0}};
   EXPECT_EQ(estimate_curvature(path, 0, 1, false), 0.0);
-  // An open path clamps an index past its end, as Python does.
+  // An open path clamps an index past its end.
   EXPECT_NE(estimate_curvature(path, 50, 1, false), 0.0);
 }
 

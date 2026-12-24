@@ -1,13 +1,21 @@
-"""What the binding adds beyond the shared cases: argument checks and Python's hypot."""
+"""The binding: argument checks, the config fields and the hypot that rounds as Python's."""
 
-from dataclasses import fields
 import math
 import random
 import sys
 
-from lhr_control import pursuit
+from lhr_control.parity import PARAMETERS
 import lhr_control_core
 import pytest
+
+# PursuitConfig's defaults. The shell fills in the two that are NaN.
+DEFAULTS = {
+    'lookahead_dist': 4.0, 'lookahead_min': 2.0, 'lookahead_curvature_gain': 9.0,
+    'max_steer': math.nan, 'wheelbase': math.nan, 'control_hz': 20.0, 'closed_path': True,
+    'path_timeout_sec': 1.0, 'wait_for_mission': False, 'a_lat_max': 6.0,
+    'v_min': 2.0, 'v_max': 12.0, 'kappa_eps': 1e-3, 'curvature_window': 5,
+    'max_accel': 2.0, 'max_decel': 3.0,
+}
 
 
 def test_python_hypot_matches_math_hypot_bit_for_bit():
@@ -29,11 +37,11 @@ def test_python_hypot_matches_math_hypot_bit_for_bit():
             assert got == want and math.copysign(1.0, got) == math.copysign(1.0, want), (x, y)
 
 
-def test_config_has_the_dataclass_fields_and_defaults():
-    names = [field.name for field in fields(pursuit.PursuitConfig)]
-    python, cpp = pursuit.PursuitConfig(), lhr_control_core.PursuitConfig()
-    for name in names:
-        want, got = getattr(python, name), getattr(cpp, name)
+def test_config_has_the_fields_and_defaults():
+    config = lhr_control_core.PursuitConfig()
+    assert set(PARAMETERS) == set(DEFAULTS)
+    for name, want in DEFAULTS.items():
+        got = getattr(config, name)
         assert (math.isnan(want) and math.isnan(got)) or got == want, name
         assert type(got) is type(want), name
     changed = lhr_control_core.PursuitConfig(curvature_window=3, closed_path=False)
@@ -42,18 +50,17 @@ def test_config_has_the_dataclass_fields_and_defaults():
         lhr_control_core.PursuitConfig(target_speed=5.0)
 
 
-@pytest.mark.parametrize('module', [pursuit, lhr_control_core])
-def test_both_cores_refuse_a_missing_geometry(module):
+def test_the_core_refuses_a_missing_geometry():
+    config = lhr_control_core.PursuitConfig
     with pytest.raises(ValueError, match='wheelbase'):
-        module.PursuitCore(module.PursuitConfig(max_steer=0.4))
+        lhr_control_core.PursuitCore(config(max_steer=0.4))
     with pytest.raises(ValueError, match='control_hz'):
-        module.PursuitCore(module.PursuitConfig(max_steer=0.4, wheelbase=1.5, control_hz=0.0))
+        lhr_control_core.PursuitCore(config(max_steer=0.4, wheelbase=1.5, control_hz=0.0))
 
 
-@pytest.mark.parametrize('module', [pursuit, lhr_control_core])
-def test_both_refuse_a_closed_curvature_index_past_the_end(module):
+def test_refuses_a_closed_curvature_index_past_the_end():
     with pytest.raises(IndexError):
-        module.estimate_curvature([(0., 0.), (1., 0.), (1., 1.)], 3, 1, True)
+        lhr_control_core.estimate_curvature([(0., 0.), (1., 0.), (1., 1.)], 3, 1, True)
 
 
 def test_points_must_be_pairs():
