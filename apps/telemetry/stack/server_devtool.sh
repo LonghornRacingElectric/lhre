@@ -450,36 +450,78 @@ restore_previous_build() {  # restore_previous_build <.next> <.next.prev>
         && warn "Restored the previous viewer build. The running viewer is unchanged."
 }
 
+# `npm ci` deletes node_modules first, while pm2 still serves from it. The old
+# packages stay in .node_modules.prev until the new build is complete.
+# Rename a folder before the delete. After a stop, .node_modules.prev and
+# node_modules are then each complete or gone, never half deleted.
+restore_previous_packages() {  # restore_previous_packages <dir>
+    local current="$1/node_modules" prev="$1/.node_modules.prev" trash="$1/.node_modules.trash"
+    [[ -d "$prev" ]] || return 0
+    rm -rf "$trash"
+    if [[ -e "$current" ]]; then mv "$current" "$trash" || return 1; fi
+    mv "$prev" "$current" && warn "Restored the previous packages."
+    rm -rf "$trash"
+}
+delete_previous_packages() {  # delete_previous_packages <dir>
+    local prev="$1/.node_modules.prev" trash="$1/.node_modules.trash"
+    rm -rf "$trash"
+    if [[ -d "$prev" ]]; then mv "$prev" "$trash" && rm -rf "$trash"; fi
+}
+
+build_pm2_component() {  # build_pm2_component <name> <dir>
+    local name="$1" dir="$2" lock="$2/package-lock.json" installed="$2/node_modules/.installed-package-lock.json"
+    # node_modules must match the lock file, or the build uses old packages
+    # without a warning. `installed` is a copy of the lock file from the install.
+    if ! cmp -s "$lock" "$installed"; then
+        info "Installing $name dependencies (npm ci). The running $name can fail until the build ends ..."
+        if [[ -d "$dir/node_modules" ]]; then
+            mv "$dir/node_modules" "$dir/.node_modules.prev" || { err "Cannot keep the previous $name packages"; return 1; }
+        fi
+        ( cd "$dir" && { npm ci || npm install; } ) && cp "$lock" "$installed" \
+            || { err "$name dependency install failed"; return 1; }
+    fi
+    # `next build` deletes the live build before it runs lint and the type
+    # check. A failure there would leave the running viewer with no files.
+    # So run both checks first, while the old build is still in place.
+    if [[ "$name" == "viewer" ]]; then
+        # tsc, not `npm run typecheck`: that script regenerates the Prisma
+        # clients that the running viewer loads. The build uses the same
+        # clients, so check types against them as they are.
+        # tsconfig.deploy-check.json leaves out the live build's
+        # .next/types, which may name routes that this change removed.
+        info "Checking $name (npm run lint, tsc --noEmit) ..."
+        ( cd "$dir" && npm run lint \
+            && npm exec -- tsc --noEmit --incremental false -p tsconfig.deploy-check.json ) \
+            || { err "$name checks failed. The running $name is unchanged."; return 1; }
+    fi
+    info "Building $name (npm run build) ..."
+    if [[ "$name" == "viewer" ]]; then
+        build_keeping_previous "$dir" || return 1
+    else
+        ( cd "$dir" && npm run build ) || { err "$name build failed"; return 1; }
+    fi
+}
+
 up_pm2_component() {  # up_pm2_component <name> <dir> <build>
     local name="$1" dir="$2" build="$3" app
     app="$(comp_pm2name "$name")"; app="${app:-$name}"
     if [[ "$name" == "viewer" ]]; then ensure_viewer_schema || return 1; fi
     ensure_node || return 1
     if [[ "$build" == "1" ]]; then
-        if [[ ! -d "$dir/node_modules" ]]; then
-            info "Installing $name dependencies (npm ci) ..."
-            ( cd "$dir" && { npm ci || npm install; } ) || { err "$name dependency install failed"; return 1; }
+        # A `kill -9` during an earlier build leaves .node_modules.prev there.
+        restore_previous_packages "$dir"
+        # Ctrl-C or a dropped SSH session also puts the old packages back. The
+        # EXIT trap can run outside this function, so its variable is global.
+        PACKAGES_DIR="$dir"
+        trap 'restore_previous_packages "$PACKAGES_DIR"' EXIT
+        trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
+        if ! build_pm2_component "$name" "$dir"; then
+            restore_previous_packages "$dir"
+            trap - EXIT INT TERM HUP
+            return 1
         fi
-        # `next build` deletes the live build before it runs lint and the type
-        # check. A failure there would leave the running viewer with no files.
-        # So run both checks first, while the old build is still in place.
-        if [[ "$name" == "viewer" ]]; then
-            # tsc, not `npm run typecheck`: that script regenerates the Prisma
-            # clients that the running viewer loads. The build uses the same
-            # clients, so check types against them as they are.
-            # tsconfig.deploy-check.json leaves out the live build's
-            # .next/types, which may name routes that this change removed.
-            info "Checking $name (npm run lint, tsc --noEmit) ..."
-            ( cd "$dir" && npm run lint \
-                && npm exec -- tsc --noEmit --incremental false -p tsconfig.deploy-check.json ) \
-                || { err "$name checks failed. The running $name is unchanged."; return 1; }
-        fi
-        info "Building $name (npm run build) ..."
-        if [[ "$name" == "viewer" ]]; then
-            build_keeping_previous "$dir" || return 1
-        else
-            ( cd "$dir" && npm run build ) || { err "$name build failed"; return 1; }
-        fi
+        trap - EXIT INT TERM HUP
+        delete_previous_packages "$dir"
     fi
     info "Starting/reloading $name (pm2: $app) ..."
     ( cd "$dir" && pm2 startOrReload ecosystem.config.js --update-env ) || return 1
