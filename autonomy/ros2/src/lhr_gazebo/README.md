@@ -1038,9 +1038,11 @@ See the [fusion contract and complete parameter table](../lhr_perception/README.
 `fusion_impl` picks the fusion node: `cpp` (the default) or `python`
 ([lhr_camera_lidar_fusion](../lhr_camera_lidar_fusion/README.md)), with the same node name, parameters and remappings.
 Launch tests cover disabled behavior, invalid combinations, and typed defaults
-and overrides through actual node startup with both estimators. ROS launch
-checks and synthetic image/TF/DDS-to-planner integration run in the isolated
-Docker environment. Manual camera-color and autocross/EKF visuals were also
+and overrides with both estimators. The tests that start a fusion node, and the
+synthetic image/TF/DDS-to-planner integration, use the Python node.
+`test_fusion_launch.py` checks that the C++ node gets the same parameters, and
+its [shell gtest](../lhr_camera_lidar_fusion/README.md#tests) covers its topics,
+TF and timer. These tests run in the isolated Docker environment. Manual camera-color and autocross/EKF visuals were also
 confirmed; the [validation record](#fusion-planner-validation-2026-11-01) states
 the remaining limits.
 
