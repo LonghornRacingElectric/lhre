@@ -48,7 +48,7 @@ def test_color_classifier_launch(perception, estimator, enabled, override, monke
         context.launch_configurations['enable_stereo_camera'] = 'true'
     actions = module._launch_setup(context)
     nodes = [n for n in actions if isinstance(n, Node)
-             and n.node_executable == 'camera_color_classifier']
+             and n._Node__node_name == 'camera_color_classifier']
     assert len(nodes) == int(enabled)
     if not enabled:
         return
@@ -68,6 +68,9 @@ def test_color_classifier_launch(perception, estimator, enabled, override, monke
     for name, value in params.items():
         # Launch evaluates arrays as tuples; ROS CLI values need YAML sequences.
         ros_args.extend(['-p', f'{name}:={json.dumps(value)}'])
+    # The Python node stands in to start. The C++ node gets the same parameters
+    # (test_color_classifier_switch_preserves_contract), and its shell gtest pins
+    # their types.
     rclpy.init(args=ros_args)
     node = None
     try:
@@ -84,3 +87,69 @@ def test_color_classifier_launch(perception, estimator, enabled, override, monke
         if node is not None:
             node.destroy_node()
         rclpy.shutdown()
+
+
+def _classifier(monkeypatch, **overrides):
+    """Return the launch context and the classifier nodes for these arguments."""
+    launch = pytest.importorskip('launch')
+    from launch.actions import DeclareLaunchArgument
+    from launch_ros.actions import Node
+
+    pkg = Path(__file__).parents[1]
+    spec = importlib.util.spec_from_file_location(
+        'gazebo_color_switch', pkg / 'launch/gazebo_demo.launch.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, '_find_world', lambda _: '/tmp/world.sdf')
+    monkeypatch.setattr(module, 'get_package_share_directory', lambda _: str(pkg))
+    context = launch.LaunchContext()
+    context.launch_configurations.update(overrides)
+    for action in module.generate_launch_description().entities:
+        if isinstance(action, DeclareLaunchArgument):
+            action.execute(context)
+    nodes = [a for a in module._launch_setup(context)
+             if isinstance(a, Node) and a._Node__node_name == 'camera_color_classifier']
+    return context, nodes
+
+
+COLOR_ON = {'enable_stereo_camera': 'true', 'enable_camera_color_classifier': 'true'}
+OVERRIDES = {'cone_color_min_region_area': '40',
+             'cone_color_orange_hsv': '[2, 90, 40, 19, 255, 255]'}
+
+
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+@pytest.mark.parametrize('override', [False, True])
+@pytest.mark.parametrize('impl, package, executable', [
+    (None, 'lhr_camera_color_classifier', 'camera_color_classifier_cpp'),
+    ('python', 'lhr_perception', 'camera_color_classifier'),
+    ('cpp', 'lhr_camera_color_classifier', 'camera_color_classifier_cpp')])
+def test_color_classifier_switch_preserves_contract(
+        monkeypatch, perception, override, impl, package, executable):
+    """The switch changes only the executable, in both perception branches."""
+    from launch_ros.utilities import evaluate_parameters
+
+    arguments = dict(COLOR_ON, perception=perception, **(OVERRIDES if override else {}))
+    context, (node,) = _classifier(
+        monkeypatch, **arguments, **({'color_classifier_impl': impl} if impl else {}))
+    assert node.node_package == package
+    assert node.node_executable == executable
+    py_context, (python,) = _classifier(
+        monkeypatch, **arguments, color_classifier_impl='python')
+    assert node._Node__remappings == python._Node__remappings
+    params = evaluate_parameters(context, node._Node__parameters)
+    assert params == evaluate_parameters(py_context, python._Node__parameters)
+    assert type(params[0]['min_region_area']) is int
+    assert params[0]['min_region_area'] == (40 if override else 25)
+
+
+@pytest.mark.parametrize('impl', ['python', 'cpp'])
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+def test_color_classifier_disabled_starts_neither_node(monkeypatch, impl, perception):
+    _, nodes = _classifier(monkeypatch, perception=perception, enable_stereo_camera='true',
+                           color_classifier_impl=impl)
+    assert nodes == []
+
+
+def test_color_classifier_switch_rejects_unknown_implementation(monkeypatch):
+    with pytest.raises(RuntimeError, match='color_classifier_impl'):
+        _classifier(monkeypatch, **COLOR_ON, color_classifier_impl='rust')

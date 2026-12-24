@@ -338,6 +338,9 @@ TEST(Thresholds, ConvertsParametersAndRejectsInOrder)
   auto bad_orange = bounds;
   bad_orange[2].second.push_back(1);
   EXPECT_EQ(message([&] { color_thresholds(bad_orange, 25); }), "orange: expected six HSV bounds");
+  EXPECT_EQ(
+    message([&] { color_thresholds({{"red", {0, 0, 0, 1, 1, 1}}}, 1); }),
+    "red: expected six HSV bounds");
 }
 
 }  // namespace lhr_perception_common
