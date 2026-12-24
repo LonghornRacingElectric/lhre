@@ -141,22 +141,32 @@ Python on both sides. They do not show the cost of the C++ core.
 
 ## Tests
 
-- `test_geometry` (gtest) covers projection limits, every calibration
-  rejection, half-open association bounds, every settings rejection and its
-  order, `math.dist` and the exact age checks,
-  vote windows, ties, ID reuse and the camera age limit.
+- `test_geometry` (gtest) covers projection limits, the range in three
+  dimensions, every calibration rejection, half-open association bounds, every
+  settings rejection and its order, `math.dist` and the exact age checks, vote
+  windows, ties, ID reuse and the camera age limit.
 - `test_fusion_core` (gtest) covers the queue limits and pruning, malformed
   and duplicate maps, NaN and infinite cones, the resets on `DELETEALL`, an
   empty map, map time reversal and clock reversal, stale and future maps, late
-  and duplicate images, image selection order, TF retries, camera loss,
-  ambiguous regions and independent cores.
+  and duplicate images, camera info that does not fit the image, image
+  selection order, an invalid image that is newer than a usable one, TF
+  retries, camera loss, ambiguous regions and independent cores.
 - `test_fusion_shell` (gtest) covers parameters (names, types, defaults,
-  overrides and rejections), topic names, QoS and the timer, message
-  decoding, the image queue without a copy, TF resets and marker output. It
-  also sends a map, images, camera info, `/tf` and `/clock` to the running node
-  with intra-process messages. The car moves and turns, and the camera has its
-  own mount. Both output topics must match the core's result for the same
-  inputs and transform, message for message.
+  overrides and rejections), topic names, QoS and the timer, message decoding
+  with each camera info field, the image queue without a copy, TF resets, a
+  new map with an older stamp and marker output. It also sends a map, images,
+  camera info, `/tf` and `/clock` to the running node with intra-process
+  messages. The car moves and turns, and the camera has its own mount. Both
+  output topics must match the core's result for the same inputs and
+  transform, message for message. Two more tests of the running node have
+  expected results that do not come from the core. In the first, each of
+  eleven cones depends on one setting. Each case changes one parameter, and
+  only the cones of that parameter may change. In the second, an image arrives
+  1.8 s late, after the camera turned and the map changed. The node must use
+  the map, the camera info and the pose of the image's own time.
+- `test_executable.py` runs the installed `camera_lidar_fusion_cpp` with a
+  refused vote window. It fails if the executable does not find the node in
+  its library, which the build does not check.
 - `test_cpp_core.py` runs the 41 Python cases of
   `test_camera_lidar_geometry.py` and `test_camera_lidar_fusion.py` (96 with
   their parameters) on the C++ core through the binding.
