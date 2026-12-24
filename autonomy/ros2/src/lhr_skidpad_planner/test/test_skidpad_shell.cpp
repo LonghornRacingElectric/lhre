@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -15,6 +16,7 @@
 #include <visualization_msgs/msg/marker.hpp>
 
 #include "lhr_skidpad_planner/skidpad_shell.hpp"
+#include "lhr_vehicle/vehicle.hpp"
 
 namespace lhr_skidpad_planner
 {
@@ -207,7 +209,7 @@ std::vector<std::string> replay_maps(bool trace, std::vector<Tick> & ticks)
   auto odom = std::make_shared<nav_msgs::msg::Odometry>();
   odom->header.frame_id = "map";
   odom->pose.pose.position.x = 5.0;
-  // Staged 15 m behind the line, with the nose about 2 m ahead of base_link. The fit allows 1.5 m.
+  // Near the staging pose, 15 m behind the line. The fit allows 1.5 m of error.
   odom->pose.pose.position.y = -17.0;
   odom->pose.pose.orientation.z = std::sqrt(0.5);
   odom->pose.pose.orientation.w = std::sqrt(0.5);
@@ -253,6 +255,39 @@ TEST_F(SkidpadShellTest, TracesTheMapBehindTheLayoutAndChangesNoOutput)
       EXPECT_EQ(untraced[i].path[j].y, ticks[i].path[j].y);
     }
   }
+}
+
+// The car's foremost point is 15 m plus error_m behind the timing line. The fit
+// allows 0.1 m, so it accepts the layout only if the shell uses the right nose.
+bool acquires_with_staging_error(double error_m)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides(
+    {{"use_sim_time", true},
+     {"fit_range_m", 40.0},
+     {"fit_stable_frames", std::int64_t{2}},
+     {"fit_max_offset_m", 0.1}});
+  SkidpadShell shell(options);
+  const auto vehicle = lhr_vehicle::load_vehicle();
+  const double nose =
+    std::max(vehicle.body_front_x_m(), vehicle.wheelbase_m + vehicle.wheel_radius_m);
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->header.frame_id = "map";
+  odom->pose.pose.position.x = 5.0;
+  odom->pose.pose.position.y = -(15.0 + nose + error_m);
+  odom->pose.pose.orientation.z = std::sqrt(0.5);
+  odom->pose.pose.orientation.w = std::sqrt(0.5);
+  shell.on_odometry(odom);
+  shell.on_cones(ring_map(10));
+  shell.on_cones(ring_map(20));
+  return !shell.tick().path.empty();
+}
+
+TEST_F(SkidpadShellTest, MeasuresTheStagingDistanceFromTheForemostPointOfTheCar)
+{
+  EXPECT_TRUE(acquires_with_staging_error(0.0));
+  EXPECT_FALSE(acquires_with_staging_error(0.2));
+  EXPECT_FALSE(acquires_with_staging_error(-0.2));
 }
 
 TEST(SkidpadShellEncoding, SamplesBothLayoutCirclesInMapCoordinates)
