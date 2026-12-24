@@ -111,8 +111,11 @@ All mounts, the image size and the noise come from `vehicle/`.
 - The game's cones, paint and light are not measured. Do not tune the color
   thresholds on them. Do not tune the cones to the thresholds.
 - The images come at 25 Hz.
-- The clouds have intensity 0 and tag 0. The points have no error at edges
-  and none from rain, dust or shiny surfaces.
+- The clouds have intensity 0 and tag 0. The points have no error from rain,
+  dust or shiny surfaces.
+- A beam reads a depth picture that is up to 10 ms from its own time. At 11 to
+  15 m/s, the points on the edges of a cone are 26 mm too far out on average.
+  The points on the middle of a cone have no such error.
 - The IMU readings pass through a filter of 10 ms (`/livox/imu`) or 15 ms
   (`/lhr/imu/data`), which gives a delay of 5 ms or 8 ms. There is no bias.
 - `/lhr/vehicle/odom` is the truth and not the output of the estimator.
