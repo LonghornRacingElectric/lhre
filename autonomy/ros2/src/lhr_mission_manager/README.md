@@ -112,6 +112,11 @@ These cases find no finish, or a wrong one:
   ([#87](https://github.com/LonghornRacingElectric/lhre/issues/87)).
   `vehicle/autonomy.yml` assumes a startup bias of 5.8 mrad/s (one sigma).
   Remove the bias before a run.
+- **A path that ends before the finish.** The drift can break the path first.
+  In Gazebo, a bias of 1 mrad/s and a wheel scale error of 2% moved the cones
+  of the start by 4 m at the end of a 487 m lap. The track builder joined
+  them with the new ones, and the car stopped at the line in DRIVING. Half of
+  that drift was no problem.
 - **A course that is not one closed loop, or that crosses itself.** A figure
   eight turns through 0 degrees.
 - **A car that is not staged on the course direction.** The finish is a line
