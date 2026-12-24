@@ -113,7 +113,7 @@ Goal: make the simulation match the real car closely enough for control paramete
 PHASE 1 (perception:=sim)            PHASE 2 (perception:=lidar)
 ─────────────────────────            ──────────────────────────
 lhr_trackgen (ground-truth cones)    Gazebo gpu_lidar sensor (range noise)
-lhr_sensor_sim (FOV filter)          lhr_perception (pointcloud → unlabeled cones)
+lhr_sensor_sim (FOV filter)          lhr_lidar_cone_detector (pointcloud → unlabeled cones)
 Gazebo physics (joint control)       Gazebo physics (joint control)
 
 lhr_track_builder (boundary)     →   STAYS (classified with lidar_classify_sides:=true)

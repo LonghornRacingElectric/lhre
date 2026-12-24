@@ -1,10 +1,15 @@
-"""Scoring must agree with an analytic fixed gate, and the mission must not depend on it."""
+"""Scoring and the mission's lap latch must agree with an analytic fixed gate."""
 
 import csv
 import math
+import os
+from pathlib import Path as FilePath
+import subprocess
 import time
 
+from ament_index_python.packages import get_package_prefix
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
+import domain_coordinator
 from geometry_msgs.msg import PoseStamped
 from lhr_metrics.course import footprint_extent, vehicle_boxes
 from lhr_metrics.metrics_node import MetricsNode, OUTCOME_QOS, OUTCOME_TOPIC
@@ -14,6 +19,7 @@ from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry, Path
 import pytest
 import rclpy
+from rclpy.duration import Duration
 from std_msgs.msg import Bool, String
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -36,14 +42,13 @@ def reference(points=SQUARE):
     return result
 
 
-def odom(x, y, stamp, speed=5., yaw=0.):
+def odom(x, y, stamp, speed=5.):
     result = Odometry()
     result.header.frame_id, result.child_frame_id = 'map', 'base_link'
     sec, nanosec = divmod(round(stamp*1e9), 1000000000)
     result.header.stamp.sec, result.header.stamp.nanosec = sec, nanosec
     result.pose.pose.position.x, result.pose.pose.position.y = float(x), float(y)
-    result.pose.pose.orientation.z = math.sin(yaw/2)
-    result.pose.pose.orientation.w = math.cos(yaw/2)
+    result.pose.pose.orientation.w = 1.
     result.twist.twist.linear.x = speed
     return result
 
@@ -56,7 +61,16 @@ def circuit():
 
 
 @pytest.fixture
-def metrics(tmp_path, request):
+def ros_domain(monkeypatch):
+    """Reserve a ROS domain on this machine, so that no other node hears these topics."""
+    with domain_coordinator.domain_id() as domain:
+        monkeypatch.setenv('ROS_DOMAIN_ID', str(domain))
+        monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST')
+        yield
+
+
+@pytest.fixture
+def metrics(tmp_path, request, ros_domain):
     extra = []
     for name, value in getattr(request, 'param', {}).items():
         extra += ['-p', f'{name}:={value}']
@@ -191,51 +205,100 @@ def test_contact_in_the_finishing_sample_invalidates_the_lap_and_says_so(
         outcome, row['lap_invalid_reason'])
 
 
-def test_full_square_with_rolling_planner_does_not_end_the_mission(metrics):
+# The mission manager gets the odometry on a topic of its own. metrics_node also subscribes to
+# the usual topic, and would score each sample a second time.
+MISSION_ODOM = '/lap_detection_test/odom'
+
+
+@pytest.fixture
+def mission_manager(ros_domain, tmp_path):
+    """Run the mission manager that the car and the simulation run, as its own process."""
+    executable = (FilePath(get_package_prefix('lhr_mission_manager'))
+                  / 'lib/lhr_mission_manager/mission_manager_cpp')
+    with open(tmp_path / 'mission_manager.log', 'w') as log:
+        process = subprocess.Popen(
+            [executable, '--ros-args', '-p', 'mission:=autocross', '-p', 'auto_go:=false',
+             '-p', 'status_hz:=50.0', '-r', f'/lhr/vehicle/odom:={MISSION_ODOM}'],
+            cwd=tmp_path, stdout=log, stderr=subprocess.STDOUT,
+            env={**os.environ, 'ROS_LOG_DIR': str(tmp_path)})
+        try:
+            yield process
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=30)
+            finally:
+                process.kill()
+
+
+def test_full_square_with_rolling_planner_does_not_end_the_mission(metrics, mission_manager):
+    """The scorer counts the lap. The mission manager does not hear it, and drives on."""
     metrics._reference_cb(reference())
     sha = metrics._reference.sha256
     metrics._reference_cb(reference([(x+100., y) for x, y in SQUARE]))
     assert metrics._reference.sha256 == sha
-    adapter = MissionAdapter({})
-    mission = adapter.core()
     planner = metrics.create_publisher(Path, '/lhr/track/centerline', 10)
+    go = metrics.create_publisher(Bool, '/lhr/mission/go', 10)
+    odometry = metrics.create_publisher(Odometry, MISSION_ODOM, 10)
+    complete = []  # one value for each tick of the mission manager
+    metrics.create_subscription(
+        Bool, '/lhr/mission/complete', lambda message: complete.append(message.data), 10)
+
+    def ticks(count):
+        """Wait for ticks. After 3, the node has used each message that it received before."""
+        target = len(complete) + count
+        assert spin_until(metrics, lambda: len(complete) >= target, 30.)
+
+    # DDS connects a publisher only to a subscriber with a compatible QoS.
+    assert spin_until(metrics, lambda: all(
+        publisher.get_subscription_count() == 1
+        for publisher in (planner, go, odometry)), 30.), 'no matched subscriber'
     # The mission has no input from the scorer, so the scorer stays its judge.
-    assert not [topic for topic in adapter.inputs.values() if 'metrics' in topic]
-    try:
-        initial = Path()
-        initial.poses.append(PoseStamped())
-        mission.feed('centerline', adapter.decode('centerline', initial), 0)
-        mission.tick(0)
-        mission.feed('go', True, 0)
-        assert mission.tick(0)['state'] == 'DRIVING'
-        metrics._status_cb(String(data='DRIVING'))
-        for index, (x, y) in enumerate(circuit()):
-            moving = PoseStamped()
-            moving.pose.position.x, moving.pose.position.y = x, y
-            planner.publish(Path(poses=[moving]))
-            message = odom(x, y, 10.+index*.2)
-            mission.feed('odom', adapter.decode('odom', message), 0)
-            metrics._odom_cb(message)
-            if index < 40:
-                assert not metrics._lap_completed
-        assert metrics._lap_completed
-        # A lap for the scorer. The mission reads its own odometry, which
-        # never turned, and 40 m is no autocross lap.
-        tick = mission.tick(0)
-        assert (tick['state'], tick['complete']) == ('DRIVING', False)
-        assert metrics._cte.max_cte == pytest.approx(0., abs=1e-10)
-        row = metrics._build_row()
-        assert float(row['lap_time_s']) == pytest.approx(8.)
-        assert float(row['lap_gate_x_m']) == 0.
-        assert float(row['lap_gate_y_m']) == 0.
-        assert float(row['lap_start_stamp_s']) == 10.
-        assert float(row['duration_s']) == pytest.approx(8.)
-        assert float(row['lap_progress_m']) == pytest.approx(40.)
-        assert not row['lap_invalid_reason']
-        mission.feed('odom', adapter.decode('odom', odom(0., 0., 18.2, speed=0.)), 0)
-        assert mission.tick(0)['state'] == 'DRIVING'
-    finally:
-        metrics.destroy_publisher(planner)
+    inputs = [topic for topic, _ in metrics.get_subscriber_names_and_types_by_node(
+        'mission_manager', '/')]
+    assert MISSION_ODOM in inputs and not [topic for topic in inputs if 'metrics' in topic]
+    ticks(1)
+    initial = Path()
+    initial.poses.append(PoseStamped())
+    planner.publish(initial)
+    assert spin_until(metrics, lambda: metrics._mission_state == 'READY', 30.)
+    go.publish(Bool(data=True))
+    assert spin_until(metrics, lambda: metrics._mission_state == 'DRIVING', 30.)
+    for index, (x, y) in enumerate(circuit()):
+        moving = PoseStamped()
+        moving.pose.position.x, moving.pose.position.y = x, y
+        planner.publish(Path(poses=[moving]))
+        if index == 40:
+            # The car is one sample before the gate, and the mission knows its speed.
+            assert odometry.wait_for_all_acked(Duration(seconds=30))
+            ticks(3)
+            assert not metrics._lap_completed
+            assert not any(complete)
+        message = odom(x, y, 10.+index*.2)
+        odometry.publish(message)
+        metrics._odom_cb(message)
+        if index < 40:
+            assert not metrics._lap_completed
+    assert metrics._lap_completed
+    # A lap for the scorer. The mission reads its own odometry, which never
+    # turned, and 40 m is no autocross lap.
+    assert odometry.wait_for_all_acked(Duration(seconds=30))
+    ticks(3)
+    assert not any(complete) and metrics._mission_state == 'DRIVING'
+    assert metrics._cte.max_cte == pytest.approx(0., abs=1e-10)
+    row = metrics._build_row()
+    assert float(row['lap_time_s']) == pytest.approx(8.)
+    assert float(row['lap_gate_x_m']) == 0.
+    assert float(row['lap_gate_y_m']) == 0.
+    assert float(row['lap_start_stamp_s']) == 10.
+    assert float(row['duration_s']) == pytest.approx(8.)
+    assert float(row['lap_progress_m']) == pytest.approx(40.)
+    assert not row['lap_invalid_reason']
+    odometry.publish(odom(0., 0., 18.2, speed=0.))
+    assert odometry.wait_for_all_acked(Duration(seconds=30))
+    ticks(3)
+    assert not any(complete) and metrics._mission_state == 'DRIVING'
+    assert mission_manager.poll() is None
 
 
 def test_the_scorer_and_the_mission_end_the_same_lap_on_their_own(metrics):

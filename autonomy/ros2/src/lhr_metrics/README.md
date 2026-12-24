@@ -149,7 +149,9 @@ The accepted flag is published once on `/lhr/metrics/lap_complete`. It is a
 verdict for the gate, and it does not end the run: the mission manager finds
 the end of the lap from odometry
 ([how](../lhr_mission_manager/README.md#autocross),
-[#607](https://github.com/LonghornRacingElectric/lhre/issues/607)). Autocross
+[#607](https://github.com/LonghornRacingElectric/lhre/issues/607)).
+`test_lap_detection.py` starts the mission manager node and checks that the
+flag does not reach it. Autocross
 `FINISHED` without a verified lap is recorded as `invalid_completion` and
 fails, so a mission that ends its run early does not pass. The same applies to
 a skidpad `FINISHED` without this node's own lap sequence ([below](#skidpad)).
@@ -310,8 +312,9 @@ the rules layout instead ([#114](https://github.com/LonghornRacingElectric/lhre/
   mission's FINISHED, which the mission manager reaches only after counting
   2 right then 2 left laps.
 - That FINISHED is not taken on trust. The planner and the mission manager
-  count laps with copies of one state machine, so a bug there would pass both.
-  `SkidpadTruthLaps` counts again on the scored odometry, which is truth
+  count laps with the same C++ class, `SkidpadLaps` of `lhr_mission_manager`,
+  so a bug there would pass both. `SkidpadTruthLaps` shares no counting code
+  with it. It counts again on the scored odometry, which is truth
   (the world sits at the origin, so the map frame is the layout frame), and
   another way: from positions only, a lap is a forward crossing of the
   timing line to the next, and its circle is the center the car swept once

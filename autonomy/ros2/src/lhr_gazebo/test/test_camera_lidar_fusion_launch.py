@@ -1,7 +1,11 @@
 """Evaluate opt-in fusion and start the node with actual launch parameters."""
 
+from contextlib import contextmanager
 import importlib.util
+import os
 from pathlib import Path
+import subprocess
+import time
 
 import pytest
 
@@ -125,8 +129,8 @@ def test_camera_fusion_drives_color_pairing_and_recovers_from_camera_loss(launch
     """
     Real images and TF must deliver camera/fallback labels to boundary pairing.
 
-    Both C++ cores run on ROS messages here. The shell gtests of the two
-    packages check the topics between them.
+    Both C++ cores run on ROS messages here. The next test checks the topic
+    between the two nodes.
     """
     from copy import deepcopy
 
@@ -216,6 +220,97 @@ def test_camera_fusion_drives_color_pairing_and_recovers_from_camera_loss(launch
     assert path() == gates
     feed(15)
     check_sides({7, 9}, {8, 10})
+
+
+@contextmanager
+def running(action, context, directory):
+    """Run the executable of a launch action with its parameters."""
+    from ament_index_python.packages import get_package_prefix
+    from launch_ros.utilities import evaluate_parameters
+    import yaml
+    (parameters,) = evaluate_parameters(context, action._Node__parameters)
+    parameters = {name: value if isinstance(value, (bool, int, float, str)) else list(value)
+                  for name, value in parameters.items()}
+    file = directory / f'{action.node_executable}.yaml'
+    file.write_text(yaml.safe_dump({'/**': {'ros__parameters': parameters}}))
+    package = action.node_package
+    with open(directory / f'{action.node_executable}.log', 'w') as log:
+        process = subprocess.Popen(
+            [Path(get_package_prefix(package)) / 'lib' / package / action.node_executable,
+             '--ros-args', '--params-file', file],
+            cwd=directory, stdout=log, stderr=subprocess.STDOUT,
+            env={**os.environ, 'ROS_LOG_DIR': str(directory)})
+        try:
+            yield process
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=30)
+            finally:
+                process.kill()
+
+
+def test_the_planner_node_receives_the_map_of_the_fusion_node(
+        launch_context, tmp_path, monkeypatch):
+    """The two nodes that the launch file starts connect, and one map gives the path."""
+    import domain_coordinator
+    from launch_ros.actions import Node
+    from nav_msgs.msg import Path as Centerline
+    import rclpy
+    from rclpy.qos import DurabilityPolicy, QoSProfile
+    from rosgraph_msgs.msg import Clock
+    from visualization_msgs.msg import Marker, MarkerArray
+
+    module, context = launch_context
+    context.launch_configurations.update(
+        perception='lidar', enable_stereo_camera='true', enable_camera_lidar_fusion='true')
+    nodes = {n.node_executable: n for n in module._launch_setup(context) if isinstance(n, Node)}
+    cones = MarkerArray()
+    for cone_id, x, y, namespace in (
+            (7, 6., 1.75, 'left_cones'), (8, 6., -1.75, 'right_cones'),
+            (9, 9.5, 1.75, 'left_cones'), (10, 9.5, -1.75, 'right_cones')):
+        marker = Marker(id=cone_id, ns=namespace, type=Marker.SPHERE)
+        marker.header.frame_id, marker.header.stamp.sec = 'map', 10
+        marker.pose.position.x, marker.pose.position.y = x, y
+        marker.pose.orientation.w = 1.
+        marker.scale.x = marker.scale.y = marker.scale.z = .35
+        cones.markers.append(marker)
+    paths = []
+    gates = {(6., 0.), (7.166666667, 0.), (8.333333333, 0.), (9.5, 0.)}
+
+    def arrived():
+        return paths and {(round(p.pose.position.x, 9), round(p.pose.position.y, 9))
+                          for p in paths[-1].poses} == gates
+
+    with domain_coordinator.domain_id() as domain:
+        # A ROS domain on this machine only, so that no other node hears these topics.
+        monkeypatch.setenv('ROS_DOMAIN_ID', str(domain))
+        monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST')
+        rclpy.init()
+        try:
+            node = rclpy.create_node('fusion_launch_test')
+            latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+            source = node.create_publisher(MarkerArray, '/lhr/sensor/cones_detected', latched)
+            clock = node.create_publisher(Clock, '/clock', 10)
+            node.create_subscription(Centerline, '/lhr/track/centerline', paths.append, 10)
+            source.publish(cones)
+            now = Clock()
+            now.clock.sec = 10
+            with running(nodes['camera_lidar_fusion_cpp'], context, tmp_path) as fusion, \
+                    running(nodes['track_builder_cpp'], context, tmp_path) as planner:
+                deadline = time.monotonic() + 30.
+                while not arrived() and time.monotonic() < deadline:
+                    now.clock.nanosec += 10_000_000
+                    if now.clock.nanosec == 1_000_000_000:
+                        now.clock.sec, now.clock.nanosec = now.clock.sec + 1, 0
+                    clock.publish(now)
+                    rclpy.spin_once(node, timeout_sec=.01)
+                assert fusion.poll() is None and planner.poll() is None
+                assert arrived(), f'{len(paths)} paths, the last not on the center of the gates'
+                # The planner reads the map of the fusion only, not the source map.
+                assert source.get_subscription_count() == 1
+        finally:
+            rclpy.shutdown()
 
 
 @pytest.mark.parametrize('infer_orange_sides', [False, True])
