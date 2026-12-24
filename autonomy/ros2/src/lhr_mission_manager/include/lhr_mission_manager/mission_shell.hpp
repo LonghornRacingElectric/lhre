@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "lhr_cpp/publisher_watch.hpp"
 #include "lhr_mission_manager/mission_core.hpp"
 
 namespace lhr_mission_manager
@@ -60,6 +61,7 @@ private:
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr complete_pub_;
   rclcpp::Publisher<std_msgs::msg::Float32>::SharedPtr state_num_pub_;
+  lhr_cpp::PublisherWatch publisher_watch_{*this};
   std::vector<rclcpp::SubscriptionBase::SharedPtr> subscriptions_;
   rclcpp::TimerBase::SharedPtr timer_;
 };

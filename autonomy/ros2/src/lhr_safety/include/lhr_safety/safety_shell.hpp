@@ -18,6 +18,7 @@
 #include <vector>
 #include <visualization_msgs/msg/marker_array.hpp>
 
+#include "lhr_cpp/publisher_watch.hpp"
 #include "lhr_safety/safety_core.hpp"
 
 namespace lhr_safety
@@ -62,6 +63,7 @@ private:
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr emergency_pub_;
   rclcpp::Publisher<std_msgs::msg::UInt32>::SharedPtr heartbeat_pub_;
   rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticStatus>::SharedPtr status_pub_;
+  lhr_cpp::PublisherWatch publisher_watch_{*this};
   std::vector<rclcpp::SubscriptionBase::SharedPtr> subscriptions_;
   rclcpp::TimerBase::SharedPtr timer_;
 };

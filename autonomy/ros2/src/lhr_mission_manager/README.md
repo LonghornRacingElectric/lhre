@@ -204,6 +204,10 @@ the emergency wins and the go is lost. Send a new go when the car is READY.
 The state machine uses the node clock; demo launches select simulated time.
 `/lhr/debug/mission_state` publishes the numeric state for plotting.
 
+The node gives a warning when `/lhr/mission/go`, `/lhr/mission/reset` or
+`/lhr/safety/heartbeat` has more than one publisher
+([why not a fault](../lhr_cpp/README.md#second-publisher-warning)).
+
 ### Lost safety heartbeat
 
 With `require_safety_heartbeat`, the heartbeat must also stay alive after

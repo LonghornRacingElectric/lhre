@@ -144,6 +144,13 @@ messages and publishes the result.
 ros2 topic pub --once -w 2 /lhr/mission/reset std_msgs/msg/Bool "{data: true}"
 ```
 
+## Second publisher
+
+The node gives a warning when `/lhr/vehicle/cmd` or `/lhr/mission/status` has more
+than one publisher, for example the demo of another computer. It is not a fault
+([why](../lhr_cpp/README.md#second-publisher-warning)). `mission_manager` does the
+same for go, reset and the heartbeat.
+
 ## Outputs
 
 | Topic | Type | Meaning |

@@ -22,6 +22,20 @@ install(TARGETS lhr_cpp_component LIBRARY DESTINATION ${_python_dir})
 install(PROGRAMS scripts/parity.py DESTINATION lib/${PROJECT_NAME} RENAME parity)
 install(PROGRAMS scripts/timing.py DESTINATION lib/${PROJECT_NAME} RENAME timing)
 
+# The warning about a second publisher, for the shells that read a command topic.
+add_library(publisher_watch STATIC src/publisher_watch.cpp)
+target_include_directories(publisher_watch PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
+target_link_libraries(publisher_watch PUBLIC rclcpp::rclcpp)
+_lhr_apply_flags(publisher_watch)
+install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
+install(TARGETS publisher_watch EXPORT ${PROJECT_NAME}Targets
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin)
+ament_export_targets(${PROJECT_NAME}Targets HAS_LIBRARY_TARGET)
+
 # One copy of the style and analysis configs, in autonomy/ros2/ where editors
 # and clang-format find them; installed so lhr_add_lint_tests() can name them.
 install(FILES
@@ -51,6 +65,9 @@ if(BUILD_TESTING)
   ament_add_pytest_test(pytest test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 300
     ENV LHR_CPP_COMPONENT_FIXTURE=$<TARGET_FILE:component_fixture>)
+
+  lhr_add_gtest(test_publisher_watch SOURCES test/test_publisher_watch.cpp
+    LINK publisher_watch ${std_msgs_TARGETS})
 
   # The core rule is only worth having if it rejects violations, so each case
   # configures a small project and must fail with the rule's message.

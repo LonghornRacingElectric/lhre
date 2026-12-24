@@ -147,13 +147,14 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("sa
     "/lhr/vehicle/odom", 10, [this](const nav_msgs::msg::Odometry & odom) { on_odom(odom); }));
   subscriptions_.push_back(create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
     "/lhr/vehicle/cmd", 10,
-    [this](const ackermann_msgs::msg::AckermannDriveStamped & cmd) { on_command(cmd); }));
+    [this](const ackermann_msgs::msg::AckermannDriveStamped & cmd) { on_command(cmd); },
+    publisher_watch_.watch("/lhr/vehicle/cmd")));
   subscriptions_.push_back(create_subscription<sensor_msgs::msg::JointState>(
     steering_topic, 10,
     [this](const sensor_msgs::msg::JointState & steering) { on_steering(steering); }));
   subscriptions_.push_back(create_subscription<std_msgs::msg::String>(
-    "/lhr/mission/status", 10,
-    [this](const std_msgs::msg::String & status) { on_status(status); }));
+    "/lhr/mission/status", 10, [this](const std_msgs::msg::String & status) { on_status(status); },
+    publisher_watch_.watch("/lhr/mission/status")));
   subscriptions_.push_back(create_subscription<std_msgs::msg::Bool>(
     "/lhr/mission/reset", 10, [this](const std_msgs::msg::Bool & reset) { on_reset(reset); }));
 

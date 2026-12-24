@@ -317,6 +317,33 @@ TEST_F(SafetyShellIoTest, EachStreamThatStopsTripsItsOwnCheckAfterItsOwnTimeout)
   }
 }
 
+TEST_F(SafetyShellIoTest, ASecondPublisherOnACommandTopicGivesAWarningAndNoFault)
+{
+  SafetyShellIo io;
+  const auto other =
+    std::make_shared<rclcpp::Node>("other", rclcpp::NodeOptions{}.use_global_arguments(false));
+  const auto log = [&io] {
+    testing::internal::CaptureStderr();
+    io.step();
+    return testing::internal::GetCapturedStderr();
+  };
+  io.step();
+  EXPECT_EQ(log().find("publishers"), std::string::npos);
+  const auto command =
+    other->create_publisher<AckermannDriveStamped>(topic("/lhr/vehicle/cmd"), 10);
+  auto warning = log();
+  EXPECT_NE(warning.find(topic("/lhr/vehicle/cmd") + " has 2 publishers"), std::string::npos)
+    << warning;
+  const auto status =
+    other->create_publisher<std_msgs::msg::String>(topic("/lhr/mission/status"), 10);
+  warning = log();
+  EXPECT_NE(warning.find(topic("/lhr/mission/status") + " has 2 publishers"), std::string::npos)
+    << warning;
+  io.step();
+  EXPECT_EQ(io.faults, std::vector<std::string>(5, "NONE"));
+  EXPECT_EQ(io.heartbeats, count_to(5));
+}
+
 TEST_F(SafetyShellIoTest, ATripHoldsUntilAResetAndTheNextArmingCentersANewFence)
 {
   SafetyShellIo io({{"geofence_radius_m", 20.0}});

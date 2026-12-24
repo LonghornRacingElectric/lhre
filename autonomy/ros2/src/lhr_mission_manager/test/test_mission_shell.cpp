@@ -700,6 +700,37 @@ TEST_F(MissionShellTest, DrivesAnAutocrossLapFromTopicsOnTheSimClock)
   expect(500, kFinished);
 }
 
+TEST_F(MissionShellTest, WarnsAndDrivesOnWhenACommandTopicGetsASecondPublisher)
+{
+  MissionShellIo io(
+    {{"ready_hold_sec", 0.0}, {"require_safety_heartbeat", true}, {"safety_settle_s", 0.0}});
+  const auto other =
+    std::make_shared<rclcpp::Node>("other", rclcpp::NodeOptions{}.use_global_arguments(false));
+  int now_ms = 0;
+  const auto drive = [&io, &now_ms] {
+    io.send(*io.heartbeat, std_msgs::msg::UInt32());
+    return io.tick(now_ms += 100);
+  };
+  const auto log = [&drive] {
+    testing::internal::CaptureStderr();
+    EXPECT_EQ(drive(), kDriving);
+    return testing::internal::GetCapturedStderr();
+  };
+  io.send(*io.centerline, *path(1));
+  drive();
+  drive();
+  EXPECT_EQ(log().find("publishers"), std::string::npos);
+  std::vector<rclcpp::GenericPublisher::SharedPtr> second;
+  for (const auto & [name, type] : std::map<const char *, const char *>{
+         {"/lhr/mission/go", "std_msgs/msg/Bool"},
+         {"/lhr/mission/reset", "std_msgs/msg/Bool"},
+         {"/lhr/safety/heartbeat", "std_msgs/msg/UInt32"}}) {
+    second.push_back(other->create_generic_publisher(topic(name), type, 10));
+    const auto warning = log();
+    EXPECT_NE(warning.find(topic(name) + " has 2 publishers"), std::string::npos) << warning;
+  }
+}
+
 TEST_F(MissionShellTest, ObeysTheGoEmergencyAndResetTopics)
 {
   MissionShellIo io({{"auto_go", false}, {"ready_hold_sec", 0.0}});

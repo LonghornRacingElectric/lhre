@@ -102,11 +102,13 @@ MissionShell::MissionShell(const rclcpp::NodeOptions & options)
 
   using std_msgs::msg::Bool;
   subscriptions_.push_back(create_subscription<Bool>(
-    "/lhr/mission/go", 10, [this](const Bool::ConstSharedPtr & msg) { on_go(msg); }));
+    "/lhr/mission/go", 10, [this](const Bool::ConstSharedPtr & msg) { on_go(msg); },
+    publisher_watch_.watch("/lhr/mission/go")));
   subscriptions_.push_back(create_subscription<Bool>(
     "/lhr/mission/emergency", 10, [this](const Bool::ConstSharedPtr & msg) { on_emergency(msg); }));
   subscriptions_.push_back(create_subscription<Bool>(
-    "/lhr/mission/reset", 10, [this](const Bool::ConstSharedPtr & msg) { on_reset(msg); }));
+    "/lhr/mission/reset", 10, [this](const Bool::ConstSharedPtr & msg) { on_reset(msg); },
+    publisher_watch_.watch("/lhr/mission/reset")));
   // A shared pointer, so a long centerline is never copied to count it.
   subscriptions_.push_back(create_subscription<nav_msgs::msg::Path>(
     "/lhr/track/centerline", 10,
@@ -117,7 +119,8 @@ MissionShell::MissionShell(const rclcpp::NodeOptions & options)
   if (config.require_safety_heartbeat) {
     subscriptions_.push_back(create_subscription<std_msgs::msg::UInt32>(
       "/lhr/safety/heartbeat", 10,
-      [this](const std_msgs::msg::UInt32::ConstSharedPtr & beat) { on_heartbeat(beat); }));
+      [this](const std_msgs::msg::UInt32::ConstSharedPtr & beat) { on_heartbeat(beat); },
+      publisher_watch_.watch("/lhr/safety/heartbeat")));
   }
   if (config.mission == "skidpad") {
     // Latched: the planner publishes the layout once it has a fit.
