@@ -55,6 +55,9 @@ if decision.feed:
   or a relay that
   [does not open](../../../docs/plans/phone-estop-protocol.md#a-relay-that-does-not-open)
   or [does not close](../../../docs/plans/phone-estop-protocol.md#a-relay-that-does-not-close).
+- Do not skip a mission report. Set `checker.car` for each one and call the
+  checker before you set the next. The report between two drives shows that the
+  second one needs a new Go.
 - Take the log records from `checker.records` and empty the list. The page has
   [the fields](../../../docs/plans/phone-estop-protocol.md#logs-for-200).
 - The [port rules](../../../docs/plans/phone-estop-protocol.md#who-builds-what)

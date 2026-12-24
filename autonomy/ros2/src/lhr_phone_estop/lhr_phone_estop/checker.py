@@ -93,6 +93,7 @@ class Checker:
         self._stoppers = []  # phones that sent a Stop since the last ARM, newest last
         self._lost = None  # the phone whose link was lost, until the next change
         self._drives = False  # the last mission that the car reported was DRIVING
+        self._may_drive = False  # a phone gave Go, and its one drive did not end
         self._log_state(None)
 
     # ------------------------------------------------------------------
@@ -157,8 +158,10 @@ class Checker:
         if self.car.mission != Mission.UNKNOWN:
             # Silence does not end a drive: the controller can still have the
             # last mission. A car that never reported one can arm.
-            self._drives = self.car.mission == Mission.DRIVING
-        if self._drives and self._state == State.ARMED:
+            drove, self._drives = self._drives, self.car.mission == Mission.DRIVING
+            if drove and not self._drives:
+                self._may_drive = False  # the next drive needs a new Go
+        if self._drives and not self._may_drive and self._state != State.STOPPED:
             self._latch(Reason.NO_GO, None)
 
     def _latch(self, reason: Reason, phone):
@@ -167,6 +170,7 @@ class Checker:
         self._reason = reason
         self._active = None
         self._proof_ns = None
+        self._may_drive = False
         self._lost = phone if reason == Reason.LINK_LOST else None
         self._new_epoch(phone)
 
@@ -262,6 +266,7 @@ class Checker:
             # The brakes hold the car. It would start when the relay closes.
             return Refusal.RELAY_OPEN
         self._state = State.GO
+        self._may_drive = True
         self._new_epoch(phone)
         return Refusal.NONE
 

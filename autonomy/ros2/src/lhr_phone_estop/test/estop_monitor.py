@@ -14,7 +14,8 @@ It is a second reading of the protocol page and shares no code with checker.py.
     relay that does not read closed.
 4.  GO: only a valid Go gives go: active phone, fresh challenge, current epoch,
     car ready, and a relay that does not read open. There is no way from STOPPED
-    to GO in one step. A car that drives in ARMED latches.
+    to GO in one step. A car that drives in ARMED latches. So does a car that
+    starts a second drive in GO.
 5.  STOP: each new Stop from a paired phone latches at once, whatever its age.
     A copy of a Stop that is already done changes nothing.
 6.  SEEN: an Arm releases only a stop that was on the screen at the press, and
@@ -77,6 +78,7 @@ class Monitor:
         self.proof = None
         self.sent = None  # true time of the newest packet of the active phone
         self.reported = None  # the last mission that was not UNKNOWN
+        self.run = []  # what the car did since the Go, without UNKNOWN and repeats
         self.changed = 0  # true time of the last change of the epoch
         self.count = {}  # what happened, so that a test can show it was not idle
         self.now = checker._now
@@ -134,8 +136,13 @@ class Monitor:
         mission = self.checker.car.mission
         if mission != Mission.UNKNOWN:
             self.reported = mission
+            if self.run[-1:] != [mission]:
+                self.run.append(mission)
         if self.expect[0] == State.ARMED and self.reported == Mission.DRIVING:
             self._latch(Reason.NO_GO, true=true)
+        if self.expect[0] == State.GO and self.run.count(Mission.DRIVING) > 1:
+            self._latch(Reason.NO_GO, true=true)
+            self.note('second drive')
         self.now = now
 
     def _packet(self, packet, car, true):
@@ -177,6 +184,7 @@ class Monitor:
             assert packet.seen is None or packet.seen >= self.changed, 'SEEN: go'
             self.expect = (State.GO, reason, (epoch + 1) % 2**32)
             self.changed = true
+            self.run = [Mission.READY]
             self.note('go')
         elif packet.kind in (Kind.ARM, Kind.GO):
             self.note(f'no {packet.kind.name}')

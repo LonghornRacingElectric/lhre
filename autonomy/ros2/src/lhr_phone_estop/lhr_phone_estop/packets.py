@@ -56,7 +56,7 @@ class Reason(IntEnum):
     STOP = 2
     LINK_LOST = 3
     CLOCK = 4
-    NO_GO = 5  # the car started to drive, and no phone gave a Go
+    NO_GO = 5  # the car started to drive, and no phone gave a Go for that drive
 
 
 class Refusal(IntEnum):

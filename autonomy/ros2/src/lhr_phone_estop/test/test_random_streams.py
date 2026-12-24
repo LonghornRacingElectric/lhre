@@ -68,7 +68,8 @@ class Hostile:
     def step(self):
         rng, monitor = self.rng, self.monitor
         self.now += self._wait()
-        if rng.random() < 0.2:
+        # A GO is still short here, so the car must do more in it.
+        if rng.random() < (0.9 if monitor.last.go else 0.2):
             monitor.checker.car = self._car()
         what = rng.random()
         if what < 0.02:
@@ -87,10 +88,9 @@ class Hostile:
     def _car(self):
         """Return any car, but often one that does what the state asks for."""
         state = self.monitor.last.state
-        likely = {State.STOPPED: Mission.READY, State.ARMED: Mission.READY,
-                  State.GO: Mission.DRIVING}[state]
+        likely = [Mission.DRIVING] * 2 if state == State.GO else [Mission.READY] * 6
         works = Relay.OPEN if state == State.STOPPED else Relay.CLOSED
-        return Car(mission=self.rng.choice((*[likely] * 6, *Mission)),
+        return Car(mission=self.rng.choice((*likely, *Mission)),
                    relay=self.rng.choice((works, works, works, *Relay)))
 
     def _wait(self):
@@ -118,7 +118,10 @@ class Hostile:
                 rng.randrange(9), self.challenges[-1]).signed_bytes()
             return data + key.sign(data)
         name = rng.choice(('ana', 'ana', 'ana', 'ben'))
-        kind = rng.choices(list(Kind), (4, 8, 1, 6, 4))[0]
+        # Many a Go in ARMED, and then mostly heartbeats, so that a GO lasts.
+        kind = rng.choices(list(Kind), {
+            State.STOPPED: (4, 8, 1, 6, 4), State.ARMED: (4, 8, 1, 3, 12),
+            State.GO: (1, 20, 1, 1, 1)}[self.monitor.last.state])[0]
         epoch = self.monitor.last.epoch + rng.choice((0, 0, 0, 0, 0, 0, 1, -1, -2))
         challenge = self.challenges[-1] if rng.random() < 0.7 else rng.choice(self.challenges)
         self.seq += 1
@@ -148,7 +151,7 @@ def test_hostile_packets():
                  'copy of a stop', 'refusal NONE', 'refusal STALE', 'refusal EPOCH',
                  'refusal NOT_STEADY', 'refusal OTHER_PHONE', 'refusal NOT_ARMED',
                  'refusal NOT_READY', 'refusal DRIVING', 'refusal RELAY_CLOSED',
-                 'refusal RELAY_OPEN', 'NO_GO'):
+                 'refusal RELAY_OPEN', 'NO_GO', 'second drive'):
         assert count[what] >= 100, (what, count)
 
 
@@ -307,6 +310,8 @@ class World:
         if self.monitor.last.feed:
             nobody = not self.calm and rng.random() < 0.03  # drives without a Go
             mission = Mission.DRIVING if self.monitor.last.go or nobody else Mission.READY
+            if self.monitor.last.go and not self.calm and rng.random() < 0.05:
+                mission = rng.choice(list(Mission))  # a trip, a restart, the end or silence
         else:
             mission = car.mission if rng.random() < 0.5 else rng.choice(list(Mission))
         self.monitor.checker.car = Car(mission=mission, relay=self.relay())
@@ -352,7 +357,8 @@ def test_apps_on_a_bad_network():
         except AssertionError as error:
             raise AssertionError(f'seed {seed}: {error}') from error
     for what in ('armed', 'go', 'STOP', 'LINK_LOST', 'CLOCK', 'restart', 'noise', 'stale',
-                 'copy of a stop', 'hold', 'app', 'replay', 'refusal EPOCH', 'NO_GO'):
+                 'copy of a stop', 'hold', 'app', 'replay', 'refusal EPOCH', 'NO_GO',
+                 'second drive'):
         assert count[what] >= 20, (what, count)
 
 

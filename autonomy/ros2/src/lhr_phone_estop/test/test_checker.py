@@ -196,6 +196,57 @@ def test_a_drive_after_a_go_is_correct():
         assert (decision.feed, decision.go, decision.epoch) == (True, True, epoch)
 
 
+def _report(bench, *missions):
+    """Let the car report each mission, while Ana holds it. Return the last decision."""
+    for mission in missions:
+        bench.checker.car = Car(mission=mission)
+        bench.now += 50
+        bench.send('ana', Kind.HEARTBEAT)
+    return bench.poll()
+
+
+@pytest.mark.parametrize('silence', [(), (Mission.UNKNOWN,)])
+@pytest.mark.parametrize('end', [
+    (Mission.EMERGENCY,), (Mission.FINISHED,), (Mission.OFF,),
+    (Mission.READY,),  # the checker missed the reports between the two
+    (Mission.EMERGENCY, Mission.OFF, Mission.READY)])
+def test_a_second_drive_needs_a_new_go(end, silence):
+    bench = Bench()
+    bench.go()
+    epoch = bench.poll().epoch
+    # READY is still on its way for a moment after the Go.
+    decision = _report(bench, Mission.READY, Mission.DRIVING, *silence, *end, *silence)
+    assert (decision.state, decision.epoch) == (State.GO, epoch)  # only a drive is wrong
+    decision = _report(bench, Mission.DRIVING)
+    assert (decision.state, decision.feed, decision.go) == (State.STOPPED, False, False)
+    assert (decision.reason, decision.epoch) == (Reason.NO_GO, (epoch + 1) % 2**32)
+    status = bench.status['ana']
+    assert (status.state_by, status.stop_count, status.flags) == ('', 0, 0)
+    # A new Arm waits for the end of that drive. A new Go is good for a new drive.
+    assert bench.send('ana', Kind.ARM).refusal == Refusal.DRIVING
+    bench.checker.car = Car(mission=Mission.EMERGENCY)
+    bench.go()
+    assert _report(bench, Mission.READY, Mission.DRIVING, Mission.DRIVING).go
+
+
+def test_silence_in_a_drive_is_not_a_new_drive():
+    bench = Bench()
+    bench.go()
+    # For example, mission_manager stops for a moment or its CAN messages get lost.
+    assert _report(bench, Mission.UNKNOWN, Mission.READY, Mission.UNKNOWN, Mission.DRIVING,
+                   *[Mission.UNKNOWN, Mission.DRIVING] * 5).go
+
+
+def test_a_second_drive_latches_at_the_poll():
+    # Nobody sends a packet here. The feed must end before the next one.
+    bench = Bench()
+    bench.go()
+    for mission in (Mission.DRIVING, Mission.EMERGENCY, Mission.DRIVING):
+        bench.checker.car = Car(mission=mission)
+        decision = bench.poll()
+    assert (decision.feed, decision.reason) == (False, Reason.NO_GO)
+
+
 def test_a_new_run_after_a_stop_does_not_latch():
     # DRIVING stays on its way for a moment after a Stop. It delays the Arm. It
     # must not stop the car again after the Arm.
