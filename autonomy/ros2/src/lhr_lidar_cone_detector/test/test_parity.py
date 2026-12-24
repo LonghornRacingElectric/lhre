@@ -58,6 +58,8 @@ def _odom(sec, x, nanosec=0, y=0., yaw=0.):
     message.pose.pose.position.x, message.pose.pose.position.y = x, y
     orientation = message.pose.pose.orientation
     orientation.z, orientation.w = math.sin(yaw / 2.), math.cos(yaw / 2.)
+    # This explains every step between the poses of the bags, so none is a jump.
+    message.twist.twist.linear.x = 40.
     return message
 
 
@@ -94,7 +96,7 @@ def bag(tmp_path):
 
 
 def test_bag_replay_uses_scan_time_transforms_after_delayed_pose(bag):
-    outputs = _run({'min_cluster_points': 1, 'classify_sides': False}, bag)
+    outputs = _run({'min_cluster_points': 1, 'min_cone_sightings': 1, 'classify_sides': False}, bag)
     assert not _check('delayed_pose', outputs)
     assert len(outputs) == 1
     assert outputs[0]['map'] == [
@@ -116,7 +118,7 @@ def test_bag_without_tf_uses_static_mount_and_odometry(tmp_path):
         ('/lhr/vehicle/odom', _odom(11, 2.), 10**10 + 3 * 10**8),
         ('/lhr/vehicle/odom', _odom(12, 20.), 10**10 + 5 * 10**8),
     ])
-    outputs = _run({'min_cluster_points': 1, 'classify_sides': False}, path)
+    outputs = _run({'min_cluster_points': 1, 'min_cone_sightings': 1, 'classify_sides': False}, path)
     assert not _check('no_tf', outputs)
     assert len(outputs) == 1
     assert outputs[0]['map'] == [
@@ -148,7 +150,7 @@ def test_rotated_track_gives_the_recorded_map(tmp_path):
         messages.append(('/lhr/lidar/points', _cloud(points, sec, nanosec), stamp + 2 * 10**7))
     path = tmp_path / 'rotated'
     bags.write_messages(path, messages)
-    outputs = _run({}, path)
+    outputs = _run({'min_cone_sightings': 1}, path)
     assert not _check('rotated', outputs)
     assert len(outputs) == 39
     # The golden file holds side labels only if the run makes some.
@@ -194,7 +196,8 @@ def test_timed_moving_scans_give_the_recorded_map(tmp_path, stamp_offset_ns):
     messages.sort(key=lambda message: message[2])
     path = tmp_path / 'timed'
     bags.write_messages(path, messages)
-    outputs = _run({'classify_sides': False, 'ground_model': 'band'}, path)
+    outputs = _run(
+        {'classify_sides': False, 'ground_model': 'band', 'min_cone_sightings': 1}, path)
     assert not _check('timed_first_point' if stamp_offset_ns else 'timed_last_point', outputs)
     assert len(outputs) >= 4
     mapped = np.array([[cone['x'], cone['y']] for cone in outputs[-1]['map']])
@@ -220,7 +223,7 @@ def test_tilted_ground_plane_fit_gives_the_recorded_map(tmp_path):
         messages.append(('/lhr/lidar/points', _cloud(points, sec, nanosec), stamp + 2 * 10**7))
     path = tmp_path / 'tilted'
     bags.write_messages(path, messages)
-    outputs = _run({}, path)
+    outputs = _run({'min_cone_sightings': 1}, path)
     assert not _check('tilted', outputs)
     # The last scan arrives after the last timer tick.
     assert len(outputs) == 5
@@ -232,7 +235,8 @@ def test_tilted_ground_plane_fit_gives_the_recorded_map(tmp_path):
 def test_a_core_that_drifts_fails_on_the_map(bag, monkeypatch):
     # Compares even while the golden file is recorded.
     monkeypatch.delenv(parity.RECORD_GOLDEN, raising=False)
-    params = {'min_cluster_points': 1, 'classify_sides': False, 'max_range': 2.}
+    params = {'min_cluster_points': 1, 'min_cone_sightings': 1, 'classify_sides': False,
+              'max_range': 2.}
     (problem,) = _check('delayed_pose', _run(params, bag))
     # Both cones are beyond the range, so the map has none of their fields.
     assert 'map[*].x' in problem[1]
@@ -251,7 +255,7 @@ def test_binding_defaults_match_the_node():
         owner = config.ground_fit if fit_field != name else config
         assert getattr(owner, fit_field) == value, name
         checked += 1
-    assert checked == 36
+    assert checked == 38
 
 
 @pytest.mark.parametrize('name, value', [

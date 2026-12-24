@@ -21,6 +21,7 @@
 #include <vector>
 #include <visualization_msgs/msg/marker.hpp>
 
+#include "lhr_cpp/test_clock.hpp"
 #include "lhr_safety/safety_shell.hpp"
 
 namespace lhr_safety
@@ -474,6 +475,69 @@ TEST_F(SafetyShellTest, AStreamThatStopsTripsItsOwnCheck)
     }
     EXPECT_EQ(first, fault) << silent;
   }
+}
+
+constexpr std::int64_t kMs = 1'000'000;
+
+// The system clock was at 8 s when the steady clock was at zero, and has
+// stepped by step_ns since then.
+void set_clocks(
+  SafetyShell & shell, rclcpp::Clock & steady, std::int64_t elapsed_ns, std::int64_t step_ns)
+{
+  lhr_cpp::set_test_clock(steady, elapsed_ns);
+  lhr_cpp::set_test_clock(*shell.get_clock(), 8000 * kMs + elapsed_ns + step_ns);
+}
+
+TEST_F(SafetyShellTest, AStepOfTheSystemClockTripsAndStopsNoTick)
+{
+  // The step comes in the 20th tick of a drive.
+  for (const std::int64_t step : lhr_cpp::kClockSteps) {
+    SCOPED_TRACE(step);
+    const auto steady = lhr_cpp::make_test_clock(0);
+    SafetyShell shell(rclcpp::NodeOptions{}, steady);
+    for (int i = 1; i <= 45; ++i) {
+      set_clocks(shell, *steady, i * 50 * kMs, i >= 20 ? step : 0);
+      feed_driving(shell, shell.now().seconds(), "none");
+      const Tick tick = shell.tick();
+      // The hold of the fault ends 1 s after the step.
+      const bool stepped = i >= 20 && i < 40;
+      if (i != 40) {
+        EXPECT_EQ(tick.live, stepped ? Fault::CLOCK_STEP : Fault::NONE) << i;
+      }
+      EXPECT_EQ(tick.decision.newly_tripped, i == 20) << i;
+      EXPECT_EQ(tick.decision.emergency, i >= 20) << i;
+    }
+  }
+}
+
+TEST_F(SafetyShellTest, AfterAStepAStreamThatStopsTripsInItsOwnTime)
+{
+  for (const std::int64_t step : lhr_cpp::kClockSteps) {
+    SCOPED_TRACE(step);
+    const auto steady = lhr_cpp::make_test_clock(0);
+    SafetyShell shell(rclcpp::NodeOptions{}, steady);
+    set_clocks(shell, *steady, 0, 0);
+    shell.tick();
+    set_clocks(shell, *steady, 50 * kMs, step);
+    feed_driving(shell, shell.now().seconds(), "none");
+    EXPECT_EQ(shell.tick().live, Fault::CLOCK_STEP);
+    // Past the hold of CLOCK_STEP, with every stream fresh for the last time.
+    set_clocks(shell, *steady, 2000 * kMs, step);
+    feed_driving(shell, shell.now().seconds(), "none");
+    shell.tick();
+    set_clocks(shell, *steady, 2200 * kMs, step);
+    EXPECT_EQ(shell.tick().live, Fault::NONE);
+    // odom_timeout_s is 0.25 s.
+    set_clocks(shell, *steady, 2251 * kMs, step);
+    EXPECT_EQ(shell.tick().live, Fault::ODOM_STALE);
+  }
+}
+
+TEST_F(SafetyShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)
+{
+  const auto steady = lhr_cpp::make_test_clock(0);
+  SafetyShell shell(rclcpp::NodeOptions{}, steady);
+  EXPECT_TRUE(lhr_cpp::first_timer_follows(shell, *steady, 50 * kMs));
 }
 
 TEST_F(SafetyShellTest, ARepublishedMapIsNotAFreshOne)

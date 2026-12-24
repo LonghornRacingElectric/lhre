@@ -19,6 +19,7 @@ TEST(Detector, FiltersAndMapsWithFullPose)
 {
   DetectorConfig config;
   config.min_cluster_points = 1;
+  config.min_cone_sightings = 1;
   config.classify_sides = false;
   DetectorCore core(config);
   Eigen::Isometry3d mount = Eigen::Isometry3d::Identity();
@@ -137,6 +138,7 @@ TEST(Detector, StrictHeightAndRangeLimits)
   config.min_range = 2.0;
   config.max_range = 8.0;
   config.min_cluster_points = 1;
+  config.min_cone_sightings = 1;
   config.classify_sides = false;
   config.stack_window_sec = 0.0;
   const auto identity = Eigen::Isometry3d::Identity();
@@ -159,6 +161,7 @@ TEST(Detector, SensorHeightLimitsCompareInFloat32)
   config.ground_z_min = 0.15;
   config.ground_z_max = 0.45;
   config.min_cluster_points = 1;
+  config.min_cone_sightings = 1;
   config.classify_sides = false;
   config.stack_window_sec = 0.0;
   const auto identity = Eigen::Isometry3d::Identity();
@@ -174,6 +177,7 @@ TEST(Detector, HeightFrameAndBodyExclusionAreIndependent)
 {
   DetectorConfig config;
   config.min_cluster_points = 1;
+  config.min_cone_sightings = 1;
   config.classify_sides = false;
   config.car_x_min = -1.0;
   config.car_x_max = 2.0;
@@ -253,6 +257,7 @@ TEST(Detector, MeasuresRangesFromTheSensor)
 {
   DetectorConfig config;
   config.min_cluster_points = 1;
+  config.min_cone_sightings = 1;
   config.classify_sides = false;
   config.min_range = 0.9;
   config.max_range = 20.0;
@@ -285,6 +290,7 @@ TEST(Detector, DeskewsAScanWhosePointsShareOneTime)
   // A driver can give each point the time of its scan. The scan then has no duration.
   DetectorConfig config;
   config.min_cluster_points = 1;
+  config.min_cone_sightings = 1;
   config.classify_sides = false;
   DetectorCore core(config);
   const auto identity = Eigen::Isometry3d::Identity();
@@ -304,6 +310,7 @@ TEST(Detector, DeskewsATurnOfAPitchedOrRolledCar)
 {
   DetectorConfig config;
   config.min_cluster_points = 1;
+  config.min_cone_sightings = 1;
   config.classify_sides = false;
   // The car turns by 0.2 rad about its own vertical axis during the scan.
   const std::array<Eigen::Vector3d, 2> tilt_axes{
@@ -356,6 +363,7 @@ TEST(Detector, MergesADetectionWithinTheDedupRadius)
   config.cluster_radius = 0.35;
   config.dedup_radius = 0.6;
   config.min_cluster_points = 1;
+  config.min_cone_sightings = 1;
   config.stack_window_sec = 0.0;
   config.classify_sides = false;
   DetectorCore core(config);
@@ -370,6 +378,7 @@ TEST(Detector, ATimeJumpBackStartsTheMapAndTheSidesAgain)
 {
   DetectorConfig config;
   config.min_cluster_points = 1;
+  config.min_cone_sightings = 1;
   config.side_confirmations = 3;
   DetectorCore core(config);
   // Drives along +y of the map, past a left and a right cone. Each scan after the first one is

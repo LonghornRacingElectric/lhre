@@ -98,7 +98,7 @@ Limits:
 Base-frame height filter (fixed band or fitted plane) → car exclusion →
 horizontal sensor-range filter →
 scan-time map registration → bounded cloud history → XY connected-component
-clustering → cone-size checks → persistent map.
+clustering → cone-size checks → [cone map](#cone-map).
 
 The car exclusion drops every point in a box around `base_link`: from
 0.3 m behind the rear wheels to 0.25 m past the nose of the
@@ -111,7 +111,8 @@ vehicle files. The live sensor bench's scorer
 same function, so it skips the taped cones that the detector drops.
 
 `/lhr/sensor/cones_detected` is a reliable, transient-local `MarkerArray`.
-Markers use frame `map` and IDs assigned by the detector. LiDAR measures no
+Markers use frame `map`. A cone keeps its ID for its life, and no later cone
+gets it. LiDAR measures no
 colour, so with `classify_sides:=false` every cone stays in namespace
 `cones`. The node default, `true`, moves cones with side evidence into
 `left_cones` or `right_cones` (see [side inference](#optional-side-inference)).
@@ -119,10 +120,114 @@ Both demo launches pass `false` by default. `mvs_demo` then pairs with the
 track builder's `boundary_graph` strategy and Gazebo with `boundary`; both
 switch to `classified` when sides are on.
 `/lhr/perception/debug` shows the accumulated detections.
+A cone that leaves the map gets one `DELETE` marker. When the map becomes
+empty, the node publishes one `DELETEALL`.
 With each map the node also publishes
 `/lhr/sensor/cones_detected/scan_received` (`std_msgs/Header`, same QoS).
 Its stamp is the time the node received the scan behind the map, on the
 node's clock. The bench scorer uses it to measure scan-to-map latency.
+
+## Cone map
+
+The planner plans from every cone in the map, so one false cone can end the
+path or move it
+([#609](https://github.com/LonghornRacingElectric/lhre/issues/609)). Three
+rules keep the map true.
+
+**In: a second sighting.** A cone enters the map when `min_cone_sightings`
+(2) scans saw it. One stray return gives one sighting. A stacked scan repeats
+its returns for the whole window, so the second sighting counts only when
+the scan of the first one has left the stack.
+
+**Out: beams pass through its place.** A cone leaves the map after
+`max_empty_scans` (10) scans that show its place empty. A sighting sets the
+count back to 0. So does a return from less than 0.3 m around the middle of
+the place, because something stands there. For example, two cones that stand
+0.5 m apart can make one cluster, and then only one of them gets a sighting.
+
+A scan shows a place empty when one beam does all of this:
+
+- It passes the middle of the place at 5 cm or less.
+- It is 5 cm to 20 cm above the ground there. A small cone is 32.5 cm high.
+- It returns from more than 0.3 m behind the middle of the place.
+- It passes the place 15 m or less from the sensor, and between `min_range`
+  and `max_range`.
+
+A scan with no such beam shows nothing, and it counts neither for nor
+against the cone. So a cone stays in the map when another cone or the car
+hides it, when it is below the field of view or out of range, and when its
+return or the whole scan is lost. A cone that left by mistake comes back
+with its next two sightings.
+
+**Clear: the places are no longer valid.** The map starts again:
+
+- when the mission resets, which is the step of `/lhr/mission/status` from
+  another state to `OFF`. The crew can move cones or the car before a reset.
+- when the odometry jumps. That is a step of more than 0.3 m or 0.1 rad on top
+  of what its own speed and yaw rate explain. A restart of the EKF alone
+  gives such a step.
+- when the scan time goes back.
+
+A cone takes its side votes with it. Fusion drops the color votes of an ID
+that is no longer in the map.
+
+### Evidence for the map rules
+
+The numbers come from two sources. One is 27 outdoor Mid-360 recordings of
+10 s or 20 s, with the sensor 0.63 m above the ground. In 25 of them, one
+cone stands at 1.3 m to 17.7 m. The other is the Mid-360 simulator on a lap of
+four generated courses with 746 cones, with two sensor models. The clean
+model has 2 cm range noise. The noisy model also loses 10 % of the returns
+and adds 0.5 % distance drift, 0.5 degrees of yaw drift and 0.8 degrees of
+body roll and pitch.
+
+**`min_cone_sightings`.** Eight closed-loop laps for each value, on four courses
+with 5 cm range noise, 10 % lost returns and 30 % missed cones:
+
+| Sightings | Laps that pass | False cones at the end | First path | `READY` |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 7 of 8, one hits a cone | 46 | 0.05 s | 0.07 s |
+| 2 | 8 of 8 | 2 | 0.25 s | 0.27 s |
+| 3 | 8 of 8 | 1 | 0.65 s | 0.47 s |
+
+A third sighting removes one more false cone, and the first path comes later.
+
+**`max_empty_scans`.** In the recordings, no beam passed through the place of
+the true cone in any scan. On the simulated laps we counted the empty scans at
+each cone of the map, and at 600 made-up places near the lane where no cone
+stands:
+
+| Empty scans | True cones that leave, clean | True cones that leave, noisy | False places that go, clean | False places that go, noisy | Median time to go |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 2 of 745 | 38 of 742 | 599 of 600 | 597 of 600 | 1.0 s |
+| 8 | 0 | 1 | 597 | 591 | 1.5 s |
+| 10 | 0 | 1 | 595 | 587 | 1.8 s |
+| 15 | 0 | 1 | 539 | 507 | 2.4 to 2.5 s |
+
+10 leaves a margin, because the longest run of the other true cones is 7 in
+both models. The one cone of the noisy model was no longer at its mapped
+place, because the odometry had drifted 0.8 m at the end of the lap. With 10
+scans, 90 % of the false places that go are gone in 2.9 s.
+
+In 126 closed-loop laps with the simulator on 14 courses, no true cone left
+the map. 98 of them had noise, lost returns, missed cones or drift. One cone
+did leave in the laps with one sighting. Two cones 0.8 m apart shared one map
+entry there, because `dedup_radius` was 1.5 m. The entry stood in the gap
+between them, so beams passed through its place while no scan saw a cone. It
+left the map 10.8 m ahead of the car and came back 0.3 s later.
+
+In the recordings, where the sensor stands still, 10 empty scans at a free
+place take 1.0 s at the median up to 10 m, and 2.0 s to 3.6 s from 10 m to
+15 m.
+
+**The limit of 15 m.** In the recordings, a beam passes through a free place
+in all scans at 4 m, in 65 % at 8 m, 36 % at 10 m and 8 % at 15 m. Farther
+away the scans show little. An error of 0.2 degrees also moves the beam 5 cm
+there. So a false cone at more than 15 m stays until the car comes nearer.
+
+**The odometry limits.** In 314,309 odometry messages of 108 recorded
+simulator runs, the largest step that the speed did not explain was 0.0043 m
+and 0.0026 rad.
 
 ## Parameters
 
@@ -140,6 +245,8 @@ node's clock. The bench scorer uses it to measure scan-to-map latency.
 | `max_cluster_points` | `500` | Maximum cluster size |
 | `max_cluster_extent` | `0.5` | Maximum extent along either map-frame XY axis |
 | `dedup_radius` | `0.6` | Merge radius in map, metres |
+| `min_cone_sightings` | `2` | Scans that must see a cone before it enters the [map](#cone-map) |
+| `max_empty_scans` | `10` | Scans that show the place of a cone empty before it leaves the [map](#cone-map); zero keeps every cone |
 | `publish_hz` | `10.0` | Processing timer frequency |
 | `stack_window_sec` | `0.5` | Scan-time history window; zero uses only the current scan |
 | `stack_max_frames` | `10` | Bound retained scans even at high input rates |
@@ -284,8 +391,9 @@ The band assumes flat ground in the vehicle frame. `plane` follows one tilted
 plane per scan. It does not follow a crest, a dip, a crown or a kerb edge, so
 it is not terrain estimation either. Three-point clusters can still mistake compact clutter for cones. A 5 cm
 cutoff retains more low returns but also admits more ground noise; this is
-not a validated terrain filter. Persistent mapping has no aging or correction for localization
-drift. Boundary planning is heuristic, particularly on complex autocross
+not a validated terrain filter. The cone map does not correct localization drift, and it does
+not see an odometry offset below its [jump limits](#cone-map). A person who stands still is in
+the map until they leave. Boundary planning is heuristic, particularly on complex autocross
 tracks; this mode is not a claim of validated driving performance.
 
 ## Hardware evidence

@@ -7,6 +7,7 @@
 #include <rclcpp_components/register_node_macro.hpp>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace lhr_mission_manager
 {
@@ -50,8 +51,9 @@ std::string python_float(double value)
   return sign + digits.substr(0, whole) + "." + digits.substr(whole);
 }
 
-MissionShell::MissionShell(const rclcpp::NodeOptions & options)
-: rclcpp::Node("mission_manager", options)
+MissionShell::MissionShell(
+  const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock)
+: rclcpp::Node("mission_manager", options), clock_(*this, std::move(steady_clock))
 {
   // Defaults come from the core's struct, so the two can't drift.
   const MissionConfig defaults;
@@ -135,8 +137,7 @@ MissionShell::MissionShell(const rclcpp::NodeOptions & options)
   complete_pub_ = create_publisher<Bool>("/lhr/mission/complete", 10);
   state_num_pub_ = create_publisher<std_msgs::msg::Float32>("/lhr/debug/mission_state", 10);
 
-  // On the node's clock, which is sim time under use_sim_time.
-  timer_ = create_timer(tick_period_, [this]() { tick(); });
+  timer_ = clock_.create_timer(tick_period_, [this]() { tick(); });
 
   RCLCPP_INFO(
     get_logger(), "MissionManager ready  (mission=%s, auto_go=%s, ready_hold=%ss)",
@@ -154,7 +155,7 @@ std::vector<std::string> MissionShell::subscribed_topics() const
   return topics;
 }
 
-std::int64_t MissionShell::now_ns() { return get_clock()->now().nanoseconds(); }
+std::int64_t MissionShell::now_ns() const { return clock_.now().elapsed_ns; }
 
 void MissionShell::log(const std::vector<Note> & notes)
 {

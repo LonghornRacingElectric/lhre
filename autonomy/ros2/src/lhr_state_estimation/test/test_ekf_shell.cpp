@@ -15,6 +15,7 @@
 #include <tf2_msgs/msg/tf_message.hpp>
 #include <vector>
 
+#include "lhr_cpp/test_clock.hpp"
 #include "lhr_state_estimation/ekf_shell.hpp"
 #include "lhr_vehicle/vehicle.hpp"
 
@@ -117,6 +118,11 @@ TEST_F(EkfShellTest, RejectsAnInvalidTimerRate)
   EXPECT_THROW(EkfShell{options}, std::invalid_argument);
   options.parameter_overrides({{"publish_hz", 1e-12}});
   EXPECT_THROW(EkfShell{options}, std::invalid_argument);
+  // Two periods must fit in the longest interval that the core predicts over.
+  options.parameter_overrides({{"publish_hz", 3.99}});
+  EXPECT_THROW(EkfShell{options}, std::invalid_argument);
+  options.parameter_overrides({{"publish_hz", 4.0}});
+  EXPECT_NO_THROW(EkfShell{options});
   // A period of 0 ns, so the timer is always due.
   options.parameter_overrides({{"publish_hz", std::numeric_limits<double>::infinity()}});
   EXPECT_THROW(EkfShell{options}, std::invalid_argument);
@@ -174,8 +180,10 @@ class EkfShellIo
 public:
   EkfShellIo(bool use_seed, bool publish_tf) : EkfShellIo(shell_options(use_seed, publish_tf)) {}
 
-  explicit EkfShellIo(const rclcpp::NodeOptions & options)
-  : shell_(std::make_shared<EkfShell>(options)),
+  // On the car's two clocks when options turn use_sim_time off and steady is a test clock.
+  explicit EkfShellIo(
+    const rclcpp::NodeOptions & options, const rclcpp::Clock::SharedPtr & steady = nullptr)
+  : shell_(std::make_shared<EkfShell>(options, steady)),
     peer_(std::make_shared<rclcpp::Node>(
       "ekf_shell_test_peer",
       rclcpp::NodeOptions{}.use_global_arguments(false).use_intra_process_comms(true)))
@@ -201,6 +209,8 @@ public:
     clock_->publish(Clock().set__clock(rclcpp::Time(now_ns)));
     spin();
   }
+
+  rclcpp::Clock & system_clock() { return *shell_->get_clock(); }
 
   rclcpp::Publisher<Odometry>::SharedPtr seed;
   rclcpp::Publisher<Imu>::SharedPtr imu;
@@ -303,6 +313,126 @@ TEST_F(EkfShellTest, UsesConfiguredPoseWithoutASeedSubscriptionOrTf)
   EXPECT_DOUBLE_EQ(pose.position.y, 5.0);
   EXPECT_NEAR(pose.orientation.z, std::sin(-0.55 / 2.0), 1e-12);
   EXPECT_NEAR(pose.orientation.w, std::cos(-0.55 / 2.0), 1e-12);
+}
+
+// The node starts before the simulator's first /clock message, so its first
+// interval starts at 0 s. With the noise of the sensors at standstill, that
+// interval moved the pose by metres.
+TEST_F(EkfShellTest, AFirstClockMessageLongAfterZeroKeepsTheConfiguredPose)
+{
+  EkfShellIo io(false, false);
+  Imu noise;
+  noise.linear_acceleration.x = 0.02;
+  noise.angular_velocity.z = 0.01;
+  io.imu->publish(noise);
+  JointState wheels;
+  wheels.name = {"back_l", "back_r"};
+  wheels.velocity = {0.05 / kWheelRadius, 0.05 / kWheelRadius};
+  io.wheels->publish(wheels);
+  io.spin();
+  io.tick(12'000'000'000);
+  ASSERT_EQ(io.odometry.size(), 1U);
+  const auto & first = io.odometry.front().pose.pose;
+  EXPECT_DOUBLE_EQ(first.position.x, -4.0);
+  EXPECT_DOUBLE_EQ(first.position.y, 5.0);
+  EXPECT_NEAR(first.orientation.z, std::sin(-0.55 / 2.0), 1e-12);
+  // The next interval is a real one, so the speed counts again. The filter takes
+  // this part of the first 0.05 m/s that it gets.
+  constexpr double speed = 0.1 / (0.1 + kSpeedVariance) * 0.05;
+  io.tick(12'050'000'000);
+  ASSERT_EQ(io.odometry.size(), 2U);
+  const auto & second = io.odometry.back().pose.pose;
+  EXPECT_NEAR(std::hypot(second.position.x + 4.0, second.position.y - 5.0), speed * 0.05, 1e-12);
+}
+
+// The pose at 5 m/s in a straight line, on the car's two clocks. Each call is
+// one 50 ms period: it moves the clocks, sends the sensors and spins.
+class EkfOnTheCar
+{
+public:
+  EkfOnTheCar()
+  : steady_(lhr_cpp::make_test_clock(0)),
+    options_(shell_options(false, false).append_parameter_override("use_sim_time", false)),
+    io(options_, steady_)
+  {
+    wheels_.name = {"back_l", "back_r"};
+    wheels_.velocity = {5.0 / kWheelRadius, 5.0 / kWheelRadius};
+  }
+
+  void period(std::int64_t elapsed_step_ns = 50'000'000)
+  {
+    elapsed_ns_ += elapsed_step_ns;
+    io.imu->publish(Imu{});
+    io.wheels->publish(wheels_);
+    io.spin();
+    lhr_cpp::set_test_clock(io.system_clock(), system_ns());
+    lhr_cpp::set_test_clock(*steady_, elapsed_ns_);
+    io.spin();
+  }
+
+  // How far the last period moved the pose (m).
+  double last_move() const
+  {
+    const auto & a = io.odometry.at(io.odometry.size() - 2).pose.pose.position;
+    const auto & b = io.odometry.back().pose.pose.position;
+    return std::hypot(b.x - a.x, b.y - a.y);
+  }
+
+  std::int64_t system_ns() const { return 100'000'000'000 + elapsed_ns_ + step_ns; }
+
+  std::int64_t step_ns = 0;
+
+private:
+  std::int64_t elapsed_ns_ = 0;
+  rclcpp::Clock::SharedPtr steady_;
+  rclcpp::NodeOptions options_;
+  sensor_msgs::msg::JointState wheels_;
+
+public:
+  EkfShellIo io;
+};
+
+TEST_F(EkfShellTest, AStepOfTheSystemClockChangesOnlyTheStamp)
+{
+  for (const std::int64_t step : lhr_cpp::kClockSteps) {
+    SCOPED_TRACE(step);
+    EkfOnTheCar car;
+    for (int i = 0; i < 40; ++i) {
+      car.period();
+    }
+    ASSERT_EQ(car.io.odometry.size(), 40U);
+    EXPECT_NEAR(car.last_move(), 0.25, 0.005);
+    car.step_ns = step;
+    for (std::size_t i = 41; i <= 60; ++i) {
+      car.period();
+      // Each period has its odometry, and the pose moves on as before.
+      ASSERT_EQ(car.io.odometry.size(), i);
+      EXPECT_NEAR(car.last_move(), 0.25, 0.005);
+      EXPECT_EQ(rclcpp::Time(car.io.odometry.back().header.stamp).nanoseconds(), car.system_ns());
+    }
+  }
+}
+
+TEST_F(EkfShellTest, KeepsThePoseWhenTheNodeStoodStill)
+{
+  EkfOnTheCar car;
+  for (int i = 0; i < 40; ++i) {
+    car.period();
+  }
+  // The process got no CPU time for 2 s, in which the car drove an unknown path.
+  car.period(2'000'000'000);
+  ASSERT_EQ(car.io.odometry.size(), 41U);
+  // The sensor messages of the period still correct the state.
+  EXPECT_NEAR(car.last_move(), 0.0, 1e-6);
+  car.period();
+  EXPECT_NEAR(car.last_move(), 0.25, 0.005);
+}
+
+TEST_F(EkfShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)
+{
+  const auto steady = lhr_cpp::make_test_clock(0);
+  EkfShell shell(rclcpp::NodeOptions{}, steady);
+  EXPECT_TRUE(lhr_cpp::first_timer_follows(shell, *steady, 20'000'000));
 }
 
 TEST_F(EkfShellTest, FollowsATurnAndPublishesOnceEachPeriod)

@@ -3,7 +3,7 @@
 import math
 
 from lhr_state_estimation_core import (
-    EkfConfig, EkfCore, IDX_V, IDX_X, IDX_Y, IDX_YAW, IDX_YAW_RATE)
+    EkfConfig, EkfCore, IDX_V, IDX_X, IDX_Y, IDX_YAW, IDX_YAW_RATE, MAX_INTERVAL_S)
 from lhr_vehicle import load_vehicle
 
 
@@ -88,6 +88,7 @@ class EkfAdapter:
             'init_y': params.get('init_y', 0.0),
             'init_yaw': params.get('init_yaw', 0.0),
             'await_initial_pose': bool(init_pose_topic),
+            'max_interval_s': MAX_INTERVAL_S,
         }
         self._rear_names = params.get('rear_wheel_names', ['rl', 'rr'])
         hz = params.get('publish_hz', 50.0)

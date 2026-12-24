@@ -8,7 +8,8 @@ from test_detector import cloud_in_sensor, mount_transform, odometry
 
 @pytest.fixture
 def detector():
-    return DetectorReplay()
+    # The subject of these tests is the stack, so the map takes a cone at once.
+    return DetectorReplay({'min_cone_sightings': 1})
 
 
 def test_sparse_scans_form_one_cone_while_vehicle_moves(detector):

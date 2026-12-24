@@ -19,8 +19,9 @@ Fault SafetyCore::on_reset(bool requested)
   return latch_.reset();
 }
 
-Tick SafetyCore::tick(double now)
+Tick SafetyCore::tick(double now, double stamp)
 {
+  monitor_.on_clock(now, stamp);
   const Fault fault = monitor_.check(now);
   const Decision decision = latch_.step(fault, mission_state_);
   if (decision.newly_armed) {

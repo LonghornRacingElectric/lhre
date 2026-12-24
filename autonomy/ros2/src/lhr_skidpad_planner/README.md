@@ -210,7 +210,7 @@ lap count for the same reason
 | `route_ahead_m` | 10.0 | Route published ahead of the car |
 | `exit_distance_m` | 15.0 | Where the exit lane path ends, past the line |
 | `max_cte_m` | 1.0 | Distance off the route that faults |
-| `odom_timeout_s` | 0.5 | Odometry age that withholds the path |
+| `odom_timeout_s` | 0.5 | Odometry age that withholds the path. The age is on a [steady clock](../../README.md#clocks-on-the-car), and a negative age also withholds the path |
 
 The Gazebo launch exposes each as `skidpad_<name>` in both perception
 branches ([lhr_gazebo](../lhr_gazebo/README.md#skidpad)).

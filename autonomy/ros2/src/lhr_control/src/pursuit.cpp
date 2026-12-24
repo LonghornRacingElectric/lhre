@@ -516,7 +516,8 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
   }
   if (!c.closed_path) {
     const double age = static_cast<double>(stamp_ns - path_stamp_ns_) * 1e-9;
-    if (age > c.path_timeout_sec) {
+    // A path from the future says nothing about its age, so it counts as old.
+    if (age > c.path_timeout_sec || age < 0.0) {
       return stop();
     }
   }

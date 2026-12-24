@@ -8,6 +8,7 @@
 #include <limits>
 #include <rclcpp_components/register_node_macro.hpp>
 #include <stdexcept>
+#include <utility>
 #include <visualization_msgs/msg/marker.hpp>
 
 namespace lhr_track_builder
@@ -184,8 +185,10 @@ MarkerArray make_markers(
   return markers;
 }
 
-TrackBuilderShell::TrackBuilderShell(const rclcpp::NodeOptions & options)
+TrackBuilderShell::TrackBuilderShell(
+  const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock)
 : rclcpp::Node("track_builder", options),
+  clock_(*this, std::move(steady_clock)),
   config_(declare_config(*this)),
   core_(config_),
   uncolored_handling_(uncolored_handling(config_.pairing_strategy)),
@@ -210,9 +213,9 @@ TrackBuilderShell::TrackBuilderShell(const rclcpp::NodeOptions & options)
     "/lhr/vehicle/odom", 10, [this](const Odometry::ConstSharedPtr & msg) { on_odom(msg); });
   path_pub_ = create_publisher<Path>("/lhr/track/centerline", output_qos);
   marker_pub_ = create_publisher<MarkerArray>("/lhr/track/centerline_markers", output_qos);
-  timer_ = create_timer(std::chrono::nanoseconds(static_cast<std::int64_t>(period_ns)), [this]() {
-    publish_centerline();
-  });
+  timer_ = clock_.create_timer(
+    std::chrono::nanoseconds(static_cast<std::int64_t>(period_ns)),
+    [this]() { publish_centerline(); });
   RCLCPP_INFO(
     get_logger(), "TrackBuilder ready  (strategy=%s, hz=%g, max_points=%ld)",
     config_.pairing_strategy.c_str(), config_.publish_hz, static_cast<long>(config_.max_points));

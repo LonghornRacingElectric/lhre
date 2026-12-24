@@ -402,8 +402,8 @@ in the last bit. That can change only a threshold decision, never a midpoint.
   - for `boundary_graph`, each limit that ends the route, the turn limit, a
     route behind the car, a route onto a boundary and a dead end near the car
 - `test_track_builder_shell` (gtest) covers the parameters (names, defaults,
-  overrides and rejections), the message decoding and encoding, NaN cones and
-  the replay trace. Two tests cover the wiring:
+  overrides and rejections), the message decoding and encoding, NaN cones, a
+  step of the system clock and the replay trace. Two tests cover the wiring:
   - `GivesEachParameterToTheCore` changes one core parameter at a time. The
     path must change as the core's path does.
   - `PublishesTheCenterlineFromTopicsOnTheTimer` sends a latched cone map,

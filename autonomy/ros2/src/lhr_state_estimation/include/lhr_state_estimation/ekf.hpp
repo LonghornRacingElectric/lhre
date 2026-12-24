@@ -63,6 +63,12 @@ private:
   Covariance covariance_;
 };
 
+// The limit that ekf_node gives to EkfConfig::max_interval_s. safety_node trips
+// ODOM_STALE after 0.25 s without odometry or without a tick of its own. So a
+// refused interval always comes with a fault, also when the whole computer stood
+// still. An interval under the limit is a late tick, and the car did drive it.
+inline constexpr double kMaxIntervalS = 0.5;
+
 // The process terms (sigma_accel in m/s^2, sigma_yaw_accel in rad/s^2) say how
 // well the model holds between corrections: a larger one trusts it less. The
 // measurement terms are the sensors' variances, in (m/s)^2 and (rad/s)^2.
@@ -79,6 +85,9 @@ struct EkfConfig
   double init_y = 0.0;
   double init_yaw = 0.0;
   bool await_initial_pose = false;
+  // The longest interval (s) that one tick predicts over. The default has no
+  // limit.
+  double max_interval_s = std::numeric_limits<double>::infinity();
 };
 
 struct EkfEstimate
@@ -105,7 +114,12 @@ public:
   void imu(double accel_x, double yaw_rate);
   void wheels(double rear_left_rad_s, double rear_right_rad_s);
   // Predict to stamp_ns. Returns nothing while the core waits for its pose.
+  // An interval that is negative or over max_interval_s is not the car's
+  // motion: the clock jumped, or the node stood still. Such a tick keeps the
+  // whole state, and the next interval starts at stamp_ns.
   std::optional<EkfEstimate> tick(std::int64_t stamp_ns);
+  // Whether the last tick refused its interval.
+  bool interval_refused() const { return interval_refused_; }
 
   const VehicleEkf::State & state() const { return filter_.state(); }
   const VehicleEkf::Covariance & covariance() const { return filter_.covariance(); }
@@ -116,6 +130,7 @@ private:
   std::int64_t last_predict_ns_;
   double accel_x_ = 0.0;
   bool awaiting_init_;
+  bool interval_refused_ = false;
 };
 
 }  // namespace lhr_state_estimation

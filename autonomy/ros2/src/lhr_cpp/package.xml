@@ -3,7 +3,7 @@
 <package format="3">
   <name>lhr_cpp</name>
   <version>0.0.0</version>
-  <description>Shared CMake helpers, the parity and timing harnesses and the component starter for autonomy C++ nodes (ADR-020).</description>
+  <description>Shared CMake helpers, the node clock, the parity and timing harnesses and the component starter for autonomy C++ nodes (ADR-020).</description>
   <maintainer email="gray@todo.todo">gray</maintainer>
   <license>MIT</license>
 

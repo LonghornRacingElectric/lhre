@@ -22,15 +22,19 @@ install(TARGETS lhr_cpp_component LIBRARY DESTINATION ${_python_dir})
 install(PROGRAMS scripts/parity.py DESTINATION lib/${PROJECT_NAME} RENAME parity)
 install(PROGRAMS scripts/timing.py DESTINATION lib/${PROJECT_NAME} RENAME timing)
 
+# The clock of every shell's timers and ages. lhr_add_shell links it.
+add_library(node_clock STATIC src/node_clock.cpp)
 # The warning about a second publisher, for the shells that read a command topic.
 add_library(publisher_watch STATIC src/publisher_watch.cpp)
-target_include_directories(publisher_watch PUBLIC
-  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
-target_link_libraries(publisher_watch PUBLIC rclcpp::rclcpp)
-_lhr_apply_flags(publisher_watch)
+foreach(_library node_clock publisher_watch)
+  target_include_directories(${_library} PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
+  target_link_libraries(${_library} PUBLIC rclcpp::rclcpp)
+  _lhr_apply_flags(${_library})
+endforeach()
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
-install(TARGETS publisher_watch EXPORT ${PROJECT_NAME}Targets
+install(TARGETS node_clock publisher_watch EXPORT ${PROJECT_NAME}Targets
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin)
@@ -66,6 +70,7 @@ if(BUILD_TESTING)
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 300
     ENV LHR_CPP_COMPONENT_FIXTURE=$<TARGET_FILE:component_fixture>)
 
+  lhr_add_gtest(test_node_clock SOURCES test/test_node_clock.cpp LINK node_clock)
   lhr_add_gtest(test_publisher_watch SOURCES test/test_publisher_watch.cpp
     LINK publisher_watch ${std_msgs_TARGETS})
 

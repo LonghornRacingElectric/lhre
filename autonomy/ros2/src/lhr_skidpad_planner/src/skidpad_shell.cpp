@@ -8,6 +8,7 @@
 #include <geometry_msgs/msg/point.hpp>
 #include <numbers>
 #include <rclcpp_components/register_node_macro.hpp>
+#include <utility>
 #include <visualization_msgs/msg/marker.hpp>
 
 #include "lhr_vehicle/vehicle.hpp"
@@ -87,8 +88,10 @@ visualization_msgs::msg::MarkerArray layout_markers(
   return markers;
 }
 
-SkidpadShell::SkidpadShell(const rclcpp::NodeOptions & options)
+SkidpadShell::SkidpadShell(
+  const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock)
 : rclcpp::Node("skidpad_planner", options),
+  clock_(*this, std::move(steady_clock)),
   trace_replay_lineage_(declare_parameter("trace_replay_lineage", false))
 {
   const PlannerConfig defaults;
@@ -143,8 +146,8 @@ SkidpadShell::SkidpadShell(const rclcpp::NodeOptions & options)
   emergency_pub_ = create_publisher<std_msgs::msg::Bool>("/lhr/mission/emergency", 10);
 
   using namespace std::chrono_literals;
-  tick_timer_ = create_timer(50ms, [this]() { tick(); });
-  report_timer_ = create_timer(5s, [this]() { report(); });
+  tick_timer_ = clock_.create_timer(50ms, [this]() { tick(); });
+  report_timer_ = clock_.create_timer(5s, [this]() { report(); });
 }
 
 std::vector<std::string> SkidpadShell::subscribed_topics() const
@@ -160,7 +163,7 @@ std::vector<std::string> SkidpadShell::subscribed_topics() const
 void SkidpadShell::on_odometry(const nav_msgs::msg::Odometry::ConstSharedPtr & message)
 {
   if (const auto pose = decode_odometry(*message)) {
-    core_->odom(*pose, static_cast<double>(get_clock()->now().nanoseconds()) * 1e-9);
+    core_->odom(*pose, clock_.now().elapsed_s());
   }
 }
 
@@ -188,8 +191,8 @@ void SkidpadShell::on_colors(const visualization_msgs::msg::MarkerArray::ConstSh
 
 Tick SkidpadShell::tick()
 {
-  const auto now = get_clock()->now();
-  auto result = core_->tick(static_cast<double>(now.nanoseconds()) * 1e-9);
+  const auto now = clock_.now();
+  auto result = core_->tick(now.elapsed_s());
   if (result.new_fault) {
     RCLCPP_ERROR(get_logger(), "Skidpad planner fault: %s", core_->fault().c_str());
   }
@@ -201,7 +204,7 @@ Tick SkidpadShell::tick()
   }
   nav_msgs::msg::Path path;
   path.header.frame_id = "map";
-  path.header.stamp = now;
+  path.header.stamp = now.stamp;
   path.poses.reserve(result.path.size());
   for (const auto & point : result.path) {
     auto & pose = path.poses.emplace_back();
@@ -214,7 +217,7 @@ Tick SkidpadShell::tick()
   if (trace_replay_lineage_ && !path.poses.empty()) {
     RCLCPP_INFO(
       get_logger(), "LHR_HEADROOM_PATH map_ns=%" PRId64 " path_ns=%" PRId64, layout_map_stamp_ns_,
-      now.nanoseconds());
+      now.stamp.nanoseconds());
   }
   std_msgs::msg::String status;
   status.data = result.status_json;

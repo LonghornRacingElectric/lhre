@@ -149,7 +149,7 @@ Eigen::Vector2d difference(const Cone & first, const Cone & second)
 
 }  // namespace
 
-int update_cone_map(
+std::vector<std::optional<std::size_t>> match_detections(
   const std::vector<Point2> & detections, std::vector<Cone> & cone_map, double radius)
 {
   const double radius_sq = radius * radius;
@@ -167,10 +167,10 @@ int update_cone_map(
   // Resolve the closest pairs first. Association is then independent of the map insertion
   // order, and one cone cannot take two detections from the same scan.
   std::sort(candidates.begin(), candidates.end());
-  std::vector<bool> matched_detections(detections.size());
+  std::vector<std::optional<std::size_t>> matches(detections.size());
   std::vector<bool> matched_cones(cone_map.size());
   for (const auto & [distance, detection, cone] : candidates) {
-    if (matched_detections[detection] || matched_cones[cone]) {
+    if (matches[detection] || matched_cones[cone]) {
       continue;
     }
     auto & entry = cone_map[cone];
@@ -178,12 +178,19 @@ int update_cone_map(
     entry[0] = (entry[0] * count + detections[detection][0]) / (count + 1.);
     entry[1] = (entry[1] * count + detections[detection][1]) / (count + 1.);
     entry[2] = count + 1.;
-    matched_detections[detection] = true;
+    matches[detection] = cone;
     matched_cones[cone] = true;
   }
+  return matches;
+}
+
+int update_cone_map(
+  const std::vector<Point2> & detections, std::vector<Cone> & cone_map, double radius)
+{
+  const auto matches = match_detections(detections, cone_map, radius);
   int added = 0;
   for (std::size_t index = 0; index < detections.size(); ++index) {
-    if (!matched_detections[index]) {
+    if (!matches[index]) {
       cone_map.push_back({detections[index][0], detections[index][1], 1.});
       ++added;
     }
@@ -343,6 +350,17 @@ const std::vector<int> & StableSideLabels::update(const std::vector<int> & propo
     }
   }
   return labels_;
+}
+
+void StableSideLabels::erase(std::size_t index)
+{
+  // A cone that labels() has not counted yet has no state here.
+  if (index < labels_.size()) {
+    const auto offset = static_cast<std::ptrdiff_t>(index);
+    labels_.erase(labels_.begin() + offset);
+    pending_.erase(pending_.begin() + offset);
+    counts_.erase(counts_.begin() + offset);
+  }
 }
 
 }  // namespace lhr_perception_common

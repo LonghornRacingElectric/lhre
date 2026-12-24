@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -23,6 +24,14 @@ TEST(ConeMap, NearestMatchAndOneUsePerScan)
   EXPECT_DOUBLE_EQ(cones[0][0], -.025);
   EXPECT_DOUBLE_EQ(cones[1][0], .95);
   EXPECT_EQ(cones[2], (Cone{.4, 0., 1.}));
+}
+
+TEST(ConeMap, MatchGivesTheConeOfEachDetectionAndAddsNone)
+{
+  std::vector<Cone> cones{{0., 0., 1.}, {5., 0., 1.}};
+  const auto matches = match_detections({{9., 0.}, {5.2, 0.}, {.2, 0.}}, cones, 1.);
+  EXPECT_EQ(matches, (std::vector<std::optional<std::size_t>>{std::nullopt, 1U, 0U}));
+  EXPECT_EQ(cones, (std::vector<Cone>{{.1, 0., 2.}, {5.1, 0., 2.}}));
 }
 
 TEST(ConeMap, RadiusIsStrictAndTiesUseIndices)
@@ -91,6 +100,19 @@ TEST(StableLabels, ConfirmationReversalResetAndGrowth)
   EXPECT_EQ(labels.update({-1}), (std::vector<int>{-1}));
   EXPECT_EQ(labels.labels(2), (std::vector<int>{-1, 0}));
   EXPECT_THROW(labels.labels(1), std::invalid_argument);
+}
+
+TEST(StableLabels, AnErasedConeTakesItsLabelAndItsVotesWithIt)
+{
+  StableSideLabels labels(2);
+  labels.update({1, -1, 0});
+  EXPECT_EQ(labels.update({1, -1, 1}), (std::vector<int>{1, -1, 0}));
+  labels.erase(0);
+  // The second cone keeps its label at its new index, and the third keeps its one vote.
+  EXPECT_EQ(labels.labels(2), (std::vector<int>{-1, 0}));
+  EXPECT_EQ(labels.update({-1, 1}), (std::vector<int>{-1, 1}));
+  // A new cone at the end starts with no votes.
+  EXPECT_EQ(labels.update({-1, 1, 1}), (std::vector<int>{-1, 1, 0}));
 }
 
 TEST(RigidTransform, RotatesTranslatesAndNormalizes)
