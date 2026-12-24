@@ -35,9 +35,10 @@ class Config:
     max_age_ms: int
     settle_ms: int = 2000  # how long a link must be fresh before an ARM
     go_ms: int = 5000  # the car must start to drive in this time after a GO
+    ready_ms: int = 5000  # how long the car must be READY before a GO (DD.3.2)
 
     def __post_init__(self):
-        for name in ('max_age_ms', 'settle_ms', 'go_ms'):
+        for name in ('max_age_ms', 'settle_ms', 'go_ms', 'ready_ms'):
             value = getattr(self, name)
             if type(value) is not int or not 0 < value <= 10_000:
                 raise ValueError(f'{name} must be a whole number from 1 to 10000, not {value!r}')
@@ -96,6 +97,7 @@ class Checker:
         self._drives = False  # the last mission that the car reported was DRIVING
         self._may_drive = False  # a phone gave Go, and it is not used up
         self._go_ns = None  # the time of a Go that did not start a drive yet
+        self._ready_ns = None  # the first READY since another report or silence
         self._must_stay_closed = False  # the relay did close, or there is a Go
         self._log_state(None)
 
@@ -152,6 +154,7 @@ class Checker:
             for phone in self._phones.values():
                 phone.proof_ns = phone.steady_ns = phone.arrival_ns = None
             self._drops.clear()
+            self._ready_ns = None
             self._latch(Reason.CLOCK, None)
         self._now = now_ns
         while self._challenges and now_ns - self._challenges[0][1] > self._max_age_ns:
@@ -169,6 +172,12 @@ class Checker:
             # still arrive for a moment. Any other report uses up the Go.
             if not self._drives and (drove or self.car.mission != Mission.READY):
                 self._may_drive = False
+        # A latch and an Arm change nothing here. Silence does: the car can enter
+        # READY again in it.
+        if self.car.mission != Mission.READY:
+            self._ready_ns = None
+        elif self._ready_ns is None:
+            self._ready_ns = now_ns
         if self._drives:
             self._go_ns = None
             if not self._may_drive and self._state != State.STOPPED:
@@ -276,7 +285,8 @@ class Checker:
             return Refusal.STALE
         if packet.epoch != self._epoch:
             return Refusal.EPOCH
-        if self.car.mission != Mission.READY:
+        if (self._ready_ns is None
+                or self._now - self._ready_ns < self.config.ready_ms * MS):
             return Refusal.NOT_READY  # also when the mission is unknown
         if self.car.relay == Relay.OPEN:
             # The brakes hold the car. It would start when the relay closes.

@@ -13,10 +13,11 @@ It is a second reading of the protocol page and shares no code with checker.py.
     current epoch, steady link, a car whose last report is not DRIVING, and a
     relay that does not read closed.
 4.  GO: only a valid Go gives go: active phone, fresh challenge, current epoch,
-    car ready, and a relay that does not read open. There is no way from STOPPED
-    to GO in one step. A car that drives in ARMED latches. So does a car that
-    drives in GO, unless it is the one drive that follows the READY of that Go.
-    That drive must start at most go_ms after the Go, or the car latches.
+    a car that reported READY and nothing else for ready_ms, and a relay that does
+    not read open. Silence is something else. There is no way from STOPPED to GO in
+    one step. A car that drives in ARMED latches. So does a car that drives in GO,
+    unless it is the one drive that follows the READY of that Go. That drive must
+    start at most go_ms after the Go, or the car latches.
 5.  STOP: each new Stop from a paired phone latches at once, whatever its age.
     A copy of a Stop that is already done changes nothing.
 6.  SEEN: an Arm releases only a stop that was on the screen at the press, and
@@ -73,6 +74,7 @@ class Monitor:
         self.limit = checker.config.max_age_ms * MS
         self.settle = checker.config.settle_ms * MS
         self.patience = checker.config.go_ms * MS
+        self.hold = checker.config.ready_ms * MS
         self.issued = {}  # challenge -> first reply that carried it
         self.fresh = {name: [] for name in ids}  # (arrival, issue) of fresh packets
         self.stops = {}  # (name, session) -> newest action
@@ -82,6 +84,7 @@ class Monitor:
         self.proof = None
         self.sent = None  # true time of the newest packet of the active phone
         self.reported = None  # the last mission that was not UNKNOWN
+        self.missions = []  # (time, mission) of each change, UNKNOWN too
         self.go = None  # when the checker took the Go
         self.run = []  # what the car did since the Go, without UNKNOWN and repeats
         self.relays = []  # what the relay did since the Arm, without UNKNOWN and repeats
@@ -136,6 +139,7 @@ class Monitor:
             self.issued.clear()
             for arrivals in self.fresh.values():
                 arrivals.clear()
+            self.missions.clear()
             self._latch(Reason.CLOCK, true=true)
         elif self.active and now - self.proof > self.limit:
             self._latch(Reason.LINK_LOST, lost=self.active, true=true)
@@ -146,6 +150,8 @@ class Monitor:
                       else 'unused go')
             self._latch(Reason.GO_UNUSED, true=true)
         mission = self.checker.car.mission
+        if not self.missions or self.missions[-1][1] != mission:
+            self.missions.append((now, mission))
         if mission != Mission.UNKNOWN:
             self.reported = mission
             if self.run[-1:] != [mission]:
@@ -203,7 +209,7 @@ class Monitor:
             self.note('armed')
         elif (packet.kind == Kind.GO and state == State.ARMED and current
                 and packet.name == self.active and car.mission == Mission.READY
-                and car.relay in (Relay.UNKNOWN, Relay.CLOSED)):
+                and car.relay in (Relay.UNKNOWN, Relay.CLOSED) and self._ready_long()):
             assert packet.seen is None or packet.seen >= self.changed, 'SEEN: go'
             self.expect = (State.GO, reason, (epoch + 1) % 2**32)
             self.changed = true
@@ -212,7 +218,19 @@ class Monitor:
             self.note('go')
         elif packet.kind in (Kind.ARM, Kind.GO):
             self.note(f'no {packet.kind.name}')
+            if (packet.kind == Kind.GO and state == State.ARMED and current
+                    and packet.name == self.active and car.mission == Mission.READY
+                    and not self._ready_long()):
+                self.note('early go')
         self.true = true
+
+    def _ready_long(self):
+        """Return whether the car was READY, as far as anybody saw, for the whole time."""
+        since = self.now - self.hold
+        # The mission at the start of that time, and each one in it.
+        before = [mission for time, mission in self.missions if time <= since][-1:]
+        during = [mission for time, mission in self.missions if time > since]
+        return bool(before) and {*before, *during} == {Mission.READY}
 
     def _steady(self, name):
         """Return whether the newest answer was fresh at each moment of the settle time."""
@@ -286,6 +304,8 @@ class Monitor:
             worked = name == self.active and status.state >= wanted
             assert (status.refusal == 0) == worked, 'STATUS: wrong refusal'
         # The operator acts on these, so they must be true.
+        if status.refusal == Refusal.NOT_READY:
+            assert not self._ready_long(), 'STATUS: the car was ready for long enough'
         if status.refusal == Refusal.DRIVING:
             assert self.reported == Mission.DRIVING, 'STATUS: the car does not drive'
         if status.refusal == Refusal.RELAY_CLOSED:

@@ -80,7 +80,7 @@ def test_the_page_has_the_same_codes(enum):
                 or f'{code.value} {code.name.lower()}' in text), code
 
 
-@pytest.mark.parametrize('name', ['settle_ms', 'go_ms'])
+@pytest.mark.parametrize('name', ['settle_ms', 'go_ms', 'ready_ms'])
 def test_the_page_has_the_same_defaults(name):
     value = getattr(checker.Config(max_age_ms=1), name)
     assert f'`{name}` ({value:,} ms)' in PAGE.read_text(encoding='utf-8')

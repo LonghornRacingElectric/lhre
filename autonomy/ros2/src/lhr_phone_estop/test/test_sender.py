@@ -46,7 +46,7 @@ class Link:
     """A sender, a checker and a clock that moves 2 ms in each step."""
 
     def __init__(self, script):
-        self.bench = Bench()
+        self.bench = Bench(ready_ms=5000)  # the default, which the app counts too
         self.bevo, self.phone = Wire(BEVO), Wire(PHONE)
         self.bevo.join(self.phone)
         self.now = 0
@@ -57,6 +57,7 @@ class Link:
 
     def run(self, seconds=200):
         states = []
+        self.times = []  # when each state came, in ms
         while self.now < seconds * 1000 * MS and self.sender.tick(self.now):
             udp.pump(self.bevo, self.bench.checker, lambda: self.now)
             decision = self.bench.checker.poll(self.now)
@@ -65,18 +66,28 @@ class Link:
                 mission=Mission.READY if decision.feed else Mission.OFF)
             if not states or states[-1] != (decision.state, decision.reason):
                 states.append((decision.state, decision.reason))
+                self.times.append(self.now / MS)
             self.now += 2 * MS
         return states
 
 
 def test_a_script_drives_the_whole_story():
-    link = Link('until can-arm, arm, until ready, go, until go, wait 1, stop, until stopped, '
+    link = Link('until can-arm, arm, until can-go, go, until go, wait 1, stop, until stopped, '
                 'until can-arm, arm, until armed, drop 0.5, until stopped')
     assert link.run() == [
         (State.STOPPED, Reason.BOOT), (State.ARMED, Reason.BOOT), (State.GO, Reason.BOOT),
         (State.STOPPED, Reason.STOP), (State.ARMED, Reason.STOP),
         (State.STOPPED, Reason.LINK_LOST)]
     assert link.sender.error is None
+    # The car gets READY one step after the Arm.
+    assert 5000 <= link.times[2] - link.times[1] <= 5100
+
+
+def test_a_go_before_the_end_of_the_time_in_ready_is_an_error():
+    link = Link('until can-arm, arm, until armed, wait 1.5, go')
+    link.run()
+    assert link.sender.error == (
+        'the app does not offer "go": ARMED | this phone has control | mission READY | Go in 4 s')
 
 
 def test_a_press_that_the_app_does_not_offer_is_an_error():

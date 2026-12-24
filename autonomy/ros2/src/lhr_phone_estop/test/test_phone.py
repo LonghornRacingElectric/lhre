@@ -4,6 +4,7 @@ import dataclasses
 
 from estop_bench import Bench, Key, MS
 from lhr_phone_estop import phone
+from lhr_phone_estop.checker import Config
 from lhr_phone_estop.packets import (
     Bad, BadPacket, Car, FLAG_ACTIVE, FLAG_CAN_ARM, Kind, Mission, NO_CHALLENGE,
     parse_phone, parse_status, Reason, Refusal, Relay, State)
@@ -22,7 +23,8 @@ class Pair:
 
     def start(self, name, session=77):
         key = Key(name)
-        return PhoneApp(key.sign, key.id, session, int(self.now * MS))
+        return PhoneApp(key.sign, key.id, session, int(self.now * MS),
+                        self.bench.checker.config.ready_ms)
 
     def exchange(self):
         """Send one packet and give the app the answer. Return the packet."""
@@ -78,7 +80,7 @@ def test_arm_go_and_stop():
     assert 'ARMED | this phone has control' in pair.screen()
     assert not pair.app.press_go(int(pair.now * MS))  # the car is not READY
     pair.car(Mission.READY)
-    pair.exchange()
+    pair.run(100)
     assert pair.app.press_go(int(pair.now * MS))
     assert pair.exchange().kind == Kind.GO
     assert pair.app.mode == Mode.HOLDING
@@ -262,7 +264,7 @@ def test_go_is_not_offered_while_the_relay_reads_open(relay):
     pair = Pair()
     pair.arm()
     pair.car(Mission.READY, relay)
-    pair.exchange()
+    pair.run(100)
     assert pair.app.press_go(int(pair.now * MS)) is (relay != Relay.OPEN)
 
 
@@ -325,7 +327,7 @@ def test_an_app_that_does_not_know_a_refusal_ends_stopped(monkeypatch, press, re
     else:
         pair.arm()
         pair.car(Mission.READY)
-        pair.exchange()
+        pair.run(100)
         assert pair.app.press_go(int(pair.now * MS))
         pair.car(Mission.READY, Relay.OPEN)
     # It drops the answers, so it returns an old challenge until that is too old.
@@ -384,9 +386,114 @@ def test_go_is_offered_only_when_the_car_is_ready():
     for mission in Mission:
         if mission != Mission.DRIVING:  # that latches: nobody gave a Go
             pair.car(mission)
-            pair.exchange()
+            pair.run(100)
             assert pair.app.press_go(int(pair.now * MS)) is (mission == Mission.READY)
             pair.exchange()
+
+
+# ----------------------------------------------------------------------
+# The time in READY before a Go
+# ----------------------------------------------------------------------
+READY_MS = 5000
+
+
+def _first_ready(pair):
+    """Let the car get READY. Return the time of the first status that shows it, in ms."""
+    pair.car(Mission.READY)
+    pair.exchange()
+    return pair.now
+
+
+def test_the_app_and_the_checker_have_the_same_time():
+    # A status does not carry the time, so the app has it as a fixed number.
+    app = PhoneApp(None, b'', 1, 0)
+    assert app.ready_ms == Config(300).ready_ms == READY_MS
+
+
+def test_the_app_counts_the_time_in_ready_down():
+    pair = Pair(ready_ms=READY_MS)
+    pair.arm()
+    start = _first_ready(pair)
+    for after, seconds in ((0, 5), (1, 5), (1000, 4), (1001, 4), (4000, 1), (4999, 1)):
+        pair.run(start + after - pair.now)
+        assert pair.screen() == (
+            f'ARMED | this phone has control | mission READY | Go in {seconds} s'), after
+        assert not pair.app.press_go(int(pair.now * MS))
+    pair.run(1)
+    assert pair.screen() == 'ARMED | this phone has control | mission READY'
+    assert pair.app.press_go(int(pair.now * MS))
+    pair.exchange()  # BEVO saw READY no later than the app, so it accepts this Go
+    assert (pair.headline(), pair.app.message) == ('GO', '')
+
+
+@pytest.mark.parametrize('between', ['mission', 'silent car', 'no link'])
+def test_the_app_starts_the_time_in_ready_again(between):
+    pair = Pair(ready_ms=READY_MS)
+    _first_ready(pair)
+    pair.run(READY_MS)
+    if between == 'no link':
+        # The app does not know what the car did in the last 0.4 s.
+        pair.link = False
+        pair.run(400)
+        pair.link = True
+    else:
+        pair.car(Mission.OFF if between == 'mission' else Mission.UNKNOWN)
+        pair.exchange()
+    start = _first_ready(pair)
+    pair.arm()
+    pair.run(start + READY_MS - 1 - pair.now)
+    assert pair.screen().endswith('mission READY | Go in 1 s')
+    assert not pair.app.press_go(int(pair.now * MS))
+    pair.run(1)
+    assert pair.app.press_go(int(pair.now * MS))
+
+
+def test_an_arm_after_the_time_in_ready_needs_no_second_wait():
+    pair = Pair(ready_ms=READY_MS)
+    _first_ready(pair)
+    pair.run(READY_MS)
+    assert 'Go in' not in pair.screen()  # nobody armed the car
+    assert pair.app.slide_arm(int(pair.now * MS))
+    pair.exchange()
+    assert pair.app.press_go(int(pair.now * MS))
+    pair.exchange()
+    assert pair.headline() == 'GO'
+
+
+def test_the_app_shows_the_time_only_while_nothing_else_is_missing():
+    pair = Pair(ready_ms=READY_MS)
+    _first_ready(pair)
+    assert 'Go in' not in pair.screen()
+    pair.arm()
+    assert 'Go in' in pair.screen()
+    pair.car(Mission.READY, Relay.OPEN)
+    pair.exchange()
+    assert 'Go in' not in pair.screen()  # the end of the time would not bring a Go
+    pair.car(Mission.READY, Relay.CLOSED)
+    pair.exchange()
+    assert 'Go in' in pair.screen()
+    pair.link = False
+    pair.run(400)
+    assert 'Go in' not in pair.screen()
+
+
+def test_a_break_that_no_status_showed_is_refused_by_bevo():
+    pair = Pair(ready_ms=READY_MS)
+    pair.arm()
+    start = _first_ready(pair)
+    pair.run(1010)
+    for mission in (Mission.OFF, Mission.READY):  # both between two packets
+        pair.car(mission)
+        pair.bench.poll(pair.now)
+    pair.run(start + READY_MS - pair.now)
+    assert pair.app.press_go(int(pair.now * MS))
+    pair.exchange()
+    assert pair.app.message == 'GO refused: NOT_READY'
+    assert (pair.app.mode, pair.headline()) == (Mode.HOLDING, 'ARMED')
+    pair.run(1100)
+    assert pair.app.press_go(int(pair.now * MS))
+    pair.exchange()
+    assert pair.headline() == 'GO'
 
 
 def test_the_feed_is_over_only_for_the_phone_that_had_control():

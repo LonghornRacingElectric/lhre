@@ -147,8 +147,8 @@ on BEVO, so the app needs no list of phones.
 `refusal` is 0 `NONE`, 1 `STALE` (old or unknown challenge) or 2 `EPOCH` (the
 state changed since the operator pressed). It is 3 `NOT_STEADY` while the link
 is too new. It can also be 4 `OTHER_PHONE` (another phone holds the car), 5 `NOT_ARMED` or
-6 `NOT_READY` (the car does not report `READY`). Code 7 `STOP_HELD` is
-reserved for a [stricter rule](#who-may-release-a-stop). Code 8 `DRIVING` refuses
+6 `NOT_READY` (the car does not report `READY`, or not
+[for long enough](#the-time-in-ready-before-a-go)). Code 7 `STOP_HELD` is reserved for a [stricter rule](#who-may-release-a-stop). Code 8 `DRIVING` refuses
 an Arm while the car [still drives](#a-car-that-drives-without-a-go). Code 9
 `RELAY_CLOSED` refuses an Arm while the relay
 [reads closed](#a-relay-that-does-not-open). Code 10 `RELAY_OPEN` refuses a Go
@@ -299,7 +299,7 @@ BEVO starts in `STOPPED`. `STOPPED` is the latch.
 | `GO` | The relay reads open | | `STOPPED`, `RELAY_OPENED` |
 | `GO` | More than `go_ms` (5,000 ms) since the Go | The car [did not report `DRIVING`](#a-go-that-starts-no-drive) after the Go | `STOPPED`, `GO_UNUSED` |
 | `STOPPED` | `ARM` from any paired phone **(c)** | Fresh challenge, current epoch, steady link, the car's last report is not `DRIVING`, and the relay does not read closed | `ARMED`. The sender is the active phone |
-| `ARMED` | `GO` from the active phone **(b)** | Fresh challenge, current epoch, car reports `READY`, and the relay does not read open | `GO` |
+| `ARMED` | `GO` from the active phone **(b)** | Fresh challenge, current epoch, the car reports `READY` for at least [`ready_ms` (5,000 ms)](#the-time-in-ready-before-a-go), and the relay does not read open | `GO` |
 | any | Anything else | | No change |
 
 - **Two causes at one moment.** BEVO gives the first reason of this list that
@@ -378,6 +378,34 @@ These cases look similar:
 | A person sends Go from a terminal while a phone has the car armed | `NO_GO`. This is correct, because only the active phone gives Go **(b)** |
 | The car never reported a mission | Arm works, and none of the three checks does. This is the car until the CAN message exists |
 
+## The time in `READY` before a Go
+
+The rules allow a Go only after at least 5 s in Ready (DD.3.2). `mission_manager` does
+not check that for a Go. So BEVO accepts a Go only if the car reported `READY`, and no
+other mission, for at least `ready_ms`. The default is 5,000 ms. Do not use a smaller
+value on the car. Before that time, BEVO refuses the Go with `NOT_READY`, and the state
+stays `ARMED`.
+
+- **The time starts at the first `READY` that BEVO gets.** A report of another mission
+  ends it.
+- **Silence ends it too.** When the mission becomes unknown, the time starts again at the
+  next `READY`. The rule is about the car, but BEVO cannot know what the car did in the
+  silence.
+- **An Arm or a Stop does not start it again**, because the rule is about the car. If the
+  car was `READY` for long enough, a Go can follow the Arm at once.
+- **After a restart, or when BEVO's clock goes back, the time starts again.**
+- **BEVO's 5 s end after the 5 s of the car.** BEVO gets `READY` later than
+  `mission_manager` enters it, and the Go needs more time to come to the Orin. So a later
+  check of the 5 s in `mission_manager` never holds a Go that BEVO accepted, and it cannot
+  use up [`go_ms`](#a-go-that-starts-no-drive). This is true only if BEVO gets
+  [each report](#who-builds-what). A break in `READY` that BEVO misses does not start its
+  time again.
+- **A slow simulation is different.** There, the checker counts real time, and
+  `mission_manager` counts sim time. At 0.5 times real time, the car has only 2.5 s in
+  `READY` when the checker accepts the Go. A check in `mission_manager` would then hold
+  the Go for 5 s of real time, which is all of `go_ms`. Solve this before you add that
+  check.
+
 ## A Go that starts no drive
 
 A Go is for a start now. If the Orin loses the Go, the car stands still, and a person
@@ -395,10 +423,9 @@ does not, BEVO latches with `GO_UNUSED`. The default of `go_ms` is 5,000 ms.
   add their time in both directions, and they do not exist yet.
 - **In the simulation, the tick runs in sim time.** At 0.1 times real time, one tick
   takes 1 s. That is still 20% of `go_ms`.
-- **Do not add a wait after the Go.** The rules ask for 5 s in Ready before the Go
-  (DD.3.2). `mission_manager` does not check that yet. If it holds an early Go until the
-  5 s are over, that wait can use all of `go_ms`. If it ignores an early Go, the car
-  latches `GO_UNUSED`. So check the 5 s before BEVO accepts the Go.
+- **Do not add a wait after the Go.** `go_ms` starts when BEVO accepts the Go, so a wait
+  on the Orin uses part of it. The 5 s in Ready are not a reason for a wait. BEVO checks
+  them [before it accepts the Go](#the-time-in-ready-before-a-go).
 
 ## A relay that does not open
 
@@ -464,7 +491,7 @@ A false stop is annoying. A missed stop is dangerous. So the checks differ:
 | Active phone | **not needed** | | needed |
 | The car's last report is not `DRIVING` | **not needed** | needed | |
 | The relay does not read closed | **not needed** | needed | |
-| Car reports `READY` | | | needed |
+| The car reports `READY` for at least `ready_ms` | **not needed** | | needed |
 | The relay does not read open | **not needed** | | needed |
 
 - **An old Stop stops the car.** A Stop that waited 6 s in a queue is still a
@@ -519,6 +546,7 @@ later change needs no new layout.
 | Revoked key, or a phone that was never paired | Dropped, no reply, counted in the log. Its screen shows `NO LINK` |
 | `mission_manager` missed the Stop, or it stopped after `DRIVING` | The relay is open. Each Arm gets `DRIVING` until the car reports another mission |
 | The relay or the timer failed, and the relay stays closed after a Stop | No feed. Each Arm gets `RELAY_CLOSED` while the relay reads closed. The app shows `STOPPING`, then the [warning](#the-headline-after-a-stop) |
+| A Go before the car was `READY` for 5 s | `NOT_READY`. The car stays armed, and a later press of Go works |
 | The Orin did not get the Go, or it is silent after the Go | `GO_UNUSED` after `go_ms`. The car stays stopped until a new Arm |
 | The relay opens in `ARMED` or `GO`, and closes again | `RELAY_OPENED`. The car stays stopped until a new Arm |
 | Unknown version or kind, wrong length, `reserved` not 0 | Dropped, no reply, counted in the log |
@@ -631,7 +659,16 @@ Stop. The last good list stays on BEVO's disk.
   of that screen, not a newer one **(c)**.
 - For a slide or a long press, take the epoch when the finger lands. If the state
   changes before the end of the gesture, send nothing and say so.
-- Offer Go only when the car reports `READY` and the relay does not read open.
+- Offer Go only when the car reports `READY` for at least 5 s and the relay does not
+  read open.
+  - Count the 5 s on the phone, from the first status with `READY`. The status does not
+    carry `ready_ms`. If BEVO uses a longer time, change the app also.
+  - Until then, show the time that is left, rounded up. For example: `Go in 3 s`.
+  - Start the count again when a status shows another mission, and after `NO LINK`. An
+    Arm does not start it again.
+  - The phone sees `READY` after BEVO, so a Go from the app is not early. The only
+    exception is a new start of BEVO's time that no status showed. BEVO then refuses the
+    Go with `NOT_READY`. Show that, and offer Go again.
 - In `ARMED` and `GO`, show `state_by`, for example `sam HAS CONTROL`. If BEVO
   names this phone but the app does not hold the car, say that this phone gave up
   control. That occurs after a restart of the app.
@@ -758,7 +795,8 @@ The port on BEVO must also obey these rules:
 6. The feed output must be inactive at boot.
 7. Give the checker each report of the mission and the relay, in order, and call it
    after each one. If it misses the report between two drives, it sees only one
-   drive. If it misses an open relay, it does not latch.
+   drive. If it misses an open relay, it does not latch. If it misses a break in
+   `READY`, it accepts a Go too early.
 8. Use a clock that never goes back and that also counts while BEVO sleeps. On Linux
    that is `CLOCK_BOOTTIME`. `CLOCK_MONOTONIC` stops during a sleep. An old proof
    then looks fresh after it, and the feed starts again with no new Arm.

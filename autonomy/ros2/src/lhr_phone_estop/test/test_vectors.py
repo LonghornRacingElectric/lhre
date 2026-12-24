@@ -97,7 +97,8 @@ def test_the_transcript():
         return data
 
     checker = Checker(
-        KEYS, Config(config['max_age_ms'], config['settle_ms'], config['go_ms']),
+        KEYS, Config(config['max_age_ms'], config['settle_ms'], config['go_ms'],
+                     config['ready_ms']),
         config['start_ns'], random_bytes)
     for step in transcript['steps']:
         checker.car = Car(mission=Mission[step['mission']], relay=Relay[step['relay']])

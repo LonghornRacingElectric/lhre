@@ -840,7 +840,7 @@ ros2 run lhr_phone_estop phone_estop_sender new-key ~/estop-keys ana
   phone_estop_keys:=$HOME/estop-keys/phones.txt phone_estop_max_age_ms:=<ms>
 
 ros2 run lhr_phone_estop phone_estop_sender run ~/estop-keys ana --port 47396 \
-  --script "until can-arm, arm, until ready, go, until driving, wait 5, stop, wait 5"
+  --script "until can-arm, arm, until can-go, go, until driving, wait 5, stop, wait 5"
 ```
 
 The first Arm needs no reset. The mission stays `OFF` until the phone holds the
@@ -865,8 +865,16 @@ example after a trip of `safety_node`, the phone still shows `GO`. Press Stop, s
 the reset, then arm and press Go. If the car starts to drive again with the old Go,
 the checker stops it with `NO_GO`.
 
-The car must change to `DRIVING` at most 5 s after a Go, in real time. If it does not,
-the checker stops it with `GO_UNUSED`. No launch argument changes this time.
+The car must be `READY` for 5 s before a Go, as on the real car. The phone offers Go
+only then, and `until can-go` in the script waits for it. The checker refuses an earlier
+Go with `NOT_READY`. After a Go, the car must change to `DRIVING` in 5 s at most. If it
+does not, the checker stops it with `GO_UNUSED`. No launch argument changes these times.
+
+Both times are real time, but `mission_manager` runs in sim time. So in a slow
+simulation, the car is `READY` for less than 5 s of sim time before the Go.
+`mission_manager` reports 10 times in each second of sim time, and the node takes a
+report that is older than 1 s of real time as unknown. Unknown starts the 5 s again. So a
+simulation at about 0.1 times real time or slower may never offer Go.
 
 The simulation has no relay, so the node reports it as unknown. The checks of the
 relay do nothing here.

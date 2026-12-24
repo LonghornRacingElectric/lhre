@@ -185,16 +185,16 @@ def status_packets(a):
 class Transcript:
     """Drive the checker and write down each input and each output."""
 
-    def __init__(self, a, b, max_age_ms, settle_ms, go_ms):
+    def __init__(self, a, b, max_age_ms, settle_ms, go_ms, ready_ms):
         self.config = {'max_age_ms': max_age_ms, 'settle_ms': settle_ms, 'go_ms': go_ms,
-                       'start_ns': 0}
+                       'ready_ms': ready_ms, 'start_ns': 0}
         self.random = []
         self.steps = []
         self.status = {}  # phone -> its newest status
         self.seq = 0
         self.checker = Checker(
             {'rfc6979': a.public, 'rfc5903': b.public},
-            Config(max_age_ms, settle_ms, go_ms), 0, self._random)
+            Config(max_age_ms, settle_ms, go_ms, ready_ms), 0, self._random)
 
     def _random(self, count):
         # A plain pattern. A real checker needs a secure random source.
@@ -230,7 +230,7 @@ class Transcript:
 
 
 def transcript(a, b):
-    t = Transcript(a, b, max_age_ms=300, settle_ms=200, go_ms=100)
+    t = Transcript(a, b, max_age_ms=300, settle_ms=200, go_ms=100, ready_ms=10)
     t.step(0, 'the checker starts', None)
     t.send(10 * MS, 'first contact: no challenge yet', a, Kind.HELLO)
     t.send(60 * MS, 'the first proof', a, Kind.HELLO)
@@ -281,8 +281,9 @@ def transcript(a, b):
     t.send(1210 * MS, 'the relay closes by itself: the latch stays, and an Arm is refused', a,
            Kind.ARM, action=12, epoch=t.epoch(a) + 1, relay=Relay.CLOSED)
     t.send(1220 * MS, 'a new Arm', a, Kind.ARM, action=13, epoch=t.epoch(a), relay=Relay.OPEN)
+    t.step(1220 * MS, 'the car gets READY', None, mission=Mission.READY)
     t.send(1230 * MS, 'a Go while the relay reads open', a, Kind.GO, action=14,
-           epoch=t.epoch(a), mission=Mission.READY)
+           epoch=t.epoch(a))
     t.send(1240 * MS, 'a Go while the relay is unknown', a, Kind.GO, action=15,
            epoch=t.epoch(a), relay=Relay.UNKNOWN)
     t.step(1250 * MS, 'an open relay after a Go. It never read closed after this Arm', None,
@@ -296,6 +297,35 @@ def transcript(a, b):
     t.step(1370 * MS, 'the Go is exactly go_ms old', None)
     t.step(1370 * MS + 1, 'one nanosecond more, and the car starts now', None,
            mission=Mission.DRIVING)
+    t.send(1380 * MS, 'the car stopped', a, Kind.HELLO, action=17, mission=Mission.OFF,
+           relay=Relay.OPEN)
+    t.send(1390 * MS, 'a new Arm', a, Kind.ARM, action=18, epoch=t.epoch(a))
+    t.send(1400 * MS, 'the car gets READY. The time before a Go starts', a, Kind.HEARTBEAT,
+           action=18, mission=Mission.READY, relay=Relay.CLOSED)
+    t.send(1410 * MS - 1, 'a Go one nanosecond before ready_ms', a, Kind.GO, action=19,
+           epoch=t.epoch(a))
+    t.step(1412 * MS, 'the car reports nothing', None, mission=Mission.UNKNOWN)
+    t.step(1414 * MS, 'the car reports READY again, so the time starts again', None,
+           mission=Mission.READY)
+    t.send(1424 * MS - 1, 'a Go one nanosecond too early again', a, Kind.GO, action=20,
+           epoch=t.epoch(a))
+    t.send(1424 * MS, 'a Go exactly ready_ms after that READY', a, Kind.GO, action=21,
+           epoch=t.epoch(a))
+    t.send(1430 * MS, 'a Stop', a, Kind.STOP, action=22)
+    t.send(1433 * MS, 'a new Arm. The car was READY all the time', a, Kind.ARM, action=23,
+           epoch=t.epoch(a), relay=Relay.OPEN)
+    t.send(1436 * MS, 'so a Go needs no second wait', a, Kind.GO, action=24,
+           epoch=t.epoch(a), relay=Relay.CLOSED)
+    t.send(1450 * MS, 'a Stop, and the car leaves READY', a, Kind.STOP, action=25,
+           mission=Mission.OFF)
+    t.send(1460 * MS, 'the car gets READY while the checker is stopped', a, Kind.HELLO,
+           action=25, mission=Mission.READY, relay=Relay.OPEN)
+    t.send(1465 * MS, 'a new Arm. It does not start the time', a, Kind.ARM, action=26,
+           epoch=t.epoch(a))
+    t.send(1470 * MS - 1, 'a Go one nanosecond too early', a, Kind.GO, action=27,
+           epoch=t.epoch(a), relay=Relay.CLOSED)
+    t.send(1470 * MS, 'a Go exactly ready_ms after READY', a, Kind.GO, action=28,
+           epoch=t.epoch(a))
     return {'config': t.config, 'random': t.random, 'steps': t.steps}
 
 

@@ -47,9 +47,13 @@ if decision.feed:
 
 - `Config` has no default for `max_age_ms`.
   [#200](https://github.com/LonghornRacingElectric/lhre/issues/200) picks it.
-- `settle_ms` (2,000) is the time that a link must be fresh before an Arm. `go_ms`
-  (5,000) is the time that the car has to
+- `settle_ms` (2,000) is the time that a link must be fresh before an Arm. `ready_ms`
+  (5,000) is the time that the car must be
+  [`READY` before a Go](../../../docs/plans/phone-estop-protocol.md#the-time-in-ready-before-a-go).
+  `go_ms` (5,000) is the time that the car has to
   [start after a Go](../../../docs/plans/phone-estop-protocol.md#a-go-that-starts-no-drive).
+- `PhoneApp` counts the time in `READY` too, because a status does not carry it. If you
+  change `ready_ms`, give the app the same number.
 - `now_ns` must come from a monotonic clock that also counts while the computer
   sleeps. If it goes back, the checker latches Stop.
 - Set `checker.car` to the newest state of the car. "Unknown" is the default,
@@ -61,7 +65,8 @@ if decision.feed:
   or [opens again](../../../docs/plans/phone-estop-protocol.md#a-relay-that-opens-while-bevo-feeds).
 - Do not skip a report of the mission or the relay. Set `checker.car` for each one
   and call the checker before you set the next. The report between two drives shows
-  that the second one needs a new Go. An open relay in one report stops the car.
+  that the second one needs a new Go. An open relay in one report stops the car. A
+  break in `READY` starts the time before a Go again.
 - Take the log records from `checker.records` and empty the list. The page has
   [the fields](../../../docs/plans/phone-estop-protocol.md#logs-for-200).
 - The [port rules](../../../docs/plans/phone-estop-protocol.md#who-builds-what)
@@ -99,14 +104,14 @@ ros2 run lhr_phone_estop phone_estop_sender run ~/estop-keys ana --port 47396
 ```
 
 Then type one step in each line, or pass them as
-`--script "until can-arm, arm, until ready, go"`.
+`--script "until can-arm, arm, until can-go, go"`.
 
 | Step | Effect |
 | --- | --- |
-| `arm`, `go`, `stop` | Press the button. `arm` and `go` fail if the app does not offer them now. The app offers `go` only when the car reports `READY` and the relay does not read open |
+| `arm`, `go`, `stop` | Press the button. `arm` and `go` fail if the app does not offer them now. The app offers `go` only when it saw `READY` for 5 s and the relay does not read open. Until then, its screen shows the time that is left |
 | `wait 5` | Continue for 5 s |
 | `drop 3` | Lose all packets in both directions for 3 s |
-| `until ready` | Continue until the status shows it, for 120 s at most. Also `can-arm`, `armed`, `go`, `driving` and `stopped` |
+| `until can-go` | Continue until the app offers Go, for 120 s at most. In the same way, `can-arm`, `armed`, `go`, `driving` and `stopped` wait until the status shows them |
 
 The sender ends after the last step. Its heartbeats end too, so an armed car
 stops. `--log FILE` writes the phone's half of the #200 log.
