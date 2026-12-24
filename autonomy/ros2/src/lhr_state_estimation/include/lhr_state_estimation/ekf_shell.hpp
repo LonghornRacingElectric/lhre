@@ -13,6 +13,7 @@
 #include <tf2_ros/transform_broadcaster.hpp>
 #include <vector>
 
+#include "lhr_cpp/node_clock.hpp"
 #include "lhr_state_estimation/ekf.hpp"
 
 namespace lhr_state_estimation
@@ -31,13 +32,16 @@ nav_msgs::msg::Odometry make_odometry(
 class EkfShell : public rclcpp::Node
 {
 public:
-  explicit EkfShell(const rclcpp::NodeOptions & options);
+  // A test gives its own clock in place of the steady clock (lhr_cpp/node_clock.hpp).
+  explicit EkfShell(
+    const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock = nullptr);
 
 private:
   void on_init_pose(const nav_msgs::msg::Odometry::ConstSharedPtr & msg);
   void on_wheels(const sensor_msgs::msg::JointState::ConstSharedPtr & msg);
   void publish_estimate();
 
+  lhr_cpp::NodeClock clock_;
   std::unique_ptr<EkfCore> core_;
   std::string frame_id_;
   std::string child_frame_id_;

@@ -19,6 +19,7 @@ gap over 0.25 s ends READY (back to OFF) and DRIVING (to EMERGENCY)
 
 | Fault | Trips when | Reads |
 |---|---|---|
+| `CLOCK_STEP` | The system clock moved more than 0.05 s against the steady clock between two ticks ([below](#a-step-of-the-system-clock)) | the clocks of the computer |
 | `ODOM_STALE` | No odometry for `odom_timeout_s` (the EKF or bridge died or hung) | `/lhr/vehicle/odom` |
 | `EKF_DIVERGED` | Any non-finite field, speed over `max_speed_factor` x the car's top speed from `autonomy.yml`, or (once enabled) position standard deviation over `max_position_std_m` | `/lhr/vehicle/odom` |
 | `IMU_STALE` | No IMU sample for `imu_timeout_s` (only with `monitor_imu`). The EKF predicts on its own timer, so after the IMU dies its odometry stays fresh and finite and `ODOM_STALE` never fires; the pose drifts on the last yaw rate and acceleration instead | `/lhr/imu/data` |
@@ -31,7 +32,8 @@ gap over 0.25 s ends READY (back to OFF) and DRIVING (to EMERGENCY)
 | `GEOFENCE` | Further than `geofence_radius_m` from where the car armed (entered `READY`). The fence only exists while armed: a status other than `READY` or `DRIVING` drops it, and the next arming centres a new one where the car is ([#395](https://github.com/LonghornRacingElectric/lhre/issues/395)) | `/lhr/vehicle/odom` |
 | `STEER_TRACKING` | The measured steering angle differs from the command by more than `steer_angle_tol_rad` for `steer_angle_window_s`, after allowing the actuator `autonomy.yml`'s rate limit to get there; or the measured angle stops arriving, or never arrives, for `steer_angle_timeout_s`. The yaw-rate fallback below runs only with `require_steer_measurement` off | `/lhr/vehicle/cmd`, `/lhr/vehicle/steering_measured` (for the fallback, the gyro on `/lhr/imu/data` with `monitor_imu`, else `/lhr/vehicle/odom`, and the forward speed from `/lhr/vehicle/odom`) |
 
-The order above is the priority when several fire at once: a dead or
+The order above is the priority when several fire at once. A step of the
+clock can cause any of the others, so it is first. A dead or
 diverged pose explains everything downstream of it, so it is reported
 first, then a dead EKF input, which explains the pose drifting, then a dead
 mission manager. None of the checks read ground truth. A topic that never arrives
@@ -58,6 +60,31 @@ Driving without ever having had a map trips at once.
 Odometry arrives faster than the 20 Hz checks run, so a bad sample (a NaN, a
 speed spike, a step outside the fence) is held until the next check reads
 it rather than being overwritten by the good sample after it.
+
+### A step of the system clock
+
+Every age here is on a steady clock, so a step of the system clock changes
+none of them and stops no tick
+([clocks on the car](../../README.md#clocks-on-the-car)). The nodes also keep
+their timers. But a step still separates the header stamps from before it and
+after it, and this computer from every other one. After a step back, the LiDAR
+detector starts its cone map again and the fusion withdraws its map. No other
+check finds a step in time, so `safety_node` trips on the step itself
+([#611](https://github.com/LonghornRacingElectric/lhre/issues/611)).
+
+- Each tick compares the system clock with the steady clock, and the
+  difference with the one of the last tick. A change of more than 0.05 s is a
+  step. At 5 m/s the car drives 0.25 m in that time.
+- A clock that slews does not trip. With its default limit, chrony moves it by
+  about 4 ms in each tick at 20 Hz.
+- The fault stays for 1 s. In `OFF` this stops the heartbeat, so
+  `mission_manager` starts `safety_settle_s` again. In `READY` and `DRIVING`
+  the fault latches as usual.
+- The limits are constants in `monitors.hpp`, not parameters. No launch may
+  switch the check off.
+- With `use_sim_time` both clocks are `/clock`, so this check never trips. A
+  `/clock` that goes back makes the ages negative, and a negative age counts
+  as stale.
 
 The uncertainty bound is off by default (`max_position_std_m: 0`). Without
 GNSS the EKF's position variance starts at 1 m² and only grows, so any bound
@@ -316,7 +343,8 @@ This package's own tests:
   28 parameters by name, type and default and no others, that each
   threshold and flag reaches its own field of the config, the vehicle
   numbers, which topics each check subscribes to, cone-map and covariance
-  decoding, the status text, and handlers through to a tick.
+  decoding, the status text, and handlers through to a tick. It also steps the
+  system clock in each direction.
 - `test_safety_shell_io` runs the node itself. A peer node sends messages on
   its topics in sim time and reads what the node publishes. Each input stops
   in turn, with a different timeout for each, and the test checks the tick of

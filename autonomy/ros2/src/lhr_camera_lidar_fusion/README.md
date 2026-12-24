@@ -63,8 +63,12 @@ timer period is `1 / process_hz`.
 
 The shell does not pass the node to the TF buffer, as in
 [lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md), so it serves no
-`tf2_frames`. The buffer clears its dynamic transforms on any backward clock
-jump. The next tick sees the backward clock, and then the core resets too.
+`tf2_frames`. The buffer clears its dynamic transforms on any backward jump
+of `/clock`. The next tick sees the backward clock, and then the core resets
+too. A step back of the system clock does the same through the core alone. The
+timer runs on a [steady clock](../../README.md#clocks-on-the-car), so that tick
+comes in time. After a step forward of more than `camera_max_age_sec`, the
+colors are too old. Each cone then keeps its LiDAR side until new images arrive.
 
 ## Parity
 

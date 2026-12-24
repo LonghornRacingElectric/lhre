@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "lhr_camera_lidar_fusion/fusion_shell.hpp"
+#include "lhr_cpp/test_clock.hpp"
 
 // The log throttles read the system clock through a function of librcutils. The definition in the
 // test program replaces it, so a test can move the clock on and does not have to wait.
@@ -428,6 +429,31 @@ TEST_F(FusionShellTest, TheNodeClockEndsTheCameraSide)
   shell.process();
   EXPECT_EQ(shell.core().classified_keys, (std::set<MarkerKey>{{"right_cones", 7}}));
   EXPECT_EQ(shell.core().published_keys, (std::set<MarkerKey>{{"blue_cones", 7}}));
+}
+
+TEST_F(FusionShellTest, AStepBackOfTheSystemClockWithdrawsTheMapUntilANewOne)
+{
+  for (const std::int64_t step : {-5'000'000'000LL, -150'000'000LL}) {
+    SCOPED_TRACE(step);
+    FusionShell shell(rclcpp::NodeOptions{}, lhr_cpp::make_test_clock(0));
+    // The node started on the clock of this computer, so 10 s is a step back too.
+    set_time(shell, 10'000'000'000);
+    shell.process();
+    observe(shell, 10);
+    ASSERT_FALSE(shell.core().current_map().empty());
+    set_time(shell, 10'000'000'000 + step);
+    shell.process();
+    EXPECT_TRUE(shell.core().current_map().empty());
+    shell.on_map(snapshot(9));
+    EXPECT_FALSE(shell.core().current_map().empty());
+  }
+}
+
+TEST_F(FusionShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)
+{
+  const auto steady = lhr_cpp::make_test_clock(0);
+  FusionShell shell(rclcpp::NodeOptions{}, steady);
+  EXPECT_TRUE(lhr_cpp::first_timer_follows(shell, *steady, 100'000'000));
 }
 
 TEST_F(FusionShellTest, RejectedMapKeepsThePreviousSource)

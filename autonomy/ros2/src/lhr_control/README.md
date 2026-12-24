@@ -64,7 +64,7 @@ not a launch argument for that reason.
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `closed_path` | `true` | Wrap lookahead and curvature for a complete circuit |
-| `path_timeout_sec` | `1.0` | Stop if an open path is not updated within this time |
+| `path_timeout_sec` | `1.0` | Stop if an open path is not updated within this time. The age is on a [steady clock](../../README.md#clocks-on-the-car), and a negative age also stops the car |
 | `wait_for_mission` | `false` | Stay stopped until a mission manager says Driving (the demo launches set it) |
 
 Other steering and speed parameters are listed in the
@@ -261,7 +261,7 @@ The gtests also have these cases, which are not in the Python files:
 | `test_non_finite.py` | NaN and infinite inputs give no command |
 | `test_stop_steering.py` | Each stop holds the last steering angle, and the angle is 0 before the first drive command |
 | `test_pursuit_core.cpp` | The cases as gtests, with the modulo, hypot and index edges. Labeled `core`, so CI also runs it under ThreadSanitizer |
-| `test_pursuit_shell.cpp` | The node's parameters, overrides, refused types and rates, message decoding and encoding, reliable subscriptions, and the node on its topics with a simulated clock |
+| `test_pursuit_shell.cpp` | The node's parameters, overrides, refused types and rates, message decoding and encoding, reliable subscriptions, the node on its topics with a simulated clock, and steps of the system clock |
 | `test_binding.py` | `python_hypot` against `math.hypot`, the config fields, the [parameter checks](#parameter-checks) and the binding's argument checks |
 | `test_parity.py` | The core on a closed-loop sim-time bag and on 400 random runs, against `parity_golden.json`, recorded from the Python core before its removal ([golden files](../lhr_cpp/README.md#golden-files)) |
 | `test_executable.py` | The installed `pursuit_node_cpp` with a refused `control_hz`. The test fails if the executable does not find the node in its library, which the build does not check |

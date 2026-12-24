@@ -11,6 +11,7 @@
 #include <visualization_msgs/msg/marker_array.hpp>
 
 #include "lhr_camera_lidar_fusion/fusion.hpp"
+#include "lhr_cpp/node_clock.hpp"
 
 namespace lhr_camera_lidar_fusion
 {
@@ -30,7 +31,9 @@ visualization_msgs::msg::MarkerArray to_message(
 class FusionShell : public rclcpp::Node
 {
 public:
-  explicit FusionShell(const rclcpp::NodeOptions & options);
+  // A test gives its own clock in place of the steady clock (lhr_cpp/node_clock.hpp).
+  explicit FusionShell(
+    const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock = nullptr);
 
   void on_map(visualization_msgs::msg::MarkerArray::ConstSharedPtr msg);
   void on_image(const sensor_msgs::msg::Image::ConstSharedPtr & msg);
@@ -50,6 +53,7 @@ private:
   std::int64_t now_ns();
   void apply(const Outputs & outputs, std::int64_t now);
 
+  lhr_cpp::NodeClock clock_;
   FusionCore core_;
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::unique_ptr<tf2_ros::TransformListener> tf_listener_;

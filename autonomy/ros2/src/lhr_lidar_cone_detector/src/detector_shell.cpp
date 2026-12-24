@@ -260,8 +260,10 @@ visualization_msgs::msg::MarkerArray make_markers(
   return result;
 }
 
-DetectorShell::DetectorShell(const rclcpp::NodeOptions & options)
+DetectorShell::DetectorShell(
+  const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock)
 : rclcpp::Node("lidar_cone_detector", options),
+  clock_(*this, std::move(steady_clock)),
   core_(declare_config(*this, configured_mount_)),
   trace_replay_lineage_(declare_parameter("trace_replay_lineage", false)),
   tf_buffer_(std::make_unique<tf2_ros::Buffer>(get_clock())),
@@ -287,7 +289,7 @@ DetectorShell::DetectorShell(const rclcpp::NodeOptions & options)
   // The core checked the rate, so the period fits.
   const auto period =
     std::chrono::nanoseconds(static_cast<std::int64_t>(1.0 / core_.config().publish_hz * 1e9));
-  timer_ = create_timer(period, [this]() { process(); });
+  timer_ = clock_.create_timer(period, [this]() { process(); });
 }
 
 void DetectorShell::on_cloud(sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud)
@@ -295,7 +297,7 @@ void DetectorShell::on_cloud(sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud
   // Five scans last the default transform_wait_sec of 0.5 s at the Mid-360's 10 Hz.
   // Older ones expire before this bound matters.
   constexpr std::size_t kPendingScans = 5;
-  pending_.push_back({std::move(cloud), now()});
+  pending_.push_back({std::move(cloud), clock_.now()});
   if (pending_.size() > kPendingScans) {
     pending_.pop_front();
   }
@@ -303,6 +305,14 @@ void DetectorShell::on_cloud(sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud
 
 void DetectorShell::on_odom(const nav_msgs::msg::Odometry & odom)
 {
+  // The clock went back. The poses from before are in the new clock's future, and a lookup
+  // would take one of them for a pose of now. clear() keeps the static mount.
+  const auto stamp_ns =
+    static_cast<std::int64_t>(odom.header.stamp.sec) * 1'000'000'000 + odom.header.stamp.nanosec;
+  if (stamp_ns < last_odom_ns_) {
+    tf_buffer_->clear();
+  }
+  last_odom_ns_ = stamp_ns;
   // Buffer the stamped full pose, with roll and pitch. Then Gazebo's odometry bridge need
   // not also publish a map to base_link transform.
   geometry_msgs::msg::TransformStamped transform;
@@ -324,7 +334,7 @@ void DetectorShell::process()
   std::string error;
   for (std::size_t remaining = pending_.size(); remaining > 0; --remaining) {
     const auto index = remaining - 1;
-    const auto [cloud, received_at] = pending_[index];
+    const auto [cloud, received] = pending_[index];
     if (
       cloud->header.frame_id.empty() ||
       (cloud->header.stamp.sec == 0 && cloud->header.stamp.nanosec == 0)) {
@@ -411,7 +421,7 @@ void DetectorShell::process()
         make_markers(core_.cone_map, core_.cone_sides, published_namespaces_, map_stamp, false));
       map_stamp_ns = map_stamp.nanoseconds();
       std_msgs::msg::Header scan;
-      scan.stamp = received_at;
+      scan.stamp = received.stamp;
       scan_pub_->publish(scan);
       // Nothing reads the volatile debug topic without a subscriber, so do not build it.
       if (debug_pub_->get_subscription_count() > 0) {
@@ -431,9 +441,10 @@ void DetectorShell::process()
       get_logger(), *get_clock(), 5000, "Waiting for scan-time TF: %s", error.c_str());
   }
   // Never use a newer pose, and never keep a scan that no pose fits.
-  const auto current = now();
+  const auto elapsed_ns = clock_.now().elapsed_ns;
   while (!pending_.empty() &&
-         (current - pending_.front().received_at).seconds() > core_.config().transform_wait_sec) {
+         static_cast<double>(elapsed_ns - pending_.front().received.elapsed_ns) * 1e-9 >
+           core_.config().transform_wait_sec) {
     pending_.pop_front();
     RCLCPP_WARN(get_logger(), "Dropping cloud without scan-time TF: %s", error.c_str());
   }

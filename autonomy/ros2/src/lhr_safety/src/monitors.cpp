@@ -10,6 +10,17 @@ SafetyMonitor::SafetyMonitor(const SafetyConfig & config, double now) : config_(
 {
 }
 
+void SafetyMonitor::on_clock(double now, double stamp)
+{
+  const double offset = stamp - now;
+  // Against the last check, not the first, so that a slow correction never
+  // adds up to a step.
+  if (clock_offset_ && std::abs(offset - *clock_offset_) > kClockStepS) {
+    clock_step_at_ = now;
+  }
+  clock_offset_ = offset;
+}
+
 void SafetyMonitor::on_lidar(double now) { last_lidar_ = now; }
 
 void SafetyMonitor::on_imu(double now, double yaw_rate)
@@ -195,6 +206,12 @@ Fault SafetyMonitor::check(double now)
   outside_seen_ = false;
   cmd_invalid_seen_ = false;
 
+  // No age here changes with the system clock. But a step separates the
+  // stamps from before it and after it, and the computers on the car from each
+  // other, so it can cause every fault below.
+  if (clock_step_at_ && now - *clock_step_at_ < kClockStepHoldS) {
+    return Fault::CLOCK_STEP;
+  }
   if (age(last_odom_, now) > config_.odom_timeout_s) {
     return Fault::ODOM_STALE;
   }

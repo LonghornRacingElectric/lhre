@@ -501,6 +501,15 @@ TEST(OpenPath, StalePathStopsAfterTheTimeoutOnly)
   EXPECT_EQ(core.previous_speed(), 0.0);
 }
 
+TEST(OpenPath, APathFromTheFutureStops)
+{
+  PursuitCore core(open_config());
+  set_pose(core);
+  core.centerline(std::vector<Point>{{0.0, 0.0}, {5.0, 0.0}, {10.0, 0.0}}, 1'000'000'000);
+  EXPECT_GT(command(core, 1'000'000'000).speed, 0.0);
+  EXPECT_EQ(command(core, 999'999'999).speed, 0.0);
+}
+
 TEST(OpenPath, AcceleratesWithoutJumpingToMinimumSpeed)
 {
   PursuitCore core(open_config());

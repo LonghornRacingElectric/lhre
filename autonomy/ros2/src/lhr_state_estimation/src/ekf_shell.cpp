@@ -9,6 +9,7 @@
 #include <iterator>
 #include <rclcpp_components/register_node_macro.hpp>
 #include <stdexcept>
+#include <utility>
 
 #include "lhr_vehicle/vehicle.hpp"
 
@@ -66,7 +67,8 @@ Odometry make_odometry(
   return odom;
 }
 
-EkfShell::EkfShell(const rclcpp::NodeOptions & options) : rclcpp::Node("ekf_node", options)
+EkfShell::EkfShell(const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock)
+: rclcpp::Node("ekf_node", options), clock_(*this, std::move(steady_clock))
 {
   const auto vehicle = lhr_vehicle::load_vehicle();
   const auto imu_topic = declare_parameter("imu_topic", "/lhr/imu/data");
@@ -96,12 +98,14 @@ EkfShell::EkfShell(const rclcpp::NodeOptions & options) : rclcpp::Node("ekf_node
   config.init_y = declare_parameter("init_y", defaults.init_y);
   config.init_yaw = declare_parameter("init_yaw", defaults.init_yaw);
   config.await_initial_pose = !init_topic.empty();
-  core_ = std::make_unique<EkfCore>(config, get_clock()->now().nanoseconds());
+  config.max_interval_s = kMaxIntervalS;
+  core_ = std::make_unique<EkfCore>(config, clock_.now().elapsed_ns);
 
   const double period_ns = 1.0 / publish_hz * 1e9;
-  constexpr double kPeriodLimitNs = 0x1p63;
-  if (!std::isfinite(publish_hz) || publish_hz <= 0.0 || !(period_ns < kPeriodLimitNs)) {
-    throw std::invalid_argument("Set publish_hz to a finite rate with a representable period.");
+  // At a lower rate, a tick that is one period late would go over the limit.
+  constexpr double kMinPublishHz = 2.0 / kMaxIntervalS;
+  if (!std::isfinite(publish_hz) || publish_hz < kMinPublishHz) {
+    throw std::invalid_argument("Set publish_hz to a finite rate of 4 Hz or more.");
   }
   const auto period = std::chrono::nanoseconds(static_cast<std::int64_t>(period_ns));
 
@@ -116,7 +120,7 @@ EkfShell::EkfShell(const rclcpp::NodeOptions & options) : rclcpp::Node("ekf_node
     wheel_topic, 50, [this](const JointState::ConstSharedPtr & msg) { on_wheels(msg); });
   odom_pub_ = create_publisher<Odometry>(odom_topic, 10);
   tf_broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
-  timer_ = create_timer(period, [this]() { publish_estimate(); });
+  timer_ = clock_.create_timer(period, [this]() { publish_estimate(); });
 
   RCLCPP_INFO(
     get_logger(), "EKF ready at %g Hz with a wheel radius of %.4f m.", publish_hz,
@@ -150,12 +154,17 @@ void EkfShell::on_wheels(const JointState::ConstSharedPtr & msg)
 
 void EkfShell::publish_estimate()
 {
-  const auto now = get_clock()->now();
-  const auto estimate = core_->tick(now.nanoseconds());
+  const auto now = clock_.now();
+  const auto estimate = core_->tick(now.elapsed_ns);
   if (!estimate) {
     return;
   }
-  const auto odom = make_odometry(*estimate, now, frame_id_, child_frame_id_);
+  if (core_->interval_refused()) {
+    RCLCPP_WARN(
+      get_logger(), "The clock went back or skipped more than %g s: kept the last estimate.",
+      kMaxIntervalS);
+  }
+  const auto odom = make_odometry(*estimate, now.stamp, frame_id_, child_frame_id_);
   odom_pub_->publish(odom);
   if (publish_tf_) {
     geometry_msgs::msg::TransformStamped transform;

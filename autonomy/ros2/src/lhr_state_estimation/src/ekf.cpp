@@ -134,17 +134,21 @@ void EkfCore::wheels(double rear_left_rad_s, double rear_right_rad_s)
 
 std::optional<EkfEstimate> EkfCore::tick(std::int64_t stamp_ns)
 {
-  // Measure the next interval from this tick, including after a clock rewind.
+  // Measure the next interval from this tick, also after a refused one.
   const auto elapsed_ns =
     stamp_ns > last_predict_ns_
       ? static_cast<std::uint64_t>(stamp_ns) - static_cast<std::uint64_t>(last_predict_ns_)
       : 0;
+  const double interval_s = static_cast<double>(elapsed_ns) * 1e-9;
+  interval_refused_ = stamp_ns < last_predict_ns_ || interval_s > config_.max_interval_s;
   last_predict_ns_ = stamp_ns;
   if (awaiting_init_) {
     return std::nullopt;
   }
 
-  filter_.predict(static_cast<double>(elapsed_ns) * 1e-9, accel_x_);
+  if (!interval_refused_) {
+    filter_.predict(interval_s, accel_x_);
+  }
   const auto & state = filter_.state();
   const auto & covariance = filter_.covariance();
   return EkfEstimate{

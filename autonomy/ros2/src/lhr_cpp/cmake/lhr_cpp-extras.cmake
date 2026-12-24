@@ -275,6 +275,11 @@ function(lhr_add_shell target)
   add_library(${target} SHARED ${ARG_SOURCES})
   target_link_libraries(${target} PUBLIC
     ${ARG_CORE} rclcpp::rclcpp rclcpp_components::component ${ARG_LINK})
+  # The clock of the shell's timers and ages (node_clock.hpp). The tests of
+  # these helpers load them without the installed package.
+  if(TARGET lhr_cpp::node_clock)
+    target_link_libraries(${target} PUBLIC lhr_cpp::node_clock)
+  endif()
   _lhr_apply_flags(${target})
   rclcpp_components_register_node(${target}
     PLUGIN "${ARG_PLUGIN}"

@@ -22,6 +22,20 @@ install(TARGETS lhr_cpp_component LIBRARY DESTINATION ${_python_dir})
 install(PROGRAMS scripts/parity.py DESTINATION lib/${PROJECT_NAME} RENAME parity)
 install(PROGRAMS scripts/timing.py DESTINATION lib/${PROJECT_NAME} RENAME timing)
 
+# The clock of every shell's timers and ages. lhr_add_shell links it.
+add_library(node_clock STATIC src/node_clock.cpp)
+target_include_directories(node_clock PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
+target_link_libraries(node_clock PUBLIC rclcpp::rclcpp)
+_lhr_apply_flags(node_clock)
+install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
+install(TARGETS node_clock EXPORT ${PROJECT_NAME}Targets
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin)
+ament_export_targets(${PROJECT_NAME}Targets HAS_LIBRARY_TARGET)
+
 # One copy of the style and analysis configs, in autonomy/ros2/ where editors
 # and clang-format find them; installed so lhr_add_lint_tests() can name them.
 install(FILES
@@ -49,6 +63,8 @@ if(BUILD_TESTING)
   ament_add_pytest_test(pytest test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 300
     ENV LHR_CPP_COMPONENT_FIXTURE=$<TARGET_FILE:component_fixture>)
+
+  lhr_add_gtest(test_node_clock SOURCES test/test_node_clock.cpp LINK node_clock)
 
   # The core rule is only worth having if it rejects violations, so each case
   # configures a small project and must fail with the rule's message.

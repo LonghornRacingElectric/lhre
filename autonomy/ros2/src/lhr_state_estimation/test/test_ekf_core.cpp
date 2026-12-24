@@ -203,6 +203,61 @@ TEST(EkfCore, ContinuesPredictionWithoutNewSensorsAndAfterClockRewind)
   EXPECT_DOUBLE_EQ(next->x, 2.0);
 }
 
+// A core with the limit of ekf_node, 4 s into a turn, or at standstill.
+EkfCore core_at_speed(double speed)
+{
+  EkfCore core({.wheel_radius = 0.25, .max_interval_s = kMaxIntervalS}, 0);
+  for (int i = 1; i <= 200; ++i) {
+    core.imu(0.0, 0.1 * speed);
+    core.wheels(speed / 0.25, speed / 0.25);
+    EXPECT_TRUE(core.tick(i * 20'000'000LL).has_value());
+    EXPECT_FALSE(core.interval_refused());
+  }
+  return core;
+}
+
+TEST(EkfCore, AClockStepMovesNothing)
+{
+  for (const double speed : {0.0, 5.0}) {
+    for (const std::int64_t step : {5'000'000'000LL, -5'000'000'000LL, -150'000'000LL}) {
+      SCOPED_TRACE(speed);
+      SCOPED_TRACE(step);
+      EkfCore core = core_at_speed(speed);
+      const auto state = core.state();
+      const auto covariance = core.covariance();
+      const std::int64_t stepped = 4'020'000'000LL + step;
+      const auto held = core.tick(stepped);
+      EXPECT_TRUE(core.interval_refused());
+      EXPECT_EQ(core.state(), state);
+      EXPECT_EQ(core.covariance(), covariance);
+      ASSERT_TRUE(held.has_value());
+      EXPECT_EQ(held.value_or(EkfEstimate{}).x, state(kX));
+
+      // The next interval starts at the step, at the speed from before it.
+      EXPECT_TRUE(core.tick(stepped + 20'000'000LL).has_value());
+      EXPECT_FALSE(core.interval_refused());
+      EXPECT_NEAR(
+        std::hypot(core.state()(kX) - state(kX), core.state()(kY) - state(kY)), 0.02 * speed, 1e-3);
+      EXPECT_TRUE(core.state().allFinite());
+      EXPECT_TRUE(core.covariance().allFinite());
+    }
+  }
+}
+
+TEST(EkfCore, PredictsOverALateTickUpToTheLimit)
+{
+  EkfCore late = core_at_speed(5.0);
+  const auto state = late.state();
+  EXPECT_TRUE(late.tick(4'500'000'000LL).has_value());
+  EXPECT_FALSE(late.interval_refused());
+  EXPECT_NEAR(std::hypot(late.state()(kX) - state(kX), late.state()(kY) - state(kY)), 2.5, 0.05);
+
+  EkfCore skipped = core_at_speed(5.0);
+  EXPECT_TRUE(skipped.tick(4'500'000'001LL).has_value());
+  EXPECT_TRUE(skipped.interval_refused());
+  EXPECT_EQ(skipped.state(), state);
+}
+
 TEST(EkfCore, RequiresAPositiveFiniteWheelRadius)
 {
   EXPECT_THROW(EkfCore(EkfConfig{}, 0), std::invalid_argument);

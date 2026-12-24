@@ -46,6 +46,16 @@ takes the times and the two poses as a `Deskew`. It filters each point in
 `base_link` at its own time, then moves the point to `map` with the pose at
 that time. A cloud without the field moves with the pose at its stamp.
 
+## A step of the system clock
+
+The wait for a pose (`transform_wait_sec`) is on a
+[steady clock](../../README.md#clocks-on-the-car), so a step does not drop or
+keep a cloud. Poses and clouds match by their stamps. After a step back, the
+old poses are in the future of the new clock, and a lookup would mix them with
+the new ones. So the shell clears the dynamic transforms when an odometry
+stamp goes back. The core starts its cone map again when a scan stamp goes
+back.
+
 ## Ground model
 
 The core fits the ground in each scan
@@ -155,7 +165,8 @@ the node's cost.
 - `test_detector_shell` (gtest) covers parameters, topic names and QoS,
   the ground topic and settings, cloud decoding, transforms, the bounded
   pending-scan queue, late and infinite poses, the configured mount, marker
-  replacement, the ground record and the debug markers for a subscriber.
+  replacement, steps of the system clock, the ground record and the debug
+  markers for a subscriber.
 - `test_detector.py` runs the core on ROS messages: full mount rotation,
   delayed clouds with an older vehicle and mount pose, moving scans with point
   times, missing and infinite transforms, and invalid stamps.

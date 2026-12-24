@@ -16,6 +16,7 @@
 #include <vector>
 #include <visualization_msgs/msg/marker_array.hpp>
 
+#include "lhr_cpp/node_clock.hpp"
 #include "lhr_lidar_cone_detector/detector.hpp"
 
 namespace lhr_lidar_cone_detector
@@ -38,7 +39,9 @@ visualization_msgs::msg::MarkerArray make_markers(
 class DetectorShell : public rclcpp::Node
 {
 public:
-  explicit DetectorShell(const rclcpp::NodeOptions & options);
+  // A test gives its own clock in place of the steady clock (lhr_cpp/node_clock.hpp).
+  explicit DetectorShell(
+    const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock = nullptr);
 
   void on_cloud(sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud);
   void on_odom(const nav_msgs::msg::Odometry & odom);
@@ -59,16 +62,18 @@ private:
   struct PendingScan
   {
     sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud;
-    rclcpp::Time received_at;
+    lhr_cpp::ClockReading received;
   };
 
   void publish_ground(const GroundPlane & plane, std::int64_t stamp_ns);
 
+  lhr_cpp::NodeClock clock_;
   Eigen::Isometry3d configured_mount_ = Eigen::Isometry3d::Identity();
   DetectorCore core_;
   const bool trace_replay_lineage_;
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::unique_ptr<tf2_ros::TransformListener> tf_listener_;
+  std::int64_t last_odom_ns_ = 0;
   std::deque<PendingScan> pending_;
   std::vector<float> xyz_;
   std::vector<double> times_;
