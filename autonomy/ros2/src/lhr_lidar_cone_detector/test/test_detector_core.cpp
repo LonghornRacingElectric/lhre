@@ -14,6 +14,7 @@ TEST(Detector, FiltersAndMapsWithFullPose)
 {
   DetectorConfig config;
   config.min_cluster_points = 1;
+  config.min_cone_sightings = 1;
   config.classify_sides = false;
   DetectorCore core(config);
   Eigen::Isometry3d mount = Eigen::Isometry3d::Identity();
@@ -132,6 +133,7 @@ TEST(Detector, StrictHeightAndRangeLimits)
   config.min_range = 2.0;
   config.max_range = 8.0;
   config.min_cluster_points = 1;
+  config.min_cone_sightings = 1;
   config.classify_sides = false;
   config.stack_window_sec = 0.0;
   const auto identity = Eigen::Isometry3d::Identity();
@@ -154,6 +156,7 @@ TEST(Detector, SensorHeightLimitsCompareInFloat32)
   config.ground_z_min = 0.15;
   config.ground_z_max = 0.45;
   config.min_cluster_points = 1;
+  config.min_cone_sightings = 1;
   config.classify_sides = false;
   config.stack_window_sec = 0.0;
   const auto identity = Eigen::Isometry3d::Identity();
@@ -169,6 +172,7 @@ TEST(Detector, HeightFrameAndBodyExclusionAreIndependent)
 {
   DetectorConfig config;
   config.min_cluster_points = 1;
+  config.min_cone_sightings = 1;
   config.classify_sides = false;
   config.car_x_min = -1.0;
   config.car_x_max = 2.0;

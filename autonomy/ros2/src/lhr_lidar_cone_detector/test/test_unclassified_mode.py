@@ -21,7 +21,8 @@ def _scan(sec, nanosec, x_offset=0.0):
 def test_unclassified_scans_still_deduplicate_all_cones():
     """Turning off side inference must preserve the map. The C++ test checks marker IDs."""
     detector = DetectorReplay({
-        'classify_sides': False, 'min_cluster_points': 1, 'stack_window_sec': 0.0})
+        'classify_sides': False, 'min_cluster_points': 1, 'min_cone_sightings': 1,
+        'stack_window_sec': 0.0})
     for sec in (0, 2):
         odom = Odometry()
         odom.header.frame_id = 'map'

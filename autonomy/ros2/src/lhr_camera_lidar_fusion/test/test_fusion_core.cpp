@@ -383,6 +383,22 @@ TEST_F(FusionCoreTest, DroppedConeLosesItsColorVotes)
   EXPECT_EQ(label(9), std::nullopt);
 }
 
+TEST_F(FusionCoreTest, ConeThatLeftTheLidarMapLosesItsColorVotes)
+{
+  // The detector drops a false cone with a DELETE marker, and keeps the other cone (#609).
+  for (const std::int64_t stamp : {10, 11, 12}) {
+    observe(stamp * kSec);
+  }
+  ASSERT_EQ(label(7), "blue");
+  auto markers = cones({{9, 3.}, {7, 0.}}, 13 * kSec);
+  markers.back().action = kMarkerDelete;
+  EXPECT_TRUE(map(markers).accepted_map);
+  EXPECT_FALSE(core_.evidence().labels().contains(7));
+  EXPECT_EQ(core_.output_snapshot(false, 0).adds.size(), 1U);
+  map(cones({{7, 0.}, {9, 3.}}, 14 * kSec));
+  EXPECT_EQ(label(7), std::nullopt);
+}
+
 TEST_F(FusionCoreTest, NonFiniteRepeatOfAnIdKeepsItsFinitePosition)
 {
   for (const std::size_t finite : {0U, 1U}) {

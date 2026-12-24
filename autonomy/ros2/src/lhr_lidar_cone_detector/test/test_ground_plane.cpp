@@ -189,6 +189,7 @@ TEST(DetectorGround, PlaneDropsTiltedGroundThatTheBandKeeps)
   DetectorConfig config;
   config.classify_sides = false;
   config.min_cluster_points = 1;
+  config.min_cone_sightings = 1;
   DetectorCore plane(config);
   plane.process(xyz, 1, identity, identity);
   ASSERT_TRUE(plane.last_ground.has_value());
@@ -208,6 +209,7 @@ TEST(DetectorGround, RejectedPlaneFallsBackToTheBandAndCounts)
 {
   DetectorConfig config;
   config.min_cluster_points = 1;
+  config.min_cone_sightings = 1;
   config.classify_sides = false;
   config.min_range = 0.0;
   DetectorCore core(config);

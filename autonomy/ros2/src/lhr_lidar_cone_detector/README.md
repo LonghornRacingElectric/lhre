@@ -14,11 +14,31 @@ The executable is `lidar_cone_detector_cpp`, and the component is
 `lhr_lidar_cone_detector::DetectorShell`. Both demo launches start it.
 
 The core preserves scan-time filtering, bounded scan stacking, connected
-clusters, map association, and side confirmation. The shell retains pending
+clusters, [the cone map](#cone-map), and side confirmation. The shell retains pending
 scans until their transforms arrive. It takes point clouds by shared pointer.
 It builds the debug markers on `/lhr/perception/debug` only when the topic
 has a subscriber. With each map it publishes the receive time of the scan
 behind the map on `/lhr/sensor/cones_detected/scan_received`.
+
+## Cone map
+
+[The rules](../lhr_perception/README.md#cone-map) say when a cone enters the
+map, when it leaves it and when the map starts again. In the core:
+
+- `update_map` matches the detections of a scan with the cones of the map and
+  with the candidates in one association. A candidate is a cone with too few
+  sightings. The node publishes no candidates.
+- `shows_empty` holds the rule for an empty place. `process` keeps a `Beam`
+  for each return that can show a place empty. The beam holds only the part
+  of its path where it does so (`empty_part`). Each beam starts and ends in
+  `map` at its own time, as in [deskew](#deskew).
+- `cone_ids` has the ID of each cone. The shell uses it as the marker ID.
+- `observe_mission` and `observe_odometry` tell the core about a reset or a
+  jump. Each returns whether it cleared the map. `clear` does it directly.
+
+After a clear, the shell drops the scans that wait for a transform and
+publishes the empty map. After a jump it also clears the TF buffer, because
+tf2 would interpolate between the two origins. Static transforms stay.
 
 ## Python modules
 
@@ -78,7 +98,8 @@ score these.
 ## Parity
 
 `lhr_lidar_cone_detector.parity:DetectorAdapter` feeds the core the
-recorded clouds, odometry and TF messages. `/tf` is optional. The 10/4
+recorded clouds, odometry, mission status and TF messages. `/tf` and
+`/lhr/mission/status` are optional. The 10/4
 Mid-360 bags have no `/tf`. Their `/tf_static` gives the mount, and their
 odometry gives the pose. `DetectorReplay` holds each scan until its
 transforms arrive, as the node does. On each timer tick that processes a scan,
@@ -147,6 +168,9 @@ the node's cost.
   stacking and history limits, duplicates, replay reset,
   transitive clusters, cone size limits, side confirmations and independent
   detector instances.
+- `test_map_rules` (gtest) covers [the cone map](#cone-map): a stray return,
+  a person who walks past, the beams that show a place empty and those that
+  do not, a mission reset and a jump of the odometry.
 - `test_ground_plane` (gtest) covers the fit's fallbacks (empty, too few
   candidates and inliers, collinear points, tilt and offset at their
   limits), the candidate ring, window and car box, subsampling, each
@@ -155,10 +179,11 @@ the node's cost.
 - `test_detector_shell` (gtest) covers parameters, topic names and QoS,
   the ground topic and settings, cloud decoding, transforms, the bounded
   pending-scan queue, late and infinite poses, the configured mount, marker
-  replacement, the ground record and the debug markers for a subscriber.
+  replacement and removal, the empty map after a reset or a jump, the ground
+  record and the debug markers for a subscriber.
 - `test_detector.py` runs the core on ROS messages: full mount rotation,
   delayed clouds with an older vehicle and mount pose, moving scans with point
-  times, missing and infinite transforms, and invalid stamps.
+  times, missing and infinite transforms, invalid stamps, resets and jumps.
 - `test_stacking.py`, `test_side_recovery.py` and `test_unclassified_mode.py`
   cover sparse scans under vehicle motion, duplicates, replay resets, bounded
   history, side evidence and its correction, and `classify_sides:=false`.

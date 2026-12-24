@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <memory>
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -30,10 +31,12 @@ void cloud_to_xyz(
   const sensor_msgs::msg::PointCloud2 & cloud, std::vector<float> & out,
   std::vector<double> * times = nullptr);
 
+// The whole map as markers with the cones' ids. published has the namespace of each cone in the
+// last map. The new map deletes the ones that left it, and an empty map deletes all.
 visualization_msgs::msg::MarkerArray make_markers(
-  const std::vector<std::array<double, 3>> & cones, const std::vector<int> & sides,
-  std::vector<std::string> & previous_namespaces, const builtin_interfaces::msg::Time & stamp,
-  bool debug);
+  const std::vector<std::array<double, 3>> & cones, const std::vector<std::int32_t> & ids,
+  const std::vector<int> & sides, std::map<std::int32_t, std::string> & published,
+  const builtin_interfaces::msg::Time & stamp, bool debug);
 
 class DetectorShell : public rclcpp::Node
 {
@@ -42,6 +45,7 @@ public:
 
   void on_cloud(sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud);
   void on_odom(const nav_msgs::msg::Odometry & odom);
+  void on_mission(const std_msgs::msg::String & status);
   void process();
   const DetectorCore & core() const { return core_; }
   tf2_ros::Buffer & tf_buffer() { return *tf_buffer_; }
@@ -53,6 +57,7 @@ public:
   const rclcpp::PublisherBase * ground_publisher() const { return ground_pub_.get(); }
   const rclcpp::SubscriptionBase & cloud_subscription() const { return *cloud_sub_; }
   const rclcpp::SubscriptionBase & odom_subscription() const { return *odom_sub_; }
+  const rclcpp::SubscriptionBase & mission_subscription() const { return *mission_sub_; }
   rclcpp::TimerBase & timer() { return *timer_; }
 
 private:
@@ -63,6 +68,10 @@ private:
   };
 
   void publish_ground(const GroundPlane & plane, std::int64_t stamp_ns);
+  // Returns the stamp of the published map in ns, or 0 if there was nothing to publish.
+  std::int64_t publish_map();
+  // Tells the consumers that the core forgot the map.
+  void announce_clear(const char * reason);
 
   Eigen::Isometry3d configured_mount_ = Eigen::Isometry3d::Identity();
   DetectorCore core_;
@@ -72,7 +81,7 @@ private:
   std::deque<PendingScan> pending_;
   std::vector<float> xyz_;
   std::vector<double> times_;
-  std::vector<std::string> published_namespaces_;
+  std::map<std::int32_t, std::string> published_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr detected_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr debug_pub_;
   rclcpp::Publisher<std_msgs::msg::Header>::SharedPtr scan_pub_;
@@ -80,6 +89,7 @@ private:
   rclcpp::Clock steady_clock_{RCL_STEADY_TIME};
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr mission_sub_;
   rclcpp::TimerBase::SharedPtr timer_;
 };
 
