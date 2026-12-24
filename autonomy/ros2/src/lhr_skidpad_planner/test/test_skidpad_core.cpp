@@ -98,6 +98,33 @@ TEST(SkidpadCore, ThePriorIsTheFirstPosePlusTheNoseAndTheStagingDistance)
   EXPECT_TRUE(core.cones(rings()));
 }
 
+TEST(SkidpadCore, TheOffsetLimitIsFromThePriorAndNotFromTheLastFit)
+{
+  // The default limit is 1.5 m. Each fit is 0.9 m from the one before it.
+  SkidpadCore core(config());
+  core.odom(kStaged, 1.0);
+  EXPECT_FALSE(core.cones(rings(0.9)));
+  EXPECT_FALSE(core.cones(rings(1.8)));
+  EXPECT_FALSE(core.cones(rings(1.8)));
+  EXPECT_FALSE(core.cones(rings(0.9)));
+  EXPECT_TRUE(core.cones(rings(0.9)));
+}
+
+TEST(SkidpadCore, FitsALayoutWithAHeadingNear180Degrees)
+{
+  // The heading changes from -179.8 to 179.8 degrees between two fits.
+  constexpr double kHalfTurn = std::numbers::pi;
+  SkidpadCore core(config());
+  core.odom({kLayoutX, 15.0, -kNorth}, 1.0);
+  EXPECT_FALSE(core.cones(rings(0.0, kHalfTurn + 0.2 * kDegree)));
+  ASSERT_TRUE(core.cones(rings(0.0, kHalfTurn - 0.2 * kDegree)));
+  const auto layout = core.cones(rings(0.0, kHalfTurn + 0.2 * kDegree));
+  ASSERT_TRUE(layout);
+  // The default gain is 0.3, so the refit turns the layout by 0.12 of the 0.4 degrees.
+  const double expected = kHalfTurn - 0.08 * kDegree;
+  EXPECT_NEAR(lhr_mission_manager::wrap(layout->yaw - expected), 0.0, 1e-6);
+}
+
 TEST(SkidpadCore, IgnoresConesOutOfRange)
 {
   PlannerConfig limits = config();
@@ -126,6 +153,7 @@ TEST(SkidpadCore, StaleOdometryWithholdsThePath)
   SkidpadCore core(config());
   acquire(core);
   EXPECT_FALSE(core.tick(1.5).path.empty());
+  core.odom({std::numeric_limits<double>::quiet_NaN(), -15.0, kNorth}, 1.5);
   const auto stale = core.tick(1.501);
   EXPECT_TRUE(stale.path.empty());
   EXPECT_FALSE(stale.emergency);

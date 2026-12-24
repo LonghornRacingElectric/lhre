@@ -28,24 +28,29 @@ The kinematic demo has no skidpad mission.
 ## Tests
 
 - `test_skidpad_fit` (gtest) covers partial and noisy cones, wrong and
-  repeated cones, the limits relative to the prior, the cones and the arc of
-  each circle, cones on each ring, cones that do not fix the layout, the error
-  limit, the Jacobian and the color check.
+  repeated cones, a large staging error, the limits relative to the prior, the
+  cones and the arc of each circle, cones on each ring, cones that do not fix
+  the layout, the error limit, the Jacobian and the color check.
 - `test_skidpad_route` (gtest) covers the four laps, the timing line, the
   exit, the lap order and the largest distance from the route. A car that
   faces or moves backward must cause a fault. The path must stay at the car on
   the second lap of each circle.
 - `test_skidpad_core` (gtest) covers the staging prior, the steady fit, the
-  cone range, the color check, the refit steps in position and heading, old
-  odometry and the latched emergency. A car past the timing line must cause a
-  fault. Each limit refuses zero, negative, infinite and NaN values.
+  cone range, the color check, the refit steps in position and heading, a
+  layout heading near 180 degrees, old odometry and the latched emergency. A
+  car past the timing line must cause a fault. Each limit refuses zero,
+  negative, infinite and NaN values.
 - `test_skidpad_shell` (gtest) covers the parameters, the topic names, the
   message conversion and the replay lineage. Each limit must change the
   planner as the same field of `PlannerConfig` does. The test also runs the
   node on its topics, with intra-process messages and sim time:
   - The car drives the complete figure eight in a rotated map. The test
-    calculates the route from the rules and compares each path with it. It
-    also checks the layout, the markers and the order of the phases.
+    calculates the route from the dimensions in rule D.10.1 and compares each
+    path with it. It also checks the layout, the markers and the order of the
+    phases.
+  - The car drives the figure eight again in a map that drifts by 2.6 m. The
+    cones arrive in each tick. The refits must keep the path and the published
+    layout on the cones.
   - Wrong camera colors and old odometry must empty the path without an
     emergency. A car off the route must cause an emergency in each tick, also
     after it comes back.

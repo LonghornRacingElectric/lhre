@@ -449,30 +449,38 @@ constexpr char kPrefix[] = "/skidpad_shell_test";
 
 std::string topic(const char * name) { return std::string(kPrefix) + name; }
 
+// Rule D.10.1: the circles are 15.25 m and 21.25 m across. Their centers are 18.25 m apart. A cone
+// is 0.228 m wide and touches its circle from outside the track. The topic tests use these numbers
+// and not the constants of the node.
+constexpr double kDrivenRadius = 18.25 / 2.0;
+constexpr double kInnerCones = (15.25 - 0.228) / 2.0;
+constexpr double kOuterCones = (21.25 + 0.228) / 2.0;
+
 // The place of the figure eight in the map in the topic tests.
 const Pose kLayout{12.0, -40.0, 0.6};
 
-Pose to_map(const Pose & pose)
+// The drift is the error of the map in x. It moves the car and the cones together.
+Pose to_map(const Pose & pose, double drift = 0.0)
 {
   const double c = std::cos(kLayout.yaw);
   const double s = std::sin(kLayout.yaw);
   return {
-    kLayout.x + c * pose.x - s * pose.y, kLayout.y + s * pose.x + c * pose.y,
+    kLayout.x + drift + c * pose.x - s * pose.y, kLayout.y + s * pose.x + c * pose.y,
     kLayout.yaw + pose.yaw};
 }
 
 // The cones of both circles. The blue cones are on the left of the car's route.
-MarkerArray figure_eight(bool swap_colors = false)
+MarkerArray figure_eight(bool swap_colors = false, double drift = 0.0)
 {
   MarkerArray map;
   for (const double side : {-1.0, 1.0}) {
     for (const bool inner : {true, false}) {
-      const double radius = inner ? kInnerConeRadius : kOuterConeRadius;
+      const double radius = inner ? kInnerCones : kOuterCones;
       const bool blue = inner == (side < 0.0);
       for (int i = 0; i < 16; ++i) {
         const double angle = std::numbers::pi * (i + 0.5) / 8.0;
-        const Pose cone =
-          to_map({side * kMidRadius + radius * std::cos(angle), radius * std::sin(angle), 0.0});
+        const Pose cone = to_map(
+          {side * kDrivenRadius + radius * std::cos(angle), radius * std::sin(angle), 0.0}, drift);
         map.markers.push_back(cone_marker(blue == swap_colors ? "yellow_cones" : "blue_cones", 0));
         map.markers.back().pose.position.x = cone.x;
         map.markers.back().pose.position.y = cone.y;
@@ -483,7 +491,7 @@ MarkerArray figure_eight(bool swap_colors = false)
 }
 
 constexpr double kEntry = 17.0;
-constexpr double kLap = 2.0 * std::numbers::pi * kMidRadius;
+constexpr double kLap = 2.0 * std::numbers::pi * kDrivenRadius;
 constexpr double kExit = 12.0;
 constexpr double kRouteEnd = kEntry + 4.0 * kLap + kExit;
 
@@ -498,18 +506,12 @@ Pose route_at(double s)
   if (past_line >= 4.0 * kLap) {
     return {0.0, past_line - 4.0 * kLap, kNorth};
   }
-  const double angle = std::fmod(past_line, kLap) / kMidRadius;
+  const double angle = std::fmod(past_line, kLap) / kDrivenRadius;
   const double side = past_line < 2.0 * kLap ? 1.0 : -1.0;
   return {
-    side * kMidRadius * (1.0 - std::cos(angle)), kMidRadius * std::sin(angle),
+    side * kDrivenRadius * (1.0 - std::cos(angle)), kDrivenRadius * std::sin(angle),
     kNorth - side * angle};
 }
-
-struct Output
-{
-  nav_msgs::msg::Path path;
-  std::string phase;
-};
 
 // The real node and a peer on its topics, on sim time. Both use intra-process messages, so
 // spin_all() delivers everything without a wait for DDS discovery.
@@ -560,8 +562,8 @@ public:
   }
 
   // Moves the clock to the next tick of the 50 ms timer. The node must publish one path and one
-  // status.
-  Output tick()
+  // status. Returns the path.
+  nav_msgs::msg::Path tick()
   {
     now += rclcpp::Duration(std::chrono::milliseconds(50));
     paths_.clear();
@@ -570,13 +572,21 @@ public:
     EXPECT_EQ(paths_.size(), 1U);
     EXPECT_EQ(status_.size(), 1U);
     if (paths_.size() != 1 || status_.size() != 1) {
-      return {nav_msgs::msg::Path{}, ""};
+      return nav_msgs::msg::Path{};
     }
     EXPECT_EQ(paths_[0].header.frame_id, "map");
     EXPECT_EQ(rclcpp::Time(paths_[0].header.stamp, RCL_ROS_TIME), now);
+    for (const auto & pose : paths_[0].poses) {
+      EXPECT_EQ(pose.header, paths_[0].header);
+      EXPECT_EQ(pose.pose.orientation, geometry_msgs::msg::Quaternion{});
+    }
     const std::string key = "\"phase\": \"";
     const auto start = status_[0].find(key) + key.size();
-    return {paths_[0], status_[0].substr(start, status_[0].find('"', start) - start)};
+    const std::string phase = status_[0].substr(start, status_[0].find('"', start) - start);
+    if (phases.empty() || phases.back() != phase) {
+      phases.push_back(phase);
+    }
+    return paths_[0];
   }
 
   static rclcpp::NodeOptions options()
@@ -607,6 +617,8 @@ public:
   std::vector<geometry_msgs::msg::PoseStamped> layouts;
   std::vector<MarkerArray> layout_markers;
   std::vector<bool> emergencies;
+  // Each phase once, in the order of the status messages.
+  std::vector<std::string> phases;
   // Not a multiple of the 50 ms period, so the timer fires once for each tick.
   rclcpp::Time now{10, 25'000'000, RCL_ROS_TIME};
 
@@ -625,11 +637,12 @@ private:
 };
 
 // The path must be the part of the route from just behind the car, at s m, to kAhead m on.
-void expect_route_ahead(const nav_msgs::msg::Path & path, double s)
+void expect_route_ahead(
+  const nav_msgs::msg::Path & path, double s, double drift = 0.0, double tolerance = 0.01)
 {
   SCOPED_TRACE(s);
   ASSERT_FALSE(path.poses.empty());
-  const Pose car = to_map(route_at(s));
+  const Pose car = to_map(route_at(s), drift);
   double last_x = car.x;
   double last_y = car.y;
   double at = s;
@@ -637,34 +650,28 @@ void expect_route_ahead(const nav_msgs::msg::Path & path, double s)
   for (std::size_t i = 0; i < path.poses.size(); ++i) {
     const auto & point = path.poses[i].pose.position;
     const double step = std::hypot(point.x - last_x, point.y - last_y);
-    EXPECT_LT(step, i == 0 ? 1.0 : 0.25);
+    if (i == 0) {
+      EXPECT_NEAR(step, 0.4, 0.11 + tolerance);
+    } else {
+      EXPECT_LT(step, 0.25);
+    }
     at += i == 0 ? -step : step;
-    const Pose expected = to_map(route_at(at));
+    const Pose expected = to_map(route_at(at), drift);
     error = std::max(error, std::hypot(point.x - expected.x, point.y - expected.y));
     last_x = point.x;
     last_y = point.y;
   }
-  EXPECT_LT(error, 0.01);
+  EXPECT_LT(error, tolerance);
   EXPECT_NEAR(at, std::min(s + SkidpadShellIo::kAhead, kRouteEnd), 0.25);
 }
 
 TEST_F(SkidpadShellTest, DrivesTheFigureEightFromTopicsOnTheSimClock)
 {
   SkidpadShellIo io(figure_eight());
-  std::string phases;
-  std::string last_phase;
-  const auto tick = [&io, &phases, &last_phase] {
-    auto output = io.tick();
-    if (output.phase != last_phase) {
-      last_phase = output.phase;
-      phases += last_phase + " ";
-    }
-    return output.path;
-  };
-  EXPECT_TRUE(tick().poses.empty());
+  EXPECT_TRUE(io.tick().poses.empty());
   io.send(*io.odom, odometry(to_map(route_at(0.0))));
   for (int i = 0; i < 3; ++i) {
-    EXPECT_TRUE(tick().poses.empty());
+    EXPECT_TRUE(io.tick().poses.empty());
     EXPECT_TRUE(io.layouts.empty());
     io.send(*io.cones, figure_eight());
   }
@@ -682,20 +689,53 @@ TEST_F(SkidpadShellTest, DrivesTheFigureEightFromTopicsOnTheSimClock)
   for (const std::size_t side : {0U, 1U}) {
     const auto & marker = io.layout_markers[0].markers[side];
     EXPECT_EQ(marker.header, layout.header);
-    const Pose center = to_map({side == 0 ? -kMidRadius : kMidRadius, 0.0, 0.0});
+    const Pose center = to_map({side == 0 ? -kDrivenRadius : kDrivenRadius, 0.0, 0.0});
     for (const auto & point : marker.points) {
-      EXPECT_NEAR(std::hypot(point.x - center.x, point.y - center.y), kMidRadius, 1e-6);
+      EXPECT_NEAR(std::hypot(point.x - center.x, point.y - center.y), kDrivenRadius, 1e-6);
     }
   }
 
-  // 0.5 m in each 50 ms. The cones stop here, because the car drives on odometry only.
+  // 0.5 m in each 50 ms. The test sends no more cones, so the planner keeps the first layout.
+  // RefitsTheLayoutWhileTheCarDrivesInAMapThatDrifts covers the refits.
   for (int i = 0; 0.5 * i < kRouteEnd + 0.5; ++i) {
     const double s = std::min(0.5 * i, kRouteEnd);
     io.send(*io.odom, odometry(to_map(route_at(s))));
-    expect_route_ahead(tick(), s);
+    expect_route_ahead(io.tick(), s);
   }
-  EXPECT_EQ(phases, "WAIT ACQUIRE ENTRY RIGHT_1 RIGHT_2 LEFT_1 LEFT_2 EXIT DONE ");
+  EXPECT_EQ(
+    io.phases,
+    (std::vector<std::string>{
+      "WAIT", "ACQUIRE", "ENTRY", "RIGHT_1", "RIGHT_2", "LEFT_1", "LEFT_2", "EXIT", "DONE"}));
   EXPECT_TRUE(io.emergencies.empty());
+}
+
+TEST_F(SkidpadShellTest, RefitsTheLayoutWhileTheCarDrivesInAMapThatDrifts)
+{
+  SkidpadShellIo io(figure_eight());
+  EXPECT_TRUE(io.tick().poses.empty());
+  io.send(*io.odom, odometry(to_map(route_at(0.0))));
+  for (int i = 0; i < 3; ++i) {
+    io.send(*io.cones, figure_eight());
+  }
+  ASSERT_EQ(io.layouts.size(), 1U);
+  // The map drifts by 1% of the distance, which is 2.6 m at the end of the run. Without refits, the
+  // car is then farther from the route than max_cte_m (1 m). In a part of each lap, the cones of the
+  // other circle are out of range and no refit is possible. The path is up to 0.15 m behind there.
+  double drift = 0.0;
+  for (int i = 0; 0.5 * i < kRouteEnd + 0.5; ++i) {
+    const double s = std::min(0.5 * i, kRouteEnd);
+    drift = 0.01 * s;
+    io.send(*io.odom, odometry(to_map(route_at(s), drift)));
+    io.send(*io.cones, figure_eight(false, drift));
+    expect_route_ahead(io.tick(), s, drift, 0.25);
+  }
+  EXPECT_EQ(
+    io.phases, (std::vector<std::string>{
+                 "WAIT", "ENTRY", "RIGHT_1", "RIGHT_2", "LEFT_1", "LEFT_2", "EXIT", "DONE"}));
+  EXPECT_TRUE(io.emergencies.empty());
+  // The mission manager counts the laps on the published layout.
+  EXPECT_NEAR(io.layouts.back().pose.position.x, kLayout.x + drift, 0.02);
+  EXPECT_NEAR(io.layouts.back().pose.position.y, kLayout.y, 0.02);
 }
 
 TEST_F(SkidpadShellTest, WrongColorsOldOdometryAndAFaultEmptyThePath)
@@ -705,7 +745,7 @@ TEST_F(SkidpadShellTest, WrongColorsOldOdometryAndAFaultEmptyThePath)
   io.send(*io.odom, car);
   for (int i = 0; i < 6; ++i) {
     io.send(*io.cones, figure_eight());
-    EXPECT_TRUE(io.tick().path.poses.empty());
+    EXPECT_TRUE(io.tick().poses.empty());
   }
   EXPECT_TRUE(io.layouts.empty());
   io.send(*io.colors, figure_eight());
@@ -717,16 +757,16 @@ TEST_F(SkidpadShellTest, WrongColorsOldOdometryAndAFaultEmptyThePath)
   // The path stops 0.52 s after the last odometry, and starts again with the next one.
   io.send(*io.odom, car);
   for (int i = 1; i <= 12; ++i) {
-    EXPECT_EQ(io.tick().path.poses.empty(), i > 10) << i;
+    EXPECT_EQ(io.tick().poses.empty(), i > 10) << i;
   }
   io.send(*io.odom, car);
-  EXPECT_FALSE(io.tick().path.poses.empty());
+  EXPECT_FALSE(io.tick().poses.empty());
   EXPECT_TRUE(io.emergencies.empty());
 
   // The car is 2 m off the route and then comes back. The fault stays.
   for (const double x : {2.0, 2.0, 0.0}) {
     io.send(*io.odom, odometry(to_map({x, -16.5, kNorth})));
-    EXPECT_TRUE(io.tick().path.poses.empty());
+    EXPECT_TRUE(io.tick().poses.empty());
   }
   EXPECT_EQ(io.emergencies, (std::vector<bool>{true, true, true}));
 }

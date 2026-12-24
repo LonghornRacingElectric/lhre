@@ -103,6 +103,23 @@ TEST(SkidpadFit, RecoversLayoutsFromPartialNoisyCones)
   }
 }
 
+TEST(SkidpadFit, RecoversFromALargeStagingError)
+{
+  auto points = world({}, true);
+  // The planner uses the cones up to 20 m from the car.
+  std::erase_if(points, [](const Point & point) {
+    return std::hypot(point.x, point.y + kStagingDistance) > 20.0;
+  });
+  // The heading limit is 10 degrees. One coarse pass is not sufficient for these errors.
+  for (const double side : {-1.0, 1.0}) {
+    const auto fit = fit_layout(points, {side * 1.2, -0.3, -side * 8.0 * kPi / 180.0}, {});
+    ASSERT_TRUE(fit) << side;
+    EXPECT_NEAR(fit->pose.x, 0.0, 1e-6);
+    EXPECT_NEAR(fit->pose.y, 0.0, 1e-6);
+    EXPECT_NEAR(fit->pose.yaw, 0.0, 1e-6);
+  }
+}
+
 TEST(SkidpadFit, RejectsOrangeConesClutterAndNonfinitePoints)
 {
   const Pose layout{5.0, 5.0, 0.4};

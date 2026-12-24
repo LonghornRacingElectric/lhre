@@ -59,12 +59,12 @@ TEST(SkidpadRoute, FollowsFourTimedLapsAndFinishesOnTheExit)
   EXPECT_EQ(route.label(), "EXIT");
   EXPECT_TRUE(route.laps().complete());
   EXPECT_FALSE(route.done());
-  // The car can stop just before the end of the path.
+  // The car can stop in the last 0.3 m of the path, but not before.
   for (int i = 1; i <= 59; ++i) {
     route.update({-0.3, 0.25 * i, kNorth});
+    EXPECT_EQ(route.done(), i == 59) << 0.25 * i << " m after the timing line";
   }
   EXPECT_TRUE(route.fault().empty()) << route.fault();
-  EXPECT_TRUE(route.done());
 }
 
 TEST(SkidpadRoute, WindowDoesNotJumpBackToTheStartOfARepeatedCircle)
