@@ -101,6 +101,7 @@ interface swaps (see the
 | `joint_cmd_adapter` → Gazebo joints | `vehicle_interface` → CAN: column angle to the steering motor and a signed torque request to the VCU; feedback back in. The emergency brake is not on CAN | Sim & test infra + ELC |
 | `auto_go` timer | An explicit go command from the pit device over the same link as the heartbeat. Heartbeat presence is liveness only and never grants go. `safety_node` heartbeat that the VCU watchdogs | Lead + ELC |
 | Foxglove and PlotJuggler on the dev box | BEVO relays autonomy status frames from CAN over 5G to the existing telemetry stack; point clouds stay in rosbag on the Jetson. The Pi is already on the team tailnet, so low-rate topics (cones, path, pose) can reach Foxglove on a pit laptop live through `foxglove_bridge` once the Jetson joins it; full-rate viewing (clouds, images) is over Ethernet with the car parked. There is no WiFi on the car | Telemetry + Sim & test infra |
+| Default ROS domain, open to each computer on the network | Own ROS domain, and a read-only `foxglove_bridge`. The car launch file, which does not exist yet, must include [`car_base.launch.py`](../../ros2/src/lhr_jetson/README.md#the-car-network) first | Sim & test infra |
 | `map → base_link` only | `map → odom → base_link` plus sensor frames with measured extrinsics | State estimation |
 | `use_sim_time` | PPS from GNSS into the LiDAR, PTP/chrony on the Jetson | Sim & test infra |
 
