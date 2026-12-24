@@ -232,7 +232,7 @@ arguments:
   nothing about what the car can see.
 - `monitor_perception` follows `perception` too: only the LiDAR detector
   stamps a fresh map each scan. Under `perception:=sim`, `sensor_sim`
-  republishes the world's cones with their fixed stamps.
+  sends the cones only when it sees a new one, with their fixed stamps.
 - `cone_topic` follows the planner: `/lhr/perception/cones_classified` with
   camera fusion, `/lhr/sensor/cones_detected` without, and
   `skidpad_cone_topic` for the skidpad planner.
