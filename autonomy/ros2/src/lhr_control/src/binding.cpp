@@ -131,6 +131,12 @@ PYBIND11_MODULE(lhr_control_core, m)
     },
     py::arg("path"), py::arg("x"), py::arg("y"), py::arg("yaw"), py::arg("lookahead"),
     py::arg("closed"));
+  m.def(
+    "remaining_distance",
+    [](const py::iterable & path, std::size_t closest, double x, double y) {
+      return lhr_control::remaining_distance(to_points(path), closest, x, y);
+    },
+    py::arg("path"), py::arg("closest"), py::arg("x"), py::arg("y"));
 
   py::class_<PursuitCore>(m, "PursuitCore")
     .def(py::init<const PursuitConfig &>(), py::arg("config"))

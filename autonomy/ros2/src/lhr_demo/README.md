@@ -59,7 +59,7 @@ the metrics row carries, which is the whole point: a row reporting a bad
 number names the recording that explains it.
 
 `RECORDED_TOPICS` in the launch file is an explicit list, not `--all`.
-The viz topics republish every cone marker at rate and would dominate the
+The viz topics send every cone marker in each message and would dominate the
 bag, and the list doubles as a statement of what the seam between lanes
 is. `/clock` is in it because a sim-time bag without it has no timeline a
 viewer can read. `/lhr/lidar/points` is in it because `lidar_sim`

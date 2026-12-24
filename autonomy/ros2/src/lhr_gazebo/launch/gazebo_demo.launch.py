@@ -768,9 +768,9 @@ def _launch_setup(context: LaunchContext):
                 'monitor_imu': use_ekf,
                 'monitor_wheels': use_ekf,
                 # The cone map only comes from the LiDAR under
-                # perception:=lidar; sensor_sim republishes the world's
-                # cones with their fixed stamps. The topic follows the
-                # planner, so it is not an argument either.
+                # perception:=lidar; sensor_sim sends the cones only when it
+                # sees a new one, with their fixed stamps. The topic follows
+                # the planner, so it is not an argument either.
                 'monitor_perception': perception == 'lidar',
                 'cone_topic': ParameterValue(planner_cone_topic, value_type=str),
                 'lidar_timeout_s': _float('safety_lidar_timeout_s'),
