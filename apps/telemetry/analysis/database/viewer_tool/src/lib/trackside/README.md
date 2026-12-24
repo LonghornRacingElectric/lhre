@@ -30,6 +30,9 @@ The lead moves to another client in these ways only:
 - The person who started the session takes it back, from any of their computers.
   A lock stops them while the leader is active.
 
+At most three clients can hold a place. Another client can only watch, until a
+place is free. This limit does not stop the last two ways in this list.
+
 `starter.json`, next to the saved session, holds the person who started it.
 So this still works after a restart of the viewer. The clients themselves are in
 memory only. After a restart, the first client that connects leads.

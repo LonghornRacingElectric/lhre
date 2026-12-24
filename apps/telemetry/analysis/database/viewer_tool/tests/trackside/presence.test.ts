@@ -148,6 +148,22 @@ describe("the person who started the session", () => {
   });
 });
 
+it("lets a person with the right to the lead in when the viewer limit is reached", async () => {
+  await send("starter", "laptop");
+  await send("starter", "laptop", { action: "start", session: "sess-1" });
+  vi.advanceTimersByTime(AWAY_MS);
+  for (const person of ["driver", "guest", "alum"]) await send(person, "phone");
+  // Three people watch. Everyone else can only watch too, also with the same actions.
+  for (const action of ["force", "claim_starter", "request", "take"]) {
+    expect(await send("fan", "phone", { action })).toMatchObject({ role: "full", leader: "driver/phone" });
+  }
+  expect(await send("starter", "laptop")).toMatchObject({ role: "full", startedSession: "sess-1" });
+  expect(await send("starter", "laptop", { action: "claim_starter" })).toMatchObject({ role: "leader" });
+  expect(await send("engineer", "laptop")).toMatchObject({ role: "full" });
+  expect(await send("engineer", "laptop", { action: "force" })).toMatchObject({ role: "leader" });
+  expect(await send("engineer", "laptop")).toMatchObject({ role: "leader", clients: 5 });
+});
+
 it("refuses a request that did not come through the sign-in", async () => {
   const request = new NextRequest("https://viewer.test/api/motec/live/presence", { method: "POST", body: JSON.stringify({ clientId: "phone" }) });
   expect((await route.POST(request)).status).toBe(401);

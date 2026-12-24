@@ -6,7 +6,7 @@
 // rest are MIRRORS (read the shared doc). By default the first still-alive client
 // by claim time is leader; a mirror can REQUEST control and the leader can GRANT
 // it (manual transfer), which pins a designated leader until it leaves. Capped
-// at MAX_CLIENTS.
+// at MAX_CLIENTS. A person who may take the lead at once still gets in.
 //
 // LOCK: the leader can lock leadership to itself so it never hops while their
 // phone sleeps — a locked leader keeps its seat while silent, and everyone else
@@ -91,6 +91,8 @@ export async function POST(req: NextRequest) {
   const name = (typeof body.name === "string" ? body.name : "").slice(0, 40);
   const starter = await readStarter();
   let startedSession = starter?.login === user.name ? starter.session : null;
+  const mayTakeLead = body.action === "force" ? !(await refusal(req, "trackside.lead"))
+    : body.action === "claim_starter" && startedSession !== null;
 
   const now = Date.now();
   prune(now);
@@ -111,10 +113,10 @@ export async function POST(req: NextRequest) {
   if (existing) {
     existing.lastSeen = now;
     if (name) existing.name = name;
-  } else if (clients.size < MAX_CLIENTS) {
+  } else if (clients.size < MAX_CLIENTS || mayTakeLead) {
     clients.set(clientId, { id: clientId, firstSeen: now, lastSeen: now, name });
   } else {
-    return NextResponse.json({ role: "full", clients: clients.size, max: MAX_CLIENTS, leader: leaderId(), requests: [], requested: false });
+    return NextResponse.json({ role: "full", clients: clients.size, max: MAX_CLIENTS, leader: leaderId(), requests: [], requested: false, startedSession });
   }
 
   const leader = leaderId();
@@ -122,7 +124,7 @@ export async function POST(req: NextRequest) {
   if (body.action === "force") {
     // Seize leadership at once, even from an active leader. Only a person with
     // trackside.lead can do this. The server ignores the action from anyone else.
-    if (!(await refusal(req, "trackside.lead"))) {
+    if (mayTakeLead) {
       state.designated = clientId;
       requests.delete(clientId);
     }
@@ -151,7 +153,7 @@ export async function POST(req: NextRequest) {
       await writeStarter({ session: startedSession, login: user.name })
         .catch((error) => console.error("Cannot save who started the live session:", error));
     }
-  } else if (body.action === "claim_starter" && startedSession && (!state.locked || leaderAway)) {
+  } else if (body.action === "claim_starter" && mayTakeLead && (!state.locked || leaderAway)) {
     // The person who started the live session takes control back when they
     // return, from any of their computers.
     state.designated = clientId;
