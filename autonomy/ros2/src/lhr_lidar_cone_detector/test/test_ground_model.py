@@ -1,14 +1,14 @@
 """Run the detector on tilted synthetic scans with each ground model."""
 
-import json
 import math
 
 from ground_scenes import scan, SCENES, TILTED
-from lhr_perception.ground_plane import GROUND_FIT_DEFAULTS, GroundPlane, OK
-from lhr_perception.lidar_cone_detector import LidarConeDetector
+from lhr_cpp import component
+from lhr_lidar_cone_detector.ground_plane import GROUND_FIT_DEFAULTS, GroundPlane, OK
+from lhr_lidar_cone_detector.replay import DetectorReplay
+from lhr_vehicle import load_vehicle
 import numpy as np
 import pytest
-import rclpy
 from test_detector import cloud_in_sensor, mount_transform, odometry
 
 GROUND_TOPIC = '/lhr/perception/ground_plane'
@@ -16,34 +16,19 @@ GROUND_TOPIC = '/lhr/perception/ground_plane'
 MATCH_M = 0.3
 
 
-@pytest.fixture
-def start():
-    """Start a detector with node parameters given as keyword arguments."""
-    nodes = []
-
-    def make(**params):
-        args = ['--ros-args']
-        for name, value in params.items():
-            args += ['-p', f'{name}:={value}']
-        rclpy.init(args=args)
-        nodes.append(LidarConeDetector())
-        return nodes[-1]
-
-    yield make
-    for node in nodes:
-        node.destroy_node()
-    if rclpy.ok():
-        rclpy.shutdown()
+def start(**params):
+    """Make a detector with node parameters given as keyword arguments."""
+    return DetectorReplay(params)
 
 
 def detect(detector, base_points):
     """Process one scan given in base_link, with map equal to base_link."""
     mount = mount_transform(angles=(0., 0., 0.))
-    detector._tf_buffer.set_transform(mount, 'test')
-    detector._odom_cb(odometry(x=0., y=0., yaw=0.))
-    detector._cloud_cb(cloud_in_sensor(base_points, mount))
-    detector._process()
-    return np.array([entry[:2] for entry in detector._cone_map]).reshape(-1, 2)
+    detector.tf_buffer.set_transform(mount, 'test')
+    detector.on_odom(odometry(x=0., y=0., yaw=0.))
+    detector.on_cloud(cloud_in_sensor(base_points, mount))
+    detector.process()
+    return np.array([entry[:2] for entry in detector.core.cone_map]).reshape(-1, 2)
 
 
 def score(found, centres):
@@ -55,45 +40,37 @@ def score(found, centres):
             int(np.count_nonzero(distance.min(axis=1) > MATCH_M)))
 
 
-def sent_records(detector, monkeypatch):
-    sent = []
-    monkeypatch.setattr(detector._ground_pub, 'publish', sent.append)
-    return sent
-
-
-def test_default_is_the_plane_with_its_ground_topic(start):
-    detector = start()
-    assert detector.get_parameter('ground_model').value == 'plane'
+def test_default_is_the_plane_with_its_ground_topic():
+    node = component.start('lhr_lidar_cone_detector')
+    assert node.parameters['ground_model'] == 'plane'
     for name, default in GROUND_FIT_DEFAULTS.items():
-        assert detector.get_parameter(name).value == default
-    assert detector._ground_pub is not None
-    assert detector.count_publishers(GROUND_TOPIC) == 1
+        assert node.parameters[name] == default
+    assert node.publishers.count(GROUND_TOPIC) == 1
 
 
-def test_band_has_no_ground_topic(start):
-    detector = start(ground_model='band')
-    assert detector._ground_pub is None
-    assert detector.count_publishers(GROUND_TOPIC) == 0
+def test_band_has_no_ground_topic():
+    node = component.start('lhr_lidar_cone_detector', {'ground_model': 'band'})
+    assert GROUND_TOPIC not in node.publishers
 
 
-def test_default_maps_tilted_scans_without_false_cones(start):
+def test_default_maps_tilted_scans_without_false_cones():
     detector = start()
     ground, cones, centres = scan(SCENES['roll_1_pitch_1p5'])
     assert score(detect(detector, np.concatenate([ground, cones])), centres) == (0, 0)
-    assert detector._ground_record['reason'] == OK
+    assert detector.ground_record['reason'] == OK
 
 
 @pytest.mark.parametrize('name', sorted(SCENES))
-def test_plane_maps_every_cone_and_no_ground(start, name):
+def test_plane_maps_every_cone_and_no_ground(name):
     detector = start(ground_model='plane')
     ground, cones, centres = scan(SCENES[name])
     assert score(detect(detector, np.concatenate([ground, cones])), centres) == (0, 0)
-    assert detector._ground_record['reason'] == OK
-    assert detector._ground_record['fallbacks'] == 0
+    assert detector.ground_record['reason'] == OK
+    assert detector.ground_record['fallbacks'] == 0
 
 
 @pytest.mark.parametrize('name', TILTED)
-def test_band_maps_tilted_ground_as_cones(start, name):
+def test_band_maps_tilted_ground_as_cones(name):
     # The same scans through the band: tilted ground clusters into false
     # cones, so the plane cases above test something.
     detector = start(ground_model='band')
@@ -102,19 +79,18 @@ def test_band_maps_tilted_ground_as_cones(start, name):
     assert false_cones > 0
 
 
-def test_band_on_level_ground_maps_every_cone_and_no_ground(start):
+def test_band_on_level_ground_maps_every_cone_and_no_ground():
     detector = start(ground_model='band')
     ground, cones, centres = scan(SCENES['level'])
     assert score(detect(detector, np.concatenate([ground, cones])), centres) == (0, 0)
 
 
-def test_plane_publishes_the_fit_for_each_scan(start, monkeypatch):
+def test_plane_records_the_fit_for_each_scan():
+    # test_detector_shell.cpp checks that the node publishes the record.
     detector = start(ground_model='plane')
-    sent = sent_records(detector, monkeypatch)
     scene = SCENES['roll_1_pitch_1p5']
     detect(detector, np.concatenate(scan(scene)[:2]))
-    (message,) = sent
-    record = json.loads(message.data)
+    record = detector.ground_record
     truth = GroundPlane(*scene.true_slopes(), 0, 0, OK)
     assert record['reason'] == OK
     assert record['stamp_ns'] == 10 * 10**9
@@ -126,19 +102,18 @@ def test_plane_publishes_the_fit_for_each_scan(start, monkeypatch):
     assert (record['frames'], record['fallbacks']) == (1, 0)
 
 
-def test_plane_falls_back_to_the_band_and_reports_why(start, monkeypatch):
+def test_plane_falls_back_to_the_band_and_reports_why():
     detector = start(ground_model='plane', min_cluster_points=1)
-    sent = sent_records(detector, monkeypatch)
     # Two returns are too few to fit. The band still keeps the cone return.
     found = detect(detector, [[7.0, 2.0, 0.25], [7.0, 1.0, 0.0]])
     assert found == pytest.approx(np.array([[7.0, 2.0]]), abs=1e-5)
-    record = json.loads(sent[-1].data)
+    record = detector.ground_record
     assert record['reason'] == 'too_few_points'
     assert record['roll_rad'] is None
     assert (record['frames'], record['fallbacks']) == (1, 1)
 
 
-def test_rejected_plane_falls_back_to_the_band(start):
+def test_rejected_plane_falls_back_to_the_band():
     # Ground 0.2 m below base_link fits well, but its offset is implausible.
     # The plane would keep both returns, 0.1 m and 0.45 m above it. The band
     # keeps only the one between 0.05 m and 0.55 m in base_link.
@@ -147,25 +122,29 @@ def test_rejected_plane_falls_back_to_the_band(start):
     ground[:, 2] -= 0.2
     returns = [[7.0, 2.0, -0.1], [9.0, -3.0, 0.25]]
     found = detect(detector, np.concatenate([ground, returns]))
-    assert detector._ground_record['reason'] == 'offset'
+    assert detector.ground_record['reason'] == 'offset'
     assert found == pytest.approx(np.array([[9.0, -3.0]]), abs=1e-5)
 
 
-def test_plane_needs_base_link_heights(start):
+def test_plane_needs_base_link_heights():
     with pytest.raises(ValueError, match='height_filter_frame'):
         start(ground_model='plane', height_filter_frame='sensor')
 
 
-def test_default_needs_base_link_heights(start):
+def test_default_needs_base_link_heights():
     # A configuration that cuts in the sensor frame must now name the band.
     with pytest.raises(ValueError, match='ground_model band'):
         start(height_filter_frame='sensor')
 
 
-def test_band_still_cuts_in_the_sensor_frame(start):
+def test_band_still_cuts_in_the_sensor_frame():
     detector = start(ground_model='band', height_filter_frame='sensor')
-    assert detector._height_filter_frame == 'sensor'
-    assert detector._ground_pub is None
+    assert detector.core.config.height_filter_frame == 'sensor'
+    # In the sensor's frame, the band keeps 0.05 to 0.55 m above the sensor, not the ground.
+    found = detect(detector, [[7.0, 2.0, 0.25 + load_vehicle().lidar_position_m[2]]] * 3
+                   + [[9.0, 2.0, 0.25]] * 3)
+    assert found == pytest.approx(np.array([[7.0, 2.0]]), abs=1e-5)
+    assert detector.ground_record is None
 
 
 @pytest.mark.parametrize('params', [
@@ -173,6 +152,6 @@ def test_band_still_cuts_in_the_sensor_frame(start):
     {'ground_model': 'plane', 'ground_fit_window': 0.0},
     {'ground_fit_min_inliers': 2},
 ])
-def test_invalid_ground_settings_fail_startup(start, params):
+def test_invalid_ground_settings_fail_startup(params):
     with pytest.raises(ValueError):
         start(**params)

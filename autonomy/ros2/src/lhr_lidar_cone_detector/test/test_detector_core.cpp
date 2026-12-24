@@ -144,10 +144,10 @@ TEST(Detector, StrictHeightAndRangeLimits)
   EXPECT_EQ(core.process(std::vector<float>{3.F, 0.F, .25F}, 1, identity, identity), 1);
 }
 
-TEST(Detector, SensorHeightLimitsCompareInFloat32AsNumPy)
+TEST(Detector, SensorHeightLimitsCompareInFloat32)
 {
-  // 0.15F is above the double 0.15 and 0.45F is below the double 0.45. NumPy
-  // rounds the limits to float32, so both points are on a limit and drop.
+  // 0.15F is above the double 0.15 and 0.45F is below the double 0.45. The
+  // limits round to float32, so both points are on a limit and drop.
   DetectorConfig config;
   config.ground_model = "band";
   config.height_filter_frame = "sensor";

@@ -22,9 +22,10 @@ struct Fit
   double spread;
 };
 
-// Fit z = a x + b y + c over the kept points, with sums about the means as
-// ground_plane.py's _least_squares does. spread is the standard deviation
-// along the narrowest horizontal direction.
+// Fit z = a x + b y + c over the kept points. The sums are about the means,
+// which keeps them well conditioned. spread is the standard deviation along
+// the narrowest horizontal direction: near zero, the points lie on a line and
+// cannot fix the tilt across it.
 Fit least_squares(
   const std::vector<double> & x, const std::vector<double> & y, const std::vector<double> & z,
   const std::vector<char> & keep, std::int64_t count)
@@ -221,7 +222,6 @@ GroundPlane fit_ground_plane(
   if (plane.inliers < config.min_inliers) {
     plane.reason = GroundFitReason::too_few_inliers;
   } else if (plane.tilt() > config.max_tilt_deg * (std::numbers::pi / 180.0)) {
-    // Python's math.radians multiplies by pi / 180, so the limit rounds the same.
     plane.reason = GroundFitReason::tilt;
   } else if (std::abs(plane.offset()) > config.max_offset) {
     plane.reason = GroundFitReason::offset;

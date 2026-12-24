@@ -104,7 +104,7 @@ detector::GroundFitReason reason_from(const std::string & name)
 
 PYBIND11_MODULE(lhr_lidar_cone_detector_core, module)
 {
-  module.doc() = "The LiDAR cone detector core for parity tests and timing.";
+  module.doc() = "The LiDAR cone detector core for tests and offline tools.";
   using detector::GroundFitConfig;
   using detector::GroundPlane;
   py::class_<GroundFitConfig>(module, "GroundFitConfig")

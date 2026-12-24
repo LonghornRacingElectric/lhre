@@ -28,8 +28,7 @@ Point transform_point(const Point & p, const Eigen::Isometry3d & transform)
 
 // Moves base_link points to map. Without deskew, every point takes base_to_map. With it, each
 // takes the base pose at its own time. Between the poses at the first and last point time, the
-// base moves at a constant rate, in a line and about one rotation axis, as deskew_to_map in the
-// Python node.
+// base moves at a constant rate, in a line and about one rotation axis.
 class PointRegistration
 {
 public:
@@ -106,7 +105,7 @@ DetectorCore::DetectorCore(const DetectorConfig & config)
   sensor_heights_(config.height_filter_frame == "sensor"),
   stable_sides_(confirmations(config))
 {
-  // The period that Python's create_timer truncates to integer nanoseconds.
+  // The shell truncates this period to integer nanoseconds.
   const double period_ns = 1.0 / config.publish_hz * 1e9;
   if (!std::isfinite(config.publish_hz) || config.publish_hz <= 0.0 || period_ns >= 0x1p63) {
     throw std::invalid_argument("publish_hz must produce a finite timer period below 2^63 ns");
@@ -160,7 +159,7 @@ int DetectorCore::process(
       (!times.empty() && !std::isfinite(times[i / 3]))) {
       continue;
     }
-    // NumPy compares float32 z with the limits rounded to float32, so this does too.
+    // The cloud's z is float32, so round the limits to float32 too. A point on a limit drops.
     if (
       sensor_heights_ && (!(xyz[i + 2] > static_cast<float>(config_.ground_z_min)) ||
                           !(xyz[i + 2] < static_cast<float>(config_.ground_z_max)))) {

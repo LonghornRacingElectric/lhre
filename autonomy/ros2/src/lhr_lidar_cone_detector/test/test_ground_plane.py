@@ -4,7 +4,7 @@ import dataclasses
 import math
 
 from ground_scenes import CONE_RETURNS, CONES_XY, scan, Scene, SCENES, TILTED
-from lhr_perception.ground_plane import (
+from lhr_lidar_cone_detector.ground_plane import (
     DEFAULT_GROUND_MODEL,
     DEGENERATE,
     fit_ground_plane,
@@ -47,7 +47,7 @@ def level_ground(count=2000, height=0.0, slope_x=0.0, seed=3):
 
 
 def test_default_model_is_the_plane():
-    # #463's last step. The C++ port (#372) fits the same plane.
+    # #463's last step.
     assert DEFAULT_GROUND_MODEL == 'plane'
 
 
