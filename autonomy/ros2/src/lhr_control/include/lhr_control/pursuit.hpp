@@ -134,6 +134,17 @@ public:
 
 private:
   PursuitCommand stop() noexcept;
+  // The adaptive lookahead distance with the car near path_[closest].
+  [[nodiscard]] double lookahead_at(std::size_t closest) const;
+  // The steering angle for an arc of this curvature, inside max_steer.
+  [[nodiscard]] double steering_angle(double curvature) const noexcept;
+  // The highest speed at which the car can drive on with no more than
+  // a_lat_max. This function drives a kinematic car from the pose of the real
+  // one along the path, with the steering of tick(). At each step, the car
+  // must be able to brake from now with max_decel to sqrt(a_lat_max /
+  // |curvature|). The first step is the steering command of this tick, so the
+  // car does not accelerate before it steers out of a corner.
+  [[nodiscard]] double corner_speed(std::size_t closest) const;
   [[nodiscard]] std::string_view first_non_finite_input() const noexcept;
 
   PursuitConfig config_;

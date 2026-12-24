@@ -36,6 +36,7 @@ if(BUILD_TESTING)
   lhr_add_lint_tests()
   lhr_add_gtest(test_pursuit_core SOURCES test/test_pursuit_core.cpp LINK pursuit_core)
   lhr_add_gtest(test_path_end SOURCES test/test_path_end.cpp LINK pursuit_core)
+  lhr_add_gtest(test_speed_plan SOURCES test/test_speed_plan.cpp LINK pursuit_core)
   lhr_add_gtest(test_pursuit_shell SOURCES test/test_pursuit_shell.cpp
     LINK pursuit_shell ${rosgraph_msgs_TARGETS})
   find_package(ament_cmake_pytest REQUIRED)
