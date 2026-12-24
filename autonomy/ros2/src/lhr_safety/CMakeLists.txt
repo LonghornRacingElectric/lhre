@@ -56,6 +56,10 @@ if(BUILD_TESTING)
   lhr_add_gtest(test_safety_shell
     SOURCES test/test_safety_shell.cpp
     LINK safety_shell)
+  find_package(rosgraph_msgs REQUIRED)
+  lhr_add_gtest(test_safety_shell_io
+    SOURCES test/test_safety_shell_io.cpp
+    LINK safety_shell ${rosgraph_msgs_TARGETS})
   find_package(ament_cmake_pytest REQUIRED)
   # The whole folder, so a new test file runs without a CMake change, and
   # from the package source as colcon ran it before: the flake8 and pep257
