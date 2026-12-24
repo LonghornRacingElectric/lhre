@@ -141,11 +141,21 @@ TEST_F(MissionShellTest, RefusesAStatusRateAboveOneKilohertz)
     MissionShell(sim_time({{"status_hz", 1000.0}})).tick_period(), std::chrono::milliseconds(1));
 }
 
-TEST_F(MissionShellTest, AnUnknownMissionStillRuns)
+TEST_F(MissionShellTest, RefusesAnUnknownMissionAndListsTheNames)
 {
-  MissionShell shell(sim_time({{"mission", "rally"}}));
-  EXPECT_FALSE(shell.core().known_mission());
-  EXPECT_EQ(shell.tick().state, State::OFF);
+  // A misspelled name used to drive as a mission that never completes.
+  for (const std::string name : {"rally", "Autocross", "autocros", ""}) {
+    try {
+      MissionShell shell(sim_time({{"mission", name}}));
+      FAIL() << name << " was accepted";
+    } catch (const std::invalid_argument & error) {
+      EXPECT_EQ(
+        std::string(error.what()),
+        "Unknown mission \"" + name +
+          "\", expected one of ['inspection', 'manual', 'ebs_test', 'acceleration', 'skidpad', "
+          "'autocross']");
+    }
+  }
 }
 
 std::set<std::string> topics(const MissionShell & shell)

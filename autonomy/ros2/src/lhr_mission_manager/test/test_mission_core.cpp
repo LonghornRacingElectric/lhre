@@ -295,17 +295,22 @@ TEST(StateMachine, StateNamesAndNumbersMatchThePythonNode)
   }
 }
 
-TEST(StateMachine, UnknownMissionRunsButNeverCompletes)
+TEST(StateMachine, UnknownMissionNeverDrives)
 {
+  // The nodes refuse the name at startup. The core alone stays in OFF.
   MissionCore mm = make("rally");
   EXPECT_FALSE(mm.known_mission());
+  EXPECT_FALSE(mm.driven_mission());
   EXPECT_TRUE(make("skidpad").known_mission());
-  drive(mm);
+  mm.on_centerline(1);
+  mm.on_go(true);
   mm.on_lap_complete(true);
   odom(mm, 0.0, 0.0);
-  mm.tick(0);
-  EXPECT_EQ(mm.state(), State::DRIVING);
-  EXPECT_FALSE(mm.complete());
+  for (std::int64_t t = 0; t < 10; ++t) {
+    mm.tick(t * 100'000'000);
+    EXPECT_EQ(mm.state(), State::OFF);
+    EXPECT_FALSE(mm.complete());
+  }
 }
 
 // ----- test_mission_complete.py -----
@@ -431,16 +436,18 @@ TEST(MissionComplete, InspectionCompletesAfter28Seconds)
   EXPECT_EQ(mm.state(), State::FINISHED);  // standing still all along
 }
 
-TEST(MissionComplete, EbsTestAndManualNeverComplete)
+TEST(MissionComplete, EbsTestAndManualNeverDriveOrComplete)
 {
   for (const char * mission : {"ebs_test", "manual"}) {
     MissionCore mm = make(mission);
-    drive(mm);
+    mm.on_centerline(1);
+    mm.tick(0);
+    mm.on_go(true);
     mm.on_lap_complete(true);
     odom(mm, kAccelFinishM + 1.0, 0.0);
     mm.tick(100 * kS);
     EXPECT_FALSE(mm.complete()) << mission;
-    EXPECT_EQ(mm.state(), State::DRIVING) << mission;
+    EXPECT_EQ(mm.state(), State::OFF) << mission;
   }
 }
 
