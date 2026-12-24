@@ -67,6 +67,19 @@ takes the times and the two poses as a `Deskew`. It filters each point in
 `base_link` at its own time, then moves the point to `map` with the pose at
 that time. A cloud without the field moves with the pose at its stamp.
 
+## A step of the system clock and bad stamps
+
+The shell drops a cloud with no frame, no stamp or a negative stamp, and logs a
+warning. The other clouds stay in the queue.
+
+The wait for a pose (`transform_wait_sec`) is on a
+[steady clock](../../README.md#clocks-on-the-car), so a step does not drop or
+keep a cloud. Poses and clouds match by their stamps. After a step back, the
+old poses are in the future of the new clock, and a lookup would mix them with
+the new ones. So the shell clears the dynamic transforms when an odometry
+stamp goes back. The core starts its cone map again when a scan stamp goes
+back.
+
 ## Ground model
 
 The core fits the ground in each scan
@@ -184,15 +197,16 @@ the node's cost.
 - `test_detector_shell` (gtest) covers parameters, topic names and QoS, the
   ground topic and settings, cloud decoding, transforms, the bounded
   pending-scan queue, late and infinite poses, the configured mount, marker
-  replacement and removal, the empty map after a reset or a jump, the ground
-  record and the debug markers for a subscriber. The points of a cloud can have
-  their times in any order. A cloud without a frame or a stamp must not remove
-  the scans that wait before it. The test also runs the node on its topics,
-  with intra-process messages and sim time. A car at 12 m/s turns between two
-  rows of cones on sloped ground, and its mount moves. Each pose arrives one
-  timer tick after its scan. The node must then publish one cone map, one
-  receive time and one ground record for each scan. The markers must show each
-  cone within 1 mm of its place and with its side.
+  replacement and removal, the empty map after a reset or a jump, steps of the
+  system clock, the ground record and the debug markers for a subscriber. The
+  points of a cloud can have their times in any order. A cloud with no frame, no
+  stamp or a negative stamp must not remove the scans that wait before it. The
+  test also runs the node on its topics, with intra-process messages and sim
+  time. A car at 12 m/s turns between two rows of cones on sloped ground, and
+  its mount moves. Each pose arrives one timer tick after its scan. The node
+  must then publish one cone map, one receive time and one ground record for
+  each scan. The markers must show each cone within 1 mm of its place and with
+  its side.
 - `test_executable.py` runs the installed `lidar_cone_detector_cpp` with a
   refused rate. It fails if the executable does not find the node in its
   library, which the build does not check.

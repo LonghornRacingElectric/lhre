@@ -175,6 +175,7 @@ PYBIND11_MODULE(lhr_safety_core, m)
   using lhr_safety::SafetyMonitor;
   py::class_<SafetyMonitor>(m, "SafetyMonitor")
     .def(py::init<const SafetyConfig &, double>(), py::arg("config"), py::arg("now"))
+    .def("on_clock", &SafetyMonitor::on_clock, py::arg("now"), py::arg("stamp"))
     .def("on_lidar", &SafetyMonitor::on_lidar, py::arg("now"))
     .def("on_imu", &SafetyMonitor::on_imu, py::arg("now"), py::arg("yaw_rate"))
     .def("on_wheels", &SafetyMonitor::on_wheels, py::arg("now"))
@@ -227,7 +228,10 @@ PYBIND11_MODULE(lhr_safety_core, m)
     .def_property_readonly("mission_state", &SafetyCore::mission_state)
     .def("on_mission_status", &SafetyCore::on_mission_status, py::arg("now"), py::arg("state"))
     .def("on_reset", &SafetyCore::on_reset, py::arg("requested"))
-    .def("tick", &SafetyCore::tick, py::arg("now"));
+    .def("tick", py::overload_cast<double>(&SafetyCore::tick), py::arg("now"))
+    .def(
+      "tick", py::overload_cast<double, double>(&SafetyCore::tick), py::arg("now"),
+      py::arg("stamp"));
 
   m.def("status_fields", &status_tuple, py::arg("tick"));
 }

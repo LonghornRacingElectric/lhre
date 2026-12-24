@@ -18,6 +18,7 @@
 #include <vector>
 #include <visualization_msgs/msg/marker_array.hpp>
 
+#include "lhr_cpp/node_clock.hpp"
 #include "lhr_safety/safety_core.hpp"
 
 namespace lhr_safety
@@ -34,7 +35,9 @@ diagnostic_msgs::msg::DiagnosticStatus status_message(const Tick & tick);
 class SafetyShell : public rclcpp::Node
 {
 public:
-  explicit SafetyShell(const rclcpp::NodeOptions & options);
+  // A test gives its own clock in place of the steady clock (lhr_cpp/node_clock.hpp).
+  explicit SafetyShell(
+    const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock = nullptr);
 
   const SafetyConfig & config() const { return config_; }
   // The topics this node subscribes to, for tests.
@@ -55,8 +58,10 @@ public:
   Tick tick();
 
 private:
-  double now_s();
+  // The time that every check uses. A step of the system clock does not change it.
+  double now_s() const;
 
+  lhr_cpp::NodeClock clock_;
   SafetyConfig config_;
   std::unique_ptr<SafetyCore> core_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr emergency_pub_;

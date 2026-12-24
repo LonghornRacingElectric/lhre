@@ -54,7 +54,7 @@ covariance arrays and must not be interpreted as measured certainty.
 | `imu_topic` | `/lhr/imu/data` | IMU input |
 | `wheel_topic` | `/lhr/sensor/wheel_speeds` | Wheel-speed input |
 | `odom_topic` | `/lhr/vehicle/odom` | Estimated odometry output |
-| `publish_hz` | `50.0` | Predict + publish rate (Hz) |
+| `publish_hz` | `50.0` | Predict + publish rate, 4 Hz or more ([why](#a-gap-in-the-prediction)) |
 | `frame_id` / `child_frame_id` | `map` / `base_link` | TF frames |
 | `publish_tf` | `true` | Broadcast `map → base_link` |
 | `wheel_radius` | from `vehicle.yml` | Finite, positive rolling radius (m) |
@@ -70,6 +70,39 @@ covariance arrays and must not be interpreted as measured certainty.
 filter on the car. The kinematic demo passes an explicit start pose because
 the launch file sets it; the Gazebo demo seeds from truth because the world
 file chooses where the car spawns.
+
+## A gap in the prediction
+
+One tick predicts over the time since the last one. That time is on a steady
+clock ([clocks on the car](../../README.md#clocks-on-the-car)), so a step of
+the system clock changes only the stamps of the odometry. The pose moves on as
+before ([#611](https://github.com/LonghornRacingElectric/lhre/issues/611)).
+
+The interval can still be wrong: the process got no CPU time, or `/clock`
+jumped. In the simulator, the node can also start before the first `/clock`
+message, and then its first interval starts at 0 s. The filter then does not
+know what the car did. So it refuses an
+interval that is negative or longer than 0.5 s:
+
+- It keeps the whole state and the covariance, and logs a warning.
+- The next interval starts at this tick. The filter keeps the last speed and
+  yaw rate, and the next sensor messages correct them.
+- It does not coast over the gap. At 5 m/s, a gap of 5 s would move the pose
+  by 25 m on one old speed.
+- It does not go back to its start pose either. No sensor measures the
+  position, so only a new start of the node can do that.
+
+The pose is then wrong by the distance that the car drove in the gap. So
+`safety_node` always trips `ODOM_STALE` on such a gap, with the default
+`odom_timeout_s` of 0.25 s:
+
+- When only `ekf_node` stands still, it trips 0.25 s after the last odometry.
+- When the whole computer stands still, it trips in its next tick
+  ([a freeze of the computer](../lhr_safety/README.md#a-freeze-of-the-computer)).
+  At 5 m/s the pose is then 3 m behind after 0.6 s, and 15 m after 3 s.
+
+An interval of 0.5 s or less is a late tick, and the filter predicts over it.
+`publish_hz` must be 4 Hz or more, so that two periods fit in the limit.
 
 ## Running it
 
@@ -263,17 +296,17 @@ The gtests and `test_executable.py` cover the core and the node:
   messages and simulated time. The node must wait for its seed, follow a turn
   and publish once in each period, also at a fractional rate. It must use each
   sample that waited, and no incomplete wheel message. It must continue when
-  the clock goes back. One case uses the system clock, as the car does: the
-  first prediction interval must start when the node starts.
+  the clock goes back. One case uses the clocks of the car: the first
+  prediction interval must start when the node starts.
+- Both gtests step the system clock in each direction and make
+  [gaps in the prediction](#a-gap-in-the-prediction). The pose must not jump.
 - `test_executable.py` runs the installed `ekf_node_cpp` with a refused
   `publish_hz`. It fails if the executable does not find the node in its
   library, which the build does not check.
 
 They do not measure the DDS delivery or the tuning on real sensors. No test
 covers a NaN input
-([#613](https://github.com/LonghornRacingElectric/lhre/issues/613)) or a
-forward step of the system clock
-([#611](https://github.com/LonghornRacingElectric/lhre/issues/611)).
+([#613](https://github.com/LonghornRacingElectric/lhre/issues/613)).
 
 ## Not done yet
 

@@ -51,9 +51,26 @@ timer period is `1 / process_hz`.
   dropped cone loses its color votes. If no cone in a snapshot is finite, the
   core keeps the last map and its stamp. The stamp then stands still, so
   `safety_node` can trip on `PERCEPTION_STALE`.
-- **Warnings.** The shell logs every warning through one throttle of 5 s on
-  the system clock. The count of dropped cones has its own throttle of 5 s, so
-  another warning cannot hide it.
+- **Stamps in the future.** The shell drops an image or a camera info with a
+  stamp of more than 0.1 s ahead of its clock, and logs a warning. The core
+  keeps the newest stamp and drops older images. So one image 3 s ahead turned
+  the colors off for 2.6 s, with no warning
+  ([#611](https://github.com/LonghornRacingElectric/lhre/issues/611)). The
+  limit is 0.1 s for these reasons:
+  - A delay makes a stamp old. Only a second clock, for example in the camera
+    computer, puts a stamp ahead. With one time sync, two clocks should differ
+    by much less than 0.1 s.
+  - At 5 m/s, a lead of 0.1 s is an error of 0.5 m in the pose of the camera.
+    Colors from a larger lead can go to the wrong cone.
+  - A stamp under the limit hides images for at most 0.1 s. The colors stay for
+    `camera_max_age_sec`, which is 0.5 s.
+
+  A map with a stamp in the future keeps its cones, because the planner needs
+  them with or without colors. Before the first `/clock` message, the shell
+  has no time to compare with and drops nothing.
+- **Warnings.** The shell logs the warnings of the core through one throttle
+  of 5 s on the system clock. The count of dropped cones and the stamps in the
+  future have their own throttles of 5 s, so another warning cannot hide them.
 - **ID reuse.** An ID that moves more than `id_reset_distance_m` loses its
   votes. The distance uses the algorithm of Python's `math.dist`, which
   corrects its rounding errors. A square root of the summed squares differed
@@ -63,8 +80,12 @@ timer period is `1 / process_hz`.
 
 The shell does not pass the node to the TF buffer, as in
 [lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md), so it serves no
-`tf2_frames`. The buffer clears its dynamic transforms on any backward clock
-jump. The next tick sees the backward clock, and then the core resets too.
+`tf2_frames`. The buffer clears its dynamic transforms on any backward jump
+of `/clock`. The next tick sees the backward clock, and then the core resets
+too. A step back of the system clock does the same through the core alone. The
+timer runs on a [steady clock](../../README.md#clocks-on-the-car), so that tick
+comes in time. After a step forward of more than `camera_max_age_sec`, the
+colors are too old. Each cone then keeps its LiDAR side until new images arrive.
 
 ## Parity
 

@@ -11,6 +11,7 @@
 #include <visualization_msgs/msg/marker_array.hpp>
 
 #include "lhr_camera_lidar_fusion/fusion.hpp"
+#include "lhr_cpp/node_clock.hpp"
 
 namespace lhr_camera_lidar_fusion
 {
@@ -27,10 +28,16 @@ visualization_msgs::msg::MarkerArray to_message(
   const Snapshot & snapshot, const visualization_msgs::msg::MarkerArray * source,
   std::int64_t now_ns);
 
+// The shell drops a camera message whose stamp is more than this ahead of its clock. The README
+// has the reason for the value.
+inline constexpr std::int64_t kMaxCameraLeadNs = 100'000'000;
+
 class FusionShell : public rclcpp::Node
 {
 public:
-  explicit FusionShell(const rclcpp::NodeOptions & options);
+  // A test gives its own clock in place of the steady clock (lhr_cpp/node_clock.hpp).
+  explicit FusionShell(
+    const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock = nullptr);
 
   void on_map(visualization_msgs::msg::MarkerArray::ConstSharedPtr msg);
   void on_image(const sensor_msgs::msg::Image::ConstSharedPtr & msg);
@@ -48,8 +55,11 @@ public:
 
 private:
   std::int64_t now_ns();
+  // Whether to drop a camera message for a stamp in the future. Logs a warning if so.
+  bool ahead_of_clock(const std_msgs::msg::Header & header, std::int64_t now);
   void apply(const Outputs & outputs, std::int64_t now);
 
+  lhr_cpp::NodeClock clock_;
   FusionCore core_;
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::unique_ptr<tf2_ros::TransformListener> tf_listener_;

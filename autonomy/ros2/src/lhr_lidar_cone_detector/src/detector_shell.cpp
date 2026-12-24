@@ -271,8 +271,10 @@ visualization_msgs::msg::MarkerArray make_markers(
   return result;
 }
 
-DetectorShell::DetectorShell(const rclcpp::NodeOptions & options)
+DetectorShell::DetectorShell(
+  const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock)
 : rclcpp::Node("lidar_cone_detector", options),
+  clock_(*this, std::move(steady_clock)),
   core_(declare_config(*this, configured_mount_)),
   trace_replay_lineage_(declare_parameter("trace_replay_lineage", false)),
   tf_buffer_(std::make_unique<tf2_ros::Buffer>(get_clock())),
@@ -301,7 +303,7 @@ DetectorShell::DetectorShell(const rclcpp::NodeOptions & options)
   // The core checked the rate, so the period fits.
   const auto period =
     std::chrono::nanoseconds(static_cast<std::int64_t>(1.0 / core_.config().publish_hz * 1e9));
-  timer_ = create_timer(period, [this]() { process(); });
+  timer_ = clock_.create_timer(period, [this]() { process(); });
 }
 
 void DetectorShell::on_cloud(sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud)
@@ -309,7 +311,7 @@ void DetectorShell::on_cloud(sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud
   // Five scans last the default transform_wait_sec of 0.5 s at the Mid-360's 10 Hz.
   // Older ones expire before this bound matters.
   constexpr std::size_t kPendingScans = 5;
-  pending_.push_back({std::move(cloud), now()});
+  pending_.push_back({std::move(cloud), clock_.now()});
   if (pending_.size() > kPendingScans) {
     pending_.pop_front();
   }
@@ -348,14 +350,22 @@ std::int64_t DetectorShell::publish_map()
 
 void DetectorShell::on_odom(const nav_msgs::msg::Odometry & odom)
 {
+  // The clock went back. The poses from before are in the new clock's future, and a lookup
+  // would take one of them for a pose of now. clear() keeps the static mount.
+  const auto stamp_ns =
+    static_cast<std::int64_t>(odom.header.stamp.sec) * 1'000'000'000 + odom.header.stamp.nanosec;
+  if (stamp_ns < last_odom_ns_) {
+    tf_buffer_->clear();
+  }
+  last_odom_ns_ = stamp_ns;
   const auto & pose = odom.pose.pose;
   const auto & q = pose.orientation;
   const auto & twist = odom.twist.twist;
   if (core_.observe_odometry(
-        {rclcpp::Time(odom.header.stamp).nanoseconds(), pose.position.x, pose.position.y,
+        {stamp_ns, pose.position.x, pose.position.y,
          std::atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z)),
          std::hypot(twist.linear.x, twist.linear.y), twist.angular.z})) {
-    // The buffered poses are from the old origin. This keeps the static mount.
+    // The buffered poses are from the old origin.
     tf_buffer_->clear();
     announce_clear("The odometry jumped");
   }
@@ -380,9 +390,10 @@ void DetectorShell::process()
   std::string error;
   for (std::size_t remaining = pending_.size(); remaining > 0; --remaining) {
     const auto index = remaining - 1;
-    const auto [cloud, received_at] = pending_[index];
+    const auto [cloud, received] = pending_[index];
+    // rclcpp::Time refuses a negative stamp with an exception, which would stop the node (#611).
     if (
-      cloud->header.frame_id.empty() ||
+      cloud->header.frame_id.empty() || cloud->header.stamp.sec < 0 ||
       (cloud->header.stamp.sec == 0 && cloud->header.stamp.nanosec == 0)) {
       RCLCPP_WARN(get_logger(), "Dropping cloud with missing frame or timestamp");
       pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(index));
@@ -466,7 +477,7 @@ void DetectorShell::process()
     const std::int64_t map_stamp_ns = publish_map();
     if (map_stamp_ns != 0) {
       std_msgs::msg::Header scan;
-      scan.stamp = received_at;
+      scan.stamp = received.stamp;
       scan_pub_->publish(scan);
     }
     if (trace_replay_lineage_) {
@@ -481,9 +492,10 @@ void DetectorShell::process()
       get_logger(), *get_clock(), 5000, "Waiting for scan-time TF: %s", error.c_str());
   }
   // Never use a newer pose, and never keep a scan that no pose fits.
-  const auto current = now();
+  const auto elapsed_ns = clock_.now().elapsed_ns;
   while (!pending_.empty() &&
-         (current - pending_.front().received_at).seconds() > core_.config().transform_wait_sec) {
+         static_cast<double>(elapsed_ns - pending_.front().received.elapsed_ns) * 1e-9 >
+           core_.config().transform_wait_sec) {
     pending_.pop_front();
     RCLCPP_WARN(get_logger(), "Dropping cloud without scan-time TF: %s", error.c_str());
   }

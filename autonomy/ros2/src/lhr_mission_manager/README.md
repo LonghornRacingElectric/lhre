@@ -201,7 +201,10 @@ so an early or a second go cannot start the car at the next READY, also
 after an emergency and a reset. If an emergency arrives together with a go,
 the emergency wins and the go is lost. Send a new go when the car is READY.
 
-The state machine uses the node clock; demo launches select simulated time.
+The heartbeat gap and every hold are on a steady clock, or on `/clock` in the
+demo launches, which select simulated time. So a step of the system clock on
+the car changes none of them
+([clocks on the car](../../README.md#clocks-on-the-car)).
 `/lhr/debug/mission_state` publishes the numeric state for plotting.
 
 ### Lost safety heartbeat
@@ -252,7 +255,7 @@ in a component shell
 | ROS | `mission_shell.hpp`, `src/mission_shell.cpp` |
 | Binding | `src/binding.cpp` (`lhr_mission_manager_core`) |
 
-The shell feeds `MissionCore` each message and its clock's nanoseconds,
+The shell feeds `MissionCore` each message and the nanoseconds of that clock,
 publishes each tick's state, and logs the notes the core returns, so the
 parity harness compares everything the node decides. Time becomes seconds in
 two ways: the heartbeat in float seconds (`ns * 1e-9`), the READY hold and
@@ -345,13 +348,14 @@ colcon test-result --verbose
   name, type and default and no others, overrides, the timer period, the
   refused rates, mission names and finish distances, which topics each mission
   subscribes to and that they are reliable, message decoding, the warning for
-  bad odometry, and handlers through to a tick. It also runs the node on its
-  topics, with intra-process messages and sim time. The runs are an autocross
-  lap with the safety heartbeat, the go, emergency and reset topics, the
-  75.30 m acceleration finish with roll and pitch in the odometry, and four
-  skidpad laps on a layout that the planner latched before the node started.
-  At each tick, the node must publish the expected status, completion and plot
-  number once.
+  bad odometry, and handlers through to a tick. Steps of the system clock must
+  not change the heartbeat gap or a hold. It also runs the node on its topics,
+  with intra-process messages and sim time. The runs are an autocross lap with
+  the safety heartbeat, the go, emergency and reset topics, the 75.30 m
+  acceleration finish with roll and pitch in the odometry, and four skidpad
+  laps on a layout that the planner latched before the node started. At each
+  tick, the node must publish the expected status, completion and plot number
+  once.
 - `test_executable.py` runs the installed `mission_manager_cpp` with a refused
   rate. It fails if the executable does not find the node in its library,
   which the build does not check.

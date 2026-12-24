@@ -347,11 +347,11 @@ def test_non_finite_command_is_a_fault():
 
 def test_fault_codes_are_stable():
     # These go on the CAN heartbeat; renumbering breaks the receiver.
-    assert [f.value for f in Fault] == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    assert [f.value for f in Fault] == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     assert [f.name for f in Fault] == [
         'NONE', 'ODOM_STALE', 'EKF_DIVERGED', 'LIDAR_STALE', 'GEOFENCE',
         'STEER_TRACKING', 'CMD_STALE', 'CMD_INVALID', 'IMU_STALE', 'WHEEL_STALE',
-        'MISSION_STALE', 'PERCEPTION_STALE']
+        'MISSION_STALE', 'PERCEPTION_STALE', 'CLOCK_STEP']
 
 
 # --- Measured steering angle (#208) ---
