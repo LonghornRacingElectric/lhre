@@ -102,6 +102,8 @@ All mounts, the image size and the noise come from `vehicle/`.
 
 - The repo has no measured ZED 2i calibration. The cameras use the ideal
   pinhole of `vehicle/autonomy.yml` with an assumed field of view of 110 deg.
+- The dash of the car shows the words "NO TEXTURE" in a game with no window.
+  No cone appears in that part of the image.
 - The images have no lens blur, no motion blur, no noise and no rolling
   shutter.
 - The exposure is always settled, because the game waits. The real camera
