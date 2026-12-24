@@ -151,7 +151,9 @@ std::optional<Pose> SkidpadCore::refit(std::span<const Point> points, Pose previ
 Tick SkidpadCore::tick(double now)
 {
   std::vector<Point> path;
-  const bool fresh = prior_ && now - odom_time_ <= config_.odom_timeout_s;
+  // Odometry from the future says nothing about its age, so it counts as old.
+  const double odom_age = now - odom_time_;
+  const bool fresh = prior_ && odom_age >= 0.0 && odom_age <= config_.odom_timeout_s;
   bool new_fault = false;
   if (route_ && layout_ && fresh && fault_.empty()) {
     const Pose layout = *layout_;

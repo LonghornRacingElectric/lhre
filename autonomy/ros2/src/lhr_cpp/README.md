@@ -2,7 +2,8 @@
 
 Shared pieces for the C++ nodes
 ([ADR-020](../../../../docs/architecture/020-cpp-node-packages.md)): CMake
-helpers that every node package builds with, the parity harness that shows
+helpers that every node package builds with, the [clock](#node-clock) of every
+shell, the parity harness that shows
 whether a change moves a core's outputs, the timing harness that measures what
 a change costs, and the component starter for launch tests. Nothing here runs
 on the car by itself. The
@@ -22,7 +23,7 @@ warning set (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion
 | Helper | Makes |
 | --- | --- |
 | `lhr_add_core(<target> SOURCES ... [LINK ...] [INCLUDE_DIR dir])` | The node's logic as a static library. Headers from `include/` unless `INCLUDE_DIR` says otherwise. `LINK` is for non-ROS libraries such as `Eigen3::Eigen` |
-| `lhr_add_shell(<target> PLUGIN <class> EXECUTABLE <name> CORE <core> SOURCES ... [LINK ...])` | The rclcpp component around a core, registered with `rclcpp_components` so launch can load `PLUGIN` into any container. `EXECUTABLE` runs it alone on a single-threaded executor. Links `rclcpp` and `rclcpp_components` itself; `LINK` adds message targets. Adds the test `<target>_threads` (see [Sanitizers](#sanitizers)) |
+| `lhr_add_shell(<target> PLUGIN <class> EXECUTABLE <name> CORE <core> SOURCES ... [LINK ...])` | The rclcpp component around a core, registered with `rclcpp_components` so launch can load `PLUGIN` into any container. `EXECUTABLE` runs it alone on a single-threaded executor. Links `rclcpp`, `rclcpp_components` and the [node clock](#node-clock) itself; `LINK` adds message targets. Adds the test `<target>_threads` (see [Sanitizers](#sanitizers)) |
 | `lhr_add_binding(<module> CORE <core> SOURCES ...)` | A pybind11 module of the core, installed on the package's Python path, for parity tests and offline tools |
 | `lhr_add_gtest(<name> SOURCES ... [LINK ...])` | A gtest under the same flags. Link the core to test it alone, or the shell to test its parameters and message handling. A test that reaches no ROS is labeled `core` and also runs under TSan (see [Sanitizers](#sanitizers)). `colcon test` and `ctest` run it with `ROS_AUTOMATIC_DISCOVERY_RANGE=OFF`: packages are tested at the same time on the same topic names, and a test must not find the nodes of another one. Nodes in one process still connect |
 | `lhr_add_lint_tests()` | clang-format and clang-tidy tests for the package (see [Lint](#lint)). Required: configure fails if a package with a core builds tests without it |
@@ -67,6 +68,42 @@ debugger session). The `cmake_build_type_*` tests pin both.
   the module couldn't be imported.
 - Modules build with pybind11's `NO_EXTRAS`: no link-time optimization or
   stripping, which only slowed the build of a test-and-tools module.
+
+## Node clock
+
+The system clock of the car can step
+([why](../../README.md#clocks-on-the-car)). `lhr_cpp/node_clock.hpp` gives a
+shell a clock that does not
+([#611](https://github.com/LonghornRacingElectric/lhre/issues/611)):
+
+```cpp
+// A member after the node base class: lhr_cpp::NodeClock clock_{*this};
+timer_ = clock_.create_timer(50ms, [this]() { tick(); });
+const auto now = clock_.now();
+core_.tick(now.elapsed_ns);        // ages, timeouts and intervals
+command.header.stamp = now.stamp;  // message headers
+```
+
+- `elapsed_ns` is on a steady clock. With `use_sim_time` it is `/clock`, and
+  `stamp` is the same read.
+- The zero of `elapsed_ns` is arbitrary. Compare it only with another
+  `elapsed_ns` of the same node, and never put it in a message.
+- Compare `stamp` only with other stamps. Such an age can be wrong after a
+  step, so the core must handle a negative one.
+- Do not use `Node::create_timer`. It runs on the node's own clock.
+- `NodeClock` refuses a later change of `use_sim_time`.
+
+`lhr_cpp/test_clock.hpp` steps the clocks in a gtest, without a wait. Each
+shell takes a second constructor argument, which replaces the steady clock:
+
+```cpp
+const auto steady = lhr_cpp::make_test_clock(0);
+Shell shell(rclcpp::NodeOptions{}, steady);
+lhr_cpp::set_test_clock(*shell.get_clock(), 100'000'000'000);  // the system clock
+```
+
+`first_timer_follows` checks that the first timer of a node ignores a step of
+the system clock. Add that check for each new node with a timer.
 
 ## Lint
 

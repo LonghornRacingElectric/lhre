@@ -20,7 +20,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning. Runs as `pursuit_node_cpp`. See [its README](src/lhr_control/README.md) |
 | `lhr_mission_manager` | FSAE driverless state machine (Off → Ready → Driving → Finished → Emergency). Runs as `mission_manager_cpp`. See [its README](src/lhr_mission_manager/README.md) |
 | `lhr_metrics` | Cross-track error, off-track count, and lap detection (CSV output) |
-| `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence and steering checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. Runs as `safety_node_cpp`. Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
+| `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence, steering and system clock checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. Runs as `safety_node_cpp`. Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
 | `lhr_gazebo` | Gazebo Harmonic physics simulation: vehicle with direct joint control, ground-truth odometry, LiDAR sensor, Foxglove viewer topics |
 | `lhr_perception` | The perception contract, the launch that loads each perception path into its own component container, and the offline tools: `evaluate_recordings` scores recordings and `mount_check` checks the LiDAR mount. No node. See [its README](src/lhr_perception/README.md) |
 | `lhr_lidar_cone_detector` | `lidar_cone_detector`: LiDAR pointcloud clustering, timestamp-aligned persistent mapping, and geometry-based track-side inference. See [its README](src/lhr_lidar_cone_detector/README.md) |
@@ -619,6 +619,62 @@ runs. Each node is its own process with its own executor, so which odom
 sample a controller sees before its next timer fires is still up to the OS
 scheduler. Repeat runs land within about 0.5%, and `max_cte` is
 reproducible exactly. Gate on a tolerance band, not on equality.
+
+## Clocks on the car
+
+On the car `use_sim_time` is false, and the system clock of the computer can
+step. A time sync that sets the clock does this, and so does a person. A
+timer on that clock stops after a step back, until the clock is at its old
+time again. An age on that clock becomes too large or too small. Before
+[#611](https://github.com/LonghornRacingElectric/lhre/issues/611), a step of
+-5 s stopped every node for 5 s while the car drove on.
+
+So each C++ node with a timer has two clocks
+([`NodeClock`](src/lhr_cpp/README.md#node-clock)):
+
+| Use | `use_sim_time` false | `use_sim_time` true |
+| --- | --- | --- |
+| Timers, ages, timeouts and intervals | A steady clock, which never steps | `/clock` |
+| Message headers, and ages of a header stamp | The system clock | `/clock` |
+
+What each node does at a step of the system clock:
+
+| Node | Behavior |
+| --- | --- |
+| `safety_node` | Trips `CLOCK_STEP` in the next tick after a step of more than 0.05 s ([lhr_safety](src/lhr_safety/README.md#a-step-of-the-system-clock)) |
+| `mission_manager`, `pure_pursuit`, `skidpad_planner`, `track_builder` | No change: no time in them comes from a header |
+| `ekf_node` | The pose moves on without a jump. Only the stamps step |
+| `lidar_cone_detector` | After a step back it drops the poses from before the step, and the first new scan starts an empty cone map |
+| `camera_lidar_fusion` | After a step back it withdraws the map until a new one arrives. After a step forward the camera colors are too old, and each cone keeps its LiDAR side until new images arrive |
+
+One bad stamp from a sensor must not stop a node or hide the good messages
+after it. `lidar_cone_detector` drops a cloud with no stamp or a negative one.
+`camera_lidar_fusion` drops a camera message that is more than 0.1 s ahead of
+the clock ([lhr_camera_lidar_fusion](src/lhr_camera_lidar_fusion/README.md)).
+
+With simulated time, a pause of `/clock` stops the timers and the ages
+together. No check trips, because no simulated time passes. `use_sim_time`
+true on the car, with no `/clock`, starts no timer at all. Then there is no
+heartbeat and no command, so the car cannot arm. A node refuses a change of
+`use_sim_time` while it runs. Its timers and its stored times cannot move to
+the other clock.
+
+### What the stack needs from the time sync
+
+The time sync itself is [#434](https://github.com/LonghornRacingElectric/lhre/issues/434).
+The stack needs this from it:
+
+- Set the system clock before the nodes start. At that time a step is free.
+- After that, only slew the clock. Do not step it. For chrony, limit
+  `makestep` to the first updates after boot.
+- Keep the slew under 0.05 s in each tick of `safety_node`, 1 s in each
+  second at 20 Hz. chrony's default limit is 0.083 s in each second.
+- Keep all computers and sensors that stamp messages on one clock.
+  `camera_lidar_fusion` warns when the camera is more than 0.1 s ahead. No
+  other node compares the clocks of two computers.
+- If the clock must step after the start, do it with the car in `OFF`. In
+  `READY` or `DRIVING` the step trips the car. Then do a reset as after any
+  other trip.
 
 ## Topics
 

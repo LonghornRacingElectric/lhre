@@ -1,8 +1,8 @@
 // The running node: messages go in on its topics, its own timer ticks, and the
 // tests check what it publishes. A peer node sends and receives with the QoS of
-// the real nodes. Both use intra-process messages and sim time, so nothing
-// waits for discovery or for the wall clock. The expected values come from the
-// timeouts and the message contents, never from the core.
+// the real nodes. Both use intra-process messages and sim time or test clocks,
+// so nothing waits for discovery or for the wall clock. The expected values
+// come from the timeouts and the message contents, never from the core.
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -23,6 +23,7 @@
 #include <vector>
 #include <visualization_msgs/msg/marker.hpp>
 
+#include "lhr_cpp/test_clock.hpp"
 #include "lhr_safety/safety_shell.hpp"
 
 namespace lhr_safety
@@ -43,6 +44,7 @@ constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
 
 // One step of the clock, which is one tick at the default rate of 20 Hz.
 constexpr std::int64_t kStepNs = 50'000'000;
+constexpr std::int64_t kNsPerMs = 1'000'000;
 
 std::string topic(const std::string & name) { return "/safety_shell_test" + name; }
 
@@ -104,14 +106,34 @@ MarkerArray cone_map(std::int64_t scan_ns, std::int64_t now_ns)
   return msg;
 }
 
+// Runs one callback at a time in the order of spin(), which the node has on the
+// car: all that one wait found, and then the next wait. spin_once() always
+// starts with a new wait.
+class SteppedExecutor : public rclcpp::executors::SingleThreadedExecutor
+{
+public:
+  void run_one()
+  {
+    spinning = true;
+    rclcpp::AnyExecutable next;
+    if (get_next_executable(next, std::chrono::nanoseconds{0})) {
+      execute_any_executable(next);
+    }
+    spinning = false;
+  }
+};
+
 class SafetyShellIo
 {
 public:
   // With a scan time, the map of that scan is on its topic before the safety
-  // node starts.
+  // node starts. With a steady test clock, the node runs on the clocks of the
+  // car and not on sim time.
   explicit SafetyShellIo(
-    std::vector<rclcpp::Parameter> overrides = {}, std::int64_t latched_scan_ns = 0)
+    std::vector<rclcpp::Parameter> overrides = {}, std::int64_t latched_scan_ns = 0,
+    const rclcpp::Clock::SharedPtr & steady = nullptr)
   : scan_ns_(latched_scan_ns),
+    steady_(steady),
     peer_(std::make_shared<rclcpp::Node>(
       "safety_shell_test_peer",
       rclcpp::NodeOptions{}.use_global_arguments(false).use_intra_process_comms(true)))
@@ -150,7 +172,7 @@ public:
     overrides.emplace_back("imu_topic", topic("/imu"));
     overrides.emplace_back("wheel_topic", topic("/wheels"));
     overrides.emplace_back("steering_measured_topic", topic("/steering"));
-    overrides.emplace_back("use_sim_time", true);
+    overrides.emplace_back("use_sim_time", steady == nullptr);
     std::vector<std::string> args{"--ros-args"};
     for (const char * name :
          {"/clock", "/lhr/vehicle/odom", "/lhr/vehicle/cmd", "/lhr/mission/status",
@@ -158,12 +180,14 @@ public:
           "/lhr/safety/status"}) {
       args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
     }
-    shell_ = std::make_shared<SafetyShell>(rclcpp::NodeOptions{}
-                                             .parameter_overrides(overrides)
-                                             .arguments(args)
-                                             .use_global_arguments(false)
-                                             .use_intra_process_comms(true)
-                                             .use_clock_thread(false));
+    shell_ = std::make_shared<SafetyShell>(
+      rclcpp::NodeOptions{}
+        .parameter_overrides(overrides)
+        .arguments(args)
+        .use_global_arguments(false)
+        .use_intra_process_comms(true)
+        .use_clock_thread(false),
+      steady);
     executor_.add_node(shell_);
     executor_.add_node(peer_);
     spin();
@@ -174,7 +198,13 @@ public:
   void step(const Feed & feed = {})
   {
     now_ns_ += kStepNs;
-    publish(*clock_, rosgraph_msgs::msg::Clock().set__clock(rclcpp::Time(now_ns_)));
+    if (steady_) {
+      lhr_cpp::set_test_clock(*shell_->get_clock(), now_ns_);
+      lhr_cpp::set_test_clock(*steady_, now_ns_);
+      spin();
+    } else {
+      publish(*clock_, rosgraph_msgs::msg::Clock().set__clock(rclcpp::Time(now_ns_)));
+    }
     if (feed.stopped != "odom") {
       send(odometry(feed));
     }
@@ -205,6 +235,22 @@ public:
     }
     publish(*steering_, measured);
   }
+  // The node stands still for this time. Its timer is then due, and a new
+  // message of each stream waits.
+  void freeze(std::int64_t length_ns)
+  {
+    frozen_ = true;
+    now_ns_ += length_ns - kStepNs;
+    step();
+    frozen_ = false;
+  }
+  // The node runs again, for this number of callbacks at most.
+  void run(int callbacks)
+  {
+    for (int i = 0; i < callbacks; ++i) {
+      executor_.run_one();
+    }
+  }
   void send(const Odometry & msg) { publish(*odom_, msg); }
   void send(const AckermannDriveStamped & msg) { publish(*command_, msg); }
   void reset(bool request) { publish(*reset_, std_msgs::msg::Bool().set__data(request)); }
@@ -228,10 +274,17 @@ private:
     publisher.publish(msg);
     spin();
   }
-  void spin() { executor_.spin_all(std::chrono::nanoseconds{0}); }
+  void spin()
+  {
+    if (!frozen_) {
+      executor_.spin_all(std::chrono::nanoseconds{0});
+    }
+  }
 
   std::int64_t now_ns_ = 0;
   std::int64_t scan_ns_;
+  rclcpp::Clock::SharedPtr steady_;
+  bool frozen_ = false;
   rclcpp::Node::SharedPtr peer_;
   std::shared_ptr<SafetyShell> shell_;
   rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_;
@@ -247,7 +300,7 @@ private:
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr emergency_sub_;
   rclcpp::Subscription<std_msgs::msg::UInt32>::SharedPtr heartbeat_sub_;
   rclcpp::Subscription<DiagnosticStatus>::SharedPtr diagnostic_sub_;
-  rclcpp::executors::SingleThreadedExecutor executor_;
+  SteppedExecutor executor_;
 };
 
 class SafetyShellIoTest : public ::testing::Test
@@ -432,6 +485,49 @@ TEST_F(SafetyShellIoTest, MessagesThatWaitInAQueueTogetherAllCount)
   io.step();
   EXPECT_EQ(io.faults.back(), "NONE");
   EXPECT_EQ(io.emergencies.size(), 1U);
+}
+
+// The whole computer stands still while the car drives on, for example with no
+// CPU time. The tick is due then, and it finds the old ages.
+TEST_F(SafetyShellIoTest, AFreezeOfEveryNodeTripsInTheFirstTickAfterIt)
+{
+  for (const std::int64_t length_ms : {200, 300, 600, 1000, 3000}) {
+    SCOPED_TRACE(length_ms);
+    SafetyShellIo io({}, 0, lhr_cpp::make_test_clock(0));
+    for (int i = 0; i < 20; ++i) {
+      io.step();
+    }
+    ASSERT_EQ(io.faults, std::vector<std::string>(20, "NONE"));
+    io.freeze(length_ms * kNsPerMs);
+    io.run(100);
+    ASSERT_EQ(io.faults.size(), 21U);
+    // odom_timeout_s is 0.25 s.
+    EXPECT_EQ(io.faults.back(), length_ms > 250 ? "ODOM_STALE" : "NONE");
+    // The new messages do not clear the trip.
+    io.step();
+    EXPECT_EQ(io.faults.back(), length_ms > 250 ? "ODOM_STALE" : "NONE");
+  }
+}
+
+// With too little CPU time, one freeze follows another. The second one starts
+// after the tick, when the node already has the messages that waited. They run
+// before the next tick and make every age new.
+TEST_F(SafetyShellIoTest, AFreezeBetweenATickAndTheMessagesThatWaitTrips)
+{
+  for (const std::int64_t length_ms : {100, 600, 3000}) {
+    SCOPED_TRACE(length_ms);
+    SafetyShellIo io({}, 0, lhr_cpp::make_test_clock(0));
+    for (int i = 0; i < 20; ++i) {
+      io.step();
+    }
+    io.freeze(200 * kNsPerMs);
+    io.run(1);
+    io.freeze(length_ms * kNsPerMs);
+    io.run(100);
+    ASSERT_EQ(io.faults.size(), 22U);
+    EXPECT_EQ(io.faults[20], "NONE");
+    EXPECT_EQ(io.faults[21], length_ms > 250 ? "ODOM_STALE" : "NONE");
+  }
 }
 
 TEST_F(SafetyShellIoTest, TheFirstSteeringPositionIsTheMeasuredAngleAndMustBeANumber)

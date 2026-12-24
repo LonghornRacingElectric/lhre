@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "lhr_cpp/test_clock.hpp"
 #include "lhr_lidar_cone_detector/detector_shell.hpp"
 #include "lhr_vehicle/vehicle.hpp"
 
@@ -764,6 +765,23 @@ TEST_F(DetectorShellTest, RejectsMissingTimestampAndFrame)
   EXPECT_FALSE(shell.core().last_scan_ns.has_value());
 }
 
+TEST_F(DetectorShellTest, ANegativeStampDropsOnlyItsOwnCloud)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  mount(shell);
+  shell.on_odom(odom(1));
+  shell.on_cloud(cloud(1));
+  // The newest cloud comes first, so the good one before it must stay in the queue.
+  shell.on_cloud(cloud(-1));
+  ::testing::internal::CaptureStderr();
+  EXPECT_NO_THROW(shell.process());
+  const auto log = ::testing::internal::GetCapturedStderr();
+  EXPECT_NE(log.find("Dropping cloud with missing frame or timestamp"), std::string::npos) << log;
+  EXPECT_EQ(shell.pending_count(), 0U);
+  EXPECT_EQ(shell.core().last_scan_ns, 1'000'000'000);
+  EXPECT_EQ(shell.core().cone_map.size(), 1U);
+}
+
 TEST_F(DetectorShellTest, ACloudWithoutAFrameOrAStampKeepsTheScansBeforeIt)
 {
   auto no_frame = cloud(2);
@@ -804,6 +822,61 @@ TEST_F(DetectorShellTest, ExpiresOnlyWhenNoScanResolves)
   shell.process();
   EXPECT_EQ(shell.pending_count(), 0U);
   EXPECT_EQ(*shell.core().last_scan_ns, 1000000000LL);
+}
+
+TEST_F(DetectorShellTest, AStepOfTheSystemClockDoesNotChangeTheWaitForAPose)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"transform_wait_sec", 0.5}});
+  for (const std::int64_t step : lhr_cpp::kClockSteps) {
+    SCOPED_TRACE(step);
+    const auto steady = lhr_cpp::make_test_clock(0);
+    DetectorShell shell(options, steady);
+    lhr_cpp::set_test_clock(*shell.get_clock(), 100'000'000'000);
+    mount(shell);
+    shell.on_cloud(cloud(100));
+    lhr_cpp::set_test_clock(*shell.get_clock(), 100'000'000'000 + step);
+    lhr_cpp::set_test_clock(*steady, 500'000'000);
+    shell.process();
+    EXPECT_EQ(shell.pending_count(), 1U);
+    lhr_cpp::set_test_clock(*steady, 500'000'001);
+    shell.process();
+    EXPECT_EQ(shell.pending_count(), 0U);
+  }
+}
+
+TEST_F(DetectorShellTest, APoseFromBeforeAStepBackPlacesNoScanAfterIt)
+{
+  const auto pose = [](int seconds, std::uint32_t nanosec, double x) {
+    auto result = odom(seconds);
+    result.header.stamp.nanosec = nanosec;
+    result.pose.pose.position.x = x;
+    return result;
+  };
+  DetectorShell shell(rclcpp::NodeOptions{});
+  mount(shell);
+  shell.on_odom(pose(10, 0, 50.0));
+  shell.on_odom(pose(11, 0, 55.0));
+  // The clock goes back 0.8 s. The old pose at 11 s must not end the interval of this scan.
+  shell.on_odom(pose(10, 200'000'000, 55.0));
+  auto scan = cloud(10);
+  scan->header.stamp.nanosec = 250'000'000;
+  shell.on_cloud(scan);
+  shell.process();
+  EXPECT_EQ(shell.pending_count(), 1U);
+  EXPECT_TRUE(shell.core().cone_map.empty());
+  // The static mount is still there.
+  shell.on_odom(pose(10, 300'000'000, 55.5));
+  shell.process();
+  ASSERT_EQ(shell.core().cone_map.size(), 1U);
+  EXPECT_NEAR(shell.core().cone_map[0][0], 55.25 + 4.05, 1e-6);
+}
+
+TEST_F(DetectorShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)
+{
+  const auto steady = lhr_cpp::make_test_clock(0);
+  DetectorShell shell(rclcpp::NodeOptions{}, steady);
+  EXPECT_TRUE(lhr_cpp::first_timer_follows(shell, *steady, 100'000'000));
 }
 
 TEST_F(DetectorShellTest, PublishesTheReceiveTimeOfTheScanBehindEachMap)

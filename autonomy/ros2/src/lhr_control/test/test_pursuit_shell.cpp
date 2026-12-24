@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "lhr_control/pursuit_shell.hpp"
+#include "lhr_cpp/test_clock.hpp"
 #include "lhr_vehicle/vehicle.hpp"
 
 // The log throttles read the steady clock through a function of librcutils. The definition in the
@@ -242,8 +243,10 @@ rclcpp::NodeOptions io_options()
 class PursuitShellIo
 {
 public:
-  explicit PursuitShellIo(const rclcpp::NodeOptions & options = io_options())
-  : shell_(std::make_shared<PursuitShell>(options)),
+  explicit PursuitShellIo(
+    const rclcpp::NodeOptions & options = io_options(),
+    const rclcpp::Clock::SharedPtr & steady = nullptr)
+  : shell_(std::make_shared<PursuitShell>(options, steady)),
     peer_(std::make_shared<rclcpp::Node>(
       "pursuit_shell_test_peer",
       rclcpp::NodeOptions{}.use_global_arguments(false).use_intra_process_comms(true)))
@@ -276,6 +279,8 @@ public:
     clock_->publish(msg);
     spin();
   }
+
+  rclcpp::Clock & system_clock() { return *shell_->get_clock(); }
 
   rclcpp::Publisher<Path>::SharedPtr path;
   rclcpp::Publisher<Odometry>::SharedPtr odom;
@@ -520,6 +525,52 @@ TEST_F(PursuitShellTest, SubscribesReliably)
     EXPECT_EQ(endpoints[0].qos_profile().reliability(), rclcpp::ReliabilityPolicy::Reliable)
       << name;
   }
+}
+
+TEST_F(PursuitShellTest, AStepOfTheSystemClockDoesNotAgeThePath)
+{
+  constexpr std::int64_t kSystem = 100'000'000'000;
+  auto options = io_options();
+  options.append_parameter_override("use_sim_time", false);
+  options.append_parameter_override("closed_path", false);
+  options.append_parameter_override("path_timeout_sec", 0.12);
+  Path path;
+  for (const double x : {0.0, 5.0, 10.0}) {
+    path.poses.emplace_back().pose.position.x = x;
+  }
+  Odometry odom;
+  odom.pose.pose.orientation.w = 1.0;
+  String driving;
+  driving.data = "DRIVING";
+  for (const std::int64_t step : lhr_cpp::kClockSteps) {
+    SCOPED_TRACE(step);
+    const auto steady = lhr_cpp::make_test_clock(0);
+    PursuitShellIo io(options, steady);
+    lhr_cpp::set_test_clock(io.system_clock(), kSystem);
+    io.path->publish(path);
+    io.odom->publish(odom);
+    io.status->publish(driving);
+    io.spin();
+    EXPECT_TRUE(io.commands.empty());
+    // The command comes in each period, and the path ends in its own 0.12 s.
+    for (std::size_t period = 1; period <= 3; ++period) {
+      const auto elapsed = static_cast<std::int64_t>(period) * 50'000'000;
+      lhr_cpp::set_test_clock(io.system_clock(), kSystem + step + elapsed);
+      lhr_cpp::set_test_clock(*steady, elapsed);
+      io.spin();
+      ASSERT_EQ(io.commands.size(), period);
+      EXPECT_EQ(
+        rclcpp::Time(io.commands.back().header.stamp).nanoseconds(), kSystem + step + elapsed);
+      EXPECT_EQ(io.commands.back().drive.speed > 0.0F, period < 3) << period;
+    }
+  }
+}
+
+TEST_F(PursuitShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)
+{
+  const auto steady = lhr_cpp::make_test_clock(0);
+  PursuitShell shell(rclcpp::NodeOptions{}, steady);
+  EXPECT_TRUE(lhr_cpp::first_timer_follows(shell, *steady, 50'000'000));
 }
 
 TEST_F(PursuitShellTest, TracesPathFollowingAndCompletionBraking)

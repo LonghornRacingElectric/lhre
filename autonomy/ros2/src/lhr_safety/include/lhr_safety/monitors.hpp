@@ -30,18 +30,30 @@ enum class Fault : std::uint8_t
   WHEEL_STALE = 9,
   MISSION_STALE = 10,
   PERCEPTION_STALE = 11,
+  CLOCK_STEP = 12,
 };
 
 // Every fault's name, indexed by its code.
-inline constexpr std::array<std::string_view, 12> kFaultNames = {
-  "NONE",      "ODOM_STALE",  "EKF_DIVERGED", "LIDAR_STALE", "GEOFENCE",      "STEER_TRACKING",
-  "CMD_STALE", "CMD_INVALID", "IMU_STALE",    "WHEEL_STALE", "MISSION_STALE", "PERCEPTION_STALE"};
+inline constexpr std::array<std::string_view, 13> kFaultNames = {
+  "NONE",           "ODOM_STALE",       "EKF_DIVERGED", "LIDAR_STALE", "GEOFENCE",
+  "STEER_TRACKING", "CMD_STALE",        "CMD_INVALID",  "IMU_STALE",   "WHEEL_STALE",
+  "MISSION_STALE",  "PERCEPTION_STALE", "CLOCK_STEP"};
 
 // The fault's name as the status message gives it, such as "ODOM_STALE".
 constexpr std::string_view fault_name(Fault fault)
 {
   return kFaultNames.at(static_cast<std::size_t>(fault));
 }
+
+// The system clock may move this much (s) against the steady clock between two
+// checks. A correction that slews moves it far less: 4 ms at chrony's fastest
+// rate and the default 20 Hz. The car drives 0.25 m in this time at 5 m/s, so a
+// smaller step moves nothing that the stack places by its stamp any farther.
+inline constexpr double kClockStepS = 0.05;
+// CLOCK_STEP stays up this long after the step. That is longer than the
+// 0.25 s gap that mission_manager accepts in the heartbeat, so a step in OFF
+// also starts the settle time before READY again.
+inline constexpr double kClockStepHoldS = 1.0;
 
 // Thresholds. The defaults are starting points for #117 to tune. wheelbase_m
 // (vehicle.yml) and max_speed_mps (autonomy.yml) come from lhr_vehicle.
@@ -130,6 +142,9 @@ class SafetyMonitor
 public:
   SafetyMonitor(const SafetyConfig & config, double now);
 
+  // One read of two clocks, before each check. stamp is on the clock that
+  // stamps the messages, which can step on the car. now is on the caller's.
+  void on_clock(double now, double stamp);
   void on_lidar(double now);
   // One IMU sample: the gyro's yaw rate (rad/s).
   void on_imu(double now, double yaw_rate);
@@ -175,6 +190,12 @@ private:
 
   SafetyConfig config_;
   double start_;
+  // stamp - now at the last check, and when it last changed too much.
+  std::optional<double> clock_offset_;
+  std::optional<double> clock_step_at_;
+  // The last check, and whether the one before it was older than odom_timeout_s.
+  std::optional<double> last_check_;
+  bool late_ = false;
   std::optional<double> last_lidar_;
   std::optional<double> last_odom_;
   std::optional<double> last_cmd_;
