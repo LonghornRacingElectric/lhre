@@ -23,6 +23,10 @@ The square foot, 32-sided conical body and stripe colors share one definition
 with the generated Gazebo assets. The headless ray caster uses the same
 height, body radius and square foot, with a continuous circular body.
 
+`publish_cones` sends the track once, on a latched topic. The track does not
+change, and with the meshes the message is about 3.5 MB long, so a repeat
+would keep each subscriber busy.
+
 The rule table specifies the envelope, not the molded profile. The ideal
 pointed body, 10 mm base thickness and stripe heights are approximations;
 measure a real WEMAS cone before treating the shape as a calibrated target.
