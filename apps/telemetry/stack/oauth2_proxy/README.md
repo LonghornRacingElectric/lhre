@@ -149,8 +149,8 @@ broker, Kafka, the database and Grafana.
 
    - Make the table of the viewer's
      [access matrix](../../analysis/database/viewer_tool/README.md#access-matrix).
-     An empty table gives the defaults. Without the table, the viewer
-     refuses every write that needs a permission, with status 503.
+     An empty table gives the defaults. Without the table, the viewer uses
+     the defaults too, but nobody can change them at `/admin/access`.
 
      ```bash
      docker exec -i db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d telemetry' <<'SQL'
