@@ -133,9 +133,9 @@ TEST(DebugImage, BoxesAndLabelsColorRegionsAndKeepsTheRest)
   EXPECT_EQ(canvas.at(output, 10, 50), kBlue);
   EXPECT_EQ(canvas.at(output, 47, 60), (Pixel{255, 255, 255}));
   EXPECT_EQ(canvas.at(output, 100, 70), kGrey);
-  // The label sits above the box, with its baseline at max(12, y - 4).
+  // The label starts above the box, whose top edge begins at row 9.
   bool labelled = false;
-  for (int y = 0; y <= 12; ++y) {
+  for (int y = 0; y < 9; ++y) {
     for (int x = 10; x < 40; ++x) {
       labelled = labelled || canvas.at(output, x, y) != kGrey;
     }
@@ -229,6 +229,80 @@ TEST(DebugImage, RejectsInvalidConfiguration)
   EXPECT_EQ(message([&] { debug_image(canvas.view(), config); }), "blue: invalid HSV range");
 }
 
+// The bytes of rows y0..y1 and columns x0..x1, both half open.
+Bytes crop(const Canvas & canvas, int x0, int y0, int x1, int y1)
+{
+  Bytes result;
+  for (int y = y0; y < y1; ++y) {
+    const auto row = canvas.rgb.begin() + static_cast<std::ptrdiff_t>(y * canvas.width) * 3;
+    result.insert(result.end(), row + x0 * 3, row + x1 * 3);
+  }
+  return result;
+}
+
+TEST(AnnotateRegions, OutlinesTheRegionAndWritesItsColorAboveIt)
+{
+  const Pixel black{0, 0, 0};
+  std::vector<Bytes> labels;
+  for (const auto & [color, pixel] :
+       {std::pair{"blue", Pixel{0, 128, 255}}, std::pair{"yellow", Pixel{255, 255, 0}},
+        std::pair{"orange", Pixel{255, 128, 0}}}) {
+    SCOPED_TRACE(color);
+    Canvas canvas(160, 100, black);
+    annotate_regions(canvas.rgb, 160, 100, {{color, 30, 40, 90, 35, 3150}});
+    // The label may cover columns 28..89 and rows 26..40. Look at the box outside that area.
+    for (int y = 0; y < 100; ++y) {
+      for (int x = 0; x < 160; ++x) {
+        if (x >= 28 && x < 90 && y >= 26 && y < 41) {
+          continue;
+        }
+        // 0 on the outermost pixels of the region, positive inside it and negative outside it.
+        const int depth = std::min({x - 30, 119 - x, y - 40, 74 - y});
+        if (depth == 0) {
+          ASSERT_EQ(canvas.at(canvas.rgb, x, y), pixel) << x << " " << y;
+        } else if (depth < -1 || depth > 1) {
+          ASSERT_EQ(canvas.at(canvas.rgb, x, y), black) << x << " " << y;
+        }
+      }
+    }
+    // Each side is more than one pixel wide, or it disappears when a viewer scales the image.
+    for (const auto & [x, y, dx, dy] :
+         {std::tuple{100, 40, 0, 1}, std::tuple{100, 74, 0, 1}, std::tuple{30, 60, 1, 0},
+          std::tuple{119, 60, 1, 0}}) {
+      EXPECT_TRUE(
+        canvas.at(canvas.rgb, x - dx, y - dy) == pixel ||
+        canvas.at(canvas.rgb, x + dx, y + dy) == pixel)
+        << x << " " << y;
+    }
+    // The label is between the top of that area and the box, in shades of the box color.
+    const auto label = crop(canvas, 32, 26, 90, 38);
+    for (std::size_t channel = 0; channel < 3; ++channel) {
+      int brightest = 0;
+      for (std::size_t index = channel; index < label.size(); index += 3) {
+        brightest = std::max<int>(brightest, label[index]);
+      }
+      EXPECT_LE(brightest, pixel[channel]);
+      EXPECT_GE(brightest, pixel[channel] * 3 / 4);
+    }
+    // A region at the top of the frame has no room above it. The label is in the box, complete.
+    Canvas top(160, 100, black);
+    annotate_regions(top.rgb, 160, 100, {{color, 30, 0, 90, 35, 3150}});
+    EXPECT_EQ(crop(top, 32, 2, 90, 14), label);
+    labels.push_back(label);
+  }
+  // The text tells the colors apart, not only the shade. Compare which pixels have ink.
+  for (auto & label : labels) {
+    Bytes ink;
+    for (std::size_t index = 0; index < label.size(); index += 3) {
+      ink.push_back(label[index] + label[index + 1] + label[index + 2] > 0 ? 1 : 0);
+    }
+    label = ink;
+  }
+  EXPECT_NE(labels[0], labels[1]);
+  EXPECT_NE(labels[0], labels[2]);
+  EXPECT_NE(labels[1], labels[2]);
+}
+
 TEST(AnnotateRegions, RejectsUnknownColorsAndWrongBufferSizes)
 {
   Canvas canvas(20, 20, kGrey);
@@ -239,7 +313,7 @@ TEST(AnnotateRegions, RejectsUnknownColorsAndWrongBufferSizes)
     message([&] { annotate_regions(canvas.rgb, 20, 19, {}); }),
     "Expected packed RGB rows of height * width * 3 bytes");
   EXPECT_EQ(
-    message([&] { annotate_regions(canvas.rgb, 0, 20, {}); }),
+    message([&] { annotate_regions({}, 0, 20, {}); }),
     "Expected packed RGB rows of height * width * 3 bytes");
   // Boxes past the frame edge are clipped.
   annotate_regions(canvas.rgb, 20, 20, {{"orange", 15, 15, 10, 10, 100}});

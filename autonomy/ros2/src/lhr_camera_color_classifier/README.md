@@ -148,17 +148,30 @@ file, and set `FASTRTPS_DEFAULT_PROFILES_FILE` to its path for every process:
 - `test_classifier_core` (gtest) covers the boxes and labels, a neutral frame,
   all four encodings with row padding, the inclusive area limit, threshold
   overrides, every malformed frame, invalid settings, unknown colors and the
-  default settings. The conversion of the `<color>_hsv` arrays and its order
-  are tested in [lhr_perception_common](../lhr_perception_common/README.md).
+  default settings. For each color, it also checks the pixels of one box and its
+  label: the box is on the edge of the region, and the label is above it in the
+  same color. A region at the top of the frame keeps its complete label. The
+  conversion of the `<color>_hsv` arrays and its order are tested in
+  [lhr_perception_common](../lhr_perception_common/README.md).
 - `test_classifier_shell` (gtest) covers parameters (names, types, defaults,
   overrides and rejections), topic names and QoS, and the image view without a
-  copy. It also sends frames to the running node and reads its topic, with
-  intra-process messages:
+  copy. The file sets `ROS_AUTOMATIC_DISCOVERY_RANGE` to `OFF`, so that two
+  runs on one ROS domain do not disturb each other. It also sends frames to the
+  running node and reads its topic, with intra-process messages. The node is on
+  sim time and gets no clock message:
   - A frame that is not square and has padded rows comes back with its header,
     width and height, packed `rgb8` rows, and the bytes of the core's image.
+    The next frame has another header and no region, and it comes back white.
   - A changed `min_region_area` or `blue_hsv` changes the image.
-  - Four malformed frames give no image and one warning. The next good frame
-    gives an image. No test waits 5 s for the second warning.
+  - Four malformed frames after a good one give no image and one warning. The
+    next good frame has another size and gives its own image. No test waits
+    5 s for the second warning, so a wrong length of the throttle can stay
+    hidden.
+- `test_executable.py` runs the installed `camera_color_classifier_cpp` with a
+  refused `min_region_area`. It fails if the executable has another name or does
+  not find the node in its library. The build does not check that.
+- `test_binding.py` checks that `debug_image` refuses data that is not
+  contiguous, and a reversed array.
 - `test_debug_image.py` runs the boxes and labels, the error messages, the
   defaults and the buffer checks on the core through the binding. It also
   compares seeded frames, in all encodings, with `parity_golden.json`.
