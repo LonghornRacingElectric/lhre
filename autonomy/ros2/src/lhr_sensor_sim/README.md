@@ -20,7 +20,7 @@ detector. This package is a shortcut with a name, kept because the
 | `fov_deg` | 200.0 | Angular width of the detection wedge |
 | `max_range_m` | 20.0 | Cones beyond this are not detected |
 | `min_range_m` | 0.5 | Cones closer than this are not detected |
-| `detection_hz` | 10.0 | Detection tick rate |
+| `detection_hz` | 10.0 | Rate at which it looks for new cones |
 | `noise_std_m` | 0.0 | Gaussian position noise, metres std dev |
 | `false_negative_rate` | 0.0 | Chance a visible cone is missed on a tick |
 | `seed` | 1 | Seeds this node's random stream |
@@ -55,8 +55,22 @@ second. The parameter models a transient miss, not a cone the stack never
 sees.
 
 Cone triangle vertices and stripe colors are preserved in detections and
-visualization. The simplified sensor copies each scene marker before adding
-position noise, so it cannot alter the ground-truth scene positions.
+visualization. The simplified sensor copies the pose of each scene marker
+before adding position noise, so it cannot alter the ground-truth scene
+positions.
+
+## When it publishes
+
+The meshes make a message for a complete track about 3.5 MB long. When the
+node copied and sent all of them on each tick, one tick took about 4 s. The
+planner then had a map that was seconds old, and the car stopped where its
+path ended. So the node sends a message only when it has news:
+
+- `/lhr/sensor/cones_detected` goes out when a new cone is seen, and once at
+  the start. The topic is latched, so a late subscriber gets the last message.
+  Do not use the time between two messages as a sign that the sensor works.
+- `/lhr/sensor/cones_viz` goes out when a new cone is seen or a subscriber
+  joins, and only while it has a subscriber.
 
 Node cleanup tolerates an already-stopped ROS context after launch shutdown.
 
