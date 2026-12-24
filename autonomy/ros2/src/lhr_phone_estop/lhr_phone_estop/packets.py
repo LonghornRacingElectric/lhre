@@ -71,6 +71,7 @@ class Refusal(IntEnum):
     NOT_READY = 6
     STOP_HELD = 7  # reserved: the checker never sends it
     DRIVING = 8  # the car still drives, so an Arm would let it drive on
+    RELAY_CLOSED = 9  # nothing feeds the timer, but the relay did not open
 
 
 class Mission(IntEnum):

@@ -245,6 +245,17 @@ def test_it_ignores_a_status_that_is_not_for_it():
     assert pair.app.status is good
 
 
+def test_an_arm_that_meets_a_closed_relay_says_why():
+    pair = Pair()
+    pair.run(500)
+    assert pair.app.slide_arm(int(pair.now * MS))
+    pair.car(Mission.EMERGENCY, Relay.CLOSED)  # measured after the slide
+    pair.exchange()
+    assert pair.app.message == 'ARM refused: RELAY_CLOSED'
+    assert (pair.app.mode, pair.headline()) == (Mode.IDLE, 'STOPPING')
+    assert not pair.app.slide_arm(int(pair.now * MS))
+
+
 def test_a_refused_go_keeps_the_car_held():
     pair = Pair()
     pair.arm()

@@ -51,7 +51,9 @@ if decision.feed:
   latches Stop.
 - Set `checker.car` to the newest state of the car. "Unknown" is the default,
   and the checker then refuses each Go. It also cannot see a car that
-  [drives without a Go](../../../docs/plans/phone-estop-protocol.md#a-car-that-drives-without-a-go).
+  [drives without a Go](../../../docs/plans/phone-estop-protocol.md#a-car-that-drives-without-a-go),
+  or a relay that
+  [does not open](../../../docs/plans/phone-estop-protocol.md#a-relay-that-does-not-open).
 - Take the log records from `checker.records` and empty the list. The page has
   [the fields](../../../docs/plans/phone-estop-protocol.md#logs-for-200).
 - The [port rules](../../../docs/plans/phone-estop-protocol.md#who-builds-what)

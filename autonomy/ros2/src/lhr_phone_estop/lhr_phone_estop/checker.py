@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from lhr_phone_estop.keys import check_name, PublicKey
 from lhr_phone_estop.packets import (
     Bad, BadPacket, Car, FLAG_ACTIVE, FLAG_CAN_ARM, FLAG_STATE_BY_YOU, Kind,
-    Mission, NO_CHALLENGE, parse_phone, Reason, Refusal, State, StatusPacket,
+    Mission, NO_CHALLENGE, parse_phone, Reason, Refusal, Relay, State, StatusPacket,
     U16_UNKNOWN, U32)
 
 MS = 1_000_000  # nanoseconds
@@ -216,6 +216,15 @@ class Checker:
                 and self._now - phone.proof_ns <= self._max_age_ns
                 and self._now - phone.steady_ns >= self.config.settle_ms * MS)
 
+    def _car_refuses(self) -> Refusal:
+        """Return why the car is not safe to arm, or NONE. Only for STOPPED."""
+        if self._drives:
+            return Refusal.DRIVING  # it would drive on
+        if self.car.relay == Relay.CLOSED:
+            # No feed, but the relay is not open. So a Stop does not work, or not yet.
+            return Refusal.RELAY_CLOSED
+        return Refusal.NONE
+
     def _arm(self, phone: Phone, packet, issued_ns) -> Refusal:
         if self._state != State.STOPPED:
             # A repeat from the active phone asks for nothing new.
@@ -224,8 +233,8 @@ class Checker:
             return Refusal.STALE
         if packet.epoch != self._epoch:
             return Refusal.EPOCH
-        if self._drives:
-            return Refusal.DRIVING
+        if self._car_refuses() != Refusal.NONE:
+            return self._car_refuses()
         if not self._steady(phone):
             return Refusal.NOT_STEADY
         self._state = State.ARMED
@@ -268,7 +277,8 @@ class Checker:
         flags = 0
         if phone is self._active:
             flags |= FLAG_ACTIVE
-        if self._state == State.STOPPED and self._steady(phone) and not self._drives:
+        if (self._state == State.STOPPED and self._steady(phone)
+                and self._car_refuses() == Refusal.NONE):
             flags |= FLAG_CAN_ARM
         state_by = self._state_by(phone)
         if state_by is phone:

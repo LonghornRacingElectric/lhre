@@ -4,7 +4,7 @@ from estop_bench import Bench, MS
 from lhr_phone_estop.checker import Checker, Config
 from lhr_phone_estop.packets import (
     Car, FLAG_ACTIVE, FLAG_CAN_ARM, FLAG_STATE_BY_YOU, Kind, Mission, NO_CHALLENGE, Reason,
-    Refusal, State, U16_UNKNOWN)
+    Refusal, Relay, State, U16_UNKNOWN)
 import pytest
 
 READY = Car(mission=Mission.READY)
@@ -209,6 +209,55 @@ def test_a_new_run_after_a_stop_does_not_latch():
         bench.send('ana', Kind.HEARTBEAT)
         assert bench.poll().feed
     assert bench.send('ana', Kind.GO).state == State.GO
+
+
+# ----------------------------------------------------------------------
+# A relay that does not open
+# ----------------------------------------------------------------------
+@pytest.mark.parametrize('stopped', [True, False])  # False: the checker only started
+@pytest.mark.parametrize('mission', [Mission.EMERGENCY, Mission.READY, Mission.UNKNOWN])
+def test_an_arm_is_refused_while_the_relay_reads_closed(stopped, mission):
+    bench = Bench()
+    if stopped:
+        bench.go()
+        bench.send('ben', Kind.STOP, action=1)
+    # No feed, so the relay must be open. It is not, or nobody measured it since.
+    bench.checker.car = Car(mission=mission, relay=Relay.CLOSED)
+    bench.settle('ana', 'ben')
+    assert not bench.status['ana'].flags & FLAG_CAN_ARM
+    status = bench.send('ana', Kind.ARM)
+    assert (status.state, status.refusal) == (State.STOPPED, Refusal.RELAY_CLOSED)
+    assert not bench.poll().feed
+    # The relay opens. The refused Arm must not wait for this.
+    bench.checker.car = Car(mission=mission, relay=Relay.OPEN)
+    assert not bench.poll().feed
+    assert bench.send('ana', Kind.HELLO).flags & FLAG_CAN_ARM
+    assert bench.send('ana', Kind.ARM).state == State.ARMED
+
+
+def test_an_unknown_relay_does_not_block_an_arm():
+    # The car cannot report the relay yet.
+    bench = Bench()
+    bench.checker.car = Car(mission=Mission.EMERGENCY, relay=Relay.UNKNOWN)
+    bench.arm()
+
+
+def test_a_car_that_drives_with_a_closed_relay_is_refused_as_a_drive():
+    bench = Bench()
+    bench.checker.car = Car(mission=Mission.DRIVING, relay=Relay.CLOSED)
+    bench.settle('ana')
+    assert bench.send('ana', Kind.ARM).refusal == Refusal.DRIVING
+
+
+def test_a_closed_relay_is_correct_while_bevo_feeds():
+    bench = Bench()
+    epoch = bench.arm().epoch
+    bench.checker.car = Car(mission=Mission.READY, relay=Relay.CLOSED)
+    # A repeat of the Arm that worked is not refused now.
+    assert bench.send('ana', Kind.ARM, epoch=epoch - 1).refusal == Refusal.NONE
+    assert bench.send('ana', Kind.GO).state == State.GO
+    bench.send('ana', Kind.HEARTBEAT)
+    assert bench.poll().feed
 
 
 def test_a_go_from_an_earlier_arming_is_refused():

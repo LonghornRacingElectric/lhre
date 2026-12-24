@@ -124,6 +124,12 @@ def test_the_file_has_both_new_codes_of_a_car_that_drives():
     assert {row['reason'] for row in VECTORS['status_packets']} >= {'NO_GO'}
 
 
+def test_the_file_has_the_code_of_a_relay_that_disagrees():
+    rows = {row['refusal']: row for row in VECTORS['status_packets']}
+    row = rows['RELAY_CLOSED']
+    assert (row['state'], row['relay'], row['bytes'][60:62]) == ('STOPPED', 'CLOSED', '09')
+
+
 def test_a_bad_packet_raises_only_badpacket():
     for data in (b'', b'LHRE', bytes(64), bytes(112), b'\xff' * 64, b'\xff' * 112):
         for parse in (parse_phone, parse_status):

@@ -148,7 +148,9 @@ state changed since the operator pressed). It is 3 `NOT_STEADY` while the link
 is too new. It can also be 4 `OTHER_PHONE` (another phone holds the car), 5 `NOT_ARMED` or
 6 `NOT_READY` (the car does not report `READY`). Code 7 `STOP_HELD` is
 reserved for a [stricter rule](#who-may-release-a-stop). Code 8 `DRIVING` refuses
-an Arm while the car [still drives](#a-car-that-drives-without-a-go).
+an Arm while the car [still drives](#a-car-that-drives-without-a-go). Code 9
+`RELAY_CLOSED` refuses an Arm while the relay
+[reads closed](#a-relay-that-does-not-open).
 
 Bytes 42 to 46 come from the car. No CAN message for them exists yet, so BEVO
 sends "unknown" until the telemetry team and ELC agree on one. BEVO must also
@@ -157,7 +159,8 @@ send "unknown" when its last CAN frame for a field is too old.
 **While the mission is unknown, BEVO refuses every Go with `NOT_READY`.** So Go
 cannot work on the car until that CAN message exists. Heartbeats, Arm and Stop
 work without it. **The checks for a car that drives without a Go do not work
-then, because BEVO cannot see it.**
+then, because BEVO cannot see it.** While the relay is unknown, its check does
+not work either.
 
 A status packet is smaller than the packet it answers, and BEVO never sends
 one alone. So nobody can use BEVO to flood a third device.
@@ -171,7 +174,10 @@ reply, because it cannot check the signature. Both ends must have the same
 version. A phone with the wrong version shows `NO LINK` and can never arm.
 
 The number stays 1 while this page is a draft, because no phone and no BEVO uses
-the format yet.
+the format yet. So a draft can also add a code. A receiver drops a packet with a
+code that it does not know. An app that does not know a refusal then drops each
+answer to its Arm. It shows `NO LINK`, and "no answer" 2 s after the press. The
+car stays stopped.
 
 ## Keys and signatures
 
@@ -281,7 +287,7 @@ BEVO starts in `STOPPED`. `STOPPED` is the latch.
 | `ARMED`, `GO` | The age is more than `max_age_ms` **(a)** | | `STOPPED`, `LINK_LOST` |
 | any | BEVO's monotonic clock goes back | | `STOPPED`, `CLOCK` |
 | `ARMED` | The car reports `DRIVING` | | `STOPPED`, `NO_GO` |
-| `STOPPED` | `ARM` from any paired phone **(c)** | Fresh challenge, current epoch, steady link, and the car's last report is not `DRIVING` | `ARMED`. The sender is the active phone |
+| `STOPPED` | `ARM` from any paired phone **(c)** | Fresh challenge, current epoch, steady link, the car's last report is not `DRIVING`, and the relay does not read closed | `ARMED`. The sender is the active phone |
 | `ARMED` | `GO` from the active phone **(b)** | Fresh challenge, current epoch, car reports `READY` | `GO` |
 | any | Anything else | | No change |
 
@@ -341,6 +347,24 @@ These cases look similar:
 | A person sends Go from a terminal while a phone has the car armed | `NO_GO`. This is correct, because only the active phone gives Go **(b)** |
 | The car never reported a mission | Arm works, and neither check does. This is the car until the CAN message exists |
 
+## A relay that does not open
+
+In `STOPPED`, BEVO sends no feed, so the relay must be open. If it reads closed,
+the timer did not open it yet, or the relay or the timer failed. After an Arm, no
+phone could stop the car through a relay that does not open. So BEVO refuses the
+Arm with `RELAY_CLOSED`.
+
+- **After each Stop, an Arm waits for the relay.** It reads closed until the timer
+  ends and BEVO gets the next measurement.
+- **If it stays closed, a Stop does not reach the car through the relay.** Use
+  another way to stop the car. Do not use the phone e-stop until the relay is
+  repaired.
+- **An unknown relay does not refuse an Arm**, because the car cannot report it
+  yet. That is also true if the relay read closed before its reports ended.
+- If the car also drives, the refusal is `DRIVING`.
+
+In `ARMED` and `GO`, BEVO feeds, so a closed relay is correct.
+
 ## A Stop is easier to accept than a Go
 
 A false stop is annoying. A missed stop is dangerous. So the checks differ:
@@ -353,6 +377,7 @@ A false stop is annoying. A missed stop is dangerous. So the checks differ:
 | Steady link | not needed | needed | |
 | Active phone | **not needed** | | needed |
 | The car's last report is not `DRIVING` | **not needed** | needed | |
+| The relay does not read closed | **not needed** | needed | |
 | Car reports `READY` | | | needed |
 
 - **An old Stop stops the car.** A Stop that waited 6 s in a queue is still a
@@ -406,6 +431,7 @@ later change needs no new layout.
 | Two people press Stop at the same moment | One latch. `stop_count` is 2, and each phone sees the other's name |
 | Revoked key, or a phone that was never paired | Dropped, no reply, counted in the log. Its screen shows `NO LINK` |
 | `mission_manager` missed the Stop, or it stopped after `DRIVING` | The relay is open. Each Arm gets `DRIVING` until the car reports another mission |
+| The relay or the timer failed, and the relay stays closed after a Stop | No feed. Each Arm gets `RELAY_CLOSED` while the relay reads closed. The app shows `STOPPING`, then the [warning](#the-headline-after-a-stop) |
 | Unknown version or kind, wrong length, `reserved` not 0 | Dropped, no reply, counted in the log |
 | Flood of bad packets | No stored state and at most one log record each second for each reason. If the CPU cannot check them all, good heartbeats go missing and the car stops. The tailnet access rules must let only the phones reach this port |
 | Loss of BEVO power, a crash or a hang | No feeds. The hardware timer opens the relay |

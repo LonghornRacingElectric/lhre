@@ -160,6 +160,10 @@ def status_packets(a):
             State.STOPPED, Reason.NO_GO, a.id, 0x01020304, 990, 0xA0B0C0D8, 800,
             bytes.fromhex('8070605040302010'), Refusal.NONE, 0, 0xFFFF,
             Car(Mission.DRIVING, 0, 20, Relay.OPEN))),
+        ('the relay did not open after a Stop, so the Arm is refused', StatusPacket(
+            State.STOPPED, Reason.STOP, a.id, 0x01020304, 1010, 0xA0B0C0DA, 800,
+            bytes.fromhex('1121314151617181'), Refusal.RELAY_CLOSED, 4, 0xFFFF,
+            Car(Mission.EMERGENCY, 0, 20, Relay.CLOSED), 1, 'ana')),
     ]
     return [{'name': name, **status_fields(status), 'bytes': status.to_bytes().hex()}
             for name, status in rows]

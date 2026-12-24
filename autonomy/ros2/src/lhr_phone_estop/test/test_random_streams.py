@@ -15,11 +15,11 @@ from estop_bench import Key, MS
 from estop_monitor import Made, Monitor
 from lhr_phone_estop.checker import Checker, Config
 from lhr_phone_estop.packets import (
-    Car, Kind, Mission, NO_CHALLENGE, parse_phone, PhonePacket, State)
+    Car, Kind, Mission, NO_CHALLENGE, parse_phone, PhonePacket, Relay, State)
 from lhr_phone_estop.phone import PhoneApp
 import pytest
 
-HOSTILE_SEEDS = 40
+HOSTILE_SEEDS = 60
 APP_SEEDS = 40
 
 
@@ -69,7 +69,9 @@ class Hostile:
         rng, monitor = self.rng, self.monitor
         self.now += self._wait()
         if rng.random() < 0.2:
-            monitor.checker.car = Car(mission=rng.choice((Mission.READY, *Mission)))
+            works = Relay.CLOSED if monitor.last.feed else Relay.OPEN
+            monitor.checker.car = Car(mission=rng.choice((Mission.READY, *Mission)),
+                                      relay=rng.choice((works, works, works, *Relay)))
         what = rng.random()
         if what < 0.02:
             self.now -= rng.choice((1, 5 * MS, 500 * MS))
@@ -138,7 +140,7 @@ def test_hostile_packets():
     for what in ('armed', 'go', 'STOP', 'LINK_LOST', 'CLOCK', 'restart', 'noise', 'stale',
                  'copy of a stop', 'refusal NONE', 'refusal STALE', 'refusal EPOCH',
                  'refusal NOT_STEADY', 'refusal OTHER_PHONE', 'refusal NOT_ARMED',
-                 'refusal NOT_READY', 'refusal DRIVING', 'NO_GO'):
+                 'refusal NOT_READY', 'refusal DRIVING', 'refusal RELAY_CLOSED', 'NO_GO'):
         assert count[what] >= 100, (what, count)
 
 
@@ -155,6 +157,7 @@ class World:
         self.config = Config(rng.choice((400, 800, 1500)), rng.choice((500, 2000)))
         self.loss = 0 if calm else rng.choice((0, 0.02, 0.1, 0.3))
         self.delay = 23 * MS if calm else rng.choice((5, 25, 100)) * MS
+        self.measured = calm or rng.random() < 0.7  # the car reports its relay
         self.true = 0
         self.offset = 0  # clock of the checker = true time + offset
         self.events = []
@@ -298,8 +301,16 @@ class World:
             mission = Mission.DRIVING if self.monitor.last.go or nobody else Mission.READY
         else:
             mission = car.mission if rng.random() < 0.5 else rng.choice(list(Mission))
-        self.monitor.checker.car = Car(mission=mission)
+        self.monitor.checker.car = Car(mission=mission, relay=self.relay())
         self.at(200 * MS, self.mission)
+
+    def relay(self):
+        """Measure the relay. It follows the feed, but sometimes it stays as it was."""
+        if not self.measured:
+            return Relay.UNKNOWN
+        if not self.calm and self.rng.random() < 0.2:
+            return self.monitor.checker.car.relay
+        return Relay.CLOSED if self.monitor.last.feed else Relay.OPEN
 
     def trouble(self):
         """One fault from the list in the protocol page."""

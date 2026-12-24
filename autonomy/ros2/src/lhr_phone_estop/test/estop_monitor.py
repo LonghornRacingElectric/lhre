@@ -10,7 +10,8 @@ It is a second reading of the protocol page and shares no code with checker.py.
     at most max_age_ms old, and the phone really sent a packet in that time.
 2.  GAP: a feed that had to end does not come back when a late packet arrives.
 3.  ARM: only a valid Arm leaves the latch: paired key, fresh challenge,
-    current epoch, steady link, and a car whose last report is not DRIVING.
+    current epoch, steady link, a car whose last report is not DRIVING, and a
+    relay that does not read closed.
 4.  GO: only a valid Go gives go: active phone, fresh challenge, current epoch,
     car ready. There is no way from STOPPED to GO in one step. A car that
     drives in ARMED latches.
@@ -36,7 +37,7 @@ from dataclasses import dataclass
 from lhr_phone_estop.checker import CHALLENGE_NS, SESSIONS
 from lhr_phone_estop.packets import (
     FLAG_ACTIVE, FLAG_CAN_ARM, FLAG_STATE_BY_YOU, Kind, Mission, parse_status, Reason,
-    State, U16_UNKNOWN)
+    Refusal, Relay, State, U16_UNKNOWN)
 
 MS = 1_000_000
 PROOFS = (Kind.HEARTBEAT, Kind.ARM, Kind.GO)
@@ -163,7 +164,8 @@ class Monitor:
         state, reason, epoch = self.expect
         current = issue is not None and packet.epoch == epoch
         if (packet.kind == Kind.ARM and state == State.STOPPED and current
-                and self._steady(packet.name) and self.reported != Mission.DRIVING):
+                and self._steady(packet.name) and self.reported != Mission.DRIVING
+                and car.relay in (Relay.UNKNOWN, Relay.OPEN)):
             assert packet.seen is None or packet.seen >= self.changed, 'SEEN: arm'
             self.expect = (State.ARMED, reason, (epoch + 1) % 2**32)
             self.active, self.proof, self.sent = packet.name, issue, packet.sent
@@ -237,7 +239,7 @@ class Monitor:
         if name == self.active:
             flags |= FLAG_ACTIVE
         if (status.state == State.STOPPED and self._steady(name)
-                and self.reported != Mission.DRIVING):
+                and self.reported != Mission.DRIVING and status.car.relay != Relay.CLOSED):
             flags |= FLAG_CAN_ARM
         if by == name:
             flags |= FLAG_STATE_BY_YOU
@@ -250,4 +252,9 @@ class Monitor:
             # refusal. So a repeat of an Arm that worked must not be refused.
             worked = name == self.active and status.state >= wanted
             assert (status.refusal == 0) == worked, 'STATUS: wrong refusal'
+        # The operator acts on these two, so they must be true.
+        if status.refusal == Refusal.DRIVING:
+            assert self.reported == Mission.DRIVING, 'STATUS: the car does not drive'
+        if status.refusal == Refusal.RELAY_CLOSED:
+            assert status.car.relay == Relay.CLOSED, 'STATUS: the relay is not closed'
         self.note(f'refusal {status.refusal.name}')
