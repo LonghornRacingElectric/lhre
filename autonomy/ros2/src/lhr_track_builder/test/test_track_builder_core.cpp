@@ -784,6 +784,27 @@ TEST(SparseGates, BoundaryPairBesideTheCurrentGateIsNotAStep)
   }
 }
 
+TEST(SparseGates, AGateThatCrossesTheStepTurnsAtMost45Degrees)
+{
+  // The step is 60 degrees from the heading of the car. The next gate leans 15 degrees from the step,
+  // but 45 degrees from the direction halfway to it. So only the turn between the gates decides.
+  const auto gate = [](double direction_deg) {
+    const double direction = radians(direction_deg);
+    return pair({-std::sin(direction), std::cos(direction)}, false, false);
+  };
+  for (const double side : {1.0, -1.0}) {
+    const Points points{{0.0, 0.0}, {1.0, side * std::sqrt(3.0)}};
+    for (const auto & [turn_deg, reached] : {std::pair{44.9, true}, {45.1, false}}) {
+      SCOPED_TRACE(side * turn_deg);
+      auto builder = make_builder();
+      const PairList pairs{gate(side * 30.0), gate(side * (30.0 + turn_deg))};
+      EXPECT_EQ(
+        builder.constrained_greedy(points, 0, Pairs{pairs}),
+        reached ? points : Points{points.front()});
+    }
+  }
+}
+
 TEST(SparseGates, ParallelGateOffsetSidewaysIsAStepNotAFallback)
 {
   auto builder = make_builder();

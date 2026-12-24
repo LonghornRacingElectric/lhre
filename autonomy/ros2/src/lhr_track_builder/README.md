@@ -417,7 +417,8 @@ path, as a Python slice does.
     `greedy` path
   - the pair order of `nearest` and both width limits of `classified`
   - for `boundary`, the start of the path on a track that is not along the
-    map's x axis, and which cone colors confirm a pair
+    map's x axis, which cone colors confirm a pair and the 45 degree limit of
+    the turn between two gates
   - for `boundary_graph`, each limit that ends the route, the turn limit, a
     route behind the car, a route onto a boundary and a dead end near the car
 - `test_track_builder_shell` (gtest) covers the parameters (names, defaults,
