@@ -36,7 +36,9 @@ if(BUILD_TESTING)
   find_package(ament_cmake_clang_format REQUIRED)
   find_package(ament_cmake_clang_tidy REQUIRED)
   ament_clang_format(CONFIG_FILE ${CMAKE_CURRENT_SOURCE_DIR}/../../.clang-format)
-  ament_clang_tidy("${CMAKE_BINARY_DIR}"
+  # The file, not the folder: the cases below build projects with planted bugs
+  # in the build folder, and a search of the folder finds them.
+  ament_clang_tidy("${CMAKE_BINARY_DIR}/compile_commands.json"
     CONFIG_FILE ${CMAKE_CURRENT_SOURCE_DIR}/../../.clang-tidy TIMEOUT 900)
   find_package(std_msgs REQUIRED)
   add_library(component_fixture SHARED test/component/fixture.cpp)
