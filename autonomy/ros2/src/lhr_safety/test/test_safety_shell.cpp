@@ -146,10 +146,14 @@ TEST_F(SafetyShellTest, TakesParameterOverrides)
   for (const auto & [name, member] : thresholds) {
     overrides.emplace_back(name, value += 1.0);
   }
-  const SafetyShell shell(sim_time(overrides));
-  value = 1000.0;
-  for (const auto & [name, member] : thresholds) {
-    EXPECT_EQ(shell.config().*member, value += 1.0) << name;
+  {
+    // This node ends before the next ones start. Two nodes with one name in
+    // one process leak a rosout publisher, which fails the ASan run.
+    const SafetyShell shell(sim_time(overrides));
+    value = 1000.0;
+    for (const auto & [name, member] : thresholds) {
+      EXPECT_EQ(shell.config().*member, value += 1.0) << name;
+    }
   }
 
   const std::vector<std::pair<std::string, bool SafetyConfig::*>> flags = {
