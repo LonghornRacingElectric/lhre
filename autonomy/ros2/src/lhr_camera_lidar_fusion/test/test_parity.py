@@ -1,14 +1,15 @@
-"""Recorded messages exercise both fusion versions and expose deliberate drift."""
+"""camera_lidar_fusion's parity adapter, end to end on recorded bags."""
 
 from copy import deepcopy
 import math
 from pathlib import Path
-from types import SimpleNamespace
 
 from geometry_msgs.msg import TransformStamped
+from lhr_camera_lidar_fusion.defaults import FUSION_DEFAULTS
 from lhr_camera_lidar_fusion.parity import DEFAULTS, FusionAdapter
+import lhr_camera_lidar_fusion_core as core
 from lhr_cpp import bags, parity
-from lhr_perception.transforms import rigid_transform_matrix, rpy_quaternion
+from lhr_perception_common_core import rigid_transform_matrix, rpy_quaternion
 import numpy as np
 import pytest
 from sensor_msgs.msg import CameraInfo, Image
@@ -17,6 +18,8 @@ from visualization_msgs.msg import Marker, MarkerArray
 
 TOLERANCES = parity.Tolerances.from_yaml(
     Path(__file__).parents[1] / 'parity_tolerances.yaml')
+# What the Python core gave on these runs before its removal (#382).
+GOLDEN = Path(__file__).with_name('parity_golden.json')
 SEC = 1_000_000_000
 WIDTH, HEIGHT, FOCAL = 320, 180, 200.
 RGB = {'blue': (0, 0, 255), 'yellow': (255, 255, 0), 'orange': (255, 100, 0)}
@@ -38,8 +41,7 @@ def _transform(parent, child, stamp_ns, xyz=(0., 0., 0.), rpy=(0., 0., 0.)):
 
 
 def _matrix(transform):
-    return rigid_transform_matrix(SimpleNamespace(
-        rotation=transform.transform.rotation, translation=transform.transform.translation))
+    return np.asarray(rigid_transform_matrix(transform.transform))
 
 
 def _map(stamp_ns, cones):
@@ -79,18 +81,9 @@ def _camera(stamp_ns, map_to_optical, cones, colors, encoding='rgb8'):
     return image, info
 
 
-def _replay_python(adapter, bag):
-    """Return the Python node's final color labels and all its warnings."""
-    python = adapter.python()
-    warnings = []
-    for event in parity.replay_events(adapter, bag):
-        if event[0] == 'tick':
-            python.tick(event[1])
-        else:
-            _, name, message, stamp = event
-            python.feed(name, message, stamp)
-        warnings += python.node.warnings
-    return python.node._evidence.labels(), warnings
+def _run(params, bag):
+    """Return the outputs of a replay with these parameters."""
+    return parity.record(FusionAdapter(params), [bag]).outputs()
 
 
 @pytest.fixture
@@ -136,22 +129,21 @@ def bag(tmp_path):
     return path
 
 
-def test_bag_parity_confirms_colors_and_recovers_from_faults(bag):
-    adapter = FusionAdapter({})
-    report = parity.run(adapter, [bag], TOLERANCES)
-    assert report.passed, report.summary()
-    assert report.outputs > 40
-    labels, warnings = _replay_python(adapter, bag)
+def test_a_bag_with_faults_gives_the_recorded_outputs_and_confirms_colors(bag):
+    outputs = _run({}, bag)
+    assert not parity.check_golden(GOLDEN, 'faults', outputs, TOLERANCES)
+    assert len(outputs) > 40
+    warnings = [text for output in outputs for text in output['warnings']]
     # The run confirmed every color, so the bag tests more than unknown cones.
-    assert labels == {1: 'blue', 2: 'yellow', 3: 'blue', 4: 'yellow', 5: 'orange'}
-    # It also reached each fault, so parity covers more than clean maps.
+    assert outputs[-1]['labels'] == {1: 'blue', 2: 'yellow', 3: 'blue', 4: 'yellow', 5: 'orange'}
+    # It also reached each fault, so the golden covers more than clean maps.
     assert {'Dropped 2 cones with a NaN or an infinite position.',
             'Dropped 5 cones with a NaN or an infinite position.',
             'Rejecting malformed LiDAR map snapshot',
             'Unsupported image encoding: mono8'} <= set(warnings)
 
 
-def test_rotated_moving_camera_matches_exactly(tmp_path):
+def test_a_rotated_moving_camera_gives_the_recorded_outputs(tmp_path):
     """Forty frames from a turning car through a tilted camera mount, with camera loss."""
     rng = np.random.default_rng(373)
     cones, colors = {}, {}
@@ -183,51 +175,35 @@ def test_rotated_moving_camera_matches_exactly(tmp_path):
             messages.append(('/lhr/sensor/zed2i/left/image_rect', image, stamp + 3))
     path = tmp_path / 'rotated'
     bags.write_messages(path, messages)
-    adapter = FusionAdapter({})
-    report = parity.run(adapter, [path], TOLERANCES)
-    assert report.passed, report.summary()
-    assert report.outputs > 70
-    labels, _ = _replay_python(adapter, path)
+    outputs = _run({}, path)
+    assert not parity.check_golden(GOLDEN, 'rotated', outputs, TOLERANCES)
+    assert len(outputs) > 70
+    labels = outputs[-1]['labels']
     assert labels[0] == 'orange'
     assert {'blue', 'yellow'} <= set(labels.values())
 
 
-def test_drift_in_real_cpp_core_fails_parity(bag):
-    import lhr_camera_lidar_fusion_core as core
-
-    class Drifted(FusionAdapter):
-        def cpp(self):
-            implementation = super().cpp()
-            config = core.FusionConfig()
-            config.min_color_votes = 1
-            implementation.node._cpp = core.FusionCore(config, 0)
-            return implementation
-
-    report = parity.run(Drifted({}), [bag], TOLERANCES)
-    assert not report.passed
-    assert report.mismatched > 0
+def test_a_core_that_drifts_fails_on_the_field(bag, monkeypatch):
+    # A recording run must not write these outputs over the entry.
+    monkeypatch.delenv(parity.RECORD_GOLDEN, raising=False)
+    outputs = _run({'min_color_votes': 1}, bag)
+    problems = parity.check_golden(GOLDEN, 'faults', outputs, TOLERANCES)
+    # One vote confirms a color too early, so labels and namespaces change.
+    fields = {p[0].rpartition('.')[0] for p in problems}
+    assert 'published[*][*].markers[*].ns' in fields
+    assert fields & {f'labels.{cone_id}' for cone_id in range(1, 6)}
 
 
-def test_replay_defaults_match_original_node_and_binding():
-    import lhr_camera_lidar_fusion_core as core
-    from lhr_perception.camera_lidar_fusion import CameraLidarFusion
-    import rclpy
-    from rclpy.context import Context
-
-    context = Context()
-    rclpy.init(context=context, domain_id=85)
-    node = CameraLidarFusion(context=context)
-    try:
-        config = core.FusionConfig()
-        for name, value in DEFAULTS.items():
-            assert node.get_parameter(name).value == value
-            if name.endswith('_hsv'):
-                assert dict(config.thresholds)[name[:-4]] == value
-            else:
-                assert getattr(config, name) == value
-    finally:
-        node.destroy_node()
-        context.shutdown()
+def test_replay_defaults_match_the_binding():
+    config = core.FusionConfig()
+    for name, value in DEFAULTS.items():
+        if name.endswith('_hsv'):
+            assert dict(config.thresholds)[name[:-4]] == value
+        else:
+            assert getattr(config, name) == value
+    # test_fusion_shell.cpp checks the parameters of the node against the same values.
+    assert set(DEFAULTS) == {*FUSION_DEFAULTS, 'min_region_area', 'blue_hsv', 'yellow_hsv',
+                             'orange_hsv'}
 
 
 @pytest.mark.parametrize('name, value', [
@@ -236,4 +212,4 @@ def test_replay_defaults_match_original_node_and_binding():
 ])
 def test_replay_rejects_invalid_parameters(name, value):
     with pytest.raises(ValueError):
-        FusionAdapter({name: value}).python()
+        FusionAdapter({name: value}).core()

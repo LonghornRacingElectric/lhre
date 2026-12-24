@@ -16,7 +16,7 @@ bool valid_float(double value, bool zero_allowed)
   return std::isfinite(value) && value >= 0.0 && (zero_allowed || value > 0.0);
 }
 
-// |a - b| <= atol, as np.allclose(a, b, rtol=0., atol=1e-9) checks it.
+// An absolute limit. The expected values are 0, 1 or a copy of the message value.
 bool close(double a, double b) { return std::fabs(a - b) <= 1e-9; }
 
 bool all_finite(const std::vector<double> & values)
@@ -43,7 +43,8 @@ DoubleLength dl_fast_sum(double a, double b)
   return {x, b - z};
 }
 
-// CPython 3.12 Modules/mathmodule.c vector_norm, step for step.
+// The steps of vector_norm in CPython 3.12 (Modules/mathmodule.c). It scales the vector, keeps
+// the rounding errors of the sum and corrects the square root once.
 double vector_norm(std::array<double, 3> vec, double max, bool found_nan)
 {
   if (std::isinf(max)) {
@@ -322,7 +323,7 @@ void ColorEvidence::observe(
     while (static_cast<std::int64_t>(entry.votes.size()) > window_) {
       entry.votes.pop_front();
     }
-    // Counter.most_common(1): the first color, in vote order, with the highest count.
+    // The first color, in vote order, with the highest count.
     std::vector<std::pair<std::string, std::int64_t>> counts;
     for (const auto & vote : entry.votes) {
       const auto same = std::find_if(

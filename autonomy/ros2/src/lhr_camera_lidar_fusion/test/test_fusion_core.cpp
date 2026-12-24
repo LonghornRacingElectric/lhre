@@ -24,7 +24,7 @@ namespace
 // libopencv and libtbb are not built with TSan, so TSan cannot see TBB join
 // its workers and reports false races inside OpenCV. One OpenCV thread keeps
 // the work on the test thread, so TSan checks only our code. Production keeps
-// OpenCV's thread pool, as Python's cv2 does.
+// OpenCV's thread pool.
 class OpenCvOnTestThread : public ::testing::Environment
 {
 public:
@@ -457,7 +457,7 @@ TEST_F(FusionCoreTest, IdenticalDuplicatesAreKeptOnceAndOtherMarkersIgnored)
   const auto outputs = map(markers);
   ASSERT_TRUE(outputs.accepted_map);
   ASSERT_EQ(core_.current_map().size(), 1U);
-  // Python's dict keeps the last equal marker.
+  // The last of the equal markers.
   EXPECT_EQ(core_.current_map()[0].source_index, 2U);
 }
 
@@ -785,7 +785,7 @@ TEST(FusionCoreConfig, RejectsSettingsBeforeColors)
   EXPECT_EQ(error(), "min_region_area must be a positive integer");
 }
 
-TEST(FusionCoreConfig, MarkerColorsMatchPython)
+TEST(FusionCoreConfig, EveryNamespaceHasItsMarkerColor)
 {
   EXPECT_EQ(marker_color("blue_cones"), (std::array<double, 3>{0., .3, 1.}));
   EXPECT_EQ(marker_color("left_cones"), (std::array<double, 3>{0., .3, 1.}));

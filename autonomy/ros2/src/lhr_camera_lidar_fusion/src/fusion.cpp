@@ -41,7 +41,7 @@ bool is_lidar_namespace(const std::string & ns)
   return ns == "cones" || ns == "left_cones" || ns == "right_cones";
 }
 
-// Reports no dropped cones: Python returns before it logs them.
+// Reports no dropped cones: the rejection covers the whole snapshot.
 Outputs rejected_map()
 {
   Outputs outputs;
@@ -84,7 +84,8 @@ ColorEvidence FusionCore::new_evidence() const
 
 void FusionCore::reset(std::int64_t now_ns, Outputs & outputs)
 {
-  // Replayed timestamps must not resolve to poses from the old run.
+  // Replayed timestamps must not resolve to poses from the old run. The shell clears its TF
+  // buffer, which keeps the static rig chain.
   outputs.reset = true;
   images_.clear();
   infos_.clear();
@@ -145,7 +146,7 @@ Outputs FusionCore::on_map(
       slots.emplace(marker.id, current.size());
       current.push_back({marker.id, marker.ns, index, marker.position});
     } else if (equal(current[slot->second].source_index, index)) {
-      // Python's dict keeps the first position and stores the last, equal, marker.
+      // Equal markers are one cone. It keeps its place in the order and takes the last marker.
       current[slot->second].source_index = index;
     } else {
       return rejected_map();

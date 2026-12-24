@@ -92,7 +92,7 @@ void observe(FusionShell & shell, int seconds)
   shell.process();
 }
 
-// Python's tests run on sim time. On the wall clock, pruning drops inputs stamped at 10 s.
+// On the wall clock, pruning drops inputs stamped at 10 s.
 rclcpp::NodeOptions sim_time()
 {
   rclcpp::NodeOptions options;
@@ -107,7 +107,42 @@ protected:
   static void TearDownTestSuite() { rclcpp::shutdown(); }
 };
 
-TEST_F(FusionShellTest, DeclaresAllPythonDefaultsAndTypes)
+std::size_t count(const std::string & text, const std::string & word)
+{
+  std::size_t found = 0;
+  for (auto at = text.find(word); at != std::string::npos; at = text.find(word, at + 1)) {
+    ++found;
+  }
+  return found;
+}
+
+// Keep this test first in the file. A throttle belongs to its log statement, so a test that logs
+// before this one would hide these warnings.
+TEST_F(FusionShellTest, DroppedConesAndOtherWarningsHaveTheirOwnThrottles)
+{
+  FusionShell shell(sim_time());
+  auto dropped = snapshot(10);
+  dropped->markers.push_back(dropped->markers[0]);
+  dropped->markers[1].id = 8;
+  dropped->markers[1].pose.position.x = std::numeric_limits<double>::quiet_NaN();
+  auto malformed = snapshot(11);
+  malformed->markers[0].header.frame_id = "base_link";
+  auto no_frame = image(11);
+  no_frame->header.frame_id.clear();
+  ::testing::internal::CaptureStderr();
+  shell.on_map(malformed);
+  shell.on_map(dropped);
+  // These come within the 5 s of both throttles.
+  shell.on_image(no_frame);
+  shell.on_map(malformed);
+  shell.on_map(dropped);
+  const auto log = ::testing::internal::GetCapturedStderr();
+  EXPECT_EQ(count(log, "Rejecting malformed LiDAR map snapshot"), 1U) << log;
+  EXPECT_EQ(count(log, "Dropped 1 cones with a NaN or an infinite position."), 1U) << log;
+  EXPECT_EQ(count(log, "Fusion requires positive image stamps"), 0U) << log;
+}
+
+TEST_F(FusionShellTest, DeclaresAllDefaultsAndTypes)
 {
   FusionShell shell(rclcpp::NodeOptions{});
   EXPECT_EQ(shell.get_name(), std::string("camera_lidar_fusion"));
@@ -186,7 +221,7 @@ TEST_F(FusionShellTest, AppliesOverrides)
   EXPECT_EQ(period_ns, 333333333);
 }
 
-TEST_F(FusionShellTest, RejectsInvalidParametersWithPythonMessages)
+TEST_F(FusionShellTest, RejectsInvalidParametersWithTheirMessages)
 {
   const std::vector<std::pair<rclcpp::Parameter, std::string>> cases{
     {{"vote_window", 0}, "vote_window: invalid fusion setting"},
@@ -315,6 +350,61 @@ TEST_F(FusionShellTest, ResetClearsDynamicTfAndKeepsStaticMount)
   EXPECT_TRUE(shell.tf_buffer().canTransform("camera_optical", "rigid_mount", tf2::TimePointZero));
 }
 
+void set_time(FusionShell & shell, std::int64_t now_ns)
+{
+  auto * clock = shell.get_clock()->get_clock_handle();
+  ASSERT_EQ(rcl_enable_ros_time_override(clock), RCL_RET_OK);
+  ASSERT_EQ(rcl_set_ros_time_override(clock, now_ns), RCL_RET_OK);
+}
+
+TEST_F(FusionShellTest, ReusedStampsWaitForTheNewPoseAfterAReset)
+{
+  // A replay starts again: the map goes back in time, or the clock goes back by less than 1 s.
+  for (const bool clock_goes_back : {false, true}) {
+    SCOPED_TRACE(clock_goes_back);
+    FusionShell shell(sim_time());
+    set_time(shell, 0);
+    ASSERT_TRUE(shell.tf_buffer().setTransform(map_in_camera(0, "rigid_mount"), "test", true));
+    ASSERT_TRUE(shell.tf_buffer().setTransform(map_in_camera(10), "test"));
+    observe(shell, 11);
+    ASSERT_EQ(shell.core().processed_stamp(), 11'000'000'000);
+    set_time(shell, 11'000'000'000);
+    shell.process();
+    if (clock_goes_back) {
+      set_time(shell, 10'900'000'000);
+      shell.process();
+      EXPECT_TRUE(shell.core().current_map().empty());
+    }
+    shell.on_map(snapshot(10));
+    shell.on_info(info(10));
+    shell.on_image(image(10));
+    shell.process();
+    // The pose at 10 s is from the old run, so it must not color the new map.
+    EXPECT_EQ(shell.core().processed_stamp(), 0);
+    EXPECT_TRUE(
+      shell.tf_buffer().canTransform("camera_optical", "rigid_mount", tf2::TimePointZero));
+    ASSERT_TRUE(shell.tf_buffer().setTransform(map_in_camera(10), "test"));
+    shell.process();
+    EXPECT_EQ(shell.core().processed_stamp(), 10'000'000'000);
+  }
+}
+
+TEST_F(FusionShellTest, TheNodeClockEndsTheCameraSide)
+{
+  FusionShell shell(sim_time());
+  for (const int seconds : {10, 11, 12}) {
+    observe(shell, seconds);
+  }
+  set_time(shell, 12'000'000'000);
+  shell.on_map(snapshot(12, "right_cones"));
+  EXPECT_EQ(shell.core().classified_keys, (std::set<MarkerKey>{{"left_cones", 7}}));
+  // Older than the 0.5 s of camera_max_age_sec, without a new map.
+  set_time(shell, 12'600'000'000);
+  shell.process();
+  EXPECT_EQ(shell.core().classified_keys, (std::set<MarkerKey>{{"right_cones", 7}}));
+  EXPECT_EQ(shell.core().published_keys, (std::set<MarkerKey>{{"blue_cones", 7}}));
+}
+
 TEST_F(FusionShellTest, RejectedMapKeepsThePreviousSource)
 {
   FusionShell shell(sim_time());
@@ -386,6 +476,23 @@ public:
       [this](const MarkerArray & msg) { classified.push_back(msg); });
     executor_.add_node(shell_);
     executor_.add_node(peer_);
+  }
+
+  // Subscribes to an output only now, as a viewer that starts late does, and returns all that it
+  // gets. The queue holds one message, as in the subscribers on the car.
+  std::vector<MarkerArray> late_viewer(const std::string & name)
+  {
+    std::vector<MarkerArray> received;
+    auto viewer = std::make_shared<rclcpp::Node>(
+      "fusion_shell_test_viewer",
+      rclcpp::NodeOptions{}.use_global_arguments(false).use_intra_process_comms(true));
+    const auto subscription = viewer->create_subscription<MarkerArray>(
+      name, rclcpp::QoS(1).reliable().transient_local(),
+      [&received](const MarkerArray & msg) { received.push_back(msg); });
+    executor_.add_node(viewer);
+    executor_.spin_all(std::chrono::nanoseconds{0});
+    executor_.remove_node(viewer);
+    return received;
   }
 
   void send(const MarkerArray & msg) { publish(*map_, msg); }
@@ -611,7 +718,36 @@ TEST_F(FusionShellTest, PublishesTheCoresMapsFromTopicsTfAndTheTimer)
     (std::map<int, std::string>{{1, "left_cones"}, {2, "right_cones"}, {3, "cones"}}));
 }
 
-TEST(ToMessage, CopiesSourceMarkersAndStampsDeletionsLikePython)
+TEST_F(FusionShellTest, ALateViewerGetsTheWholeMapFromOneMessage)
+{
+  FusionShellIo io;
+  io.tick(10'050'000'000);
+  auto map = snapshot(10);
+  auto gone = map->markers[0];
+  gone.id = 8;
+  map->markers.push_back(gone);
+  io.send(*map);
+  // Cone 8 goes. Its DELETE is in one message, and later messages do not repeat it.
+  for (const int seconds : {11, 12}) {
+    io.send(*snapshot(seconds, "right_cones"));
+  }
+  const std::map<std::string, std::string> outputs{
+    {"/lhr/perception/cones_fused", "unknown_cones"},
+    {"/lhr/perception/cones_classified", "right_cones"}};
+  for (const auto & [name, ns] : outputs) {
+    SCOPED_TRACE(name);
+    const auto received = io.late_viewer(topic(name.c_str()));
+    ASSERT_EQ(received.size(), 1U);
+    ASSERT_EQ(received[0].markers.size(), 2U);
+    // The DELETEALL removes the cones of every message that a viewer missed.
+    EXPECT_EQ(received[0].markers[0].action, Marker::DELETEALL);
+    EXPECT_EQ(received[0].markers[1].action, Marker::ADD);
+    EXPECT_EQ(received[0].markers[1].header.stamp.sec, 12);
+    EXPECT_EQ(namespaces(received[0]), (std::map<int, std::string>{{7, ns}}));
+  }
+}
+
+TEST(ToMessage, CopiesSourceMarkersAndStampsDeletionsWithTheirStamp)
 {
   const auto source = snapshot(10, "right_cones");
   Snapshot snapshot_out;
@@ -654,7 +790,7 @@ TEST(ToMessage, EmptyMapUsesNowForDeletionsAndZeroForAnEmptySnapshot)
   EXPECT_EQ(empty.markers[0].header.stamp.nanosec, 0U);
 }
 
-TEST(ToMessage, ColorsEveryNamespaceAsFloat32OfPythonValues)
+TEST(ToMessage, ColorsEveryNamespaceAsFloat32)
 {
   const auto source = snapshot();
   Snapshot adds;
