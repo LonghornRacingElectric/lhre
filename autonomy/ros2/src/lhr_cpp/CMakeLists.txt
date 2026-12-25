@@ -24,9 +24,11 @@ install(PROGRAMS scripts/timing.py DESTINATION lib/${PROJECT_NAME} RENAME timing
 
 # The clock of every shell's timers and ages. lhr_add_shell links it.
 add_library(node_clock STATIC src/node_clock.cpp)
+# The refusal of a parameter change that has no effect. lhr_add_shell links it.
+add_library(fixed_parameters STATIC src/fixed_parameters.cpp)
 # The warning about a second publisher, for the shells that read a command topic.
 add_library(publisher_watch STATIC src/publisher_watch.cpp)
-foreach(_library node_clock publisher_watch)
+foreach(_library node_clock fixed_parameters publisher_watch)
   target_include_directories(${_library} PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
@@ -34,7 +36,7 @@ foreach(_library node_clock publisher_watch)
   _lhr_apply_flags(${_library})
 endforeach()
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
-install(TARGETS node_clock publisher_watch EXPORT ${PROJECT_NAME}Targets
+install(TARGETS node_clock fixed_parameters publisher_watch EXPORT ${PROJECT_NAME}Targets
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin)
@@ -71,6 +73,8 @@ if(BUILD_TESTING)
     ENV LHR_CPP_COMPONENT_FIXTURE=$<TARGET_FILE:component_fixture>)
 
   lhr_add_gtest(test_node_clock SOURCES test/test_node_clock.cpp LINK node_clock)
+  lhr_add_gtest(test_fixed_parameters SOURCES test/test_fixed_parameters.cpp
+    LINK fixed_parameters)
   lhr_add_gtest(test_publisher_watch SOURCES test/test_publisher_watch.cpp
     LINK publisher_watch ${std_msgs_TARGETS})
 

@@ -11,6 +11,7 @@
 #include <visualization_msgs/msg/marker_array.hpp>
 
 #include "lhr_camera_lidar_fusion/fusion.hpp"
+#include "lhr_cpp/fixed_parameters.hpp"
 #include "lhr_cpp/node_clock.hpp"
 
 namespace lhr_camera_lidar_fusion
@@ -60,6 +61,7 @@ private:
   void apply(const Outputs & outputs, std::int64_t now);
 
   lhr_cpp::NodeClock clock_;
+  lhr_cpp::FixedParameters fixed_parameters_{*this};
   FusionCore core_;
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::unique_ptr<tf2_ros::TransformListener> tf_listener_;

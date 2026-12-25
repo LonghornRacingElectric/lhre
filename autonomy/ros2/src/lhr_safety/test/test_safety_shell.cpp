@@ -26,6 +26,7 @@
 
 #include "cloud.hpp"
 #include "lhr_cpp/test_clock.hpp"
+#include "lhr_cpp/test_parameters.hpp"
 #include "lhr_safety/safety_shell.hpp"
 
 namespace lhr_safety
@@ -753,6 +754,12 @@ TEST_F(SafetyShellTest, AfterAStepAStreamThatStopsTripsInItsOwnTime)
     set_clocks(shell, *steady, 2251 * kMs, step);
     EXPECT_EQ(shell.tick().live, Fault::ODOM_STALE);
   }
+}
+
+TEST_F(SafetyShellTest, NoParameterChangesWhileTheNodeRuns)
+{
+  SafetyShell shell(rclcpp::NodeOptions{});
+  EXPECT_EQ(lhr_cpp::changeable_parameters(shell), std::vector<std::string>{});
 }
 
 TEST_F(SafetyShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)

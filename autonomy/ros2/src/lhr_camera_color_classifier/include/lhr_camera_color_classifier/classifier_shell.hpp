@@ -5,6 +5,7 @@
 #include <sensor_msgs/msg/image.hpp>
 
 #include "lhr_camera_color_classifier/classifier.hpp"
+#include "lhr_cpp/fixed_parameters.hpp"
 
 namespace lhr_camera_color_classifier
 {
@@ -32,6 +33,7 @@ private:
   rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr debug_pub_;
   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr image_sub_;
   rclcpp::Clock log_clock_{RCL_SYSTEM_TIME};
+  lhr_cpp::FixedParameters fixed_parameters_{*this};
 };
 
 }  // namespace lhr_camera_color_classifier

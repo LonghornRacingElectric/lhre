@@ -12,6 +12,7 @@
 #include <tf2_ros/transform_broadcaster.hpp>
 #include <vector>
 
+#include "lhr_cpp/fixed_parameters.hpp"
 #include "lhr_cpp/node_clock.hpp"
 #include "lhr_state_estimation/ekf.hpp"
 
@@ -37,6 +38,7 @@ private:
   void publish_estimate();
 
   lhr_cpp::NodeClock clock_;
+  lhr_cpp::FixedParameters fixed_parameters_{*this};
   std::unique_ptr<EkfCore> core_;
   std::string frame_id_;
   std::string child_frame_id_;
