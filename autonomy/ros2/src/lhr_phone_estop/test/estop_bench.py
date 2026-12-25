@@ -79,9 +79,9 @@ class Bench:
             for name in names:
                 self.send(name, Kind.HELLO)
 
-    def arm(self, name='ana', others=('ben',)):
+    def arm(self, name='ana', others=('ben',), **fields):
         self.settle(name, *others)
-        status = self.send(name, Kind.ARM)
+        status = self.send(name, Kind.ARM, **fields)
         assert self.poll().feed, status
         return status
 

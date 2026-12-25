@@ -177,6 +177,10 @@ def status_packets(a):
             State.STOPPED, Reason.GO_UNUSED, a.id, 0x01020304, 1300, 0xA0B0C0E0, 800,
             bytes.fromhex('4454647484940414'), Refusal.NONE, 0, 0xFFFF,
             Car(Mission.READY, 0, 20, Relay.CLOSED))),
+        ('this phone gave up control', StatusPacket(
+            State.STOPPED, Reason.RELEASED, a.id, 0x01020304, 1500, 0xA0B0C0E3, 800,
+            bytes.fromhex('5565758595a5b5c5'), Refusal.NONE, 6, 0xFFFF,
+            Car(Mission.EMERGENCY, 0, 20, Relay.OPEN), 0, 'ana')),
     ]
     return [{'name': name, **status_fields(status), 'bytes': status.to_bytes().hex()}
             for name, status in rows]
@@ -326,6 +330,19 @@ def transcript(a, b):
            epoch=t.epoch(a), relay=Relay.CLOSED)
     t.send(1470 * MS, 'a Go exactly ready_ms after READY', a, Kind.GO, action=28,
            epoch=t.epoch(a))
+    t.send(1475 * MS, 'a late HELLO from before that Arm: nothing changes', a, Kind.HELLO,
+           action=25)
+    t.send(1480 * MS, 'a HELLO from another start of the app: nothing changes', a, Kind.HELLO,
+           action=30, session=0x01020305)
+    t.send(1485 * MS, 'a HELLO from the phone without control: nothing changes', b, Kind.HELLO,
+           action=30)
+    t.send(1490 * MS, 'a HELLO with the number of the Go: the phone gave up control', a,
+           Kind.HELLO, action=28)
+    t.send(1495 * MS, 'the other phone sees the name', b, Kind.HELLO, action=30)
+    t.send(1500 * MS, 'a new Arm', a, Kind.ARM, action=29, epoch=t.epoch(a), relay=Relay.OPEN)
+    t.send(1505 * MS, 'the last HELLO again, late: nothing changes', a, Kind.HELLO, action=28)
+    t.send(1510 * MS, 'the phone gives up control in ARMED. It needs no known challenge', a,
+           Kind.HELLO, action=29, challenge=NO_CHALLENGE)
     return {'config': t.config, 'random': t.random, 'steps': t.steps}
 
 

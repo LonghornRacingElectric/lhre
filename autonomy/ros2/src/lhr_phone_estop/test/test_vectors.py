@@ -134,7 +134,7 @@ def test_the_file_has_the_codes_of_a_relay_that_disagrees(refusal, state, relay,
 
 
 @pytest.mark.parametrize('reason, relay, code', [
-    ('RELAY_OPENED', 'OPEN', '06'), ('GO_UNUSED', 'CLOSED', '07')])
+    ('RELAY_OPENED', 'OPEN', '06'), ('GO_UNUSED', 'CLOSED', '07'), ('RELEASED', 'OPEN', '08')])
 def test_the_file_has_the_codes_of_a_feed_that_ended(reason, relay, code):
     row = {row['reason']: row for row in VECTORS['status_packets']}[reason]
     assert (row['state'], row['relay'], row['bytes'][14:16]) == ('STOPPED', relay, code)

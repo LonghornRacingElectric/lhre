@@ -83,6 +83,15 @@ def test_a_script_drives_the_whole_story():
     assert 5000 <= link.times[2] - link.times[1] <= 5100
 
 
+def test_a_script_can_give_up_control():
+    link = Link('until can-arm, arm, until armed, wait 1, give-up, until stopped, '
+                'until can-arm, arm, until armed')
+    assert link.run() == [
+        (State.STOPPED, Reason.BOOT), (State.ARMED, Reason.BOOT),
+        (State.STOPPED, Reason.RELEASED), (State.ARMED, Reason.RELEASED)]
+    assert link.sender.error is None
+
+
 def test_a_go_before_the_end_of_the_time_in_ready_is_an_error():
     link = Link('until can-arm, arm, until armed, wait 1.5, go')
     link.run()

@@ -85,6 +85,10 @@ if decision.feed:
 | `status_packets` | The fields and the bytes of a status |
 | `transcript` | Steps in order: time, mission, relay, packet, reply and decision. Give your checker the numbers in `random` as its random source |
 
+The last steps of the transcript show a phone that
+[gives up control](../../../docs/plans/phone-estop-protocol.md#a-phone-that-gives-up-control),
+and the late `HELLO` packets that must change nothing.
+
 **The keys in this file are published test keys.** They come from RFC 6979 and
 RFC 5903, so everybody has the private halves. `parse_key_list` refuses them.
 
@@ -109,12 +113,13 @@ Then type one step in each line, or pass them as
 | Step | Effect |
 | --- | --- |
 | `arm`, `go`, `stop` | Press the button. `arm` and `go` fail if the app does not offer them now. The app offers `go` only when it saw `READY` for 5 s and the relay does not read open. Until then, its screen shows the time that is left |
+| `give-up` | End the hold, as the app does when it is not in front of the operator. The car stops with `RELEASED` |
 | `wait 5` | Continue for 5 s |
 | `drop 3` | Lose all packets in both directions for 3 s |
 | `until can-go` | Continue until the app offers Go, for 120 s at most. In the same way, `can-arm`, `armed`, `go`, `driving` and `stopped` wait until the status shows them |
 
 The sender ends after the last step. Its heartbeats end too, so an armed car
-stops. `--log FILE` writes the phone's half of the #200 log.
+stops with `LINK_LOST`. `--log FILE` writes the phone's half of the #200 log.
 [lhr_gazebo](../lhr_gazebo/README.md#phone-e-stop) shows it with the simulated
 car.
 
@@ -128,7 +133,7 @@ PYTHONPATH=. python3 -m pytest test    # no ROS: needs pytest and cryptography
 `test_flake8.py` and `test_pep257.py` need ROS. Ignore them on a computer
 without it.
 
-`test/estop_monitor.py` lists 12 rules that must always hold. For example:
+`test/estop_monitor.py` lists 13 rules that must always hold. For example:
 only a valid Arm leaves the latch, and a feed never depends on a proof older
 than the limit. It checks them after each step, and it shares no code with the
 checker. `test/test_random_streams.py` drives it with two kinds of seeded
@@ -138,7 +143,9 @@ streams:
   copies, broken bytes and wrong keys.
 - **Apps on a bad network.** Two or three phones, and people who press buttons.
   The network loses, delays, reorders, copies and holds packets. An attacker
-  replays old ones. The app and the checker restart, and the clock goes back.
+  replays old ones. The app and the checker restart, and the clock goes back. An app
+  gives up control. The test also looks into the app, so it finds a late packet that
+  stops a car which the phone still holds.
 
 The other tests cover each row of the state table, each byte of the layouts,
 the headline after a Stop and the vectors. `test_packets.py` also compares the code with the tables on

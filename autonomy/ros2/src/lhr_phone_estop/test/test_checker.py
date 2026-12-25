@@ -328,13 +328,15 @@ def test_a_go_that_the_orin_lost_starts_no_later_drive(lost):
     assert (decision.feed, decision.reason) == (False, Reason.NO_GO)
 
 
-@pytest.mark.parametrize('cause', ['stop', 'link'])
+@pytest.mark.parametrize('cause', ['stop', 'link', 'release'])
 def test_a_latch_takes_the_go_back(cause):
     # The car did not start yet, so it reports READY all the time.
     bench = Bench()
     bench.go()
     if cause == 'stop':
         bench.send('ben', Kind.STOP, action=1)
+    elif cause == 'release':
+        bench.send('ana', Kind.HELLO)
     else:
         bench.now += 301
     bench.settle('ana')
@@ -456,8 +458,8 @@ def test_a_new_run_after_a_stop_does_not_latch():
     for mission in (Mission.EMERGENCY, Mission.OFF, Mission.READY):
         bench.checker.car = Car(mission=mission)
         bench.now += 50
-        bench.send('ana', Kind.HELLO)
         if bench.poll().state == State.STOPPED:
+            bench.send('ana', Kind.HELLO)
             assert bench.send('ana', Kind.ARM).state == State.ARMED
         bench.send('ana', Kind.HEARTBEAT)
         assert bench.poll().feed
@@ -716,7 +718,7 @@ def test_a_late_packet_cannot_repair_a_lost_link():
     bench = Bench()
     bench.arm()
     armed = bench.now
-    challenge = bench.send('ana', Kind.HELLO, at=armed + 250).challenge
+    challenge = bench.send('ben', Kind.HELLO, at=armed + 250).challenge
     # Nobody polled at 300 ms. This proof is only 100 ms old, but the feed
     # had to end before it arrived.
     bench.send('ana', Kind.HEARTBEAT, at=armed + 350, challenge=challenge)
@@ -745,11 +747,15 @@ def test_a_lost_link_latches():
     (Kind.HELLO, False), (Kind.HEARTBEAT, True), (Kind.ARM, True), (Kind.GO, True)])
 def test_which_kinds_hold_the_car(kind, holds):
     bench = Bench()
-    bench.arm()
+    bench.arm(action=1)
+    armed = bench.now
     for _ in range(10):
         bench.now += 50
-        bench.send('ana', kind)
-    assert bench.poll().feed is holds
+        # This HELLO is from before the Arm, so it does not end the control. But its
+        # challenge is new, so only its kind can make it worth nothing.
+        bench.send('ana', kind, action=0 if kind == Kind.HELLO else 1)
+        assert bench.poll().feed is (holds or bench.now <= armed + 300)
+    assert bench.poll().reason == (Reason.BOOT if holds else Reason.LINK_LOST)
 
 
 def test_the_other_phone_does_not_hold_the_car():
@@ -772,6 +778,157 @@ def test_an_older_proof_changes_nothing():
     bench.give(old, at=armed + 170)
     assert bench.poll(armed + 400).feed
     assert not bench.poll(armed + 401).feed
+
+
+# ----------------------------------------------------------------------
+# A phone that gives up control
+# ----------------------------------------------------------------------
+def _held(state=State.ARMED, **config):
+    """Return a bench where Ana holds the car, with Arm as press 3 and Go as press 4."""
+    bench = Bench(**config)
+    bench.arm(action=3)
+    if state == State.GO:
+        bench.ready()
+        bench.send('ana', Kind.GO, action=4)
+    assert bench.poll().state == state
+    return bench
+
+
+# The challenge does not matter, as for a Stop. The number of the press gives the order.
+@pytest.mark.parametrize('challenge', [None, NO_CHALLENGE, b'whatever'])
+@pytest.mark.parametrize('state, action', [(State.ARMED, 3), (State.GO, 4)])
+def test_a_phone_that_gives_up_control_stops_the_car_at_once(state, action, challenge):
+    bench = _held(state)
+    epoch = bench.poll().epoch
+    fields = {} if challenge is None else {'challenge': challenge}
+    status = bench.send('ana', Kind.HELLO, action=action, **fields)
+    decision = bench.poll()  # no time passed
+    assert (decision.state, decision.feed, decision.go) == (State.STOPPED, False, False)
+    assert (decision.reason, decision.epoch) == (Reason.RELEASED, (epoch + 1) % 2**32)
+    assert (status.state, status.reason) == (State.STOPPED, Reason.RELEASED)
+    assert (status.state_by, status.stop_count) == ('ana', 0)
+    assert status.flags == FLAG_CAN_ARM | FLAG_STATE_BY_YOU
+    # The other phone sees who gave up control, and so does the log.
+    other = bench.send('ben', Kind.HELLO)
+    assert (other.reason, other.state_by, other.flags & FLAG_STATE_BY_YOU) == (
+        Reason.RELEASED, 'ana', 0)
+    assert bench.events('state')[-1]['phone'] == 'ana'
+
+
+@pytest.mark.parametrize('state', [State.ARMED, State.GO])
+def test_a_phone_that_gave_up_control_can_arm_again(state):
+    bench = _held(state)
+    hellos = [bench.packet('ana', Kind.HELLO, action=4) for _ in range(5)]
+    epoch = bench.give(hellos[0]).epoch
+    for hello in hellos[1:]:
+        # Each one is not a new release, or an Arm on its way would meet a new epoch.
+        assert bench.give(hello).epoch == epoch
+    # The link was good all the time, so nothing makes the operator wait.
+    assert bench.send('ana', Kind.ARM, action=5, epoch=epoch).state == State.ARMED
+    # Copies of the old HELLO do not stop the car again.
+    for hello in hellos:
+        assert bench.give(hello).state == State.ARMED
+    for _ in range(20):
+        bench.now += 50
+        bench.send('ana', Kind.HEARTBEAT, action=5)
+        assert bench.poll().feed
+
+
+@pytest.mark.parametrize('state', [State.ARMED, State.GO])
+def test_a_late_hello_from_before_the_arm_changes_nothing(state):
+    bench = Bench()
+    bench.settle('ana')
+    # The app sent this before the slide, and the network held it.
+    late = bench.packet('ana', Kind.HELLO, action=2)
+    bench.arm(action=3)
+    if state == State.GO:
+        bench.ready()
+        bench.send('ana', Kind.GO, action=4)
+    decision = bench.poll()
+    for _ in range(3):
+        assert bench.give(late).state == state
+        assert bench.poll() == decision
+    # It does not hold the car either. Silence of the app is still a lost link.
+    bench.now += 50
+    held = bench.now
+    for _ in range(2):  # the second one returns the challenge of this moment
+        bench.send('ana', Kind.HEARTBEAT, action=4)
+    bench.send('ana', Kind.HELLO, at=held + 250, action=2)
+    assert bench.poll(held + 300).feed
+    assert bench.poll(held + 301).reason == Reason.LINK_LOST
+
+
+def test_a_hello_from_before_the_go_changes_nothing():
+    # The app sends no HELLO between its Arm and its Go. The checker still obeys the newest.
+    bench = _held(State.GO)
+    assert bench.send('ana', Kind.HELLO, action=3).state == State.GO
+
+
+@pytest.mark.parametrize('state', [State.ARMED, State.GO])
+def test_a_hello_from_a_phone_without_control_changes_nothing(state):
+    bench = _held(state)
+    decision = bench.poll()
+    for action in (0, 3, 4, 99):
+        assert bench.send('ben', Kind.HELLO, action=action).state == state
+        assert bench.poll() == decision
+
+
+def test_a_hello_from_another_start_of_the_app_changes_nothing():
+    # The numbers of two starts have no order, so this can be an old one.
+    bench = _held()
+    armed = bench.now
+    for ms in (50, 250, 300):
+        bench.send('ana', Kind.HELLO, at=armed + ms, session=2, action=9)
+        assert bench.poll().state == State.ARMED
+    assert bench.poll(armed + 301).reason == Reason.LINK_LOST
+
+
+def test_a_go_that_was_refused_is_also_a_press():
+    # The phone goes on to hold the car after the refusal, and then it gives up control.
+    bench = _held(ready_ms=READY_MS)
+    assert bench.send('ana', Kind.GO, action=4).refusal == Refusal.NOT_READY
+    bench.send('ana', Kind.HEARTBEAT, action=4)
+    assert bench.poll().feed
+    assert bench.send('ana', Kind.HELLO, action=4).reason == Reason.RELEASED
+
+
+def test_a_second_arm_that_finds_the_car_armed_holds_it():
+    # The network held one copy of the first Arm, and the app gave that press up. Then
+    # the person pressed Arm again, for the same epoch. The old copy arrives first.
+    bench = Bench()
+    bench.settle('ana')
+    epoch = bench.status['ana'].epoch
+    first = bench.packet('ana', Kind.ARM, action=1)
+    late = bench.packet('ana', Kind.HELLO, action=1)
+    second = bench.packet('ana', Kind.ARM, action=2)
+    assert bench.give(first).epoch == epoch + 1
+    status = bench.give(second)
+    assert (status.state, status.refusal) == (State.ARMED, Refusal.NONE)  # so the app holds
+    assert bench.give(late).state == State.ARMED
+    assert bench.give(first).state == State.ARMED  # a copy does not bring the old press back
+    assert bench.give(late).state == State.ARMED
+    bench.send('ana', Kind.HEARTBEAT, action=2)
+    assert bench.send('ana', Kind.HELLO, action=2).reason == Reason.RELEASED
+
+
+def test_a_hello_that_overtakes_its_arm_does_not_keep_the_car_armed():
+    # The app gave up a press that did not arrive yet.
+    bench = Bench()
+    bench.settle('ana')
+    arm = bench.packet('ana', Kind.ARM, action=1)
+    assert bench.send('ana', Kind.HELLO, action=1).reason == Reason.BOOT
+    assert bench.give(arm).state == State.ARMED
+    assert bench.send('ana', Kind.HELLO, action=1).reason == Reason.RELEASED
+
+
+def test_a_hello_does_not_replace_another_reason():
+    bench = _held()
+    bench.send('ben', Kind.STOP, action=1)
+    status = bench.send('ana', Kind.HELLO, action=3)
+    assert (status.reason, status.state_by) == (Reason.STOP, 'ben')
+    # A lost link comes first too, also if nobody polled before this HELLO.
+    bench = _held()
+    assert bench.send('ana', Kind.HELLO, at=bench.now + 301, action=3).reason == Reason.LINK_LOST
 
 
 # ----------------------------------------------------------------------

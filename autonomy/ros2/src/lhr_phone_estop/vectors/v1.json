@@ -362,6 +362,27 @@
    "stop_count": 0,
    "state_by": "",
    "bytes": "4c48524501800107b18b86ce1389e46d0102030400000514a0b0c0e0032000004454647484940414ffff02000014020000000000000000000000000000000000"
+  },
+  {
+   "name": "this phone gave up control",
+   "state": "STOPPED",
+   "reason": "RELEASED",
+   "phone_id": "b18b86ce1389e46d",
+   "session": 16909060,
+   "seq": 1500,
+   "epoch": 2695938275,
+   "max_age_ms": 800,
+   "refusal": "NONE",
+   "flags": 6,
+   "challenge": "5565758595a5b5c5",
+   "age_ms": 65535,
+   "mission": "EMERGENCY",
+   "fault": 0,
+   "orin_age_ms": 20,
+   "relay": "OPEN",
+   "stop_count": 0,
+   "state_by": "ana",
+   "bytes": "4c48524501800108b18b86ce1389e46d01020304000005dca0b0c0e3032000065565758595a5b5c5ffff050000140100616e6100000000000000000000000000"
   }
  ],
  "transcript": {
@@ -420,7 +441,11 @@
    "ed0c2b4a6988a7c6",
    "fe1d3c5b7a99b8d7",
    "0f2e4d6c8baac9e8",
-   "203f5e7d9cbbdaf9"
+   "203f5e7d9cbbdaf9",
+   "31506f8eadcceb0a",
+   "4261809fbeddfc1b",
+   "537291b0cfee0d2c",
+   "6483a2c1e0ff1e3d"
   ],
   "steps": [
    {
@@ -1374,6 +1399,118 @@
     "state": "GO",
     "reason": "STOP",
     "epoch": 18890615
+   },
+   {
+    "note": "a late HELLO from before that Arm: nothing changes",
+    "t_ns": 1475000000,
+    "mission": "READY",
+    "relay": "CLOSED",
+    "packet": "4c48524501010000b18b86ce1389e46d01020304000000340000000000000019203f5e7d9cbbdaf90000000000000000ed1d3a77d8f7637e70775560f1561fba120c09a492f3ff1cae4d5e5cdaf35d5c490436aaf4f99304d49eace6e6767ffa934fe55fd5eb0c60696e9e59f3efda21",
+    "reply": "4c48524501800302b18b86ce1389e46d010203040000003401203f77012c0005203f5e7d9cbbdaf9000f02ffffff020072666336393739000000000000000000",
+    "refusal": "NONE",
+    "feed": true,
+    "go": true,
+    "state": "GO",
+    "reason": "STOP",
+    "epoch": 18890615
+   },
+   {
+    "note": "a HELLO from another start of the app: nothing changes",
+    "t_ns": 1480000000,
+    "mission": "READY",
+    "relay": "CLOSED",
+    "packet": "4c48524501010000b18b86ce1389e46d0102030500000035000000000000001e203f5e7d9cbbdaf90000000000000000e241375fac03d4b22e3f16cd243f17904a79b200776611bb0f3983dc567ee9ae84df694b19a63bd04ad5bc4954300fa53a6fb27885692a63112e63d9227f698a",
+    "reply": "4c48524501800302b18b86ce1389e46d010203050000003501203f77012c000531506f8eadcceb0a001402ffffff020072666336393739000000000000000000",
+    "refusal": "NONE",
+    "feed": true,
+    "go": true,
+    "state": "GO",
+    "reason": "STOP",
+    "epoch": 18890615
+   },
+   {
+    "note": "a HELLO from the phone without control: nothing changes",
+    "t_ns": 1485000000,
+    "mission": "READY",
+    "relay": "CLOSED",
+    "packet": "4c48524501010000320e65a0432b88f30102030400000036000000000000001e557493b2d1f00f2e00000000000000008533d1c862bc911f8efc6a7aeb6197070208e89af166eb4c6bfbfb8aa68b8b8df11891d99473952f2c828151be965256c8e892d0e6f6a1256f2ab0d93ac61a6c",
+    "reply": "4c48524501800302320e65a0432b88f3010203040000003601203f77012c000031506f8eadcceb0a001902ffffff020072666336393739000000000000000000",
+    "refusal": "NONE",
+    "feed": true,
+    "go": true,
+    "state": "GO",
+    "reason": "STOP",
+    "epoch": 18890615
+   },
+   {
+    "note": "a HELLO with the number of the Go: the phone gave up control",
+    "t_ns": 1490000000,
+    "mission": "READY",
+    "relay": "CLOSED",
+    "packet": "4c48524501010000b18b86ce1389e46d0102030400000037000000000000001c31506f8eadcceb0a0000000000000000884307e3e0a55128aee9510536702e42e88c7d60a0c5dc47d66e897a66890c8bcbb6326b228488a6ba398dd5b8e2f6d874a4700e51958a53f12312c9eb338424",
+    "reply": "4c48524501800108b18b86ce1389e46d010203040000003701203f78012c00044261809fbeddfc1bffff02ffffff020072666336393739000000000000000000",
+    "refusal": "NONE",
+    "feed": false,
+    "go": false,
+    "state": "STOPPED",
+    "reason": "RELEASED",
+    "epoch": 18890616
+   },
+   {
+    "note": "the other phone sees the name",
+    "t_ns": 1495000000,
+    "mission": "READY",
+    "relay": "CLOSED",
+    "packet": "4c48524501010000320e65a0432b88f30102030400000038000000000000001e31506f8eadcceb0a0000000000000000d32ee53a3db611990a0ae2767fae446c9b0e42bc313db04577f48bc3e25188147c3af3955ee2cf53f946eecd48304e25353a849de6c2ff825ceb8d6198610679",
+    "reply": "4c48524501800108320e65a0432b88f3010203040000003801203f78012c00004261809fbeddfc1bffff02ffffff020072666336393739000000000000000000",
+    "refusal": "NONE",
+    "feed": false,
+    "go": false,
+    "state": "STOPPED",
+    "reason": "RELEASED",
+    "epoch": 18890616
+   },
+   {
+    "note": "a new Arm",
+    "t_ns": 1500000000,
+    "mission": "READY",
+    "relay": "OPEN",
+    "packet": "4c48524501040000b18b86ce1389e46d010203040000003901203f780000001d4261809fbeddfc1b0000000000000000a0c3f4329dae0fa5c0b5564acc1c372041180a549b4eb5eb9a056e623a7fce198acd93baff249806e9a830a93df00239d717dd58b56fa4efe696f6752c38ba82",
+    "reply": "4c48524501800208b18b86ce1389e46d010203040000003901203f79012c0005537291b0cfee0d2c000a02ffffff010072666336393739000000000000000000",
+    "refusal": "NONE",
+    "feed": true,
+    "go": false,
+    "state": "ARMED",
+    "reason": "RELEASED",
+    "epoch": 18890617
+   },
+   {
+    "note": "the last HELLO again, late: nothing changes",
+    "t_ns": 1505000000,
+    "mission": "READY",
+    "relay": "OPEN",
+    "packet": "4c48524501010000b18b86ce1389e46d010203040000003a000000000000001c537291b0cfee0d2c00000000000000002e7a2a5299f998295030e9b1f4075bc3972adf31e933b88c6dc62fb088de6beb08d9ab6f99fca2b5ac650278285ece50d0c2e1197fa793d6f57d5e176fdda8c2",
+    "reply": "4c48524501800208b18b86ce1389e46d010203040000003a01203f79012c0005537291b0cfee0d2c000f02ffffff010072666336393739000000000000000000",
+    "refusal": "NONE",
+    "feed": true,
+    "go": false,
+    "state": "ARMED",
+    "reason": "RELEASED",
+    "epoch": 18890617
+   },
+   {
+    "note": "the phone gives up control in ARMED. It needs no known challenge",
+    "t_ns": 1510000000,
+    "mission": "READY",
+    "relay": "OPEN",
+    "packet": "4c48524501010000b18b86ce1389e46d010203040000003b000000000000001d00000000000000000000000000000000bd1f66b57c2e28a80fd8d057d6f99315fd977e053352430d4c351b9b8f8e8b410b9f8e6ab8be7f9ea8780242b1290b0280bc4164dec5f418965035b5cdc43d94",
+    "reply": "4c48524501800108b18b86ce1389e46d010203040000003b01203f7a012c00066483a2c1e0ff1e3dffff02ffffff010072666336393739000000000000000000",
+    "refusal": "NONE",
+    "feed": false,
+    "go": false,
+    "state": "STOPPED",
+    "reason": "RELEASED",
+    "epoch": 18890618
    }
   ]
  }
