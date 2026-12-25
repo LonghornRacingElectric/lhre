@@ -267,6 +267,23 @@ minimum-curvature line. Old lap, envelope and autonomy study results are
 historical until rerun at this pin. The ROS plant uses direct transient
 stepping; it does not use BobSim's QSS lap planner.
 
+### BobSim `04c05e7` and BobLib `218d021`
+
+This PR moves the pin from `35e7c24` to `04c05e7`
+([BobSim #223](https://github.com/BobDyn/BobSim/pull/223)), which only
+moves BobLib from `7870671` to `218d021`. These BobLib commits can change
+a result for our car:
+
+| Commit | Class | Effect |
+| ------ | ----- | ------ |
+| BobLib `218d021` (#125) | Numerics | The FMU export applies input derivatives inside each CVODE call. An importer that sets none gets bit-identical results, so the standard evaluations and `FmuPlant` today do not move. |
+| BobLib #115 | Model input | The VCU takes `finalDriveRatio` times the transmission's `ratioMultiplier`. A fixed-ratio gearbox, as on our car, keeps a multiplier of 1, so no number moves. |
+| BobLib #122 | Model check | A push/pullrod or drop link that can no longer reach its bellcrank or bar arm stops the run with a named assertion. In the FMU the step returns `fmi2Error`. Before, the MSL joint stopped it with a generic message. |
+
+The other BobLib commits add validation, benchmarks, docs and CI. They do
+not change our standard evaluations. The FMU exporter pin moves to BobLib
+`218d021` with this pin.
+
 ### BobSim `35e7c24` and BobLib `7870671`
 
 This PR moves the pin from `d486bd3` to `35e7c24` (BobSim main). BobLib
