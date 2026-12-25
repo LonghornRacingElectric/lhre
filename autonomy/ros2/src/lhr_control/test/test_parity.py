@@ -133,6 +133,20 @@ def test_a_core_that_drifts_fails_on_the_field(tmp_path, monkeypatch):
     assert {path for path, *_ in problems} == {'cmd.steering_angle.sums'}
 
 
+def test_a_recording_of_a_dead_mission_manager_stops():
+    """The core gets the time of each state, as in the node (#678)."""
+    core = PursuitAdapter({**BAG_PARAMS, 'path_timeout_sec': 100.0}).core()
+    core.feed('centerline', [(float(x), 0.0) for x in range(60)], 0)
+    core.feed('odom', (0.0, 0.0, 0.0, 0.0, 0.0, 1.0), 0)
+    for tick in range(80):
+        if tick % 2 == 0:
+            core.feed('status', 'DRIVING', 50 * tick * MS)
+        core.tick(50 * tick * MS)
+    last = 78 * 50 * MS
+    assert core.tick(last + 600 * MS)['cmd']['speed'] > 0.5
+    assert core.tick(last + 650 * MS)['cmd']['speed'] == 0.0
+
+
 def test_decoding_reads_every_input():
     adapter = PursuitAdapter({})
     assert adapter.tick_period_ns == 50_000_000
@@ -191,9 +205,11 @@ def _send_status(rng, names, replay, stamp, last):
 
     A new state comes after 0.8 s on average. With the 3 s, almost no tick would
     follow the path. test_start_hold.cpp and the closed-loop run test the 3 s.
+    The state also has no time, because with one it would be too old after 0.6 s.
+    test_mission_timeout.cpp tests that.
     """
     status = rng.choice(names)
-    replay.feed('status', status, stamp)
+    replay.core.mission_status(status)
     if status == 'DRIVING' != last:
         replay.tick(stamp - 3_000 * MS)
     return status

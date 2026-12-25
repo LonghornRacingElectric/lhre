@@ -58,7 +58,8 @@ path so the car stops in its lane, and with no path or target it still
 commands the stop rather than going quiet.
 
 The car only moves while the mission status is Driving, after the
-[first 3 s](#the-first-3-s-of-driving). With no status at
+[first 3 s](#the-first-3-s-of-driving). It also stops when the
+[status is too old](#a-mission-status-that-is-too-old). With no status at
 all the node runs freely, for tests and standalone use, unless
 `wait_for_mission` is set. Both demo launches set it, since they always
 start a mission manager: otherwise a path that arrives before the
@@ -100,6 +101,27 @@ Some other times also count from the start of Driving:
 | The 30 s to start ([`lhr_mission_manager`](../lhr_mission_manager/README.md#standstill-in-driving)) | The hold uses 3 s of them |
 | The lap time ([`lhr_metrics`](../lhr_metrics/README.md)) | Nothing. A lap starts at the first motion of the car. Only the run is 3 s longer |
 | `fault_after_s` of the [fault injector](../../../testing/tools/fault_injection/README.md#what-each-tier-tests) | The car drives for 3 s less before the fault. So the fault trials now wait 28 s and not 25 s |
+
+## A mission status that is too old
+
+`mission_manager` sends its status at 10 Hz. When the last status is more than 0.6 s
+old, the node sends a stop. Before, it kept the last status. When `mission_manager`
+died in Driving, the speed command went up to `v_max`, and only the end of the safety
+heartbeat stopped the car
+([#678](https://github.com/LonghornRacingElectric/lhre/issues/678)).
+
+- **`safety_node` is first.** It says `MISSION_STALE`
+  [after 0.5 s](../lhr_safety/README.md) and stops the heartbeat. This stop is a second
+  one, for a car that drives on without the heartbeat.
+- **The status comes back.** The car still rolls, so the speed starts as after
+  [a gap in the path](#a-gap-in-the-path), and the car does not stand still for 3 s
+  again. In practice this happens only after a short pause: `safety_node` keeps its
+  emergency until a person resets it.
+- **No mission manager.** With no status at all, none can be too old.
+- **The clock.** The age is on the [steady clock](../../README.md#clocks-on-the-car).
+  If `/clock` goes back in a simulation, the 0.6 s start again.
+- **It is a constant**, because it must stay longer than `mission_timeout_s` of
+  `safety_node`.
 
 Other steering and speed parameters are listed in the
 [workspace reference](../../README.md#lhr_control-pursuit_node).
@@ -565,6 +587,7 @@ The gtests also have these cases, which are not in the Python files:
 | `test_speed_plan.cpp` | The [speed in corners](#speed-in-corners), most of it with a kinematic car: turns of 4.5 m and 6 m radius from entry to exit, two corners in one braking distance, the wrap point of a closed path, noisy straights, and short, repeated, crossing and very long paths. One test has a car that follows its commands late. The car must not lose more time than 1% and 0.3 s in each corner. Labeled `core` |
 | `test_measured_speed.cpp` | The [measured speed](#measured-speed) and the [steering limit](#steering-limit-at-speed): cars with a lag and with a delay of up to 0.6 s at the end of a path and in tight turns, a start from rest, wrong and noisy speeds, and both sides of each limit. Labeled `core` |
 | `test_path_gap.cpp` | The first speed after a [gap in the path](#a-gap-in-the-path): gaps from one tick to longer than the car needs to stop, wrong speeds, a corner and the end of a path after the gap, an old path, a clock that goes back, each stop of the mission, and a path that is often empty. Labeled `core` |
+| `test_mission_timeout.cpp` | A [status that is too old](#a-mission-status-that-is-too-old): the limit to the nanosecond, a status that comes back, a new state after the pause, a dead manager in the first 3 s, no mission manager, a clock that goes back, and a NaN pose. Labeled `core` |
 | `test_start_hold.cpp` | The [first 3 s of Driving](#the-first-3-s-of-driving): the limit to the nanosecond, a late tick, a second Driving, a clock that goes back, no mission manager, the finish, and missing or NaN inputs. Labeled `core` |
 | `test_pursuit_core.cpp` | The cases as gtests, with the modulo, hypot and index edges. Labeled `core`, so CI also runs it under ThreadSanitizer |
 | `test_pursuit_shell.cpp` | The node's parameters, overrides, refused types and rates, message decoding and encoding, reliable subscriptions, the node on its topics with a simulated clock, and steps of the system clock |

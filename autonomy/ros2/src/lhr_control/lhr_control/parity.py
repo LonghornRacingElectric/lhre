@@ -33,7 +33,7 @@ class _Replay:
         self._feed = {
             'centerline': centerline,
             'odom': lambda data, _: odom(*data),
-            'status': lambda data, _: status(data),
+            'status': status,
             'complete': lambda data, _: complete(data),
         }
 

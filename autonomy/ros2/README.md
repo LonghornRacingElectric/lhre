@@ -969,6 +969,8 @@ Mission completion triggers:
 
 The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/mission/complete`. It sends drive commands only while status is `DRIVING` and the mission is not complete; otherwise it commands speed 0. It also commands speed 0 for the [first 3 s of `DRIVING`](src/lhr_control/README.md#the-first-3-s-of-driving), because the rules want a car that stands still then. A stop [holds the last steering angle](src/lhr_control/README.md#steering-while-the-car-stops). Finished means stopped, so the braking after the finish happens in Driving. With no mission manager it drives freely, but only while `wait_for_mission` is false (the node default); both demo launches and `run_control.sh` set it true, so there the car stays stopped until the manager says `DRIVING`.
 
+The control node also commands speed 0 when the last status is [more than 0.6 s old](src/lhr_control/README.md#a-mission-status-that-is-too-old), because the mission manager is then dead or cut off.
+
 #### Sending commands (manual go/emergency/reset)
 
 These commands work for a simulation on your computer. For the car, use a shell on the

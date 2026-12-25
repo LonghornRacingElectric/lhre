@@ -296,6 +296,7 @@ def test_the_car_stops_when_a_node_dies(watch, executable):
     # The car brakes when the heartbeat stops. It must not start again without a person.
     assert (heartbeat or 0.0) < 1.5
     assert watch.faults[-1][1] == DEAD[executable]
+    assert watch.commands[-1][1] == 0.0
     assert watch.states[-1][1] == (
         'DRIVING' if executable == 'mission_manager_cpp' else 'EMERGENCY')
     assert len(re.findall(started, log.read_text())) == 1

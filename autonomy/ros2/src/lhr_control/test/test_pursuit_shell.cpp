@@ -340,6 +340,10 @@ TEST_F(PursuitShellTest, TurnsMessagesIntoCommandsOnTheTimer)
   ASSERT_EQ(io.commands.size(), 1U);
   EXPECT_EQ(io.commands.front().drive.speed, 0.0F);
   EXPECT_TRUE(io.markers.empty());
+  // A state that is too old also stops the car, so the mission manager sends it again.
+  io.tick(3'000'000'000);
+  io.status->publish(driving);
+  io.spin();
   io.commands.clear();
   io.tick(3'050'000'000);
 
@@ -454,18 +458,23 @@ TEST_F(PursuitShellTest, EachInputTopicStartsAndStopsTheCarAtControlHz)
   PursuitShellIo io(options);
   // At 50 Hz the timer is due each 20 ms, and 2 m/s^2 is 0.04 m/s for each command.
   std::int64_t now_ns = 0;
-  const auto next_speed = [&io, &now_ns] {
+  String state;
+  const auto send_status = [&io, &state](const char * name) {
+    state.data = name;
+    io.status->publish(state);
+    io.spin();
+  };
+  const auto next_speed = [&io, &now_ns, &state] {
+    // The mission manager repeats its state at 10 Hz.
+    if (now_ns % 100'000'000 == 0) {
+      io.status->publish(state);
+      io.spin();
+    }
     now_ns += 20'000'000;
     io.commands.clear();
     io.tick(now_ns);
     EXPECT_EQ(io.commands.size(), 1U) << now_ns;
     return io.commands.empty() ? -1.0F : io.commands.front().drive.speed;
-  };
-  const auto send_status = [&io](const char * name) {
-    String msg;
-    msg.data = name;
-    io.status->publish(msg);
-    io.spin();
   };
   // The car stands still for the first 3 s of DRIVING, which are 150 commands.
   const auto stand_still = [&next_speed] {
@@ -603,6 +612,47 @@ TEST_F(PursuitShellTest, AStepOfTheSystemClockDoesNotAgeThePath)
       EXPECT_EQ(
         rclcpp::Time(io.commands.back().header.stamp).nanoseconds(), kSystem + step + elapsed);
       EXPECT_EQ(io.commands.back().drive.speed > 0.0F, period < 3) << period;
+    }
+  }
+}
+
+// The mission manager dies in a drive (#678). The path and the pose are still there.
+TEST_F(PursuitShellTest, TheCarStopsWhenNoMissionStateComes)
+{
+  constexpr std::int64_t kSystem = 100'000'000'000;
+  constexpr std::int64_t kPeriod = 50'000'000;
+  auto options = io_options();
+  options.append_parameter_override("use_sim_time", false);
+  Path path;
+  for (int x = 0; x < 40; ++x) {
+    path.poses.emplace_back().pose.position.x = x;
+  }
+  Odometry odom;
+  odom.pose.pose.orientation.w = 1.0;
+  String driving;
+  driving.data = "DRIVING";
+  // A step of the system clock does not make the state older or newer.
+  for (const std::int64_t step : lhr_cpp::kClockSteps) {
+    SCOPED_TRACE(step);
+    const auto steady = lhr_cpp::make_test_clock(0);
+    PursuitShellIo io(options, steady);
+    lhr_cpp::set_test_clock(io.system_clock(), kSystem);
+    io.path->publish(path);
+    io.odom->publish(odom);
+    io.spin();
+    // The last state comes at 3.5 s. It is too old after 4.1 s.
+    for (int k = 1; k <= 86; ++k) {
+      lhr_cpp::set_test_clock(io.system_clock(), kSystem + k * kPeriod + (k > 70 ? step : 0));
+      lhr_cpp::set_test_clock(*steady, k * kPeriod);
+      io.spin();
+      ASSERT_FALSE(io.commands.empty()) << k;
+      if (k > 62) {
+        EXPECT_EQ(io.commands.back().drive.speed > 0.0F, k <= 82) << k;
+      }
+      if (k % 2 == 0 && k <= 70) {
+        io.status->publish(driving);
+        io.spin();
+      }
     }
   }
 }
