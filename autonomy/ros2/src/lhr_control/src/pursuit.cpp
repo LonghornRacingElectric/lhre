@@ -47,6 +47,9 @@ constexpr double kSteerLatFactor = 1.5;
 // cannot take away the steering for a corner at the planned speed.
 constexpr double kSteerSpeedFactor = 1.2;
 static_assert(kSteerSpeedFactor * kSteerSpeedFactor < kSteerLatFactor);
+// The car must stand still for the first 3 s of DRIVING (DD.3.2.3 of the 2027
+// supplement). It is a constant and not a parameter, because it is a rule.
+constexpr std::int64_t kStartHoldNs = 3'000'000'000;
 
 // The modulo for a positive divisor that is never negative, as Python's %.
 std::int64_t python_mod(std::int64_t value, std::int64_t divisor)
@@ -433,9 +436,28 @@ void PursuitCore::mission_status(std::string_view status) noexcept
 {
   have_status_ = !status.empty();
   driving_ = status == "DRIVING";
+  if (!driving_) {
+    driving_since_ns_.reset();
+    hold_over_ = false;
+  }
 }
 
 void PursuitCore::mission_complete(bool complete) noexcept { complete_ = complete; }
+
+bool PursuitCore::start_hold(std::int64_t stamp_ns) noexcept
+{
+  // The end of the hold is stored. If the clock jumps back later, the moving
+  // car does not stop for a second hold.
+  if (!driving_ || hold_over_) {
+    return false;
+  }
+  // If the clock jumps back in the hold, the 3 s start again.
+  if (!driving_since_ns_ || stamp_ns < *driving_since_ns_) {
+    driving_since_ns_ = stamp_ns;
+  }
+  hold_over_ = stamp_ns - *driving_since_ns_ >= kStartHoldNs;
+  return !hold_over_;
+}
 
 PursuitCommand PursuitCore::stop() noexcept
 {
@@ -590,6 +612,9 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
   const auto & c = config_;
   non_finite_input_ = {};
   if ((have_status_ || c.wait_for_mission) && !driving_) {
+    return stop();
+  }
+  if (start_hold(stamp_ns)) {
     return stop();
   }
   // The mission stays DRIVING past the finish, so completion is what brakes.

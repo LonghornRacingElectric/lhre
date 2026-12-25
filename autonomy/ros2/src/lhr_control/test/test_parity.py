@@ -13,9 +13,10 @@ from rosgraph_msgs.msg import Clock
 from std_msgs.msg import Bool, String
 
 MS = 1_000_000
-# What the Python core gave on these runs before its removal (#382). The C++
-# core gave the entries that the speed in corners, the speed near the end of an
-# open path and the steering limit changed (#617).
+# The Python core gave the first entries, before its removal (#382). The C++
+# core gave each entry again that a later change of the command changed: the
+# speed in corners and near the end of an open path, the steering limit (#617),
+# and the first 3 s of DRIVING (#608).
 GOLDEN = Path(__file__).with_name('parity_golden.json')
 # The numbers of vehicle/ on 2026-12-23. They are fixed here, so an edit of
 # the vehicle does not change the golden.
@@ -60,17 +61,18 @@ def _drive(params):
     """
     Return a closed-loop run on the core as bag messages.
 
-    The mission is OFF for 1 s, then DRIVING. The path is a 15 m forward
-    prefix of the track, sampled every metre, at 10 Hz. A kinematic car
-    follows the commands at 50 Hz odometry. Completion arrives at 9 s, so
-    the run ends braking, and the path stops at 9.5 s, so it ends stale.
+    The mission is OFF for 1 s, then DRIVING. The car stands still for the
+    first 3 s of DRIVING. The path is a 15 m forward prefix of the track,
+    sampled every metre, at 10 Hz. A kinematic car follows the commands at
+    50 Hz odometry. Completion arrives at 12 s, so the run ends braking, and
+    the path stops at 12.5 s, so it ends stale.
     """
     adapter = PursuitAdapter(params)
     core = adapter.core()
     wheelbase = adapter.values['wheelbase']
     messages, x, y, yaw, s_car, speed, steer = [], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
     next_tick = None
-    for ms in range(0, 11000, 10):
+    for ms in range(0, 14000, 10):
         ns = 10_000 * MS + ms * MS
         messages.append(('/clock', _clock(ns), ns))
         next_tick = ns + adapter.tick_period_ns if next_tick is None else next_tick
@@ -82,10 +84,10 @@ def _drive(params):
         if ms % 100 == 0:
             status = 'OFF' if ms < 1000 else 'DRIVING'
             messages.append(('/lhr/mission/status', String(data=status), ns))
-            messages.append(('/lhr/mission/complete', Bool(data=ms >= 9000), ns))
+            messages.append(('/lhr/mission/complete', Bool(data=ms >= 12000), ns))
             core.feed('status', status, ns)
-            core.feed('complete', ms >= 9000, ns)
-            if ms < 9500:
+            core.feed('complete', ms >= 12000, ns)
+            if ms < 12500:
                 start = math.floor(s_car)
                 points = [_track(float(start + k)) for k in range(16)]
                 messages.append(('/lhr/track/centerline', _path(points), ns))
@@ -118,8 +120,8 @@ def test_parity_on_a_closed_loop_sim_time_bag(tmp_path):
     clocks = sum(1 for topic, _, _ in messages if topic == '/clock')
     assert run.messages == len(messages) - clocks
     assert run.skipped == 0
-    # A 20 Hz timer over 11 s, every tick answered: stopped, driving, braking or stale.
-    assert run.ticks == len(run.outputs()) == 219
+    # A 20 Hz timer over 14 s, every tick answered: stopped, driving, braking or stale.
+    assert run.ticks == len(run.outputs()) == 279
 
 
 def test_a_core_that_drifts_fails_on_the_field(tmp_path, monkeypatch):
@@ -183,6 +185,20 @@ def _tick(replay, stamp):
     return output, {'answered': output is not None, **(output or {})}
 
 
+def _send_status(rng, names, replay, stamp, last):
+    """
+    Send a random state, and skip the 3 s in which the car stands still after it.
+
+    A new state comes after 0.8 s on average. With the 3 s, almost no tick would
+    follow the path. test_start_hold.cpp and the closed-loop run test the 3 s.
+    """
+    status = rng.choice(names)
+    replay.feed('status', status, stamp)
+    if status == 'DRIVING' != last:
+        replay.tick(stamp - 3_000 * MS)
+    return status
+
+
 def _check_blocks(name, ticks_by_seed, seeds_per_block):
     """Compare each block of seeds with its own golden entry."""
     for first in range(0, len(ticks_by_seed), seeds_per_block):
@@ -201,6 +217,7 @@ def test_random_inputs_give_the_recorded_ticks():
         replay = PursuitAdapter({**VEHICLE, **_random_params(rng)}).core()
         ticks_by_seed.append([])
         stamp = 1_000_000_000
+        status = ''
         for _ in range(400):
             stamp += rng.randint(1, 80 * MS)
             event = rng.random()
@@ -213,7 +230,9 @@ def test_random_inputs_give_the_recorded_ticks():
                 feed = ('odom', (rng.uniform(-30, 30), rng.uniform(-30, 30), *tilt,
                                  math.sin(yaw / 2.0), math.cos(yaw / 2.0)))
             elif event < 0.45:
-                feed = ('status', rng.choice(['', 'DRIVING', 'DRIVING', 'READY', 'FINISHED']))
+                status = _send_status(
+                    rng, ['', 'DRIVING', 'DRIVING', 'READY', 'FINISHED'], replay, stamp, status)
+                continue
             elif event < 0.48:
                 feed = ('complete', rng.random() < 0.3)
             else:
@@ -243,6 +262,7 @@ def test_non_finite_inputs_give_the_recorded_ticks():
         ticks_by_seed.append([])
         stamp = 1_000_000_000
         bad_pose = bad_path = False
+        status = ''
         for _ in range(300):
             stamp += rng.randint(1, 80 * MS)
             event = rng.random()
@@ -260,7 +280,9 @@ def test_non_finite_inputs_give_the_recorded_ticks():
                 bad_pose = rng.random() < 0.3
                 feed = ('odom', _spoil(rng, pose) if bad_pose else pose)
             elif event < 0.45:
-                feed = ('status', rng.choice(['', 'DRIVING', 'DRIVING', 'READY']))
+                status = _send_status(
+                    rng, ['', 'DRIVING', 'DRIVING', 'READY'], replay, stamp, status)
+                continue
             elif event < 0.48:
                 feed = ('complete', rng.random() < 0.3)
             else:
