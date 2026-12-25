@@ -1,6 +1,7 @@
 {
   "title": "How we verify the stack",
   "menu": "Verification",
+  "share": {"title": "How we verify the stack", "line": "750 of 769 injected code faults make a test fail", "col": 440, "size": 58, "lane": 476},
   "summary": "The acceptance gate and its distributions, the fault matrix, mutation testing, numeric parity between Python and C++, closed loops with the real cores, five computers that agree to 13 ms, the merge queue, and four bugs that the methods found.",
   "abstract": "We verify the driving stack in layers and choose each layer for what the others cannot see. Core tests run in closed loops and under sanitizers. Golden files hold the C++ cores to the numbers of the Python nodes that they replaced. An acceptance gate drives complete events in simulation with noisy sensors and scores each run on ten criteria, and a fault matrix breaks the running stack in 12 ways at three speeds. We then test the tests: 769 small faults, injected into the nodes one at a time, showed that a green suite had missed 338 of them. The same suite now misses 19. Changes merge through a queue that tests the exact commit that will become main, which matters more as agents write a growing share of the code.",
   "results": [

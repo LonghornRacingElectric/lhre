@@ -1,6 +1,7 @@
 {
   "title": "A soft-body digital twin of Orion in BeamNG",
   "menu": "Digital twin",
+  "share": {"title": "A soft-body digital twin of Orion", "line": "456 nodes and 3,100 beams, checked against a real drive day", "col": 450, "size": 58, "lane": 392},
   "summary": "Orion as 456 nodes and 3,100 beams, generated from the vehicle file of the other simulators and checked against the logs, the video and the IMU of a real drive day.",
   "abstract": "We generate a complete soft-body model of Orion for BeamNG.tech from the same vehicle file that feeds our other simulators: 181 nodes and 1,358 beams for the car, 456 and 3,100 with the tires, integrated at 2,000 Hz. The explicit time step caps the stiffness that a node of a given mass can carry, so the generator treats stiffness as a budget and spends it where it affects handling. The tire is fitted to test data on a virtual tire rig, the dampers to the pitch response measured on the real car, and the steering is checked against a curve recovered from onboard video and telemetry. Fed only with a human driver's recorded inputs, the twin stays within a median of 0.77 m of the real path after 1 s and 1.61 m after 2 s, over 15 windows. It bends and breaks in a crash, and it records camera and LiDAR drives with true labels that score the car's own perception nodes.",
   "results": [

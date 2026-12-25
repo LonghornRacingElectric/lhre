@@ -53,7 +53,8 @@ at the preview in light mode, in dark mode and on a phone before you merge.
 | `src/template.html`, `src/site.css` | The frame and the look of all pages |
 | `src/core.js`, `src/chart.js` | The menu, the clips and the charts |
 | `src/seasons.json` | The team and the timeline of each season |
-| `src/pages/<key>/` | One page: `page.json`, `page.html`, `charts.js`, `data/`, `media/` |
+| `src/pages/<key>/` | One page: `page.json`, `page.html`, `charts.js`, `data/`, `media/`, `share.html`, `share.jpg` |
+| `share.py`, `src/share.css` | Make the link preview of each page |
 | `src/pages/_example/` | Each component once. Copy from it. The site does not show it |
 | `media/`, `fonts/` | Files that more than one page uses |
 
@@ -72,6 +73,20 @@ python videos.py add src/pages/<key>/media/<name>.mp4
 
 This uploads the clip and updates `videos.json`. Commit `videos.json`. Use
 H.264 without sound, at 50 or 60 frames per second and less than 9 MB.
+
+### Link previews
+
+Chat apps, LinkedIn and email show a picture for each link. Each page has its
+own picture, `share.jpg`, in its folder. The build fails without it.
+
+1. Write the words in `share` of `page.json`: `title`, `line`, and the width
+   and size of the text in pixels.
+2. Write the picture in `share.html`. Use the real data or the real pictures
+   of the page.
+3. Install Pillow and Chrome, and run `python share.py <key>`.
+4. Look at `share.jpg` at full size and at 500 px. Commit it.
+
+The pictures are in git because the Cloudflare build has no Chrome.
 
 ## Write a report
 
