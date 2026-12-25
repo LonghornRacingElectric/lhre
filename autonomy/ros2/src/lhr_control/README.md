@@ -203,7 +203,7 @@ In each tick, both rules can only lower the command. So a wrong speed cannot
 make the car faster than the plan, and the correction cannot make the speed
 swing around the plan at constant speed. After a lower command, the plan of the
 next tick can be a little higher, because a slower car can brake later. This was
-at most 0.008 m/s with the recorded inputs of 28 Gazebo runs. The rate limits
+less than 0.02 m/s with the recorded inputs of the Gazebo runs. The rate limits
 stay: one wrong sample costs one step of at most
 `1.5 * max_decel / control_hz`.
 
@@ -260,7 +260,9 @@ These limits stay:
   command, it reached 2.3 m/s and not 3.0 m/s. A car that needs a larger error
   than that to start to roll does not start. A car with a lag of 3 s starts.
 - With a short path ahead, the 0.3 s costs time. With `v_max` 8 m/s and a path of
-  19 m, a lap takes 0.2 to 0.9 s more. With `v_max` 5 m/s it takes the same time.
+  19 m, a lap takes 0.2 to 0.9 s more. In Gazebo the car sees only about 15 m of
+  path on a straight, and a lap of FSG took 1.8 s more (3%). With `v_max` 5 m/s
+  it takes the same time.
 - Nobody measured the delay of Orion.
 
 ## Steering limit at speed
