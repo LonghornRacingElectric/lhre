@@ -476,7 +476,7 @@ TEST_F(TrackBuilderShellTest, GivesEachParameterToTheCore)
   cones->markers = {cone("left_cones", 0, 0.2, 1.6),  cone("right_cones", 1, 0.2, -1.5),
                     cone("cones", 2, 2.0, 1.5),       cone("right_cones", 3, 2.7, -1.7),
                     cone("left_cones", 4, 4.4, 1.9),  cone("right_cones", 5, 5.2, -0.8),
-                    cone("left_cones", 6, 6.2, 2.9),  cone("cones", 7, 8.9, 0.0),
+                    cone("left_cones", 6, 6.2, 2.9),  cone("right_cones", 7, 8.8, -0.7),
                     cone("left_cones", 8, 7.4, 3.9),  cone("right_cones", 9, 9.8, 1.9),
                     cone("left_cones", 10, 9.2, 5.7), cone("right_cones", 11, 12.1, 4.1),
                     cone("left_cones", 12, 9.8, 7.6), cone("right_cones", 13, 13.2, 6.0),
