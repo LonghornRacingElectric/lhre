@@ -62,7 +62,14 @@ If the test passes without the change, the test does not pin the change.
 Fix the test. Also try one input that must be refused, such as a value
 past a limit, a fault or a wrong unit.
 
-## 4. Report
+## 4. Read your diff as a stranger
+
+Read all of `git diff origin/main...`, code and docs. For each new function,
+option, file and paragraph, ask what a reader loses if you delete it. If the
+answer is "nothing", delete it. The [design defaults](../../../AGENTS.md#design)
+say what to look for.
+
+## 5. Report
 
 - Give the commands that you ran and the result of each.
 - Say what you did not run, and why. For example: "No Docker, so I did
