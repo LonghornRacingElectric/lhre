@@ -285,7 +285,7 @@ prints one of these for each result:
 | Output | Exit code | Meaning |
 | ------ | --------- | ------- |
 | `CURRENT <name>` | 0 | Every key is the same. |
-| `STALE <name>` and the changed keys | 1 | An input changed. Run the study again before you use its result. |
+| `STALE <name>` and the changed keys | 1 | An input changed. The answer may be the same. Update the study if you need it now. |
 | `UNKNOWN <name>` and the keys it cannot compare | 3 | A key was `null` at the run or cannot be read now. Do not treat the result as current. |
 | `Cannot read <path>` | 2 | The file has no provenance, or its JSON is not valid. |
 
