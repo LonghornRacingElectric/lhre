@@ -14,8 +14,11 @@ lhr_metrics' verdict. The bag adds what metrics does not record: when the
 truth pose crossed the finish, distance from there to standstill, that the
 mission reached FINISHED and that the car stayed stopped. The mission's own
 completion runs on the EKF, in autocross too (#607), so it is recorded next to
-the truth finish and never stands in for it. Times are sim seconds (lhr_metrics.bag_time): header
-stamps, or /clock around a message without one, never wall seconds.
+the truth finish and never stands in for it. Metrics ends an autocross run at
+the line, so this file scores the course and the cones from there to the end
+of the bag. It also checks that the car did not stop on the way (#619). Times
+are sim seconds (lhr_metrics.bag_time): header stamps, or /clock around a
+message without one, never wall seconds.
 Lap time is scored against the reference lap lhr_metrics computes from the
 course and the run's own speed limits (#232); a campaign recorded before
 metrics logged those limits falls back to its truth-stack baselines.
@@ -38,6 +41,7 @@ import sys
 
 from lhr_gazebo.imported_tracks import COURSES
 from lhr_metrics.bag_time import on_sim_time
+from lhr_metrics.course import CourseEnvelope
 from lhr_metrics.reference import imported_reference, paired_centerline, world_geometry
 from lhr_metrics.reference_lap import reference_lap
 from lhr_metrics.skidpad import SkidpadTruthLaps
@@ -45,6 +49,7 @@ from lhr_sim_fmu.brakes import FINISH_REASON
 from lhr_sim_fmu.stuck_tilt import StuckTilt
 from lhr_trackgen.extreme_autocross import SCENARIOS
 from lhr_trackgen.publish_cones import ACCEL_LENGTH_M, ACCEL_STAGING_M
+from lhr_vehicle import load_vehicle
 from rclpy.serialization import deserialize_message
 from rosbag2_py import ConverterOptions, SequentialReader, StorageOptions
 from rosidl_runtime_py.utilities import get_message
@@ -70,18 +75,20 @@ WORLDS = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                       '../../../ros2/src/lhr_gazebo/worlds')
 STOPPED = 0.1  # m/s
 MOVED = 0.5  # m/s: rolling again after the stop fails the run
+OVERLAP_S = 0.5  # /lhr/metrics/lap_complete has no stamp, so its time is not exact
 # The nose crosses acceleration's finish 75 m past the start line it was
 # staged 0.30 m behind (DD.4.2.2); base_link travels the same distance.
 ACCEL_FINISH_M = ACCEL_LENGTH_M + ACCEL_STAGING_M
 
-CHECKS = ['completes', 'stops', 'brake', 'off_course', 'cones', 'cte', 'ekf', 'lap_time', 'health',
-          'pose_lag', 'stuck_tilt']
+CHECKS = ['completes', 'nonstop', 'stops', 'brake', 'off_course', 'cones', 'cte', 'ekf',
+          'lap_time', 'health', 'pose_lag', 'stuck_tilt']
 FIELDS = (['id', 'kind', 'event', 'track_style', 'seed', 'outcome', 'lap_time_s',
            'reference_lap_s', 'baseline_lap_s', 'lap_reference', 'lap_ratio', 'max_cte',
            'off_track_count', 'cones_hit', 'max_pos_error',
-           'stop_dist_m', 'stop_time_s', 'max_v_after_stop', 'truth_finish_s',
-           'mission_finish_s', 'finish_gap_m', 'finished', 'finished_after_s', 'emergency',
-           'tripped', 'ebs', 'ebs_at_finish',
+           'off_track_after_finish', 'cones_hit_after_finish', 'cone_ids_after_finish',
+           'stop_dist_m', 'stop_time_s', 'max_v_after_stop', 'stops_before_finish',
+           'first_stop_s', 'truth_finish_s', 'mission_finish_s', 'finish_gap_m', 'finished',
+           'finished_after_s', 'emergency', 'tripped', 'ebs', 'ebs_at_finish',
            'early_exits', 'end', 'sim_s', 'wall_s', 'max_pose_lag_s', 'pose_lag_frames',
            'pose_lag_unmatched', 'pose_lag_source', 'stuck_tilt_episodes', 'stuck_tilt_max_deg',
            'stuck_tilt_source', 'invalid_reason'] + CHECKS + ['passed'])
@@ -144,6 +151,22 @@ def path_between(odom, start, end):
     return length if end >= start else -length
 
 
+def stops_on_the_way(odom, finish):
+    """Return the times when the car stood still and then drove on, up to a finish or None."""
+    stops, driving, stood = [], False, None
+    for t, _, _, speed in odom:
+        if finish is not None and t >= finish:
+            # It crossed the line, so it drove on, however slowly.
+            return stops + ([] if stood is None else [stood])
+        if speed > MOVED:
+            if stood is not None:
+                stops.append(stood)
+            driving, stood = True, None
+        elif driving and stood is None and speed < STOPPED:
+            stood = t
+    return stops
+
+
 def finish_and_stop(topics, event):
     """Distance and time from the truth finish to standstill, plus how the run ended."""
     topics = on_sim_time(topics)
@@ -172,6 +195,10 @@ def finish_and_stop(topics, event):
         finish = first_true(topics.get('/lhr/metrics/lap_complete', []))
     else:
         finish = truth_finish(odom, event, quat_yaw(truth[0][1].pose.pose.orientation))
+    stops = stops_on_the_way(odom, finish)
+    result['stops_before_finish'] = len(stops)
+    if stops:
+        result['first_stop_s'] = stops[0]
     if finish is None:
         return result
     result['truth_finish_s'] = finish
@@ -193,6 +220,36 @@ def finish_and_stop(topics, event):
     return result
 
 
+def world_file(metrics, out):
+    """Return the world of a metrics row, or None if this machine does not have it."""
+    # The path is from the machine that ran; the same world is in the
+    # campaign's worlds/ (generated) or the source tree (committed).
+    world = metrics.get('reference_world', '')
+    return next((path for path in (world, os.path.join(out, 'worlds', os.path.basename(world)),
+                                   os.path.join(WORLDS, os.path.basename(world)))
+                 if world and os.path.isfile(path)), None)
+
+
+def after_finish(topics, finish, world):
+    """
+    Score the course and the cones from an autocross finish to the end of the bag.
+
+    Metrics ends its run at the line, but the car still has to brake there.
+    The other events need no second look: their run ends at FINISHED.
+    """
+    left, right, cones = world_geometry(world)
+    course = CourseEnvelope(left, right, cones, load_vehicle(), closed=True)
+    topics = on_sim_time(topics)
+    truth = topics.get('/lhr/vehicle/odom_truth') or topics.get('/lhr/vehicle/odom', [])
+    poses = [(t, m.pose.pose.position.x, m.pose.pose.position.y,
+              quat_yaw(m.pose.pose.orientation)) for t, m in truth]
+    # Metrics saw the poses up to the line, so an overlap adds nothing and leaves no gap.
+    outside = sum(course.observe(x, y, yaw)[0] for t, x, y, yaw in poses
+                  if t >= finish - OVERLAP_S)
+    return {'off_track_after_finish': outside, 'cones_hit_after_finish': len(course.hit_ids),
+            'cone_ids_after_finish': ';'.join(sorted(course.hit_ids))}
+
+
 def course_reference(metrics, out):
     """Return the reference lap for a metrics row, or None if the row cannot give one."""
     try:
@@ -203,18 +260,13 @@ def course_reference(metrics, out):
         return None
     if limits['v_max'] <= 0.0:
         return None  # recorded before the Gazebo launch forwarded the limits
-    world = metrics.get('reference_world', '')
-    # The path is from the machine that ran; the same world is in the
-    # campaign's worlds/ (generated) or the source tree (committed).
-    for candidate in (world, os.path.join(out, 'worlds', os.path.basename(world)),
-                      os.path.join(WORLDS, os.path.basename(world))):
-        if world and os.path.isfile(candidate):
-            left, right, _ = world_geometry(candidate)
-            imported = imported_reference(candidate)
-            points = imported['centerline'] if imported else paired_centerline(left, right)
-            return reference_lap(points, start=gate[:2],
-                                 tangent=gate[2:], **limits)
-    return None
+    world = world_file(metrics, out)
+    if world is None:
+        return None
+    left, right, _ = world_geometry(world)
+    imported = imported_reference(world)
+    points = imported['centerline'] if imported else paired_centerline(left, right)
+    return reference_lap(points, start=gate[:2], tangent=gate[2:], **limits)
 
 
 def early_exits(log_path):
@@ -375,19 +427,20 @@ def score(run_dir, run_id):
     if not os.path.isdir(run_dir):
         # Planned but never run: a campaign cut short must not read as a pass.
         return {**row, 'outcome': 'missing', 'early_exits': ''}
+    campaign, metrics = os.path.dirname(os.path.dirname(run_dir)), {}
     metrics_csv = os.path.join(run_dir, 'metrics.csv')
     if os.path.exists(metrics_csv):
         with open(metrics_csv, newline='') as f:
             rows = list(csv.DictReader(f))
         if rows:
-            m = rows[-1]
-            row.update({k: m.get(k, '') for k in (
+            metrics = rows[-1]
+            row.update({k: metrics.get(k, '') for k in (
                 'outcome', 'lap_time_s', 'max_cte', 'off_track_count', 'cones_hit',
                 'max_pos_error')})
-            row['invalid_reason'] = m.get('lap_invalid_reason', '')
+            row['invalid_reason'] = metrics.get('lap_invalid_reason', '')
             if event == 'autocross':
                 try:
-                    ref = course_reference(m, os.path.dirname(os.path.dirname(run_dir)))
+                    ref = course_reference(metrics, campaign)
                 # A bad world fails lap_time, not the score. ElementTree's
                 # ParseError is a SyntaxError, not a ValueError.
                 except (OSError, ValueError, SyntaxError) as error:
@@ -405,6 +458,12 @@ def score(run_dir, run_id):
         try:
             topics = read(bag)
             row.update(finish_and_stop(topics, event))
+            if event == 'autocross' and 'truth_finish_s' in row:
+                # Empty, not 0: a stop on an unknown course does not pass.
+                row.update(off_track_after_finish='', cones_hit_after_finish='')
+                world = world_file(metrics, campaign)
+                if world:
+                    row.update(after_finish(topics, row['truth_finish_s'], world))
         except Exception as error:  # an unreadable bag fails the run, it never crashes the score
             row['invalid_reason'] = f'bag: {error}'
     plant = launch_plant(run_dir)
@@ -414,6 +473,12 @@ def score(run_dir, run_id):
     row['early_exits'] = ';'.join(early_exits(os.path.join(run_dir, 'launch.log')))
     row.update(run_end(os.path.join(run_dir, 'end.txt')))
     return row
+
+
+def after(row, what):
+    """Return the summary's note on what happened between the finish and the stop."""
+    count = row.get(f'{what}_after_finish', 0)
+    return f' + {count or "unknown"} after the finish' if count != 0 else ''
 
 
 def judge(row, baselines):
@@ -427,6 +492,7 @@ def judge(row, baselines):
         # FINISHED comes from the EKF; the car has to have crossed the line on truth.
         'completes': row['outcome'] == COMPLETE[event] and (
             event == 'autocross' or number(row.get('truth_finish_s')) is not None),
+        'nonstop': not row.get('stops_before_finish'),
         # None is n/a: watch_run.py ends the run after an invalid lap, so
         # there is no stop to score. It fails completes, never passes here.
         'stops': None if row['outcome'] == 'invalid_lap' else (
@@ -437,8 +503,10 @@ def judge(row, baselines):
         # before the finish, so it has no brake to score either.
         'brake': row.get('ebs', 'n/a') == 'n/a' or (
             None if row['outcome'] == 'invalid_lap' else bool(row.get('ebs_at_finish'))),
-        'off_course': row.get('off_track_count') == '0',
-        'cones': row.get('cones_hit') == '0',
+        # Metrics' count ends at the finish in autocross, where the car still brakes.
+        'off_course': (row.get('off_track_count') == '0'
+                       and row.get('off_track_after_finish', 0) == 0),
+        'cones': row.get('cones_hit') == '0' and row.get('cones_hit_after_finish', 0) == 0,
         'cte': cte is not None and cte <= MAX_CTE_M,
         'ekf': ekf is not None and ekf <= MAX_EKF_ERROR_M,
         # A hung sim proves nothing, whatever its metrics say.
@@ -487,8 +555,8 @@ def main(out):
     for row in gate:
         judge(row, baselines)
     for row in rows:
-        for key in ('stop_dist_m', 'stop_time_s', 'max_v_after_stop', 'truth_finish_s',
-                    'mission_finish_s', 'finish_gap_m', 'finished_after_s'):
+        for key in ('stop_dist_m', 'stop_time_s', 'max_v_after_stop', 'first_stop_s',
+                    'truth_finish_s', 'mission_finish_s', 'finish_gap_m', 'finished_after_s'):
             if isinstance(row.get(key), float):
                 row[key] = f'{row[key]:.2f}'
         if isinstance(row.get('max_pose_lag_s'), float):
@@ -524,8 +592,9 @@ def main(out):
         lines.append(
             f'| {r["id"]} | {r["outcome"]} | {stop} ({r["stops"]}) | '
             f'{r.get("ebs", "n/a") or "never on"} ({r["brake"]}) | '
-            f'{r.get("off_track_count", "")} ({r["off_course"]}) | '
-            f'{r.get("cones_hit", "")} ({r["cones"]}) | {r.get("max_cte", "")} ({r["cte"]}) | '
+            f'{r.get("off_track_count", "")}{after(r, "off_track")} ({r["off_course"]}) | '
+            f'{r.get("cones_hit", "")}{after(r, "cones_hit")} ({r["cones"]}) | '
+            f'{r.get("max_cte", "")} ({r["cte"]}) | '
             f'{r.get("max_pos_error", "")} ({r["ekf"]}) | {ratio} ({r["lap_time"]}) | '
             f'{r["health"]} | {lag} ({r["pose_lag"]}) | {tilt} ({r["stuck_tilt"]}) | '
             f'{"yes" if r["passed"] else "**no**"} |')
@@ -589,6 +658,14 @@ def main(out):
                 and 'truth never crossed the finish line',
                 r['early_exits'] and f'early exits: {r["early_exits"]}',
                 r.get('tripped') and f'safety tripped {r["tripped"]}',
+                r.get('stops_before_finish') and (
+                    f'stood still on the way {r["stops_before_finish"]} times, first at '
+                    f'{r["first_stop_s"]} s'),
+                r.get('off_track_after_finish') and (
+                    f'off the course in {r["off_track_after_finish"]} poses after the finish'),
+                r.get('cones_hit_after_finish')
+                and f'cones hit after the finish: {r["cone_ids_after_finish"]}',
+                r.get('off_track_after_finish') == '' and 'no course to score the stop on',
                 r.get('end') == 'hung' and f'sim clock stopped at {r["sim_s"]} s',
                 number(r.get('pose_lag_unmatched'))
                 and f'{r["pose_lag_unmatched"]} sensor frames matched no FMU pose',

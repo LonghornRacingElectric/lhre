@@ -136,7 +136,7 @@ FAULT_1X = {
 GATE_1X = {'finished': True, 'emergency': False, 'truth_finish_s': pytest.approx(5.005),
            'finished_after_s': pytest.approx(1.2),
            'stop_dist_m': pytest.approx(1.92336), 'stop_time_s': pytest.approx(.895),
-           'max_v_after_stop': pytest.approx(.165)}
+           'max_v_after_stop': pytest.approx(.165), 'stops_before_finish': 0}
 
 
 def test_fault_score_at_real_time_is_unchanged():
