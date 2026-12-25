@@ -14,6 +14,7 @@
 #include <visualization_msgs/msg/marker.hpp>
 
 #include "lhr_control/pursuit.hpp"
+#include "lhr_cpp/node_clock.hpp"
 
 namespace lhr_control
 {
@@ -31,7 +32,9 @@ visualization_msgs::msg::Marker make_lookahead_marker(
 class PursuitShell : public rclcpp::Node
 {
 public:
-  explicit PursuitShell(const rclcpp::NodeOptions & options);
+  // A test gives its own clock in place of the steady clock (lhr_cpp/node_clock.hpp).
+  explicit PursuitShell(
+    const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock = nullptr);
 
   [[nodiscard]] const PursuitConfig & config() const { return core_.config(); }
 
@@ -39,6 +42,7 @@ private:
   void on_path(const nav_msgs::msg::Path::ConstSharedPtr & msg);
   void on_timer();
 
+  lhr_cpp::NodeClock clock_;
   PursuitCore core_;
   const bool trace_replay_lineage_;
   std::int64_t path_header_ns_{0};

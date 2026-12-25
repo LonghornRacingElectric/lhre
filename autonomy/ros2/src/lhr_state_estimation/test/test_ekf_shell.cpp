@@ -1,10 +1,12 @@
 #include <gtest/gtest.h>
 
+#include <Eigen/Geometry>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -13,8 +15,10 @@
 #include <stdexcept>
 #include <string>
 #include <tf2_msgs/msg/tf_message.hpp>
+#include <utility>
 #include <vector>
 
+#include "lhr_cpp/test_clock.hpp"
 #include "lhr_state_estimation/ekf_shell.hpp"
 #include "lhr_vehicle/vehicle.hpp"
 
@@ -117,9 +121,42 @@ TEST_F(EkfShellTest, RejectsAnInvalidTimerRate)
   EXPECT_THROW(EkfShell{options}, std::invalid_argument);
   options.parameter_overrides({{"publish_hz", 1e-12}});
   EXPECT_THROW(EkfShell{options}, std::invalid_argument);
+  // Two periods must fit in the longest interval that the core predicts over.
+  options.parameter_overrides({{"publish_hz", 3.99}});
+  EXPECT_THROW(EkfShell{options}, std::invalid_argument);
+  options.parameter_overrides({{"publish_hz", 4.0}});
+  EXPECT_NO_THROW(EkfShell{options});
   // A period of 0 ns, so the timer is always due.
   options.parameter_overrides({{"publish_hz", std::numeric_limits<double>::infinity()}});
   EXPECT_THROW(EkfShell{options}, std::invalid_argument);
+}
+
+TEST_F(EkfShellTest, RefusesEachFilterParameterThatIsNotFiniteOrTooSmall)
+{
+  constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
+  constexpr double kInf = std::numeric_limits<double>::infinity();
+  const std::vector<std::pair<std::string, std::vector<double>>> bad_values = {
+    {"sigma_accel", {kNan, kInf, -1.0}},
+    {"sigma_yaw_accel", {kNan, kInf, -1.0}},
+    {"speed_variance", {kNan, kInf, -0.01, 0.0}},
+    {"yaw_rate_variance", {kNan, kInf, -0.0004, 0.0}},
+    {"wheel_radius", {kNan, kInf, -0.2, 0.0}},
+    {"init_x", {kNan, kInf, -kInf}},
+    {"init_y", {kNan, kInf, -kInf}},
+    {"init_yaw", {kNan, kInf, -kInf}}};
+  for (const auto & [name, values] : bad_values) {
+    for (const double value : values) {
+      SCOPED_TRACE(name);
+      SCOPED_TRACE(value);
+      try {
+        const EkfShell shell(rclcpp::NodeOptions{}.append_parameter_override(name, value));
+        ADD_FAILURE() << "The node started.";
+      } catch (const std::invalid_argument & error) {
+        // The message says which parameter to correct.
+        EXPECT_NE(std::string(error.what()).find(name), std::string::npos) << error.what();
+      }
+    }
+  }
 }
 
 using nav_msgs::msg::Odometry;
@@ -169,13 +206,23 @@ rclcpp::NodeOptions shell_options(bool use_seed, bool publish_tf)
   return options;
 }
 
+// A simulated IMU, which has the axes of the car.
+Imu car_imu()
+{
+  Imu imu;
+  imu.header.frame_id = "base_link";
+  return imu;
+}
+
 class EkfShellIo
 {
 public:
   EkfShellIo(bool use_seed, bool publish_tf) : EkfShellIo(shell_options(use_seed, publish_tf)) {}
 
-  explicit EkfShellIo(const rclcpp::NodeOptions & options)
-  : shell_(std::make_shared<EkfShell>(options)),
+  // On the car's two clocks when options turn use_sim_time off and steady is a test clock.
+  explicit EkfShellIo(
+    const rclcpp::NodeOptions & options, const rclcpp::Clock::SharedPtr & steady = nullptr)
+  : shell_(std::make_shared<EkfShell>(options, steady)),
     peer_(std::make_shared<rclcpp::Node>(
       "ekf_shell_test_peer",
       rclcpp::NodeOptions{}.use_global_arguments(false).use_intra_process_comms(true)))
@@ -201,6 +248,8 @@ public:
     clock_->publish(Clock().set__clock(rclcpp::Time(now_ns)));
     spin();
   }
+
+  rclcpp::Clock & system_clock() { return *shell_->get_clock(); }
 
   rclcpp::Publisher<Odometry>::SharedPtr seed;
   rclcpp::Publisher<Imu>::SharedPtr imu;
@@ -237,7 +286,7 @@ TEST_F(EkfShellTest, ConvertsSensorMessagesToOdometryAndTf)
   io.spin();
   EXPECT_EQ(io.seed->get_intra_process_subscription_count(), 0u);
 
-  Imu imu;
+  Imu imu = car_imu();
   imu.linear_acceleration.x = 0.7;
   imu.linear_acceleration.y = -1.5;
   imu.linear_acceleration.z = 9.8;
@@ -305,6 +354,126 @@ TEST_F(EkfShellTest, UsesConfiguredPoseWithoutASeedSubscriptionOrTf)
   EXPECT_NEAR(pose.orientation.w, std::cos(-0.55 / 2.0), 1e-12);
 }
 
+// The node starts before the simulator's first /clock message, so its first
+// interval starts at 0 s. With the noise of the sensors at standstill, that
+// interval moved the pose by metres.
+TEST_F(EkfShellTest, AFirstClockMessageLongAfterZeroKeepsTheConfiguredPose)
+{
+  EkfShellIo io(false, false);
+  Imu noise = car_imu();
+  noise.linear_acceleration.x = 0.02;
+  noise.angular_velocity.z = 0.01;
+  io.imu->publish(noise);
+  JointState wheels;
+  wheels.name = {"back_l", "back_r"};
+  wheels.velocity = {0.05 / kWheelRadius, 0.05 / kWheelRadius};
+  io.wheels->publish(wheels);
+  io.spin();
+  io.tick(12'000'000'000);
+  ASSERT_EQ(io.odometry.size(), 1U);
+  const auto & first = io.odometry.front().pose.pose;
+  EXPECT_DOUBLE_EQ(first.position.x, -4.0);
+  EXPECT_DOUBLE_EQ(first.position.y, 5.0);
+  EXPECT_NEAR(first.orientation.z, std::sin(-0.55 / 2.0), 1e-12);
+  // The next interval is a real one, so the speed counts again. The filter takes
+  // this part of the first 0.05 m/s that it gets.
+  constexpr double speed = 0.1 / (0.1 + kSpeedVariance) * 0.05;
+  io.tick(12'050'000'000);
+  ASSERT_EQ(io.odometry.size(), 2U);
+  const auto & second = io.odometry.back().pose.pose;
+  EXPECT_NEAR(std::hypot(second.position.x + 4.0, second.position.y - 5.0), speed * 0.05, 1e-12);
+}
+
+// The pose at 5 m/s in a straight line, on the car's two clocks. Each call is
+// one 50 ms period: it moves the clocks, sends the sensors and spins.
+class EkfOnTheCar
+{
+public:
+  EkfOnTheCar()
+  : steady_(lhr_cpp::make_test_clock(0)),
+    options_(shell_options(false, false).append_parameter_override("use_sim_time", false)),
+    io(options_, steady_)
+  {
+    wheels_.name = {"back_l", "back_r"};
+    wheels_.velocity = {5.0 / kWheelRadius, 5.0 / kWheelRadius};
+  }
+
+  void period(std::int64_t elapsed_step_ns = 50'000'000)
+  {
+    elapsed_ns_ += elapsed_step_ns;
+    io.imu->publish(car_imu());
+    io.wheels->publish(wheels_);
+    io.spin();
+    lhr_cpp::set_test_clock(io.system_clock(), system_ns());
+    lhr_cpp::set_test_clock(*steady_, elapsed_ns_);
+    io.spin();
+  }
+
+  // How far the last period moved the pose (m).
+  double last_move() const
+  {
+    const auto & a = io.odometry.at(io.odometry.size() - 2).pose.pose.position;
+    const auto & b = io.odometry.back().pose.pose.position;
+    return std::hypot(b.x - a.x, b.y - a.y);
+  }
+
+  std::int64_t system_ns() const { return 100'000'000'000 + elapsed_ns_ + step_ns; }
+
+  std::int64_t step_ns = 0;
+
+private:
+  std::int64_t elapsed_ns_ = 0;
+  rclcpp::Clock::SharedPtr steady_;
+  rclcpp::NodeOptions options_;
+  sensor_msgs::msg::JointState wheels_;
+
+public:
+  EkfShellIo io;
+};
+
+TEST_F(EkfShellTest, AStepOfTheSystemClockChangesOnlyTheStamp)
+{
+  for (const std::int64_t step : lhr_cpp::kClockSteps) {
+    SCOPED_TRACE(step);
+    EkfOnTheCar car;
+    for (int i = 0; i < 40; ++i) {
+      car.period();
+    }
+    ASSERT_EQ(car.io.odometry.size(), 40U);
+    EXPECT_NEAR(car.last_move(), 0.25, 0.005);
+    car.step_ns = step;
+    for (std::size_t i = 41; i <= 60; ++i) {
+      car.period();
+      // Each period has its odometry, and the pose moves on as before.
+      ASSERT_EQ(car.io.odometry.size(), i);
+      EXPECT_NEAR(car.last_move(), 0.25, 0.005);
+      EXPECT_EQ(rclcpp::Time(car.io.odometry.back().header.stamp).nanoseconds(), car.system_ns());
+    }
+  }
+}
+
+TEST_F(EkfShellTest, KeepsThePoseWhenTheNodeStoodStill)
+{
+  EkfOnTheCar car;
+  for (int i = 0; i < 40; ++i) {
+    car.period();
+  }
+  // The process got no CPU time for 2 s, in which the car drove an unknown path.
+  car.period(2'000'000'000);
+  ASSERT_EQ(car.io.odometry.size(), 41U);
+  // The sensor messages of the period still correct the state.
+  EXPECT_NEAR(car.last_move(), 0.0, 1e-6);
+  car.period();
+  EXPECT_NEAR(car.last_move(), 0.25, 0.005);
+}
+
+TEST_F(EkfShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)
+{
+  const auto steady = lhr_cpp::make_test_clock(0);
+  EkfShell shell(rclcpp::NodeOptions{}, steady);
+  EXPECT_TRUE(lhr_cpp::first_timer_follows(shell, *steady, 20'000'000));
+}
+
 TEST_F(EkfShellTest, FollowsATurnAndPublishesOnceEachPeriod)
 {
   EkfShellIo io(false, true);
@@ -321,7 +490,7 @@ TEST_F(EkfShellTest, FollowsATurnAndPublishesOnceEachPeriod)
   for (std::int64_t drive_ms = 10; drive_ms <= 2000; drive_ms += 10) {
     const std::int64_t now_ms = kStartMs + drive_ms;
     const double speed = kAccel * static_cast<double>(drive_ms) * 1e-3;
-    Imu imu;
+    Imu imu = car_imu();
     imu.linear_acceleration.x = kAccel;
     imu.linear_acceleration.y = speed * kTurn;
     imu.linear_acceleration.z = 9.81;
@@ -381,7 +550,7 @@ TEST_F(EkfShellTest, UsesEachWaitingSampleAndNoIncompleteWheelMessage)
   constexpr int kSamples = 10;
   double yaw_rate_sum = 0.0;
   double speed_sum = 0.0;
-  Imu imu;
+  Imu imu = car_imu();
   for (int i = 1; i <= kSamples; ++i) {
     imu.linear_acceleration.x = 0.5 * i;
     imu.angular_velocity.z = 0.1 * i;
@@ -410,6 +579,149 @@ TEST_F(EkfShellTest, UsesEachWaitingSampleAndNoIncompleteWheelMessage)
     twist.covariance[35], yaw_rate_variance + kSigmaYawAccel * kSigmaYawAccel * dt * dt, 1e-9);
 }
 
+// Drives a left turn at 5 m/s for 2 s. to_message puts the accelerometer and gyro values of the
+// car's axes in an IMU message. Returns the last odometry.
+template <typename ToMessage>
+Odometry drive_a_left_turn(const ToMessage & to_message)
+{
+  EkfShellIo io(false, false);
+  constexpr double kSpeed = 5.0;
+  constexpr double kTurn = 0.6;
+  JointState wheels;
+  wheels.name = {"back_l", "back_r"};
+  wheels.velocity = {kSpeed / kWheelRadius, kSpeed / kWheelRadius};
+  for (std::int64_t i = 1; i <= 200; ++i) {
+    io.imu->publish(to_message({0.0, kSpeed * kTurn, 9.81}, {0.0, 0.0, kTurn}));
+    io.wheels->publish(wheels);
+    io.spin();
+    io.tick(i * 10'000'000);
+  }
+  EXPECT_EQ(io.odometry.size(), 40U);
+  return io.odometry.empty() ? Odometry{} : io.odometry.back();
+}
+
+TEST_F(EkfShellTest, TurnsTheImuInTheLidarWithItsMountAndASimulatedImuNot)
+{
+  const auto fill = [](const Eigen::Vector3d & accel, const Eigen::Vector3d & gyro) {
+    Imu imu;
+    imu.linear_acceleration.x = accel.x();
+    imu.linear_acceleration.y = accel.y();
+    imu.linear_acceleration.z = accel.z();
+    imu.angular_velocity.x = gyro.x();
+    imu.angular_velocity.y = gyro.y();
+    imu.angular_velocity.z = gyro.z();
+    return imu;
+  };
+  const Odometry simulated =
+    drive_a_left_turn([&fill](const Eigen::Vector3d & accel, const Eigen::Vector3d & gyro) {
+      Imu imu = fill(accel, gyro);
+      imu.header.frame_id = "base_link";
+      return imu;
+    });
+  // The same drive, as the IMU in the mounted LiDAR reads it.
+  const auto rpy = lhr_vehicle::load_vehicle().lidar_rpy_rad;
+  const Eigen::Quaterniond mount = Eigen::AngleAxisd(rpy[2], Eigen::Vector3d::UnitZ()) *
+                                   Eigen::AngleAxisd(rpy[1], Eigen::Vector3d::UnitY()) *
+                                   Eigen::AngleAxisd(rpy[0], Eigen::Vector3d::UnitX());
+  const Odometry mounted =
+    drive_a_left_turn([&fill, &mount](const Eigen::Vector3d & accel, const Eigen::Vector3d & gyro) {
+      Imu imu = fill(mount.inverse() * accel, mount.inverse() * gyro);
+      imu.header.frame_id = "livox_frame";
+      return imu;
+    });
+  EXPECT_NEAR(simulated.twist.twist.linear.x, 5.0, 0.01);
+  EXPECT_NEAR(simulated.twist.twist.angular.z, 0.6, 0.01);
+  EXPECT_NEAR(mounted.twist.twist.linear.x, simulated.twist.twist.linear.x, 1e-9);
+  EXPECT_NEAR(mounted.twist.twist.angular.z, simulated.twist.twist.angular.z, 1e-9);
+  EXPECT_NEAR(mounted.pose.pose.position.x, simulated.pose.pose.position.x, 1e-9);
+  EXPECT_NEAR(mounted.pose.pose.position.y, simulated.pose.pose.position.y, 1e-9);
+  EXPECT_NEAR(mounted.pose.pose.orientation.z, simulated.pose.pose.orientation.z, 1e-9);
+}
+
+// The odometry of a drive of 2 s. At half of it, the extra messages come.
+std::vector<Odometry> drive_with(
+  const std::vector<Imu> & extra_imu, const std::vector<JointState> & extra_wheels)
+{
+  EkfShellIo io(false, false);
+  // One message at a time, because the order of the corrections changes the rounding.
+  const auto send = [&io](const auto & publisher, const auto & msg) {
+    publisher->publish(msg);
+    io.spin();
+  };
+  Imu imu = car_imu();
+  imu.linear_acceleration.x = 0.5;
+  imu.angular_velocity.z = 0.4;
+  JointState wheels;
+  wheels.name = {"back_l", "back_r"};
+  wheels.velocity = {20.0, 20.0};
+  for (std::int64_t i = 1; i <= 40; ++i) {
+    send(io.imu, imu);
+    send(io.wheels, wheels);
+    if (i == 20) {
+      for (const auto & msg : extra_imu) {
+        send(io.imu, msg);
+      }
+      for (const auto & msg : extra_wheels) {
+        send(io.wheels, msg);
+      }
+    }
+    io.tick(i * 50'000'000);
+  }
+  return io.odometry;
+}
+
+TEST_F(EkfShellTest, DropsSensorMessagesWithABadValueOrFrameAndGoesOn)
+{
+  constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
+  std::vector<Imu> bad_imu;
+  for (const auto & set_bad : std::vector<std::function<void(Imu &)>>{
+         [](Imu & imu) { imu.linear_acceleration.x = kNan; },
+         [](Imu & imu) { imu.angular_velocity.z = std::numeric_limits<double>::infinity(); },
+         [](Imu & imu) { imu.header.frame_id = "imu_link"; },
+         [](Imu & imu) { imu.header.frame_id = ""; }}) {
+    Imu imu = car_imu();
+    imu.linear_acceleration.x = -9.0;
+    imu.angular_velocity.z = -3.0;
+    set_bad(imu);
+    bad_imu.push_back(imu);
+  }
+  JointState nan_wheel;
+  nan_wheel.name = {"back_l", "back_r"};
+  nan_wheel.velocity = {20.0, kNan};
+  JointState no_names;
+  no_names.velocity = {0.0, 0.0};
+
+  testing::internal::CaptureStderr();
+  const auto odometry = drive_with(bad_imu, {nan_wheel, no_names});
+  const std::string log = testing::internal::GetCapturedStderr();
+  // Exactly the odometry of the same drive without the bad messages.
+  EXPECT_EQ(odometry, drive_with({}, {}));
+  EXPECT_NE(log.find("Dropped an IMU message"), std::string::npos) << log;
+  EXPECT_NE(log.find("Dropped a wheel message"), std::string::npos) << log;
+}
+
+TEST_F(EkfShellTest, AfterABadStartPoseTheNodeTakesTheNextGoodOne)
+{
+  constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
+  EkfShellIo io(true, false);
+  Odometry seed;
+  seed.pose.pose.position.x = kNan;
+  seed.pose.pose.orientation.w = 1.0;
+  io.seed->publish(seed);
+  seed.pose.pose.position.x = 3.0;
+  seed.pose.pose.orientation.z = kNan;
+  io.seed->publish(seed);
+  io.tick(50'000'000);
+  EXPECT_TRUE(io.odometry.empty());
+  EXPECT_EQ(io.seed->get_intra_process_subscription_count(), 1U);
+  seed.pose.pose.orientation.z = 0.0;
+  io.seed->publish(seed);
+  io.tick(100'000'000);
+  EXPECT_EQ(io.seed->get_intra_process_subscription_count(), 0U);
+  ASSERT_EQ(io.odometry.size(), 1U);
+  EXPECT_DOUBLE_EQ(io.odometry.front().pose.pose.position.x, 3.0);
+}
+
 TEST_F(EkfShellTest, KeepsAFractionalPublishRate)
 {
   auto options = shell_options(false, false);
@@ -430,7 +742,7 @@ TEST_F(EkfShellTest, ContinuesWhenTheClockGoesBack)
 {
   EkfShellIo io(false, false);
   constexpr double kAccel = 2.0;
-  Imu imu;
+  Imu imu = car_imu();
   imu.linear_acceleration.x = kAccel;
   io.imu->publish(imu);
   for (std::int64_t now_ms = 50; now_ms <= 1000; now_ms += 50) {
@@ -469,26 +781,6 @@ TEST_F(EkfShellTest, FirstIntervalStartsWithTheNode)
   ASSERT_FALSE(io.odometry.empty());
   // An interval from time 0 gives more than 1e30 m^2. A start that takes 30 s gives less than 1e6.
   EXPECT_LT(io.odometry.front().pose.covariance[0], 1e6);
-}
-
-TEST(WheelDecoding, UsesOrderedNamesAndTheFirstOccurrence)
-{
-  sensor_msgs::msg::JointState msg;
-  msg.name = {"rr", "rl", "rr", "fl"};
-  msg.velocity = {-12.0, -8.0, 100.0, 20.0};
-  const std::array<double, 2> expected{-8.0, -12.0};
-  EXPECT_EQ(rear_wheel_rates(msg, {"rl", "rr", "fl"}), expected);
-}
-
-TEST(WheelDecoding, SkipsIncompleteMessages)
-{
-  sensor_msgs::msg::JointState msg;
-  msg.name = {"rr", "rl"};
-  msg.velocity = {10.0};
-  EXPECT_FALSE(rear_wheel_rates(msg, {"rl", "rr"}));
-  msg.velocity = {10.0, 20.0};
-  EXPECT_FALSE(rear_wheel_rates(msg, {"rl", "rr", "fl"}));
-  EXPECT_FALSE(rear_wheel_rates(msg, {"rl"}));
 }
 
 TEST(OdometryEncoding, PreservesFramesTimeAndPlanarFields)

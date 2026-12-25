@@ -20,6 +20,11 @@ struct Pose2D
   double yaw;
 };
 
+// Moves each cone that one scan sees again to the mean of its detections. Returns the index of
+// each detection's cone, or none for a detection that is no cone of the map.
+std::vector<std::optional<std::size_t>> match_detections(
+  const std::vector<Point2> & detections, std::vector<Cone> & cone_map, double radius);
+
 // Associates one scan with the map and returns the number of new cones.
 int update_cone_map(
   const std::vector<Point2> & detections, std::vector<Cone> & cone_map, double radius);
@@ -43,6 +48,8 @@ public:
   explicit StableSideLabels(int confirmations = 2);
   const std::vector<int> & labels(std::size_t size);
   const std::vector<int> & update(const std::vector<int> & proposed);
+  // Forgets the cone at index. The label and evidence of each later cone move down by one.
+  void erase(std::size_t index);
 
 private:
   std::int64_t confirmations_;

@@ -435,6 +435,19 @@ TEST(SafetyMonitor, ClockJumpingBackwardsCountsAsStale)
   EXPECT_EQ(m.check(1.0), Fault::ODOM_STALE);
 }
 
+TEST(SafetyMonitor, AStepOfTheStampClockRanksAboveEveryOtherFault)
+{
+  // Nothing arrives, so each stale check is up too.
+  SafetyMonitor m(kCfg, 0.0);
+  m.on_clock(9.95, 1009.95);
+  EXPECT_EQ(m.check(9.95), Fault::ODOM_STALE);
+  m.on_clock(10.0, 1010.0 - 0.051);
+  EXPECT_EQ(m.check(10.0), Fault::CLOCK_STEP);
+  // 0.05 s is not a step yet, and the next check compares with this one.
+  m.on_clock(11.0, 1011.0 - 0.051 + 0.049);
+  EXPECT_EQ(m.check(11.0), Fault::ODOM_STALE);
+}
+
 TEST(SafetyMonitor, NonFiniteCommandIsAFault)
 {
   SafetyMonitor m(kCfg, 0.0);
@@ -452,19 +465,20 @@ TEST(SafetyMonitor, FaultCodesAreStable)
   const std::vector<Fault> faults = {
     Fault::NONE,      Fault::ODOM_STALE,     Fault::EKF_DIVERGED,  Fault::LIDAR_STALE,
     Fault::GEOFENCE,  Fault::STEER_TRACKING, Fault::CMD_STALE,     Fault::CMD_INVALID,
-    Fault::IMU_STALE, Fault::WHEEL_STALE,    Fault::MISSION_STALE, Fault::PERCEPTION_STALE};
+    Fault::IMU_STALE, Fault::WHEEL_STALE,    Fault::MISSION_STALE, Fault::PERCEPTION_STALE,
+    Fault::CLOCK_STEP};
   std::vector<int> values;
   std::vector<std::string_view> names;
   for (const Fault fault : faults) {
     values.push_back(static_cast<int>(fault));
     names.push_back(fault_name(fault));
   }
-  EXPECT_EQ(values, (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}));
+  EXPECT_EQ(values, (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}));
   EXPECT_EQ(
     names, (std::vector<std::string_view>{
              "NONE", "ODOM_STALE", "EKF_DIVERGED", "LIDAR_STALE", "GEOFENCE", "STEER_TRACKING",
              "CMD_STALE", "CMD_INVALID", "IMU_STALE", "WHEEL_STALE", "MISSION_STALE",
-             "PERCEPTION_STALE"}));
+             "PERCEPTION_STALE", "CLOCK_STEP"}));
   // Python lists every member; here a name past the last code would be a
   // fault the list above misses.
   EXPECT_EQ(kFaultNames.size(), faults.size());
@@ -768,8 +782,8 @@ TEST(SafetyMonitor, WithoutAnImuTheYawRateRuleReadsTheOdometry)
 
 TEST(SafetyMonitor, NonFiniteGyroIsNotReadAsASteeringFault)
 {
-  // A NaN gyro reaches the EKF too, which then trips EKF_DIVERGED; the
-  // yaw-rate rule must not blame the steering for it.
+  // The node drops a NaN gyro and trips IMU_STALE. If one comes here all the
+  // same, the yaw-rate rule must not blame the steering for it.
   SafetyMonitor m(kYawCfg, 0.0);
   const double turning = 5.0 * std::tan(0.3) / kWheelbase;
   double t = 0.0;

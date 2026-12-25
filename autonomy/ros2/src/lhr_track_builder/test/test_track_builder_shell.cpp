@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "lhr_cpp/test_clock.hpp"
 #include "lhr_track_builder/track_builder_shell.hpp"
 
 // The log throttles read the steady clock through a function of librcutils. The definition in the
@@ -311,6 +312,13 @@ TEST_F(TrackBuilderShellTest, BuildsTheCenterlineFromCallbacks)
   EXPECT_DOUBLE_EQ(path->poses[1].pose.position.x, 4.0);
 }
 
+TEST_F(TrackBuilderShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)
+{
+  const auto steady = lhr_cpp::make_test_clock(0);
+  TrackBuilderShell shell(rclcpp::NodeOptions{}, steady);
+  EXPECT_TRUE(lhr_cpp::first_timer_follows(shell, *steady, 200'000'000));
+}
+
 TEST_F(TrackBuilderShellTest, DropsANanConeInsteadOfThrowingFromTheTimer)
 {
   // #555: the timer threw on every tick, which stops a whole component container.
@@ -468,7 +476,7 @@ TEST_F(TrackBuilderShellTest, GivesEachParameterToTheCore)
   cones->markers = {cone("left_cones", 0, 0.2, 1.6),  cone("right_cones", 1, 0.2, -1.5),
                     cone("cones", 2, 2.0, 1.5),       cone("right_cones", 3, 2.7, -1.7),
                     cone("left_cones", 4, 4.4, 1.9),  cone("right_cones", 5, 5.2, -0.8),
-                    cone("left_cones", 6, 6.2, 2.9),  cone("cones", 7, 8.9, 0.0),
+                    cone("left_cones", 6, 6.2, 2.9),  cone("right_cones", 7, 8.8, -0.7),
                     cone("left_cones", 8, 7.4, 3.9),  cone("right_cones", 9, 9.8, 1.9),
                     cone("left_cones", 10, 9.2, 5.7), cone("right_cones", 11, 12.1, 4.1),
                     cone("left_cones", 12, 9.8, 7.6), cone("right_cones", 13, 13.2, 6.0),

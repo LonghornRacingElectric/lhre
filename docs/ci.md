@@ -20,6 +20,7 @@ The other workflows do not gate a merge:
 | Workflow | What it does |
 | -------- | ------------ |
 | `docs.yml` | Publishes the docs site. |
+| `cloudflare-deploys.yml` | Records each Cloudflare build of the [autonomous website](../autonomy/website/README.md) as a deployment, so that the GitHub app posts it in Slack. It publishes nothing. |
 | `simulation.yml`, `simulation-next.yml` | Run the scheduled simulation jobs. |
 | `pr-conflicts.yml` | Labels a PR that conflicts with its base `merge-conflict`, and comments once. It runs after each push to `main` and every 6 hours. |
 | `autonomy-image.yml` | Builds the image that the autonomy jobs run in. |

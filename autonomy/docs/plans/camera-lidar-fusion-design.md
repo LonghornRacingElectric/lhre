@@ -144,8 +144,11 @@ the fusion node carries no duplicated vehicle mount constants.
 For each projected point, form candidate region associations when its pixel
 lies inside a region's bounding box expanded by `pixel_margin` pixels.
 The component must already pass the existing HSV classifier's area cutoff.
-A cone receives a vote only when it has exactly one candidate region and that
-region has exactly one candidate cone. Reject all participants in competing
+A cone receives a vote only when its candidate regions have one color, each of
+them has exactly one candidate cone, and together they are not wider than a cone
+at that distance. A striped cone has two or three regions
+([#616](https://github.com/LonghornRacingElectric/lhre/issues/616)). Reject all
+participants in competing
 matches, including multiple colors caused by overlapping HSV bounds. No
 nearest-box or depth tie-breaking guesses are made in this milestone.
 

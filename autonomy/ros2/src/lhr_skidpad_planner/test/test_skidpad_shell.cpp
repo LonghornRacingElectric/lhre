@@ -24,6 +24,7 @@
 #include <vector>
 #include <visualization_msgs/msg/marker.hpp>
 
+#include "lhr_cpp/test_clock.hpp"
 #include "lhr_skidpad_planner/skidpad_shell.hpp"
 #include "lhr_vehicle/vehicle.hpp"
 
@@ -342,6 +343,36 @@ TEST_F(SkidpadShellTest, StaleOdometryWithholdsThePathWithoutAFault)
   EXPECT_TRUE(stale.path.empty());
   EXPECT_FALSE(stale.emergency);
   EXPECT_TRUE(says(stale, "ENTRY")) << stale.status_json;
+}
+
+TEST_F(SkidpadShellTest, AStepOfTheSystemClockDoesNotAgeTheOdometry)
+{
+  constexpr std::int64_t kSystem = 100'000'000'000;
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"fit_range_m", 40.0}, {"fit_stable_frames", std::int64_t{2}}});
+  for (const std::int64_t step : lhr_cpp::kClockSteps) {
+    SCOPED_TRACE(step);
+    const auto steady = lhr_cpp::make_test_clock(1'000'000'000);
+    SkidpadShell shell(options, steady);
+    lhr_cpp::set_test_clock(*shell.get_clock(), kSystem);
+    shell.on_odometry(odometry(5.0, -17.0));
+    shell.on_cones(ring_map(10));
+    shell.on_cones(ring_map(20));
+    lhr_cpp::set_test_clock(*shell.get_clock(), kSystem + step);
+    lhr_cpp::set_test_clock(*steady, 1'400'000'000);
+    EXPECT_FALSE(shell.tick().path.empty());
+    lhr_cpp::set_test_clock(*steady, 1'600'000'000);
+    const auto stale = shell.tick();
+    EXPECT_TRUE(stale.path.empty());
+    EXPECT_FALSE(stale.emergency);
+  }
+}
+
+TEST_F(SkidpadShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)
+{
+  const auto steady = lhr_cpp::make_test_clock(0);
+  SkidpadShell shell(rclcpp::NodeOptions{}, steady);
+  EXPECT_TRUE(lhr_cpp::first_timer_follows(shell, *steady, 50'000'000));
 }
 
 // The car waits on the pad while four maps arrive. Returns the log of each tick.

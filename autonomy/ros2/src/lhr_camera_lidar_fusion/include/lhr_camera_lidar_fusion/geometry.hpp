@@ -69,17 +69,31 @@ using ConeId = std::int32_t;
 using Point3 = std::array<double, 3>;
 // Cones keep the order of the map message, and so do the output markers.
 using ConePositions = std::vector<std::pair<ConeId, Point3>>;
-using Pixels = std::vector<std::pair<ConeId, std::pair<double, double>>>;
 using ConeColors = std::map<ConeId, std::string>;
 using Generations = std::map<ConeId, std::int64_t>;
+
+// The diagonal of the square base of a large cone (0.285 m), the widest line on any cone.
+inline constexpr double kMaxConeWidthM = 0.403;
+
+// One point on the axis of a cone in the image, and the largest width that the cone can have
+// there, in pixels.
+struct ConePixel
+{
+  double u;
+  double v;
+  double max_width;
+  bool operator==(const ConePixel &) const = default;
+};
+using Pixels = std::vector<std::pair<ConeId, ConePixel>>;
 
 // The pixel of each visible cone, sampled sample_height_m above its map position.
 Pixels project_cones(
   const ConePositions & cones, const Eigen::Matrix4d & map_to_optical,
   const CameraCalibration & info, double sample_height_m, double max_range_m);
 
-// Gives a cone a color only if the match is unique on both sides: the cone is in one region, and
-// that region holds one cone.
+// Gives a cone the color of its regions. A stripe divides a small cone into two regions and a large
+// cone into three, so a cone can have more than one. It gets no color if its regions have two
+// colors, if one of them holds another cone, or if together they are too wide for a cone.
 ConeColors associate_regions(
   const Pixels & pixels, const std::vector<lhr_perception_common::ColorRegion> & regions,
   double pixel_margin);

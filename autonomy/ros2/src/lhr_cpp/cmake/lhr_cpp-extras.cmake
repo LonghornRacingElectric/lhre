@@ -275,6 +275,11 @@ function(lhr_add_shell target)
   add_library(${target} SHARED ${ARG_SOURCES})
   target_link_libraries(${target} PUBLIC
     ${ARG_CORE} rclcpp::rclcpp rclcpp_components::component ${ARG_LINK})
+  # The clock of the shell's timers and ages (node_clock.hpp). The tests of
+  # these helpers load them without the installed package.
+  if(TARGET lhr_cpp::node_clock)
+    target_link_libraries(${target} PUBLIC lhr_cpp::node_clock)
+  endif()
   _lhr_apply_flags(${target})
   rclcpp_components_register_node(${target}
     PLUGIN "${ARG_PLUGIN}"
@@ -329,6 +334,8 @@ endmacro()
 # to test its parameters and message handling. A test that reaches no ROS
 # through LINK is labeled "core": those run under ThreadSanitizer, which
 # can't run the rest because rclcpp and DDS aren't built with it.
+# No test finds the nodes of another process: colcon tests packages at the same
+# time, and they use the same topic names. Nodes in one process still connect.
 function(lhr_add_gtest name)
   cmake_parse_arguments(ARG "" "" "SOURCES;LINK" ${ARGN})
   find_package(ament_cmake_gtest REQUIRED)
@@ -338,6 +345,8 @@ function(lhr_add_gtest name)
   endif()
   target_link_libraries(${name} ${ARG_LINK})
   _lhr_apply_flags(${name})
+  set_property(TEST ${name} APPEND PROPERTY
+    ENVIRONMENT ROS_AUTOMATIC_DISCOVERY_RANGE=OFF)
   set(reaches_ros FALSE)
   foreach(lib IN LISTS ARG_LINK)
     # The name first: an imported ROS target, such as a workspace message

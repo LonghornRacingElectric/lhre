@@ -207,7 +207,10 @@ SharePoint ([testing/README.md](../../README.md)).
 - `tripped`: the check that latched. Under its table the summary names the
   check behind every `wrong_check` and `early_trip`. `PERCEPTION_STALE` (a
   planner cone map that stopped advancing) has no case of its own, so it
-  only ever shows up there or as a clean lap's `false_trip`.
+  only ever shows up there or as a clean lap's `false_trip`. `CLOCK_STEP` has
+  no case either: with simulated time `/clock` is the only clock, so
+  `safety_node` cannot see a step in a simulation. Its tests step the clocks
+  ([lhr_safety](../../../ros2/src/lhr_safety/README.md#a-step-of-the-system-clock)).
 - `at_speed`: `v_at_fault` was at least 90% of `v_max`, so the run tested
   its tier (blank when either is unknown, and for `geofence`).
 - `trip_latency_s`: fault to latched trip, in sim time. Every time in the

@@ -372,9 +372,9 @@ the mission also finds the end of the lap on the EKF, as on the car
 ([#607](https://github.com/LonghornRacingElectric/lhre/issues/607)). It
 completes 10 m past the start pose, which is where the reference gate is, so
 an autocross gap is about 10 m. `finished_after_s` is the time from the truth
-finish to `FINISHED`. The autocross rules give 30 s for it, and the gate
-reports it but does not score it. The summary lists all of these for every
-run. A run whose truth never crosses fails `completes` and `stops` whatever
+finish to `FINISHED`. The gate reports it but does not score it. The rules
+give 30 s from the stop, not from the finish (DD.2.1.3.c), so this time is the
+longer one. The summary lists all of these for every run. A run whose truth never crosses fails `completes` and `stops` whatever
 its mission said.
 `test_gate_finish.py` in `lhr_gazebo` pins all of this. Rescoring a campaign
 recorded before this change can move its stop distances, which used to start

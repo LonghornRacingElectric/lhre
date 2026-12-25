@@ -167,6 +167,16 @@ TEST(SkidpadCore, StaleOdometryWithholdsThePath)
   EXPECT_FALSE(stale.emergency);
 }
 
+TEST(SkidpadCore, OdometryFromTheFutureWithholdsThePath)
+{
+  SkidpadCore core(config());
+  acquire(core);
+  EXPECT_FALSE(core.tick(1.0).path.empty());
+  const auto rewound = core.tick(0.999);
+  EXPECT_TRUE(rewound.path.empty());
+  EXPECT_FALSE(rewound.emergency);
+}
+
 TEST(SkidpadCore, RouteFaultPublishesEmergencyOnEveryTick)
 {
   SkidpadCore core(config());

@@ -187,6 +187,8 @@ PYBIND11_MODULE(lhr_lidar_cone_detector_core, module)
     .def_readwrite("max_cluster_extent", &detector::DetectorConfig::max_cluster_extent)
     .def_readwrite("max_cluster_points", &detector::DetectorConfig::max_cluster_points)
     .def_readwrite("dedup_radius", &detector::DetectorConfig::dedup_radius)
+    .def_readwrite("min_cone_sightings", &detector::DetectorConfig::min_cone_sightings)
+    .def_readwrite("max_empty_scans", &detector::DetectorConfig::max_empty_scans)
     .def_readwrite("publish_hz", &detector::DetectorConfig::publish_hz)
     .def_readwrite("classify_sides", &detector::DetectorConfig::classify_sides)
     .def_readwrite("side_vote_max_range", &detector::DetectorConfig::side_vote_max_range)
@@ -205,6 +207,7 @@ PYBIND11_MODULE(lhr_lidar_cone_detector_core, module)
     .def(py::init<const detector::DetectorConfig &>())
     .def_property_readonly("config", &detector::DetectorCore::config, py::return_value_policy::copy)
     .def_readwrite("cone_map", &detector::DetectorCore::cone_map)
+    .def_readonly("cone_ids", &detector::DetectorCore::cone_ids)
     .def_readwrite("cone_sides", &detector::DetectorCore::cone_sides)
     .def_readwrite("side_votes", &detector::DetectorCore::side_votes)
     .def_readonly("last_scan_ns", &detector::DetectorCore::last_scan_ns)
@@ -220,6 +223,16 @@ PYBIND11_MODULE(lhr_lidar_cone_detector_core, module)
     .def_readonly("ground_frames", &detector::DetectorCore::ground_frames)
     .def_readonly("ground_fallbacks", &detector::DetectorCore::ground_fallbacks)
     .def("history_size", &detector::DetectorCore::history_size)
+    .def("clear", &detector::DetectorCore::clear)
+    .def(
+      "observe_odometry",
+      [](
+        detector::DetectorCore & core, std::int64_t stamp_ns, double x, double y, double yaw,
+        double speed,
+        double yaw_rate) { return core.observe_odometry({stamp_ns, x, y, yaw, speed, yaw_rate}); },
+      py::arg("stamp_ns"), py::arg("x"), py::arg("y"), py::arg("yaw"), py::arg("speed"),
+      py::arg("yaw_rate"))
+    .def("observe_mission", &detector::DetectorCore::observe_mission, py::arg("state"))
     .def(
       "process",
       [](

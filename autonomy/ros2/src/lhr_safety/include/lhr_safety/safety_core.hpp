@@ -42,8 +42,11 @@ public:
   void on_mission_status(double now, std::string_view state);
   // One /lhr/mission/reset; returns what it cleared (NONE if nothing).
   Fault on_reset(bool requested);
-  // Run the checks and the latch once, as the shell's timer does.
-  Tick tick(double now);
+  // Run the checks and the latch once, as the shell's timer does. stamp is the
+  // time on the clock that stamps the messages (SafetyMonitor::on_clock).
+  Tick tick(double now, double stamp);
+  // The same where one clock does both, as in sim time.
+  Tick tick(double now) { return tick(now, now); }
 
 private:
   SafetyMonitor monitor_;

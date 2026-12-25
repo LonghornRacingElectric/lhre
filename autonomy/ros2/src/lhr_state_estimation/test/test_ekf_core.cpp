@@ -249,6 +249,61 @@ TEST(EkfCore, ContinuesPredictionWithoutNewSensorsAndAfterClockRewind)
   EXPECT_DOUBLE_EQ(next->x, 2.0);
 }
 
+// A core with the limit of ekf_node, 4 s into a turn, or at standstill.
+EkfCore core_at_speed(double speed)
+{
+  EkfCore core({.wheel_radius = 0.25, .max_interval_s = kMaxIntervalS}, 0);
+  for (int i = 1; i <= 200; ++i) {
+    core.imu(0.0, 0.1 * speed);
+    core.wheels(speed / 0.25, speed / 0.25);
+    EXPECT_TRUE(core.tick(i * 20'000'000LL).has_value());
+    EXPECT_FALSE(core.interval_refused());
+  }
+  return core;
+}
+
+TEST(EkfCore, AClockStepMovesNothing)
+{
+  for (const double speed : {0.0, 5.0}) {
+    for (const std::int64_t step : {5'000'000'000LL, -5'000'000'000LL, -150'000'000LL}) {
+      SCOPED_TRACE(speed);
+      SCOPED_TRACE(step);
+      EkfCore core = core_at_speed(speed);
+      const auto state = core.state();
+      const auto covariance = core.covariance();
+      const std::int64_t stepped = 4'020'000'000LL + step;
+      const auto held = core.tick(stepped);
+      EXPECT_TRUE(core.interval_refused());
+      EXPECT_EQ(core.state(), state);
+      EXPECT_EQ(core.covariance(), covariance);
+      ASSERT_TRUE(held.has_value());
+      EXPECT_EQ(held.value_or(EkfEstimate{}).x, state(kX));
+
+      // The next interval starts at the step, at the speed from before it.
+      EXPECT_TRUE(core.tick(stepped + 20'000'000LL).has_value());
+      EXPECT_FALSE(core.interval_refused());
+      EXPECT_NEAR(
+        std::hypot(core.state()(kX) - state(kX), core.state()(kY) - state(kY)), 0.02 * speed, 1e-3);
+      EXPECT_TRUE(core.state().allFinite());
+      EXPECT_TRUE(core.covariance().allFinite());
+    }
+  }
+}
+
+TEST(EkfCore, PredictsOverALateTickUpToTheLimit)
+{
+  EkfCore late = core_at_speed(5.0);
+  const auto state = late.state();
+  EXPECT_TRUE(late.tick(4'500'000'000LL).has_value());
+  EXPECT_FALSE(late.interval_refused());
+  EXPECT_NEAR(std::hypot(late.state()(kX) - state(kX), late.state()(kY) - state(kY)), 2.5, 0.05);
+
+  EkfCore skipped = core_at_speed(5.0);
+  EXPECT_TRUE(skipped.tick(4'500'000'001LL).has_value());
+  EXPECT_TRUE(skipped.interval_refused());
+  EXPECT_EQ(skipped.state(), state);
+}
+
 TEST(EkfCore, AgreesWithAnIndependentFilterThroughALeftAndARightTurn)
 {
   const EkfConfig config{
@@ -411,6 +466,121 @@ TEST(EkfCore, RequiresAPositiveFiniteWheelRadius)
   EXPECT_THROW(
     EkfCore(EkfConfig{.wheel_radius = std::numeric_limits<double>::infinity()}, 0),
     std::invalid_argument);
+}
+
+constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
+constexpr double kInf = std::numeric_limits<double>::infinity();
+
+TEST(EkfCore, RefusesAFilterParameterThatIsNotFiniteOrTooSmall)
+{
+  const EkfConfig good{.wheel_radius = 0.25};
+  EXPECT_NO_THROW(EkfCore(good, 0));
+  const auto refuses = [&good](double EkfConfig::*field, double value) {
+    EkfConfig config = good;
+    config.*field = value;
+    EXPECT_THROW(EkfCore(config, 0), std::invalid_argument) << value;
+  };
+  for (const auto sigma : {&EkfConfig::sigma_accel, &EkfConfig::sigma_yaw_accel}) {
+    for (const double value : {kNan, kInf, -1.0}) {
+      refuses(sigma, value);
+    }
+    // A process without noise is a model that is exact.
+    EkfConfig config = good;
+    config.*sigma = 0.0;
+    EXPECT_NO_THROW(EkfCore(config, 0));
+  }
+  for (const auto variance : {&EkfConfig::speed_variance, &EkfConfig::yaw_rate_variance}) {
+    for (const double value : {kNan, kInf, -0.01, 0.0}) {
+      refuses(variance, value);
+    }
+  }
+  for (const auto start : {&EkfConfig::init_x, &EkfConfig::init_y, &EkfConfig::init_yaw}) {
+    for (const double value : {kNan, kInf, -kInf}) {
+      refuses(start, value);
+    }
+  }
+}
+
+// Why the core refuses a variance of 0: the first correction makes the state
+// exact, and the second one divides zero by zero.
+TEST(VehicleEkf, ASecondCorrectionWithoutNoiseGivesNan)
+{
+  VehicleEkf filter;
+  filter.update_speed(3.0, 0.0);
+  EXPECT_TRUE(filter.state().allFinite());
+  filter.update_speed(3.0, 0.0);
+  EXPECT_FALSE(filter.state().allFinite());
+}
+
+TEST(EkfCore, DropsASampleThatIsNotFiniteAndKeepsItsState)
+{
+  for (const double bad : {kNan, kInf, -kInf}) {
+    SCOPED_TRACE(bad);
+    EkfCore core = core_at_speed(5.0);
+    EkfCore clean = core_at_speed(5.0);
+    core.imu(bad, 0.5);
+    core.imu(9.0, bad);
+    core.imu(bad, bad);
+    core.wheels(bad, 20.0);
+    core.wheels(20.0, bad);
+    EXPECT_EQ(core.state(), clean.state());
+    EXPECT_EQ(core.covariance(), clean.covariance());
+    // Also the acceleration of the last good sample stays, and good samples count again.
+    for (int i = 1; i <= 50; ++i) {
+      for (EkfCore * each : {&core, &clean}) {
+        each->tick(4'000'000'000LL + i * 20'000'000LL);
+        each->imu(0.3, 0.4);
+        each->wheels(21.0, 22.0);
+      }
+    }
+    EXPECT_TRUE(core.state().allFinite());
+    EXPECT_EQ(core.state(), clean.state());
+    EXPECT_EQ(core.covariance(), clean.covariance());
+  }
+  // Two finite rates whose sum is not finite.
+  EkfCore core = core_at_speed(5.0);
+  const auto state = core.state();
+  core.wheels(std::numeric_limits<double>::max(), std::numeric_limits<double>::max());
+  EXPECT_EQ(core.state(), state);
+}
+
+TEST(EkfCore, AfterAStartPoseThatIsNotFiniteTheNextGoodOneCounts)
+{
+  EkfCore core({.wheel_radius = 0.25, .await_initial_pose = true}, 0);
+  for (const double bad : {kNan, kInf, -kInf}) {
+    SCOPED_TRACE(bad);
+    EXPECT_FALSE(core.seed_pose(bad, -2.0, 0.5));
+    EXPECT_FALSE(core.seed_pose(4.0, bad, 0.5));
+    EXPECT_FALSE(core.seed_pose(4.0, -2.0, bad));
+    EXPECT_FALSE(core.tick(1'000'000).has_value());
+  }
+  EXPECT_TRUE(core.seed_pose(4.0, -2.0, 0.5));
+  const auto estimate = core.tick(2'000'000).value_or(EkfEstimate{});
+  EXPECT_DOUBLE_EQ(estimate.x, 4.0);
+  EXPECT_DOUBLE_EQ(estimate.y, -2.0);
+  EXPECT_DOUBLE_EQ(estimate.yaw, 0.5);
+}
+
+// The README tells the crew about this one. The wheel speed on the car has no
+// sign, so a push backward looks like a drive forward to the filter.
+TEST(EkfCore, APushBackwardMovesThePoseForward)
+{
+  EkfCore core({.wheel_radius = 0.25}, 0);
+  for (int i = 1; i <= 700; ++i) {
+    // The push speeds up from 1 s to 2 s, stays at 1 m/s and slows down from 6 s to 7 s.
+    const double t = 0.01 * i;
+    const double speed = std::clamp(std::min(t - 1.0, 7.0 - t), 0.0, 1.0);
+    double accel = 0.0;
+    if (speed > 0.0 && speed < 1.0) {
+      accel = t < 2.0 ? -1.0 : 1.0;
+    }
+    core.imu(accel, 0.0);
+    core.wheels(speed / 0.25, speed / 0.25);
+    core.tick(i * 10'000'000LL);
+  }
+  // The car is 5 m behind its start, and the pose is as far in front of it.
+  EXPECT_NEAR(core.state()(kX), 5.0, 0.3);
+  EXPECT_NEAR(core.state()(kYaw), 0.0, 1e-9);
 }
 
 }  // namespace

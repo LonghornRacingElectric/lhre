@@ -263,6 +263,22 @@ Ultron's verdict does not gate the queue yet. ADR-037 says how to add it.
 Do not add an Ultron check to the ruleset's required checks: it does not
 report on merge group commits, so every queued PR would time out.
 
+## `cloudflare_deploy.py`: post website deploys in Slack
+
+Cloudflare publishes the
+[autonomous website](../../autonomy/website/README.md) after a merge, and
+reports the build to GitHub only as a check. The GitHub app posts
+deployments in Slack, but not checks. So
+[`cloudflare-deploys.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/cloudflare-deploys.yml)
+runs this script when a Cloudflare check ends. The script creates a GitHub
+deployment on the commit that Cloudflare built, with the result and a link
+to the build log. It ignores cancelled builds and builds of other branches.
+
+A job with an `environment` would also create a deployment, but on the
+newest commit of `main`, which can be a later one. To add a site, add the
+name of its Cloudflare check to `SITES`, and a case to
+`cloudflare_deploy_test.py`.
+
 ## `failed_tests_summary.sh`
 
 Run by the Bazel job when a step fails: reads the test step's console log

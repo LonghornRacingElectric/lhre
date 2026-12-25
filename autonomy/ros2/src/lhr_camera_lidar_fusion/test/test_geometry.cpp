@@ -34,6 +34,28 @@ CameraCalibration calibration()
   return info;
 }
 
+using Points = std::vector<std::pair<ConeId, std::pair<double, double>>>;
+
+// The image points alone. MaxWidthIsTheDiagonalOfTheLargestBase tests the widths.
+Points points_of(const Pixels & pixels)
+{
+  Points points;
+  for (const auto & [id, pixel] : pixels) {
+    points.emplace_back(id, std::pair{pixel.u, pixel.v});
+  }
+  return points;
+}
+
+// Cones that can be up to max_width pixels wide.
+Pixels cones_at(const Points & points, double max_width = 10.)
+{
+  Pixels pixels;
+  for (const auto & [id, point] : points) {
+    pixels.emplace_back(id, ConePixel{point.first, point.second, max_width});
+  }
+  return pixels;
+}
+
 std::string message(const std::function<void()> & call)
 {
   try {
@@ -48,8 +70,8 @@ TEST(Projection, UsesOpticalAxesAndKeepsMapOrder)
 {
   const ConePositions points{{7, {1., -.5, 5.}}, {8, {0., 0., 2.}}};
   const auto pixels = project_cones(points, Eigen::Matrix4d::Identity(), calibration(), 0., 20.);
-  const Pixels expected{{7, {70., 30.}}, {8, {50., 40.}}};
-  EXPECT_EQ(pixels, expected);
+  const Points expected{{7, {70., 30.}}, {8, {50., 40.}}};
+  EXPECT_EQ(points_of(pixels), expected);
 }
 
 TEST(Projection, AppliesMountRotationTranslationAndHeightBeforeTransform)
@@ -58,7 +80,7 @@ TEST(Projection, AppliesMountRotationTranslationAndHeightBeforeTransform)
   Eigen::Matrix4d transform;
   transform << 0., -1., 0., 0., 0., 0., -1., 1., 1., 0., 0., -2., 0., 0., 0., 1.;
   const auto pixels = project_cones({{42, {7., -1., 0.}}}, transform, calibration(), .5, 20.);
-  EXPECT_EQ(pixels, (Pixels{{42, {70., 50.}}}));
+  EXPECT_EQ(points_of(pixels), (Points{{42, {70., 50.}}}));
 }
 
 TEST(Projection, RejectsBehindOutsideNonfiniteAndDistantCones)
@@ -67,7 +89,7 @@ TEST(Projection, RejectsBehindOutsideNonfiniteAndDistantCones)
                              {3, {0., .8, 2.}},   {4, {0., 0., 20.01}}, {5, {kNan, 0., 3.}},
                              {6, {kInf, 0., 3.}}, {7, {-1., -.8, 2.}},  {8, {0., 0., 20.}}};
   const auto pixels = project_cones(points, Eigen::Matrix4d::Identity(), calibration(), 0., 20.);
-  EXPECT_EQ(pixels, (Pixels{{7, {0., 0.}}, {8, {50., 40.}}}));
+  EXPECT_EQ(points_of(pixels), (Points{{7, {0., 0.}}, {8, {50., 40.}}}));
   EXPECT_TRUE(project_cones({}, Eigen::Matrix4d::Identity(), calibration(), 0., 20.).empty());
 }
 
@@ -78,6 +100,20 @@ TEST(Projection, MeasuresTheRangeInThreeDimensions)
   const Eigen::Matrix4d identity = Eigen::Matrix4d::Identity();
   EXPECT_EQ(project_cones(points, identity, calibration(), 0., 13.01).size(), 1U);
   EXPECT_TRUE(project_cones(points, identity, calibration(), 0., 12.99).empty());
+}
+
+TEST(Projection, MaxWidthIsTheDiagonalOfTheLargestBase)
+{
+  const double diagonal = .285 * std::sqrt(2.);
+  // Straight ahead, 5 m away and at 45 deg, where the image stretches a cone by sqrt(2).
+  const ConePositions points{{1, {0., 0., 2.}}, {2, {0., 0., 5.}}, {3, {2., 0., 2.}}};
+  auto info = calibration();
+  info.width = 400;
+  const auto pixels = project_cones(points, Eigen::Matrix4d::Identity(), info, 0., 20.);
+  ASSERT_EQ(pixels.size(), 3U);
+  EXPECT_NEAR(pixels[0].second.max_width, 100. * diagonal / 2., .01);
+  EXPECT_NEAR(pixels[1].second.max_width, 100. * diagonal / 5., .01);
+  EXPECT_NEAR(pixels[2].second.max_width, 100. * diagonal / 2. * std::sqrt(2.), .01);
 }
 
 TEST(Projection, RejectsNonfiniteTransformAfterCalibration)
@@ -143,29 +179,78 @@ TEST(Calibration, AcceptsFullImageRoiTinyDeviationsAndNoDistortion)
   EXPECT_NO_THROW(validate_calibration(info));
 }
 
-TEST(Association, RequiresUniqueConeAndUniquePatch)
+TEST(Association, RequiresOneConeAndOneColor)
 {
   const std::vector<ColorRegion> regions{
     {"blue", 10, 10, 10, 10, 100},
     {"yellow", 30, 10, 10, 10, 100},
     {"orange", 35, 10, 10, 10, 100}};
-  EXPECT_EQ(associate_regions({{1, {12., 12.}}}, regions, 0.), (ConeColors{{1, "blue"}}));
-  EXPECT_TRUE(
-    associate_regions({{1, {12., 12.}}, {2, {15., 15.}}, {3, {36., 12.}}}, regions, 0.).empty());
-  EXPECT_EQ(associate_regions({{1, {9., 12.}}}, regions, 1.), (ConeColors{{1, "blue"}}));
-  EXPECT_TRUE(associate_regions({{1, {20., 12.}}}, regions, 0.).empty());
+  EXPECT_EQ(associate_regions(cones_at({{1, {12., 12.}}}), regions, 0.), (ConeColors{{1, "blue"}}));
+  EXPECT_TRUE(associate_regions(
+                cones_at({{1, {12., 12.}}, {2, {15., 15.}}, {3, {36., 12.}}}, 20.), regions, 0.)
+                .empty());
+  EXPECT_EQ(associate_regions(cones_at({{1, {9., 12.}}}), regions, 1.), (ConeColors{{1, "blue"}}));
+  EXPECT_TRUE(associate_regions(cones_at({{1, {20., 12.}}}), regions, 0.).empty());
   EXPECT_TRUE(associate_regions({}, regions, 0.).empty());
-  EXPECT_TRUE(associate_regions({{1, {12., 12.}}}, {}, 0.).empty());
+  EXPECT_TRUE(associate_regions(cones_at({{1, {12., 12.}}}), {}, 0.).empty());
 }
 
 TEST(Association, MarginBoundsAreHalfOpen)
 {
   const std::vector<ColorRegion> regions{{"blue", 10, 10, 10, 10, 100}};
-  EXPECT_EQ(associate_regions({{1, {4., 4.}}}, regions, 6.).size(), 1U);
-  EXPECT_TRUE(associate_regions({{1, {3.999, 12.}}}, regions, 6.).empty());
-  EXPECT_EQ(associate_regions({{1, {25.999, 25.999}}}, regions, 6.).size(), 1U);
-  EXPECT_TRUE(associate_regions({{1, {26., 12.}}}, regions, 6.).empty());
-  EXPECT_TRUE(associate_regions({{1, {12., 26.}}}, regions, 6.).empty());
+  EXPECT_EQ(associate_regions(cones_at({{1, {4., 4.}}}), regions, 6.).size(), 1U);
+  EXPECT_TRUE(associate_regions(cones_at({{1, {3.999, 12.}}}), regions, 6.).empty());
+  EXPECT_EQ(associate_regions(cones_at({{1, {25.999, 25.999}}}), regions, 6.).size(), 1U);
+  EXPECT_TRUE(associate_regions(cones_at({{1, {26., 12.}}}), regions, 6.).empty());
+  EXPECT_TRUE(associate_regions(cones_at({{1, {12., 26.}}}), regions, 6.).empty());
+}
+
+TEST(Association, JoinsTheRegionsThatStripesDivide)
+{
+  // The tip, the middle and the base of a large cone, each a little wider than the one above.
+  const std::vector<ColorRegion> cone{
+    {"orange", 16, 9, 4, 10, 20}, {"orange", 14, 21, 8, 5, 35}, {"orange", 10, 28, 16, 12, 150}};
+  const auto pixels = cones_at({{1, {18., 24.}}}, 16.);
+  EXPECT_EQ(associate_regions(pixels, cone, 6.), (ConeColors{{1, "orange"}}));
+  // Without a tip, as when the stripe hides it, the other two agree too.
+  EXPECT_EQ(
+    associate_regions(pixels, {cone.begin() + 1, cone.end()}, 6.), (ConeColors{{1, "orange"}}));
+  // One region of another color, in each place, gives no color.
+  for (std::size_t i = 0; i < cone.size(); ++i) {
+    auto mixed = cone;
+    mixed[i].color = "yellow";
+    EXPECT_TRUE(associate_regions(pixels, mixed, 6.).empty()) << i;
+  }
+}
+
+TEST(Association, RejectsRegionsThatAnotherConeShares)
+{
+  // Cone 2 stands behind the tip of cone 1. The tip can belong to either of them.
+  std::vector<ColorRegion> regions{{"yellow", 14, 10, 8, 8, 40}, {"yellow", 10, 22, 16, 12, 150}};
+  const Points front{{1, {18., 20.}}};
+  const Points both{{1, {18., 20.}}, {2, {18., 6.}}};
+  EXPECT_EQ(associate_regions(cones_at(front, 16.), regions, 6.), (ConeColors{{1, "yellow"}}));
+  EXPECT_TRUE(associate_regions(cones_at(both, 16.), regions, 6.).empty());
+  std::swap(regions[0], regions[1]);
+  EXPECT_TRUE(associate_regions(cones_at(both, 16.), regions, 6.).empty());
+}
+
+TEST(Association, RejectsRegionsThatAreTogetherTooWideForACone)
+{
+  // The limit is the largest width of the cone and one margin: 16 + 6 pixels.
+  const auto pixels = cones_at({{1, {20., 15.}}}, 16.);
+  const auto wide = [](int width) {
+    return std::vector<ColorRegion>{{"blue", 10, 10, width, 10, 100}};
+  };
+  EXPECT_EQ(associate_regions(pixels, wide(22), 6.), (ConeColors{{1, "blue"}}));
+  EXPECT_TRUE(associate_regions(pixels, wide(23), 6.).empty());
+  // Two shadows beside each other, each no wider than a cone, in both orders.
+  std::vector<ColorRegion> shadows{{"blue", 8, 10, 10, 10, 100}, {"blue", 21, 12, 10, 10, 100}};
+  EXPECT_TRUE(associate_regions(pixels, shadows, 6.).empty());
+  std::swap(shadows[0], shadows[1]);
+  EXPECT_TRUE(associate_regions(pixels, shadows, 6.).empty());
+  shadows[0].x = 20;
+  EXPECT_EQ(associate_regions(pixels, shadows, 6.), (ConeColors{{1, "blue"}}));
 }
 
 TEST(Namespace, CameraSideOverridesLidarOnlyForBlueAndYellow)

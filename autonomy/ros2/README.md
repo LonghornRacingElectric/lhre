@@ -20,7 +20,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning. Runs as `pursuit_node_cpp`. See [its README](src/lhr_control/README.md) |
 | `lhr_mission_manager` | FSAE driverless state machine (Off → Ready → Driving → Finished → Emergency). Runs as `mission_manager_cpp`. See [its README](src/lhr_mission_manager/README.md) |
 | `lhr_metrics` | Cross-track error, off-track count, and lap detection (CSV output) |
-| `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence and steering checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. Runs as `safety_node_cpp`. Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
+| `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence, steering and system clock checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. Runs as `safety_node_cpp`. Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
 | `lhr_gazebo` | Gazebo Harmonic physics simulation: vehicle with direct joint control, ground-truth odometry, LiDAR sensor, Foxglove viewer topics |
 | `lhr_phone_estop` | Draft message format of the phone e-stop: the reference checker for BEVO, fixed test bytes and a test sender. No ROS imports. Gazebo runs it with `phone_estop:=true`. See [its README](src/lhr_phone_estop/README.md) |
 | `lhr_perception` | The perception contract, the launch that loads each perception path into its own component container, and the offline tools: `evaluate_recordings` scores recordings and `mount_check` checks the LiDAR mount. No node. See [its README](src/lhr_perception/README.md) |
@@ -30,7 +30,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_perception_common` | The C++ cone-map association, side classification, color segmentation and rigid transforms that the C++ perception nodes share, with a binding for tests and offline tools. See [its README](src/lhr_perception_common/README.md) |
 | `lhr_state_estimation` | EKF fusing IMU and wheel speeds into `/lhr/vehicle/odom` + `map → base_link`, replacing ground-truth odometry. Runs as `ekf_node_cpp`. See [its README](src/lhr_state_estimation/README.md) |
 | `lhr_demo` | Launch file that starts the full kinematic stack in one command |
-| `lhr_jetson` | Tools for the Jetson car computer. `jetperf` pins its clocks only while a run or a mission needs them, instead of `jetson_clocks` holding them at max (about 4 W) all the time. Not a ROS node. See [its README](src/lhr_jetson/README.md) |
+| `lhr_jetson` | Tools for the Jetson car computer. `jetperf` pins its clocks only while a run or a mission needs them, instead of `jetson_clocks` holding them at max (about 4 W) all the time. `car_base.launch.py` gives the car its own ROS domain and a read-only `foxglove_bridge`. See [its README](src/lhr_jetson/README.md) |
 | `lhr_vehicle` | Orion's physical parameters (`vehicle/vehicle.yml` and `vehicle/autonomy.yml`) and their Python and C++ loaders, the single source for wheelbase, track, steering limits, masses and sensor mounts. See [its README](src/lhr_vehicle/README.md) |
 | `lhr_vehicle_viz` | The Python viewer nodes that draw Orion in Foxglove, for the sims and for bags. Not for the car. See [its README](src/lhr_vehicle_viz/README.md) |
 | `lhr_cpp` | Shared CMake helpers for C++ node packages (core, component shell, binding, gtest, lint, sanitizers), the parity harness (`ros2 run lhr_cpp parity`) that shows whether a change moves a core's outputs on recorded data, and the timing harness (`ros2 run lhr_cpp timing`) that measures a node per message. See [its README](src/lhr_cpp/README.md) |
@@ -308,7 +308,8 @@ All scripts live in `scripts/` and should be run from the `autonomy/ros2` direct
 | `run_cones.sh` | Runs only the cone publisher (`lhr_trackgen`). |
 | `run_centerline.sh` | Runs only the centerline builder (`lhr_track_builder`). |
 | `run_sim.sh` | Runs only the kinematic vehicle simulator (`lhr_sim_kinematic`). |
-| `run_control.sh` | Runs only the pure pursuit controller (`lhr_control`). |
+| `run_control.sh` | Runs only the pure pursuit controller (`lhr_control`). The car stays stopped until a mission manager says `DRIVING`. To drive without one, add `-p wait_for_mission:=false`. |
+| `car_env.sh` | On the car computer, `source scripts/car_env.sh` puts the shell in the car's ROS network, so that `ros2` commands reach the car. Do not run a simulation in that shell. See [the car network](src/lhr_jetson/README.md#the-car-network). |
 | `run_sensor.sh` | Runs only the sensor simulation (`lhr_sensor_sim`). |
 | `run_metrics.sh` | Runs only the metrics node (`lhr_metrics`). Prints summary on Ctrl+C and appends to `data/metrics.csv`. |
 | `run_plotjuggler.sh` | Opens PlotJuggler for plotting debug signals (curvature, speed, steering). |
@@ -597,6 +598,18 @@ check validates topic and frame names, not mesh orientation or rendering.
 Verify those in the app. After changing the mesh up-axis, reload the
 Foxglove tab if the latched car marker disappears.
 
+**Start recorders, Foxglove and ROS tools before you arm. Start none during a drive.** When a
+new process subscribes to a topic, each node that publishes it first checks the new reader. The
+node cannot publish during this check. On the Orin with the default settings, 18 of 45 starts of
+`ros2 bag record` during a drive failed a safety check, 2.3 s to 4.2 s after the command. The
+first one ended the drive.
+
+The [DDS profile](src/lhr_vehicle/README.md#dds-profile) of the workspace makes this check short
+(50 ms). With it, 305 starts of a recorder or a bridge in 2 h of driving failed no safety check.
+Keep the rule, because the profile helps only when the new process uses it too. When the tools did
+not have it, the 17th start ended the drive. Start each tool from a shell that sourced
+`install/setup.bash`, or `scripts/car_env.sh` on the car computer.
+
 Which topics get recorded, why the list is explicit rather than `--all`,
 and the YAML trap in `run_id` are all in
 [lhr_demo/README.md](src/lhr_demo/README.md).
@@ -621,6 +634,62 @@ sample a controller sees before its next timer fires is still up to the OS
 scheduler. Repeat runs land within about 0.5%, and `max_cte` is
 reproducible exactly. Gate on a tolerance band, not on equality.
 
+## Clocks on the car
+
+On the car `use_sim_time` is false, and the system clock of the computer can
+step. A time sync that sets the clock does this, and so does a person. A
+timer on that clock stops after a step back, until the clock is at its old
+time again. An age on that clock becomes too large or too small. Before
+[#611](https://github.com/LonghornRacingElectric/lhre/issues/611), a step of
+-5 s stopped every node for 5 s while the car drove on.
+
+So each C++ node with a timer has two clocks
+([`NodeClock`](src/lhr_cpp/README.md#node-clock)):
+
+| Use | `use_sim_time` false | `use_sim_time` true |
+| --- | --- | --- |
+| Timers, ages, timeouts and intervals | A steady clock, which never steps | `/clock` |
+| Message headers, and ages of a header stamp | The system clock | `/clock` |
+
+What each node does at a step of the system clock:
+
+| Node | Behavior |
+| --- | --- |
+| `safety_node` | Trips `CLOCK_STEP` in the next tick after a step of more than 0.05 s ([lhr_safety](src/lhr_safety/README.md#a-step-of-the-system-clock)) |
+| `mission_manager`, `pure_pursuit`, `skidpad_planner`, `track_builder` | No change: no time in them comes from a header |
+| `ekf_node` | The pose moves on without a jump. Only the stamps step |
+| `lidar_cone_detector` | After a step back it drops the poses from before the step, and the first new scan starts an empty cone map |
+| `camera_lidar_fusion` | After a step back it withdraws the map until a new one arrives. After a step forward the camera colors are too old, and each cone keeps its LiDAR side until new images arrive |
+
+One bad stamp from a sensor must not stop a node or hide the good messages
+after it. `lidar_cone_detector` drops a cloud with no stamp or a negative one.
+`camera_lidar_fusion` drops a camera message that is more than 0.1 s ahead of
+the clock ([lhr_camera_lidar_fusion](src/lhr_camera_lidar_fusion/README.md)).
+
+With simulated time, a pause of `/clock` stops the timers and the ages
+together. No check trips, because no simulated time passes. `use_sim_time`
+true on the car, with no `/clock`, starts no timer at all. Then there is no
+heartbeat and no command, so the car cannot arm. A node refuses a change of
+`use_sim_time` while it runs. Its timers and its stored times cannot move to
+the other clock.
+
+### What the stack needs from the time sync
+
+The time sync itself is [#434](https://github.com/LonghornRacingElectric/lhre/issues/434).
+The stack needs this from it:
+
+- Set the system clock before the nodes start. At that time a step is free.
+- After that, only slew the clock. Do not step it. For chrony, limit
+  `makestep` to the first updates after boot.
+- Keep the slew under 0.05 s in each tick of `safety_node`, 1 s in each
+  second at 20 Hz. chrony's default limit is 0.083 s in each second.
+- Keep all computers and sensors that stamp messages on one clock.
+  `camera_lidar_fusion` warns when the camera is more than 0.1 s ahead. No
+  other node compares the clocks of two computers.
+- If the clock must step after the start, do it with the car in `OFF`. In
+  `READY` or `DRIVING` the step trips the car. Then do a reset as after any
+  other trip.
+
 ## Topics
 
 | Topic | Type | Description |
@@ -644,7 +713,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/safety/heartbeat` | `std_msgs/UInt32` | Counter that advances only while every safety check passes and no trip is latched |
 | `/lhr/safety/heartbeat_raw` | `std_msgs/UInt32` | `safety_node`'s own heartbeat under `phone_estop:=true` (Gazebo). The `phone_estop` node passes it on to `/lhr/safety/heartbeat` while the phone holds the car |
 | `/lhr/safety/status` | `diagnostic_msgs/DiagnosticStatus` | Safety state: `OK` or the fault name, with code, latch and heartbeat |
-| `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency → Off, and clears `safety_node`'s latch |
+| `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency → Off, and clears `safety_node`'s latch. The step to Off clears the LiDAR cone map |
 | `/lhr/metrics/lap_complete` | `std_msgs/Bool` | Published by the metrics node when it accepts a lap on truth. The gate scores with it. No node that drives the car reads it |
 | `/lhr/metrics/outcome` | `std_msgs/String` | Latched: the metrics run's `outcome`, published once when the run ends. The gate and fault runners read it to end a run after an invalid lap. See [run outcome](src/lhr_metrics/README.md#run-outcome) |
 | `/lhr/skidpad/layout` | `geometry_msgs/PoseStamped` | Latched skidpad layout pose in `map` (origin on the timing line, yaw along the circle centers), from `skidpad_planner` once its fit is steady; the mission manager counts laps in it |
@@ -653,7 +722,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/debug/curvature` | `std_msgs/Float32` | Debug: estimated path curvature at lookahead |
 | `/lhr/debug/v_cmd` | `std_msgs/Float32` | Debug: commanded speed after accel limiting |
 | `/lhr/debug/mission_state` | `std_msgs/Float32` | Debug: numeric state for PlotJuggler (0=Off, 1=Ready, 2=Driving, 3=Finished, 4=Emergency) |
-| `/lhr/imu/data` | `sensor_msgs/Imu` | Gazebo physics IMU, FMU IMU, or the synthetic IMU from `inertial_sim`. |
+| `/lhr/imu/data` | `sensor_msgs/Imu` | Gazebo physics IMU, FMU IMU, or the synthetic IMU from `inertial_sim`. Its `frame_id` tells the EKF [which axes it has](src/lhr_state_estimation/README.md#the-axes-of-the-imu) |
 | `/lhr/lidar/points` | `sensor_msgs/PointCloud2` | LiDAR point cloud: Gazebo's GPU LiDAR, or `lhr_lidar_sim` in the kinematic stack with `lidar:=true` or `perception:=lidar` |
 | `/lhr/perception/debug` | `visualization_msgs/MarkerArray` | LiDAR perception debug visualization |
 | `/lhr/lidar/sensor` | `visualization_msgs/MarkerArray` | Latched Mid-360 marker, from `lhr_lidar_sim` |
@@ -894,9 +963,12 @@ Mission completion triggers:
 - **acceleration**: odometry says the car has gone 75.30 m along the heading it had when it first began Driving in this launch (the course is fixed, so re-arming after an emergency mid-course keeps the same finish). The staged nose is 0.30 m behind the start line and the finish is 75 m past it, so that's the moment the nose crosses the finish, whatever the overhang
 - **ebs_test, manual**: none, because they never start ([why](src/lhr_mission_manager/README.md#missions-that-do-not-drive))
 
-The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/mission/complete`. It sends drive commands only while status is `DRIVING` and the mission is not complete; otherwise it commands speed 0. A stop [holds the last steering angle](src/lhr_control/README.md#steering-while-the-car-stops). Finished means stopped, so the braking after the finish happens in Driving. With no mission manager it drives freely, but only while `wait_for_mission` is false (the node default); both demo launches set it true, so there the car stays stopped until the manager says `DRIVING`.
+The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/mission/complete`. It sends drive commands only while status is `DRIVING` and the mission is not complete; otherwise it commands speed 0. A stop [holds the last steering angle](src/lhr_control/README.md#steering-while-the-car-stops). Finished means stopped, so the braking after the finish happens in Driving. With no mission manager it drives freely, but only while `wait_for_mission` is false (the node default); both demo launches and `run_control.sh` set it true, so there the car stays stopped until the manager says `DRIVING`.
 
 #### Sending commands (manual go/emergency/reset)
+
+These commands work for a simulation on your computer. For the car, use a shell on the
+car computer and [source `car_env.sh`](src/lhr_jetson/README.md#the-car-network) first.
 
 ```bash
 # Go signal (when auto_go is false). Send it in READY, other states ignore it:
@@ -1007,7 +1079,9 @@ Sim-only, started by `fault:=<kind>` on the Gazebo launch to test `lhr_safety` (
 ### lhr_lidar_cone_detector (lidar_cone_detector)
 
 Processes clouds using full scan-time transforms, with height and vehicle
-filters in `base_link`. See [perception](src/lhr_perception/README.md). Pipeline: ground removal → range filter → scan-time map registration → bounded cloud stacking → connected-component clustering → cone validation → spatial dedup.
+filters in `base_link`. See [perception](src/lhr_perception/README.md). Pipeline: ground removal → range filter → scan-time map registration → bounded cloud stacking → connected-component clustering → cone validation → spatial dedup → [cone map](src/lhr_perception/README.md#cone-map).
+
+A cone enters the map with its second sighting. It leaves the map when beams pass through its place in 10 scans. The map starts again on a mission reset and on a jump of the odometry.
 
 Side inference remains opt-in through `lidar_classify_sides:=true`. It uses geometry, not measured cone colour.
 
@@ -1025,6 +1099,8 @@ Side inference remains opt-in through `lidar_classify_sides:=true`. It uses geom
 | `max_cluster_extent` | `0.5` | Maximum cluster bounding box extent (m) |
 | `max_cluster_points` | `500` | Maximum points in a valid cone cluster |
 | `dedup_radius` | `0.6` | Merge radius: nearby detections update the existing running average (m) |
+| `min_cone_sightings` | `2` | Scans that must see a cone before it enters the map |
+| `max_empty_scans` | `10` | Scans that show the place of a cone empty before it leaves the map; 0 keeps every cone |
 | `stack_window_sec` | `0.5` | Scan history window (s); 0 disables stacking |
 | `stack_max_frames` | `10` | Maximum retained scans |
 | `publish_hz` | `10.0` | Output publish rate (Hz) |
@@ -1187,6 +1263,7 @@ The executable is `safety_node_cpp`, and its node name is `safety_node`.
 | `perception_timeout_s` | `1.0` | Time (s) of arriving clouds with no newer cone map that counts as stale perception |
 | `imu_topic` | `"/lhr/imu/data"` | IMU whose age is checked, and whose gyro the yaw-rate fallback reads |
 | `wheel_topic` | `"/lhr/sensor/wheel_speeds"` | Wheel speeds whose age is checked |
+| `rear_wheel_names` | `["rl", "rr"]` | The names that a wheel message must have to count as fresh. Give the same names as to `ekf_node` |
 | `monitor_imu`, `monitor_wheels` | `true` | Check the EKF's inputs (the Gazebo launch sets both from `estimator`) |
 | `lidar_timeout_s` | `0.3` | Cloud age (s) that counts as stale, about three missed frames |
 | `odom_timeout_s` | `0.25` | Odometry age (s) that counts as stale |
