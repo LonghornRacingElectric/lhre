@@ -1,6 +1,6 @@
 """Dependency keys of a study result and the stale check.
 
-python tools/invalidation.py stale [<name> | studies/<name>/README.md | out/<name>/provenance.json] [--vehicle PATH]
+python tools/invalidation.py stale [<name> | out/<name>/provenance.json] [--vehicle PATH]
 python tools/invalidation.py keys <name> [--vehicle PATH]
 """
 
@@ -21,7 +21,6 @@ from pathlib import Path, PurePosixPath
 import yaml
 
 from tools.bundle import load_bundle
-from tools.readme import BLOCK
 
 SCHEMA = "lhre.provenance.v2"
 EXIT_CURRENT, EXIT_STALE, EXIT_UNREADABLE, EXIT_UNKNOWN = 0, 1, 2, 3
@@ -43,7 +42,7 @@ TRIPLE = frozenset({"value", "status", "source"})
 TRIPLE_METADATA = frozenset({"status", "source"})
 YAML_SUFFIXES = frozenset({".yml", ".yaml"})
 NOT_RECORDED, CANNOT_READ = "not recorded", "cannot read now"
-FENCE = re.compile(r"```[A-Za-z]*\n(?P<body>.*)\n```", re.S)
+RECORD = "provenance.json"
 # The container runs git as root on files that the host owns.
 SAFE_DIRECTORY = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*"}
 
@@ -258,9 +257,10 @@ class StudySources:
 
 
 def study_sources(layout: Layout, study: str) -> StudySources:
-    """The study's own files, and the lhre and BobSim code that it imports. Docs and figures are left out."""
+    """The study's own files, and the lhre and BobSim code that it imports. The record, docs and figures are left out."""
     folder = study_dir(layout, study)
-    own = [p for p in folder.rglob("*") if p.is_file() and not is_doc(PurePosixPath(p.relative_to(folder).as_posix()))]
+    files = [p for p in folder.rglob("*") if p.is_file() and p != folder / RECORD]
+    own = [p for p in files if not is_doc(PurePosixPath(p.relative_to(folder).as_posix()))]
     imported = import_closure([p for p in own if p.suffix == ".py"], layout)
     lhre = {p for p in imported if p.is_relative_to(layout.sim) and not p.is_relative_to(layout.bobsim)}
     return StudySources(sorted(lhre | set(own)), [p for p in imported if p.is_relative_to(layout.bobsim)])
@@ -447,7 +447,7 @@ def _check_keys(record: Mapping, vehicle_path: Path, layout: Layout) -> Verdict:
     if record.get("schema") != SCHEMA:
         schema = record.get("schema", "v1")
         verdict = Verdict("unknown", unknown=[("*", f"provenance has no invalidation keys (schema {schema})")])
-        old = record.get("vehicle_sha256")
+        old = (record.get("vehicle") or {}).get("sha256")
         current = Keys()
         current.put("vehicle", lambda: sha256_file(vehicle_path))
         new = current.values["vehicle"]
@@ -466,17 +466,8 @@ def _vehicle(explicit: str | None, layout: Layout) -> Path:
     return Path(explicit or os.environ.get("BOBSIM_VEHICLE") or layout.repo / "vehicle" / "vehicle.yml")
 
 
-def record_from_readme(path: Path) -> dict:
-    text = path.read_text(encoding="utf-8")
-    blocks = [m["body"].strip() for m in BLOCK.finditer(text) if m["ref"] == "provenance.json"]
-    if len(blocks) != 1:
-        raise ValueError(f"it has {len(blocks)} <!-- out:provenance.json --> blocks, not 1")
-    fence = FENCE.fullmatch(blocks[0])
-    return json.loads(fence["body"] if fence else blocks[0])
-
-
 def load_record(path: Path) -> dict:
-    record = record_from_readme(path) if path.suffix.lower() == ".md" else json.loads(path.read_text(encoding="utf-8"))
+    record = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(record, dict):
         raise ValueError("the provenance is not a JSON object")
     return record
@@ -484,13 +475,13 @@ def load_record(path: Path) -> dict:
 
 def _targets(target: str | None, layout: Layout) -> list[Path]:
     if target is None:
-        return sorted((layout.sim / "studies").glob("*/README.md"))
+        return sorted(run.parent / RECORD for run in (layout.sim / "studies").glob("*/run.py"))
     if Path(target).is_file():
         return [Path(target)]
-    readme = study_dir(layout, target) / "README.md"
-    if readme.is_file():
-        return [readme]
-    raise FileNotFoundError(f"{target} is not a file, and studies/{target}/README.md does not exist")
+    record = study_dir(layout, target) / RECORD
+    if record.is_file():
+        return [record]
+    raise FileNotFoundError(f"{target} is not a file, and studies/{target}/{RECORD} does not exist")
 
 
 def _stale(args, layout: Layout) -> int:
@@ -538,9 +529,7 @@ def main(argv: list[str] | None = None, layout: Layout | None = None) -> int:
     parser = argparse.ArgumentParser(description="Compare a study result with the current inputs.")
     commands = parser.add_subparsers(dest="command", required=True)
     stale = commands.add_parser("stale", help="Print CURRENT, STALE or UNKNOWN for each result.")
-    stale.add_argument(
-        "target", nargs="?", help="A study name, a study README.md or a provenance.json. Default: every study."
-    )
+    stale.add_argument("target", nargs="?", help="A study name or a provenance.json. Default: every study.")
     stale.add_argument("--vehicle", help="Vehicle file. Default: BOBSIM_VEHICLE, then vehicle/vehicle.yml.")
     keys = commands.add_parser("keys", help="Print the current dependency keys of a study.")
     keys.add_argument("study")

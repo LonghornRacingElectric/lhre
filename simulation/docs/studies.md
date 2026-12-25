@@ -1,60 +1,81 @@
 # Studies
 
 A study answers one engineering question about the current car. It is a
-folder under `studies/`. Make one from the template in
-`tools/study_template/`:
-
-```bash
-make new-study S=<name>
-```
+record, like an ADR: the question, the answer, the date, and the car, BobSim
+and BobLib versions that it ran on. The folder holds only the newest record.
+A rerun overwrites it, and git history holds the old ones
+([ADR-045](../../docs/architecture/045-study-records.md)).
 
 ```text
 studies/<name>/
-  README.md   # the question, the method and the result
-  study.yml   # the inputs: the question, the bundle, the parameters and the sweep grid
-  run.py      # reads study.yml and writes every output to OUT_DIR
+  README.md        # the record: one page, the answer first
+  study.yml        # the question, the rule, the assumptions and the sweep
+  run.py           # reads study.yml, checks itself and writes to OUT_DIR
+  provenance.json  # what the record ran on, written by make study
 ```
 
-Use a short kebab-case name that says the question, for example
-`rear-stabar-rate` or `aero-balance-ggv`. `make new-study` refuses another
-name form and a name that exists.
+```bash
+make new-study S=<name>   # copy the template
+make study S=<name>       # run it, update the record, say if the answer changed
+make stale S=<name>       # show what changed since the run
+```
 
-The three files are the minimum, not a fixed layout. A study can add
-helper modules next to `run.py`, more config files, and at most two
-committed figures. These rules are fixed:
+A person can ask an agent to "update the `<name>` study". The
+[study skill](skills/study/SKILL.md) does the rest.
 
-- Every output goes to `OUT_DIR`.
-- Car numbers come from the vehicle file (`BOBSIM_VEHICLE`) and its bundle.
-  `run.py` does not hard-code them.
-- Study choices, such as the parameters and the sweep grid, are in
-  `study.yml`.
-- Every run writes `summary.json` and `readme.json`. `make study` writes
-  `provenance.json`.
-- A study has no tests of its own. Shared code in `tools/` has its tests in
-  `tests/`.
+## What a good study is
+
+The numbers in a study are easy to replace. The question and the way that
+you decide are worth your time. The test of a study is this: a new agent can
+rerun it from one prompt, with no questions, and reach the same answer.
+
+1. **One question, one decision.** "Which Ackermann for the 2027 car?", not
+   "explore steering".
+2. **A rule from before the run.** `rule` in `study.yml` says which result
+   gives each answer, and how big a difference counts. `run.py` applies it.
+   Then a rerun can say "same answer" or "it flipped". Do not change the rule
+   after you see a result.
+3. **No copied car numbers.** Each one comes from the vehicle file, or is an
+   assumption in `study.yml` with its source.
+4. **Checks that stop the run.** At least a sign, a unit and one case with a
+   known result. An easy rerun also makes a wrong answer easy to publish.
+5. **A short script.** It calls BobSim. It does not build BobSim again. Code
+   that a second study needs moves to `tools/`.
+6. **A one-page record.** The answer first, then why, then how sure you are
+   and what would change it. More tables go in a second page, such as
+   `details.md`.
+
+CI checks the parts that a machine can see ([tests.md](tests.md)). It cannot
+see if the question matters, if the rule is fair, if the checks are strong or
+if the physics is right. A reviewer reads for those.
+
+## Versions
+
+A record is true for the versions that it names, and for no others. A BobSim,
+BobLib or vehicle change never fails CI because of a study, and does not ask
+for a rerun. Nobody gets a message when a change moves an old answer. So
+before you use an answer, read its versions or run `make stale S=<name>`.
+
+When someone needs the answer again, update the study. If the answer is the
+same, the update needs only a light review. If the answer changed, a person
+reads the result before it merges.
 
 ## study.yml
 
-`study.yml` holds the inputs. It holds no results. The template has these
-keys:
-
 | Key | Value |
 | --- | ----- |
-| `question` | The question in one sentence. The README shows it from `readme.json`. |
-| `decision` | The choice that the result informs, and the result that would change it. |
-| `bundle` | The `bundle_id` in `vehicle/bundle.yml`. `run.py` stops if the vehicle has another bundle. |
-| `parameters` | The fixed inputs of each case. |
-| `sweep` | A list of values for each swept parameter. `run.py` runs every combination. |
+| `question` | The question in one sentence. The record shows it. |
+| `decision` | The choice that the answer informs. |
+| `rule` | Which result gives each answer, and the smallest difference that counts. |
+| `assumptions` | Each number that is not in the vehicle file, as `{value, status, source}`. |
+| `parameters` | The fixed study choices of each case. |
+| `sweep` | A list of values for each swept parameter. |
 
-- Add keys when the study needs them.
-- `make study` does not read `study.yml`. `run.py` reads it. If the file is
-  missing, the template `run.py` stops with an error.
-- Every file in the study folder is an input of the result. A change to
-  `study.yml` shows in `make stale`. See
-  [Invalidation keys](#invalidation-keys).
-- To mark an input that is not validated, write it as
-  `{value, status, source}`. The stale check ignores `status` and `source`.
-  `run.py` reads `value`.
+- Add keys when the study needs them, such as the limits that the rule uses.
+- When the vehicle file gains a number that a study assumes, delete the
+  assumption and read the vehicle file.
+- `status` says how good the number is, for example `measured`, `estimate`
+  or `assumed`. `run.py` reads `value`.
 
 ## run.py
 
@@ -70,23 +91,22 @@ The script gets these environment variables:
 | `BOBSIM_SHA` | The pinned BobSim commit |
 | `STUDY_WORKERS` | CPU limit for parallel cases. Empty means all CPUs. |
 
-`make study` also passes `LHRE_SHA`, `LHRE_IMAGE_ID` and
-`LHRE_REQUIRE_GIT` to `tools/provenance.py`. `run.py` does not need them.
-
-Rules:
-
-- Read the inputs from `study.yml` next to `run.py`.
-- Read the vehicle from `BOBSIM_VEHICLE`. Do not hardcode a path.
+- Read the inputs from `study.yml`, and the car from `BOBSIM_VEHICLE`.
+- Take unit constants from `scipy.constants`, such as `g`, `lb` and `inch`.
 - Write every output to `OUT_DIR`. Write nothing else.
 - Write `summary.json` with every result and the inputs that the run used.
-  Write `readme.json` with the values that the README markers read.
+- Write `readme.json` with `question`, `answer`, `checks` and each other
+  value that the record shows. `answer` is a short choice in words, such as
+  "pro" or "too close to call". Keep measured numbers out of it, because each
+  rerun moves them a little and the answer would seem to change.
 - To test a parameter change, load the vehicle, change the value in memory
   or in a copy under `OUT_DIR`, and pass that to BobSim.
-- Import BobSim modules. For example:
-  `from simulations.envelope.vehicle_loader import load_active_envelope_inputs`.
-- Keep the script short. If you write a helper that other studies need, put
-  it in `tools/` and import it as `tools.<module>`. Treat BobSim as a black
-  box: do not change it for a study.
+- Import public BobSim modules. Do not copy or change BobSim. See the
+  [bobsim-boundary skill](skills/bobsim-boundary/SKILL.md).
+- Do not import another study.
+
+If `run.py` fails, the record and `out/<name>/` keep the last good result.
+The failed run stays in `out/.staging/<name>/`.
 
 ## Variants
 
@@ -137,65 +157,36 @@ if __name__ == "__main__":
 
 ## README.md
 
-Use these sections:
-
-Write for a team member who did not run the study. Keep it short and
-simple:
-
-- Use Simplified Technical English: short sentences, active voice, one
-  idea per sentence. See [AGENTS.md](../AGENTS.md#writing).
-- Start the Result with the answer in three to five bullets. Put the
-  detail after it.
-- Give each number its unit, and say how sure you are.
-- Keep each section to what a reader needs to act. Put the full method in
-  `run.py`, not in prose. Aim for a README that a reader can finish in
-  five minutes.
-- Do not repeat a number in prose that a table already shows.
-
-1. **Question.** One or two sentences.
-2. **Method.** Tier, evaluation, and the parameters and sweep in `study.yml`.
-3. **Result.** Numbers with units, and one or two figures. Say how sure you
-   are and why.
-4. **Provenance.** The BobSim SHA, the vehicle hash and the date, from
-   `out/<name>/provenance.json`.
-
-### Versions
-
-A result is true for the car, the BobSim commit and the BobLib commit in its
-provenance. It has no status word. A pin bump or a vehicle change never fails
-CI because of a study, and does not ask for a rerun
-([ADR-045](../../docs/architecture/045-study-records.md)). Before you use a
-result, run `make stale S=<name>`. See [Check a result](#check-a-result).
+The template has the layout: the record lines, **Why** and **How sure**.
+Write for a team member who did not run the study, in
+[Simplified Technical English](../AGENTS.md#writing). Give each number its
+unit.
 
 ### Numbers from the run
 
-`make study` fills the README from the run, so the numbers do not go stale.
-Put a marker around each value. The markers are HTML comments, so the
-published page shows only the value.
+`make study` fills every `.md` file in the study folder from the run, so no
+number is typed by hand. Put a marker around each value. The markers are HTML
+comments, so the published page shows only the value.
 
 | Marker | Fills in |
 | ------ | -------- |
-| `<!-- out:provenance.json -->` … `<!-- /out -->` | The file in a code block. |
 | `<!-- out:table.md -->` … `<!-- /out -->` | A Markdown file from `OUT_DIR`, as is. |
 | `<!-- out:summary.json#a/b/c\|+.1f -->` … `<!-- /out -->` | One value from a JSON file. `/` separates keys. The text after `\|` is a Python format spec. |
 
-- Put a block marker on its own line. Put a value marker inside a
-  sentence.
-- `run.py` writes the tables as `.md` files to `OUT_DIR`.
-- `make study` also copies each figure that the README links, such as
-  `![Result](result.png)`, from `out/<name>/` to the study folder.
+- Put a block marker on its own line. Put a value marker inside a sentence.
+  Do not put a marker that has `|` in a table.
+- `make study` also copies `provenance.json`, and each figure that a page
+  links, from `out/<name>/` to the study folder. Commit at most two small
+  figures.
 - A marker that names a missing file or key stops `make study`. A value
-  that is `null` or NaN also stops it. The README never shows `None`. Fix
-  the marker or `run.py`.
+  that is `null` or NaN also stops it. Fix the marker or `run.py`.
 - Words stay yours. Read the new numbers after each run, and change the
-  text if the result changed.
+  text if it is no longer true.
 
 ## Provenance
 
-`make study` writes `provenance.json` to `OUT_DIR` before `run.py` starts.
-If `run.py` succeeds, `make study` moves `OUT_DIR` to `out/<name>/`. If it
-fails, `out/<name>/` keeps the last good result, and the failed run stays in
-`out/.staging/<name>/`.
+`make study` writes `provenance.json` before `run.py` starts. If `run.py`
+succeeds, `make study` copies it to the study folder.
 
 The schema is `lhre.provenance.v2`. The file records:
 
@@ -226,7 +217,7 @@ key, so a commit that changes only docs does not change a key.
 | `tire:<name>` | The bytes of each `.tir` file that the vehicle names |
 | `bundle_id` | `bundle_id` in `bundle.yml` next to the vehicle, or `absent` |
 | `bundle:<name>` | Each key of `dependency_keys()` in `tools/bundle.py`: the values of `frame`, `axle:front`, `axle:rear`, `setup` and `torque_topology`, and the hash of each tire and source member. The vehicle member is left out, because the `vehicle` key covers that file. There is no such key when there is no bundle. |
-| `lhre:<path>` | Each file in the study folder, and each lhre module that the study imports |
+| `lhre:<path>` | Each file in the study folder except `provenance.json`, and each lhre module that the study imports |
 | `bobsim:<folder>` | The files of each BobSim physics folder: `common`, `engines`, `simulations`, `optimization`, `Dockerfile` and `requirements.txt` |
 | `bobsim:<file>` | Each BobSim module outside those folders that the study imports, for example `app/tire_eval.py` |
 | `boblib:BobLib` | The files of the pinned BobLib package |
@@ -269,10 +260,9 @@ make stale S=<name>
 make stale
 ```
 
-`make stale S=<name>` checks the result in `studies/<name>/README.md`. It
-reads the JSON in the `<!-- out:provenance.json -->` block. `make stale`
-checks every study. The tool also takes a path to a study `README.md` or
-to a `provenance.json`:
+`make stale S=<name>` reads `studies/<name>/provenance.json`. `make stale`
+reads the record of every study. The tool also takes a path to another
+`provenance.json`:
 
 ```bash
 docker compose run --rm -T sim python tools/invalidation.py stale out/<name>/provenance.json
@@ -285,9 +275,9 @@ prints one of these for each result:
 | Output | Exit code | Meaning |
 | ------ | --------- | ------- |
 | `CURRENT <name>` | 0 | Every key is the same. |
-| `STALE <name>` and the changed keys | 1 | An input changed. Run the study again before you use its result. |
+| `STALE <name>` and the changed keys | 1 | An input changed. The answer may be the same. Update the study if you need it now. |
 | `UNKNOWN <name>` and the keys it cannot compare | 3 | A key was `null` at the run or cannot be read now. Do not treat the result as current. |
-| `Cannot read <path>` | 2 | The file has no provenance, or its JSON is not valid. |
+| `Cannot read <path>` | 2 | The file is missing, or its JSON is not valid. |
 
 The check informs you. No CI job runs it on the committed studies. With more
 than one study, the exit code is the worst result. The order from best to worst is

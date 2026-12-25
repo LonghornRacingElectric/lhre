@@ -8,7 +8,6 @@ ARGS ?=
 V ?=
 STUDY_OUT = $(S)$(if $(V),--$(V))
 STUDY_TEMPLATE := tools/study_template
-BUNDLE_ID = $(shell sed -n 's/^bundle_id: *//p' ../vehicle/bundle.yml 2>/dev/null)
 
 GIT_LF := git -c core.autocrlf=false -c core.longpaths=true
 
@@ -26,8 +25,8 @@ help:
 	@echo "                           VEHICLE=out/<name>/vehicle.yml runs a candidate copy instead"
 	@echo "make four-post-acceptance  Check the FourPost outputs of make car (T=<target>)"
 	@echo "make new-study S=<name>    Copy the study template to studies/<name>/"
-	@echo "make study S=<name>        Run studies/<name>/run.py (STUDY_WORKERS=n limits CPUs)"
-	@echo "make stale [S=<name>]      Check if a committed study result is stale (no S: every study)"
+	@echo "make study S=<name>        Run a study, update its record, and say if the answer changed"
+	@echo "make stale [S=<name>]      Show what changed since a study ran (no S: every study)"
 	@echo "make bump-bobsim REF=<ref> Move the BobSim pin"
 	@echo "make fmu                   Build the identified Orion FMU (fetches pinned exporter)"
 	@echo "make fmu-source            Fetch the pinned BobLib exporter into out/fmu/"
@@ -108,9 +107,8 @@ four-post-acceptance:
 new-study:
 	@echo '$(S)' | grep -Eqx '[a-z0-9]+(-[a-z0-9]+)*' || { echo "Set S=<name>, a kebab-case name such as rear-stabar-rate."; exit 1; }
 	@test ! -e studies/$(S) || { echo "studies/$(S) exists. Pick another name, or run make study S=$(S)."; exit 1; }
-	@test -n "$(BUNDLE_ID)" || { echo "../vehicle/bundle.yml has no bundle_id."; exit 1; }
 	mkdir studies/$(S)
-	for f in $(notdir $(wildcard $(STUDY_TEMPLATE)/*)); do sed -e 's/STUDY_NAME/$(S)/g' -e 's/BUNDLE_ID/$(BUNDLE_ID)/g' $(STUDY_TEMPLATE)/$$f > studies/$(S)/$$f || { rm -rf studies/$(S); echo "Could not copy $$f."; exit 1; }; done
+	for f in $(notdir $(wildcard $(STUDY_TEMPLATE)/*)); do sed 's/STUDY_NAME/$(S)/g' $(STUDY_TEMPLATE)/$$f > studies/$(S)/$$f || { rm -rf studies/$(S); echo "Could not copy $$f."; exit 1; }; done
 	@echo "Made studies/$(S)/. Fill study.yml, run.py and README.md, then run make study S=$(S)."
 
 study:
@@ -122,7 +120,7 @@ study:
 		-e LHRE_IMAGE_ID=$$(docker image inspect --format '{{.Id}}' $$($(COMPOSE) config --images sim 2>/dev/null) 2>/dev/null) sim \
 		sh -c 'rm -rf out/.staging/$(STUDY_OUT) && python tools/provenance.py studies/$(S)/run.py $(ARGS) && python studies/$(S)/run.py $(ARGS) \
 			&& rm -rf out/$(STUDY_OUT) && mv out/.staging/$(STUDY_OUT) out/$(STUDY_OUT) \
-			$(if $(V),,&& python tools/readme.py studies/$(S)/README.md out/$(S))'
+			$(if $(V),,&& python tools/readme.py studies/$(S) out/$(S))'
 
 stale:
 	$(RUN) sim python tools/invalidation.py stale $(S)

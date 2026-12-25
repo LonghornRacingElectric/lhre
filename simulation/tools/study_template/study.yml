@@ -1,6 +1,17 @@
 question: TODO. Write the question that the study answers, in one sentence.
-decision: TODO. Write the choice that the result informs, and the result that would change it.
-bundle: BUNDLE_ID
+decision: TODO. Write the choice that the answer informs.
+rule: >-
+  TODO. Write which result gives each answer, and the smallest difference that counts. Write this
+  before the first run. For example, the mass is "too high" above max_mass_kg by more than
+  min_difference_kg, "low enough" below it by more than min_difference_kg, and "too close to call"
+  between.
+max_mass_kg: 300.0
+min_difference_kg: 5.0
+assumptions:
+  ballast_kg:
+    value: 0.0
+    status: assumed
+    source: TODO. Name the measurement, datasheet or person that gave the value.
 parameters:
   scale: 1.0
 sweep:
