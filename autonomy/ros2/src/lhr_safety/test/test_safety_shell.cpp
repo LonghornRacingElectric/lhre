@@ -67,6 +67,7 @@ TEST_F(SafetyShellTest, DeclaresItsParametersAndNoOthers)
     {"max_position_std_m", defaults.max_position_std_m},
     {"max_speed_factor", defaults.max_speed_factor},
     {"geofence_radius_m", defaults.geofence_radius_m},
+    {"steer_lag_s", defaults.steer_lag_s},
     {"steer_angle_tol_rad", defaults.steer_angle_tol_rad},
     {"steer_angle_window_s", defaults.steer_angle_window_s},
     {"steer_angle_timeout_s", defaults.steer_angle_timeout_s},
@@ -107,7 +108,7 @@ TEST_F(SafetyShellTest, DeclaresItsParametersAndNoOthers)
     shell.get_parameter("rear_wheel_names").as_string_array(),
     (std::vector<std::string>{"rl", "rr"}));
   expected.insert("rear_wheel_names");
-  EXPECT_EQ(expected.size(), 30U);
+  EXPECT_EQ(expected.size(), 31U);
   std::set<std::string> declared;
   for (const auto & name : shell.list_parameters({}, 0).names) {
     // Every rclcpp and rclpy node declares these two, and every rclcpp node
@@ -147,6 +148,7 @@ TEST_F(SafetyShellTest, TakesParameterOverrides)
     {"max_position_std_m", &SafetyConfig::max_position_std_m},
     {"max_speed_factor", &SafetyConfig::max_speed_factor},
     {"geofence_radius_m", &SafetyConfig::geofence_radius_m},
+    {"steer_lag_s", &SafetyConfig::steer_lag_s},
     {"steer_angle_tol_rad", &SafetyConfig::steer_angle_tol_rad},
     {"steer_angle_window_s", &SafetyConfig::steer_angle_window_s},
     {"steer_angle_timeout_s", &SafetyConfig::steer_angle_timeout_s},
@@ -635,9 +637,9 @@ TEST_F(SafetyShellTest, RefusesALimitThatIsNotANumber)
   for (const std::string name :
        {"lidar_timeout_s", "perception_timeout_s", "odom_timeout_s", "imu_timeout_s",
         "wheel_timeout_s", "mission_timeout_s", "cmd_timeout_s", "path_timeout_s",
-        "max_position_std_m", "max_speed_factor", "geofence_radius_m", "steer_angle_tol_rad",
-        "steer_angle_window_s", "steer_angle_timeout_s", "steer_min_speed_mps",
-        "steer_yaw_rate_tol", "steer_rel_tol", "steer_window_s"}) {
+        "max_position_std_m", "max_speed_factor", "geofence_radius_m", "steer_lag_s",
+        "steer_angle_tol_rad", "steer_angle_window_s", "steer_angle_timeout_s",
+        "steer_min_speed_mps", "steer_yaw_rate_tol", "steer_rel_tol", "steer_window_s"}) {
     std::vector<rclcpp::Parameter> overrides;
     overrides.emplace_back(name, std::numeric_limits<double>::quiet_NaN());
     try {

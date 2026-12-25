@@ -1291,6 +1291,7 @@ The executable is `safety_node_cpp`, and its node name is `safety_node`.
 | `max_speed_factor` | `1.5` | Speed above this multiple of `autonomy.yml`'s top speed counts as diverged |
 | `geofence_radius_m` | `300.0` | Distance (m) from where the car armed (entered Ready) that trips the geofence. The fence only exists while armed, so a disarm drops it. Holds every legal sim course (see [lhr_safety](src/lhr_safety/README.md)) |
 | `steering_measured_topic` | `"/lhr/vehicle/steering_measured"` | Measured steering angle (`sensor_msgs/JointState`, one joint) |
+| `steer_lag_s` | `0.1` | How late (s) the steering motor may follow the command. 0 allows no delay ([why](src/lhr_safety/README.md#a-steering-motor-that-is-late)) |
 | `steer_angle_tol_rad` | `0.035` | Measured-vs-commanded steering error (rad) that counts, after the actuator's rate limit |
 | `steer_angle_window_s` | `0.2` | How long (s) that error must last before it trips |
 | `steer_angle_timeout_s` | `0.25` | Measured-angle age (s) that trips, counted from startup until the first one |

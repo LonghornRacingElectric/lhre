@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <functional>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <ostream>
 #include <stdexcept>
@@ -605,13 +606,66 @@ TEST(SafetyMonitor, ActuatorSlowerThanItsLimitTrips)
 TEST(SafetyMonitor, FrozenSteeringTripsOneWindowAfterItShows)
 {
   // Frozen at 0.1 rad while the command ramps away at 0.1 rad/s: the gap
-  // passes the tolerance at 0.35 s, then the window runs.
+  // passes the tolerance at 0.35 s. It counts when the actuator had its time to
+  // follow, and then the window runs.
+  for (const double lag : {0.0, kCfg.steer_lag_s, 0.3}) {
+    SafetyConfig cfg = kCfg;
+    cfg.steer_lag_s = lag;
+    SafetyMonitor m(cfg, 0.0);
+    const std::optional<double> trip =
+      steer_run(m, [](double t) { return 0.1 + 0.1 * t; }, [](double) { return 0.1; }, 3.0);
+    const double visible = kCfg.steer_angle_tol_rad / 0.1;
+    ASSERT_NE(trip, std::nullopt) << lag;
+    EXPECT_NEAR(*trip, visible + lag + kCfg.steer_angle_window_s, 0.05) << lag;
+  }
+}
+
+// A command that swings by 0.2 rad with a period of 3 s, and an actuator that
+// follows it exactly but late. A delay of 0.1 s is up to 0.042 rad.
+std::optional<double> late_run(double delay, double lag, double side)
+{
+  SafetyConfig cfg = kCfg;
+  cfg.steer_lag_s = lag;
+  SafetyMonitor m(cfg, 0.0);
+  const auto swing = [side](double t) {
+    return side * 0.2 * std::sin(2.0 * std::numbers::pi / 3.0 * std::max(0.0, t));
+  };
+  return steer_run(m, swing, [&](double t) { return swing(t - delay); }, 10.0);
+}
+
+TEST(SafetyMonitor, ALateActuatorTripsOnlyAboveTheAllowance)
+{
+  for (const double side : {1.0, -1.0}) {
+    EXPECT_NE(late_run(0.1, 0.0, side), std::nullopt) << "no allowance";
+    EXPECT_EQ(late_run(0.1, 0.1, side), std::nullopt);
+    // The tolerance adds 0.08 s for this command.
+    EXPECT_EQ(late_run(0.16, 0.1, side), std::nullopt);
+    EXPECT_NE(late_run(0.22, 0.1, side), std::nullopt);
+    EXPECT_EQ(late_run(0.22, 0.2, side), std::nullopt);
+  }
+}
+
+TEST(SafetyMonitor, AnActuatorAheadOfItsReferenceTrips)
+{
+  // The allowance is for the past only. The wheels lead the command by 0.3 s.
   SafetyMonitor m(kCfg, 0.0);
   const std::optional<double> trip =
-    steer_run(m, [](double t) { return 0.1 + 0.1 * t; }, [](double) { return 0.1; }, 3.0);
-  const double visible = kCfg.steer_angle_tol_rad / 0.1;
-  ASSERT_NE(trip, std::nullopt);
-  EXPECT_NEAR(*trip, visible + kCfg.steer_angle_window_s, 0.05);
+    steer_run(m, [](double t) { return 0.3 * t; }, [](double t) { return 0.3 * (t + 0.3); }, 3.0);
+  EXPECT_NE(trip, std::nullopt);
+}
+
+TEST(SafetyMonitor, AnOldAngleIsRightOnlyForTheAllowance)
+{
+  // The command steps from 0.3 rad to 0, and the wheels stay at 0.3 rad.
+  for (const double lag : {0.0, 0.1, 0.25}) {
+    SafetyConfig cfg = kCfg;
+    cfg.steer_lag_s = lag;
+    SafetyMonitor m(cfg, 0.0);
+    const std::optional<double> trip = steer_run(
+      m, [](double t) { return t < 0.99 ? 0.3 : 0.0; }, [](double) { return 0.3; }, 3.0, 0.01);
+    ASSERT_NE(trip, std::nullopt) << lag;
+    EXPECT_NEAR(*trip, 0.99 + lag + cfg.steer_angle_window_s, 0.021) << lag;
+  }
 }
 
 TEST(SafetyMonitor, LosingTheMeasuredAngleTrips)
@@ -1321,6 +1375,7 @@ TEST(SafetyMonitor, ALimitThatWouldTurnItsCheckOffIsRefused)
      .field = &SafetyConfig::max_steer_rate_rad_s,
      .infinite = true},
     {.name = "max_steer_rad", .field = &SafetyConfig::max_steer_rad, .infinite = true},
+    {.name = "steer_lag_s", .field = &SafetyConfig::steer_lag_s, .zero = true},
     {.name = "steer_angle_tol_rad", .field = &SafetyConfig::steer_angle_tol_rad, .zero = true},
     {.name = "steer_angle_window_s", .field = &SafetyConfig::steer_angle_window_s, .zero = true},
     {.name = "steer_angle_timeout_s", .field = &SafetyConfig::steer_angle_timeout_s},
@@ -1455,7 +1510,8 @@ TEST(SafetyMonitor, SteeringToTheRightIsCheckedLikeTheLeft)
   const std::optional<double> trip =
     steer_run(frozen, [](double t) { return -0.1 - 0.1 * t; }, [](double) { return -0.1; }, 3.0);
   ASSERT_NE(trip, std::nullopt);
-  EXPECT_NEAR(*trip, kCfg.steer_angle_tol_rad / 0.1 + kCfg.steer_angle_window_s, 0.05);
+  EXPECT_NEAR(
+    *trip, kCfg.steer_angle_tol_rad / 0.1 + kCfg.steer_lag_s + kCfg.steer_angle_window_s, 0.05);
 }
 
 TEST(SafetyMonitor, TheReferenceStartsWhereTheWheelsAre)
