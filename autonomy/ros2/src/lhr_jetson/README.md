@@ -183,6 +183,11 @@ is in `/lhr/safety/status`. It names one fault at a time, for example `IMU_STALE
 sensor sends. When you add a source, start it in `car.launch.py` and delete its line in
 `NO_SOURCE`.
 
+**The driver of the Mid-360 must send 10 scans each second** (`publish_freq: 10.0`), as in the
+gate. The detector looks for cones in each scan alone. At 20 scans each second, a scan has half
+of the points. In a simulation with this rate, the detector missed most of the cones in some
+laps, and the car drove slowly or did not get to `READY`.
+
 ### The values
 
 The nodes get the values of a [gate run](../../../testing/tools/gate/README.md). A parameter

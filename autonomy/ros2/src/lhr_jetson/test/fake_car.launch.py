@@ -35,10 +35,12 @@ def _car(context):
             *(part for name, value in (('init_x', x), ('init_y', y), ('init_yaw', yaw))
               for part in ('-p', f'{name}:={value}'))]),
         Node(package='lhr_sensor_sim', executable='inertial_sim'),
-        # safety_node trips after 0.3 s without a cloud, also when it is this simulator that is
-        # late. So it casts no car body, and sends small clouds at twice the rate of the sensor.
+        # The points and the scans per second are those of the sensor. The detector uses each scan
+        # alone, so with smaller scans it does not see most of the cones in some runs. safety_node
+        # trips after 0.3 s without a scan, also when it is this simulator that is late. So the
+        # simulator casts no car body.
         Node(package='lhr_lidar_sim', executable='lidar_sim', remappings=TRUTH, parameters=[{
-            'self_occlusion': 'none', 'point_rate_hz': 100000.0, 'frame_rate_hz': 20.0}]),
+            'self_occlusion': 'none', 'point_rate_hz': 200000.0, 'frame_rate_hz': 10.0}]),
     ]
 
 
