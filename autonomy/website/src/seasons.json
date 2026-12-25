@@ -1,0 +1,24 @@
+[
+  {
+    "season": "2026-27",
+    "car": "Orion",
+    "team_text": "This is the first year of driverless racing at Longhorn Racing Electric, and this is the team behind it.",
+    "road_title": "Our first season: from a simulated lap to a driverless demo in ten months.",
+    "footer": "2026-27 is our first driverless season.",
+    "road": [
+      ["done", "July 2026", "First laps in simulation"],
+      ["done", "October", "LiDAR range measured on real cones"],
+      ["done", "November", "All acceptance runs pass in simulation, on the dynamics of Orion"],
+      ["now", "December", "The full software runs on the car's computer, and perception runs on live sensors"],
+      ["next", "Early 2027", "The computer takes over steering, throttle and brakes"],
+      ["next", "April 2027", "Orion drives itself in a demo on track"]
+    ],
+    "people": [
+      {"name": "Gray Marshall", "title": "Autonomous lead, safety", "github": "GrayM8", "linkedin": "https://www.linkedin.com/in/graymarshall/", "website": "https://www.graymarshall.dev/", "photo": "https://github.com/GrayM8.png?size=144"},
+      {"name": "Celina Yang", "title": "Perception", "github": "celinayang13", "linkedin": "https://www.linkedin.com/in/cyang07", "website": "", "photo": "https://github.com/celinayang13.png?size=144"},
+      {"name": "Koa Asagami", "title": "State estimation", "github": "kokoa-beans", "linkedin": "", "website": "", "photo": "https://github.com/kokoa-beans.png?size=144"},
+      {"name": "Sol Oberoi Mahajan", "title": "Planning and control", "github": "in-sol-ence", "linkedin": "", "website": "", "photo": "https://github.com/in-sol-ence.png?size=144"},
+      {"name": "Tanush Chauhan", "title": "Simulation and infrastructure", "github": "tanushchauhan", "linkedin": "https://www.linkedin.com/in/tanushchauhan/", "website": "https://tanushchauhan.com/", "photo": "https://github.com/tanushchauhan.png?size=144"}
+    ]
+  }
+]

@@ -1,0 +1,9 @@
+{
+  // Cloudflare serves dist/ as static files. No code of ours runs there.
+  "name": "lhr-autonomous",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  }
+}

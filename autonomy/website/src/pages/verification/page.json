@@ -1,0 +1,30 @@
+{
+  "title": "How we verify the stack",
+  "menu": "Verification",
+  "summary": "The acceptance gate and its distributions, the fault matrix, mutation testing, numeric parity between Python and C++, closed loops with the real cores, five computers that agree to 13 ms, the merge queue, and four bugs that the methods found.",
+  "abstract": "We verify the driving stack in layers and choose each layer for what the others cannot see. Core tests run in closed loops and under sanitizers. Golden files hold the C++ cores to the numbers of the Python nodes that they replaced. An acceptance gate drives complete events in simulation with noisy sensors and scores each run on ten criteria, and a fault matrix breaks the running stack in 12 ways at three speeds. We then test the tests: 769 small faults, injected into the nodes one at a time, showed that a green suite had missed 338 of them. The same suite now misses 19. Changes merge through a queue that tests the exact commit that will become main, which matters more as agents write a growing share of the code.",
+  "results": [
+    ["750 of 769", "injected code faults make a test fail, 431 before"],
+    ["131 of 131", "simulated acceptance runs in five campaigns without a cone hit"],
+    ["144 of 144", "injected system faults tripped the intended check in time"],
+    ["12.6 ms", "largest spread of a 34 s lap over five computers, with the vehicle model of Gazebo"],
+    ["148", "golden records of the cores, first written by the Python nodes"]
+  ],
+  "code": [
+    ["Gate tools", "autonomy/testing/tools/gate"],
+    ["Fault tools", "autonomy/testing/tools/fault_injection"],
+    ["Parity harness", "autonomy/ros2/src/lhr_cpp/lhr_cpp/parity.py"],
+    ["Campaigns", "autonomy/testing"],
+    ["CI workflow", ".github/workflows/ci.yml"],
+    ["ADR-017", "docs/architecture/017-tests-gate-merges.md"]
+  ],
+  "refs": {
+    "demillo1978": "R. A. DeMillo, R. J. Lipton, F. G. Sayward. Hints on test data selection: Help for the practicing programmer. Computer 11(4), 1978. https://doi.org/10.1109/C-M.1978.218136",
+    "jia2011": "Y. Jia, M. Harman. An analysis and survey of the development of mutation testing. IEEE Transactions on Software Engineering 37(5), 2011. https://doi.org/10.1109/TSE.2010.62",
+    "just2014": "R. Just, D. Jalali, L. Inozemtseva, M. D. Ernst, R. Holmes, G. Fraser. Are mutants a valid substitute for real faults in software testing? FSE 2014. https://doi.org/10.1145/2635868.2635929",
+    "tsan2009": "K. Serebryany, T. Iskhodzhanov. ThreadSanitizer: Data race detection in practice. WBIA 2009. https://doi.org/10.1145/1791194.1791203",
+    "asan2012": "K. Serebryany, D. Bruening, A. Potapenko, D. Vyukov. AddressSanitizer: A fast address sanity checker. USENIX ATC 2012. https://www.usenix.org/conference/atc12/technical-sessions/presentation/serebryany",
+    "goldberg1991": "D. Goldberg. What every computer scientist should know about floating-point arithmetic. ACM Computing Surveys 23(1), 1991. https://doi.org/10.1145/103162.103163",
+    "mergequeue": "GitHub documentation. Managing a merge queue. https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue"
+  }
+}

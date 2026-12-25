@@ -1,0 +1,34 @@
+{
+  "title": "Autonomy software architecture",
+  "menu": "Architecture",
+  "summary": "The ROS 2 graph from sensors to commands, the split of every node into a ROS shell and a core without ROS, two clocks, the latency budget from scan to command, and the move from Python to C++ on a Jetson AGX Orin.",
+  "abstract": "The stack is a graph of nine ROS 2 nodes in C++ that turns LiDAR scans, stereo images, IMU samples and wheel speeds into a steering angle and a speed. Every node is a ROS shell around a core that cannot link ROS, so the same source runs on the car computer, behind four simulated plants, under sanitizers, and in a Python binding that compares it with its predecessor sample by sample. Timers and ages follow a steady clock, headers follow the system clock, and a step between the two is a detected fault. On a Jetson AGX Orin the C++ stack uses 1.35 cores where the Python stack used 3.26, takes every camera image where Python took half of them, and halves the median age of the scan behind each command on the autocross replay.",
+  "results": [
+    ["202 ms", "median age of the scan behind a command on the autocross replay, 407 ms in Python"],
+    ["1.35 cores", "for the whole stack on the Jetson AGX Orin, 3.26 in Python"],
+    ["7.2 W", "module power during the replay, 11.4 W in Python"],
+    ["101,949", "recorded steering commands compared between Python and C++, none different"],
+    ["0.02 s", "to detect a 5 s step of the system clock"]
+  ],
+  "code": [
+    ["lhr_cpp", "autonomy/ros2/src/lhr_cpp"],
+    ["lhr_safety", "autonomy/ros2/src/lhr_safety"],
+    ["lhr_vehicle", "autonomy/ros2/src/lhr_vehicle"],
+    ["vehicle files", "vehicle"],
+    ["Orin campaign", "autonomy/testing/2026-12-23-orin-cpp-stack"],
+    ["ADR-020", "docs/architecture/020-cpp-node-packages.md"]
+  ],
+  "refs": {
+    "macenski2022": "S. Macenski, T. Foote, B. Gerkey, C. Lalancette, W. Woodall. Robot Operating System 2: Design, architecture, and uses in the wild. Science Robotics 7(66), 2022. https://doi.org/10.1126/scirobotics.abm6074",
+    "qos": "ROS 2 Jazzy documentation. Quality of Service settings. https://docs.ros.org/en/jazzy/Concepts/Intermediate/About-Quality-of-Service-Settings.html",
+    "rep105": "W. Meeussen. REP 105: Coordinate frames for mobile platforms. https://www.ros.org/reps/rep-0105.html",
+    "cockburn": "A. Cockburn. Hexagonal architecture. https://alistair.cockburn.us/hexagonal-architecture/",
+    "clock": "ROS 2 design. Clock and time. https://design.ros2.org/articles/clock_and_time.html",
+    "davare2007": "A. Davare, Q. Zhu, M. Di Natale, C. Pinello, S. Kanajan, A. Sangiovanni-Vincentelli. Period optimization for hard real-time distributed automotive systems. DAC 2007, 278 to 283. https://doi.org/10.1145/1278480.1278553",
+    "bedard2022": "C. Bédard, I. Lütkebohle, M. Dagenais. ros2_tracing: Multipurpose low-overhead framework for real-time tracing of ROS 2. IEEE Robotics and Automation Letters 7(3), 2022. https://doi.org/10.1109/LRA.2022.3174346",
+    "fastdds": "eProsima Fast DDS documentation. Shared memory transport. https://fast-dds.docs.eprosima.com/en/latest/fastdds/transport/shared_memory/shared_memory.html",
+    "intra": "ROS 2 Jazzy documentation. Efficient intra-process communication. https://docs.ros.org/en/jazzy/Tutorials/Demos/Intra-Process-Communication.html",
+    "goldberg1991": "D. Goldberg. What every computer scientist should know about floating-point arithmetic. ACM Computing Surveys 23(1), 1991. https://doi.org/10.1145/103162.103163",
+    "barber1996": "C. B. Barber, D. P. Dobkin, H. Huhdanpaa. The Quickhull algorithm for convex hulls. ACM Transactions on Mathematical Software 22(4), 1996. https://doi.org/10.1145/235815.235821"
+  }
+}
