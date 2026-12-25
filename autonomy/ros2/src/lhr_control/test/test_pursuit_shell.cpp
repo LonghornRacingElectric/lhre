@@ -231,8 +231,8 @@ rclcpp::NodeOptions io_options()
   std::vector<std::string> args{"--ros-args"};
   for (const char * name :
        {"/clock", "/lhr/track/centerline", "/lhr/vehicle/odom", "/lhr/mission/status",
-        "/lhr/mission/complete", "/lhr/vehicle/cmd", "/lhr/control/lookahead",
-        "/lhr/debug/curvature", "/lhr/debug/v_cmd"}) {
+        "/lhr/mission/selected", "/lhr/mission/complete", "/lhr/vehicle/cmd",
+        "/lhr/control/lookahead", "/lhr/debug/curvature", "/lhr/debug/v_cmd"}) {
     args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
   }
   options.arguments(args);
@@ -255,6 +255,7 @@ public:
     path = peer_->create_publisher<Path>(topic("/lhr/track/centerline"), 10);
     odom = peer_->create_publisher<Odometry>(topic("/lhr/vehicle/odom"), 10);
     status = peer_->create_publisher<String>(topic("/lhr/mission/status"), 10);
+    selected = peer_->create_publisher<String>(topic("/lhr/mission/selected"), 10);
     complete = peer_->create_publisher<Bool>(topic("/lhr/mission/complete"), 10);
     clock_ = peer_->create_publisher<Clock>(topic("/clock"), rclcpp::ClockQoS());
     cmd_sub_ = peer_->create_subscription<AckermannDriveStamped>(
@@ -287,6 +288,7 @@ public:
   rclcpp::Publisher<Path>::SharedPtr path;
   rclcpp::Publisher<Odometry>::SharedPtr odom;
   rclcpp::Publisher<String>::SharedPtr status;
+  rclcpp::Publisher<String>::SharedPtr selected;
   rclcpp::Publisher<Bool>::SharedPtr complete;
   std::vector<AckermannDriveStamped> commands;
   std::vector<Marker> markers;
@@ -575,7 +577,7 @@ TEST_F(PursuitShellTest, SubscribesReliably)
   const PursuitShell shell(io_options());
   for (const char * name :
        {"/lhr/track/centerline", "/lhr/vehicle/odom", "/lhr/mission/status",
-        "/lhr/mission/complete"}) {
+        "/lhr/mission/selected", "/lhr/mission/complete"}) {
     const auto endpoints = shell.get_subscriptions_info_by_topic(topic(name));
     ASSERT_EQ(endpoints.size(), 1U) << name;
     EXPECT_EQ(endpoints[0].qos_profile().reliability(), rclcpp::ReliabilityPolicy::Reliable)

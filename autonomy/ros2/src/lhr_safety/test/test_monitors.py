@@ -392,11 +392,12 @@ def test_non_finite_command_is_a_fault():
 
 def test_fault_codes_are_stable():
     # These go on the CAN heartbeat; renumbering breaks the receiver.
-    assert [f.value for f in Fault] == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    assert [f.value for f in Fault] == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     assert [f.name for f in Fault] == [
         'NONE', 'ODOM_STALE', 'EKF_DIVERGED', 'LIDAR_STALE', 'GEOFENCE',
         'STEER_TRACKING', 'CMD_STALE', 'CMD_INVALID', 'IMU_STALE', 'WHEEL_STALE',
-        'MISSION_STALE', 'PERCEPTION_STALE', 'CLOCK_STEP', 'PATH_STALE', 'LIDAR_BLIND']
+        'MISSION_STALE', 'PERCEPTION_STALE', 'CLOCK_STEP', 'PATH_STALE', 'LIDAR_BLIND',
+        'TELEOP_SPEED']
 
 
 # --- Measured steering angle (#208) ---
@@ -974,7 +975,7 @@ LIMITS = tuple(name for name in vars(SafetyConfig)
 
 
 def test_the_limits_below_are_all_the_limits():
-    assert len(LIMITS) == 23
+    assert len(LIMITS) == 24
     assert set(NOT_NEGATIVE + NO_LIMIT_IS_INFINITE) < set(LIMITS)
 
 

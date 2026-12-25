@@ -125,6 +125,9 @@ PursuitShell::PursuitShell(
     "/lhr/mission/status", 10, [this](const String::ConstSharedPtr & msg) {
       core_.mission_status(msg->data, clock_.now().elapsed_ns);
     });
+  selected_sub_ = create_subscription<String>(
+    "/lhr/mission/selected", 10,
+    [this](const String::ConstSharedPtr & msg) { core_.mission_selected(msg->data); });
   complete_sub_ = create_subscription<Bool>(
     "/lhr/mission/complete", 10,
     [this](const Bool::ConstSharedPtr & msg) { core_.mission_complete(msg->data); });

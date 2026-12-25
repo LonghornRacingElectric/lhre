@@ -149,6 +149,8 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options, rclcpp::Clock::Sha
     .steer_yaw_rate_tol = declare_parameter("steer_yaw_rate_tol", defaults.steer_yaw_rate_tol),
     .steer_rel_tol = declare_parameter("steer_rel_tol", defaults.steer_rel_tol),
     .steer_window_s = declare_parameter("steer_window_s", defaults.steer_window_s),
+    .teleop_max_speed_mps =
+      declare_parameter("teleop_max_speed_mps", defaults.teleop_max_speed_mps),
   };
   // A tick slower than 100 ms can't trip a check within the 0.2 s the fault
   // matrix allows past its timeout, or keep heartbeat gaps under the 0.25 s
@@ -162,6 +164,12 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options, rclcpp::Clock::Sha
   constexpr double kMaxRateHz = 1000.0;
   if (!std::isfinite(rate_hz) || rate_hz < kMinRateHz || rate_hz > kMaxRateHz) {
     throw std::invalid_argument("rate_hz must be from 10 Hz to 1 kHz");
+  }
+  // pure_pursuit, and teleop_bridge on a car that has it. They never command at
+  // the same time, but DDS counts both.
+  const auto command_publishers = declare_parameter("command_publishers", std::int64_t{1});
+  if (command_publishers < 1) {
+    throw std::invalid_argument("command_publishers must be at least 1");
   }
   const double period_ns = 1.0 / rate_hz * 1e9;
   core_ = std::make_unique<SafetyCore>(config_, now_s());
@@ -198,7 +206,7 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options, rclcpp::Clock::Sha
   subscriptions_.push_back(create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
     "/lhr/vehicle/cmd", 10,
     [this](const ackermann_msgs::msg::AckermannDriveStamped & cmd) { on_command(cmd); },
-    publisher_watch_.watch("/lhr/vehicle/cmd")));
+    publisher_watch_.watch("/lhr/vehicle/cmd", static_cast<std::size_t>(command_publishers))));
   subscriptions_.push_back(create_subscription<nav_msgs::msg::Path>(
     "/lhr/track/centerline", 10,
     [this](const nav_msgs::msg::Path::ConstSharedPtr & path) { on_path(path); }));
@@ -208,6 +216,10 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options, rclcpp::Clock::Sha
   subscriptions_.push_back(create_subscription<std_msgs::msg::String>(
     "/lhr/mission/status", 10, [this](const std_msgs::msg::String & status) { on_status(status); },
     publisher_watch_.watch("/lhr/mission/status")));
+  subscriptions_.push_back(create_subscription<std_msgs::msg::String>(
+    "/lhr/mission/selected", 10, [this](const std_msgs::msg::String & mission) {
+      core_->monitor().on_selected(mission.data == "teleop");
+    }));
   subscriptions_.push_back(create_subscription<std_msgs::msg::Bool>(
     "/lhr/mission/reset", 10, [this](const std_msgs::msg::Bool & reset) { on_reset(reset); }));
 
@@ -268,7 +280,8 @@ void SafetyShell::on_wheels(const sensor_msgs::msg::JointState::ConstSharedPtr &
 
 void SafetyShell::on_command(const ackermann_msgs::msg::AckermannDriveStamped & cmd)
 {
-  core_->monitor().on_command(now_s(), static_cast<double>(cmd.drive.steering_angle));
+  core_->monitor().on_command(
+    now_s(), static_cast<double>(cmd.drive.steering_angle), static_cast<double>(cmd.drive.speed));
 }
 
 void SafetyShell::on_path(const nav_msgs::msg::Path::ConstSharedPtr & /*path*/)

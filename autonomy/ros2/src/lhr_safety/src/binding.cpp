@@ -75,7 +75,7 @@ const std::array<Field<bool>, 5> kBoolFields = {{
   {"monitor_perception", &SafetyConfig::monitor_perception},
   {"require_steer_measurement", &SafetyConfig::require_steer_measurement},
 }};
-const std::array<Field<double>, 23> kDoubleFields = {{
+const std::array<Field<double>, 24> kDoubleFields = {{
   {"wheelbase_m", &SafetyConfig::wheelbase_m},
   {"max_speed_mps", &SafetyConfig::max_speed_mps},
   {"lidar_timeout_s", &SafetyConfig::lidar_timeout_s},
@@ -99,6 +99,7 @@ const std::array<Field<double>, 23> kDoubleFields = {{
   {"steer_yaw_rate_tol", &SafetyConfig::steer_yaw_rate_tol},
   {"steer_rel_tol", &SafetyConfig::steer_rel_tol},
   {"steer_window_s", &SafetyConfig::steer_window_s},
+  {"teleop_max_speed_mps", &SafetyConfig::teleop_max_speed_mps},
 }};
 
 // Set the field called name from a Python value; false if there is none.
@@ -191,7 +192,10 @@ PYBIND11_MODULE(lhr_safety_core, m)
       "on_mission", &SafetyMonitor::on_mission, py::arg("now"), py::arg("armed"),
       py::arg("driving") = false)
     .def("on_cone_map", &SafetyMonitor::on_cone_map, py::arg("now"), py::arg("stamp"))
-    .def("on_command", &SafetyMonitor::on_command, py::arg("now"), py::arg("steering_angle"))
+    .def("on_selected", &SafetyMonitor::on_selected, py::arg("teleop"))
+    .def(
+      "on_command", &SafetyMonitor::on_command, py::arg("now"), py::arg("steering_angle"),
+      py::arg("speed") = 0.0)
     .def("on_path", &SafetyMonitor::on_path, py::arg("now"))
     .def(
       "on_odom", &SafetyMonitor::on_odom, py::arg("now"), py::arg("x"), py::arg("y"), py::arg("vx"),

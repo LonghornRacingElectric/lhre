@@ -125,6 +125,9 @@ public:
   // stamp_ns, the name does not expire.
   void mission_status(
     std::string_view status, std::optional<std::int64_t> stamp_ns = std::nullopt) noexcept;
+  // The selected mission. In "teleop" a person drives, and tick() gives no
+  // command.
+  void mission_selected(std::string_view mission) noexcept;
   // True once the mission is past its finish.
   void mission_complete(bool complete) noexcept;
   // The command for one control period, or nullopt to publish nothing. A
@@ -213,6 +216,7 @@ private:
   std::optional<std::int64_t> driving_since_ns_;
   bool hold_over_ = false;
   bool complete_ = false;
+  bool teleop_ = false;
   std::string_view non_finite_input_;
 };
 

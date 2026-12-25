@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -61,10 +62,11 @@ protected:
     return writer_->create_publisher<Bool>(topic(name), 10);
   }
 
-  rclcpp::Subscription<Bool>::SharedPtr watched(PublisherWatch & watch, const std::string & name)
+  rclcpp::Subscription<Bool>::SharedPtr watched(
+    PublisherWatch & watch, const std::string & name, std::size_t expected = 1)
   {
     return reader_->create_subscription<Bool>(
-      topic(name), 10, [](const Bool &) {}, watch.watch(topic(name)));
+      topic(name), 10, [](const Bool &) {}, watch.watch(topic(name), expected));
   }
 
   // What the reader logs while it handles its events.
@@ -106,6 +108,19 @@ TEST_F(PublisherWatchTest, WarnsForASecondPublisherAndNotForOne)
   EXPECT_NE(warning.find("[WARN]"), std::string::npos) << warning;
   EXPECT_NE(warning.find(topic("/go") + " has 2 publishers (writer, writer)"), std::string::npos)
     << warning;
+}
+
+TEST_F(PublisherWatchTest, WarnsOnlyAboveTheExpectedNumber)
+{
+  PublisherWatch watch(*reader_);
+  const auto subscription = watched(watch, "/cmd", 2);
+  const auto first = publisher("/cmd");
+  const auto second = publisher("/cmd");
+  EXPECT_EQ(log(), "");
+  const auto third = publisher("/cmd");
+  const auto warning = log();
+  EXPECT_NE(warning.find("has 3 publishers"), std::string::npos) << warning;
+  EXPECT_NE(warning.find("It must have 2."), std::string::npos) << warning;
 }
 
 TEST_F(PublisherWatchTest, RepeatsEachTenSecondsWhileTheSecondPublisherStays)

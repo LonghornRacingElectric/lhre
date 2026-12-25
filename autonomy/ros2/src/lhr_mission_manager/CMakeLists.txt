@@ -62,6 +62,9 @@ if(BUILD_TESTING)
   lhr_add_gtest(test_drive_guards
     SOURCES test/test_drive_guards.cpp
     LINK mission_core)
+  lhr_add_gtest(test_teleop_mission
+    SOURCES test/test_teleop_mission.cpp
+    LINK mission_core)
   lhr_add_gtest(test_mission_shell
     SOURCES test/test_mission_shell.cpp
     LINK mission_shell)

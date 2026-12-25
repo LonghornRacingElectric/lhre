@@ -196,7 +196,7 @@ TEST_F(MissionShellTest, RefusesAnUnknownMissionAndListsTheNames)
         std::string(error.what()),
         "Unknown mission \"" + name +
           "\", expected one of ['inspection', 'manual', 'ebs_test', 'acceleration', 'skidpad', "
-          "'autocross']");
+          "'autocross', 'teleop']");
     }
   }
 }
@@ -213,7 +213,7 @@ TEST_F(MissionShellTest, SubscribesToTheHeartbeatAndConesOnlyWhenTheyMatter)
   // can be the next one.
   const std::set<std::string> always = {
     "/lhr/mission/select",   "/lhr/mission/go",   "/lhr/mission/emergency", "/lhr/mission/reset",
-    "/lhr/track/centerline", "/lhr/vehicle/odom", "/lhr/skidpad/layout"};
+    "/lhr/track/centerline", "/lhr/vehicle/odom", "/lhr/skidpad/layout",    "/lhr/teleop/ready"};
   EXPECT_EQ(topics(MissionShell(sim_time({{"keep_lapping", true}}))), always);
   std::set<std::string> with_cones = always;
   with_cones.insert("/lhr/sensor/cones_detected");
@@ -745,6 +745,7 @@ public:
     reset = peer_->create_publisher<std_msgs::msg::Bool>(topic("/lhr/mission/reset"), 10);
     centerline = peer_->create_publisher<nav_msgs::msg::Path>(topic("/lhr/track/centerline"), 10);
     odometry = peer_->create_publisher<nav_msgs::msg::Odometry>(topic("/lhr/vehicle/odom"), 10);
+    teleop_ready = peer_->create_publisher<std_msgs::msg::Bool>(topic("/lhr/teleop/ready"), 10);
     heartbeat = peer_->create_publisher<std_msgs::msg::UInt32>(topic("/lhr/safety/heartbeat"), 10);
     layout_ = peer_->create_publisher<geometry_msgs::msg::PoseStamped>(
       topic("/lhr/skidpad/layout"), rclcpp::QoS(1).reliable().transient_local());
@@ -812,6 +813,7 @@ public:
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr reset;
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr centerline;
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odometry;
+  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr teleop_ready;
   rclcpp::Publisher<std_msgs::msg::UInt32>::SharedPtr heartbeat;
 
 private:
@@ -825,9 +827,9 @@ private:
     for (const char * name :
          {"/clock", "/lhr/mission/select", "/lhr/mission/go", "/lhr/mission/emergency",
           "/lhr/mission/reset", "/lhr/track/centerline", "/lhr/vehicle/odom",
-          "/lhr/safety/heartbeat", "/lhr/skidpad/layout", "/lhr/mission/status",
-          "/lhr/mission/selected", "/lhr/mission/complete", "/lhr/mission/hold_brake",
-          "/lhr/debug/mission_state"}) {
+          "/lhr/safety/heartbeat", "/lhr/skidpad/layout", "/lhr/teleop/ready",
+          "/lhr/mission/status", "/lhr/mission/selected", "/lhr/mission/complete",
+          "/lhr/mission/hold_brake", "/lhr/debug/mission_state"}) {
       args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
     }
     result.arguments(args);
@@ -947,6 +949,19 @@ TEST_F(MissionShellTest, ObeysTheGoEmergencyAndResetTopics)
   EXPECT_EQ(io.tick(500), kEmergency);
   io.send(*io.reset, *flag(true));
   EXPECT_EQ(io.tick(600), kOff);
+}
+
+TEST_F(MissionShellTest, TeleopStartsWithTheOperatorAndNotWithAPath)
+{
+  MissionShellIo io({{"mission", ""}, {"ready_hold_sec", 0.0}, {"auto_go", false}});
+  io.send(*io.select, std_msgs::msg::String().set__data("teleop"));
+  io.send(*io.centerline, *path(1));
+  EXPECT_EQ(io.tick(100), kOff);
+  EXPECT_EQ(io.selected, "teleop");
+  io.send(*io.teleop_ready, *flag(true));
+  EXPECT_EQ(io.tick(200), kReady);
+  io.send(*io.go, *flag(true));
+  EXPECT_EQ(io.tick(300), kDriving);
 }
 
 TEST_F(MissionShellTest, SelectsTheNextMissionFromItsTopicAndSaysWhichOneIsSelected)

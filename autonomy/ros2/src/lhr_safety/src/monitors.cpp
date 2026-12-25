@@ -4,6 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace lhr_safety
 {
@@ -51,6 +52,7 @@ SafetyConfig checked(const SafetyConfig & config)
   not_negative("steer_yaw_rate_tol", config.steer_yaw_rate_tol);
   not_negative("steer_rel_tol", config.steer_rel_tol);
   not_negative("steer_window_s", config.steer_window_s);
+  positive("teleop_max_speed_mps", config.teleop_max_speed_mps);
   return config;
 }
 
@@ -132,9 +134,20 @@ void SafetyMonitor::on_cone_map(double now, std::optional<double> stamp)
   last_cone_map_ = now;
 }
 
-void SafetyMonitor::on_command(double now, double steering_angle)
+void SafetyMonitor::on_selected(bool teleop)
+{
+  if (!mission_armed_) {
+    teleop_ = teleop;
+  }
+}
+
+void SafetyMonitor::on_command(double now, double steering_angle, double speed)
 {
   last_cmd_ = now;
+  // The message has a 32-bit speed, and the nearest one to the cap can be above
+  // it. !(a <= b) also refuses NaN.
+  const auto cap = static_cast<double>(static_cast<float>(config_.teleop_max_speed_mps));
+  too_fast_seen_ = too_fast_seen_ || (teleop_ && !(speed <= cap));
   // A NaN steering angle clamps to full lock in the actuator adapter.
   cmd_invalid_ = !std::isfinite(steering_angle);
   cmd_invalid_seen_ = cmd_invalid_seen_ || cmd_invalid_;
@@ -163,6 +176,9 @@ void SafetyMonitor::on_odom(
   const bool too_uncertain = 0.0 < config_.max_position_std_m && config_.max_position_std_m < std_m;
   diverged_ = too_uncertain || speed > config_.max_speed_factor * config_.max_speed_mps;
   diverged_seen_ = diverged_seen_ || diverged_;
+  // A car that rolls downhill or does not follow its command.
+  const double teleop_limit = config_.max_speed_factor * config_.teleop_max_speed_mps;
+  too_fast_seen_ = too_fast_seen_ || (teleop_ && speed > teleop_limit);
 
   // The fence is centred where the car arms, the way a surveyed fence is
   // anchored to the start box, not wherever the stack booted.
@@ -279,6 +295,7 @@ Fault SafetyMonitor::check(double now)
   diverged_seen_ = false;
   outside_seen_ = false;
   cmd_invalid_seen_ = false;
+  const bool too_fast = std::exchange(too_fast_seen_, false);
 
   // No age here changes with the system clock. But a step separates the
   // stamps from before it and after it, and the computers on the car from each
@@ -310,23 +327,26 @@ Fault SafetyMonitor::check(double now)
   if (cmd_invalid) {
     return Fault::CMD_INVALID;
   }
-  if (config_.monitor_lidar && age(last_lidar_, now) > config_.lidar_timeout_s) {
+  if (too_fast) {
+    return Fault::TELEOP_SPEED;
+  }
+  if (config_.monitor_lidar && !teleop_ && age(last_lidar_, now) > config_.lidar_timeout_s) {
     return Fault::LIDAR_STALE;
   }
   // The detector sends its old map again for a cloud without returns, so
   // PERCEPTION_STALE does not see this.
-  if (config_.monitor_lidar && age(last_seen_, now) > config_.lidar_timeout_s) {
+  if (config_.monitor_lidar && !teleop_ && age(last_seen_, now) > config_.lidar_timeout_s) {
     return Fault::LIDAR_BLIND;
   }
   // Before the map, because a dead planner sends no path and no stamp of its map.
-  if (age(last_path_, now) > config_.path_timeout_s) {
+  if (!teleop_ && age(last_path_, now) > config_.path_timeout_s) {
     return Fault::PATH_STALE;
   }
   // DRIVING always needs a map. Before it, a course with no cones in view is no
   // fault, and with no path the car does not get to READY. But a map that came and
   // then stopped is a fault in each state: the planner still sends its old path (#684).
   if (
-    config_.monitor_perception && (driving_ || cone_map_seen_) &&
+    config_.monitor_perception && !teleop_ && (driving_ || cone_map_seen_) &&
     perception_lag(now) > config_.perception_timeout_s) {
     return Fault::PERCEPTION_STALE;
   }

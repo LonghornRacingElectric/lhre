@@ -53,13 +53,16 @@ std::string_view state_name(State state);
 // The number /lhr/debug/mission_state plots for it.
 double state_number(State state);
 
-inline constexpr std::array<std::string_view, 6> kMissions = {
-  "inspection", "manual", "ebs_test", "acceleration", "skidpad", "autocross"};
-// The missions that may leave OFF, because the planner drives them. In manual
-// a person drives. Nothing sends the fixed motion that inspection needs or
-// plans the EBS test's run yet, so in DRIVING they would follow the cones.
-inline constexpr std::array<std::string_view, 3> kDrivenMissions = {
-  "acceleration", "skidpad", "autocross"};
+// In this mission a person drives from the pits, through teleop_bridge.
+inline constexpr std::string_view kTeleop = "teleop";
+inline constexpr std::array<std::string_view, 7> kMissions = {
+  "inspection", "manual", "ebs_test", "acceleration", "skidpad", "autocross", kTeleop};
+// The missions that may leave OFF, because the planner or teleop_bridge drives
+// them. In manual a person in the car drives. Nothing sends the fixed motion that
+// inspection needs or plans the EBS test's run yet, so in DRIVING they would
+// follow the cones.
+inline constexpr std::array<std::string_view, 4> kDrivenMissions = {
+  "acceleration", "skidpad", "autocross", kTeleop};
 
 // Acceleration finishes when the nose crosses the finish line: 75 m from
 // the start line (FSAE D.9.1) plus the 0.30 m the nose is staged behind it
@@ -173,6 +176,8 @@ public:
   void on_reset(bool data);
   // One /lhr/track/centerline, by its number of poses.
   void on_centerline(std::size_t poses);
+  // One /lhr/teleop/ready: the operator is there, with the pedal released.
+  void on_teleop_ready(bool data);
   // One /lhr/vehicle/odom; returns the notes of the skidpad count and of the
   // autocross lap. The pose and the speed are checked apart, and a non-finite
   // one keeps its last finite value (#563). A car with a good pose and a NaN
@@ -201,6 +206,9 @@ public:
   bool complete() const { return complete_; }
   bool hold_brake() const { return hold_brake_; }
   bool path_available() const { return path_available_; }
+  // Whether something can drive the selected mission now: a path, or the
+  // operator in teleop.
+  bool can_drive() const { return mission_ == kTeleop ? teleop_ready_ : path_available_; }
   // The last finite speed, or 0 before the first one.
   double current_speed() const { return current_speed_; }
   // Whether the last odometry sample was finite.
@@ -235,12 +243,13 @@ private:
   std::optional<std::int64_t> selected_ns_;    // when a message selected mission_
   State state_ = State::OFF;
   std::int64_t ready_enter_ns_ = 0;
-  std::optional<std::int64_t> no_path_since_ns_;  // in READY, the first tick without a path
+  std::optional<std::int64_t> no_path_since_ns_;  // in READY, the first tick without can_drive()
   std::int64_t last_motion_ns_ = 0;               // in DRIVING, from its first tick
   std::int64_t held_since_ns_ = 0;                // with hold_brake_, the start of the standstill
 
   // Cached inputs
   bool path_available_ = false;
+  bool teleop_ready_ = false;
   bool go_received_ = false;
   bool emergency_received_ = false;
   bool reset_received_ = false;

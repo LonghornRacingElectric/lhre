@@ -239,6 +239,8 @@ def _launch_setup(context: LaunchContext):
         mission = 'skidpad'
     elif mission == 'skidpad':
         raise RuntimeError('mission:=skidpad needs track_style:=skidpad')
+    # As on the car, the planner still runs while a person drives, and it is quiet.
+    planner_mission = 'autocross' if mission == 'teleop' else mission
     from lhr_trackgen.publish_cones import pairing_width_m
     track_width = pairing_width_m(
         track_style, float(context.launch_configurations.get('width_m', '3.5')))
@@ -632,7 +634,7 @@ def _launch_setup(context: LaunchContext):
                     LaunchConfiguration('beam_depth'), value_type=int),
                 'track_width': track_width,
                 **replay_trace_params,
-                'mission': mission,
+                'mission': planner_mission,
                 'track_width_tolerance': 1.0,
             }],
             output='screen',
@@ -662,7 +664,7 @@ def _launch_setup(context: LaunchContext):
                 'beam_depth': ParameterValue(
                     LaunchConfiguration('beam_depth'), value_type=int),
                 'track_width': track_width,
-                'mission': mission,
+                'mission': planner_mission,
                 **replay_trace_params,
             }],
             output='screen',
@@ -695,6 +697,23 @@ def _launch_setup(context: LaunchContext):
         remappings=fault_remaps.get('pure_pursuit', []),
         output='screen',
     )
+
+    # ----- Teleop (#438) -----
+    # A person drives. What sends /lhr/teleop/command is not part of this launch.
+    teleop_nodes = []
+    if mission == 'teleop':
+        teleop_nodes.append(Node(
+            package='lhr_teleop',
+            executable='teleop_bridge_cpp',
+            name='teleop_bridge',
+            parameters=[{
+                **{name: _float(f'teleop_{name}') for name in (
+                    'max_speed', 'max_accel', 'max_steer_rate', 'command_timeout_s',
+                    'max_extra_delay_s')},
+                'use_sim_time': True,
+            }],
+            output='screen',
+        ))
 
     # ----- Metrics -----
     metrics_nodes = []
@@ -840,6 +859,10 @@ def _launch_setup(context: LaunchContext):
                 'steer_yaw_rate_tol': _float('safety_steer_yaw_rate_tol'),
                 'steer_rel_tol': _float('safety_steer_rel_tol'),
                 'steer_window_s': _float('safety_steer_window_s'),
+                # One argument for both nodes: teleop_bridge keeps the cap, and this one checks it.
+                'teleop_max_speed_mps': _float('teleop_max_speed'),
+                # pure_pursuit, and teleop_bridge in its mission.
+                'command_publishers': 1 + len(teleop_nodes),
                 'use_sim_time': True,
             }],
             remappings=([('/lhr/safety/heartbeat', '/lhr/safety/heartbeat_raw')]
@@ -945,6 +968,7 @@ def _launch_setup(context: LaunchContext):
         centerline,
         mission_mgr,
         control,
+        *teleop_nodes,
         *metrics_nodes,
         *safety_nodes,
         *fault_nodes,
@@ -1158,7 +1182,9 @@ def generate_launch_description():
         DeclareLaunchArgument('max_odom_gap_sec', default_value='1.0'),
 
         # Mission
-        DeclareLaunchArgument('mission', default_value='autocross'),
+        DeclareLaunchArgument(
+            'mission', default_value='autocross',
+            description='In teleop, a person drives with /lhr/teleop/command'),
         DeclareLaunchArgument(
             'reference_closed', default_value=PythonExpression([
                 "'false' if '", LaunchConfiguration('track_style'),
@@ -1213,6 +1239,14 @@ def generate_launch_description():
         DeclareLaunchArgument('safety_steer_yaw_rate_tol', default_value='0.15'),
         DeclareLaunchArgument('safety_steer_rel_tol', default_value='0.5'),
         DeclareLaunchArgument('safety_steer_window_s', default_value='1.0'),
+        # Teleop, with mission:=teleop. The defaults match the node's.
+        DeclareLaunchArgument(
+            'teleop_max_speed', default_value='1.4',
+            description='Speed cap in m/s of teleop_bridge, and the one safety_node checks'),
+        DeclareLaunchArgument('teleop_max_accel', default_value='1.0'),
+        DeclareLaunchArgument('teleop_max_steer_rate', default_value='0.5'),
+        DeclareLaunchArgument('teleop_command_timeout_s', default_value='0.25'),
+        DeclareLaunchArgument('teleop_max_extra_delay_s', default_value='0.25'),
         # Phone e-stop on localhost, for tests of the message format (#396).
         DeclareLaunchArgument(
             'phone_estop', default_value='false', choices=['true', 'false'],

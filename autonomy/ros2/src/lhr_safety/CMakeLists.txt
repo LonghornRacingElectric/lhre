@@ -48,6 +48,9 @@ if(BUILD_TESTING)
   lhr_add_gtest(test_safety_core
     SOURCES test/test_safety_core.cpp
     LINK safety_core)
+  lhr_add_gtest(test_teleop
+    SOURCES test/test_teleop.cpp
+    LINK safety_core)
   lhr_add_gtest(test_safety_shell
     SOURCES test/test_safety_shell.cpp
     LINK safety_shell)

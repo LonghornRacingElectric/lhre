@@ -480,6 +480,19 @@ void PursuitCore::mission_status(
   }
 }
 
+void PursuitCore::mission_selected(std::string_view mission) noexcept
+{
+  const bool teleop = mission == "teleop";
+  if (teleop && !teleop_) {
+    // Forget the last command. After teleop, it says nothing about the car.
+    previous_speed_ = 0.0;
+    rolling_speed_ = 0.0;
+    resume_speed_ = 0.0;
+    last_steering_ = 0.0;
+  }
+  teleop_ = teleop;
+}
+
 void PursuitCore::mission_complete(bool complete) noexcept { complete_ = complete; }
 
 bool PursuitCore::start_hold(std::int64_t stamp_ns) noexcept
@@ -666,6 +679,10 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
 {
   const auto & c = config_;
   non_finite_input_ = {};
+  if (teleop_) {
+    // teleop_bridge commands the car (#438). Two controllers must never do it.
+    return std::nullopt;
+  }
   if (last_tick_ns_ && stamp_ns - *last_tick_ns_ > kMissionTimeoutNs) {
     resumed_ns_ = stamp_ns;
   }

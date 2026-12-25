@@ -517,19 +517,19 @@ TEST(SafetyMonitor, FaultCodesAreStable)
     Fault::NONE,       Fault::ODOM_STALE,     Fault::EKF_DIVERGED,  Fault::LIDAR_STALE,
     Fault::GEOFENCE,   Fault::STEER_TRACKING, Fault::CMD_STALE,     Fault::CMD_INVALID,
     Fault::IMU_STALE,  Fault::WHEEL_STALE,    Fault::MISSION_STALE, Fault::PERCEPTION_STALE,
-    Fault::CLOCK_STEP, Fault::PATH_STALE,     Fault::LIDAR_BLIND};
+    Fault::CLOCK_STEP, Fault::PATH_STALE,     Fault::LIDAR_BLIND,   Fault::TELEOP_SPEED};
   std::vector<int> values;
   std::vector<std::string_view> names;
   for (const Fault fault : faults) {
     values.push_back(static_cast<int>(fault));
     names.push_back(fault_name(fault));
   }
-  EXPECT_EQ(values, (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}));
+  EXPECT_EQ(values, (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}));
   EXPECT_EQ(
     names, (std::vector<std::string_view>{
              "NONE", "ODOM_STALE", "EKF_DIVERGED", "LIDAR_STALE", "GEOFENCE", "STEER_TRACKING",
              "CMD_STALE", "CMD_INVALID", "IMU_STALE", "WHEEL_STALE", "MISSION_STALE",
-             "PERCEPTION_STALE", "CLOCK_STEP", "PATH_STALE", "LIDAR_BLIND"}));
+             "PERCEPTION_STALE", "CLOCK_STEP", "PATH_STALE", "LIDAR_BLIND", "TELEOP_SPEED"}));
   // Python lists every member; here a name past the last code would be a
   // fault the list above misses.
   EXPECT_EQ(kFaultNames.size(), faults.size());
@@ -1408,7 +1408,8 @@ TEST(SafetyMonitor, ALimitThatWouldTurnItsCheckOffIsRefused)
     {.name = "steer_min_speed_mps", .field = &SafetyConfig::steer_min_speed_mps, .zero = true},
     {.name = "steer_yaw_rate_tol", .field = &SafetyConfig::steer_yaw_rate_tol, .zero = true},
     {.name = "steer_rel_tol", .field = &SafetyConfig::steer_rel_tol, .zero = true},
-    {.name = "steer_window_s", .field = &SafetyConfig::steer_window_s, .zero = true}};
+    {.name = "steer_window_s", .field = &SafetyConfig::steer_window_s, .zero = true},
+    {.name = "teleop_max_speed_mps", .field = &SafetyConfig::teleop_max_speed_mps}};
   const auto monitor = [](const Limit & limit, double value) {
     SafetyConfig config = kCfg;
     config.*limit.field = value;
