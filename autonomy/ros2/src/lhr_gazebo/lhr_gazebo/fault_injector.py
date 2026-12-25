@@ -5,7 +5,8 @@ Inject one fault into a running Gazebo stack, to test lhr_safety (#117).
 Sim only, and only started when the launch sets fault:=<kind>. A topic
 fault works by relaying: the launch remaps the producer onto an input topic
 and this node republishes it, dropping, freezing or corrupting it once the
-fault starts. A process fault kills or pauses a node instead. Either way
+fault starts. A process fault kills or pauses a node instead. A phone fault is
+done by the phone of the run (testing/tools/gate/phone_go.py). In each case
 the node publishes one event on /lhr/sim/fault at the moment the fault
 starts (and another when a timed fault ends), which the analysis measures
 from.
@@ -41,7 +42,7 @@ from std_msgs.msg import String
 
 @dataclass(frozen=True)
 class FaultKind:
-    """What one fault kind does and which safety check should catch it."""
+    """What one fault kind does and what should catch it: a safety check, or PHONE_ESTOP."""
 
     expect: str
     # Topic faults: relay in -> out. The launch remaps the producer to `src`
@@ -121,6 +122,10 @@ FAULTS = {
     'fusion_kill': FaultKind(
         'PERCEPTION_STALE', process=FUSION, sig=signal.SIGKILL,
         needs=(('perception', 'lidar'), ('enable_camera_lidar_fusion', 'true'))),
+    # A person presses STOP, or the phone goes silent (#619). The checker of the
+    # phone catches both, not safety_node.
+    'phone_stop': FaultKind('PHONE_ESTOP', needs=(('phone_estop', 'true'),)),
+    'phone_lost': FaultKind('PHONE_ESTOP', needs=(('phone_estop', 'true'),)),
 }
 
 

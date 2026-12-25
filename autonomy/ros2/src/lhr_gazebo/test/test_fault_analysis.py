@@ -109,6 +109,52 @@ def test_fault_scores_deadline_and_stop_distance_independently(
     assert row['within_pdr'] == within_pdr
 
 
+def _phone_run(case, emergency_t, safety=()):
+    """Drive at 5 m/s to the fault at 5 s, and stop in 2.5 m."""
+    commands = [(5. + i * .05, _cmd(5.)) for i in range(4)] + [(6., _cmd(0.)), (6.9, _cmd(0.))]
+    data = {
+        '/lhr/mission/status': [
+            (1., NS(data='READY')), (2., NS(data='DRIVING')),
+            (emergency_t + .05, NS(data='EMERGENCY')), (7., NS(data='EMERGENCY'))],
+        # The checker sends an emergency until the phone arms the car.
+        '/lhr/mission/emergency': [(.5, NS(data=True)), (emergency_t, NS(data=True))],
+        '/lhr/vehicle/odom_truth': [
+            (2., _odom(0., 5.)), (5., _odom(15., 5.)),
+            (6.5, _odom(17.5, 0.)), (7., _odom(17.5, 0.))],
+        '/lhr/vehicle/cmd': commands,
+        '/lhr/sim/fault': [(5., NS(data=f'start {case} PHONE_ESTOP'))],
+        '/lhr/safety/status': [(t, NS(
+            message=name, values=[NS(key='latched', value='True')])) for t, name in safety],
+    }
+    return analyze.score(data, case, 20., launch_args=('phone_estop_max_age_ms:=1000',))
+
+
+@pytest.mark.parametrize(('case', 'emergency_t', 'within', 'limit'), [
+    ('phone_stop', 5.1, 'True', '0.200'), ('phone_stop', 5.3, 'False', '0.200'),
+    ('phone_lost', 5.3, 'True', '1.200'), ('phone_lost', 6.3, 'False', '1.200')])
+def test_the_phone_stops_the_car_without_a_trip_of_safety_node(case, emergency_t, within, limit):
+    row = _phone_run(case, emergency_t)
+    assert (row['result'], row['tripped']) == ('caught', 'PHONE_ESTOP')
+    assert (row['within_trip_limit'], row['trip_limit_s']) == (within, limit)
+    assert row['trip_latency_s'] == f'{emergency_t - 5.:.3f}'
+    assert row['mission_stops'] == row['commands_stop'] == 'True'
+
+
+@pytest.mark.parametrize(('emergency_t', 'safety', 'result', 'tripped'), [
+    # safety_node sends the same emergency, but it latches in that tick.
+    (5.1, [(5.12, 'ODOM_STALE')], 'wrong_check', 'ODOM_STALE'),
+    (5.1, [(5.6, 'CMD_STALE')], 'caught', 'PHONE_ESTOP'),
+    (4., [], 'early_trip', 'PHONE_ESTOP')])
+def test_only_the_phone_counts_as_the_phone(emergency_t, safety, result, tripped):
+    row = _phone_run('phone_stop', emergency_t, safety)
+    assert (row['result'], row['tripped']) == (result, tripped)
+
+
+def test_a_phone_that_stops_nothing_is_missed():
+    # The last emergency is from before the car was armed.
+    assert _phone_run('phone_lost', 1.5)['result'] == 'missed'
+
+
 @pytest.mark.parametrize(('timeout', 'limit', 'within_time', 'allowance'), [
     ('0.1', '0.300', 'False', '4.58'),
     ('1.5', '1.700', 'True', '11.58'),

@@ -52,6 +52,12 @@ STALE_TIMERS = {
     'PATH_STALE': 'path_timeout_s',
     'PERCEPTION_STALE': 'perception_timeout_s',
 }
+# The checker of the phone catches these, and safety_node does not latch. It
+# answers a STOP at once, and a silent phone after phone_estop_max_age_ms.
+PHONE_CASES = ('phone_stop', 'phone_lost')
+PHONE_TRIP = 'PHONE_ESTOP'
+# safety_node sends its status and its emergency in one tick.
+SAME_TICK_S = 0.1
 # What safety_node runs with when a launch changes nothing.
 DEFAULTS = config_from_params({}, load_vehicle())
 # Every safety_node timer, each launched as safety_<name>. Sim v2 runs all of
@@ -159,6 +165,23 @@ def trip_limits(launch_args):
     return limits
 
 
+def phone_limit(case, launch_args):
+    """Return the time to the emergency of the phone, in seconds."""
+    if case == 'phone_stop':
+        return .2
+    # The link lives in real time. The simulation is slower, so this is the most sim time.
+    return float(dict(parse_launch_arguments(launch_args))['phone_estop_max_age_ms']) / 1000 + .2
+
+
+def phone_trip(emergencies, driving, trip):
+    """Return what stopped the car first: the phone, or a check of safety_node."""
+    first = next((t for t, m in emergencies if m.data and driving is not None and t >= driving),
+                 None)
+    if first is None or (trip is not None and trip[0] <= first + SAME_TICK_S):
+        return trip
+    return first, PHONE_TRIP
+
+
 def overrides(launch_args, extra=()):
     """Return the settings that make a run diagnostic: EXTRA, then any changed timer."""
     args = dict(parse_launch_arguments(launch_args))
@@ -188,6 +211,9 @@ def score(data, case, fence, launch_args=(), course=None):
                         for kv in m.values)), None)
     emergency = next((t for t, s in mission if s == 'EMERGENCY'), None)
     driving = next((t for t, s in mission if s == 'DRIVING'), None)
+    if case in PHONE_CASES:
+        limits[PHONE_TRIP] = phone_limit(case, launch_args)
+        trip = phone_trip(data.get('/lhr/mission/emergency', []), driving, trip)
 
     fault_t, expected = None, ''
     for t, m in data.get('/lhr/sim/fault', []):

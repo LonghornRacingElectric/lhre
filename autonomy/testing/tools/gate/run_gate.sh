@@ -95,7 +95,7 @@ TOPICS="/clock /lhr/mission/status /lhr/mission/complete /lhr/metrics/lap_comple
 TOPICS=$(recorded_topics "$TOPICS") || exit 2
 RECORD_QOS=$(record_qos) || exit 2
 
-REC='' LAUNCH='' WATCH='' PHONE='' PHONE_KEYS=''
+REC='' LAUNCH='' WATCH=''
 
 cleanup() {
     # [x] keeps pkill -f from matching this script's own command line.
@@ -119,11 +119,8 @@ stop_run() {  # the watcher, then the launch, then the recorder, then the phone
     [ -n "$WATCH" ] && kill -TERM "$WATCH" 2>/dev/null && wait "$WATCH" 2>/dev/null
     [ -n "$LAUNCH" ] && kill -TERM "$LAUNCH" 2>/dev/null && wait "$LAUNCH" 2>/dev/null
     [ -n "$REC" ] && kill -TERM "$REC" 2>/dev/null && wait "$REC" 2>/dev/null
-    # Last: without the phone, a car that still runs stops with an emergency,
-    # and that would be in the bag.
-    [ -n "$PHONE" ] && kill -TERM "$PHONE" 2>/dev/null && wait "$PHONE" 2>/dev/null
-    [ -n "$PHONE_KEYS" ] && rm -rf "$PHONE_KEYS"
-    REC='' LAUNCH='' WATCH='' PHONE='' PHONE_KEYS=''
+    stop_phone
+    REC='' LAUNCH='' WATCH=''
 }
 
 on_signal() {
@@ -161,19 +158,10 @@ one_run() {  # id [launch args...]
         echo "$id was cut short last time, moved aside and rerunning" >&2
     fi
     mkdir -p "$dir"
-    local phone_args=()
-    if [[ " $* " == *" phone_estop:=true "* ]]; then
-        # A key for this run only. Each run on a machine has its own ROS
-        # domain, so the domain gives each phone its own port too.
-        local port=$((47396 + ${ROS_DOMAIN_ID:-0}))
-        PHONE_KEYS=$(mktemp -d) || return 1
-        ros2 run lhr_phone_estop phone_estop_sender new-key "$PHONE_KEYS" gate > "$dir/phone.log" 2>&1
-        phone_args=("phone_estop_keys:=$PHONE_KEYS/phones.txt" "phone_estop_port:=$port"
-            "phone_estop_log:=$dir/phone_estop.jsonl")
-    fi
+    new_phone "$dir/" "$@" || return 1
     local launch_cmd=(ros2 launch lhr_gazebo gazebo_demo.launch.py
         gui:=false output_csv:="$dir/metrics.csv"
-        ${world:+"world:=$world"} $EXTRA "$@" "${phone_args[@]}")
+        ${world:+"world:=$world"} $EXTRA "$@" "${PHONE_ARGS[@]}")
     ros2 bag record -s mcap -o "$dir/bag" --qos-profile-overrides-path "$RECORD_QOS" \
         --topics $TOPICS > "$dir/record.log" 2>&1 &
     REC=$!
@@ -181,10 +169,7 @@ one_run() {  # id [launch args...]
     # launch is stopped with TERM, which it handles the same way.
     "${launch_cmd[@]}" > "$dir/launch.log" 2>&1 &
     LAUNCH=$!
-    if [ "${#phone_args[@]}" != 0 ]; then
-        python3 "$HERE/phone_go.py" "$PHONE_KEYS" gate "$port" >> "$dir/phone.log" 2>&1 &
-        PHONE=$!
-    fi
+    start_phone
     # The watcher ends the run in sim time, once the car has had time to
     # stop on the recording, and writes why to end.txt for the scorer.
     python3 "$HERE/watch_run.py" --cap "$RUN_S" --settle "$SETTLE_S" \

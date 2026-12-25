@@ -1,5 +1,5 @@
 """
-One lap of the gate starts with the go of the phone e-stop (#619).
+The phone e-stop starts one lap of the gate, and stops the car in two fault cases (#619).
 
 All other runs start by themselves with auto_go, and the car never does that.
 """
@@ -9,8 +9,9 @@ from itertools import islice
 import os
 import subprocess
 
+from lhr_gazebo.fault_injector import FAULTS
 import pytest
-from test_gate_runner import runner_env, runner_prefix, TOOLS
+from test_gate_runner import fault_prefix, runner_env, runner_prefix, TOOLS
 
 
 def _load(name):
@@ -34,7 +35,7 @@ def planned(tmp_path, **settings):
 
 def test_the_go_waits_for_five_seconds_in_ready():
     ready = [0.0]
-    steps = phone_go.steps(lambda: ready[0])
+    steps = phone_go.steps(lambda: ready[0], lambda: '')
     assert list(islice(steps, 3)) == [('until', 'can-arm'), ('arm', None), None]
     ready[0] = 4.99
     assert next(steps) is None
@@ -43,6 +44,23 @@ def test_the_go_waits_for_five_seconds_in_ready():
     # It holds the car, also when the car is not READY now.
     ready[0] = 0.0
     assert list(islice(steps, 100)) == [None] * 100
+
+
+@pytest.mark.parametrize('kind, end', [
+    ('phone_stop', [('stop', None), None, None]),  # and it stays on the link
+    ('phone_lost', []),                            # and no packet says so
+    ('ekf_kill', [None, None, None])])
+def test_the_phone_does_its_fault_when_the_injector_says_so(kind, end):
+    fault = phone_go.Fault()
+    steps = phone_go.steps(lambda: 5.0, lambda: fault.kind)
+    assert [*islice(steps, 6)][-3:] == [('go', None), None, None]
+    fault.on_event(f'start {kind} X')
+    assert [*islice(steps, 3)] == end
+
+
+def test_the_injector_knows_the_faults_of_the_phone():
+    assert {phone_go.STOP, phone_go.LOST} == {
+        kind for kind, fault in FAULTS.items() if fault.expect == 'PHONE_ESTOP'}
 
 
 def test_the_time_in_ready_starts_again_after_a_break():
@@ -132,3 +150,35 @@ def test_the_lap_of_the_phone_is_a_gate_run(tmp_path, style):
     assert {key: row[key] for key in ('kind', 'event', 'track_style', 'seed', 'outcome')} == {
         'kind': 'gate', 'event': 'autocross', 'track_style': style, 'seed': '3',
         'outcome': 'missing'}
+
+
+@pytest.mark.parametrize('kind', ['phone_stop', 'phone_lost'])
+def test_the_phone_gives_the_go_in_its_fault_cases(tmp_path, kind):
+    result = subprocess.run(
+        ['bash', '-c', fault_prefix() + '\nchecked_plan'],
+        env=runner_env(tmp_path, CASES=kind, SPEEDS='5', REPEATS='1', CLEAN_SEEDS=''),
+        text=True, capture_output=True, check=True)
+    (line,) = result.stdout.splitlines()
+    # The last value of an argument counts, as in ros2 launch.
+    args = dict(arg.split(':=', 1) for arg in line.split()[6:])
+    assert (args['fault'], args['auto_go'], args['phone_estop']) == (kind, 'false', 'true')
+    assert float(args['fault_min_speed_mps']) == pytest.approx(4.6)
+
+
+def test_the_fault_runner_ends_the_phone_after_the_recording(tmp_path):
+    stubs = STUBS + """
+setsid() { "$@"; }
+stop_launch() { kill -TERM "$1"; wait "$1"; }
+one_run phone_stop_v5_r1 phone_stop oval 1 5 60 phone_estop:=true
+"""
+    subprocess.run(
+        ['bash', '-c', fault_prefix() + stubs], env=runner_env(tmp_path, ROS_DOMAIN_ID='12'),
+        text=True, capture_output=True, check=True, timeout=60)
+    keys = (tmp_path / 'keys.txt').read_text().strip()
+    args = (tmp_path / 'bags/phone_stop_v5_r1.args.txt').read_text().splitlines()
+    assert {f'phone_estop_keys:={keys}/phones.txt', 'phone_estop_port:=47408',
+            f'phone_estop_log:={tmp_path}/bags/phone_stop_v5_r1.phone_estop.jsonl'} <= set(args)
+    assert (tmp_path / 'phone.txt').read_text().split() == ['phone', keys, 'gate', '47408']
+    assert (tmp_path / 'order.txt').read_text().splitlines() == [
+        'launch ends', 'bag ends', 'phone ends']
+    assert not os.path.exists(keys)
