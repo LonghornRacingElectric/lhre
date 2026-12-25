@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 
+import domain_coordinator
 from lhr_jetson import shm_clean
 import pytest
 
@@ -59,24 +60,26 @@ def files_in_shm():
             if not file.name.endswith(('_mutex', '_el'))}
 
 
+def file_id(path):
+    """Return what identifies an open file or a file in a folder, or None if it is gone."""
+    with contextlib.suppress(FileNotFoundError):
+        stat = path.stat()
+        return stat.st_dev, stat.st_ino
+
+
 class Node:
-    """A process that publishes to itself, and the files that it made in /dev/shm."""
+    """A process that publishes to itself, and its own files in /dev/shm."""
 
     def __init__(self):
-        before = files_in_shm()
         self.process = subprocess.Popen(
             [sys.executable, '-c', NODE], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             text=True)
         assert self.hears('hello')
-        # Its locks show which of the new files are its own.
+        # Its locks show which files are its own. Other tests make and delete files at the
+        # same time.
+        opened = {file_id(fd) for fd in Path(f'/proc/{self.process.pid}/fd').iterdir()} - {None}
         self.files = {name: inode for name, inode in files_in_shm().items()
-                      if before.get(name) != inode and self.owns(name)}
-
-    def owns(self, name):
-        lock = SHM / f'{name}_el'
-        return lock.exists() and any(
-            os.path.samefile(fd, lock) for fd in Path(f'/proc/{self.process.pid}/fd').iterdir()
-            if fd.exists())
+                      if file_id(SHM / f'{name}_el') in opened}
 
     def hears(self, word):
         self.process.stdin.write(f'{word}\n')
@@ -102,11 +105,14 @@ def start_node(monkeypatch, tmp_path):
         nodes.append(Node())
         return nodes[-1]
 
-    yield start
-    for node in nodes:
-        node.close()
-        for name in node.left():
-            (SHM / name).unlink()
+    # In a domain of their own, no other test shares their ports.
+    with domain_coordinator.domain_id() as domain:
+        monkeypatch.setenv('ROS_DOMAIN_ID', str(domain))
+        yield start
+        for node in nodes:
+            node.close()
+            for name in node.left():
+                (SHM / name).unlink()
 
 
 def test_a_clean_takes_the_files_of_a_killed_node_and_no_others(start_node):
