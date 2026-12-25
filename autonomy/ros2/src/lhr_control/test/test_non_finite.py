@@ -118,6 +118,8 @@ def test_the_mission_gate_still_stops_the_car():
     assert stop.target is None
     assert core.non_finite_input == ''
     core.mission_status('DRIVING')
+    # The stop of the first 3 s in DRIVING reads no pose either.
+    assert drive(core.tick(-3_000_000_000)) == (0.0, 0.0)
     assert core.tick(0) is None
     assert core.non_finite_input == 'odom'
 

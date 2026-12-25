@@ -19,6 +19,7 @@
 
 #include "lhr_camera_lidar_fusion/fusion_shell.hpp"
 #include "lhr_cpp/test_clock.hpp"
+#include "lhr_cpp/test_parameters.hpp"
 
 // The log throttles read the system clock through a function of librcutils. The definition in the
 // test program replaces it, so a test can move the clock on and does not have to wait.
@@ -568,6 +569,12 @@ TEST_F(FusionShellTest, AMapWithAStampInTheFutureIsStillAMap)
   observe(shell, 11);
   EXPECT_EQ(shell.core().last_map_stamp(), 11'000'000'000);
   EXPECT_EQ(shell.core().processed_stamp(), 11'000'000'000);
+}
+
+TEST_F(FusionShellTest, NoParameterChangesWhileTheNodeRuns)
+{
+  FusionShell shell(rclcpp::NodeOptions{});
+  EXPECT_EQ(lhr_cpp::changeable_parameters(shell), std::vector<std::string>{});
 }
 
 TEST_F(FusionShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)

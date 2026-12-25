@@ -14,6 +14,7 @@
 #include <vector>
 #include <visualization_msgs/msg/marker_array.hpp>
 
+#include "lhr_cpp/fixed_parameters.hpp"
 #include "lhr_cpp/node_clock.hpp"
 #include "lhr_skidpad_planner/skidpad_core.hpp"
 
@@ -50,6 +51,7 @@ private:
   void report();
 
   lhr_cpp::NodeClock clock_;
+  lhr_cpp::FixedParameters fixed_parameters_{*this};
   const bool trace_replay_lineage_;
   int64_t layout_map_stamp_ns_ = 0;
   std::unique_ptr<SkidpadCore> core_;

@@ -17,6 +17,7 @@
 #include <vector>
 #include <visualization_msgs/msg/marker_array.hpp>
 
+#include "lhr_cpp/fixed_parameters.hpp"
 #include "lhr_cpp/node_clock.hpp"
 #include "lhr_lidar_cone_detector/detector.hpp"
 
@@ -77,6 +78,7 @@ private:
   void announce_clear(const char * reason);
 
   lhr_cpp::NodeClock clock_;
+  lhr_cpp::FixedParameters fixed_parameters_{*this};
   Eigen::Isometry3d configured_mount_ = Eigen::Isometry3d::Identity();
   DetectorCore core_;
   const bool trace_replay_lineage_;

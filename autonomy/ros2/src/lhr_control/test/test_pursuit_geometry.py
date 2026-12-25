@@ -226,4 +226,5 @@ def test_non_driving_mission_stops_and_resets_acceleration_history(status):
     assert drive.speed == drive.steering_angle == 0.
     assert controller.previous_speed == 0.
     controller.mission_status('DRIVING')
+    controller.tick(-3_000_000_000)  # The car stands still for the first 3 s.
     assert command(controller).speed == pytest.approx(config.max_accel / config.control_hz)

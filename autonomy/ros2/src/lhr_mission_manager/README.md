@@ -233,17 +233,17 @@ clock, so 5 s of `/clock` can be 20 s of wall time. A program that counts 5 s
 of wall time and then sends one go is too early there. Set
 `ready_hold_sec:=0.0` for such a run.
 
-**Not done yet.** The rules also want the car to stand still for the first 3 s
-of DRIVING (DD.3.2.3,
+**After the go, the car stands still for 3 s** (DD.3.2.3,
 [#608](https://github.com/LonghornRacingElectric/lhre/issues/608)). The state
-is DRIVING in that time, so `pure_pursuit` must hold the car. Today it
-commands a speed on its first tick in DRIVING.
+is DRIVING in that time, so
+[`pure_pursuit` holds the car](../lhr_control/README.md#the-first-3-s-of-driving).
 
 ### Standstill in DRIVING
 
 The rules give a car 30 s to start after the go (DD.3.2.4), and 30 s to
-continue after a stop (DD.3.3.1). `pure_pursuit` waits with no limit: it
-stops when the path ends and drives again when a path comes back. So a car
+continue after a stop (DD.3.3.1). The first 3 s after the go, when the car
+[must stand still](#go), are a part of the 30 s. `pure_pursuit` waits with no
+limit: it stops when the path ends and drives again when a path comes back. So a car
 that stood for some minutes could start while people walk to it.
 
 After 30 s with no motion, the manager goes from DRIVING to EMERGENCY, and
@@ -262,7 +262,8 @@ the brake. Only a reset, a new READY hold and a new go start the car again.
   would arm again with no reset.
 - **The limit is a constant**, because it comes from the rules. In 85 recorded
   Gazebo runs that finished, the car moved 1.22 s or less after DRIVING began,
-  and no stop was longer than 0.05 s.
+  and no stop was longer than 0.05 s. Those runs had no 3 s after the go, so
+  the car now moves about 3 s later.
 
 On stands, the wheel speed must show the motion, or the run ends after 30 s.
 

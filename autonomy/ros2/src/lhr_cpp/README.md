@@ -105,6 +105,32 @@ lhr_cpp::set_test_clock(*shell.get_clock(), 100'000'000'000);  // the system clo
 `first_timer_follows` checks that the first timer of a node ignores a step of
 the system clock. Add that check for each new node with a timer.
 
+## Fixed parameters
+
+A shell reads its parameters only in its constructor. ROS does not know this:
+`ros2 param set` reported success and `ros2 param get` gave the new value, but
+the node kept the old one
+([#620](https://github.com/LonghornRacingElectric/lhre/issues/620)). A person
+could then believe that the speed limit or the geofence changed.
+
+So each shell has this member (`lhr_cpp/fixed_parameters.hpp`):
+
+```cpp
+lhr_cpp::FixedParameters fixed_parameters_{*this};
+```
+
+The node then refuses each new value. The command prints `Setting parameter
+failed` and "restart the node to change it", but its exit code is still 0.
+Give the value at the start: as a launch argument, in a parameter file or with
+`-p`. The same value again passes, because it changes nothing.
+
+Add the member to each new shell, and this test
+(`lhr_cpp/test_parameters.hpp`). It tries to change each parameter of the node:
+
+```cpp
+EXPECT_EQ(lhr_cpp::changeable_parameters(shell), std::vector<std::string>{});
+```
+
 ## Lint
 
 Autonomy C++ has one style and one set of static checks
