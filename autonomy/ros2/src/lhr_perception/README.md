@@ -475,7 +475,7 @@ steps.
 The relief costs about 1.2 ms for each scan on a desktop PC: 0.8 ms before
 and 2.0 ms now for a whole scan of 16,800 points on flat ground. On a rise of
 3 % with the node defaults, the scan takes 2.0 ms and not 3.1 ms, because
-there are no false clusters. We did not measure it on jet-sone.
+there are no false clusters. We did not measure it on the Orin.
 
 ### The record of each scan
 
