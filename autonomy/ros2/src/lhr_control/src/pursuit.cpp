@@ -482,15 +482,7 @@ void PursuitCore::mission_status(
 
 void PursuitCore::mission_selected(std::string_view mission) noexcept
 {
-  const bool teleop = mission == "teleop";
-  if (teleop && !teleop_) {
-    // Forget the last command. After teleop, it says nothing about the car.
-    previous_speed_ = 0.0;
-    rolling_speed_ = 0.0;
-    resume_speed_ = 0.0;
-    last_steering_ = 0.0;
-  }
-  teleop_ = teleop;
+  teleop_ = mission == "teleop";
 }
 
 void PursuitCore::mission_complete(bool complete) noexcept { complete_ = complete; }

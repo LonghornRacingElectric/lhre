@@ -428,7 +428,9 @@ def test_a_person_drives_in_teleop_and_then_the_car_drives(watch):
     watch.go.publish(Bool(data=True))
     watch.wait(lambda: watch.state() == 'DRIVING', 5)
 
-    # The operator wants 8 m/s and gets the cap.
+    # The bridge must see the released pedal after the go. Then the operator wants 8 m/s and
+    # gets the cap.
+    watch.spin(0.5)
     watch.pedal = 8.0
     watch.wait(lambda: watch.commands[-1][1] > 1.39, 5)
     watch.spin(2)

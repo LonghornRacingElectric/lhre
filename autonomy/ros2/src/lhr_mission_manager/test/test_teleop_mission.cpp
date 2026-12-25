@@ -124,6 +124,19 @@ TEST_F(Teleop, AnOperatorWhoLeavesEndsReadyAndNotAGo)
   EXPECT_EQ(step().state, State::READY);
 }
 
+TEST_F(Teleop, AGoWaitsAMomentForTheOperatorAlsoWithAPath)
+{
+  core.on_centerline(100);
+  core.on_teleop_ready(true);
+  step();
+  ASSERT_EQ(step().state, State::READY);
+  core.on_teleop_ready(false);
+  core.on_go(true);
+  ASSERT_EQ(step().state, State::READY);
+  core.on_teleop_ready(true);
+  EXPECT_EQ(step().state, State::DRIVING);
+}
+
 TEST_F(Teleop, APressedPedalDoesNotEndTheDrive)
 {
   drive();

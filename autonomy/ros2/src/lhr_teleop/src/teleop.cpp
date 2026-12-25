@@ -150,10 +150,8 @@ TeleopTick TeleopCore::tick(std::int64_t now_ns)
 void TeleopCore::forget_operator()
 {
   wanted_ns_.reset();
-  late_ns_.reset();
   newest_stamp_ns_.reset();
   least_delay_ns_.reset();
-  last_tick_ns_.reset();
   released_ = false;
 }
 

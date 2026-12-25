@@ -146,7 +146,9 @@ TEST_F(Teleop, APedalThatIsDownAtTheGoDoesNotMoveTheCar)
     EXPECT_EQ(step(1.0).command->speed, 0.0);
     EXPECT_EQ(last.state, TeleopState::RELEASE_PEDAL);
   }
-  step(0.0);
+  step(std::nextafter(kReleasedMps, 1.0));
+  EXPECT_EQ(step(1.0).command->speed, 0.0);
+  step(kReleasedMps);
   EXPECT_GT(step(1.0).command->speed, 0.0);
   EXPECT_EQ(last.state, TeleopState::DRIVING);
 }
