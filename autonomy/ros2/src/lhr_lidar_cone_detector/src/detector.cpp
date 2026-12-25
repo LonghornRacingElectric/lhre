@@ -255,7 +255,7 @@ int DetectorCore::process(
     relief_.fit(
       base_, heights_, sensor[0], sensor[1],
       {config_.car_x_min, config_.car_x_max, config_.car_half_width},
-      ground.valid() ? 1 : kFewestCells);
+      last_ground->valid() ? 1 : kFewestCells);
     last_relief = relief_.peak();
   }
   map_to_base_ = base_to_map.inverse();
