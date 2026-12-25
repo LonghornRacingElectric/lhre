@@ -740,9 +740,13 @@ Map positions and IDs are preserved. For projection only, the planar map's
 z-coordinate is raised by `sample_height_m`, initially half a small simulated
 cone's height. This is an assumption, not a LiDAR-measured cone centroid.
 Points behind the camera, outside the image, or beyond the 3D range gate are
-excluded. Expanded color-region boxes must match one cone each, and each cone
-must match exactly one box. Competing matches remain unclassified; boxes are
-approximate associations and can still cover unrelated pixels or objects.
+excluded. A stripe divides a cone into two or three color regions, so a cone can
+match more than one expanded color-region box. All its boxes must have one color,
+each box must match no other cone, and together they must not be wider than a
+cone at that distance. Other matches remain unclassified; boxes are
+approximate associations and can still cover unrelated pixels or objects. The
+[fusion README](../lhr_camera_lidar_fusion/README.md#where-the-parts-live) has
+the details.
 
 The last five accepted votes per ID confirm a color after three agreeing
 observations with at least 70% support. Distinct increasing image timestamps
@@ -792,7 +796,7 @@ and minimum area reuse the classifier parameters and `cone_color_*` arguments
 above, even when its debug node is off. Settings are read at startup.
 
 Pure tests cover projection, axes, mount transforms, pixel/range boundaries,
-unique matching, HSV overrides, vote correction, and ID generations. ROS tests
+association, HSV overrides, vote correction, and ID generations. ROS tests
 cover stamped TF/retries, calibration pairing, map age, malformed snapshots,
 marker transitions, reset, bounded queues, and late subscribers; launch tests
 evaluate defaults/overrides through node startup in truth/EKF modes. ROS launch/startup and image-to-planner integration checks run in the

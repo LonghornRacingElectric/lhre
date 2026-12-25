@@ -41,6 +41,21 @@ timer period is `1 / process_hz`.
   `ImageView` into the message bytes and keeps the message pointer as its
   owner. Nothing copies the image before segmentation, so the shell can share
   a container with the ZED wrapper (#381).
+- **Association.** The core projects one point on the axis of each cone, at
+  `sample_height_m`. The point matches each color region with a bounding box,
+  grown by `pixel_margin`, that holds it. A stripe divides the color of a small
+  cone into two regions, and the two stripes of a large cone make three
+  regions. Near the car, one point matches all of them
+  ([#616](https://github.com/LonghornRacingElectric/lhre/issues/616)). A cone
+  gets a color only under these conditions:
+  - All its regions have the same color.
+  - No other cone matches one of these regions. So cones of one color that
+    touch in the image stay unknown, because the core cannot tell if one of
+    them has another color.
+  - Together, the regions are not wider than a cone at that distance, plus
+    `pixel_margin`. The limit is `kMaxConeWidthM`, 0.403 m, the diagonal of the
+    base of a large cone. It refuses wide regions, for example shadows that
+    look blue in low sun.
 - **Markers.** The shell keeps the last map that the core accepted. It
   builds each output marker as a copy of that source marker, with the
   namespace and color that the core chose and a zero lifetime. Then it puts a
@@ -147,9 +162,14 @@ and missed about 8% of the maps.
 ## Tests
 
 - `test_geometry` (gtest) covers projection limits, the range in three
-  dimensions, every calibration rejection, half-open association bounds, every
-  settings rejection and its order, `math.dist` and the exact age checks, vote
-  windows, ties, ID reuse and the camera age limit.
+  dimensions, every calibration rejection, half-open association bounds, the
+  regions of a striped cone, regions that are too wide or hold another cone,
+  every settings rejection and its order, `math.dist` and the exact age checks,
+  vote windows, ties, ID reuse and the camera age limit.
+- `test_striped_cones` (gtest) draws the four kinds of cones with their stripes
+  as the car's camera sees them. Each cone must get its color at each distance
+  from 3 m to 14.5 m, in steps of 0.5 m. Farther away, the largest region of a
+  small cone can have fewer pixels than `min_region_area`.
 - `test_fusion_core` (gtest) covers the queue limits and pruning, malformed
   and duplicate maps, NaN and infinite cones, the resets on `DELETEALL`, an
   empty map, map time reversal and clock reversal, stale and future maps, late
