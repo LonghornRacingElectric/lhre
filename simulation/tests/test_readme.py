@@ -83,6 +83,7 @@ def test_says_if_the_answer_is_the_first_the_same_or_changed(study):
         ("readme.json#items/5", "no value"),
         ("nothere.json#gain", "does not exist"),
         ("nothere.md", "does not exist"),
+        ("readme.json#law|.1f", "format"),
     ],
 )
 def test_null_nan_or_missing_value_stops_the_fill(study, marker, words):

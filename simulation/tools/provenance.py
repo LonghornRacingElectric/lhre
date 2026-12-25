@@ -42,7 +42,7 @@ def _location(path: Path, layout: Layout) -> tuple[str, str]:
     return absolute.as_posix(), "external"
 
 
-def _repo(repo: Path | None, env: Mapping[str, str], fallback: str | None) -> dict:
+def _repo(repo: Path | None, env: Mapping[str, str], fallback: str) -> dict:
     try:
         if repo is None:
             raise GitUnavailable("BobSim .gitmodules names no BobLib submodule")
@@ -53,12 +53,12 @@ def _repo(repo: Path | None, env: Mapping[str, str], fallback: str | None) -> di
             "source": "git",
         }
     except GitUnavailable as error:
-        sha = env.get(fallback) if fallback else None
+        sha = env.get(fallback)
         return {"sha": sha or None, "dirty": None, "source": f"env:{fallback}" if sha else None, "error": str(error)}
 
 
 def _boblib(layout: Layout, env: Mapping[str, str]) -> dict:
-    record = _repo(layout.boblib, env, None)
+    record = _repo(layout.boblib, env, "BOBLIB_SHA")
     try:
         name = layout.boblib.relative_to(layout.bobsim).as_posix()
         record["gitlink"] = git(git_root(layout.bobsim), "rev-parse", f"HEAD:{name}").strip()
@@ -160,6 +160,14 @@ def main(argv: list[str] | None = None, layout: Layout | None = None) -> int:
     if failures and os.environ.get("LHRE_REQUIRE_GIT") == "1":
         print("provenance.py: LHRE_REQUIRE_GIT=1, but git cannot read these repositories:", file=sys.stderr)
         print("\n".join(failures), file=sys.stderr)
+        return 1
+    unknown = [name for name in GIT_REPOS if not record[name]["sha"]]
+    if unknown:
+        print(
+            f"provenance.py: no commit for {', '.join(unknown)}. A record must name the versions that it ran on. "
+            f"Check that git can read them, or set {', '.join(f'{name.upper()}_SHA' for name in unknown)}.",
+            file=sys.stderr,
+        )
         return 1
     for warning in _bundle_warnings(record["bundle"]):
         print(f"provenance.py: warning: {warning}", file=sys.stderr)
