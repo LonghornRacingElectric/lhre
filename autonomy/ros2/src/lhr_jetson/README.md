@@ -127,7 +127,7 @@ when the car has been READY for 5 s, because the
 
 ```bash
 source scripts/car_env.sh   # from ros2/, once in each shell
-ros2 topic pub --once /lhr/mission/go std_msgs/msg/Bool "{data: true}"
+ros2 run lhr_mission_manager mission_command go
 ```
 
 The shell also gets the [DDS profile](../lhr_vehicle/README.md#dds-profile). A tool without it can

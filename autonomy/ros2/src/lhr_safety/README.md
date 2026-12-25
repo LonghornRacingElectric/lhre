@@ -287,11 +287,12 @@ messages and publishes the result.
   centred where the car last armed, so a car more than
   `geofence_radius_m` from there could never arm again until `safety_node`
   restarted.
-- Both nodes subscribe to the reset, so publish it with `-w 2`, or one of them
-  may miss it:
+- Both nodes subscribe to the reset. This command sends it until the mission has left
+  `EMERGENCY` and `safety_node` holds no trip
+  ([how](../lhr_mission_manager/README.md#commands-from-a-shell)):
 
 ```bash
-ros2 topic pub --once -w 2 /lhr/mission/reset std_msgs/msg/Bool "{data: true}"
+ros2 run lhr_mission_manager mission_command reset
 ```
 
 ## Second publisher

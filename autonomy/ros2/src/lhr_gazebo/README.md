@@ -835,10 +835,11 @@ link, the mission needs its own reset. Send this, then arm, and press Go when
 the car is ready:
 
 ```bash
-ros2 topic pub --once -w 2 /lhr/mission/reset std_msgs/msg/Bool "{data: true}"
+ros2 run lhr_mission_manager mission_command reset
 ```
 
-`-w 2` waits for both nodes that listen, `mission_manager` and `safety_node`.
+It sends until `mission_manager` and `safety_node` both have the reset
+([how](../lhr_mission_manager/README.md#commands-from-a-shell)).
 Arm does not send the reset, because that would also clear a trip of
 `safety_node`.
 
