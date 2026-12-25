@@ -1,7 +1,7 @@
 # front-ackermann
 
 - **Question:** <!-- out:readme.json#question -->Is pro-Ackermann or anti-Ackermann steering better for the 2027 car, and which laws stay good when the inputs we do not trust change?<!-- /out -->
-- **Answer:** <!-- out:readme.json#answer -->Pro-Ackermann<!-- /out -->. These laws stay good: <!-- out:readme.json#robust_laws -->+50%, +75%, Front V34<!-- /out -->
+- **Answer:** <!-- out:readme.json#answer -->Pro-Ackermann. These laws stay good: +50%, +75%, Front V34<!-- /out -->
 - **Date:** <!-- out:provenance.json#utc|.10 -->2026-10-11<!-- /out -->
 - **Ran on:** Orion with the Front V34 front and the 2027 mass estimate (`vehicle.yml` <!-- out:provenance.json#vehicle/sha256|.12 -->3ab02bbf3e57<!-- /out -->), BobSim <!-- out:provenance.json#bobsim/sha|.12 -->4da577af1b04<!-- /out -->, BobLib <!-- out:provenance.json#boblib/sha|.12 -->2777aa57be4c<!-- /out --> (the pin of that BobSim)
 - **Checks passed:** <!-- out:readme.json#checks -->no envelope has a gap at a design radius; every lap converges; a lap on an 8 m circle takes the time of a hand calculation<!-- /out -->
@@ -10,8 +10,9 @@
 corner solver and other modules that this study uses
 ([the changes](../../docs/bobsim.md#what-changed-in-bobsim-from-4da577a-to-fe03bab)).
 The study did not run again on either. `run.py` stops on the current BobSim
-pin, because the lap config no longer has `vehicle_width_m`. Repair that and
-update the study before you use the result. This is a screening model. It gives
+pin, because the lap config no longer has `vehicle_width_m` (it was 1.35 m).
+BobSim now calculates the width in `racing_line_sim.vehicle_width_m()`. Use
+that and update the study before you use the result. This is a screening model. It gives
 the direction and the robust range, not an exact percentage.
 
 ## Why
