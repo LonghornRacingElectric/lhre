@@ -109,8 +109,7 @@ four-post-acceptance:
 new-study:
 	@echo '$(S)' | grep -Eqx '[a-z0-9]+(-[a-z0-9]+)*' || { echo "Set S=<name>, a kebab-case name such as rear-stabar-rate."; exit 1; }
 	@test ! -e studies/$(S) || { echo "studies/$(S) exists. Pick another name, or run make study S=$(S)."; exit 1; }
-	mkdir studies/$(S)
-	for f in $(notdir $(wildcard $(STUDY_TEMPLATE)/*)); do sed 's/STUDY_NAME/$(S)/g' $(STUDY_TEMPLATE)/$$f > studies/$(S)/$$f || { rm -rf studies/$(S); echo "Could not copy $$f."; exit 1; }; done
+	mkdir studies/$(S) && cp $(STUDY_TEMPLATE)/*.* studies/$(S)/
 	@echo "Made studies/$(S)/. Fill study.yml, run.py and README.md, then run make study S=$(S)."
 
 study:

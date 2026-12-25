@@ -1,7 +1,7 @@
-# STUDY_NAME
+# <!-- out:readme.json#question -->TODO<!-- /out -->
 
-- **Question:** <!-- out:readme.json#question -->TODO<!-- /out -->
 - **Answer:** <!-- out:readme.json#answer -->TODO<!-- /out -->
+- **Can it decide?** TODO. Write "Yes", or "No, screening only". Name each provisional or placeholder input, and say if it can change the answer. If it can, say what to settle first.
 - **Date:** <!-- out:provenance.json#utc|.10 -->TODO<!-- /out -->
 - **Ran on:** car <!-- out:provenance.json#bundle/bundle_id -->TODO<!-- /out --> (`vehicle.yml` <!-- out:provenance.json#vehicle/sha256|.12 -->TODO<!-- /out -->), BobSim <!-- out:provenance.json#bobsim/sha|.12 -->TODO<!-- /out -->, BobLib <!-- out:provenance.json#boblib/sha|.12 -->TODO<!-- /out -->
 - **Checks passed:** <!-- out:readme.json#checks -->TODO<!-- /out -->

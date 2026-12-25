@@ -1,5 +1,5 @@
-question: TODO. Write the question that the study answers, in one sentence.
-decision: TODO. Write the choice that the answer informs.
+question: TODO. Write one question that a team member would ask. It is the title of the record.
+decision: TODO. Write the choice that the answer informs, and what must be settled before it.
 rule: >-
   TODO. Write which result gives each answer, and the smallest difference that counts. Write this
   before the first run. For example, the mass is "too high" above max_mass_kg by more than
@@ -10,7 +10,7 @@ min_difference_kg: 5.0
 assumptions:
   ballast_kg:
     value: 0.0
-    status: assumed
+    status: placeholder
     source: TODO. Name the measurement, datasheet or person that gave the value.
 parameters:
   scale: 1.0

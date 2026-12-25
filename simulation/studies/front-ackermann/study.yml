@@ -1,6 +1,4 @@
-question: >-
-  Is pro-Ackermann or anti-Ackermann steering better for the 2027 car, and which laws stay good when
-  the inputs we do not trust change?
+question: "Which Ackermann is best for the 2027 car: pro, parallel or anti?"
 decision: >-
   The direction and the range of the 2027 front Ackermann. A law outside the robust region is
   rejected. A failed lock gate changes the rack travel or the steering arm before the Ackermann value.
