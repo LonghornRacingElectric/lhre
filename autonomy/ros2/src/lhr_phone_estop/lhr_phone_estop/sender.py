@@ -188,12 +188,10 @@ def _typed_steps(lines):
                 print(error, file=sys.stderr)
 
 
-def run(folder: Path, name: str, port: int, script, log) -> int:
-    """Send until the script ends. Return the exit code."""
+def run(folder: Path, name: str, port: int, steps, log=None) -> int:
+    """Send until the steps end. Return the exit code."""
     private_key = serialization.load_pem_private_key(
         (folder / f'{name}.pem').read_bytes(), password=None)
-    steps = (iter([parse_step(step) for step in script.split(',')]) if script
-             else _typed_steps(sys.stdin))
     clock = time.monotonic_ns
     app = PhoneApp(signer(private_key), phone_id(public_bytes(private_key)),
                    int.from_bytes(os.urandom(4), 'big'), clock())
@@ -243,7 +241,9 @@ def main(argv=None) -> int:
         if args.command == 'new-key':
             new_key(args.folder, args.name)
             return 0
-        return run(args.folder, args.name, args.port, args.script, args.log)
+        steps = (iter([parse_step(step) for step in args.script.split(',')]) if args.script
+                 else _typed_steps(sys.stdin))
+        return run(args.folder, args.name, args.port, steps, args.log)
     except (ValueError, OSError, socket.error) as error:
         print(error, file=sys.stderr)
         return 1

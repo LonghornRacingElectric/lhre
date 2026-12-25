@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""
+Start a gate run with the go of the phone e-stop, as a person on the track does.
+
+run_gate.sh starts this next to a launch with phone_estop:=true auto_go:=false.
+It plays the phone with the sender of lhr_phone_estop. It arms the car, waits
+until the car was READY for 5 s and presses Go. Then it holds the car until the
+runner stops it, because a car without its phone stops.
+
+    phone_go.py KEY_FOLDER NAME PORT
+
+The 5 s are sim time, as in the start check of score_gate.py. The phone and the
+checker count their 5 s in real time. That is less sim time in a slow simulation.
+"""
+
+from pathlib import Path
+import sys
+import threading
+
+from lhr_phone_estop.sender import run
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.signals import SignalHandlerOptions
+from rosgraph_msgs.msg import Clock
+from std_msgs.msg import String
+
+READY_S = 5.0  # in READY before the go (DD.3.2.2)
+
+
+class ReadyTime:
+    """How long the car is READY without a break, in sim time."""
+
+    def __init__(self):
+        self._now = None
+        self._since = None
+
+    def on_clock(self, now):
+        self._now = now
+
+    def on_status(self, state):
+        if state != 'READY':
+            self._since = None
+        elif self._since is None:
+            self._since = self._now
+
+    def seconds(self):
+        return 0.0 if self._since is None else self._now - self._since
+
+
+def steps(ready_s):
+    """Give the steps of the phone, and None while it waits or holds the car."""
+    yield 'until', 'can-arm'
+    yield 'arm', None
+    while ready_s() < READY_S:
+        yield None
+    yield 'until', 'can-go'
+    yield 'go', None
+    while True:
+        yield None
+
+
+def main():
+    folder, name, port = sys.argv[1:]
+    # The runner stops this with TERM. The handler of rclpy would only stop the node.
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+    node, ready = Node('phone_go'), ReadyTime()
+    node.create_subscription(
+        Clock, '/clock',
+        lambda msg: ready.on_clock(msg.clock.sec + msg.clock.nanosec * 1e-9),
+        qos_profile_sensor_data)
+    node.create_subscription(
+        String, '/lhr/mission/status', lambda msg: ready.on_status(msg.data), 10)
+    threading.Thread(target=rclpy.spin, args=(node,), daemon=True).start()
+    return run(Path(folder), name, int(port), steps(ready.seconds))
+
+
+if __name__ == '__main__':
+    sys.exit(main())
