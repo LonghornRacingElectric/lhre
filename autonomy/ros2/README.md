@@ -11,6 +11,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | Package | Description |
 |---------|-------------|
 | `lhr_trackgen` | Publishes a synthetic cone track (`/lhr/track/cones`) and cone IDs (left: 0..N-1, right: 10000..10000+N-1) |
+| `lhr_stress` | Random courses with random sensor faults, in a fast closed loop of the real cores without ROS and Gazebo. Finds new failures and compares two versions of the stack. No node. See [its README](src/lhr_stress/README.md) |
 | `lhr_sensor_sim` | FOV-limited sensor simulation — filters cones by vehicle pose, accumulates detections. `inertial_sim` does the same job for the IMU and wheel speeds |
 | `lhr_lidar_sim` | Simulated Livox Mid-360: ray-casts the vendor beam table against cones and ground onto `/lhr/lidar/points`. Kinematic stack only, with `lidar:=true` or `perception:=lidar`. See [its README](src/lhr_lidar_sim/README.md) |
 | `lhr_track_builder` | Builds an ordered centerline using nearest-neighbor, one-to-one classified, or Delaunay boundary pairing. Runs as `track_builder_cpp`. See [its README](src/lhr_track_builder/README.md) |
