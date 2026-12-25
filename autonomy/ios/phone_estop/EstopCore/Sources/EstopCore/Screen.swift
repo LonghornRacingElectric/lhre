@@ -272,6 +272,8 @@ public struct Screen: Equatable, Sendable {
         ("MISSION_STALE", "The mission manager is silent"),
         ("PERCEPTION_STALE", "The planner gets no new cones"),
         ("CLOCK_STEP", "The computer's clock jumped"),
+        ("PATH_STALE", "The path planner is silent"),
+        ("LIDAR_BLIND", "The LiDAR sees almost nothing"),
     ]
 
     static func faultName(_ code: UInt8) -> String {

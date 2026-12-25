@@ -28,8 +28,13 @@ AREAS = {
     "sim": r"simulation/|vehicle/|\.gitmodules$|tools/ci/init_bobsim\.sh$",
     "runner": r"apps/job_runner/",
     "car": r"vehicle/(?!autonomy\.yml$|loader/)|simulation/bobsim$|simulation/tools/|simulation/Makefile$|simulation/docker-compose\.yml$|tools/ci/init_bobsim\.sh$",
-    # Every autonomy job runs the image's install script.
-    "autonomy": r"autonomy/|simulation/bobsim$|vehicle/|tools/ci/autonomy_image/install_deps\.sh$|tools/ci/init_bobsim\.sh$",
+    # Every autonomy job runs the image's install script. No autonomy job reads
+    # the iPhone app.
+    "autonomy": r"autonomy/(?!ios/)|simulation/bobsim$|vehicle/|tools/ci/autonomy_image/install_deps\.sh$|tools/ci/init_bobsim\.sh$",
+    # The app's tests also run the Python reference checker and its vectors, and
+    # compare the fault names with the list in lhr_safety. The Mac job is slow,
+    # and no test reads a page, so a page skips it.
+    "ios": r"autonomy/(?:ios|ros2/src/lhr_phone_estop)/(?!.*\.md$)|autonomy/ros2/src/lhr_safety/include/lhr_safety/monitors\.hpp$",
     "bevo": r"apps/BEVO/|apps/telemetry/schema_registry/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/|platforms/|toolchains/|MODULE\.bazel$|MODULE\.bazel\.lock$",
     "docs": r".*\.md$|docs/|tools/docs/|mkdocs\.yml$|pyproject\.toml$|uv\.lock$",
     "telemetry": r"apps/telemetry/|apps/BEVO/|boards/VCU/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/",
