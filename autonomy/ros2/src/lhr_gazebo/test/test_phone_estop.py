@@ -81,7 +81,24 @@ def test_it_adds_one_node_and_moves_one_topic(monkeypatch, perception, key_list)
                       'key_list': str(key_list), 'log_path': ''}
     assert nodes['safety_node'][3] == [(HEARTBEAT, HEARTBEAT_RAW)]
     nodes['safety_node'] = (*nodes['safety_node'][:3], [])
+    # Only the checker counts the time in READY. See the next test.
+    nodes['mission_manager'][2][0]['ready_hold_sec'] = 5.0
     assert nodes == without
+
+
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+@pytest.mark.parametrize('asked', ['5.0', '8.0'])
+def test_only_one_node_counts_the_time_in_ready(monkeypatch, perception, asked, key_list):
+    # The checker counts real time and mission_manager counts sim time. At half
+    # speed, a hold of 5 s in mission_manager would drop the phone's Go.
+    common = {'perception': perception, 'safety': 'true', 'auto_go': 'false',
+              'ready_hold_sec': asked}
+    hold = {}
+    for name, launched in (('without', _launch(monkeypatch, **common)),
+                           ('with', _launch(monkeypatch, **_on(key_list, **common)))):
+        (params,) = launched['mission_manager'][2]
+        hold[name] = params['ready_hold_sec']
+    assert hold == {'without': float(asked), 'with': 0.0}
 
 
 @pytest.mark.parametrize('override, message', [
