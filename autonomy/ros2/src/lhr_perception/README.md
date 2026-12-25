@@ -515,13 +515,12 @@ returns go down to this share:
 | Corner | Only a strip along the car | 20 | 0 | 70 % | 74 % |
 | 2 % grade | 1 % | 44 | 0 | 100 % | 88 % |
 | Standing, body tilted by 4.5° | 1 % | 80 | 0 | Each cone almost twice | 95 % |
-| Braking | None | 0 | 0 | 92 % | 82 % |
+| Braking | None | 0 | 0 | 92 % | 83 % |
 
 The 100 % is what the same scans give on the true ground. We ran 55 different
 cases, from all the returns to none. Before, 32 of them put false cones in the
-map. Now one does, with one false cone: 0.1 % of the returns, while the car
-stands with its body tilted. With 10 % of the returns or more, the fit works
-and nothing changes.
+map, and now none does. With 10 % of the returns or more, the fit works and
+nothing changes.
 
 With almost no ground, the relief takes the feet of some cones for ground. So a
 scan can find fewer cones than before. The map misses at most 4 of 46 cones,
