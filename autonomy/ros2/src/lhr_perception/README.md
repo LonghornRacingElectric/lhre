@@ -372,10 +372,10 @@ with no ROS dependency. For each scan, in `base_link`:
    - The plane is more than `ground_fit_max_offset` from the `base_link`
      origin.
 6. Find how far the ground is above or below the plane at each place
-   ([uneven ground](#uneven-ground)).
+   ([uneven ground](#uneven-ground)). After a rejected fit, start from z = 0
+   and not from the plane ([too little ground](#too-little-ground)).
 7. Keep the returns whose distance above that ground is between
-   `ground_z_min` and `ground_z_max`. After a rejected fit, use the band for
-   that scan. The next scan fits again.
+   `ground_z_min` and `ground_z_max`. The next scan fits again.
 
 The fit uses no random sampling, so the same scan always gives the same
 plane. It runs on each scan before stacking, so its cost does not grow with
@@ -450,9 +450,7 @@ sensor. For each scan:
 Where there is no ground return, the relief goes on straight. The same scan
 always gives the same relief. The rule for an [empty place](#cone-map)
 measures the beam from the same ground. The relief has no parameters. It needs
-only heights above some plane, so the plane can also come from another source,
-such as the IMU
-([#551](https://github.com/LonghornRacingElectric/lhre/issues/551)).
+only heights above some plane, so it also works after a rejected fit.
 
 Results of the C++ core on synthetic Mid-360 scans of 21 shapes of ground:
 rises of 2 % to 8 %, falls, a crest, a dip, side slopes, a crown and steps of
@@ -491,6 +489,48 @@ because there are no false clusters. With no pause between the scans, flat
 ground takes 0.9 ms with the plane only and 1.9 ms with the relief. The
 probable reason is that the stock clocks stay low when the load is small.
 
+### Too little ground
+
+Wet or worn asphalt gives back few pulses. With 1 % to 3 % of the measured
+returns, or with only a strip of them, the fit rejects most planes. The
+detector then has no tilt. Before
+[#551](https://github.com/LonghornRacingElectric/lhre/issues/551), it measured
+heights from `base_link` z = 0 for such a scan. When the car braked or
+cornered, the few ground returns that were left became false cones.
+
+Now the relief runs for these scans too, from z = 0. It needs fewer returns
+than the plane, because a bend has a cost. It needs returns in 12 cells of its
+grid. With fewer cells, the returns are probably from cones, and the ground
+stays flat at z = 0.
+
+Results of the C++ core with the launch settings, on synthetic Mid-360 scans of
+a drive. The car stands 5 s on ground with all its returns, and then the
+returns go down to this share:
+
+| Drive | Ground returns | False cones in the map, before | Now | Cones found in a scan, before | Now |
+| --- | --- | --- | --- | --- | --- |
+| Braking | 1 % | 52 | 0 | 92 % | 91 % |
+| Corner | 3 % | 85 | 0 | 83 % | 93 % |
+| Corner | 1 % | 104 | 0 | 71 % | 85 % |
+| Corner | Only a strip along the car | 20 | 0 | 70 % | 74 % |
+| 2 % grade | 1 % | 44 | 0 | 100 % | 88 % |
+| Standing, body tilted by 4.5° | 1 % | 80 | 0 | Each cone almost twice | 95 % |
+| Braking | None | 0 | 0 | 92 % | 83 % |
+
+The 100 % is what the same scans give on the true ground. We ran 55 different
+cases, from all the returns to none. Before, 32 of them put false cones in the
+map, and now none does. With 10 % of the returns or more, the fit works and
+nothing changes.
+
+With almost no ground, the relief takes the feet of some cones for ground. So a
+scan can find fewer cones than before. The map misses at most 4 of 46 cones,
+and gets them up to 4 m later. A scan with a rejected fit takes 1.2 ms on `hil`
+(median of 43 cases, at most 2.2 ms). Before, it took 0.7 ms.
+
+A plane from the IMU was the first plan for #551. We built it, and it was not
+better than the relief alone. The relief alone needs no IMU, no mount of the
+IMU and no time to learn an offset, so the detector uses only the LiDAR.
+
 ### The record of each scan
 
 With `plane`, the detector publishes one JSON object per scan on
@@ -499,19 +539,19 @@ With `plane`, the detector publishes one JSON object per scan on
 | Field | Meaning |
 | --- | --- |
 | `stamp_ns` | Scan timestamp |
-| `reason` | `ok`, or why the detector used the band: `too_few_points`, `too_few_inliers`, `degenerate`, `tilt` or `offset` |
+| `reason` | `ok`, or why the detector rejected the plane: `too_few_points`, `too_few_inliers`, `degenerate`, `tilt` or `offset` |
 | `roll_rad`, `pitch_rad` | Body roll and pitch over the fitted ground, ROS convention: positive roll lifts the left side, positive pitch puts the nose down |
 | `offset_m` | Signed distance from the `base_link` origin up to the plane |
-| `relief_m` | The ground's largest distance from the plane, positive above it. `null` after a rejected fit, or without a ground return |
+| `relief_m` | The ground's largest distance from the plane, positive above it. After a rejected fit, the distance from `base_link` z = 0. `null` with too few ground returns |
 | `relief_x_m`, `relief_y_m` | The place of that ground in `base_link` |
 | `candidates`, `inliers` | Counts of the points the fit uses |
-| `frames`, `fallbacks` | Scans fitted, and scans that used the band, since startup |
+| `frames`, `fallbacks` | Scans fitted, and scans with a rejected plane, since startup |
 
 Roll, pitch and offset are `null` after `too_few_points`. Rejected planes keep
 them, so the record shows why the detector rejected the plane. The detector
 also logs the latest fit at most every 5 s, and a rejected fit as a warning.
-If the ground is more than 0.1 m from the plane at some place, it logs this
-warning at most every 5 s:
+If the ground is more than 0.1 m from an accepted plane at some place, it logs
+this warning at most every 5 s:
 
 ```text
 The ground is not one plane: at x 14.8 m, y 2.1 m in base_link it is +0.26 m from the plane

@@ -130,7 +130,8 @@ public:
   std::optional<ScanDetections> last_scan;
   // The newest scan's ground fit, and counts over every fitted scan. Plane model only.
   std::optional<GroundPlane> last_ground;
-  // Where the newest scan's ground is farthest from that plane. None without a valid plane.
+  // Where the newest scan's ground is farthest from that plane or, after a rejected fit, from
+  // base_link z = 0. None with too few ground returns.
   std::optional<ReliefPeak> last_relief;
   std::int64_t ground_frames = 0;
   std::int64_t ground_fallbacks = 0;
@@ -187,8 +188,8 @@ private:
   std::vector<double> base_times_ns_;
   std::vector<double> heights_;
   std::vector<Beam> beams_;
-  // The ground of the last scan above its plane, and the way from map to it. Flat without a
-  // plane.
+  // The ground of the last scan above its plane, or above base_link z = 0 after a rejected fit,
+  // and the way from map to it. Flat with ground_model band.
   GroundRelief relief_;
   Eigen::Isometry3d map_to_base_ = Eigen::Isometry3d::Identity();
   // One entry for each cone of the map.

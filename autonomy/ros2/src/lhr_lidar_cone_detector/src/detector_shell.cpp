@@ -525,18 +525,19 @@ void DetectorShell::publish_ground(const GroundPlane & plane, std::int64_t stamp
     RCLCPP_INFO_THROTTLE(
       get_logger(), steady_clock_, 5000,
       "Ground plane: roll %.2f deg, pitch %.2f deg, offset %.3f m, %ld of %ld inliers, %ld of %ld "
-      "scans on the band",
+      "fits rejected",
       plane.roll() * degrees, plane.pitch() * degrees, plane.offset(), plane.inliers,
       plane.candidates, core_.ground_fallbacks, core_.ground_frames);
   } else {
     RCLCPP_WARN_THROTTLE(
       get_logger(), steady_clock_, 5000,
-      "Ground fit rejected (%s), using the fixed band: roll %.2f deg, pitch %.2f deg, offset "
-      "%.3f m, %ld of %ld inliers, %ld of %ld scans on the band",
+      "Ground fit rejected (%s), finding the ground without it: roll %.2f deg, pitch %.2f deg, "
+      "offset %.3f m, %ld of %ld inliers, %ld of %ld fits rejected",
       reason_name(plane.reason), plane.roll() * degrees, plane.pitch() * degrees, plane.offset(),
       plane.inliers, plane.candidates, core_.ground_fallbacks, core_.ground_frames);
   }
-  if (core_.last_relief && std::abs(core_.last_relief->height) > kUnevenGround) {
+  // Without a plane, the relief of a tilted car is large on flat ground too.
+  if (plane.valid() && core_.last_relief && std::abs(core_.last_relief->height) > kUnevenGround) {
     const ReliefPeak & peak = *core_.last_relief;
     RCLCPP_WARN_THROTTLE(
       get_logger(), steady_clock_, 5000,
