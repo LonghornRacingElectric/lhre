@@ -653,6 +653,11 @@ Set `ROS_DOMAIN_ID`, `GZ_PARTITION`, `ROS_AUTOMATIC_DISCOVERY_RANGE` or
 `GZ_IP` in the environment to override its default. A runner refuses a
 domain that another gate or fault run holds.
 
+`ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` is not an override. The setup file of
+ROS sets this value when the variable is empty, so the runners cannot see who
+chose it. They change it to `LOCALHOST`. To let a run use the network, set
+`SYSTEM_DEFAULT`.
+
 Both runners use `/tmp/lhr-run-domains` for reservations. If containers
 share a network namespace, mount the same lock directory in each container
 and set `LHR_RUN_LOCK_DIR` to that mount. The lock covers only these runners.

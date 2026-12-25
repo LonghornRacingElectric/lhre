@@ -130,7 +130,11 @@ print("lhr-" + uuid.uuid4().hex)
             NEXT_RUN_DOMAIN=$((domain % 101 + 1))
             export ROS_DOMAIN_ID=$domain
             export GZ_PARTITION=${REQUESTED_PARTITION:-$partition}
-            export ROS_AUTOMATIC_DISCOVERY_RANGE=${ROS_AUTOMATIC_DISCOVERY_RANGE:-LOCALHOST}
+            # The setup file of ROS sets SUBNET when nobody chose a range. So
+            # SUBNET here is not a choice of the caller.
+            if [ "${ROS_AUTOMATIC_DISCOVERY_RANGE:-SUBNET}" = SUBNET ]; then
+                export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+            fi
             export GZ_IP=${GZ_IP:-127.0.0.1}
             return 0
         fi

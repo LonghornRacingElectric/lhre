@@ -466,9 +466,11 @@ one_run() {
 
 
 @pytest.mark.parametrize('runner', ['gate', 'faults'])
-def test_runners_default_to_separate_run_domains_and_partitions(tmp_path, runner):
+# The setup file of ROS sets SUBNET when the variable is empty.
+@pytest.mark.parametrize('sourced', [{}, {'ROS_AUTOMATIC_DISCOVERY_RANGE': 'SUBNET'}])
+def test_runners_default_to_separate_run_domains_and_partitions(tmp_path, runner, sourced):
     script = campaign(runner, ISOLATION_PLAN + ISOLATION_PROBE)
-    result = subprocess.run(['bash', '-c', script], env=runner_env(tmp_path),
+    result = subprocess.run(['bash', '-c', script], env=runner_env(tmp_path, **sourced),
                             text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
     first_domain, first_partition, discovery, ip, second_domain, second_partition, \
@@ -484,7 +486,7 @@ def test_runners_default_to_separate_run_domains_and_partitions(tmp_path, runner
 @pytest.mark.parametrize('runner', ['gate', 'faults'])
 def test_runners_preserve_isolation_overrides(tmp_path, runner):
     overrides = {'ROS_DOMAIN_ID': '74', 'GZ_PARTITION': 'review',
-                 'ROS_AUTOMATIC_DISCOVERY_RANGE': 'SUBNET', 'GZ_IP': '192.0.2.1'}
+                 'ROS_AUTOMATIC_DISCOVERY_RANGE': 'SYSTEM_DEFAULT', 'GZ_IP': '192.0.2.1'}
     script = campaign(runner, ISOLATION_PLAN + ISOLATION_PROBE)
     result = subprocess.run(['bash', '-c', script], env=runner_env(tmp_path, **overrides),
                             text=True, capture_output=True)
