@@ -708,8 +708,8 @@ jobs:
       matrix:
         mode: ["address,undefined", thread]
     runs-on: ubuntu-latest
-    # Install, build and the old two-mode step took up to 19 minutes together.
-    timeout-minutes: 30
+    # A good run takes up to 29 minutes, because GitHub's machines differ in speed.
+    timeout-minutes: 45
     # The autonomy job's image, by the same digest
     # (//tools/ci/autonomy_image:image_test checks). seccomp is unconfined for
     # the same reason as there: TSan needs the tests to run with ASLR off. The
@@ -842,7 +842,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.autonomy != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # A good run takes up to 29 minutes, because GitHub's machines differ in speed.
+    timeout-minutes: 45
     # The autonomy job's image, by the same digest
     # (//tools/ci/autonomy_image:image_test checks).
     container:
