@@ -1086,7 +1086,7 @@ Side inference remains opt-in through `lidar_classify_sides:=true`. It uses geom
 | `max_cluster_points` | `500` | Maximum points in a valid cone cluster |
 | `dedup_radius` | `0.6` | Merge radius: nearby detections update the existing running average (m) |
 | `min_cone_sightings` | `2` | Scans that must see a cone before it enters the map |
-| `max_empty_scans` | `10` | Scans that show the place of a cone empty before it leaves the map; 0 keeps every cone |
+| `max_empty_scans` | `10` | Scans that show the place of a cone empty before it leaves the map; 0 turns this rule off |
 | `stack_window_sec` | `0.5` | Scan history window (s); 0 disables stacking |
 | `stack_max_frames` | `10` | Maximum retained scans |
 | `publish_hz` | `10.0` | Output publish rate (Hz) |

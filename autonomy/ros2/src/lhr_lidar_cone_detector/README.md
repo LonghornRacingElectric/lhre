@@ -33,6 +33,9 @@ map, when it leaves it and when the map starts again. In the core:
   of its path where it does so (`empty_part`). Each beam starts and ends in
   `map` at its own time, as in [deskew](#deskew). `has_return` finds a return
   from the place, which resets the count.
+- `is_old` says whether the car drove too far since the last sighting of a
+  cone. `drive_to` counts the distance. `Evidence` holds what speaks against
+  each cone since its last sighting.
 - `cone_ids` has the ID of each cone. The shell uses it as the marker ID.
 - `observe_mission` and `observe_odometry` tell the core about a reset or a
   jump. Each returns whether it cleared the map. `clear` does it directly.
@@ -188,6 +191,9 @@ the node's cost.
 - `test_map_rules` (gtest) covers [the cone map](#cone-map): a stray return,
   a person who walks past, the beams that show a place empty and those that
   do not, two cones in one cluster, a mission reset and a jump of the odometry.
+  It also covers the limits of an old cone and a car that waits.
+  `test_cone_map_rules.py` in `lhr_gazebo` drives simulated laps with a pose
+  that drifts, and checks the planned path at the end.
 - `test_ground_plane` (gtest) covers the fit's fallbacks (empty, too few
   candidates and inliers, points on a line or a narrow strip, tilt and offset
   at their limits), the trim passes, the candidate ring, window and car box,

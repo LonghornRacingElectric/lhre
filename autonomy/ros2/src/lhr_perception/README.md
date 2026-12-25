@@ -131,7 +131,7 @@ node's clock. The bench scorer uses it to measure scan-to-map latency.
 
 The planner plans from every cone in the map, so one false cone can end the
 path or move it
-([#609](https://github.com/LonghornRacingElectric/lhre/issues/609)). Three
+([#609](https://github.com/LonghornRacingElectric/lhre/issues/609)). Four
 rules keep the map true.
 
 **In: a second sighting.** A cone enters the map when `min_cone_sightings`
@@ -158,6 +158,24 @@ against the cone. So a cone stays in the map when another cone or the car
 hides it, when it is below the field of view or out of range, and when its
 return or the whole scan is lost. A cone that left by mistake comes back
 with its next two sightings.
+
+**Out: the car comes back and does not see it.** The pose drifts while the car
+drives. At the end of a long lap, the car sees the start cones at another
+place of the map. With both sets in the map, the planner joins them into one
+path that leaves the course
+([#630](https://github.com/LonghornRacingElectric/lhre/issues/630)). So a cone
+is *old* when the car drove more than 30 m since its last sighting:
+
+- An old cone that a scan sees again, less than `dedup_radius` from its
+  place, goes to its new place. Its average starts again. It gets a new ID and
+  no side, because the drift can put another cone at the old place.
+- An old cone leaves the map when the car is less than 15 m from it and the
+  scan does not see it.
+- All other old cones stay. So the map keeps the far part of the track, and
+  the path of a known track can be a closed loop.
+
+The car drives a distance only in steps of 1 m. So the noise of the pose does
+not make the cones in front of a car that waits old.
 
 **Clear: the places are no longer valid.** The map starts again:
 
@@ -246,7 +264,7 @@ and 0.0026 rad.
 | `max_cluster_extent` | `0.5` | Maximum extent along either map-frame XY axis |
 | `dedup_radius` | `0.6` | Merge radius in map, metres |
 | `min_cone_sightings` | `2` | Scans that must see a cone before it enters the [map](#cone-map) |
-| `max_empty_scans` | `10` | Scans that show the place of a cone empty before it leaves the [map](#cone-map); zero keeps every cone |
+| `max_empty_scans` | `10` | Scans that show the place of a cone empty before it leaves the [map](#cone-map); zero turns this rule off |
 | `publish_hz` | `10.0` | Processing timer frequency |
 | `stack_window_sec` | `0.5` | Scan-time history window; zero uses only the current scan |
 | `stack_max_frames` | `10` | Bound retained scans even at high input rates |
