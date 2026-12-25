@@ -193,34 +193,55 @@ struct Lap
   double peak = 0.0;      // The largest lateral acceleration, in m/s^2.
   double farthest = 0.0;  // From the line, in metres.
   double time = 0.0;
+  double slowest = kInf;  // Before the turn, after the first 15 m.
+  double braking = 0.0;   // The largest deceleration, in m/s^2.
 };
+
+// No tick has an empty path.
+constexpr auto kNoGap = [](double, std::int64_t) { return false; };
 
 // Drives a line with a new path 5 times each second, of 30 m ahead of the car.
 // measure() turns the speed of the car into the speed that the core gets.
-template <typename Measure>
-Lap lap(const Path & line, const PursuitConfig & c, const Plant & plant, const Measure & measure)
+// empty() is true for a tick in which the path is empty.
+template <typename Measure, typename Empty = decltype(kNoGap)>
+Lap lap(
+  const Path & line, const PursuitConfig & c, const Plant & plant, const Measure & measure,
+  const Empty & empty = kNoGap)
 {
   constexpr std::size_t kSpacing = 20;
   constexpr std::size_t kHorizon = 30 * kSpacing;
   PursuitCore core(c);
   Car car(plant, 0.0);
   Lap result;
+  Path path;
   std::size_t place = 0;
   std::int64_t n = 0;
   for (; n < 4000 && place + kHorizon < line.size(); ++n) {
     if (n % 4 == 0) {
-      Path path;
+      path.clear();
       for (std::size_t i = place / kSpacing * kSpacing; i <= place + kHorizon && i < line.size();
            i += kSpacing) {
         path.push_back(line[i]);
       }
       core.centerline(path, n * 50'000'000);
     }
+    const bool gap = empty(car.x(), n);
+    if (gap) {
+      core.centerline(Path{}, n * 50'000'000);
+    }
     set_state(core, car.x(), car.y(), car.yaw(), measure(car.speed(), n));
     const auto command = core.tick(n * 50'000'000).value_or(PursuitCommand{});
     const double curvature = curvature_of(command.steering_angle, c);
     result.peak = std::max(result.peak, car.speed() * car.speed() * std::fabs(curvature));
+    const double speed = car.speed();
     car.drive(command.speed, curvature);
+    if (gap) {
+      core.centerline(path, n * 50'000'000);
+    }
+    result.braking = std::max(result.braking, (speed - car.speed()) * c.control_hz);
+    if (car.x() > 15.0 && car.x() < 35.0 && car.y() < 1.0) {
+      result.slowest = std::min(result.slowest, car.speed());
+    }
     double nearest = kInf;
     for (std::size_t i = place > 20 ? place - 20 : 0; i < std::min(line.size(), place + 60); ++i) {
       const double distance = std::hypot(line[i].x - car.x(), line[i].y - car.y());
@@ -238,6 +259,56 @@ Lap lap(const Path & line, const PursuitConfig & c, const Plant & plant, const M
 
 constexpr auto kRight = [](double speed, std::int64_t) { return std::optional(speed); };
 constexpr auto kNone = [](double, std::int64_t) { return std::optional<double>(); };
+
+// The path is empty for some ticks, on the straight or in front of the turn.
+// From 0, one empty path cost 2.1 to 2.6 s, and the car fell below 2 m/s.
+TEST(MeasuredSpeed, TheCarDrivesOnAfterAShortGapInThePath)
+{
+  struct Case
+  {
+    int ticks;
+    double slowest;
+    double lost;
+  };
+  const auto line = fine_turn(4.5);
+  for (const auto & plant : {kFmu, kSlowLag}) {
+    const auto steady = lap(line, launch_config(), plant, kRight);
+    for (const auto & [ticks, slowest, lost] :
+         {Case{1, 4.7, 0.051}, Case{4, 4.2, 0.21}, Case{10, 3.4, 0.61}, Case{20, 1.9, 1.76}}) {
+      for (const double from : {20.0, 33.0}) {
+        std::int64_t first = -1;
+        const auto gap =
+          lap(line, launch_config(), plant, kRight, [&, ticks = ticks](double x, std::int64_t n) {
+            first = first < 0 && x >= from ? n : first;
+            return first >= 0 && n < first + ticks;
+          });
+        EXPECT_GE(gap.slowest, slowest) << plant.name << " " << ticks << " " << from;
+        EXPECT_LE(gap.time - steady.time, lost) << plant.name << " " << ticks << " " << from;
+        EXPECT_LE(gap.braking, kBrakeLimit + 1e-9) << plant.name << " " << ticks << " " << from;
+        EXPECT_LE(gap.peak, steady.peak + 0.05) << plant.name << " " << ticks << " " << from;
+        EXPECT_LE(gap.farthest, steady.farthest + 0.03)
+          << plant.name << " " << ticks << " " << from;
+      }
+    }
+  }
+}
+
+// From 15 m on, the path is empty in each tenth tick. The car is slower, but it
+// arrives. From 0 after each gap, it did not.
+TEST(MeasuredSpeed, TheCarArrivesWhenEachTenthTickHasNoPath)
+{
+  const auto line = fine_turn(4.5);
+  for (const auto & plant : {kFmu, kSlowLag}) {
+    const auto steady = lap(line, launch_config(), plant, kRight);
+    const auto flicker = lap(line, launch_config(), plant, kRight, [](double x, std::int64_t n) {
+      return x > 15.0 && n % 10 == 5;
+    });
+    EXPECT_GE(flicker.time, steady.time) << plant.name;
+    EXPECT_LE(flicker.time, steady.time + 8.0) << plant.name;
+    EXPECT_LE(flicker.peak, steady.peak + 0.05) << plant.name;
+    EXPECT_LE(flicker.farthest, steady.farthest + 0.03) << plant.name;
+  }
+}
 
 TEST(MeasuredSpeed, ACarThatBrakesVeryLateEntersATightTurnSlower)
 {
@@ -601,7 +672,8 @@ TEST(SteeringLimit, HoldsWhileTheCarStillRollsAfterAStop)
     }
     EXPECT_NEAR(core.previous_speed(), 4.0, 1e-9);
     // One path is empty. Then the path ends beside the car. The measured speed
-    // stays at 4 m/s.
+    // stays at 4 m/s. The command goes on from what max_decel left, and it falls
+    // faster than that. After the finish it stays at 0.
     core.mission_complete(complete);
     core.centerline(Path{}, 0);
     ASSERT_TRUE(core.tick(0));
@@ -609,7 +681,7 @@ TEST(SteeringLimit, HoldsWhileTheCarStillRollsAfterAStop)
     for (int k = 2; k < 20; ++k) {
       const auto command = core.tick(0);
       ASSERT_TRUE(command && command->target);
-      EXPECT_LE(command->speed, 0.05 * k);
+      EXPECT_LE(command->speed, complete ? 0.0 : 4.0 - 0.1 * k);
       // Full lock is free below 3.37 m/s, which is 1.2 times 2.81 m/s.
       const double speed = std::min(4.0, 1.2 * (4.0 - 0.1 * k));
       EXPECT_NEAR(

@@ -467,9 +467,20 @@ PursuitCommand PursuitCore::stop() noexcept
   return {0.0, last_steering_, std::nullopt};
 }
 
+PursuitCommand PursuitCore::stop_without_path() noexcept
+{
+  // Count from the last command of a plan and not from rolling_speed_. While
+  // the car brakes with more than max_decel, rolling_speed_ is above the command.
+  const double resume = std::max(previous_speed_, resume_speed_) - config_.max_decel * dt_;
+  const auto command = stop();
+  resume_speed_ = resume;
+  return command;
+}
+
 void PursuitCore::set_command(double speed) noexcept
 {
   previous_speed_ = speed;
+  resume_speed_ = 0.0;
   rolling_speed_ = std::max(speed, rolling_speed_ - config_.max_decel * dt_);
 }
 
@@ -622,7 +633,7 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
 
   if (path_.empty() || !have_odom_) {
     if (braking || !c.closed_path) {
-      return stop();
+      return stop_without_path();
     }
     return std::nullopt;
   }
@@ -630,7 +641,7 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
     const double age = static_cast<double>(stamp_ns - path_stamp_ns_) * 1e-9;
     // A path from the future says nothing about its age, so it counts as old.
     if (age > c.path_timeout_sec || age < 0.0) {
-      return stop();
+      return stop_without_path();
     }
   }
   // The stops above do not read the pose, the path points or the speed. From
@@ -647,7 +658,7 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
   const auto goal = lookahead_from(path_, closest, x_, y_, yaw_, lookahead_, c.closed_path);
   if (!goal) {
     if (braking || !c.closed_path) {
-      return stop();
+      return stop_without_path();
     }
     return std::nullopt;
   }
@@ -658,6 +669,11 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
       return stop();
     }
     return std::nullopt;
+  }
+  if (speed_) {
+    // After a gap in the path, the last command is 0, but the car still rolls.
+    // From 0, one missing path would brake it almost to a stop (#617).
+    previous_speed_ = std::max(previous_speed_, std::min(resume_speed_, *speed_));
   }
   set_command(braking ? 0.0 : next_speed(closest));
   last_steering_ = lateral_limit(steering_angle(*curvature_pp));
