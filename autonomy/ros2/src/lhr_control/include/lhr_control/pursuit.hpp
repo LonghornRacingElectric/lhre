@@ -118,8 +118,10 @@ public:
     std::optional<double> speed = std::nullopt) noexcept;
   // The mission manager's state name. The car then moves only on "DRIVING",
   // after a hold of 3 s. An empty name means that there is no manager, and then
-  // there is no hold.
-  void mission_status(std::string_view status) noexcept;
+  // there is no hold. stamp_ns is when the name arrived. The car stops when it is
+  // older than 0.6 s. Without stamp_ns, the name does not expire.
+  void mission_status(
+    std::string_view status, std::optional<std::int64_t> stamp_ns = std::nullopt) noexcept;
   // True once the mission is past its finish.
   void mission_complete(bool complete) noexcept;
   // The command for one control period, or nullopt to publish nothing. A
@@ -140,8 +142,8 @@ public:
 
 private:
   PursuitCommand stop() noexcept;
-  // A stop because there is no path to drive now. It keeps resume_speed_.
-  PursuitCommand stop_without_path() noexcept;
+  // A stop because there is no path or no mission state now. It keeps resume_speed_.
+  PursuitCommand stop_in_gap() noexcept;
   // True in DRIVING until the car has stood still for the first 3 s.
   bool start_hold(std::int64_t stamp_ns) noexcept;
   // The adaptive lookahead distance with the car near path_[closest].
@@ -190,14 +192,16 @@ private:
   // The speed that the car can still have from the commands so far, if it slows
   // with max_decel. After a stop the command is 0, but the car still rolls.
   double rolling_speed_ = 0.0;
-  // In a gap in the path, this is the last command before the gap, less what
-  // max_decel takes away in the gap. If there is no gap, or if the mission stops
-  // the car, it is 0.
+  // In a gap in the path or in the mission states, this is the last command before
+  // the gap, less what max_decel takes away in the gap. If there is no gap, or if
+  // the mission stops the car, it is 0.
   double resume_speed_ = 0.0;
   double last_steering_ = 0.0;
   // No status at all means no mission manager: run freely.
   bool have_status_ = false;
   bool driving_ = false;
+  // When the last state arrived. Empty if it does not expire.
+  std::optional<std::int64_t> status_stamp_ns_;
   // The first tick in DRIVING. The hold counts from it.
   std::optional<std::int64_t> driving_since_ns_;
   bool hold_over_ = false;
