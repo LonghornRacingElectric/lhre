@@ -4,6 +4,7 @@
 #pragma once
 
 #include <ackermann_msgs/msg/ackermann_drive_stamped.hpp>
+#include <array>
 #include <diagnostic_msgs/msg/diagnostic_status.hpp>
 #include <memory>
 #include <nav_msgs/msg/odometry.hpp>
@@ -15,6 +16,7 @@
 #include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <std_msgs/msg/u_int32.hpp>
+#include <string>
 #include <vector>
 #include <visualization_msgs/msg/marker_array.hpp>
 
@@ -64,6 +66,8 @@ private:
 
   lhr_cpp::NodeClock clock_;
   SafetyConfig config_;
+  std::vector<std::string> rear_wheel_names_;
+  std::array<double, 3> lidar_rpy_rad_{};
   std::unique_ptr<SafetyCore> core_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr emergency_pub_;
   rclcpp::Publisher<std_msgs::msg::UInt32>::SharedPtr heartbeat_pub_;

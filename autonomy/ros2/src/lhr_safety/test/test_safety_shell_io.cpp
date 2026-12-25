@@ -60,6 +60,8 @@ struct Feed
   // wheels are at the commanded angle.
   std::optional<std::vector<double>> measured;
   double gyro_yaw_rate = 0.0;
+  // The IMU is the one in the mounted LiDAR, and its message has the axes of the sensor.
+  bool imu_in_lidar = false;
   double odom_yaw_rate = 0.0;
   // The stream that brings nothing new: "odom", "imu", "wheels", "mission",
   // "command" and "lidar" go silent. "steering" sends messages without an
@@ -76,6 +78,21 @@ Odometry odometry(const Feed & feed)
   msg.twist.twist.angular.z = feed.odom_yaw_rate;
   msg.pose.covariance[0] = 0.01;
   msg.pose.covariance[7] = 0.01;
+  return msg;
+}
+
+Imu imu_message(const Feed & feed)
+{
+  Imu msg;
+  msg.header.frame_id = "base_link";
+  msg.angular_velocity.z = feed.gyro_yaw_rate;
+  if (feed.imu_in_lidar) {
+    msg.header.frame_id = "livox_frame";
+    const auto [roll, pitch, yaw] = lhr_vehicle::load_vehicle().lidar_rpy_rad;
+    msg.angular_velocity.x = -std::sin(pitch) * feed.gyro_yaw_rate;
+    msg.angular_velocity.y = std::cos(pitch) * std::sin(roll) * feed.gyro_yaw_rate;
+    msg.angular_velocity.z = std::cos(pitch) * std::cos(roll) * feed.gyro_yaw_rate;
+  }
   return msg;
 }
 
@@ -222,12 +239,12 @@ public:
     }
     publish(*cones_, cone_map(scan_ns_, now_ns_));
     if (feed.stopped != "imu") {
-      Imu msg;
-      msg.angular_velocity.z = feed.gyro_yaw_rate;
-      publish(*imu_, msg);
+      publish(*imu_, imu_message(feed));
     }
     if (feed.stopped != "wheels") {
-      publish(*wheels_, JointState().set__velocity({25.0, 25.0, 25.0, 25.0}));
+      publish(
+        *wheels_,
+        JointState().set__name({"fl", "fr", "rl", "rr"}).set__velocity({25.0, 25.0, 25.0, 25.0}));
     }
     JointState measured;
     if (feed.stopped != "steering") {
@@ -600,6 +617,21 @@ TEST_F(SafetyShellIoTest, WithoutAMeasuredAngleTheYawRateComesFromTheGyroOrElseT
     }
     EXPECT_EQ(io.faults, trips_at(42, "STEER_TRACKING", 45));
   }
+}
+
+TEST_F(SafetyShellIoTest, TheYawRateOfTheImuInTheLidarIsInTheAxesOfTheCar)
+{
+  // The LiDAR hangs upside down, so its own z axis reads this turn with the wrong sign.
+  SafetyShellIo io({{"require_steer_measurement", false}, {"steer_window_s", 0.47}});
+  Feed turning;
+  turning.steering = 0.3;
+  turning.stopped = "steering";
+  turning.imu_in_lidar = true;
+  turning.gyro_yaw_rate = 5.0 * std::tan(0.3) / lhr_vehicle::load_vehicle().wheelbase_m;
+  for (int step = 1; step <= 30; ++step) {
+    io.step(turning);
+  }
+  EXPECT_EQ(io.faults, std::vector<std::string>(30, "NONE"));
 }
 
 TEST_F(SafetyShellIoTest, AMapFromBeforeTheStartIsNotFreshWhenItComesAgain)

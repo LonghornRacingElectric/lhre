@@ -21,7 +21,8 @@ State is `[x, y, yaw, v, yaw_rate]`.
 | Correct | Rear wheel speeds | Anchors the longitudinal speed |
 
 Prediction runs on the publish timer rather than on IMU arrival, so losing a
-sensor degrades the estimate instead of freezing it.
+sensor degrades the estimate instead of freezing it. The IMU values are in the
+axes of the car ([the axes of the IMU](#the-axes-of-the-imu)).
 
 **Nothing measures position.** Without GNSS there is no absolute reference,
 so `x` and `y` are dead reckoned and their covariance grows without bound —
@@ -58,18 +59,81 @@ covariance arrays and must not be interpreted as measured certainty.
 | `frame_id` / `child_frame_id` | `map` / `base_link` | TF frames |
 | `publish_tf` | `true` | Broadcast `map → base_link` |
 | `wheel_radius` | from `vehicle.yml` | Finite, positive rolling radius (m) |
-| `rear_wheel_names` | `['rl', 'rr']` | Joint names to read from the wheel message |
-| `init_x` / `init_y` / `init_yaw` | `0.0` | Start pose |
+| `rear_wheel_names` | `['rl', 'rr']` | Joint names to read from the wheel message. `safety_node` has the same parameter: give both nodes the same names |
+| `init_x` / `init_y` / `init_yaw` | `0.0` | Finite start pose (m, m, rad) |
 | `init_pose_topic` | `''` | Seed the start pose from the first message here instead |
-| `sigma_accel` | `1.0` | Process noise: linear acceleration (m/s²) |
-| `sigma_yaw_accel` | `1.0` | Process noise: angular acceleration (rad/s²) |
-| `speed_variance` | `0.01` | Wheel-speed measurement variance (m/s)² |
-| `yaw_rate_variance` | `0.0004` | Gyro measurement variance (rad/s)² |
+| `sigma_accel` | `1.0` | Process noise: linear acceleration (m/s²), 0 or more |
+| `sigma_yaw_accel` | `1.0` | Process noise: angular acceleration (rad/s²), 0 or more |
+| `speed_variance` | `0.01` | Wheel-speed measurement variance (m/s)², above 0 |
+| `yaw_rate_variance` | `0.0004` | Gyro measurement variance (rad/s)², above 0 |
+
+The node does not start with a number that is not finite or not in its range.
+The error names the parameter. A variance of 0 is refused too: two corrections
+with no prediction between them then divide zero by zero.
 
 `init_pose_topic` stands in for the survey or GNSS fix that will seed the
 filter on the car. The kinematic demo passes an explicit start pose because
 the launch file sets it; the Gazebo demo seeds from truth because the world
 file chooses where the car spawns.
+
+## The axes of the IMU
+
+The filter needs the forward acceleration (m/s²) and the yaw rate (rad/s) in
+the axes of the car: x forward, y left, z up. The `frame_id` of a message tells
+which axes it has.
+
+| `frame_id` | Source | What the node does |
+| --- | --- | --- |
+| `livox_frame` | The IMU in the Mid-360, from `livox_ros_driver2` | Turns it with the mount of the LiDAR, `sensors.lidar.rpy_rad` in [`vehicle/autonomy.yml`](../../../../vehicle/README.md) |
+| `base_link` | `inertial_sim` | Uses it as it is |
+| `imu` | The FMU | Uses it as it is |
+| `fsae_vehicle/chassis/imu_sensor` | The IMU of the Gazebo plant. Gazebo makes this name from the model | Uses it as it is |
+| Any other name, or none | | Drops the message |
+
+In the design mount, the LiDAR hangs upside down with its nose 7° down. Without
+the turn, a left turn reads as a right turn, and a level car at rest reads
+-1.2 m/s² of forward acceleration.
+
+A new IMU, or a new name for one, needs a line in `src/inputs.cpp`. A guess
+about its axes can give a wrong pose with no fault. A dropped message gives
+`IMU_STALE`.
+
+The real IMU is not connected yet. The Mid-360's driver gives the acceleration
+in g ([bench session](../../../testing/2026-12-06-bench-session/README.md)), and
+this node cannot see the unit of a message. So a node between `/livox/imu` and
+`/lhr/imu/data` must change g to m/s². Without it, the filter gets a tenth of
+the acceleration.
+
+## Messages that the node drops
+
+One value that is not finite would stay in the state until a new start of the
+node. So the node drops these messages and keeps its state:
+
+- An IMU message with a frame that is not known, or with an acceleration or a
+  rate that is not finite.
+- A wheel message without a finite velocity for each of `rear_wheel_names`.
+- A start pose that is not finite. The node then waits for the next one.
+
+It logs a warning for the first message of each kind. `safety_node` reads the
+IMU and wheel messages with the same functions (`inputs.hpp`). A dropped message
+is not fresh there, so it trips `IMU_STALE` or `WHEEL_STALE` when no good one
+comes for 0.25 s ([checks](../lhr_safety/README.md#checks)).
+
+## A push backward
+
+Orion's wheel speed has no sign, so a push backward looks like a drive forward
+to the filter. The accelerometer shows the direction only while the speed
+changes, and the wheel speed overrules it.
+
+- The speed and the pose move forward. After a push of 5 m backward, the pose is
+  5 m in front of the start and not 5 m behind it. The error is two times the
+  distance.
+- The yaw stays right, because the gyro has a sign.
+- No fault trips, and nothing corrects the pose later, because no sensor
+  measures the position.
+
+So do not push the car backward after the node starts. If you must, start the
+stack again with the car at its start position.
 
 ## A gap in the prediction
 
@@ -121,6 +185,7 @@ The `ekf_node_cpp` executable is the node, named `ekf_node`. It runs the
 | Piece | Files |
 |---|---|
 | Filter and sensor updates (Eigen, no ROS) | `ekf.hpp`, `src/ekf.cpp` |
+| What the filter takes from an IMU or wheel message (no ROS), also for `safety_node` | `inputs.hpp`, `src/inputs.cpp` |
 | ROS messages, parameters, clock and transforms | `ekf_shell.hpp`, `src/ekf_shell.cpp` |
 | Binding for the Python tests and the parity adapter | `src/binding.cpp` (`lhr_state_estimation_core`) |
 
@@ -194,9 +259,9 @@ Replay uses the recorded `/clock` and seeds the filter from the first
 `/lhr/vehicle/odom_truth` message, as Gazebo does. For recordings with
 different settings, pass a ROS parameter file with `--params`.
 
-The replay decoder discards a wheel message when a configured name or its
-velocity is missing. The node also skips the speed correction and warns
-once. It still publishes odometry. With repeated invalid samples, its speed
+The replay decoder skips [the messages that the node
+drops](#messages-that-the-node-drops), and the report counts them. The node
+still publishes odometry. With repeated invalid wheel messages, its speed
 estimate depends on acceleration and can drift.
 
 The absolute limits allow differences from floating-point matrix operations.
@@ -283,6 +348,9 @@ colcon test --packages-select lhr_state_estimation
 
 The gtests and `test_executable.py` cover the core and the node:
 
+- The gtest `test_inputs` covers the messages that the EKF drops and the axes of
+  the IMU. It has the design mount as directions of the sensor's axes, and it
+  compares other mounts with Eigen. A simulated IMU must not turn.
 - The gtest `test_ekf_core` drives the core through a left and a right turn,
   so that the yaw wraps in each direction. The car also reverses, and it
   stands still at the end. The test compares each estimate and the full
@@ -290,32 +358,42 @@ The gtests and `test_executable.py` cover the core and the node:
   formulas. A turn at 12 m/s and 1.3 rad/s must agree with the arc that the
   car drives. The default tuning must smooth the wheel noise, follow the start
   of a turn in 0.1 s and hold the wheel speed when the accelerometer reads
-  0.5 m/s^2 too much.
+  0.5 m/s^2 too much. A value that is not finite must change nothing. A push
+  backward must give the pose that [the README tells](#a-push-backward).
 - The gtest `test_ekf_shell` checks the parameters, the refused rates and the
   message fields. It also runs the node on its topics, with intra-process
   messages and simulated time. The node must wait for its seed, follow a turn
   and publish once in each period, also at a fractional rate. It must use each
-  sample that waited, and no incomplete wheel message. It must continue when
-  the clock goes back. One case uses the clocks of the car: the first
-  prediction interval must start when the node starts.
+  sample that waited. A message that it drops must change nothing. The same turn
+  with the IMU in the mounted LiDAR and with a simulated IMU must give the same
+  pose. The node must continue when the clock goes back. One case uses the clocks
+  of the car: the first prediction interval must start when the node starts.
 - Both gtests step the system clock in each direction and make
   [gaps in the prediction](#a-gap-in-the-prediction). The pose must not jump.
 - `test_executable.py` runs the installed `ekf_node_cpp` with a refused
-  `publish_hz`. It fails if the executable does not find the node in its
+  `publish_hz` and a refused variance. It fails if the executable does not find the node in its
   library, which the build does not check.
 
-They do not measure the DDS delivery or the tuning on real sensors. No test
-covers a NaN input
-([#613](https://github.com/LonghornRacingElectric/lhre/issues/613)).
+They do not measure the DDS delivery or the tuning on real sensors. No test has
+data from the real IMU on the car.
 
 ## Not done yet
 
 - **GNSS.** The correction that bounds position drift. Needs a sim GNSS
   model first; see [on-car architecture](../../../docs/plans/on-car-architecture.md).
-- **IMU lever arm.** The real IMU sits at the chassis origin, not at
+- **IMU lever arm.** The IMU in the Mid-360 sits at the LiDAR, not at
   `base_link`; the centripetal and angular-acceleration terms that implies
-  are ignored. The FMU's IMU reads there too and says so with its `imu` frame,
-  so on `plant:=fmu` the error is in the input, not assumed away.
+  are ignored. The FMU's IMU reads at the chassis origin and says so with its
+  `imu` frame, so on `plant:=fmu` the error is in the input, not assumed away.
+- **A rear wheel that reads wrong.** One rear corner that fails and reads 0
+  halves the speed, with no fault
+  ([#613](https://github.com/LonghornRacingElectric/lhre/issues/613)). A limit
+  for the difference of the two wheels needs a drive with good wheel speeds.
+  Today Orion's rear wheel speed is right only below 3.5 m/s, and its front
+  wheel speeds always read 0
+  ([#605](https://github.com/LonghornRacingElectric/lhre/issues/605)). The
+  recording must have both rear wheels, the motor speed and the yaw rate, with
+  tight corners, launches and hard stops up to 10 m/s or more.
 - **Front wheels and differential yaw rate.** Both are on the wire and unused.
 - **Slip.** Wheel speed is trusted as ground speed. It will not be under
   braking or launch, and on `plant:=fmu` it is not: the FMU's hub speeds slip.

@@ -1,16 +1,14 @@
 #include "lhr_state_estimation/ekf_shell.hpp"
 
-#include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <geometry_msgs/msg/transform_stamped.hpp>
-#include <iterator>
 #include <rclcpp_components/register_node_macro.hpp>
 #include <stdexcept>
 #include <utility>
 
+#include "lhr_state_estimation/inputs.hpp"
 #include "lhr_vehicle/vehicle.hpp"
 
 namespace lhr_state_estimation
@@ -19,30 +17,6 @@ namespace lhr_state_estimation
 using nav_msgs::msg::Odometry;
 using sensor_msgs::msg::Imu;
 using sensor_msgs::msg::JointState;
-
-std::optional<std::array<double, 2>> rear_wheel_rates(
-  const JointState & msg, const std::vector<std::string> & rear_names)
-{
-  std::array<double, 2> rates{};
-  if (rear_names.size() < rates.size()) {
-    return std::nullopt;
-  }
-  for (std::size_t i = 0; i < rear_names.size(); ++i) {
-    const auto joint = std::ranges::find(msg.name, rear_names[i]);
-    if (joint == msg.name.end()) {
-      return std::nullopt;
-    }
-    const auto index = static_cast<std::size_t>(std::distance(msg.name.begin(), joint));
-    if (index >= msg.velocity.size()) {
-      return std::nullopt;
-    }
-    // Check all configured names. Only the first two contribute to body speed.
-    if (i < rates.size()) {
-      rates[i] = msg.velocity[index];
-    }
-  }
-  return rates;
-}
 
 Odometry make_odometry(
   const EkfEstimate & estimate, const rclcpp::Time & stamp, const std::string & frame_id,
@@ -71,6 +45,7 @@ EkfShell::EkfShell(const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr
 : rclcpp::Node("ekf_node", options), clock_(*this, std::move(steady_clock))
 {
   const auto vehicle = lhr_vehicle::load_vehicle();
+  lidar_rpy_rad_ = vehicle.lidar_rpy_rad;
   const auto imu_topic = declare_parameter("imu_topic", "/lhr/imu/data");
   const auto wheel_topic = declare_parameter("wheel_topic", "/lhr/sensor/wheel_speeds");
   const auto odom_topic = declare_parameter("odom_topic", "/lhr/vehicle/odom");
@@ -113,9 +88,8 @@ EkfShell::EkfShell(const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr
     init_sub_ = create_subscription<Odometry>(
       init_topic, 10, [this](const Odometry::ConstSharedPtr & msg) { on_init_pose(msg); });
   }
-  imu_sub_ = create_subscription<Imu>(imu_topic, 50, [this](const Imu::ConstSharedPtr & msg) {
-    core_->imu(msg->linear_acceleration.x, msg->angular_velocity.z);
-  });
+  imu_sub_ = create_subscription<Imu>(
+    imu_topic, 50, [this](const Imu::ConstSharedPtr & msg) { on_imu(msg); });
   wheel_sub_ = create_subscription<JointState>(
     wheel_topic, 50, [this](const JointState::ConstSharedPtr & msg) { on_wheels(msg); });
   odom_pub_ = create_publisher<Odometry>(odom_topic, 10);
@@ -137,17 +111,37 @@ void EkfShell::on_init_pose(const Odometry::ConstSharedPtr & msg)
     RCLCPP_INFO(
       get_logger(), "Initial pose is (%.2f m, %.2f m, %.3f rad).", pose.position.x, pose.position.y,
       yaw);
+  } else if (!warned_init_pose_) {
+    RCLCPP_WARN(get_logger(), "Dropped a start pose that is not finite. Waiting for the next one.");
+    warned_init_pose_ = true;
+  }
+}
+
+void EkfShell::on_imu(const Imu::ConstSharedPtr & msg)
+{
+  const auto & accel = msg->linear_acceleration;
+  const auto & gyro = msg->angular_velocity;
+  const auto sample = imu_sample(
+    msg->header.frame_id, {accel.x, accel.y, accel.z}, {gyro.x, gyro.y, gyro.z}, lidar_rpy_rad_);
+  if (sample) {
+    core_->imu(sample->accel_x, sample->yaw_rate);
+  } else if (!warned_imu_) {
+    RCLCPP_WARN(
+      get_logger(), "Dropped an IMU message: its frame '%s' is not known or a value is not finite.",
+      msg->header.frame_id.c_str());
+    warned_imu_ = true;
   }
 }
 
 void EkfShell::on_wheels(const JointState::ConstSharedPtr & msg)
 {
-  const auto rates = rear_wheel_rates(*msg, rear_names_);
+  const auto rates = rear_wheel_rates(msg->name, msg->velocity, rear_names_);
   if (rates) {
     const auto & [left, right] = *rates;
     core_->wheels(left, right);
   } else if (!warned_wheels_) {
-    RCLCPP_WARN(get_logger(), "The wheel message is missing a configured wheel name or velocity.");
+    RCLCPP_WARN(
+      get_logger(), "Dropped a wheel message without a finite velocity for each rear wheel name.");
     warned_wheels_ = true;
   }
 }
