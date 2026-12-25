@@ -15,8 +15,8 @@ from estop_bench import Key, MS
 from estop_monitor import Made, Monitor
 from lhr_phone_estop.checker import Checker, Config
 from lhr_phone_estop.packets import (
-    Car, Kind, Mission, NO_CHALLENGE, parse_phone, PhonePacket, Relay, State)
-from lhr_phone_estop.phone import PhoneApp
+    Car, Kind, Mission, NO_CHALLENGE, parse_phone, PhonePacket, Reason, Relay, State)
+from lhr_phone_estop.phone import Mode, PhoneApp
 import pytest
 
 HOSTILE_SEEDS = 120
@@ -133,7 +133,7 @@ class Hostile:
         # Many a Go in ARMED, and then mostly heartbeats, so that a GO lasts.
         kind = rng.choices(list(Kind), {
             State.STOPPED: (4, 8, 1, 6, 4), State.ARMED: (4, 8, 1, 3, 18),
-            State.GO: (1, 20, 1, 1, 1)}[self.monitor.last.state])[0]
+            State.GO: (4, 20, 1, 1, 1)}[self.monitor.last.state])[0]
         epoch = self.monitor.last.epoch + rng.choice((0, 0, 0, 0, 0, 0, 1, -1, -2))
         challenge = self.challenges[-1] if rng.random() < 0.7 else rng.choice(self.challenges)
         self.seq += 1
@@ -164,9 +164,10 @@ def test_hostile_packets():
                  'refusal NOT_STEADY', 'refusal OTHER_PHONE', 'refusal NOT_ARMED',
                  'refusal NOT_READY', 'refusal DRIVING', 'refusal RELAY_CLOSED',
                  'refusal RELAY_OPEN', 'NO_GO', 'second drive', 'lost go', 'opened in ARMED',
-                 'opened in GO', 'GO_UNUSED', 'early go'):
+                 'opened in GO', 'GO_UNUSED', 'early go', 'released in ARMED', 'late hello',
+                 'HELLO of another start'):
         assert count[what] >= 100, (what, count)
-    for what in ('unused go', 'silent go', 'late drive'):
+    for what in ('unused go', 'silent go', 'late drive', 'released in GO'):
         assert count[what] >= 20, (what, count)
 
 
@@ -276,11 +277,22 @@ class World:
     def arrive(self, data, name):
         if not self.calm and self.rng.random() < 0.02:
             self.sniffed.append(data)
-        reply = self.monitor.give(data, self.true + self.offset, self.true)
-        self.monitor.check_sender(self.true)
+        reply = self.give(data, 'monitor')
         if reply is not None:
             self.created[reply] = self.true
             self.path(name, reply, self.status, name, self.apps[name])
+
+    def give(self, data, source):
+        """Deliver data to the checker, and check what it cannot see. Return the reply."""
+        monitor = self.monitor
+        name, session = monitor.active, monitor.app
+        reply = monitor.give(data, self.true + self.offset, self.true, source)
+        monitor.check_sender(self.true)
+        if name and not monitor.last.feed and monitor.last.reason == Reason.RELEASED:
+            app = self.apps[name]
+            assert app._session != session or app.mode not in (Mode.HOLDING, Mode.GOING), (
+                'RELEASE: a late packet stopped a car that the phone holds')
+        return reply
 
     def status(self, data, name, app):
         if self.apps[name] is not app:
@@ -354,13 +366,16 @@ class World:
     def trouble(self):
         """One fault from the list in the protocol page."""
         rng, name = self.rng, self.rng.choice(list(self.apps))
-        fault = rng.choice(('hold', 'hold', 'app', 'boot', 'clock', 'replay', 'replay'))
+        fault = rng.choice(('hold', 'hold', 'app', 'boot', 'clock', 'replay', 'replay',
+                            'give up', 'give up'))
         self.count[fault] += 1
         if fault == 'hold':
             self.held_until[name] = self.true + rng.randrange(100, 7000) * MS
         elif fault == 'app':
             self.seen.pop(name, None)
             self.start_app(name)
+        elif fault == 'give up':
+            self.apps[self.monitor.active or name].give_up(self.true)
         elif fault == 'boot':
             self.boot()
         elif fault == 'clock':
@@ -371,8 +386,7 @@ class World:
         self.at(rng.randrange(1000, 8000) * MS, self.trouble)
 
     def replay(self, data):
-        self.monitor.give(data, self.true + self.offset, self.true, 'attacker')
-        self.monitor.check_sender(self.true)
+        self.give(data, 'attacker')
 
 
 def test_apps_on_a_bad_network():
@@ -384,7 +398,8 @@ def test_apps_on_a_bad_network():
             raise AssertionError(f'seed {seed}: {error}') from error
     for what in ('armed', 'go', 'STOP', 'LINK_LOST', 'CLOCK', 'restart', 'noise', 'stale',
                  'copy of a stop', 'hold', 'app', 'replay', 'refusal EPOCH', 'NO_GO',
-                 'second drive', 'lost go', 'opened in ARMED', 'opened in GO', 'GO_UNUSED'):
+                 'second drive', 'lost go', 'opened in ARMED', 'opened in GO', 'GO_UNUSED',
+                 'give up', 'released in ARMED', 'released in GO', 'late hello'):
         assert count[what] >= 20, (what, count)
 
 
@@ -394,4 +409,5 @@ def test_a_calm_network_never_stops_the_car(seed):
     world.run(30)
     assert world.count['armed'] == world.count['go'] == 1
     assert world.count['LINK_LOST'] == world.count['STOP'] == world.count['no GO'] == 0
+    assert world.count['RELEASED'] == 0
     assert world.monitor.last.state == State.GO

@@ -94,6 +94,59 @@ def test_arm_go_and_stop():
     assert {p.kind for p in pair.run(300)} == {Kind.HELLO}
 
 
+@pytest.mark.parametrize('go', [False, True])
+def test_a_phone_that_gives_up_control_stops_the_car_with_its_next_packet(go):
+    pair = Pair()
+    pair.arm()
+    pair.car(Mission.READY)
+    pair.run(100)
+    if go:
+        assert pair.app.press_go(int(pair.now * MS))
+        pair.run(100)
+    pair.app.give_up(int(pair.now * MS))
+    assert pair.app.mode == Mode.IDLE
+    assert pair.bench.checker.poll(int(pair.now * MS)).feed  # BEVO cannot know it yet
+    start = pair.now
+    assert pair.exchange().kind == Kind.HELLO
+    assert pair.now - start <= 50
+    decision = pair.bench.checker.poll(int(pair.now * MS))
+    assert (decision.feed, decision.reason) == (False, Reason.RELEASED)
+    assert pair.screen() == ('STOPPED | RELEASED BY ana (you), slide to arm | mission READY | '
+                             'control ended')
+    pair.run(1000)
+    assert pair.bench.checker.poll(int(pair.now * MS)).epoch == decision.epoch
+    pair.arm()
+    pair.run(1000)
+    assert pair.bench.checker.poll(int(pair.now * MS)).feed
+
+
+def test_only_a_hold_can_be_given_up():
+    pair = Pair()
+    pair.run(200)
+    pair.app.give_up(int(pair.now * MS))
+    assert (pair.app.mode, pair.app.message) == (Mode.IDLE, '')
+    pair.app.press_stop(int(pair.now * MS))
+    pair.app.give_up(int(pair.now * MS))
+    assert pair.app.mode == Mode.STOPPING
+
+
+def test_an_arm_that_worked_without_an_answer_does_not_stay():
+    # The path to the phone is broken, so the app does not know that the Arm worked.
+    pair = Pair(max_age_ms=5000)
+    pair.run(500)
+    assert pair.app.slide_arm(int(pair.now * MS))
+    checker = pair.bench.checker
+    states = []
+    while pair.app.due_ns <= 3000 * MS:
+        now_ns = pair.app.due_ns
+        checker.handle(pair.app.next_packet(now_ns), 'app', now_ns)
+        states.append((pair.app.mode, checker.poll(now_ns).reason, checker.poll(now_ns).feed))
+    assert states[0] == (Mode.ARMING, Reason.BOOT, True)
+    # The first HELLO after the limit of the press ends it, long before the age limit.
+    first = states.index((Mode.IDLE, Reason.RELEASED, False))
+    assert all(mode == Mode.ARMING and feed for mode, _, feed in states[:first])
+
+
 def test_a_press_does_not_wait_for_the_next_period():
     pair = Pair()
     pair.arm()
@@ -338,7 +391,7 @@ def test_an_app_that_does_not_know_a_refusal_ends_stopped(monkeypatch, press, re
         'arm': 'ARM refused: STALE', 'go': 'GO refused: NOT_ARMED'}[press]
 
 
-@pytest.mark.parametrize('new', [Reason.RELAY_OPENED, Reason.GO_UNUSED])
+@pytest.mark.parametrize('new', [Reason.RELAY_OPENED, Reason.GO_UNUSED, Reason.RELEASED])
 def test_an_app_that_does_not_know_a_reason_has_no_link_until_a_stop(monkeypatch, new):
     def older(data):
         status = parse_status(data)
@@ -354,6 +407,8 @@ def test_an_app_that_does_not_know_a_reason_has_no_link_until_a_stop(monkeypatch
     assert pair.app.press_go(int(pair.now * MS))
     pair.run(100)
     pair.car(Mission.READY, Relay.OPEN if new == Reason.RELAY_OPENED else Relay.UNKNOWN)
+    if new == Reason.RELEASED:
+        pair.app.give_up(int(pair.now * MS))
     pair.run(3000)
     assert pair.bench.checker.poll(int(pair.now * MS)).reason == new
     # Each status has the reason, so the app drops all of them.

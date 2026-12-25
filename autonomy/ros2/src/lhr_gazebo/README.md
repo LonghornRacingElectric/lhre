@@ -849,6 +849,9 @@ example after a trip of `safety_node`, the phone still shows `GO`. Press Stop, s
 the reset, then arm and press Go. If the car starts to drive again with the old Go,
 the checker stops it with `NO_GO`.
 
+The step `give-up` in the script ends the hold, as the app does when it is not in front
+of the operator. The checker then stops the car at once with `RELEASED`.
+
 The car must be `READY` for 5 s before a Go, as on the real car. The phone offers Go
 only then, and `until can-go` in the script waits for it. The checker refuses an earlier
 Go with `NOT_READY`. After a Go, the car must change to `DRIVING` in 5 s at most. If it

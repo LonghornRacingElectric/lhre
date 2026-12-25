@@ -38,7 +38,7 @@ CONDITIONS = {  # of an app with a current status, and the time
     'driving': lambda app, _: app.status.car.mission == Mission.DRIVING,
     'stopped': lambda app, _: app.status.state == State.STOPPED,
 }
-STEPS = ('arm', 'go', 'stop', 'wait S', 'drop S', 'until CONDITION')
+STEPS = ('arm', 'go', 'stop', 'give-up', 'wait S', 'drop S', 'until CONDITION')
 
 
 def public_bytes(private_key) -> bytes:
@@ -80,7 +80,7 @@ def new_key(folder: Path, name: str) -> Path:
 def parse_step(text: str) -> tuple:
     """Return (command, argument) of one script step, or raise ValueError."""
     words = text.split()
-    if len(words) == 1 and words[0] in ('arm', 'go', 'stop'):
+    if len(words) == 1 and words[0] in ('arm', 'go', 'stop', 'give-up'):
         return words[0], None
     if len(words) == 2 and words[0] in ('wait', 'drop'):
         seconds = float(words[1])
@@ -150,6 +150,8 @@ class Sender:
         self._end_ns = now_ns
         if command == 'stop':
             self.app.press_stop(now_ns)
+        elif command == 'give-up':
+            self.app.give_up(now_ns)
         elif command in ('arm', 'go'):
             press = self.app.slide_arm if command == 'arm' else self.app.press_go
             if not press(now_ns):

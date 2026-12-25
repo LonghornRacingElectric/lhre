@@ -81,7 +81,7 @@ the same bytes. Protobuf does not promise that.
 | 16 | 4 | `session` | Random. New at each app start |
 | 20 | 4 | `seq` | Adds 1 for each packet in a session |
 | 24 | 4 | `epoch` | In `ARM` and `GO`: the epoch on the screen when the operator pressed. All packets of one press carry the same epoch. In other kinds: 0 |
-| 28 | 4 | `action` | Adds 1 at each press of Stop, Arm or Go. All packets of one press carry the same number |
+| 28 | 4 | `action` | Adds 1 at each press of Stop, Arm or Go. All packets of one press carry the same number. A `HELLO` or a `HEARTBEAT` carries the number of the last press |
 | 32 | 8 | `challenge` | The newest challenge, or 0 if the phone has none |
 | 40 | 4 | `phone_ms` | Milliseconds on the phone's own clock. For logs only |
 | 44 | 4 | `hold_ms` | Milliseconds from the arrival of that challenge to this packet. For logs only |
@@ -89,15 +89,17 @@ the same bytes. Protobuf does not promise that.
 
 | `kind` | Name | Meaning |
 | ---: | --- | --- |
-| 1 | `HELLO` | "Send me the status." It never holds the car |
+| 1 | `HELLO` | "Send me the status. I do not hold the car." From the active phone, it [ends the control](#a-phone-that-gives-up-control) |
 | 2 | `HEARTBEAT` | "I hold the car." It counts only from the active phone |
 | 3 | `STOP` | Stop now, and latch |
 | 4 | `ARM` | Release the latch. The sender becomes the active phone |
 | 5 | `GO` | Start the mission |
 | 6 | reserved | `RELEASE`, for a [stricter rule](#who-may-release-a-stop). BEVO drops it now |
 
-The `session`, `seq`, `phone_ms` and `hold_ms` fields never decide if the car
-moves. They serve the logs, and `session` with `action` finds repeated Stops.
+The `seq`, `phone_ms` and `hold_ms` fields never decide if the car moves. They
+serve the logs. `session` with `action` finds repeated Stops and
+[late `HELLO` packets](#a-phone-that-gives-up-control). They never make the car
+move.
 
 ### BEVO to phone, 64 bytes
 
@@ -110,7 +112,7 @@ signature. It sends the reply to the source address of that packet.
 | 4 | 1 | `version` | 1 |
 | 5 | 1 | `kind` | 128 (`STATUS`) |
 | 6 | 1 | `state` | 1 `STOPPED`, 2 `ARMED`, 3 `GO` |
-| 7 | 1 | `reason` | Why the car last stopped: 1 `BOOT`, 2 `STOP`, 3 `LINK_LOST`, 4 `CLOCK`, 5 `NO_GO`, 6 `RELAY_OPENED`, 7 `GO_UNUSED` |
+| 7 | 1 | `reason` | Why the car last stopped: 1 `BOOT`, 2 `STOP`, 3 `LINK_LOST`, 4 `CLOCK`, 5 `NO_GO`, 6 `RELAY_OPENED`, 7 `GO_UNUSED`, 8 `RELEASED` |
 | 8 | 8 | `phone_id` | The phone that this reply is for |
 | 16 | 4 | `session` | Copied from the phone packet |
 | 20 | 4 | `seq` | Copied from the phone packet |
@@ -133,6 +135,7 @@ signature. It sends the reply to the source address of that packet.
 | --- | --- | --- |
 | One or more phones pressed Stop | The newest of them that is not the receiver. If the receiver was the only one, its own name | 1 or more |
 | `LINK_LOST`, and nobody pressed Stop | The active phone whose link was lost | 0 |
+| `RELEASED`, and nobody pressed Stop | The active phone that gave up control | 0 |
 | `BOOT`, `CLOCK`, `NO_GO`, `RELAY_OPENED` or `GO_UNUSED`, and nobody pressed Stop | Empty: 16 zero bytes | 0 |
 | The state is `ARMED` or `GO` | The active phone. So each phone shows who has control | 0 |
 
@@ -292,6 +295,7 @@ BEVO starts in `STOPPED`. `STOPPED` is the latch.
 | any | BEVO or the checker restarts | | `STOPPED`, `BOOT` |
 | any | `STOP` from any paired phone **(b)** | Not a repeat of a Stop that BEVO already did | `STOPPED`, `STOP` |
 | `ARMED`, `GO` | The age is more than `max_age_ms` **(a)** | | `STOPPED`, `LINK_LOST` |
+| `ARMED`, `GO` | `HELLO` from the active phone | The `session` of its Arm, and an `action` that is not lower than that of its [newest press](#a-phone-that-gives-up-control) | `STOPPED`, `RELEASED` |
 | any | BEVO's monotonic clock goes back | | `STOPPED`, `CLOCK` |
 | `ARMED` | The car reports `DRIVING` | | `STOPPED`, `NO_GO` |
 | `GO` | The car reports `DRIVING` | The Go is [used up](#a-car-that-drives-without-a-go) | `STOPPED`, `NO_GO` |
@@ -304,7 +308,8 @@ BEVO starts in `STOPPED`. `STOPPED` is the latch.
 
 - **Two causes at one moment.** BEVO gives the first reason of this list that
   applies: `CLOCK`, `LINK_LOST`, `GO_UNUSED`, `NO_GO`, `RELAY_OPENED`. Then it reads
-  the packet, so a `STOP` replaces that reason.
+  the packet, so a `STOP` replaces that reason. A `HELLO` does not, because no
+  phone has control then.
 - **Why Arm and Go are separate.** Arm closes the relay, so the spring brake
   releases and the car can become `READY`. Go starts the mission. One command
   for both would start the car at the moment that the brakes release.
@@ -339,6 +344,48 @@ BEVO starts in `STOPPED`. `STOPPED` is the latch.
   on its way is refused. The operator sees the new Stop first.
 - **A late packet cannot repair a lost link.** The checker first tests the age
   at the current time, then reads the packet.
+
+## A phone that gives up control
+
+The app ends its hold when it is not in front of the operator, or when a call
+connects. From then on, it sends `HELLO`. The link is good, and nobody holds the
+car. Without a rule for this, the car would drive on until the age limit, and the
+reason would be `LINK_LOST`, which is false.
+
+So a `HELLO` from the active phone stops the car at once, with `RELEASED`. The
+car needs a new Arm, as after a lost link **(a)**. Three conditions apply:
+
+1. The phone that sent it has control.
+2. Its `session` is the session of the accepted Arm.
+3. Its `action` is not lower than the greatest `action` of the Arm, the Go and the
+   heartbeats that BEVO got from that phone since then.
+
+**A late `HELLO` cannot stop the car.** The network can hold a `HELLO` from before
+the Arm and deliver it after the Arm. But only a press of Arm changes `HELLO` to a
+hold, and each press adds 1 to `action`. So each `HELLO` from before the press has a
+lower number, whatever the network does. The same is true for a replayed `HELLO` of
+an earlier hold.
+
+- **It needs no fresh challenge**, as a Stop needs none. The number of the press
+  already gives the order. A phone that sent this `HELLO` cannot hold the car again
+  without a new press, so the packet stays true at any age. A test of the age could
+  only miss a stop.
+- **Heartbeats count too.** Two presses of Arm can have the same epoch. BEVO accepts
+  the first, and the second finds the car armed. The app then holds the car with the
+  second press. A late `HELLO` from between the two presses must not stop it.
+- **A Go that BEVO refused also counts**, because the phone holds the car after it.
+- **Another `session` changes nothing.** Sessions are random, so they have no order. A
+  `HELLO` of another session can come from an app that ended before the Arm. After a
+  restart of the app, the car stops at the age limit with `LINK_LOST`.
+- **A lost `HELLO` costs 50 ms.** The app sends the next one then. If none arrives,
+  the car stops at the age limit with `LINK_LOST`.
+- **An app in the background sends nothing.** If iOS stops the app before the first
+  `HELLO` leaves, the car stops at the age limit with `LINK_LOST`.
+- **The phone can arm again at once.** Its link stayed good, so it does not wait for
+  `settle_ms`.
+
+`RELEASED` is a reason in the status. The reserved command `RELEASE` is something
+else: it would [release a Stop](#who-may-release-a-stop).
 
 ## A car that drives without a Go
 
@@ -540,6 +587,8 @@ later change needs no new layout.
 | A late `ARM` after a Stop | The epoch does not match. Refused |
 | Restart of BEVO | `STOPPED`, `BOOT`. All old challenges are unknown, and the epoch is random. No state on disk |
 | Restart of the app | A new `session`. The app sends `HELLO`, which does not hold the car, so an armed car stops within the age limit |
+| The app of the active phone is not in front, or a call connects | The app sends `HELLO`. `RELEASED` at once. The car stays stopped until a new Arm |
+| Late, reordered or replayed `HELLO` | Its `action` is lower than that of the press that holds the car. No effect |
 | New IP address or port of the phone | No effect. The key identifies the phone, and the reply goes to the newest address |
 | Two phones | Each gets its own replies. The second `ARM` gets `OTHER_PHONE` or `EPOCH`. To change the active phone, press Stop, then arm on the other phone |
 | Two people press Stop at the same moment | One latch. `stop_count` is 2, and each phone sees the other's name |
@@ -702,6 +751,9 @@ states in capitals, and in some places with other words.
   connects. It does not come back by itself. A visible app sends `HELLO` then, and
   an app in the background sends nothing. A Stop goes on in each case, for as long
   as the phone lets the app run.
+- Do not send `HELLO` while the app holds the car, because it
+  [stops the car](#a-phone-that-gives-up-control). Put the number of the last press in
+  each `HELLO` and `HEARTBEAT`. After a `HELLO`, hold the car only after a new press.
 - Keep the status with the greatest `seq` of this session. Ignore an older one.
 - Count the time of the next packet from the planned time of the last one. A late
   timer then does not lower the rate.
@@ -730,7 +782,8 @@ If the car was in `ARMED` or `GO` at that time, also show `Stop the car another 
 Press STOP too.` The phone repeats a Stop until BEVO answers, so it can still arrive.
 
 When the link returns, the status shows `STOPPED`, `LINK_LOST`. The operator
-must arm again **(a)**.
+must arm again **(a)**. For `RELEASED`, do not say that the link was lost. Say that
+the phone gave up control. On the other phones, show its name.
 
 The link numbers are for a person, so show the greatest value of the last second.
 The link age is the greatest age that the status reached. The round trip is the

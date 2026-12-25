@@ -85,6 +85,17 @@ class PhoneApp:
         self._press(Mode.GOING, now_ns)
         return True
 
+    def give_up(self, now_ns: int):
+        """
+        End the hold, as when the app is not in front of the operator. A Stop goes on.
+
+        The next packet is a HELLO, and BEVO stops the car when it gets it.
+        """
+        if self.mode in (Mode.ARMING, Mode.HOLDING, Mode.GOING):
+            self._log(now_ns, 'hold_ended', kind=self.mode.value.name, action=self._action)
+            self.mode = Mode.IDLE
+            self._show('control ended', None)
+
     def go_wait_ns(self, now_ns: int):
         """
         Return the time until the screen offers Go. 0 means that it does now.

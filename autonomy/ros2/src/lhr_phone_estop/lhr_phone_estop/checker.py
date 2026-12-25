@@ -92,8 +92,9 @@ class Checker:
         self._epoch = int.from_bytes(random_bytes(4), 'big')
         self._active = None  # the phone that holds the car
         self._proof_ns = None  # its newest proof
+        self._hold_session = self._hold_action = 0  # its newest press, an ARM or a GO
         self._stoppers = []  # phones that sent a Stop since the last ARM, newest last
-        self._lost = None  # the phone whose link was lost, until the next change
+        self._lost = None  # who lost the link or gave up control, until the next change
         self._drives = False  # the last mission that the car reported was DRIVING
         self._may_drive = False  # a phone gave Go, and it is not used up
         self._go_ns = None  # the time of a Go that did not start a drive yet
@@ -133,6 +134,7 @@ class Checker:
         if packet.kind == Kind.STOP:
             # No test of freshness, order or role: a missed stop is dangerous.
             self._stop(phone, packet)
+        self._follow_hold(phone, packet)
         if issued_ns is not None:
             self._prove(phone, packet, issued_ns)
         refusal = Refusal.NONE
@@ -196,7 +198,7 @@ class Checker:
         self._proof_ns = None
         self._may_drive = self._must_stay_closed = False
         self._go_ns = None
-        self._lost = phone if reason == Reason.LINK_LOST else None
+        self._lost = phone if reason in (Reason.LINK_LOST, Reason.RELEASED) else None
         self._new_epoch(phone)
 
     def _new_epoch(self, phone):
@@ -226,7 +228,7 @@ class Checker:
             phone.steady_ns = self._now
             phone.proof_ns = issued_ns
         phone.proof_ns = max(phone.proof_ns, issued_ns)
-        # HELLO is from an app that does not hold the car, so it proves nothing.
+        # HELLO is from an app that does not hold the car, so it is no proof for the feed.
         if phone is self._active and packet.kind in (Kind.HEARTBEAT, Kind.ARM, Kind.GO):
             self._proof_ns = max(self._proof_ns, issued_ns)
 
@@ -239,6 +241,18 @@ class Checker:
             phone.stops.popitem(last=False)
         self._stoppers = [p for p in self._stoppers if p is not phone] + [phone]
         self._latch(Reason.STOP, phone)
+
+    def _follow_hold(self, phone: Phone, packet):
+        """Latch if the active phone sends HELLO after its newest press: it gave up control."""
+        if phone is not self._active or packet.session != self._hold_session:
+            return  # a new start of the app has new numbers, so nothing gives an order
+        if packet.kind != Kind.HELLO:
+            # Also the repeats: the app can hold with a press that found the car armed.
+            self._hold_action = max(self._hold_action, packet.action)
+        elif packet.action >= self._hold_action:
+            # No test of freshness. Only a new press ends HELLO in the app, and it adds
+            # 1 to action. So a HELLO from before the press has a lower one, however late.
+            self._latch(Reason.RELEASED, phone)
 
     def _steady(self, phone: Phone) -> bool:
         return (phone.proof_ns is not None
@@ -269,6 +283,7 @@ class Checker:
         self._state = State.ARMED
         self._active = phone
         self._proof_ns = issued_ns
+        self._hold_session, self._hold_action = packet.session, packet.action
         self._stoppers = []
         self._lost = None
         self._new_epoch(phone)
