@@ -737,7 +737,7 @@ struct ScreenTests {
         let list = try #require(header.firstMatch(of: /kFaultNames = \{([^}]*)\}/)).1
         #expect(list.matches(of: /"([A-Z_]+)"/).map { String($0.1) } == Screen.faults.map(\.0))
         #expect(Screen.faultName(255) == "UNKNOWN" && Screen.fault(255) == nil && Screen.fault(0) == nil)
-        #expect(Screen.fault(12)?.sentence == "Orion reports an unknown fault. Fault\u{A0}12.")
+        #expect(Screen.fault(200)?.sentence == "Orion reports an unknown fault. Fault\u{A0}200.")
         #expect(Screen.faults.dropFirst().allSatisfy { !$0.1.isEmpty })
     }
 

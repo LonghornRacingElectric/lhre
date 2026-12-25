@@ -98,13 +98,12 @@ final class OperatorTests: AppTestCase {
         launch()
         XCTAssert(arm.waitForExistence(timeout: 5))
         let bevo = bevo!
-        DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) {
+        // The finger must land before the Stop and lift after it. A slow Mac needs
+        // seconds before the finger lands.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
             bevo.change { $0.stopCar(.stop, by: "sam") }
         }
-        let start = arm.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
-        start.press(forDuration: 0.05,
-                    thenDragTo: arm.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)),
-                    withVelocity: .fast, thenHoldForDuration: 3)
+        slideArm(hold: 7)
         expect(line, "sam pressed STOP.")
         XCTAssertEqual(kinds, [.hello])
     }

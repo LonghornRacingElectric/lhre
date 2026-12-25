@@ -860,7 +860,9 @@ Go with `NOT_READY`. After a Go, the car must change to `DRIVING` in 5 s at most
 does not, the checker stops it with `GO_UNUSED`. No launch argument changes these times.
 
 Both times are real time, but `mission_manager` runs in sim time. So in a slow
-simulation, the car is `READY` for less than 5 s of sim time before the Go.
+simulation, the car is `READY` for less than 5 s of sim time before the Go. The launch
+sets `ready_hold_sec` of `mission_manager` to 0 with the phone, also if you give another
+value. Its own count of 5 s in sim time would drop a Go that the checker accepted.
 `mission_manager` reports 10 times in each second of sim time, and the node takes a
 report that is older than 1 s of real time as unknown. Unknown starts the 5 s again. So a
 simulation at about 0.1 times real time or slower may never offer Go.

@@ -756,6 +756,7 @@ def _launch_setup(context: LaunchContext):
 
     # ----- Mission manager -----
     safety_on = context.launch_configurations.get('safety', 'false').lower() == 'true'
+    phone_estop = _phone_estop_on(context.launch_configurations)
     # Both perception branches share this node.
     mission_mgr = Node(
         package='lhr_mission_manager',
@@ -765,7 +766,11 @@ def _launch_setup(context: LaunchContext):
             'mission': mission,
             'auto_go': ParameterValue(
                 LaunchConfiguration('auto_go'), value_type=bool),
-            'ready_hold_sec': _float('ready_hold_sec'),
+            # With the phone, its checker counts the 5 s in READY, in real
+            # time. A second count in sim time would drop the Go that the
+            # checker accepted when the simulation is slow, and the checker
+            # then stops the car with GO_UNUSED.
+            'ready_hold_sec': 0.0 if phone_estop else _float('ready_hold_sec'),
             'autocross_finish_m': _float('autocross_finish_m'),
             'keep_lapping': ParameterValue(
                 LaunchConfiguration('keep_lapping'), value_type=bool),
@@ -780,7 +785,6 @@ def _launch_setup(context: LaunchContext):
 
     # ----- Safety monitor -----
     safety_nodes = []
-    phone_estop = _phone_estop_on(context.launch_configurations)
     if phone_estop:
         # Sim only (#396). This node passes safety_node's heartbeat on.
         safety_nodes.append(Node(

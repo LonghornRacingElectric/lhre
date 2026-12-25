@@ -71,13 +71,22 @@ class AppTestCase: XCTestCase {
         XCTAssertEqual(stop.value as? String, text, line: line)
     }
 
-    /// Slide the thumb this part of the way.
-    func slideArm(_ part: Double = 1) {
+    /// Slide the thumb this part of the way, then keep the finger there.
+    func slideArm(_ part: Double = 1, hold: Double = 0.05) {
         XCTAssert(arm.waitForExistence(timeout: 5))
-        let start = arm.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
-        let end = arm.coordinate(withNormalizedOffset: CGVector(dx: 0.1 + 0.88 * part, dy: 0.5))
-        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast,
-                    thenHoldForDuration: 0.05)
+        let frame = arm.frame
+        point(0.1, of: frame).press(
+            forDuration: 0.05, thenDragTo: point(0.1 + 0.88 * part, of: frame),
+            withVelocity: .fast, thenHoldForDuration: hold)
+    }
+
+    /// A point on the middle line of a control. It is a fixed place on the screen. A
+    /// coordinate of the control itself looks for the control many times before the
+    /// finger lands. On a slow Mac that takes seconds, and the test ends with an error
+    /// if the control goes away in that time.
+    private func point(_ part: Double, of frame: CGRect) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.minX + part * frame.width, dy: frame.midY))
     }
 
     /// Whether an operator can see and tap it. XCUITest also calls a button hittable
