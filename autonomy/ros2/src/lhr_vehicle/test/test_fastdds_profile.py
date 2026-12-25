@@ -1,5 +1,6 @@
 """The DDS profile that install/setup.bash gives to each program of the workspace."""
 
+import contextlib
 import os
 from pathlib import Path
 import re
@@ -8,6 +9,7 @@ import sys
 import time
 
 from ament_index_python.packages import get_package_prefix
+import domain_coordinator
 import pytest
 
 PACKAGE = Path(__file__).resolve().parents[1]
@@ -80,6 +82,25 @@ def test_a_start_script_gives_the_profile_to_ros2(script, monkeypatch, tmp_path)
     assert done.stdout == f'launch {PROFILE}\n', done.stderr
 
 
+@pytest.fixture
+def new_domain(monkeypatch):
+    """
+    Give the node a domain with no ports, so that it makes its own.
+
+    A node opens a port that is there with the size that it has. The port can come from
+    a node without the profile that still runs, or that somebody killed.
+    """
+    with contextlib.ExitStack() as reserved:
+        ports = [None]
+        while ports:
+            domain = reserved.enter_context(domain_coordinator.domain_id())
+            first = 7400 + 250 * domain  # The rule for port numbers in DDS.
+            ports = [port for port in range(first, first + 250)
+                     if Path(f'/dev/shm/fastrtps_port{port}').exists()]
+        monkeypatch.setenv('ROS_DOMAIN_ID', str(domain))
+        yield
+
+
 def wakes(pid):
     """Count how often each thread that reads shared memory went to sleep."""
     count = {}
@@ -108,7 +129,7 @@ def udp_sockets(pid):
 
 # LOCALHOST is a test of its own, because rmw_fastrtps then adds its own transports.
 @pytest.mark.parametrize('discovery', ['LOCALHOST', 'OFF'])
-def test_a_node_uses_the_profile(discovery, tmp_path, monkeypatch):
+def test_a_node_uses_the_profile(discovery, new_domain, tmp_path, monkeypatch):
     monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', discovery)
     monkeypatch.setenv('RMW_IMPLEMENTATION', 'rmw_fastrtps_cpp')
     with open(tmp_path / 'errors.txt', 'w+') as errors:
