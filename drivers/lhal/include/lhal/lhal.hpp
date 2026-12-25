@@ -11,6 +11,7 @@
 #include "lhal/adc.hpp"
 #include "lhal/can.hpp"
 #include "lhal/dac.hpp"
+#include "lhal/flash.hpp"
 #include "lhal/gpio.hpp"
 #include "lhal/i2c.hpp"
 #include "lhal/pwm.hpp"

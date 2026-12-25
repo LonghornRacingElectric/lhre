@@ -63,7 +63,9 @@ they live here once instead of in every board file:
 - The [LHAL](../../drivers/lhal/README.md) STM32 backend
   (`//drivers/lhal:stm32_srcs` + `:stm32_headers`) is compiled into every
   firmware binary — it's part of the platform layer, and its sources guard
-  themselves against missing optional middleware.
+  themselves against missing optional middleware. When a per-chipset LHAL
+  backend exists for the MCU family (for example `//drivers/lhal:stm32g4_srcs`
+  and `:stm32g4_headers`), the macro compiles it too.
 
 ## App/ becomes targets by file name
 

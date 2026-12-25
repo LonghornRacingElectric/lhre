@@ -22,6 +22,10 @@ FAMILY_PLATFORMS = {
     "stm32h7": "//platforms:stm32h7",
 }
 
+FAMILY_LHAL_BACKENDS = {
+    "stm32g4": ("//drivers/lhal:stm32g4_headers", "//drivers/lhal:stm32g4_srcs"),
+}
+
 # ---------------------------------------------------------------------------
 # Flash rules  (OpenOCD + DFU)
 #
@@ -282,6 +286,11 @@ def _firmware_binary_impl(
         "//drivers/lhal:stm32_headers",
         "//tools/firmware:build_info",
     ]
+
+    if family in FAMILY_LHAL_BACKENDS:
+        family_headers, family_srcs = FAMILY_LHAL_BACKENDS[family]
+        final_deps.append(family_headers)
+        final_srcs.append(family_srcs)
 
     if enable_freertos:
         final_srcs.append("//drivers/stm32/{}:freertos_srcs".format(family))

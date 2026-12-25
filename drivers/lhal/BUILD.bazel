@@ -11,6 +11,9 @@ Targets:
                            firmware binary (same pattern as the ST HAL
                            sources themselves, so the board's hal_conf.h and
                            device defines apply). Add to extra_srcs.
+    //drivers/lhal:stm32g4_layout  — host-testable STM32G4 flash geometry helpers.
+    //drivers/lhal:stm32g4_headers — STM32G4-specific backend headers.
+    //drivers/lhal:stm32g4_srcs    — STM32G4-specific backend sources.
 """
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
@@ -38,6 +41,27 @@ filegroup(
 )
 
 cc_library(
+    name = "stm32g4_layout",
+    hdrs = ["include/lhal/stm32/g4/flash_layout.hpp"],
+    includes = ["include"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "stm32g4_headers",
+    hdrs = glob(["include/lhal/stm32/g4/*.hpp"]),
+    includes = ["include"],
+    visibility = ["//visibility:public"],
+    deps = [":stm32_headers"],
+)
+
+filegroup(
+    name = "stm32g4_srcs",
+    srcs = glob(["stm32/g4/*.cpp"]),
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
     name = "host",
     hdrs = glob(["include/lhal/host/*.hpp"]),
     includes = ["include"],
@@ -51,6 +75,7 @@ cc_test(
     srcs = ["test/lhal_host_test.cpp"],
     deps = [
         ":host",
+        ":stm32g4_layout",
         "@googletest//:gtest_main",
     ],
 )

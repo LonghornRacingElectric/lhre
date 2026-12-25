@@ -29,6 +29,7 @@ sims — while keeping ST's HAL underneath on real hardware.
 | `lhal::Clock`     | `Millis()` / `DelayMs()` (+ wrap-safe `ElapsedMs`)  |
 | `lhal::AdcScan`   | latest counts of a continuously sampled ADC bank, optional scan counter |
 | `lhal::WaveformDac` | loop a sample buffer at a sample rate (tones)     |
+| `lhal::Flash`     | read, erase, and program on-chip flash memory     |
 | `lhal::Watchdog`  | start (one-way) and refresh a hardware watchdog     |
 | `lhal::ResetCause` | enum: why the MCU last reset (`lhal/reset.hpp`)    |
 
@@ -118,6 +119,25 @@ manually-advanced `TestClock`.
 - **Escape hatch:** every adapter exposes `handle()`. Peripherals without an
   LHAL abstraction (SPI, general timers, …) just keep using ST HAL directly —
   the headers are already on the include path.
+
+## Per-chipset STM32 backends
+
+Drivers that depend on one STM32 family live under
+`include/lhal/stm32/<family>/` and `stm32/<family>/` (for example
+`//drivers/lhal:stm32g4_headers` and `//drivers/lhal:stm32g4_srcs`).
+`firmware_project` compiles the matching family backend into each firmware
+image.
+
+- Flash (`lhal::stm32::g4::Flash`): reads `FLASH_SIZE` and
+  `FLASH->OPTR.DBANK` at runtime. It supports Cat. 2/4 single-bank parts
+  (2 KB pages), Cat. 3 single-bank mode (4 KB pages), and Cat. 3 dual-bank
+  mode (2 KB pages). Programs run in 8-byte double-words and copy input
+  bytes through a local `uint64_t` so callers need no alignment beyond
+  address checks. Pure geometry helpers live in `g4/flash_layout.hpp`
+  (`//drivers/lhal:stm32g4_layout`) for host tests.
+- Host fake (`lhal::host::Flash`): stores flash bytes on the heap, checks
+  alignment and bounds, supports one-shot error injection, and rejects
+  repeated writes to a word until an erase clears it.
 
 ## Running tests
 
