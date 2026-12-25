@@ -847,15 +847,16 @@ bool TrackBuilderCore::sectored(Chaining chaining)
 }
 
 std::vector<Point> TrackBuilderCore::run_chaining(
-  Chaining chaining, std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs)
+  Chaining chaining, std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs,
+  std::optional<double> heading)
 {
   switch (chaining) {
     case Chaining::kGreedy:
       return greedy_chain_path(points, start);
     case Chaining::kConstrainedGreedy:
-      return constrained_greedy(points, start, pairs);
+      return constrained_greedy(points, start, pairs, heading);
     case Chaining::kBeamSearch:
-      return fixed_width_beam_search(points, start, pairs);
+      return fixed_width_beam_search(points, start, pairs, heading);
   }
   return {};
 }
@@ -874,7 +875,7 @@ std::vector<Point> TrackBuilderCore::chain_path_from_vehicle(
     return python_dist(points[i], vehicle) <= kFallbackFactor * max_step_m_ &&
            pair_faces(pair_at(pairs, i), vehicle_yaw_);
   };
-  // The first nearest of the candidates that the car faces, or of all when it faces none.
+  // The first nearest of the candidates of one kind.
   struct Nearest
   {
     std::size_t index = 0;
@@ -892,21 +893,40 @@ std::vector<Point> TrackBuilderCore::chain_path_from_vehicle(
   };
   Nearest nearest;
   Nearest nearest_facing;
+  Nearest last_passed;
+  const Point forward{std::cos(vehicle_yaw_), std::sin(vehicle_yaw_)};
   for (std::size_t i = 0; i < points.size(); ++i) {
     const double distance =
       python_square(points[i].x - vehicle.x) + python_square(points[i].y - vehicle.y);
     nearest.offer(i, distance);
     if (pairs && faces_car(i)) {
       nearest_facing.offer(i, distance);
+      const Point offset{points[i].x - vehicle.x, points[i].y - vehicle.y};
+      if (dot(offset, forward) <= 0.0 && distance <= max_step_m_ * max_step_m_) {
+        last_passed.offer(i, distance);
+      }
     }
   }
   const std::size_t start = nearest_facing.found ? nearest_facing.index : nearest.index;
 
-  auto ordered = run_chaining(chaining_, points, start, pairs);
   // The sector algorithms choose the direction before they extend the path.
   if (sectored(chaining_)) {
-    return ordered;
+    // The controller estimates the curvature from the path on both sides of the car. A path that
+    // starts ahead of the car hides the bend that the car is in, so it starts at the last gate.
+    if (last_passed.found && last_passed.index != start) {
+      const Point & last = points[last_passed.index];
+      const double heading = std::atan2(points[start].y - last.y, points[start].x - last.x);
+      if (
+        python_dist(last, points[start]) >= min_step_m_ &&
+        std::fabs(turn_between(heading, vehicle_yaw_)) <= radians(kMaxPairLeanDeg)) {
+        auto ordered = run_chaining(chaining_, points, start, pairs, heading);
+        ordered.insert(ordered.begin(), last);
+        return ordered;
+      }
+    }
+    return run_chaining(chaining_, points, start, pairs);
   }
+  auto ordered = run_chaining(chaining_, points, start, pairs);
   if (ordered.size() >= 2) {
     const double path_angle = std::atan2(ordered[1].y - ordered[0].y, ordered[1].x - ordered[0].x);
     const double angle_diff =
@@ -1173,7 +1193,8 @@ void TrackBuilderCore::lone_cone_steps(
 }
 
 std::vector<Point> TrackBuilderCore::constrained_greedy(
-  std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs)
+  std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs,
+  std::optional<double> heading)
 {
   if (points.empty()) {
     return {};
@@ -1184,7 +1205,9 @@ std::vector<Point> TrackBuilderCore::constrained_greedy(
   std::vector<char> remaining(points.size(), 1);
   remaining[start] = 0;
   std::size_t remaining_count = points.size() - 1;
-  auto heading = initial_heading(points, start);
+  if (!heading) {
+    heading = initial_heading(points, start);
+  }
   if (!heading) {
     return ordered;
   }
@@ -1224,7 +1247,8 @@ std::vector<Point> TrackBuilderCore::constrained_greedy(
 }
 
 std::vector<Point> TrackBuilderCore::fixed_width_beam_search(
-  std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs)
+  std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs,
+  std::optional<double> heading)
 {
   if (points.empty()) {
     return {};
@@ -1240,7 +1264,9 @@ std::vector<Point> TrackBuilderCore::fixed_width_beam_search(
     double heading = 0.0;
     double cost = 0.0;
   };
-  const auto heading = initial_heading(points, start);
+  if (!heading) {
+    heading = initial_heading(points, start);
+  }
   if (!heading) {
     return {points[start]};
   }

@@ -329,10 +329,34 @@ def test_sparse_uncolored_gates_follow_the_centerline(algorithm):
 
 
 def test_boundary_pair_near_the_car_is_not_the_start():
-    """Start from the nearest pair the car crosses, not a boundary pair."""
+    """Start from the gate that the car passed last, not from a boundary pair."""
     builder = make_builder(x=SPARSE_SPACING_M / 2.0 + 0.3, y=-1.0)
     gates = sparse_corridor(builder)
-    assert_on_centerline(builder.tick(), gates[1:])
+    assert_on_centerline(builder.tick(), gates)
+
+
+@pytest.mark.parametrize('algorithm', ['constrained_greedy', 'fixed_width_beam_search'])
+@pytest.mark.parametrize('x, yaw, start', [
+    # The gates are at 0, 4.4 and 8.8 m. The car is nearer to the gate behind it here.
+    (1.0, 0.0, 0),
+    # The car is nearer to the gate ahead. The gate behind it is 3.9 m and then 4.1 m away.
+    (3.9, 0.0, 0),
+    (4.1, 0.0, 1),
+    # On the line of a gate, and just before it.
+    (4.4, 0.0, 1),
+    (4.3, 0.0, 1),
+    # The car goes the other way.
+    (5.5, math.pi, 2),
+    # The car does not face the gates.
+    (3.9, math.radians(31.0), 1),
+])
+def test_the_path_starts_at_the_last_gate_within_one_step(algorithm, x, yaw, start):
+    """The controller needs the bend behind the car, so the path does not start ahead of it."""
+    points = [(SPARSE_SPACING_M * i, 0.0) for i in range(3)]
+    gate = ConePair((0.0, 1.0), SPARSE_WIDTH_M)
+    builder = make_builder(x=x, yaw=yaw, chaining_alg=algorithm)
+    path = builder.chain_path_from_vehicle(points, [gate] * 3)
+    assert path == (points[start::-1] if yaw == math.pi else points[start:])
 
 
 @pytest.mark.parametrize('use_color', [False, True])

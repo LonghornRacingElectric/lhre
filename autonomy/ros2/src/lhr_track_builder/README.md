@@ -241,6 +241,15 @@ parameter:
   30 degrees from the vehicle yaw, so it never starts on a boundary pair
   next to the car, or on a pair across the map. If none qualifies, it starts
   at the nearest candidate.
+- **The path starts at the last gate that the car passed.** When the chain
+  starts ahead of the car, the path gets one more point in front of it: the
+  nearest pair behind the car that the car faces. It must be at most
+  `max_step_m` from the car, and the step from it to the start of the chain
+  must turn at most 30 degrees from the vehicle yaw. The chain then follows
+  the direction of that step. `pure_pursuit` estimates the curvature from the
+  path on both sides of the car. A path that starts ahead of the car hides
+  the bend that the car is in, so the car accelerated too early at the exit
+  of a tight hairpin and hit a cone.
 - **Gaps are bridged only as a fallback.** When no candidate qualifies
   inside the normal limits, a step may go up to `2 * max_step_m` (8 m by
   default) and to a wide pair up to `track_width + 2 * track_width_tolerance`
@@ -296,12 +305,15 @@ parameter:
   | One cone missing | correct | 44 | 8 | 15 | 1 |
   | One wrong color | others correct | 35 | 5 | 202 | 0 |
 
-  The price is a limit on tight hairpins with correct colors. Before, the
-  chain also used the diagonal pairs of a blue and a yellow cone there, which
-  gave the path more points. On a clean hairpin with a 4 m center radius and
-  a gate each 3 m to 4 m, the same car lapped 14 of 18 runs before and laps 1
-  of 18 now. Without colors it lapped none, before and now. With a 4.5 m
-  radius or more and a gate each 3.5 m or less, it laps all runs.
+  The price is a limit on the tightest hairpins with correct colors. Before,
+  the path could start and turn on the diagonal pairs of a blue and a yellow
+  cone. The same car drove clean colored hairpins, 20 runs for each radius
+  and gate spacing, and lapped this many:
+
+  | Center radius | Gate each | Laps before | Laps after |
+  | --- | --- | ---: | ---: |
+  | 4.5 m | 2 m, 3 m, 3.5 m and 4 m | 20, 20, 20, 20 | 20, 20, 20, 20 |
+  | 4 m | 2 m, 3 m, 3.5 m and 4 m | 20, 15, 19, 13 | 20, 20, 9, 5 |
 - **Long steps are split.** `pure_pursuit` aims at path vertices and
   estimates curvature from the vertices `curvature_window` (5) indices either
   side, as tuned on generated courses with midpoints about 1 m apart. On FSG,
@@ -323,11 +335,12 @@ The constants are `kMaxPairLeanDeg`, `kMaxPairTurnDeg`, `kMaxBridgeTurnDeg`,
 They are not parameters: a course that needs its own planner setting is a
 stack gap. Tests in `test_chaining.py` pin a sparse uncolored corridor, a
 colored one, a sparse arc under five labelings, a boundary pair next to the
-car or beside the current gate, the start bound, wide gates and their width
-bound, the fallback order in both chainers, one wrong color, one missing cone
-and one missing gate, each limit of the step past a lone cone and of the step
-in a tight hairpin, the travel direction, the far leg of a hairpin, the step
-split and the end before a lap, including its radius.
+car or beside the current gate, the start bound, the last gate that the car
+passed, wide gates and their width bound, the fallback order in both
+chainers, one wrong color, one missing cone and one missing gate, each
+limit of the step past a lone cone and of the step in a tight hairpin, the
+travel direction, the far leg of a hairpin, the step split and the end
+before a lap, including its radius.
 
 The facing test is a heuristic. An offline replay drives the reference line
 of all 19 courses (FSG, FSI, the generated seeds and the extremes) with

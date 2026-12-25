@@ -146,12 +146,15 @@ public:
     std::span<const Point> points, std::optional<Pairs> pairs);
   std::vector<Point> chain_path_without_vehicle(
     std::span<const Point> points, std::optional<Pairs> pairs);
-  // Takes the lowest-cost step inside a sector that follows the path heading.
+  // Takes the lowest-cost step inside a sector that follows the path heading. With no heading,
+  // the first sector follows initial_heading().
   std::vector<Point> constrained_greedy(
-    std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs);
+    std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs,
+    std::optional<double> heading = std::nullopt);
   // Keeps the beam_width lowest-cost partial paths at each depth.
   std::vector<Point> fixed_width_beam_search(
-    std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs);
+    std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs,
+    std::optional<double> heading = std::nullopt);
   // Cuts a path where it comes back around to its own first point.
   std::vector<Point> end_before_loop(std::span<const Point> points) const;
 
@@ -193,8 +196,8 @@ private:
   std::vector<Point> pair_boundary_graph();
   static std::vector<Point> greedy_chain_path(std::span<const Point> points, std::size_t start);
   std::vector<Point> run_chaining(
-    Chaining chaining, std::span<const Point> points, std::size_t start,
-    std::optional<Pairs> pairs);
+    Chaining chaining, std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs,
+    std::optional<double> heading = std::nullopt);
   // The vehicle yaw, or without odometry the direction to a separated neighbor.
   std::optional<double> initial_heading(std::span<const Point> points, std::size_t start) const;
   // Fills steps_, fallbacks_ and redundant_ with the candidates around points[current].

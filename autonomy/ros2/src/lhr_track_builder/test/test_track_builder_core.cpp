@@ -648,7 +648,78 @@ TEST(SparseGates, BoundaryPairNearTheCarIsNotTheStart)
 {
   auto builder = make_builder(at(kSparseSpacing / 2.0 + 0.3, -1.0, 0.0));
   const auto gates = sparse_corridor(builder);
-  expect_on_centerline(builder.tick(), {gates.begin() + 1, gates.end()});
+  expect_on_centerline(builder.tick(), gates);
+}
+
+TEST(SparseGates, ThePathStartsAtTheLastGateWithinOneStep)
+{
+  struct Case
+  {
+    double x;
+    double yaw;
+    std::size_t start;
+  };
+  const Points points{{0.0, 0.0}, {4.4, 0.0}, {8.8, 0.0}};
+  const PairList pairs(3, pair({0.0, 1.0}, 3.5));
+  for (const auto & [x, yaw, start] :
+       {Case{1.0, 0.0, 0}, Case{3.9, 0.0, 0}, Case{4.1, 0.0, 1}, Case{4.4, 0.0, 1},
+        Case{4.3, 0.0, 1}, Case{5.5, kPi, 2}, Case{3.9, radians(31.0), 1}}) {
+    SCOPED_TRACE(testing::Message() << x << " m, yaw " << yaw);
+    auto builder = make_builder(at(x, 0.0, yaw));
+    EXPECT_EQ(builder.chain_path_from_vehicle(points, Pairs{pairs}).front(), points[start]);
+  }
+}
+
+TEST(SparseGates, TheStepFromTheLastGateGoesForward)
+{
+  struct Case
+  {
+    Point last;
+    Point first;
+    bool used;
+  };
+  const PairList pairs(2, pair({0.0, 1.0}, 3.5));
+  for (const auto & [last, first, used] :
+       {// The step turns 29 degrees and then 31 degrees from the car.
+        Case{{-1.0, -0.3}, {0.5, -0.3 + 1.5 * std::tan(radians(29.0))}, true},
+        Case{{-1.0, -0.3}, {0.5, -0.3 + 1.5 * std::tan(radians(31.0))}, false},
+        // The two gates are closer together than the shortest step.
+        Case{{-0.17, 0.0}, {0.14, 0.0}, true}, Case{{-0.15, 0.0}, {0.14, 0.0}, false}}) {
+    SCOPED_TRACE(testing::Message() << first.x << ", " << first.y);
+    auto builder = make_builder();
+    EXPECT_EQ(
+      builder.chain_path_from_vehicle(Points{last, first}, Pairs{pairs}),
+      used ? (Points{last, first}) : Points{first});
+  }
+}
+
+TEST(SparseGates, TheChainFollowsTheStepFromTheLastGate)
+{
+  // The second step turns 80 degrees from the car, but only 55 degrees from the first step.
+  const auto along = [](const Point & from, double distance, double degrees) {
+    return Point{
+      from.x + distance * std::cos(radians(degrees)),
+      from.y + distance * std::sin(radians(degrees))};
+  };
+  const auto gate = [](double degrees) {
+    return pair({-std::sin(radians(degrees)), std::cos(radians(degrees))}, 3.5);
+  };
+  const Point last{-1.0, -0.2};
+  const Point first = along(last, 1.5, 25.0);
+  const Points points{last, first, along(first, 2.0, 80.0)};
+  const PairList pairs{gate(0.0), gate(25.0), gate(70.0)};
+  for (const char * algorithm : {"constrained_greedy", "fixed_width_beam_search"}) {
+    SCOPED_TRACE(algorithm);
+    Options setup;
+    setup.config.chaining_alg = algorithm;
+    auto builder = make_builder(setup);
+    EXPECT_EQ(builder.chain_path_from_vehicle(points, Pairs{pairs}), points);
+    // Without the last gate, the chain follows the car and ends.
+    EXPECT_EQ(
+      builder.chain_path_from_vehicle(
+        Points{points.begin() + 1, points.end()}, PairList{pairs.begin() + 1, pairs.end()}),
+      Points{first});
+  }
 }
 
 TEST(SparseGates, BoundaryPairNearATurnedCarIsNotTheStart)
@@ -665,7 +736,7 @@ TEST(SparseGates, BoundaryPairNearATurnedCarIsNotTheStart)
   for (auto & point : path) {
     point = {point.y, -point.x};
   }
-  expect_on_centerline(path, {gates.begin() + 1, gates.end()});
+  expect_on_centerline(path, gates);
 }
 
 TEST(SparseGates, WiderGatesAreAFallback)
