@@ -81,7 +81,7 @@ def test_the_gate_names_each_problem(study, edit, expected):
 
 @pytest.mark.parametrize(
     ("name", "text"),
-    [("study.yml", "a: [1"), ("study.yml", "- a"), ("provenance.json", "{"), ("run.py", "def main(:\n"), ("run.py", "x = (")],
+    [("study.yml", "a: [1"), ("study.yml", "- a"), ("study.yml", "question: a\nassumptions: [0.6]"), ("provenance.json", "{"), ("run.py", "def main(:\n"), ("run.py", "x = (")],
 )
 def test_a_file_that_does_not_parse_is_a_message_and_not_a_traceback(study, name, text):
     (study / name).write_text(text, encoding="utf-8")

@@ -1,6 +1,6 @@
 # ADR-015: A study is a README, a study.yml and a run.py
 
-- **Status:** Superseded by [ADR-045](045-study-records.md)
+- **Status:** Superseded by [ADR-048](048-study-records.md)
 - **Date:** 2026-10
 
 ## Context

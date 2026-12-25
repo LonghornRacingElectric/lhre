@@ -30,7 +30,7 @@ def _record(study):
     for ref, body in markers:
         if ref.startswith("provenance.json#") and body != readme.value(study, ref):
             yield f"README.md and provenance.json do not agree on {ref}. Commit both files from the same make study."
-    words = len(re.sub(r"<!--.*?-->", "", text, flags=re.S).split())
+    words = sum(any(map(str.isalnum, word)) for word in re.sub(r"<!--.*?-->", "", text, flags=re.S).split())
     if words > ONE_PAGE_WORDS:
         yield f"README.md has {words} words, more than the {ONE_PAGE_WORDS} of one page. Move detail to details.md."
 
@@ -57,7 +57,11 @@ def _inputs(study):
     shown = dict(readme.markers((study / "README.md").read_text(encoding="utf-8"))).get("readme.json#question")
     if shown and _words(shown) != _words(data.get("question", "")):
         yield "study.yml asks another question than the one that README.md answers. Run make study."
-    for name, entry in (data.get("assumptions") or {}).items():
+    assumptions = data.get("assumptions") or {}
+    if not isinstance(assumptions, Mapping):
+        yield "study.yml: assumptions is not a mapping of names to {value, status, source}."
+        return
+    for name, entry in assumptions.items():
         if not (isinstance(entry, Mapping) and "value" in entry):
             yield f"study.yml: assumptions/{name} is not {{value, status, source}}."
     for path in _unsourced(data):
@@ -73,7 +77,7 @@ def _digits(number):
 
 def _code(study):
     for path in sorted(study.rglob("*.py")):
-        source = path.read_text(encoding="utf-8")
+        source = path.read_text(encoding="utf-8-sig")
         name = path.relative_to(study).as_posix()
         for token in tokenize.generate_tokens(io.StringIO(source).readline):
             if token.type == tokenize.NUMBER and _digits(token.string) > CODE_DIGITS:

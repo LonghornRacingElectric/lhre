@@ -4,7 +4,7 @@ A study answers one engineering question about the current car. It is a
 record, like an ADR: the question, the answer, the date, and the car, BobSim
 and BobLib versions that it ran on. The folder holds only the newest record.
 A rerun overwrites it, and git history holds the old ones
-([ADR-045](../../docs/architecture/045-study-records.md)).
+([ADR-048](../../docs/architecture/048-study-records.md)).
 
 ```text
 studies/<name>/
@@ -90,7 +90,7 @@ The script gets these environment variables:
 | `OUT_DIR` | `out/.staging/<name>`. It exists before `run.py` starts. |
 | `STUDY` | `<name>` |
 | `STUDY_VARIANT` | The variant name `V`. Empty for the main run. |
-| `BOBSIM_SHA` | The pinned BobSim commit |
+| `LHRE_SHA`, `BOBSIM_SHA`, `BOBLIB_SHA` | The commits as the host sees them |
 | `STUDY_WORKERS` | CPU limit for parallel cases. Empty means all CPUs. |
 
 - Read the inputs from `study.yml`, and the car from `BOBSIM_VEHICLE`.
