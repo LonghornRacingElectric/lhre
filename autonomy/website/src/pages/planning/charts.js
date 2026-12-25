@@ -137,6 +137,15 @@ chart('skidres', (el, data) => {
   strip(el, { x: { label: 'Radial residual of each ring cone (cm)', min: -140, max: 140 }, rows: [{ label: 'From the staging pose, RMS 75.7 cm', color: 'b', values: q('r0') }, { label: 'After the fit, RMS 2.7 cm', color: 'a', values: q('r1') }] });
 });
 
+/* The finish with a gyro bias: odometry alone and with the cones at the start. */
+const finish = m => (el, data) => {
+  const rows = data.finishcones.filter(r => +r.lap_m === m), line = k => rows.map(r => [+r.bias_mrad_s, +r[k]]);
+  xy(el, { title: `Lap of ${m} m`, height: 280, x: { label: 'Gyro bias (mrad/s)', min: 0, max: 18 }, y: { label: 'Laps that end within 1 m (%)', min: 0, max: 105, ticks: [0, 25, 50, 75, 100], tipFmt: v => v + '%' },
+    series: [{ name: 'With the cones at the start', color: 'a', points: line('cones') }, { name: 'Odometry alone', color: 'b', points: line('odometry') }] });
+};
+chart('finish330', finish(330));
+chart('finish500', finish(500));
+
 chart('maps', (el, data) => {
   const lev = 5, mixc = i => `color-mix(in oklab, var(--b), var(--a) ${Math.round(100 * i / (lev - 1))}%)`, at = v => Math.max(0, Math.min(lev - 1, Math.floor((v - 3.25) / .35)));
   const key = h('div', { class: 'legend', style: 'align-items:center' }, h('span', {}, 'Speed below 3.6 m/s'), h('i', { style: `display:inline-block;width:130px;height:8px;border-radius:2px;background:linear-gradient(90deg in oklab,var(--b),var(--a))` }), h('span', {}, 'above 4.65 m/s'));
