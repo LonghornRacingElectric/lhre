@@ -40,7 +40,7 @@ def test_every_signal_has_a_limit_and_fails_alone_above_it():
 
 
 def test_every_output_that_the_wrapper_adds_is_compared():
-    source = Path(compare_fmu.__file__).with_name('build_fmu.py').read_text()
+    source = Path(compare_fmu.__file__).with_name('fmu_model.py').read_text()
     added = re.findall(r'^  output Real (\w+)\(', source, re.M)
     assert len(added) > 20
     assert set(added) <= set(OUTPUTS)

@@ -1,9 +1,12 @@
+import hashlib
 import re
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from tools import build_fmu
 from tools.build_fmu import BOBLIB_SHA, git_sha, model_text, require_matching_models
 
 
@@ -90,6 +93,21 @@ def test_lite_changes_only_the_vehicle_behind_the_same_wrapper():
     lite = model_text('FixtureVehicle', .5, 'lite')
     assert lite != reference
     assert lite == reference.replace('Standards.VehicleFMI(', 'Standards.VehicleFMICompact(')
+
+
+def test_provenance_has_the_hash_of_the_wrapper_file_that_fmu_plant_reads(tmp_path, monkeypatch):
+    """FmuPlant hashes ../tools/fmu_model.py from BobSim, so a renamed file or key would refuse every FMU."""
+    monkeypatch.setattr(build_fmu, 'git_sha', lambda path: 'fixture')
+    artifact = tmp_path/'OrionFMI.fmu'
+    artifact.write_bytes(b'artifact')
+    plan = SimpleNamespace(contents=[('record', 'text')])
+    sim = Path(__file__).resolve().parents[1]
+    manifest = build_fmu.provenance(artifact, 'text', plan, artifact, sim/'bobsim', 'lite')
+    wrapper = sim/'tools/fmu_model.py'
+    assert 'def model_text(' in wrapper.read_text()
+    assert manifest['wrapper_sha256'] == hashlib.sha256(wrapper.read_bytes()).hexdigest()
+    plant = sim.parent/'autonomy/ros2/src/lhr_sim_fmu/lhr_sim_fmu/plant.py'
+    assert "'tools/fmu_model.py'" in plant.read_text() and "'wrapper_sha256'" in plant.read_text()
 
 
 def test_lite_starts_at_the_design_position_of_our_car():

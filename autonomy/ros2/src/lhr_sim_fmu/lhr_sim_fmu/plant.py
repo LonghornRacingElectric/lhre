@@ -44,7 +44,7 @@ class SensorState(NamedTuple):
 
 
 def load_provenance(path, vehicle_file, bobsim_root):
-    """Refuse an artifact whose bytes or canonical vehicle identity changed."""
+    """Refuse an artifact if its bytes, the car, BobSim or the wrapper changed."""
     path = Path(path)
     manifest = json.loads(path.with_name('provenance.json').read_text())
     if manifest.get('schema') != 'lhre.fmu.v1':
@@ -71,6 +71,14 @@ def load_provenance(path, vehicle_file, bobsim_root):
             'use an initialized Git checkout and check BOBSIM_ROOT') from exc
     if sha != manifest['bobsim_sha']:
         raise ValueError('BobSim calibration differs from the FMU build; rebuild the FMU')
+    # A wrapper fix, such as #587, changes the rear point or the IMU with no
+    # change in BobSim. An FMU from before this check has no wrapper_sha256.
+    wrapper = Path(bobsim_root).resolve().parent/'tools/fmu_model.py'
+    if not wrapper.is_file():
+        raise ValueError(f'Cannot find the FMU wrapper {wrapper}; check BOBSIM_ROOT')
+    if hashlib.sha256(wrapper.read_bytes()).hexdigest() != manifest.get('wrapper_sha256'):
+        raise ValueError('The FMU has an old wrapper. '
+                         'Rebuild it with make -C simulation fmu or fmu-lite.')
     return manifest
 
 

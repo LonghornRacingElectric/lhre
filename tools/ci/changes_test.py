@@ -102,7 +102,7 @@ class AreasTest(unittest.TestCase):
         self.assertEqual(on(["simulation/tools/car.py"]), {"sim", "car"})
 
     def test_fmu_tools_run_the_fmu_comparison(self):
-        for tool in ("build_fmu.py", "compare_fmu.py", "invalidation.py"):
+        for tool in ("build_fmu.py", "compare_fmu.py", "fmu_model.py", "invalidation.py"):
             with self.subTest(tool=tool):
                 self.assertEqual(on([f"simulation/tools/{tool}"]), {"sim", "car", "fmu"})
 

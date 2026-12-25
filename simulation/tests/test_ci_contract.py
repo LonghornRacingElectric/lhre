@@ -25,7 +25,7 @@ STANDARD_EVALS = {
 }
 CAR_INPUTS = ["vehicle/vehicle.yml", "simulation/bobsim", "simulation/tools/car.py", ".github/workflows/ci.yml"]
 FMU_INPUTS = ["vehicle/vehicle.yml", "simulation/bobsim", "simulation/tools/build_fmu.py", "simulation/tools/compare_fmu.py",
-              "simulation/tools/invalidation.py", ".github/workflows/ci.yml"]
+              "simulation/tools/fmu_model.py", "simulation/tools/invalidation.py", ".github/workflows/ci.yml"]
 NOT_CAR_INPUTS = ["simulation/docs/bobsim.md", "simulation/studies/front-ackermann/README.md", "simulation/bobsim.md"]
 
 

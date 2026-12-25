@@ -30,6 +30,12 @@ The standard Docker mount resolves the artifact at
 [DynPy plant](../lhr_sim_bobsim/README.md). An empty `fmu_path` resolves from
 `BOBSIM_ROOT` to the adjacent `out/fmu/OrionFMI.fmu`.
 
+`FmuPlant` refuses to start with an old FMU. It compares `provenance.json`
+with the FMU file, the car, the tires, the BobSim commit and the wrapper in
+[`fmu_model.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/simulation/tools/fmu_model.py).
+An FMU from before the wrapper check is also refused. Build the FMU again
+when it says so.
+
 The [Lite FMU](../../../../simulation/docs/fmu.md#lite-fmu) is the same car
 with a faster suspension solution. Build it with `make -C simulation fmu-lite`
 and select it with
@@ -43,7 +49,13 @@ EXTRA="fmu_path:=/opt/lhr/simulation/out/fmu-lite/OrionFMI.fmu" ../testing/tools
 `run_faults.sh` marks every run with `EXTRA` as diagnostic, so it cannot pass
 acceptance. For an accepted fault matrix, add the argument as a line of
 [`stack.args`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/tools/gate/stack.args)
-instead. No gate campaign has run on the Lite FMU yet.
+instead.
+
+The Lite FMU passes the same gate as the Orion FMU on `hil`: 21 of 21 default
+runs, 48 of 48 fault runs and 35 of 35 Sim v2 runs with each FMU
+([gate and faults](https://github.com/LonghornRacingElectric/lhre/pull/589#issuecomment-8016546532),
+[Sim v2](https://github.com/LonghornRacingElectric/lhre/pull/589#issuecomment-8026579783)).
+The gate drives at 5 m/s, so it does not compare them near the grip limit.
 
 | Node parameter | Default | Meaning |
 | --- | --- | --- |

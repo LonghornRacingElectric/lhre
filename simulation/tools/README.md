@@ -13,8 +13,9 @@ study records and their published summaries. Their contracts are in
 FMUs with the same commands and checks the differences against its limits.
 
 `build_fmu.py` implements `make fmu` and `make fmu-lite`. It generates canonical vehicle records
-in temporary build space and imports the pinned upstream exporter. The wrapper exports rear-axle state,
-chassis IMU readings and four wheel hub speeds. Source
+in temporary build space and imports the pinned upstream exporter. The wrapper in `fmu_model.py`
+exports rear-axle state, chassis IMU readings and four wheel hub speeds. `FmuPlant` refuses an FMU
+that a different version of `fmu_model.py` built. Source
 checkout, nested record bindings, package-order staging, artifact identity and native test steps are in [FMU](../docs/fmu.md).
 It uses `tools.invalidation.git` and `sha256_file` for source checks and
 hashes. The shared Git helper handles container mounts owned by another

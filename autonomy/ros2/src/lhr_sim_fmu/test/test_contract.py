@@ -323,28 +323,61 @@ def test_missing_bobsim_checkout_has_an_actionable_error(tmp_path, monkeypatch, 
     assert (getattr(error, 'stderr', None) or str(error)) in str(caught.value)
 
 
-def test_provenance_accepts_a_differently_owned_checkout(tmp_path, monkeypatch):
-    subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)
-    subprocess.run(['git', '-C', str(tmp_path), '-c', 'user.name=Fixture',
+def built_fmu(root):
+    """Write an artifact, its car, a BobSim checkout, the wrapper and the manifest."""
+    bobsim, wrapper = root/'bobsim', root/'tools/fmu_model.py'
+    subprocess.run(['git', 'init', '-q', str(bobsim)], check=True)
+    subprocess.run(['git', '-C', str(bobsim), '-c', 'user.name=Fixture',
                     '-c', 'user.email=fixture@example.invalid',
                     'commit', '--allow-empty', '-qm', 'fixture'], check=True)
     sha = subprocess.check_output(
-        ['git', '-C', str(tmp_path), 'rev-parse', 'HEAD'], text=True).strip()
-    artifact, vehicle = tmp_path/'OrionFMI.fmu', tmp_path/'vehicle.yml'
+        ['git', '-C', str(bobsim), 'rev-parse', 'HEAD'], text=True).strip()
+    artifact, vehicle = root/'OrionFMI.fmu', root/'vehicle.yml'
     artifact.write_bytes(b'compiled artifact')
     vehicle.write_bytes(b'canonical vehicle')
+    wrapper.parent.mkdir()
+    wrapper.write_bytes(b'wrapper')
     manifest = {'schema': 'lhre.fmu.v1',
                 'fmu_sha256': hashlib.sha256(artifact.read_bytes()).hexdigest(),
                 'vehicle_sha256': hashlib.sha256(vehicle.read_bytes()).hexdigest(),
+                'wrapper_sha256': hashlib.sha256(wrapper.read_bytes()).hexdigest(),
                 'tires': {}, 'bobsim_sha': sha}
+    (root/'provenance.json').write_text(json.dumps(manifest))
+    return artifact, vehicle, bobsim, wrapper, manifest
+
+
+def test_an_fmu_with_an_old_wrapper_is_rejected(tmp_path):
+    artifact, vehicle, bobsim, wrapper, manifest = built_fmu(tmp_path)
+    assert load_provenance(artifact, vehicle, bobsim) == manifest
+    wrapper.write_bytes(b'fixed wrapper')
+    with pytest.raises(ValueError, match='old wrapper.*fmu-lite'):
+        load_provenance(artifact, vehicle, bobsim)
+
+
+def test_an_fmu_from_before_the_wrapper_check_is_rejected(tmp_path):
+    artifact, vehicle, bobsim, _, manifest = built_fmu(tmp_path)
+    del manifest['wrapper_sha256']
     (tmp_path/'provenance.json').write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match='old wrapper'):
+        load_provenance(artifact, vehicle, bobsim)
+
+
+def test_a_missing_wrapper_names_the_path_and_the_setting(tmp_path):
+    artifact, vehicle, bobsim, wrapper, _ = built_fmu(tmp_path)
+    wrapper.unlink()
+    with pytest.raises(ValueError, match='fmu_model.py; check BOBSIM_ROOT'):
+        load_provenance(artifact, vehicle, bobsim)
+
+
+def test_provenance_accepts_a_differently_owned_checkout(tmp_path, monkeypatch):
+    artifact, vehicle, bobsim, _, manifest = built_fmu(tmp_path)
     monkeypatch.setenv('GIT_CONFIG_GLOBAL', '/dev/null')
     monkeypatch.setenv('GIT_CONFIG_SYSTEM', '/dev/null')
     monkeypatch.setenv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1')
-    unsafe = subprocess.run(['git', '-C', str(tmp_path), 'rev-parse', 'HEAD'],
+    unsafe = subprocess.run(['git', '-C', str(bobsim), 'rev-parse', 'HEAD'],
                             capture_output=True, text=True)
     assert unsafe.returncode != 0 and 'dubious ownership' in unsafe.stderr
-    assert load_provenance(artifact, vehicle, tmp_path) == manifest
+    assert load_provenance(artifact, vehicle, bobsim) == manifest
 
 
 def test_external_clock_steps_only_accepted_intervals(monkeypatch):
