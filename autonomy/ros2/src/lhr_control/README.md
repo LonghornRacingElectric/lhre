@@ -199,10 +199,13 @@ corrects the rest with two rules in `next_speed()`:
    `v_max` when the wheels get no torque, and the car does not get the full step
    when the torque comes back.
 
-Both rules can only make the command slower. So a wrong speed cannot make the
-car faster than the plan, and the correction cannot make the speed swing around
-the plan at constant speed. The rate limits stay: one wrong sample costs one
-step of at most `1.5 * max_decel / control_hz`.
+In each tick, both rules can only lower the command. So a wrong speed cannot
+make the car faster than the plan, and the correction cannot make the speed
+swing around the plan at constant speed. After a lower command, the plan of the
+next tick can be a little higher, because a slower car can brake later. This was
+at most 0.008 m/s with the recorded inputs of 28 Gazebo runs. The rate limits
+stay: one wrong sample costs one step of at most
+`1.5 * max_decel / control_hz`.
 
 The numbers are constants in `pursuit.cpp` and not parameters, because each one
 comes from a measurement of the plant or from the sweep below. Change
