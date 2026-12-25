@@ -98,6 +98,13 @@ def test_every_fault_names_a_real_safety_check(kind):
     assert is_topic != (fault.process is not None)
 
 
+@pytest.mark.parametrize('kind, expect', [
+    ('planner_kill', 'PATH_STALE'), ('lidar_blind', 'LIDAR_BLIND'), ('lidar_old', 'LIDAR_STALE')])
+def test_a_silent_failure_expects_its_own_check(kind, expect):
+    # The matrix must fail when another check stops the car later (#614).
+    assert FAULTS[kind].expect == expect
+
+
 # ----- corruption ------------------------------------------------------------
 
 @pytest.fixture

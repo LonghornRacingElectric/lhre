@@ -285,18 +285,21 @@ def test_fmu_fault_routing_preserves_truth_and_rendered_sensor_stream(
     elif fault.startswith('odom_'):
         assert remaps('ekf_node' if estimator == 'ekf' else 'sim_fmu')[kind.dst] == kind.src
     else:
+        lidar = 'lidar_sim' if lidar_source == 'mid360' else 'ros_gz_bridge'
         producer = {
             'imu_drop': 'sim_fmu',
             'wheel_drop': 'sim_fmu',
             'cmd_nan': 'pure_pursuit',
-            'lidar_drop': 'lidar_sim' if lidar_source == 'mid360' else 'ros_gz_bridge',
+            'lidar_drop': lidar,
+            'lidar_blind': lidar,
+            'lidar_old': lidar,
         }[fault]
         assert remaps(producer)[kind.dst] == kind.src
     pose = evaluate_parameters(context, nodes['fmu_pose']._Node__parameters)[0]
     # The rig and the caster render the plant's body pose, which no fault reroutes.
     assert pose['truth_topic'] == '/lhr/sim/body_pose'
     cloud = '/lhr/lidar/gazebo_points' if lidar_source == 'mid360' else '/lhr/lidar/points'
-    if fault == 'lidar_drop' and lidar_source == 'gazebo':
+    if fault.startswith('lidar_') and lidar_source == 'gazebo':
         cloud = kind.src
     assert pose['lidar_topic'] == cloud
     assert remaps('ros_gz_bridge').get('/lhr/lidar/points', '/lhr/lidar/points') == cloud

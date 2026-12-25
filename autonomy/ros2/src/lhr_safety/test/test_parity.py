@@ -77,12 +77,12 @@ def _wheels():
     return JointState(name=['fl', 'fr', 'rl', 'rr'], velocity=[10.0] * 4)
 
 
-def _messages(odom_until_ms=None):
+def _messages(odom_until_ms=None, cloud_age_s=0.0):
     """
     Return six seconds of a gate run's safety inputs.
 
     The car arms at 1.5 s and drives at 3.0 s; with ``odom_until_ms`` the
-    odometry stops then.
+    odometry stops then, and each cloud is ``cloud_age_s`` old when it arrives.
     """
     messages = []
     for ms in range(1000, 7000, 10):
@@ -101,7 +101,7 @@ def _messages(odom_until_ms=None):
         if ms % 200 == 0:
             messages.append(('/lhr/track/centerline', PathMsg(), ns))
         if ms % 100 == 0:
-            messages.append(('/lhr/lidar/points', _cloud(t), ns))
+            messages.append(('/lhr/lidar/points', _cloud(t - cloud_age_s), ns))
             messages.append(('/lhr/sensor/cones_detected', _cones(t - 0.05), ns))
             state = 'DRIVING' if ms >= 3000 else 'READY' if ms >= 1500 else 'IDLE'
             messages.append(('/lhr/mission/status', String(data=state), ns))
@@ -196,6 +196,13 @@ def test_a_cloud_gives_its_stamp_and_whether_it_sees():
         cloud = _cloud(0.0)
         setattr(cloud, field, value)
         assert not lidar_sees(cloud), field
+
+
+@pytest.mark.parametrize('age, shown', [(0.45, 'NONE'), (0.55, 'LIDAR_STALE')])
+def test_the_core_gets_the_age_of_a_cloud(tmp_path, age, shown):
+    bags.write_messages(tmp_path / 'bag', _messages(cloud_age_s=age))
+    _, ticks = _run({}, tmp_path / 'bag')
+    assert ticks[-1]['shown'] == shown
 
 
 def test_parameters_reach_the_core(healthy):
