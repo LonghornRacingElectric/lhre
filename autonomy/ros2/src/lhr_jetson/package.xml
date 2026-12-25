@@ -3,7 +3,7 @@
 <package format="3">
   <name>lhr_jetson</name>
   <version>0.0.0</version>
-  <description>Tools for the Jetson car computer: jetperf pins its clocks only while a run or a mission needs them, and car_base keeps other computers out of its ROS network.</description>
+  <description>The Jetson car computer: car.launch.py starts the driverless stack, jetperf pins the clocks only while a run or a mission needs them, and car_base keeps other computers out of its ROS network.</description>
   <maintainer email="gray@todo.todo">gray</maintainer>
   <license>MIT</license>
 
@@ -12,6 +12,15 @@
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>ros2launch</exec_depend>
+  <!-- car.launch.py starts a node of each. -->
+  <exec_depend>lhr_camera_lidar_fusion</exec_depend>
+  <exec_depend>lhr_control</exec_depend>
+  <exec_depend>lhr_lidar_cone_detector</exec_depend>
+  <exec_depend>lhr_mission_manager</exec_depend>
+  <exec_depend>lhr_safety</exec_depend>
+  <exec_depend>lhr_skidpad_planner</exec_depend>
+  <exec_depend>lhr_state_estimation</exec_depend>
+  <exec_depend>lhr_track_builder</exec_depend>
 
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
@@ -19,6 +28,17 @@
   <!-- test_shm_clean.py starts and kills a node. -->
   <test_depend>rclpy</test_depend>
   <test_depend>std_msgs</test_depend>
+  <!-- test_car_launch.py compares car.launch.py with the gate and drives a fake car with it. -->
+  <test_depend>ackermann_msgs</test_depend>
+  <test_depend>diagnostic_msgs</test_depend>
+  <test_depend>lhr_cpp</test_depend>
+  <test_depend>lhr_gazebo</test_depend>
+  <test_depend>lhr_lidar_sim</test_depend>
+  <test_depend>lhr_sensor_sim</test_depend>
+  <test_depend>lhr_sim_kinematic</test_depend>
+  <test_depend>lhr_trackgen</test_depend>
+  <test_depend>lhr_vehicle</test_depend>
+  <test_depend>sensor_msgs</test_depend>
 
   <export>
     <build_type>ament_python</build_type>

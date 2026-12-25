@@ -1,7 +1,10 @@
 # lhr_jetson
 
-Tools for the Jetson car computer:
+What runs on the Jetson car computer:
 
+- `car.launch.py` starts the driverless stack
+  ([the car stack](#the-car-stack)). Its start after power on is
+  `lhr-car.service`.
 - `jetperf` pins the clocks only while a run or a mission needs them.
 - `car_base.launch.py` keeps other computers out of the car's ROS graph and
   serves the graph to Foxglove read-only ([the car network](#the-car-network)).
@@ -60,6 +63,9 @@ sudo install -m 644 src/lhr_jetson/systemd/*.service /etc/systemd/system/
 sudo systemctl daemon-reload
 ```
 
+This also copies `lhr-car.service`, but nothing starts it before you
+[enable it](#start-after-power-on).
+
 It needs passwordless sudo for `jetperf` itself. jet-sone, the car
 computer, already gives its `car` user passwordless sudo for everything; if
 that is ever narrowed, keep `/usr/local/bin/jetperf` on the list.
@@ -98,6 +104,140 @@ that is ever narrowed, keep `/usr/local/bin/jetperf` on the list.
 - **Power modes still need a reboot.** `jetperf` changes clocks inside the
   current mode; it cannot stand in for `nvpmodel`.
 
+## The car stack
+
+`car.launch.py` starts perception, the EKF, the planner of the mission, `pure_pursuit`,
+`mission_manager` and `safety_node`, all on the wall clock
+([#652](https://github.com/LonghornRacingElectric/lhre/issues/652)). On the car computer,
+from `ros2/`:
+
+```bash
+sudo systemctl stop lhr-car          # only if it started after power on
+source scripts/car_env.sh
+ros2 launch lhr_jetson car.launch.py mission:=autocross
+```
+
+The car goes to `READY` alone, and stays there. It drives only after a person
+[sends a go](#the-car-network).
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `mission` | `manual` | `acceleration`, `skidpad` or `autocross`. In `manual`, `inspection` and `ebs_test`, the car stays in `OFF`. Another name stops the launch |
+| `foxglove`, `foxglove_port` | `true`, `8765` | [The car network](#the-car-network) |
+
+**Why the default mission does not drive.** A forgotten argument must not start a wrong
+mission. With `manual`, each node runs and you can look at the data, but a go has no effect.
+
+**One stack on each computer.** With two, the heartbeat of one `safety_node` hides that the
+other one tripped. So a second `car.launch.py` stops before it starts a node.
+
+### What is missing
+
+These sources do not exist yet. The launch prints each one at the start:
+
+| Missing | Topics | Effect |
+| --- | --- | --- |
+| Driver of the Mid-360 ([#358](https://github.com/LonghornRacingElectric/lhre/issues/358)) | `/lhr/lidar/points`, `/lhr/imu/data` | `OFF` |
+| `vehicle_interface` ([#429](https://github.com/LonghornRacingElectric/lhre/issues/429)) | `/lhr/sensor/wheel_speeds`, `/lhr/vehicle/steering_measured` | `OFF` |
+| The same | Nothing reads `/lhr/vehicle/cmd` and `/lhr/safety/heartbeat` | No actuator moves |
+| Driver of the ZED 2i ([#359](https://github.com/LonghornRacingElectric/lhre/issues/359)) and its position on the car ([#435](https://github.com/LonghornRacingElectric/lhre/issues/435)) | `/lhr/sensor/zed2i/left/*`, `/tf_static` | The sides of the cones come from the LiDAR |
+
+Without the data, `safety_node` sends no heartbeat, and the car cannot leave `OFF`. The reason
+is in `/lhr/safety/status`. It names one fault at a time, for example `IMU_STALE` when no
+sensor sends. When you add a source, start it in `car.launch.py` and delete its line in
+`NO_SOURCE`.
+
+### The values
+
+The nodes get the values of a [gate run](../../../testing/tools/gate/README.md). A parameter
+that is not in `car.launch.py` keeps the default of its node. `DIFFERENCES` in that file is the
+one place for each other value, with its reason. `test_car_launch.py` compares each parameter
+of each node with the gate, and fails for a difference that is not in the list.
+
+### When a node dies
+
+The car stops, and it does not drive again before a person starts the stack again. Measured on
+a desktop computer: the fake car of `test_car_launch.py` drove on the acceleration course (on the
+skidpad for `skidpad_planner`), and each node got a `SIGKILL`. The times are from the kill, in
+4 runs for each node.
+
+| Dead node | Fault | Last heartbeat | Command of 0 m/s |
+| --- | --- | --- | --- |
+| `ekf_node` | `ODOM_STALE` | 0.19 s to 0.23 s | 0.30 s to 0.35 s |
+| `lidar_cone_detector` | `PERCEPTION_STALE` | 0.91 s to 1.01 s | 1.00 s to 1.14 s |
+| `camera_lidar_fusion` | `PERCEPTION_STALE` | 0.91 s to 0.96 s | 1.05 s to 1.10 s |
+| `track_builder` | `PATH_STALE` | 0.39 s to 0.45 s | 0.50 s to 0.60 s |
+| `skidpad_planner` | `PATH_STALE` | 0.51 s to 0.55 s | 0.60 s to 0.70 s |
+| `pure_pursuit` | `CMD_STALE` | 0.21 s to 0.25 s | None. The commands end at the kill |
+| `mission_manager` | `MISSION_STALE` | 0.41 s to 0.46 s | **Never. It goes up to 5 m/s** |
+| `safety_node` | None. `mission_manager` misses the heartbeat | 0 s | 0.25 s to 0.35 s |
+
+In each row but `mission_manager`, the mission goes to `EMERGENCY`.
+
+- **On the car, the last heartbeat is what counts.** `vehicle_interface` must brake 0.25 s after
+  it, as the [simulated plant](../lhr_sim_fmu/README.md#brakes) does. At 5 m/s, the car goes
+  6 m before it brakes for a dead `lidar_cone_detector`.
+- **A dead `mission_manager` is the worst case.** `pure_pursuit` does not see it. It drives on in
+  the last state that it read, and still asks for more speed. Only the heartbeat stops the car.
+- **The launch goes on without the dead node.** `pure_pursuit` still steers while the car brakes,
+  and `/lhr/safety/status` still gives the reason. A dead viewer does not stop the car.
+- **`READY` does not prove that perception runs.** `safety_node` checks the cone map only in
+  `DRIVING`. After a reset with a dead `lidar_cone_detector` or `camera_lidar_fusion`, the car
+  went to `READY` with no fault. The next go ended in `EMERGENCY` after 0.1 s, and the car did not
+  move.
+- **No node starts again alone.** A new `mission_manager` or `safety_node` does not know about
+  the emergency. A new EKF starts at a new origin, so the map is wrong.
+
+If the launch itself ends, its nodes end too. If it gets a `SIGKILL` in a shell, its nodes run
+on, and a new launch does not see them. Stop them first. With `lhr-car.service`, systemd stops
+them.
+
+### Start after power on
+
+`lhr-car.service` starts the stack without a mission, so the car stays in `OFF`. The service does
+not start again after it fails. The unit expects the user `car` and the repository in `~/lhre`.
+
+1. Build the workspace: `./scripts/build.sh`.
+2. Install the units ([install on a Jetson](#install-on-a-jetson)).
+3. Keep the shared memory of the user after a logout: `sudo loginctl enable-linger car`.
+   Without this, systemd deletes the files in `/dev/shm` when the last shell of the user closes
+   (`RemoveIPC`), and a new program then cannot talk to the nodes.
+4. Start it now and at each power on: `sudo systemctl enable --now lhr-car`.
+5. Look at it: `journalctl -u lhr-car -f`. To disable it, use
+   `sudo systemctl disable --now lhr-car`.
+
+`pure_pursuit` sends a command of 0 m/s in `OFF`, also in `manual`. `vehicle_interface`
+([#429](https://github.com/LonghornRacingElectric/lhre/issues/429)) must not act on it there, or
+the car brakes while a person drives it.
+
+The unit starts after `time-sync.target`. That does not mean that the clock is right
+([#434](https://github.com/LonghornRacingElectric/lhre/issues/434)). A step of the clock in `OFF`
+is safe ([time sync](../../README.md#what-the-stack-needs-from-the-time-sync)).
+
+### Time to READY
+
+2.9 s to 4.3 s from `ros2 launch` to `READY` on the car computer, with recorded sensors that
+already sent data. The clocks were stock at MAXN. Of this time, 0.9 s is the start of the nodes and
+2.0 s is the time that `mission_manager` wants to see a heartbeat without a gap.
+
+| Recording (Gazebo) | Runs | Time to `READY` |
+| --- | --- | --- |
+| Autocross | 6 | 2.9 s to 3.0 s |
+| Skidpad | 6 | 2.9 s to 4.3 s |
+
+Not measured: the first start after power on, which reads the files from the disk, and the
+start of the sensors. A go counts 5 s after `READY`.
+
+### Not decided yet
+
+- Who gives the go, and on which computer.
+- How a person selects the mission without a laptop
+  ([#653](https://github.com/LonghornRacingElectric/lhre/issues/653)).
+- If the car may drive without the camera.
+- The top speed of the first drives. Now it is the 5 m/s of the gate.
+- How the clock gets the right time before the stack starts
+  ([#434](https://github.com/LonghornRacingElectric/lhre/issues/434)).
+
 ## The car network
 
 By default, each ROS computer on one network is in one graph. A go, a reset, a
@@ -105,21 +245,18 @@ heartbeat or a full demo from a laptop then works on the car
 ([#612](https://github.com/LonghornRacingElectric/lhre/issues/612)).
 
 `config/car_network.env` is the one place that sets the ROS domain ID of the car, 227.
-Laptops use domain 0, and no test or documented command uses 227. So a laptop, or a
-second shell on the car computer, is not in the car's graph by accident.
+Laptops use domain 0, and no documented command uses 227. So a laptop, or a
+second shell on the car computer, is not in the car's graph by accident. One test uses 227,
+`test_car_launch.py`. Its nodes stay on one computer, and it fails at once if a car stack
+runs there.
 
 The file does not set `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, which would also keep
 out a computer that sets 227. On a test laptop with the kinematic simulator, 25 `ros2`
 commands then gave message gaps of up to 0.7 s. `safety_node` tripped `ODOM_STALE` in 4 of
 4 runs with it, and in 0 of 20 runs without it.
 
-The car has no launch file yet. The first one must include `car_base.launch.py`
-before it starts a node, because a node that starts earlier stays in domain 0:
-
-```python
-IncludeLaunchDescription(os.path.join(
-    get_package_share_directory('lhr_jetson'), 'launch', 'car_base.launch.py')),
-```
+`car.launch.py` includes `car_base.launch.py` before it starts a node, because a node that
+starts earlier stays in domain 0. Do the same in each other launch file for the car.
 
 To send a go or to look at a topic, open a shell on the car computer. Send the go
 when the car has been READY for 5 s, because the
@@ -185,7 +322,12 @@ prevents the failed checks, so start each tool from a shell that has it.
 
 ## Tests
 
-`colcon test --packages-select lhr_jetson`. The `jetperf` tests run against fake
+`colcon test --packages-select lhr_jetson`. `test_car_launch.py` compares the values of the car
+with the gate. It then starts `car.launch.py` for real, without sensors, with the command of
+`lhr-car.service`, beside a second one, and with a fake car that drives while a node dies. The
+fake car is the kinematic simulator with a simulated LiDAR, IMU and wheels.
+
+The `jetperf` tests run against fake
 sysfs files and a fake `jetson_clocks`, so they need neither a Jetson nor root.
 `test_car_base.py` checks the domain of a node after `car_base.launch.py` and of
 a shell with `car_env.sh`. It also connects to the bridge as a viewer and reads the
