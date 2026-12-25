@@ -1,10 +1,14 @@
 # <!-- out:readme.json#question -->Which Ackermann is best for the 2027 car: pro, parallel or anti?<!-- /out -->
 
 - **Answer:** <!-- out:readme.json#answer -->Pro-Ackermann. These laws stay good: +50%, +75%, Front V34<!-- /out -->
-- **Can it decide?** No, screening only. It gives a direction and a range, not a percentage to build. The front is Front V34, which `2027_FrontV43.shk` (SVN r11810) supersedes. The rear suspension, wheelbase and tire are from Orion. The brake bias, the differential and the front roll stiffness share (LLTD) are assumptions. See [what to settle first](#what-to-settle-first).
+- **Can it decide?** No, screening only. It gives the front hardpoints a direction and a range to aim for, not a percentage to build. The grip scale is not validated. The roll stiffness split (LLTD), the brake bias and the differential are assumptions. The rear suspension, the wheelbase and the tire are from Orion. See [what to settle first](#what-to-settle-first).
 - **Date:** <!-- out:provenance.json#utc|.10 -->2026-10-11<!-- /out -->
 - **Ran on:** Orion with the Front V34 front and the 2027 mass estimate (`vehicle.yml` <!-- out:provenance.json#vehicle/sha256|.12 -->3ab02bbf3e57<!-- /out -->), BobSim <!-- out:provenance.json#bobsim/sha|.12 -->4da577af1b04<!-- /out -->, BobLib <!-- out:provenance.json#boblib/sha|.12 -->2777aa57be4c<!-- /out --> (the pin of that BobSim)
 - **Checks passed:** <!-- out:readme.json#checks -->no envelope has a gap at a design radius; every lap converges; a lap on an 8 m circle takes the time of a hand calculation<!-- /out -->
+
+The Front V34 hardpoints give only the front track, one of the laws and the
+steering lock. `2027_FrontV43.shk` (SVN r11810) supersedes them, so the lock
+result does not hold for the new front.
 
 The study did not run again on Front V43 or on a newer BobSim, which changed
 the corner solver and other modules that it uses
@@ -55,9 +59,11 @@ tire cornering stiffness scale.
 
 ## What to settle first
 
-1. **Lock.** Add rack travel or shorten the arm until the rule-minimum hairpin fits. Confirm the rack stop and measure the steering curves on turn plates.
-2. **Roll stiffness split.** Measure the installed bar rates and rerun at that LLTD. It moves the result the most.
-3. **Brake bias and differential.** Get the 2027 hydraulic bias and the diff preload and ramps. Log rear wheel speeds in 3.5 to 8 m corners to see whether the axle locks.
+The first two are inputs to the answer. The others check a finished front.
+
+1. **Roll stiffness split.** Measure the installed bar rates and rerun at that LLTD. It moves the result the most.
+2. **Brake bias and differential.** Get the 2027 hydraulic bias and the diff preload and ramps. Log rear wheel speeds in 3.5 to 8 m corners to see whether the axle locks.
+3. **Lock.** Add rack travel or shorten the arm until the rule-minimum hairpin fits. Confirm the rack stop and measure the steering curves on turn plates.
 4. **A/B on track.** Compare two linkages with the same static toe at 3.5 and 4.5 m: steer gradient, yaw rate, lateral g and wheel speeds, A-B-A order, several runs, accept only differences above the run-to-run scatter.
 5. **Geometry.** `study.yml` holds a copy of the Front V34 hardpoints. Copy any `.shk` change into it.
 
