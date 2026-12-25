@@ -119,10 +119,10 @@ So each shell has this member (`lhr_cpp/fixed_parameters.hpp`):
 lhr_cpp::FixedParameters fixed_parameters_{*this};
 ```
 
-The node then refuses each new value, and the command prints `Setting parameter
-failed` and "restart the node to change it". Its exit code is still 0. Give the value at the start: as a launch argument, in a
-parameter file or with `-p`. The same value again passes, because it changes
-nothing.
+The node then refuses each new value. The command prints `Setting parameter
+failed` and "restart the node to change it", but its exit code is still 0.
+Give the value at the start: as a launch argument, in a parameter file or with
+`-p`. The same value again passes, because it changes nothing.
 
 Add the member to each new shell, and this test
 (`lhr_cpp/test_parameters.hpp`). It tries to change each parameter of the node:
