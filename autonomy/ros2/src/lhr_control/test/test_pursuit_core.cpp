@@ -83,6 +83,16 @@ PursuitConfig circle_config()
   return c;
 }
 
+// The sides of the polygon are up to 5 mm inside a circle of 10 m radius, and
+// the goal can be on a side. With the lookahead of 3.1 m, the curvature is then
+// up to 1.03% higher, so the speed is up to 0.52% lower. It is never higher.
+void expect_circle_speed(double speed, const PursuitConfig & c, double radius)
+{
+  const double expected = std::sqrt(c.a_lat_max * radius);
+  EXPECT_LE(speed, expected + 1e-9);
+  EXPECT_GE(speed, 0.9948 * expected);
+}
+
 PursuitCommand command(PursuitCore & core, std::int64_t stamp_ns = 0)
 {
   const auto out = core.tick(stamp_ns);
@@ -201,7 +211,66 @@ TEST(Geometry, ClosedLookaheadWrapsForwardFromTheNearestVertex)
   ASSERT_TRUE(goal);
   EXPECT_EQ(goal->index, 0U);
   EXPECT_EQ(goal->x, 0.0);
-  EXPECT_EQ(goal->y, 0.0);
+  EXPECT_EQ(goal->y, 0.5);
+}
+
+TEST(Geometry, LookaheadIsBetweenTwoPathPoints)
+{
+  // Points 5 m apart. The car drives along them in steps of 1 mm.
+  std::vector<Point> path;
+  for (int i = 0; i < 12; ++i) {
+    path.push_back({5.0 * i, i % 2 == 0 ? 0.0 : 1.0});
+  }
+  for (const bool closed : {true, false}) {
+    std::optional<Lookahead> last;
+    for (int step = 0; step < 40000; ++step) {
+      const double x = 0.001 * step;
+      const auto goal = find_lookahead(path, x, 0.5, 0.0, 4.0, closed);
+      ASSERT_TRUE(goal);
+      ASSERT_NEAR(std::hypot(goal->x - x, goal->y - 0.5), 4.0, 1e-9) << x;
+      if (last) {
+        // From point to point, the goal jumped by 5 m.
+        ASSERT_LT(std::hypot(goal->x - last->x, goal->y - last->y), 0.002) << x;
+      }
+      last = goal;
+    }
+  }
+}
+
+TEST(Geometry, LookaheadFromFarAwayIsTheClosestPoint)
+{
+  const std::vector<Point> path{{0.0, 0.0}, {2.0, 0.0}, {4.0, 0.0}, {6.0, 0.0}};
+  for (const bool closed : {true, false}) {
+    const auto goal = find_lookahead(path, 2.0, 9.0, -kPi / 2.0, 4.0, closed);
+    ASSERT_TRUE(goal);
+    EXPECT_EQ(goal->index, 1U);
+    EXPECT_EQ(goal->x, 2.0);
+    EXPECT_EQ(goal->y, 0.0);
+  }
+}
+
+TEST(Geometry, OpenLookaheadBetweenPointsIsAheadOfTheCar)
+{
+  // The path crosses the circle beside the car, 0.25 m behind it. So the goal
+  // is the next point, which is ahead. A closed path has no such rule.
+  const std::vector<Point> path{{-1.0, 1.0}, {1.0, 9.0}};
+  const auto open = find_lookahead(path, 0.0, 0.0, 0.0, 4.0, false);
+  ASSERT_TRUE(open);
+  EXPECT_EQ(open->x, 1.0);
+  EXPECT_EQ(open->y, 9.0);
+  const auto closed = find_lookahead(path, 0.0, 0.0, 0.0, 4.0, true);
+  ASSERT_TRUE(closed);
+  EXPECT_NEAR(closed->x, -0.252, 1e-3);
+  EXPECT_NEAR(std::hypot(closed->x, closed->y), 4.0, 1e-12);
+}
+
+TEST(Geometry, LookaheadOnAHugeStepIsThePathPoint)
+{
+  const std::vector<Point> path{{0.0, 0.0}, {1e200, 1.0}};
+  const auto goal = find_lookahead(path, 0.0, 0.0, 0.0, 4.0, false);
+  ASSERT_TRUE(goal);
+  EXPECT_EQ(goal->x, 1e200);
+  EXPECT_EQ(goal->y, 1.0);
 }
 
 TEST(Geometry, ClosedLookaheadFallsBackHalfwayRound)
@@ -568,8 +637,10 @@ TEST(OpenPath, FollowsAnArcInEachDirectionAndMapHeading)
 {
   constexpr double kRadius = 10.0;
   constexpr Point kOrigin{13.0, -7.0};
+  // The distance to the point after 4 m of arc.
+  const double chord = 2.0 * kRadius * std::sin(4.0 / (2.0 * kRadius));
   auto c = open_config();
-  c.lookahead_dist = 4.0;
+  c.lookahead_dist = chord + 9.0 / kRadius;
   c.lookahead_min = 2.0;
   c.lookahead_curvature_gain = 9.0;
   for (const int side : {-1, 1}) {
@@ -580,11 +651,10 @@ TEST(OpenPath, FollowsAnArcInEachDirectionAndMapHeading)
       set_pose(core, kOrigin.x, kOrigin.y, yaw);
       core.centerline(path, 0);
       const auto cmd = command(core);
-      EXPECT_NEAR(core.lookahead(), 4.0 - 9.0 / kRadius, 1e-9);
-      // The point after 3 m of arc is 2.99 m away, which is less than the 3.1 m lookahead.
+      EXPECT_NEAR(core.lookahead(), chord, 1e-9);
       ASSERT_TRUE(cmd.target);
-      EXPECT_EQ(cmd.target->x, path[4].x);
-      EXPECT_EQ(cmd.target->y, path[4].y);
+      EXPECT_NEAR(cmd.target->x, path[4].x, 1e-9);
+      EXPECT_NEAR(cmd.target->y, path[4].y, 1e-9);
       EXPECT_NEAR(cmd.target->curvature, side / kRadius, 1e-9);
       EXPECT_NEAR(cmd.steering_angle, side * std::atan(kWheelbase / kRadius), 1e-9);
     }
@@ -607,7 +677,9 @@ TEST(OpenPath, ReadsTheCurvatureOfTheCornerAheadAndTheLookaheadOfTheStraight)
     const auto cmd = command(core);
     EXPECT_NEAR(core.lookahead(), 3.5, 1e-9) << side;
     ASSERT_TRUE(cmd.target);
-    EXPECT_EQ(cmd.target->x, path[4].x) << side;
+    EXPECT_NEAR(std::hypot(cmd.target->x, cmd.target->y), 3.5, 1e-9) << side;
+    EXPECT_GT(cmd.target->x, path[3].x) << side;
+    EXPECT_LT(cmd.target->x, path[4].x) << side;
     EXPECT_NEAR(cmd.target->curvature, side / kRadius, 1e-9) << side;
   }
 }
@@ -661,10 +733,15 @@ TEST(Steering, StraightAheadIsZeroInEachMapHeading)
 TEST(Steering, CircleHasTheAnalyticMagnitudeAndSign)
 {
   constexpr double kRadius = 10.0;
+  // The goal is the fifth point after the car, so it is on the circle and not
+  // on a side of the polygon.
+  auto c = circle_config();
+  c.lookahead_dist = 2.0 * kRadius * std::sin(5.0 * kPi / 100.0);
+  c.lookahead_curvature_gain = 0.0;
   for (const int direction : {-1, 1}) {
     for (const auto & [origin, angle] :
          {std::pair{Point{0.0, 0.0}, 0.0}, std::pair{Point{13.0, -7.0}, 1.2}}) {
-      PursuitCore core(circle_config());
+      PursuitCore core(c);
       set_circle(core, kRadius, direction, origin, angle);
       EXPECT_NEAR(command(core).steering_angle, direction * std::atan(kWheelbase / kRadius), 1e-10);
     }
@@ -691,9 +768,7 @@ TEST(Speed, CircleObeysTheLateralAccelerationBudget)
     PursuitCore core(c);
     set_circle(core, kRadius, direction);
     core.set_previous_speed(8.0);
-    const double speed = command(core).speed;
-    EXPECT_NEAR(speed, std::sqrt(c.a_lat_max * kRadius), 1e-5);
-    EXPECT_NEAR(speed * speed / kRadius, c.a_lat_max, 1e-5);
+    expect_circle_speed(command(core).speed, c, kRadius);
   }
 }
 
@@ -709,7 +784,7 @@ TEST(Speed, AClosedPathDoesNotBrakeAtTheEndOfItsPoints)
   core.centerline(points, 0);
   set_pose(core, points.back().x, points.back().y, kPi / 2.0 - 2.0 * kPi / 100.0);
   core.set_previous_speed(8.0);
-  EXPECT_NEAR(command(core).speed, std::sqrt(c.a_lat_max * kRadius), 1e-5);
+  expect_circle_speed(command(core).speed, c, kRadius);
 }
 
 TEST(Speed, TightCircleKeepsTheMinimumSpeed)

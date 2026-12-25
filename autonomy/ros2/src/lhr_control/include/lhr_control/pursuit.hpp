@@ -82,9 +82,11 @@ struct PursuitCommand
 [[nodiscard]] double estimate_curvature(
   std::span<const Point> path, std::size_t index, std::int64_t window, bool closed);
 
-// The first point from the closest one that is at least lookahead away. A
-// closed path wraps. An open path skips points not ahead of the car and
-// ends at its last forward point.
+// The first place on the path after the closest point that is lookahead away.
+// It can be between two path points, and index is then the second one. If the
+// closest point is already farther away, that point. A closed path wraps. An
+// open path skips places not ahead of the car and ends at its last forward
+// point.
 [[nodiscard]] std::optional<Lookahead> find_lookahead(
   std::span<const Point> path, double x, double y, double yaw, double lookahead, bool closed);
 
