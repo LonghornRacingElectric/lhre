@@ -17,4 +17,4 @@
 ## How sure
 
 - TODO. Say how sure you are of the direction, and how sure you are of the size.
-- TODO. Say which assumption in `study.yml` would change the answer if it is wrong.
+- TODO. Say which assumption in `study.yml` would change the answer if it is wrong, and how far it must move.

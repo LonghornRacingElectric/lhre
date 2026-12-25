@@ -511,7 +511,7 @@ def _report(path: Path, vehicle: Path, layout: Layout) -> int:
     for detail, names in reasons.items():
         print(f"  {', '.join(names)}  unknown, {detail}")
     if verdict.status == "stale":
-        print("An input changed. Run the study again before you use this result.")
+        print("An input changed. The answer may be the same. Update the study if you need it now.")
         return EXIT_STALE
     if verdict.status == "unknown":
         print("Some inputs cannot be compared. Do not treat this result as current.")

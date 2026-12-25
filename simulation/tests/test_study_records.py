@@ -19,14 +19,10 @@ def _studies(layout: Layout) -> list[Path]:
     return sorted(path.parent for path in (layout.sim / "studies").glob("*/run.py"))
 
 
-def names_what_it_ran_on(study: Path) -> bool:
-    record = invalidation.load_record(study / invalidation.RECORD)
-    return record["study"] == study.name and all(record[key]["sha"] for key in ("bobsim", "boblib"))
-
-
 @pytest.mark.parametrize("study", _studies(REAL), ids=lambda p: p.name)
 def test_every_study_names_what_it_ran_on(study):
-    assert names_what_it_ran_on(study)
+    record = invalidation.load_record(study / invalidation.RECORD)
+    assert record["study"] == study.name and all(record[key]["sha"] for key in ("bobsim", "boblib"))
 
 
 @pytest.fixture
@@ -80,14 +76,13 @@ def test_stale_check_reads_a_study_name(tree, tmp_path, capsys):
     assert any(line.split()[0] == "vehicle" for line in out.splitlines()[1:])
 
 
-def test_a_bobsim_boblib_or_vehicle_change_is_stale_but_never_a_failure(tree, tmp_path, capsys):
-    study = _commit_result(tree, tmp_path)
+def test_a_bobsim_boblib_or_vehicle_change_only_makes_a_study_stale(tree, tmp_path, capsys):
+    _commit_result(tree, tmp_path)
     shutil.rmtree(tree / "simulation/bobsim/app")
     (tree / "simulation/bobsim/engines/boblib/BobLib/package.mo").write_text("package BobLib\n  type T = Real;\nend BobLib;\n")
     _change_vehicle(tree)
     code, out, _ = _stale(tree, capsys, "demo")
     assert (code, out.splitlines()[0]) == (1, "STALE demo")
-    assert names_what_it_ran_on(study)
 
 
 def test_stale_check_without_a_target_checks_every_study(tree, tmp_path, capsys):

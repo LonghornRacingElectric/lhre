@@ -3,6 +3,9 @@
 
 # ADRs do not change after they merge. They name paths as they were then.
 doc: docs/architecture/0*.md
+# A study record is true for the versions that it names. It must not fail when
+# BobSim or the vehicle folder moves (docs/architecture/045-study-records.md).
+doc: simulation/studies/*
 # Dated test reports name the paths of the day they ran.
 doc: autonomy/testing/20*
 # Vendored third-party plugin. Its docs come from upstream.
