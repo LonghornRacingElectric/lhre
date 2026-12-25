@@ -20,7 +20,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning. Runs as `pursuit_node_cpp`. See [its README](src/lhr_control/README.md) |
 | `lhr_mission_manager` | FSAE driverless state machine (Off → Ready → Driving → Finished → Emergency). Runs as `mission_manager_cpp`. See [its README](src/lhr_mission_manager/README.md) |
 | `lhr_metrics` | Cross-track error, off-track count, and lap detection (CSV output) |
-| `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence, steering and system clock checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. Runs as `safety_node_cpp`. Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
+| `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, path, geofence, steering and system clock checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. Runs as `safety_node_cpp`. Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
 | `lhr_gazebo` | Gazebo Harmonic physics simulation: vehicle with direct joint control, ground-truth odometry, LiDAR sensor, Foxglove viewer topics |
 | `lhr_phone_estop` | Draft message format of the phone e-stop: the reference checker for BEVO, fixed test bytes and a test sender. No ROS imports. Gazebo runs it with `phone_estop:=true`. See [its README](src/lhr_phone_estop/README.md) |
 | `lhr_perception` | The perception contract, the launch that loads each perception path into its own component container, and the offline tools: `evaluate_recordings` scores recordings and `mount_check` checks the LiDAR mount. No node. See [its README](src/lhr_perception/README.md) |
@@ -198,7 +198,7 @@ whole number like `v_max:=8` or `init_yaw:=0` still arrives as a double
 
 # Manual go signal (don't auto-start driving):
 ./scripts/run_demo.sh auto_go:=false
-# Then in another terminal:
+# Then in another terminal, after 5 s in READY:
 ros2 topic pub --once /lhr/mission/go std_msgs/msg/Bool "{data: true}"
 ```
 
@@ -707,7 +707,7 @@ The stack needs this from it:
 | `/lhr/sensor/wheel_speeds` | `sensor_msgs/JointState` | Per-wheel speeds (rad/s), names `fl`/`fr`/`rl`/`rr`. From `inertial_sim` or the Gazebo FMU in EKF mode. |
 | `/lhr/control/lookahead` | `visualization_msgs/Marker` | Debug: lookahead target point |
 | `/lhr/mission/status` | `std_msgs/String` | Driverless system status (`OFF`, `READY`, `DRIVING`, `FINISHED`, `EMERGENCY`) |
-| `/lhr/mission/go` | `std_msgs/Bool` | Go signal: triggers Ready → Driving. Ignored in every other state |
+| `/lhr/mission/go` | `std_msgs/Bool` | Go signal: triggers Ready → Driving after `ready_hold_sec` in Ready. Ignored at every other time |
 | `/lhr/mission/complete` | `std_msgs/Bool` | Every tick: the mission is complete. The car brakes in Driving until it stops, then goes Finished |
 | `/lhr/mission/emergency` | `std_msgs/Bool` | Emergency stop: triggers Ready/Driving → Emergency. `safety_node` publishes it every tick while tripped. `phone_estop` does the same while the phone does not hold the car |
 | `/lhr/safety/heartbeat` | `std_msgs/UInt32` | Counter that advances only while every safety check passes and no trip is latched |
@@ -918,8 +918,8 @@ Both demo launches run it as `mission_manager_cpp`.
 | Param | Default | Description |
 |-------|---------|-------------|
 | `mission` | `"autocross"` | Selected mission: `inspection`, `manual`, `ebs_test`, `acceleration`, `skidpad`, `autocross`. Any other name stops the node at startup |
-| `auto_go` | `true` | Auto-transition Ready → Driving after `ready_hold_sec` (convenient for sim) |
-| `ready_hold_sec` | `5.0` | Seconds to wait in Ready before auto-go |
+| `auto_go` | `false` | Start after `ready_hold_sec` with no go. Only for simulation: both demo launches set it to `true` ([why](src/lhr_mission_manager/README.md#go)) |
+| `ready_hold_sec` | `5.0` | Seconds in Ready before a go or `auto_go` counts |
 | `status_hz` | `10.0` | Status publish rate (Hz) |
 | `require_safety_heartbeat` | `false` | Wait for a steady `/lhr/safety/heartbeat` before Ready, and end Ready and Driving when it stops for more than 0.25 s (Gazebo sets it with `safety:=true`) |
 | `safety_settle_s` | `2.0` | Seconds the heartbeat must arrive without a gap |
@@ -932,23 +932,23 @@ Both demo launches run it as `mission_manager_cpp`.
 stateDiagram-v2
     [*] --> OFF
     OFF --> READY: centerline path available (and safety settled)
-    READY --> DRIVING: go signal, or auto_go timeout
+    READY --> DRIVING: go signal or auto_go, after ready_hold_sec
     DRIVING --> FINISHED: mission complete + vehicle stopped
     READY --> OFF: safety heartbeat lost
     READY --> EMERGENCY: emergency signal
-    DRIVING --> EMERGENCY: emergency signal, or safety heartbeat lost
+    DRIVING --> EMERGENCY: emergency signal, safety heartbeat lost, or 30 s standing still
     EMERGENCY --> OFF: reset signal
     FINISHED --> [*]
 ```
 
 | Transition | Trigger |
 |------------|---------|
-| Off → Ready | Centerline path becomes available, for a mission that drives (`manual` and `ebs_test` stay in Off). With `require_safety_heartbeat`, the safety heartbeat must also have been steady for `safety_settle_s`, so a sensor that never comes up holds the car in Off rather than tripping it from Ready |
-| Ready → Driving | Go signal received, or auto-go timer expires |
+| Off → Ready | Centerline path becomes available, for a mission that drives (`inspection`, `manual` and `ebs_test` stay in Off). With `require_safety_heartbeat`, the safety heartbeat must also have been steady for `safety_settle_s`, so a sensor that never comes up holds the car in Off rather than tripping it from Ready |
+| Ready → Driving | `ready_hold_sec` in Ready are over, and a go signal arrives or `auto_go` is set. A go before that is ignored |
 | Ready → Off | With `require_safety_heartbeat`: no safety heartbeat for more than 0.25 s, or the clock went back. A go on the same tick is lost |
 | Driving → Finished | Mission complete + vehicle speed < 0.5 m/s. In between, `/lhr/mission/complete` is true and the controller brakes |
 | Ready → Emergency | Emergency signal received (straight there, without a tick of Driving) |
-| Driving → Emergency | Emergency signal received. With `require_safety_heartbeat`, also a safety heartbeat lost as above, so a dead `safety_node` ends the drive ([why](src/lhr_mission_manager/README.md#lost-safety-heartbeat)) |
+| Driving → Emergency | Emergency signal received. With `require_safety_heartbeat`, also a safety heartbeat lost as above, so a dead `safety_node` ends the drive ([why](src/lhr_mission_manager/README.md#lost-safety-heartbeat)). Also 30 s with no motion, so a path that comes back late does not start the car ([why](src/lhr_mission_manager/README.md#standstill-in-driving)) |
 | Emergency → Off | Reset signal received |
 
 An emergency that arrives while Off is dropped, and a reset only counts in
@@ -958,10 +958,9 @@ emergency and trips Ready again.
 
 Mission completion triggers:
 - **autocross**: one lap, found from odometry alone: the car is back at the start pose, 10 m past it, after a full turn and at least 50 m ([how, and what makes it fail](src/lhr_mission_manager/README.md#autocross))
-- **inspection**: 28 seconds elapsed
 - **skidpad**: the manager's own count of laps, from odometry in the layout the skidpad planner fitted, reaches 2 right then 2 left; the crossing that ends the fourth lap is the finish line. Like the planner's route, the count survives an emergency and reset, so a car re-armed mid-sequence finishes the laps it has left ([lhr_mission_manager](src/lhr_mission_manager/README.md#skidpad))
 - **acceleration**: odometry says the car has gone 75.30 m along the heading it had when it first began Driving in this launch (the course is fixed, so re-arming after an emergency mid-course keeps the same finish). The staged nose is 0.30 m behind the start line and the finish is 75 m past it, so that's the moment the nose crosses the finish, whatever the overhang
-- **ebs_test, manual**: none, because they never start ([why](src/lhr_mission_manager/README.md#missions-that-do-not-drive))
+- **inspection, ebs_test, manual**: none, because they never start ([why](src/lhr_mission_manager/README.md#missions-that-do-not-drive))
 
 The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/mission/complete`. It sends drive commands only while status is `DRIVING` and the mission is not complete; otherwise it commands speed 0. A stop [holds the last steering angle](src/lhr_control/README.md#steering-while-the-car-stops). Finished means stopped, so the braking after the finish happens in Driving. With no mission manager it drives freely, but only while `wait_for_mission` is false (the node default); both demo launches and `run_control.sh` set it true, so there the car stays stopped until the manager says `DRIVING`.
 
@@ -971,7 +970,7 @@ These commands work for a simulation on your computer. For the car, use a shell 
 car computer and [source `car_env.sh`](src/lhr_jetson/README.md#the-car-network) first.
 
 ```bash
-# Go signal (when auto_go is false). Send it in READY, other states ignore it:
+# Go signal (when auto_go is false). Send it after 5 s in READY. An earlier go is ignored:
 ros2 topic pub --once /lhr/mission/go std_msgs/msg/Bool "{data: true}"
 
 # Emergency stop:
@@ -1006,8 +1005,12 @@ previews its own steering along the path and limits the speed for each place
 `s` metres ahead: `v^2 <= a_lat_max / |kappa| + 2 * max_decel * s`
 ([details](src/lhr_control/README.md#speed-in-corners)). `v` stays between
 `v_min` and `v_max`, with acceleration limiting.
-On an open path, `v` is also not more than `sqrt(2 * max_decel * remaining)`,
-so that the car can [stop at the end of the path](src/lhr_control/README.md#stop-at-the-end-of-an-open-path).
+On an open path, `v` is also low enough that the car can
+[stop at the end of the path](src/lhr_control/README.md#stop-at-the-end-of-an-open-path).
+The [measured speed](src/lhr_control/README.md#measured-speed) lowers the command
+of a car that follows it late, and a
+[steering limit](src/lhr_control/README.md#steering-limit-at-speed) keeps the
+lateral acceleration under `1.5 * a_lat_max`.
 
 | Param | Default | Description |
 |-------|---------|-------------|
@@ -1256,8 +1259,8 @@ The executable is `safety_node_cpp`, and its node name is `safety_node`.
 | Param | Default | Description |
 |-------|---------|-------------|
 | `rate_hz` | `20.0` | Check, heartbeat and status rate |
-| `lidar_topic` | `"/lhr/lidar/points"` | Cloud whose age is checked |
-| `monitor_lidar` | `true` | Check LiDAR age (the Gazebo launch sets it from `perception`) |
+| `lidar_topic` | `"/lhr/lidar/points"` | Cloud whose age and returns are checked |
+| `monitor_lidar` | `true` | Check the age and the returns of the clouds (the Gazebo launch sets it from `perception`) |
 | `cone_topic` | `"/lhr/sensor/cones_detected"` | The planner's cone map, whose newest stamp must keep advancing while driving (the Gazebo launch sets it to the planner's input) |
 | `monitor_perception` | `true` | Check the cone map advances (the Gazebo launch sets it from `perception`) |
 | `perception_timeout_s` | `1.0` | Time (s) of arriving clouds with no newer cone map that counts as stale perception |
@@ -1265,12 +1268,13 @@ The executable is `safety_node_cpp`, and its node name is `safety_node`.
 | `wheel_topic` | `"/lhr/sensor/wheel_speeds"` | Wheel speeds whose age is checked |
 | `rear_wheel_names` | `["rl", "rr"]` | The names that a wheel message must have to count as fresh. Give the same names as to `ekf_node` |
 | `monitor_imu`, `monitor_wheels` | `true` | Check the EKF's inputs (the Gazebo launch sets both from `estimator`) |
-| `lidar_timeout_s` | `0.3` | Cloud age (s) that counts as stale, about three missed frames |
+| `lidar_timeout_s` | `0.3` | Time (s) without a fresh cloud, or with only blind clouds, that trips; about three missed frames |
 | `odom_timeout_s` | `0.25` | Odometry age (s) that counts as stale |
 | `imu_timeout_s` | `0.25` | IMU age (s) that counts as stale; 100 Hz in Gazebo |
 | `wheel_timeout_s` | `0.25` | Wheel-speed age (s) that counts as stale; 50 Hz in Gazebo |
 | `mission_timeout_s` | `0.5` | Mission-status age (s) that counts as a dead `mission_manager` while the last state was `READY` or `DRIVING`; it publishes at 10 Hz |
 | `cmd_timeout_s` | `0.25` | Control command age (s) that counts as stale; the controller publishes at 20 Hz once it has a mission status |
+| `path_timeout_s` | `0.6` | Path age (s) that counts as a dead planner; `track_builder` publishes at 5 Hz, `skidpad_planner` at 20 Hz |
 | `max_position_std_m` | `0.0` | Largest pose standard deviation (m) before the EKF counts as diverged; 0 is off, the default until GNSS bounds the EKF's covariance |
 | `max_speed_factor` | `1.5` | Speed above this multiple of `autonomy.yml`'s top speed counts as diverged |
 | `geofence_radius_m` | `300.0` | Distance (m) from where the car armed (entered Ready) that trips the geofence. The fence only exists while armed, so a disarm drops it. Holds every legal sim course (see [lhr_safety](src/lhr_safety/README.md)) |

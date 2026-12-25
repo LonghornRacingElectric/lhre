@@ -8,7 +8,7 @@ import pytest
 
 
 def make(mission):
-    return MissionCore(MissionConfig(mission=mission, ready_hold_sec=0.0))
+    return MissionCore(MissionConfig(mission=mission, auto_go=True, ready_hold_sec=0.0))
 
 
 def _odom(core, x, y, yaw=0.0, speed=0.0):
@@ -151,12 +151,14 @@ def test_a_nan_speed_at_the_finish_keeps_the_last_finite_one():
 
 
 def test_non_finite_odometry_alone_never_finishes():
-    mm = make('inspection')  # its end needs no odometry
+    mm = make('acceleration')
+    _odom(mm, 0.0, 0.0, speed=NAN)
     _drive(mm)
+    _odom(mm, ACCEL_FINISH_M, 0.0, speed=NAN)
     _odom(mm, NAN, NAN, speed=NAN)
-    mm.tick(28_000_000_000)
+    mm.tick(0)
     assert mm.complete and mm.state == 'DRIVING'
-    _odom(mm, 0.0, 0.0, speed=0.0)
+    _odom(mm, ACCEL_FINISH_M, 0.0, speed=0.0)
     mm.tick(0)
     assert mm.state == 'FINISHED'
 
@@ -207,20 +209,8 @@ def test_reset_clears_completion():
     assert mm.state == 'OFF' and not mm.complete
 
 
-def test_inspection_completes_after_28_s():
-    mm = make('inspection')
-    mm.on_centerline(1)
-    mm.tick(1_000_000_000)
-    mm.tick(2_000_000_000)
-    assert mm.state == 'DRIVING'
-    mm.tick(29_999_999_999)
-    assert not mm.complete
-    mm.tick(30_000_000_000)
-    assert mm.complete and mm.state == 'FINISHED'  # standing still all along
-
-
-def test_ebs_test_and_manual_never_drive_or_complete():
-    for mission in ('ebs_test', 'manual'):
+def test_ebs_test_manual_and_inspection_never_drive_or_complete():
+    for mission in ('ebs_test', 'manual', 'inspection'):
         mm = make(mission)
         mm.on_centerline(1)
         mm.tick(0)

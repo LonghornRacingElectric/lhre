@@ -25,10 +25,10 @@ the floor it fits in each scan, so a small error in the taped height or
 pitch does not move the band. A rejected fit uses base_link for that scan.
 
 safety_node (safety:=true) runs with its LiDAR check at the gate's 0.3 s.
-The bench has no odometry, controller, wheel speeds or car IMU, and
-ODOM_STALE and CMD_STALE rank above LIDAR_STALE, so their timeouts are set
-out of reach and the IMU and wheel checks are off; otherwise the status would
-never show LIDAR_STALE. It still reports STEER_TRACKING (no steering
+The bench has no odometry, controller, planner, wheel speeds or car IMU, and
+ODOM_STALE and CMD_STALE rank above LIDAR_STALE, so their timeouts and the one
+of the path are set out of reach and the IMU and wheel checks are off;
+otherwise the status would never show LIDAR_STALE. It still reports STEER_TRACKING (no steering
 measurement) and never arms, so it never latches: measure.py reads only
 whether its live fault is LIDAR_STALE.
 
@@ -256,6 +256,7 @@ def _setup(context):
                 'monitor_perception': True,
                 'cone_topic': '/lhr/sensor/cones_detected',
                 'odom_timeout_s': out_of_reach,
+                'path_timeout_s': out_of_reach,
                 'cmd_timeout_s': out_of_reach,
             }]))
 

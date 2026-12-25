@@ -3,16 +3,18 @@
 import dataclasses
 import math
 from pathlib import Path
+import struct
 
 from ackermann_msgs.msg import AckermannDriveStamped
 from lhr_cpp import bags, parity
 from lhr_safety import parity as safety_parity
-from lhr_safety.parity import newest_cone_stamp, SafetyAdapter
+from lhr_safety.parity import lidar_sees, newest_cone_stamp, SafetyAdapter
 from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry
+from nav_msgs.msg import Path as PathMsg
 import pytest
 from rosgraph_msgs.msg import Clock
-from sensor_msgs.msg import Imu, JointState, PointCloud2
+from sensor_msgs.msg import Imu, JointState, PointCloud2, PointField
 from std_msgs.msg import String
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -53,6 +55,17 @@ def _cones(t):
     return MarkerArray(markers=[Marker(action=Marker.DELETEALL), marker])
 
 
+def _cloud(t, returns=1000, distance=10.0):
+    """Return a cloud with this many returns, and 1000 beams without one."""
+    data = struct.pack('<3f', 0.0, distance, 0.0) * returns + bytes(12 * 1000)
+    msg = PointCloud2(
+        height=1, width=returns + 1000, point_step=12, row_step=len(data), data=data,
+        fields=[PointField(name=name, offset=4 * i, datatype=PointField.FLOAT32, count=1)
+                for i, name in enumerate('xyz')])
+    msg.header.stamp.sec, msg.header.stamp.nanosec = divmod(int(t * 1e9), 1_000_000_000)
+    return msg
+
+
 def _imu():
     msg = Imu()
     msg.header.frame_id = 'base_link'
@@ -64,12 +77,12 @@ def _wheels():
     return JointState(name=['fl', 'fr', 'rl', 'rr'], velocity=[10.0] * 4)
 
 
-def _messages(odom_until_ms=None):
+def _messages(odom_until_ms=None, cloud_age_s=0.0):
     """
     Return six seconds of a gate run's safety inputs.
 
     The car arms at 1.5 s and drives at 3.0 s; with ``odom_until_ms`` the
-    odometry stops then.
+    odometry stops then, and each cloud is ``cloud_age_s`` old when it arrives.
     """
     messages = []
     for ms in range(1000, 7000, 10):
@@ -85,8 +98,10 @@ def _messages(odom_until_ms=None):
             # One message without a position, which the node ignores.
             steering = JointState(position=[] if ms == 2000 else [0.0])
             messages.append(('/lhr/vehicle/steering_measured', steering, ns))
+        if ms % 200 == 0:
+            messages.append(('/lhr/track/centerline', PathMsg(), ns))
         if ms % 100 == 0:
-            messages.append(('/lhr/lidar/points', PointCloud2(), ns))
+            messages.append(('/lhr/lidar/points', _cloud(t - cloud_age_s), ns))
             messages.append(('/lhr/sensor/cones_detected', _cones(t - 0.05), ns))
             state = 'DRIVING' if ms >= 3000 else 'READY' if ms >= 1500 else 'IDLE'
             messages.append(('/lhr/mission/status', String(data=state), ns))
@@ -145,13 +160,13 @@ def test_a_core_that_drifts_fails_on_the_field(odom_dies, monkeypatch):
 def test_inputs_follow_the_monitor_flags_and_topics():
     everything = SafetyAdapter({})
     assert set(everything.inputs) == {
-        'odom', 'cmd', 'steering', 'status', 'lidar', 'cones', 'imu', 'wheels'}
+        'odom', 'cmd', 'path', 'steering', 'status', 'lidar', 'cones', 'imu', 'wheels'}
     fused = SafetyAdapter({'cone_topic': '/lhr/perception/cones_classified',
                            'monitor_imu': False, 'monitor_wheels': False})
     assert fused.inputs['cones'] == '/lhr/perception/cones_classified'
     assert 'imu' not in fused.inputs and 'wheels' not in fused.inputs
     sim = SafetyAdapter({'monitor_lidar': False, 'monitor_perception': False})
-    assert set(sim.inputs) == {'odom', 'cmd', 'steering', 'status', 'imu', 'wheels'}
+    assert set(sim.inputs) == {'odom', 'cmd', 'path', 'steering', 'status', 'imu', 'wheels'}
     assert SafetyAdapter({'rate_hz': 30.0}).tick_period_ns == int(1.0 / 30.0 * 1e9)
 
 
@@ -167,6 +182,27 @@ def test_a_sensor_message_that_the_ekf_drops_does_not_reach_the_core():
                           ('wheels', nan_wheel)):
         with pytest.raises(ValueError, match='EKF drops'):
             adapter.decode(name, dropped)
+
+
+def test_a_cloud_gives_its_stamp_and_whether_it_sees():
+    adapter = SafetyAdapter({})
+    assert adapter.decode('lidar', _cloud(2.5)) == (2.5, True)
+    assert adapter.decode('lidar', _cloud(2.5, returns=999)) == (2.5, False)
+    assert not lidar_sees(PointCloud2())
+    assert not lidar_sees(_cloud(0.0, distance=0.79))
+    assert lidar_sees(_cloud(0.0, distance=0.81))
+    assert not lidar_sees(_cloud(0.0, distance=20.1))
+    for field, value in (('is_bigendian', True), ('row_step', 1), ('height', 2)):
+        cloud = _cloud(0.0)
+        setattr(cloud, field, value)
+        assert not lidar_sees(cloud), field
+
+
+@pytest.mark.parametrize('age, shown', [(0.45, 'NONE'), (0.55, 'LIDAR_STALE')])
+def test_the_core_gets_the_age_of_a_cloud(tmp_path, age, shown):
+    bags.write_messages(tmp_path / 'bag', _messages(cloud_age_s=age))
+    _, ticks = _run({}, tmp_path / 'bag')
+    assert ticks[-1]['shown'] == shown
 
 
 def test_parameters_reach_the_core(healthy):

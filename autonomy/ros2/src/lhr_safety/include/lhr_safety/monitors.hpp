@@ -31,13 +31,15 @@ enum class Fault : std::uint8_t
   MISSION_STALE = 10,
   PERCEPTION_STALE = 11,
   CLOCK_STEP = 12,
+  PATH_STALE = 13,
+  LIDAR_BLIND = 14,
 };
 
 // Every fault's name, indexed by its code.
-inline constexpr std::array<std::string_view, 13> kFaultNames = {
+inline constexpr std::array<std::string_view, 15> kFaultNames = {
   "NONE",           "ODOM_STALE",       "EKF_DIVERGED", "LIDAR_STALE", "GEOFENCE",
   "STEER_TRACKING", "CMD_STALE",        "CMD_INVALID",  "IMU_STALE",   "WHEEL_STALE",
-  "MISSION_STALE",  "PERCEPTION_STALE", "CLOCK_STEP"};
+  "MISSION_STALE",  "PERCEPTION_STALE", "CLOCK_STEP",   "PATH_STALE",  "LIDAR_BLIND"};
 
 // The fault's name as the status message gives it, such as "ODOM_STALE".
 constexpr std::string_view fault_name(Fault fault)
@@ -54,6 +56,17 @@ inline constexpr double kClockStepS = 0.05;
 // 0.25 s gap that mission_manager accepts in the heartbeat, so a step in OFF
 // also starts the settle time before READY again.
 inline constexpr double kClockStepHoldS = 1.0;
+
+// A cloud shows the course only with this many returns from kLidarNearM to
+// kLidarFarM (m), the range that the detector uses. A covered window gives no
+// return there, and a cloud of one packet has at most 96. The Mid-360 frame
+// with the fewest had 5868 (README, "A LiDAR that sees nothing").
+inline constexpr int kMinLidarReturns = 1000;
+inline constexpr double kLidarNearM = 0.8;
+inline constexpr double kLidarFarM = 20.0;
+// A cloud whose stamp is this far (s) from the clock is not fresh, in either
+// direction. That is how long the detector waits for the pose of a cloud.
+inline constexpr double kMaxCloudDelayS = 0.5;
 
 // Thresholds. The defaults are starting points for #117 to tune. wheelbase_m
 // (vehicle.yml) and max_speed_mps (autonomy.yml) come from lhr_vehicle.
@@ -89,6 +102,10 @@ struct SafetyConfig
   // pure_pursuit publishes at 20 Hz once it has a mission status, so silence
   // means the controller died; the actuators would hold the last command.
   double cmd_timeout_s = 0.25;
+  // track_builder publishes its path at 5 Hz and skidpad_planner at 20 Hz,
+  // also an empty one, so silence means the planner died. Two missed paths at
+  // 5 Hz are 0.6 s. pure_pursuit stops for a path that is 1.0 s old.
+  double path_timeout_s = 0.6;
   // A divergence bound, not an accuracy bound: the MVP's 0.5 m accuracy check
   // is scored against truth, which this node never reads. 0 turns it off, the
   // default: without GNSS the EKF's position variance starts at 1 m^2 and only
@@ -140,17 +157,22 @@ struct SafetyConfig
 class SafetyMonitor
 {
 public:
+  // Throws std::invalid_argument for a limit that would turn its check off,
+  // such as NaN.
   SafetyMonitor(const SafetyConfig & config, double now);
 
   // One read of two clocks, before each check. stamp is on the clock that
   // stamps the messages, which can step on the car. now is on the caller's.
   void on_clock(double now, double stamp);
-  void on_lidar(double now);
+  // One cloud. delay is its age by its stamp (s). sees means at least
+  // kMinLidarReturns returns in range.
+  void on_lidar(double now, double delay = 0.0, bool sees = true);
   // One IMU sample: the yaw rate (rad/s) in the car's axes.
   void on_imu(double now, double yaw_rate);
   void on_wheels(double now);
-  // One mission status; armed means READY or DRIVING. A status that is not
-  // armed drops the geofence until the next arming.
+  // One mission status; armed means READY or DRIVING. The first one that is
+  // armed centres the geofence on the latest pose, or on the next pose if there
+  // is none. One that is not armed drops the fence.
   void on_mission(double now, bool armed, bool driving = false);
   // One planner cone map: its newest marker stamp, nullopt without cones. The
   // stamp is when the detector built the map, which fusion keeps when it
@@ -158,8 +180,8 @@ public:
   // same map does not.
   void on_cone_map(double now, std::optional<double> stamp);
   void on_command(double now, double steering_angle);
-  // Centre the test area on the latest pose; call when arming.
-  void anchor_geofence();
+  // One path of the planner, also an empty one.
+  void on_path(double now);
   // One odometry sample, twist in the body frame (REP-105).
   void on_odom(
     double now, double x, double y, double vx, double vy, double yaw_rate, double var_x,
@@ -196,9 +218,12 @@ private:
   // The last check, and whether the one before it was older than odom_timeout_s.
   std::optional<double> last_check_;
   bool late_ = false;
+  // The last fresh cloud, and the last one that also shows the course.
   std::optional<double> last_lidar_;
+  std::optional<double> last_seen_;
   std::optional<double> last_odom_;
   std::optional<double> last_cmd_;
+  std::optional<double> last_path_;
   std::optional<double> last_imu_;
   std::optional<double> last_wheels_;
   std::optional<double> last_mission_;

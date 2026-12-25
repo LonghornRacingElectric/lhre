@@ -22,9 +22,31 @@ constexpr int kPreviewSteps = 400;
 constexpr double kPreviewSearchM = 2.0;
 // The car follows a speed command late. In Gazebo with the FMU, the car had the
 // speed of a falling command 0.2 s later (median), and 0.3 s later at the 90th
-// percentile. The preview brakes this much earlier. The delay of Orion is not
-// known (#617, item 8).
+// percentile. The plan brakes this much earlier. The delay of Orion is not
+// known (#617, item 8), so the three constants below use the measured speed to
+// correct the rest.
 constexpr double kSpeedDelayS = 0.3;
+// If the car is faster than it can be here, the command goes below the plan by
+// this part of the difference. The correction only slows the car, so it cannot
+// make the speed swing around the plan.
+constexpr double kExcessGain = 1.0;
+// A difference up to this value has no effect. The noise and the scale error of
+// a good speed estimate are smaller.
+constexpr double kExcessMarginMps = 0.2;
+// During the correction the command falls faster than max_decel by this factor.
+// Without it, a car that starts to brake late cannot recover the distance.
+constexpr double kExcessDecelFactor = 1.5;
+// The command is ahead of the measured speed by at most what max_accel gives in
+// this time. In Gazebo with the FMU, the car is 0.95 s behind a rising command.
+constexpr double kMaxLeadS = 1.5;
+// The steering can ask for a_lat_max times this factor. The planned speed keeps
+// a normal corner at a_lat_max, so only a sudden change of the path gets there.
+constexpr double kSteerLatFactor = 1.5;
+// The steering limit uses the measured speed, but no more than rolling_speed_
+// times this factor. Its square is less than kSteerLatFactor. So a wrong speed
+// cannot take away the steering for a corner at the planned speed.
+constexpr double kSteerSpeedFactor = 1.2;
+static_assert(kSteerSpeedFactor * kSteerSpeedFactor < kSteerLatFactor);
 
 // The modulo for a positive divisor that is never negative, as Python's %.
 std::int64_t python_mod(std::int64_t value, std::int64_t divisor)
@@ -392,14 +414,18 @@ void PursuitCore::swap_centerline(std::vector<Point> & points, std::int64_t stam
   path_stamp_ns_ = stamp_ns;
 }
 
-void PursuitCore::odom(double x, double y, double qx, double qy, double qz, double qw) noexcept
+void PursuitCore::odom(
+  double x, double y, double qx, double qy, double qz, double qw,
+  std::optional<double> speed) noexcept
 {
   x_ = x;
   y_ = y;
   yaw_ = yaw_from_quaternion(qx, qy, qz, qw);
+  speed_ = speed;
   // Check the quaternion too: an infinite component can give a finite yaw.
   pose_finite_ = std::isfinite(x) && std::isfinite(y) && std::isfinite(qx) && std::isfinite(qy) &&
-                 std::isfinite(qz) && std::isfinite(qw) && std::isfinite(yaw_);
+                 std::isfinite(qz) && std::isfinite(qw) && std::isfinite(yaw_) &&
+                 std::isfinite(speed.value_or(0.0));
   have_odom_ = true;
 }
 
@@ -413,10 +439,16 @@ void PursuitCore::mission_complete(bool complete) noexcept { complete_ = complet
 
 PursuitCommand PursuitCore::stop() noexcept
 {
-  previous_speed_ = 0.0;
+  set_command(0.0);
   // The car still rolls after a stop. In a corner, straight wheels would take
   // it over the outside cones (#606).
   return {0.0, last_steering_, std::nullopt};
+}
+
+void PursuitCore::set_command(double speed) noexcept
+{
+  previous_speed_ = speed;
+  rolling_speed_ = std::max(speed, rolling_speed_ - config_.max_decel * dt_);
 }
 
 std::string_view PursuitCore::first_non_finite_input() const noexcept
@@ -450,7 +482,7 @@ double PursuitCore::steering_angle(double curvature) const noexcept
   return std::max(-c.max_steer, std::min(c.max_steer, std::atan(curvature * c.wheelbase)));
 }
 
-double PursuitCore::corner_speed(std::size_t closest) const
+PursuitCore::SpeedLimit PursuitCore::corner_speed(std::size_t closest) const
 {
   const auto & c = config_;
   // The highest speed that this tick can command.
@@ -459,24 +491,28 @@ double PursuitCore::corner_speed(std::size_t closest) const
   // follows it late. A corner can start anywhere in a step, so count from the
   // start of the step.
   const double late = v_next * (dt_ + kSpeedDelayS) + kPreviewStepM;
-  double limit_sq = c.v_max * c.v_max;
+  double plan_sq = c.v_max * c.v_max;
+  double car_sq = plan_sq;
   double x = x_;
   double y = y_;
   double yaw = yaw_;
   for (int step = 0; step < kPreviewSteps; ++step) {
-    const double braking_sq = 2.0 * c.max_decel * std::max(0.0, step * kPreviewStepM - late);
-    if (braking_sq >= std::min(limit_sq, v_next * v_next)) {
-      return std::sqrt(limit_sq);
+    const double ahead = step * kPreviewStepM;
+    const double braking_sq = 2.0 * c.max_decel * std::max(0.0, ahead - late);
+    if (braking_sq >= std::min(plan_sq, v_next * v_next)) {
+      return {std::sqrt(plan_sq), std::sqrt(car_sq)};
     }
     const auto goal =
       lookahead_from(path_, closest, x, y, yaw, lookahead_at(closest), c.closed_path);
     const auto curvature = goal ? arc_curvature(*goal, x, y, yaw) : std::nullopt;
     if (!goal || !curvature) {
       if (!c.closed_path) {
-        // The end of the path. remaining_distance() makes the car stop there.
-        return std::sqrt(limit_sq);
+        // The end of the path. end_speed() makes the car stop there.
+        return {std::sqrt(plan_sq), std::sqrt(car_sq)};
       }
-      return std::sqrt(std::min(limit_sq, braking_sq));
+      return {
+        std::sqrt(std::min(plan_sq, braking_sq)),
+        std::sqrt(std::min(car_sq, 2.0 * c.max_decel * ahead))};
     }
     const double driven = std::tan(steering_angle(*curvature)) / c.wheelbase;
     // For a corner tighter than max_steer, take the speed of that corner. But
@@ -484,7 +520,9 @@ double PursuitCore::corner_speed(std::size_t closest) const
     // offset is a large curvature, so take what the car can drive.
     const bool at_end = !c.closed_path && goal->index + 1 == path_.size();
     const double kappa = std::fabs(at_end ? driven : *curvature);
-    limit_sq = std::min(limit_sq, c.a_lat_max / std::max(kappa, c.kappa_eps) + braking_sq);
+    const double corner_sq = c.a_lat_max / std::max(kappa, c.kappa_eps);
+    plan_sq = std::min(plan_sq, corner_sq + braking_sq);
+    car_sq = std::min(car_sq, corner_sq + 2.0 * c.max_decel * ahead);
     const double turn = kPreviewStepM * driven;
     // The chord of the arc: sin(turn / 2) / (turn / 2) of its length.
     const double chord = kPreviewStepM * (1.0 - turn * turn / 24.0);
@@ -495,7 +533,56 @@ double PursuitCore::corner_speed(std::size_t closest) const
   }
   // The preview did not see the rest of the path, so the car must be able to
   // stop there.
-  return std::sqrt(std::min(limit_sq, 2.0 * c.max_decel * (kPreviewSteps * kPreviewStepM - late)));
+  constexpr double kPreviewM = kPreviewSteps * kPreviewStepM;
+  return {
+    std::sqrt(std::min(plan_sq, 2.0 * c.max_decel * (kPreviewM - late))),
+    std::sqrt(std::min(car_sq, 2.0 * c.max_decel * kPreviewM))};
+}
+
+PursuitCore::SpeedLimit PursuitCore::end_speed(std::size_t closest) const
+{
+  // With no delay, the car can stop in v^2 / (2 * max_decel). A car that starts
+  // to brake late needs v * delay more. Solve that for v.
+  const double braking = 2.0 * config_.max_decel * remaining_distance(path_, closest, x_, y_);
+  const double lost = config_.max_decel * (dt_ + kSpeedDelayS);
+  return {std::sqrt(lost * lost + braking) - lost, std::sqrt(braking)};
+}
+
+double PursuitCore::next_speed(std::size_t closest) const
+{
+  const auto & c = config_;
+  auto limit = corner_speed(closest);
+  limit = {std::max(c.v_min, limit.plan), std::max(c.v_min, limit.car)};
+  if (!c.closed_path) {
+    const auto end = end_speed(closest);
+    limit = {std::min(limit.plan, end.plan), std::min(limit.car, end.car)};
+  }
+  double target = limit.plan;
+  double decel = c.max_decel;
+  if (speed_) {
+    const double excess = *speed_ - limit.car - kExcessMarginMps;
+    if (excess > 0.0) {
+      target -= kExcessGain * excess;
+      decel *= kExcessDecelFactor;
+    }
+    target = std::min(target, *speed_ + c.max_accel * kMaxLeadS);
+  }
+  const double dv = std::max(-decel * dt_, std::min(c.max_accel * dt_, target - previous_speed_));
+  const double floor = c.closed_path ? c.v_min : 0.0;
+  return std::max(floor, std::min(c.v_max, previous_speed_ + dv));
+}
+
+double PursuitCore::lateral_limit(double steer) const noexcept
+{
+  const auto & c = config_;
+  const double v_cmd = previous_speed_;
+  const double v = speed_ ? std::clamp(*speed_, v_cmd, rolling_speed_ * kSteerSpeedFactor) : v_cmd;
+  // Multiply and do not divide, so that a car that stands still has no limit.
+  const double lateral = kSteerLatFactor * c.a_lat_max;
+  if (v * v * std::fabs(std::tan(steer)) <= lateral * c.wheelbase) {
+    return steer;
+  }
+  return std::copysign(std::atan(lateral * c.wheelbase / (v * v)), steer);
 }
 
 std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
@@ -547,24 +634,10 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
     }
     return std::nullopt;
   }
-  const double steer = steering_angle(*curvature_pp);
-
+  set_command(braking ? 0.0 : next_speed(closest));
+  last_steering_ = lateral_limit(steering_angle(*curvature_pp));
   const double kappa = estimate_curvature(path_, goal->index, c.curvature_window, c.closed_path);
-  double v_cmd = 0.0;
-  if (!braking) {
-    double v_des = std::max(c.v_min, corner_speed(closest));
-    if (!c.closed_path) {
-      const double remaining = remaining_distance(path_, closest, x_, y_);
-      v_des = std::min(v_des, std::sqrt(2.0 * c.max_decel * remaining));
-    }
-    const double dv =
-      std::max(-c.max_decel * dt_, std::min(c.max_accel * dt_, v_des - previous_speed_));
-    const double floor = c.closed_path ? c.v_min : 0.0;
-    v_cmd = std::max(floor, std::min(c.v_max, previous_speed_ + dv));
-  }
-  previous_speed_ = v_cmd;
-  last_steering_ = steer;
-  return PursuitCommand{v_cmd, steer, PursuitTarget{goal->x, goal->y, kappa}};
+  return PursuitCommand{previous_speed_, last_steering_, PursuitTarget{goal->x, goal->y, kappa}};
 }
 
 }  // namespace lhr_control

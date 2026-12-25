@@ -14,7 +14,8 @@ from std_msgs.msg import Bool, String
 
 MS = 1_000_000
 # What the Python core gave on these runs before its removal (#382). The C++
-# core gave the entries that the speed in corners changed (#617).
+# core gave the entries that the speed in corners, the speed near the end of an
+# open path and the steering limit changed (#617).
 GOLDEN = Path(__file__).with_name('parity_golden.json')
 # The numbers of vehicle/ on 2026-12-23. They are fixed here, so an edit of
 # the vehicle does not change the golden.
@@ -29,11 +30,12 @@ def _clock(ns):
     return msg
 
 
-def _odom(x, y, yaw):
+def _odom(x, y, yaw, speed):
     msg = Odometry()
     msg.pose.pose.position.x, msg.pose.pose.position.y = x, y
     msg.pose.pose.orientation.z = math.sin(yaw / 2.0)
     msg.pose.pose.orientation.w = math.cos(yaw / 2.0)
+    msg.twist.twist.linear.x = speed
     return msg
 
 
@@ -93,8 +95,9 @@ def _drive(params):
             y += speed * 0.02 * math.sin(yaw)
             yaw += speed * 0.02 * math.tan(steer) / wheelbase
             s_car += speed * 0.02
-            messages.append(('/lhr/vehicle/odom', _odom(x, y, yaw), ns))
-            core.feed('odom', (x, y, 0.0, 0.0, math.sin(yaw / 2.0), math.cos(yaw / 2.0)), ns)
+            messages.append(('/lhr/vehicle/odom', _odom(x, y, yaw, speed), ns))
+            half = yaw / 2.0
+            core.feed('odom', (x, y, 0.0, 0.0, math.sin(half), math.cos(half), speed), ns)
     return messages, s_car
 
 
@@ -133,10 +136,10 @@ def test_decoding_reads_every_input():
     assert adapter.tick_period_ns == 50_000_000
     assert adapter.decode('centerline', _path([(1.0, 2.0), (3.0, -4.0)])) == [
         (1.0, 2.0), (3.0, -4.0)]
-    msg = _odom(1.5, -2.5, 0.0)
+    msg = _odom(1.5, -2.5, 0.0, 3.5)
     q = msg.pose.pose.orientation
     q.x, q.y, q.z, q.w = 0.1, 0.2, 0.3, 0.9
-    assert adapter.decode('odom', msg) == (1.5, -2.5, 0.1, 0.2, 0.3, 0.9)
+    assert adapter.decode('odom', msg) == (1.5, -2.5, 0.1, 0.2, 0.3, 0.9, 3.5)
     assert adapter.decode('status', String(data='DRIVING')) == 'DRIVING'
     assert adapter.decode('complete', Bool(data=True)) is True
 

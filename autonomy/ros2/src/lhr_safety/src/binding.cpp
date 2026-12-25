@@ -75,7 +75,7 @@ const std::array<Field<bool>, 5> kBoolFields = {{
   {"monitor_perception", &SafetyConfig::monitor_perception},
   {"require_steer_measurement", &SafetyConfig::require_steer_measurement},
 }};
-const std::array<Field<double>, 21> kDoubleFields = {{
+const std::array<Field<double>, 22> kDoubleFields = {{
   {"wheelbase_m", &SafetyConfig::wheelbase_m},
   {"max_speed_mps", &SafetyConfig::max_speed_mps},
   {"lidar_timeout_s", &SafetyConfig::lidar_timeout_s},
@@ -85,6 +85,7 @@ const std::array<Field<double>, 21> kDoubleFields = {{
   {"wheel_timeout_s", &SafetyConfig::wheel_timeout_s},
   {"mission_timeout_s", &SafetyConfig::mission_timeout_s},
   {"cmd_timeout_s", &SafetyConfig::cmd_timeout_s},
+  {"path_timeout_s", &SafetyConfig::path_timeout_s},
   {"max_position_std_m", &SafetyConfig::max_position_std_m},
   {"max_speed_factor", &SafetyConfig::max_speed_factor},
   {"geofence_radius_m", &SafetyConfig::geofence_radius_m},
@@ -163,6 +164,10 @@ PYBIND11_MODULE(lhr_safety_core, m)
     armed[i] = std::string(lhr_safety::kArmedStates.at(i));
   }
   m.attr("ARMED_STATES") = armed;
+  // For the parity adapter, which counts the returns as the shell does.
+  m.attr("MIN_LIDAR_RETURNS") = lhr_safety::kMinLidarReturns;
+  m.attr("LIDAR_NEAR_M") = lhr_safety::kLidarNearM;
+  m.attr("LIDAR_FAR_M") = lhr_safety::kLidarFarM;
 
   auto config = py::class_<SafetyConfig>(m, "SafetyConfig").def(py::init(&make_config));
   for (const auto & [field, member] : kBoolFields) {
@@ -176,7 +181,9 @@ PYBIND11_MODULE(lhr_safety_core, m)
   py::class_<SafetyMonitor>(m, "SafetyMonitor")
     .def(py::init<const SafetyConfig &, double>(), py::arg("config"), py::arg("now"))
     .def("on_clock", &SafetyMonitor::on_clock, py::arg("now"), py::arg("stamp"))
-    .def("on_lidar", &SafetyMonitor::on_lidar, py::arg("now"))
+    .def(
+      "on_lidar", &SafetyMonitor::on_lidar, py::arg("now"), py::arg("delay") = 0.0,
+      py::arg("sees") = true)
     .def("on_imu", &SafetyMonitor::on_imu, py::arg("now"), py::arg("yaw_rate"))
     .def("on_wheels", &SafetyMonitor::on_wheels, py::arg("now"))
     .def(
@@ -184,7 +191,7 @@ PYBIND11_MODULE(lhr_safety_core, m)
       py::arg("driving") = false)
     .def("on_cone_map", &SafetyMonitor::on_cone_map, py::arg("now"), py::arg("stamp"))
     .def("on_command", &SafetyMonitor::on_command, py::arg("now"), py::arg("steering_angle"))
-    .def("anchor_geofence", &SafetyMonitor::anchor_geofence)
+    .def("on_path", &SafetyMonitor::on_path, py::arg("now"))
     .def(
       "on_odom", &SafetyMonitor::on_odom, py::arg("now"), py::arg("x"), py::arg("y"), py::arg("vx"),
       py::arg("vy"), py::arg("yaw_rate"), py::arg("var_x"), py::arg("var_y"))

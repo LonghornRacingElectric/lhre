@@ -56,6 +56,7 @@ void feed(SafetyCore & core, double t, double x = 0.0, double y = 0.0, bool cone
     m.on_cone_map(t, t);
   }
   m.on_command(t, 0.0);
+  m.on_path(t);
   m.on_steering(t, 0.0);
   m.on_odom(t, x, y, 5.0, 0.0, 0.0, 0.01, 0.01);
   m.on_imu(t, 0.0);
@@ -168,6 +169,34 @@ TEST(SafetyCore, TheGeofenceIsAnchoredWhereTheCarArms)
   }
 }
 
+TEST(SafetyCore, TheFenceComesBackWhenTheCarArmsAgainBetweenTwoTicks)
+{
+  // #614: no tick sees the OFF, so the latch sees no new arming. The fence
+  // of the first arming is gone, and the second one must bring its own.
+  SafetyCore core(kCfg, 0.0);
+  const double radius = kCfg.geofence_radius_m;
+  EXPECT_TRUE(step(core, 0.05, "DRIVING").decision.newly_armed);
+  core.on_mission_status(0.06, "OFF");
+  const Tick tick = step(core, 0.1, "DRIVING", 10.0);
+  EXPECT_FALSE(tick.decision.newly_armed);
+  EXPECT_EQ(tick.live, Fault::NONE);
+  EXPECT_EQ(step(core, 0.15, "DRIVING", 9.0 + radius).live, Fault::NONE);
+  EXPECT_EQ(step(core, 0.2, "DRIVING", 11.0 + radius).live, Fault::GEOFENCE);
+}
+
+TEST(SafetyCore, ACarThatIsArmedBeforeItsFirstPoseGetsAFence)
+{
+  // #614: safety_node starts while the mission is DRIVING, and its first
+  // tick comes before the first odometry.
+  SafetyCore core(kCfg, 0.0);
+  const double radius = kCfg.geofence_radius_m;
+  core.on_mission_status(0.01, "DRIVING");
+  EXPECT_TRUE(core.tick(0.05).decision.newly_armed);
+  EXPECT_EQ(step(core, 0.1, "DRIVING", 500.0).live, Fault::NONE);
+  EXPECT_EQ(step(core, 0.15, "DRIVING", 499.0 + radius).live, Fault::NONE);
+  EXPECT_EQ(step(core, 0.2, "DRIVING", 501.0 + radius).live, Fault::GEOFENCE);
+}
+
 TEST(SafetyCore, AfterAnEStopATowAndAResetTheCarArmsWhereItStands)
 {
   // #395: armed at the origin, e-stopped (from the pit, or by a trip
@@ -195,7 +224,7 @@ TEST(SafetyCore, AfterAnEStopATowAndAResetTheCarArmsWhereItStands)
     EXPECT_EQ(tick.live, Fault::NONE);
     EXPECT_FALSE(tick.decision.emergency);
     EXPECT_NE(tick.decision.heartbeat, std::nullopt);
-    // The arming tick checks before it anchors, and finds no fence to be outside.
+    // The status that arms the car centres the fence where it stands.
     t += 0.05;
     tick = step(core, t, "READY", 400.0);
     EXPECT_TRUE(tick.decision.newly_armed);

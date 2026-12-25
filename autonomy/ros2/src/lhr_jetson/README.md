@@ -5,6 +5,8 @@ Tools for the Jetson car computer:
 - `jetperf` pins the clocks only while a run or a mission needs them.
 - `car_base.launch.py` keeps other computers out of the car's ROS graph and
   serves the graph to Foxglove read-only ([the car network](#the-car-network)).
+- `shm_clean` deletes the files that killed nodes left in `/dev/shm`
+  ([after a crash](#after-a-crash)).
 
 ## Why
 
@@ -119,7 +121,9 @@ IncludeLaunchDescription(os.path.join(
     get_package_share_directory('lhr_jetson'), 'launch', 'car_base.launch.py')),
 ```
 
-To send a go or to look at a topic, open a shell on the car computer:
+To send a go or to look at a topic, open a shell on the car computer. Send the go
+when the car has been READY for 5 s, because the
+[mission manager](../lhr_mission_manager/README.md#go) ignores an earlier go:
 
 ```bash
 source scripts/car_env.sh   # from ros2/, once in each shell
@@ -146,10 +150,44 @@ gives the bridge only the capabilities `connectionGraph` and `assets`.
 The domain is not a password. A computer on the car's Ethernet that sets domain 227 can
 still command the car.
 
+## After a crash
+
+A node that ends normally deletes its files in `/dev/shm`. A node that crashes or gets
+`SIGKILL` cannot. Its files use 34 MB of memory until a reboot
+([DDS profile](../lhr_vehicle/README.md#dds-profile)), so 12 killed nodes use 0.4 GB.
+
+1. Stop what still runs of the car stack.
+2. Start the car stack again. `car_base.launch.py` deletes the files of dead processes before
+   the first node starts, and prints how much memory that gave back.
+
+For a stack without `car_base.launch.py`, run `ros2 run lhr_jetson shm_clean` before you start
+it. You can run it at any time. A process that runs holds a lock on its files, also when it is
+of another user or in a container that shares `/dev/shm`, and `shm_clean` leaves locked files. It
+also leaves the files of dead processes of another user, which it may not delete. If it cannot
+clean, it prints why, and the car starts all the same.
+
+Do not use `fastdds shm clean` while a node starts. In a test, nodes were killed and started
+again and again. In 70 s that tool deleted 81 files of nodes that still ran, and `shm_clean`
+deleted none.
+
+Old files are not the reason for late messages. On the Orin, with 20 `ros2` commands in each run,
+safety checks also failed with an empty `/dev/shm`:
+
+| Settings | `/dev/shm` at the start | Runs with a failed check |
+| --- | --- | --- |
+| Default | Empty | 12 of 21 |
+| Default | Files of a killed stack | 15 of 20 |
+| DDS profile | Empty | 0 of 20 |
+| DDS profile | Files of a killed stack | 0 of 20 |
+
+The difference between the first two rows can be chance (p = 0.3). The profile is what
+prevents the failed checks, so start each tool from a shell that has it.
+
 ## Tests
 
 `colcon test --packages-select lhr_jetson`. The `jetperf` tests run against fake
 sysfs files and a fake `jetson_clocks`, so they need neither a Jetson nor root.
 `test_car_base.py` checks the domain of a node after `car_base.launch.py` and of
 a shell with `car_env.sh`. It also connects to the bridge as a viewer and reads the
-capabilities.
+capabilities. `test_shm_clean.py` kills a real node and checks that its files go, also with
+`car_base.launch.py`, and that a node that runs keeps its files and its messages.
