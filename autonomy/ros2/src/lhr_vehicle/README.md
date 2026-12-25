@@ -311,6 +311,60 @@ rigid chassis that touches it would hold the car off its wheels. The cut
 box still meets a 0.325 m cone. The generator's `--check` flag and the
 `lhr_gazebo` tests check all four against the vehicle files and templates.
 
+## DDS profile
+
+`config/fastdds_profile.xml` sets how the nodes on one computer exchange messages through
+shared memory. `install/setup.bash` sets `FASTRTPS_DEFAULT_PROFILES_FILE` to it, with the hook
+in `env-hooks/`. So each program that starts from a shell of the workspace uses it: the launch
+files, the scripts, the gate, `ros2 bag record` and `foxglove_bridge`. To use another profile,
+set the variable before you source the workspace.
+
+The profile is here because the nodes and the tools on the computer must use the same one, and
+each package that starts a stack depends on this package.
+
+| Setting | Default | Profile | Reason |
+| --- | --- | --- | --- |
+| `segment_size` | 0.5 MB | 32 MB | One camera image is 2.76 MB. Images push out the other messages of the same process |
+| `port_queue_capacity` | 512 | 8192 | An image is 43 fragments, so 12 images fill the default queue |
+| `healthy_check_timeout_ms` | 1000 ms | 150 ms | A new subscriber can stop a node for 1/3 of this time |
+
+Measured on the Orin on 2026-12-24, with recorded drives and all nodes in C++:
+
+| Test | Default | Profile |
+| --- | --- | --- |
+| Failed safety checks in 300 s with 250 new subscribers | 52 to 69 | 0 |
+| Callbacks above 100 ms in the same test | 97 to 175 | 0 |
+| Lost images without other load | 16% | 0 of 8752 |
+| Oldest image in the simulator (limit 500 ms) | 623 ms | 25 ms |
+| Oldest wheel speed with 24 busy loops (limit 250 ms) | 220 ms | 67 ms |
+
+A longer test on the same day used the installed file. It was 2 h of driving with cameras, with
+249 starts of `ros2 bag record` and 56 of `foxglove_bridge` with one client. No safety check failed,
+no running reader counted as dead, and `safety_node` got all 71 674 scans. The longest callback
+was 64 ms.
+
+What to know:
+
+- **The process that joins decides.** Fast DDS keeps the check time in the port of the process
+  that reads. In one test drive, the recorders and bridges started from a shell without the
+  profile. The 17th start blocked three nodes for 202 ms to 290 ms and ended the drive with
+  `ODOM_STALE`.
+- **Each process uses 34 MB of `/dev/shm`**, and this is real memory. The car stack with cameras
+  has 12 processes, so it uses 0.4 GB. Docker gives a container only 64 MB. Start it with
+  `--shm-size 2g`. With too little, Fast DDS prints `Failed to create segment` and uses its
+  defaults or UDP, which loses images.
+- **A stopped reader counts as dead sooner.** When a process joins while a reader does not run for
+  more than 150 ms, Fast DDS deletes the port of the reader, and the reader makes a new one. The
+  messages of the stop are lost. In a test with 26 stops of 300 ms while processes joined, this
+  occurred 1 time and lost 33 messages at 100 Hz. It did not occur with the default (1000 ms).
+- **A killed process leaves its files**, now 34 MB for each process. `fastdds shm clean` deletes the
+  files of dead processes and leaves the others.
+
+`test/test_fastdds_profile.py` checks that a shell, a launched process and the start scripts get
+the profile, and that a profile of the user wins. It also starts a node and reads the size of its
+segment, the size of its ports, the wake time of its readers and its UDP sockets. It does this with
+`LOCALHOST` too, because `rmw_fastrtps` then adds its own transports to those of the profile.
+
 ## Viewers
 
 The nodes that draw the car are in
