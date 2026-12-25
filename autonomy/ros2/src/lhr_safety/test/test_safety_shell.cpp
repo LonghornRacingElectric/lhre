@@ -499,9 +499,10 @@ TEST_F(SafetyShellTest, AStreamThatStopsTripsItsOwnCheck)
 
 // The first fault of a car that drives, whose IMU and wheels send these messages from 0.1 s on.
 Fault first_fault(
-  SafetyShell & shell, const sensor_msgs::msg::Imu & imu,
+  const rclcpp::NodeOptions & options, const sensor_msgs::msg::Imu & imu,
   const sensor_msgs::msg::JointState & wheels)
 {
+  SafetyShell shell(options);
   feed_driving(shell, 0.0, "none");
   Fault first = shell.tick().live;
   for (int step = 1; step <= 10 && first == Fault::NONE; ++step) {
@@ -516,8 +517,7 @@ Fault first_fault(
 TEST_F(SafetyShellTest, AMessageThatTheEkfDropsDoesNotCountAsFresh)
 {
   constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
-  SafetyShell healthy(sim_time());
-  EXPECT_EQ(first_fault(healthy, car_imu(), wheel_speeds()), Fault::NONE);
+  EXPECT_EQ(first_fault(sim_time(), car_imu(), wheel_speeds()), Fault::NONE);
 
   std::vector<sensor_msgs::msg::Imu> bad_imu(3, car_imu());
   bad_imu[0].header.frame_id = "";
@@ -525,8 +525,7 @@ TEST_F(SafetyShellTest, AMessageThatTheEkfDropsDoesNotCountAsFresh)
   bad_imu[2].linear_acceleration.x = kNan;
   for (std::size_t i = 0; i < bad_imu.size(); ++i) {
     SCOPED_TRACE(i);
-    SafetyShell shell(sim_time());
-    EXPECT_EQ(first_fault(shell, bad_imu[i], wheel_speeds()), Fault::IMU_STALE);
+    EXPECT_EQ(first_fault(sim_time(), bad_imu[i], wheel_speeds()), Fault::IMU_STALE);
   }
 
   std::vector<sensor_msgs::msg::JointState> bad_wheels(4, wheel_speeds());
@@ -536,8 +535,7 @@ TEST_F(SafetyShellTest, AMessageThatTheEkfDropsDoesNotCountAsFresh)
   bad_wheels[3].velocity[2] = kNan;
   for (std::size_t i = 0; i < bad_wheels.size(); ++i) {
     SCOPED_TRACE(i);
-    SafetyShell shell(sim_time());
-    EXPECT_EQ(first_fault(shell, car_imu(), bad_wheels[i]), Fault::WHEEL_STALE);
+    EXPECT_EQ(first_fault(sim_time(), car_imu(), bad_wheels[i]), Fault::WHEEL_STALE);
   }
 }
 
@@ -545,8 +543,9 @@ TEST_F(SafetyShellTest, TheRearWheelNamesAreAParameter)
 {
   auto wheels = wheel_speeds();
   wheels.name = {"front_l", "front_r", "back_l", "back_r"};
-  SafetyShell shell(sim_time({{"rear_wheel_names", std::vector<std::string>{"back_l", "back_r"}}}));
-  EXPECT_EQ(first_fault(shell, car_imu(), wheels), Fault::NONE);
+  const auto options =
+    sim_time({{"rear_wheel_names", std::vector<std::string>{"back_l", "back_r"}}});
+  EXPECT_EQ(first_fault(options, car_imu(), wheels), Fault::NONE);
 }
 
 constexpr std::int64_t kMs = 1'000'000;
