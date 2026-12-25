@@ -228,6 +228,14 @@ With no correction from the measured speed, the two slowest cars pass the end by
 less than 0.1 m. With `v_max` 5 m/s, the peaks do not change by more than
 0.03 m/s^2, and the car with a delay of 0.6 s still gets 3.9 m/s^2.
 
+In Gazebo, on a straight open path at 5 m/s, the car stopped here:
+
+| Plant | Before | Now |
+| --- | --- | --- |
+| `plant:=fmu` | 1.24 to 1.27 m past the end | 0.21 to 0.22 m past the end |
+| `plant:=fmu` with `fmu_pedal_gain:=0.05`, a slower car | 2.45 m past the end | 1.04 m past the end |
+| `plant:=gazebo`, almost no delay | 0.03 m past the end | 0.11 m before the end |
+
 What a wrong measured speed does, on `extreme_hairpin` with these models:
 
 | Measured speed | Effect |
