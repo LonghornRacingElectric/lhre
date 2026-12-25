@@ -88,7 +88,7 @@ def copies(sources: Mapping[str, str]) -> list[str]:
     for group in (group.values() for group in groups.values() if len(group) > 1):
         bare = [f"{place} {name}" for place, name in group if place not in marked]
         if len(bare) > 1:
-            found.append(f"{bare[0]} is the same function as {', '.join(bare[1:])}. Keep one and import it.")
+            found.append(f"{bare[0]} is the same function as {', '.join(bare[1:])}. Keep one and import it, or mark the copy '# copy-ok: <why>'.")
     return sorted(found)
 
 
@@ -111,7 +111,7 @@ def unused(sources: Mapping[str, str], words: Mapping[str, int]) -> list[str]:
             if words[node.name] > 1 or CALLED_BY_NAME.match(node.name):
                 continue
             if (place := f"{path}:{node.lineno}") not in marked:
-                found.append(f"{place} {node.name} is not used anywhere in the repo. Delete it.")
+                found.append(f"{place} {node.name} is not used anywhere in the repo. Delete it, or mark it '# unused-ok: <why>'.")
     return sorted(found)
 
 
@@ -130,7 +130,7 @@ def _tracked(root):
             continue
         data = path.read_bytes()
         if b"\0" not in data:
-            yield name, data.decode("utf-8", "replace")
+            yield name, data.decode("utf-8-sig", "replace")
 
 
 def main():
@@ -148,7 +148,7 @@ def main():
             del sources[name]
     found += copies(sources) + unused(sources, count_words(texts.values()))
     for problem in found:
-        file, line = problem.split(" ", 1)[0].rsplit(":", 1)
+        file, line = re.match(r"(.+?):(\d+) ", problem).groups()
         print(f"::error file={file},line={line}::{problem}")
     return bool(found)
 
