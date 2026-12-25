@@ -5,10 +5,39 @@ This iPhone app stops, arms and starts Orion through BEVO
 the [phone e-stop messages](../../docs/plans/phone-estop-protocol.md), version 1.
 That page decides the bytes, the states and what the screen may say.
 
+**It cannot stop or start Orion today.** The app is one end of the path. The other
+end, on the car, does not exist yet. See [what is missing](#what-is-missing).
+
 **It is for tests and demos of Orion only. It is not the competition stop
 system.** It ran on one real iPhone against a simulated car, never on Orion. Do
 not use it as the only way to stop a car. See
 [the results](#results-on-a-real-iphone) and [what is not tested](#not-tested).
+
+## What is missing
+
+Each of these parts must exist before the app works on Orion.
+[#396](https://github.com/LonghornRacingElectric/lhre/issues/396) has the
+checklist with the current state. In the simulator, `bench_checker.py` or the
+Gazebo launch takes the place of the first four parts. So a run in the simulator says
+nothing about them.
+
+| Part | Without it | Team | Issue |
+| --- | --- | --- | --- |
+| The checker on BEVO, with the key list and the network access | Nobody listens to the phone | Telemetry | [#659](https://github.com/LonghornRacingElectric/lhre/issues/659) |
+| The hardware timer and the relay | BEVO cannot stop the car | ELC | [#357](https://github.com/LonghornRacingElectric/lhre/issues/357) (requirements), [#660](https://github.com/LonghornRacingElectric/lhre/issues/660) (build) |
+| Messages between BEVO and the Orin | Go does not reach the car. The screen shows `Stop is on` and cannot say more | Autonomy, ELC, telemetry | [#661](https://github.com/LonghornRacingElectric/lhre/issues/661), [#360](https://github.com/LonghornRacingElectric/lhre/issues/360) |
+| The launch file of the car, with `auto_go` off and the safety heartbeat on | The car can start with no Go from the phone | Autonomy | [#652](https://github.com/LonghornRacingElectric/lhre/issues/652) |
+| A link that does not drop | 5G alone stopped the car by mistake in 3 of 3 drives | Autonomy, telemetry | [#662](https://github.com/LonghornRacingElectric/lhre/issues/662) |
+| The age limit `max_age_ms` | It has no default, so the checker does not start | Autonomy | [#200](https://github.com/LonghornRacingElectric/lhre/issues/200) |
+| A reset of the mission without a laptop | After each Stop, a person needs a laptop before the next run | Autonomy | [#653](https://github.com/LonghornRacingElectric/lhre/issues/653), [#661](https://github.com/LonghornRacingElectric/lhre/issues/661) |
+| TestFlight on the team's Apple account | Each phone needs a Mac with Xcode, and a new build after 7 days | Autonomy | [#396](https://github.com/LonghornRacingElectric/lhre/issues/396) |
+| A review of the message format by telemetry and ELC | It can still change, and then the app must change too | Telemetry, ELC | [#396](https://github.com/LonghornRacingElectric/lhre/issues/396) |
+
+Then prove it, in this order: on the bench
+([#396](https://github.com/LonghornRacingElectric/lhre/issues/396)), on stands
+([#432](https://github.com/LonghornRacingElectric/lhre/issues/432)), at the test lot
+([#444](https://github.com/LonghornRacingElectric/lhre/issues/444)) and with the car
+rolling ([#448](https://github.com/LonghornRacingElectric/lhre/issues/448)).
 
 ## What the operator sees
 
