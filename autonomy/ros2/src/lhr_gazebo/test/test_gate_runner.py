@@ -234,7 +234,8 @@ def test_fault_plan_runs_every_case_and_clean_lap_on_the_gate_stack(tmp_path):
             assert 'fault_min_speed_mps' not in args
         else:
             assert (track, seed) == ('oval', '1')
-            assert args['fault'] == kind and args['fault_after_s'] == '25'
+            # 25 s of driving, after the 3 s in which the car stands still (DD.3.2.3).
+            assert args['fault'] == kind and args['fault_after_s'] == '28'
             # Every injected fault waits for its tier's speed (#207).
             assert float(args['fault_min_speed_mps']) == pytest.approx(0.92 * float(v_max))
     assert rows['controller_pause_v3_r1'][5]['fault_duration_s'] == '3'
@@ -613,7 +614,8 @@ def test_default_fault_plan_is_the_sim_v2_matrix(tmp_path):
             # The criteria's clean laps, under the gate's 180 s cap for these courses.
             assert (track, seed, v_max, secs) == ('rules_autocross', run_id[-1], '5', '180')
         else:
-            assert (track, seed, secs) == ('oval', '1', '60')
+            # 60 s, and the 3 s in which the car stands still (DD.3.2.3).
+            assert (track, seed, secs) == ('oval', '1', '63')
 
 
 def test_real_fault_plan_passes_the_check(tmp_path):
