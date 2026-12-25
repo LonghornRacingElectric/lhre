@@ -135,6 +135,7 @@ MissionShell::MissionShell(
 
   status_pub_ = create_publisher<std_msgs::msg::String>("/lhr/mission/status", 10);
   complete_pub_ = create_publisher<Bool>("/lhr/mission/complete", 10);
+  hold_brake_pub_ = create_publisher<Bool>("/lhr/mission/hold_brake", 10);
   state_num_pub_ = create_publisher<std_msgs::msg::Float32>("/lhr/debug/mission_state", 10);
 
   timer_ = clock_.create_timer(tick_period_, [this]() { tick(); });
@@ -216,6 +217,10 @@ Tick MissionShell::tick()
 {
   Tick tick = core_->tick(now_ns());
   log(tick.notes);
+  // On every tick, so that a vehicle interface that starts late also gets it.
+  std_msgs::msg::Bool hold_brake;
+  hold_brake.data = tick.hold_brake;
+  hold_brake_pub_->publish(hold_brake);
   std_msgs::msg::String status;
   status.data = std::string(state_name(tick.state));
   status_pub_->publish(status);

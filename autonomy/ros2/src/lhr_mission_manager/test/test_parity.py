@@ -14,7 +14,8 @@ from rosgraph_msgs.msg import Clock
 from std_msgs.msg import Bool, UInt32
 
 MS = 1_000_000
-# What the Python core gave on these runs before its removal (#382).
+# What the C++ core gave when the brake request came in. Before that, the Python
+# core's outputs from before its removal (#382).
 GOLDEN = FilePath(__file__).with_name('parity_golden.json')
 
 
@@ -74,7 +75,7 @@ def _acceleration(trip_ms=None, reset_ms=None, silent_ms=None):
 
 
 def _skidpad():
-    """Return a skidpad run: the layout once, then the entry and four laps."""
+    """Return a skidpad run: the layout once, the entry, four laps and 5 s of standstill."""
     layout = (12.0, -40.0, 2.2)
     c, s = math.cos(layout[2]), math.sin(layout[2])
     poses = [(0.0, y, math.pi / 2) for y in (-3.0, -1.0, -0.1, 0.1, 1.0)]
@@ -89,7 +90,7 @@ def _skidpad():
     pose_msg.pose.position.x, pose_msg.pose.position.y = layout[:2]
     pose_msg.pose.orientation.z = math.sin(layout[2] / 2)
     pose_msg.pose.orientation.w = math.cos(layout[2] / 2)
-    for k in range(len(poses) + 300):
+    for k in range(len(poses) + 600):
         ms = 500 + 10 * k
         ns = ms * MS
         messages.append(('/clock', _clock(ns), ns))
@@ -101,7 +102,7 @@ def _skidpad():
         # The car waits at the first pose until DRIVING (1 s in), then drives.
         i = min(max(k - 100, 0), len(poses) - 1)
         x, y, yaw = poses[i]
-        speed = 0.2 if i == len(poses) - 1 else 5.0
+        speed = 0.0 if i == len(poses) - 1 else 5.0
         mx, my = layout[0] + c * x - s * y, layout[1] + s * x + c * y
         messages.append(('/lhr/vehicle/odom', _odom(mx, my, yaw + layout[2], speed), ns))
     return messages
@@ -171,12 +172,16 @@ def test_an_acceleration_run_gives_the_recorded_ticks(accel):
     states = [t['state'] for t in ticks]
     assert states[0] == 'OFF' and states[-1] == 'FINISHED'
     assert 'READY' in states and 'DRIVING' in states
+    # The brake request comes in DRIVING, 0.5 s before FINISHED, and stays.
+    held = [t['hold_brake'] for t in ticks]
+    assert held.index(True) == states.index('FINISHED') - 5 and all(held[held.index(True):])
 
 
 def test_a_trip_gives_the_recorded_ticks(tripped):
     run, ticks = _run(MissionAdapter(ACCEL), tripped)
     assert not parity.check_golden(GOLDEN, 'trip', run.outputs())
     assert ticks[-1]['state'] == 'EMERGENCY' and not ticks[-1]['complete']
+    assert not any(tick['hold_brake'] for tick in ticks)
 
 
 @pytest.mark.parametrize('entry, silent_ms, states', [

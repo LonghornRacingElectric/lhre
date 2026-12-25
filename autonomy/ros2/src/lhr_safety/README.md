@@ -305,6 +305,11 @@ messages and publishes the result.
 - A fault only trips the car while `/lhr/mission/status` is `READY` or
   `DRIVING`. Before that the stack is still coming up; after it the car is
   already stopped. A fault still stops the heartbeat in any state.
+- In `FINISHED`, the emergency brake
+  [holds the car](../lhr_mission_manager/README.md#the-finish). No fault trips
+  there, so a car can stand at the finish while the crew stops the sensors. A
+  trip that latched in the last moment of `DRIVING` still sends its emergency,
+  and `mission_manager` goes from `FINISHED` to `EMERGENCY`.
 - The first fault latches and publishes `true` on `/lhr/mission/emergency`
   every tick until `/lhr/mission/reset` clears it. Every tick, not once, so
   one dropped message cannot leave the car driving.

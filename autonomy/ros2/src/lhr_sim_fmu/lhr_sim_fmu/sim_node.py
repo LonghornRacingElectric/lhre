@@ -158,6 +158,7 @@ class SimFmu(SimKinematic):
         self.create_subscription(UInt32, '/lhr/safety/heartbeat', self._heartbeat_cb, 10)
         self.create_subscription(Bool, '/lhr/mission/emergency', self._emergency_cb, 10)
         self.create_subscription(String, '/lhr/mission/status', self._mission_cb, 10)
+        self.create_subscription(Bool, '/lhr/mission/hold_brake', self._hold_brake_cb, 10)
         self.get_logger().info('BobLib co-simulation ready: '+json.dumps(provenance))
 
     def _heartbeat_cb(self, _message):
@@ -166,6 +167,11 @@ class SimFmu(SimKinematic):
     def _emergency_cb(self, message):
         if message.data:
             self._loop.emergency()
+            self._sync_ebs()
+
+    def _hold_brake_cb(self, message):
+        if message.data:
+            self._loop.hold()
             self._sync_ebs()
 
     def _mission_cb(self, message):

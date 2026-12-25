@@ -9,8 +9,9 @@ Completion depends on the mission: autocross waits for the end of one lap
 ([below](#autocross)), acceleration for 75.30 m of travel along the
 start heading (the nose on the finish line), skidpad for its lap sequence
 (below). Once complete, the manager publishes `true` on
-`/lhr/mission/complete` every tick and stays in DRIVING so pursuit can brake;
-FINISHED means the car is below 0.5 m/s. Inspection, manual and ebs_test
+`/lhr/mission/complete` every tick and stays in DRIVING so pursuit can brake.
+When the car stands still, the manager asks for the emergency brake, and
+FINISHED follows ([the finish](#the-finish)). Inspection, manual and ebs_test
 [never leave OFF](#missions-that-do-not-drive). A car that stands still in
 DRIVING for 30 s goes to [EMERGENCY](#standstill-in-driving).
 
@@ -56,9 +57,9 @@ Two limits follow from the last finite values:
 
 - A low speed from before the finish does not end the run. If the newest
   speed at the finish is not finite, the manager waits for a finite one
-  before FINISHED. With no odometry at all, the speed still reads as zero,
-  as before. If no odometry shows motion for 30 s, the run ends in
-  [EMERGENCY](#standstill-in-driving).
+  before it asks for the brake. If none comes for 30 s, the run ends in
+  [EMERGENCY](#standstill-in-driving). With no odometry at all, the speed
+  still reads as zero, as before.
 - A gap in the finite poses can lose a skidpad lap, and the run then does
   not complete. The count takes the turn across a gap as the shorter way
   round, so half a circle is too long anywhere. Over the timing line, a gap
@@ -155,8 +156,8 @@ lap, right or left by the way the car turned. The
 mission completes on the crossing that ends the fourth lap of 2 right then
 2 left, which is the finish line, so `/lhr/mission/complete` rises there and
 the stop distance is measured from it (25 m allowed, DD.4.3), not from a
-standstill. Pursuit brakes along the exit lane and FINISHED follows below
-0.5 m/s. A lap out of order (incorrect laps, a DNF) is logged and the run
+standstill. Pursuit brakes along the exit lane, and [the finish](#the-finish)
+follows. A lap out of order (incorrect laps, a DNF) is logged and the run
 can never complete. The count follows the car through EMERGENCY, but a reset
 clears it: the planner drops its route on the same step to OFF, and it gives a
 new one only to a car that stands at the staging spot
@@ -178,6 +179,94 @@ the bit.
 The [skidpad planner](../lhr_skidpad_planner/README.md) links
 `lhr_mission_manager::skidpad_laps`. Both nodes use the same timing-line
 rules.
+
+## The finish
+
+A finished car must be held by its emergency brake. The rules define FINISHED
+as a complete mission, a car that stands still and an active emergency brake
+(DO.1.1.1, [#650](https://github.com/LonghornRacingElectric/lhre/issues/650)).
+The manager does these steps in DRIVING, after the mission is complete:
+
+| Step | Condition | Output |
+| --- | --- | --- |
+| 1. Brake with the motors | The mission is complete | `true` on `/lhr/mission/complete` |
+| 2. Ask for the emergency brake | Below 0.5 m/s for 3 s | `true` on `/lhr/mission/hold_brake` |
+| 3. FINISHED | Below 0.1 m/s for 0.5 s, with step 2 done | `FINISHED` on `/lhr/mission/status` |
+
+### `/lhr/mission/hold_brake`
+
+`std_msgs/Bool`, on every tick. `true` means: open the shutdown circuit, so that
+the emergency brake holds the car. It stays `true` in FINISHED, and also in an
+EMERGENCY after it. Only a reset makes it `false`.
+
+It is a topic of its own because no other topic can say this:
+
+- FINISHED must come after the brake, so it cannot be the request for it.
+- `/lhr/mission/emergency` gives EMERGENCY. FINISHED could not tell a brake
+  request from a remote stop.
+- `/lhr/mission/complete` is `true` while the car still drives at full speed.
+- A heartbeat that stops means a dead `safety_node`, which is an emergency.
+
+**What the vehicle interface must do.** No node does this on the car yet
+([#446](https://github.com/LonghornRacingElectric/lhre/issues/446),
+[#660](https://github.com/LonghornRacingElectric/lhre/issues/660)):
+
+- Open the shutdown circuit when `hold_brake` is `true` or the state is
+  EMERGENCY. Keep it open until the state is OFF. If the stack or the computer
+  stops in FINISHED, the circuit must stay open.
+- Do not report this open circuit as an emergency. The manager opened it, and
+  the run would end in EMERGENCY. A remote stop is an emergency in FINISHED too,
+  so the feedback must tell the two apart
+  ([#649](https://github.com/LonghornRacingElectric/lhre/issues/649)).
+
+Of the simulated plants, only [`lhr_sim_fmu`](../lhr_sim_fmu/README.md#what-fires-the-ebs)
+has an emergency brake. It comes on with the reason `mission_finished`, and the
+[gate](../../../testing/tools/gate/README.md#reading-the-results) fails a run
+without it. On the other plants, `pure_pursuit` commands speed 0 in FINISHED, and
+that holds the car.
+
+### Why these limits
+
+- **0.5 m/s for 3 s.** The spring brake must not stop a car at speed. In 42 gate
+  runs on the FMU, the car went from 0.5 m/s to 0.1 m/s in 0.6 s or less, and to
+  0.05 m/s in 2.8 s or less.
+- **Why the motors cannot hold the car.** Near standstill, a speed command of 0
+  has almost no force. Without the emergency brake, the stopped FMU car rolled
+  up to 1.0 m in 30 s, on flat ground.
+- **Why not only a lower speed limit.** On a slope the car creeps until the pedal
+  balances the slope. The FMU's pedal gives about 2.8 m/s² for each 1 m/s of
+  speed error. By calculation, the car then creeps at 0.1 m/s on a 3% slope and
+  at 0.2 m/s on a 6% slope. With a limit of 0.1 m/s alone, the brake would never come on there.
+  With 0.5 m/s for 3 s, it comes on for each slope below 14%.
+- **0.1 m/s for 0.5 s.** The estimated speed of a car that stands still was
+  0.006 m/s RMS and 0.023 m/s at most, in the same 42 runs, with the sensor noise
+  on. So noise does not hold the car in DRIVING. The brake acts in 0.2 s
+  (DT.3.2.5), so 0.5 s shows a car that the brake holds. The manager has no
+  signal that says that the brake is on (#649).
+- **30 s.** The rules give a car 30 s from the stop to FINISHED (DD.2.1.3.c). The
+  manager needs about 4 s. If the brake does not hold the car, the run ends in
+  EMERGENCY 30 s after the request, with
+  `The emergency brake did not hold the car for 30 s` in the log.
+
+A finished car that rolls at 0.5 m/s or more, for example on a steep slope with
+no motor brake, stays in DRIVING. The manager does not ask for the emergency
+brake then.
+
+### What leaves FINISHED
+
+- **An emergency, from every publisher.** A remote stop in FINISHED gives
+  EMERGENCY (DO.1.1.1). Then a reset gives OFF. The brake request itself sends no
+  emergency, so it cannot do this. If an emergency arrives on the tick of the
+  brake request or of FINISHED, the emergency wins.
+- **`safety_node`** trips only in READY and DRIVING, and a car that stands at the
+  finish for hours trips nothing. An emergency from it in FINISHED is a trip from
+  the last moment of DRIVING, and the run did not end well.
+- **A heartbeat that stops changes nothing.** The brake holds the car, and the
+  crew may switch the stack off.
+- **A go or a reset changes nothing.** To run again without a restart, send an
+  emergency and then a reset. The autocross lap and the acceleration start pose
+  stay, so these missions are complete at once in the next DRIVING, and the car
+  does not move. Start the launch again for a new run.
 
 ## Running
 
@@ -253,13 +342,14 @@ the log says `No motion for 30 s in DRIVING`. The simulated plants then hold
 the brake. Only a reset, a new READY hold and a new go start the car again.
 
 - **What counts as motion.** An odometry speed of 0.5 m/s or more, the same
-  limit as for FINISHED. One sample starts the 30 s again, so the limit
+  limit as for [the finish](#the-finish). One sample starts the 30 s again, so the limit
   counts one stop and not the sum of several. A shorter stop changes nothing.
 - **No odometry counts as no motion.** Nothing shows that the car moves, and
   `pure_pursuit` would drive on when the odometry comes back.
 - **A NaN speed with a finite pose counts as motion.** `pure_pursuit` drives
   on the pose alone, so the car can be on its way. A car that stands still
-  with a NaN speed therefore stays in DRIVING. `safety_node` trips on it.
+  with a NaN speed therefore stays in DRIVING. `safety_node` trips on it. After
+  the mission is complete, the car only brakes, so there a NaN speed is no motion.
 - **Why EMERGENCY.** FINISHED would say that the mission is complete, and OFF
   would arm again with no reset.
 - **The limit is a constant**, because it comes from the rules. In 85 recorded
@@ -282,7 +372,7 @@ ros2 run lhr_mission_manager mission_command go         # or emergency, or reset
 | `reset` | Each 0.4 s, in `EMERGENCY` or while `safety_node` holds a trip | Neither is true any more |
 
 It prints the state, and the exit code is 0 only when the command had its effect. It stops after
-10 s (`--timeout`). In `OFF` and `FINISHED` the manager ignores an emergency, so there the tool
+10 s (`--timeout`). In `OFF` the manager ignores an emergency, so there the tool
 sends until the time is over and then fails. A reset also prints the status of `safety_node`. If
 `no status` stands there, `safety_node` does not run or did not answer in 4 s.
 
@@ -478,9 +568,11 @@ colcon test-result --verbose
 - `test_parity.py` writes sim-time bags (an acceleration run, a trip, runs
   where only the heartbeat stops, a skidpad run, a skidpad run with NaN and
   infinite odometry), replays them and compares them with
-  `parity_golden.json`, recorded from the Python core before its removal
-  ([golden files](../lhr_cpp/README.md#golden-files)). It also checks that a
-  drifted core fails.
+  `parity_golden.json`
+  ([golden files](../lhr_cpp/README.md#golden-files)). The Python core wrote its
+  first version. The C++ core wrote it again when the brake request came
+  ([#650](https://github.com/LonghornRacingElectric/lhre/issues/650)). The test
+  also checks that a drifted core fails.
 
 `lhr_gazebo`'s `test_mission_launch.py` checks the executable and the node
 name in both perception branches, and that overrides reach the node typed;

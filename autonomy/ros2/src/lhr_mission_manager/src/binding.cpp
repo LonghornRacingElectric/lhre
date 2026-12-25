@@ -90,6 +90,9 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
   m.attr("DRIVEN_MISSIONS") = driven_missions;
   m.attr("ACCEL_FINISH_M") = lhr_mission_manager::kAccelFinishM;
   m.attr("STOPPED_MPS") = lhr_mission_manager::kStoppedMps;
+  m.attr("FINISH_STILL_S") = lhr_mission_manager::kFinishStillS;
+  m.attr("HELD_MPS") = lhr_mission_manager::kHeldMps;
+  m.attr("HELD_S") = lhr_mission_manager::kHeldS;
   m.attr("STANDSTILL_S") = lhr_mission_manager::kStandstillS;
   m.attr("HEARTBEAT_GAP_S") = lhr_mission_manager::kHeartbeatGapS;
 
@@ -112,6 +115,7 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def_property_readonly(
       "state", [](const Tick & tick) { return std::string(state_name(tick.state)); })
     .def_readonly("complete", &Tick::complete)
+    .def_readonly("hold_brake", &Tick::hold_brake)
     .def_readonly("state_num", &Tick::state_num)
     .def_readonly("notes", &Tick::notes);
 
@@ -174,6 +178,7 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def_property_readonly(
       "state", [](const MissionCore & self) { return std::string(state_name(self.state())); })
     .def_property_readonly("complete", &MissionCore::complete)
+    .def_property_readonly("hold_brake", &MissionCore::hold_brake)
     .def_property_readonly("path_available", &MissionCore::path_available)
     .def_property_readonly("current_speed", &MissionCore::current_speed)
     .def_property_readonly("odom_finite", &MissionCore::odom_finite)

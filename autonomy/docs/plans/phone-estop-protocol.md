@@ -333,8 +333,10 @@ BEVO starts in `STOPPED`. `STOPPED` is the latch.
   again. BEVO also latches at a drive after the Go is
   [used up](#a-car-that-drives-without-a-go).
 - **The feed goes on after a run.** In `FINISHED` and `EMERGENCY`, BEVO stays in `GO`
-  until a person presses Stop. An open relay is an emergency brake, and we do not
-  want one at the end of each good run. If the car starts to drive again in that
+  until a person presses Stop. At the end of a good run, the stack itself puts the
+  emergency brake on ([the finish](../../ros2/src/lhr_mission_manager/README.md#the-finish)).
+  BEVO's relay must stay closed there, because an open one is a remote stop, and that
+  gives `EMERGENCY`. If the car starts to drive again in that
   time, BEVO latches with `NO_GO`.
 - **Arm does not reset the mission.** After a Stop, `mission_manager` stays in
   `EMERGENCY` until it gets a reset. Version 1 has no command for that. In the
@@ -733,7 +735,8 @@ states in capitals, and in some places with other words.
   arm.` next to the control. If the mission and the relay are both unknown, show
   `Look at Orion before you arm.`
 - Do not offer an Arm in `STOPPED` while the car reports `FINISHED`. BEVO accepts it, but
-  `mission_manager` never leaves `FINISHED`, also not after a Stop. Say that the mission
+  `mission_manager` leaves `FINISHED` only for `EMERGENCY`, when the Stop reaches it. After
+  a reset, autocross and acceleration are still complete. Say that the mission
   software needs a restart first.
 - If BEVO does not accept an Arm from this phone (`flags`, bit 1), say why. The link
   must be steady for `settle_ms`, or the car reported `DRIVING` and then became

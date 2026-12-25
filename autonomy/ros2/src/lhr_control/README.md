@@ -53,7 +53,8 @@ turn back toward the start of the path. These checks use only the perceived
 path, not track truth.
 
 Past the finish, `/lhr/mission/complete` brakes to zero while the mission
-is still Driving (Finished means stopped). Steering keeps following the
+is still Driving (Finished means that the
+[emergency brake holds the car](../lhr_mission_manager/README.md#the-finish)). Steering keeps following the
 path so the car stops in its lane, and with no path or target it still
 commands the stop rather than going quiet.
 

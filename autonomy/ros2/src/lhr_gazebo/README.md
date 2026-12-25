@@ -765,6 +765,10 @@ need commands to arrive. Steering still follows the command, and the command
 timeout can still stop the wheels at once. The adapter logs once when the
 stop opens, with the heartbeat gap, and once when it closes.
 
+It does not read `/lhr/mission/hold_brake`, the brake request at
+[the finish](../lhr_mission_manager/README.md#the-finish). `pure_pursuit`
+commands speed 0 in `FINISHED`, and that holds this plant's wheels.
+
 It does not open on `safety_node`'s latch or on `EMERGENCY`. On this plant
 `mission_manager` stops the car first after every latch. It should reach
 `EMERGENCY` within about one 10 Hz status, before the heartbeat gap, and the
