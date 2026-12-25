@@ -976,8 +976,8 @@ With `mission:=teleop`, a person drives the simulated car
 - `track_style:=acceleration` and `track_style:=skidpad` always run their own mission, so
   teleop needs another course.
 - The run has no finish. It ends with an emergency or with Ctrl-C.
-- **The times are sim times.** When Gazebo runs slower than real time, 0.25 s of sim time is
-  more than 0.25 s for the operator.
+- **The times are sim times.** Stamp the commands with `/clock`. When Gazebo runs slower than
+  real time, 0.25 s of sim time is more than 0.25 s for the operator.
 
 ## Visual check
 

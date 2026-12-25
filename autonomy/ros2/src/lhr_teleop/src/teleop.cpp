@@ -139,11 +139,10 @@ TeleopTick TeleopCore::tick(std::int64_t now_ns)
   const bool ready = heard && wanted_.speed <= kReleasedMps;
   TeleopState state =
     fresh(late_ns_, now_ns, timeout_ns) ? TeleopState::LATE_COMMAND : TeleopState::NO_COMMAND;
-  if (heard) {
-    const bool pedal_ok = driving ? released_ : ready;
-    state = !pedal_ok ? TeleopState::RELEASE_PEDAL
-            : driving ? TeleopState::DRIVING
-                      : TeleopState::WAITING;
+  if (heard && !(driving ? released_ : ready)) {
+    state = TeleopState::RELEASE_PEDAL;
+  } else if (heard) {
+    state = driving ? TeleopState::DRIVING : TeleopState::WAITING;
   }
   return {sent_, ready, state};
 }
