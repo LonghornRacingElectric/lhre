@@ -1,17 +1,14 @@
 """Verify Gazebo chaining arguments reach track-builder startup in both modes."""
 
 import importlib.util
-import math
 from pathlib import Path
 
 from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
-from lhr_track_builder.track_builder_node import TrackBuilder
+from lhr_cpp import component
 import pytest
-import rclpy
-from rclpy.parameter import Parameter
 
 
 @pytest.mark.parametrize('perception, classify_sides, pairing_strategy', [
@@ -38,25 +35,12 @@ def test_chaining_launch_parameters(
             action.execute(context)
     context.launch_configurations['perception'] = perception
     context.launch_configurations['lidar_classify_sides'] = str(classify_sides).lower()
-    fields = {
-        'chaining_alg': '_chaining_alg',
-        'min_step_m': '_min_step_m',
-        'max_step_m': '_max_step_m',
-        'distance_weight': '_distance_weight',
-        'heading_weight': '_heading_weight',
-        'beam_width': '_beam_width',
-        'beam_depth': '_beam_depth',
-    }
-    rclpy.init(args=[])
-    baseline = TrackBuilder()
-    try:
-        assert baseline._pairing_strategy == 'boundary'
-        assert baseline._chaining_alg == 'constrained_greedy'
-        defaults = {name: baseline.get_parameter(name).value
-                    for name in (*fields, 'max_turn_deg')}
-    finally:
-        baseline.destroy_node()
-        rclpy.shutdown()
+    baseline = component.start('lhr_track_builder').parameters
+    assert baseline['pairing_strategy'] == 'boundary'
+    assert baseline['chaining_alg'] == 'constrained_greedy'
+    defaults = {name: baseline[name] for name in (
+        'chaining_alg', 'min_step_m', 'max_step_m', 'max_turn_deg', 'distance_weight',
+        'heading_weight', 'beam_width', 'beam_depth')}
     expected = defaults.copy()
     if algorithm is not None:
         # Integer-looking float input must still become a ROS double.
@@ -80,24 +64,8 @@ def test_chaining_launch_parameters(
         assert type(parameters[name]) is type(value)
     assert parameters['pairing_strategy'] == pairing_strategy
     # Feed the evaluated launch values through ROS startup, including validation.
-    ros_args = ['--ros-args']
-    for name, value in parameters.items():
-        text_value = str(value).lower() if isinstance(value, bool) else str(value)
-        ros_args.extend(['-p', f'{name}:={text_value}'])
-    rclpy.init(args=ros_args)
-    builder = TrackBuilder()
-    try:
-        assert builder._pairing_algorithm.__name__ == '_pair_' + pairing_strategy
-        for name, field in fields.items():
-            assert getattr(builder, field) == expected[name]
-        assert builder._max_turn_rad == math.radians(expected['max_turn_deg'])
-        assert builder.get_parameter('max_step_m').type_ == Parameter.Type.DOUBLE
-        assert builder.get_parameter('beam_width').type_ == Parameter.Type.INTEGER
-        assert builder._get_chaining_algorithm().__name__ == {
-            'greedy': '_greedy_chain_path',
-            'constrained_greedy': '_constrained_greedy',
-            'fixed_width_beam_search': '_fixed_width_beam_search',
-        }[expected['chaining_alg']]
-    finally:
-        builder.destroy_node()
-        rclpy.shutdown()
+    started = component.start('lhr_track_builder', parameters).parameters
+    assert started['pairing_strategy'] == pairing_strategy
+    for name, value in expected.items():
+        assert started[name] == value
+        assert type(started[name]) is type(value)

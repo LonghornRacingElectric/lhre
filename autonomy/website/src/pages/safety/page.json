@@ -1,0 +1,32 @@
+{
+  "title": "Safety supervision and remote stop",
+  "menu": "Safety",
+  "share": {"title": "Safety supervision and remote stop", "line": "72 of 72 injected faults caught in simulation", "col": 470, "size": 56, "lane": 476},
+  "summary": "How an independent C++ supervisor and a signed phone link decide, twenty times a second, whether an autonomous race car may keep moving, and how 72 injected faults test it.",
+  "abstract": "An autonomy stack can fail while every part of it still looks healthy: a filter that keeps predicting after its IMU dies, a planner that follows a path from a frozen map, a heartbeat that waits six seconds in a cellular queue and then arrives. We treat permission to move as a lease that has to be renewed all the time. A C++ supervisor in its own process runs 12 checks at 20 Hz and advances a heartbeat only while all of them pass, so a fault, a crash and a hang all produce the same signal: silence. In 77 simulation runs of the C++ stack it caught all 72 injected faults with the intended check, stopped the car inside the computed bound every time and never tripped in 1.9 km of clean laps. A second lease is held by a phone, over a cellular link that we measured on the car. Each message is signed with a key in the Secure Enclave and returns a random challenge from the car, so the car measures its age on one clock and no queue can make an old message look new.",
+  "results": [
+    ["72 / 72", "injected faults caught by the intended check, in simulation"],
+    ["0", "false trips in 1.9 km of clean laps"],
+    ["0.25 s", "to detect a stuck steering actuator once it shows"],
+    ["257 / 261", "deliberate code breaks in the supervisor caught by its tests"],
+    ["0 / 87,500", "stream packets lost over cellular from the car"]
+  ],
+  "code": [
+    ["lhr_safety", "autonomy/ros2/src/lhr_safety"],
+    ["lhr_mission_manager", "autonomy/ros2/src/lhr_mission_manager"],
+    ["Fault injection tools", "autonomy/testing/tools/fault_injection"],
+    ["Fault matrix, 1 November", "autonomy/testing/2026-10-28-mvp-gate"],
+    ["Cellular campaign", "autonomy/testing/2026-12-08-bevo-cellular"]
+  ],
+  "refs": {
+    "gray1989": "C. G. Gray, D. R. Cheriton. Leases: An efficient fault-tolerant mechanism for distributed file cache consistency. Proc. 12th ACM Symposium on Operating Systems Principles, 202-210, 1989. https://doi.org/10.1145/74850.74870",
+    "fsae2026": "SAE International. 2026 FSAE Driverless Supplement, version 1.0, 29 September 2025. Sections DT and DO. https://www.fsaeonline.com/cdsweb/gen/DocumentResources.aspx",
+    "fs2026": "Formula Student Germany. Formula Student Rules 2026, version 1.0. Sections T 14 and T 15. https://www.formulastudent.de/fileadmin/user_upload/all/2026/rules/FS-Rules_2026_v1.0.pdf",
+    "chrony": "chrony project. chrony.conf(5) manual, version 4.6, directive maxslewrate. https://chrony-project.org/doc/4.6/chrony.conf.html",
+    "gettys2012": "J. Gettys, K. Nichols. Bufferbloat: Dark buffers in the Internet. Communications of the ACM 55(1), 57-65, 2012. https://doi.org/10.1145/2063176.2063196",
+    "fips186": "NIST. Digital Signature Standard (DSS), FIPS 186-5, 2023. https://doi.org/10.6028/NIST.FIPS.186-5",
+    "enclave": "Apple. CryptoKit documentation: SecureEnclave. https://developer.apple.com/documentation/cryptokit/secureenclave",
+    "quickcheck": "K. Claessen, J. Hughes. QuickCheck: A lightweight tool for random testing of Haskell programs. Proc. 5th ACM SIGPLAN International Conference on Functional Programming, 268-279, 2000. https://doi.org/10.1145/351240.351266",
+    "jia2011": "Y. Jia, M. Harman. An analysis and survey of the development of mutation testing. IEEE Transactions on Software Engineering 37(5), 649-678, 2011. https://doi.org/10.1109/TSE.2010.62"
+  }
+}

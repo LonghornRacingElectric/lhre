@@ -53,8 +53,11 @@ detector tags which scan each cone map came from.
 
 The kit has no Foxglove layout of its own. The team's master layout draws a
 bench session (see [Watch it in Foxglove](#watch-it-in-foxglove)).
-`lhr_gazebo`'s `test_bench_launch.py` and `test_bench_measure.py` test the
-launch file and the scorer in `colcon test`.
+`lhr_gazebo`'s `test_bench_launch.py`, `test_bench_measure.py` and
+`test_bench_replay.py` test the launch file, the scorer and the replay's
+restamping in `colcon test`. The
+[12/5 headroom test](../2026-12-05-orin-headroom/README.md)'s `player.py`
+uses the same restamping, and `test_bench_replay.py` tests that too.
 
 **Why the stack runs this way.**
 
@@ -99,12 +102,13 @@ launch file and the scorer in `colcon test`.
 - The Mid-360's IMU stays on `/livox/imu` and is only recorded. The driver
   reports acceleration in g, not the m/s^2 the EKF's `/lhr/imu/data`
   expects, and nothing on the bench reads it.
-- **`safety_node` reads only `LIDAR_STALE` here.** The bench has no
-  odometry, controller, wheel speeds or car IMU, so it would trip on all of
-  them. Worse, `ODOM_STALE` and `CMD_STALE` rank above `LIDAR_STALE`, so its
-  status would never show a stale LiDAR. `bench.launch.py` sets those two
-  timeouts to 10^6 s, so they never trip, and disables the IMU and wheel
-  checks. The LiDAR check keeps the gate's 0.3 s. It still shows
+- **`safety_node` reads only the LiDAR here.** The bench has no
+  odometry, controller, planner, wheel speeds or car IMU, so it would trip on
+  all of them. Worse, `ODOM_STALE` and `CMD_STALE` rank above `LIDAR_STALE`, so
+  its status would never show a stale LiDAR. `bench.launch.py` sets those two
+  timeouts and the one of the path to 10^6 s, so they never trip, and disables
+  the IMU and wheel checks. Since 12/24 the node also shows `LIDAR_BLIND` for a
+  covered window. The LiDAR check keeps the gate's 0.3 s. It still shows
   `STEER_TRACKING` (no steering measurement) and never arms, so it never
   latches. `measure.py` counts the ticks whose live fault is `LIDAR_STALE`.
 
@@ -310,18 +314,24 @@ score with `--image ... --info ...`. Fusion needs the rectified left image
 with a distortion-free `camera_info` of the same stamp. Otherwise it warns
 and colours nothing.
 
-**Scan stamps and PTP.** Without time sync the Mid-360 stamps scans on its
-own clock (time since power-on). The stack copes: the transforms are
-static, and the detector and `safety_node` use receive times. But the
-pass line's latency is from the scan's stamp, which needs the Mid-360 on
-the host clock: `sudo ptp4l -i end0 -S -m` (package `linuxptp`) makes
-jet-sone a PTP master the sensor follows. This is untested. Without it,
-`measure.py` measures receive to receive and says so.
+**Scan stamps and PTP.** Without time sync the Mid-360's packets have its
+own clock (time since power-on). `livox_ros_driver2` does not use that time.
+It gives each packet the host's time at arrival, so the header stamp and the
+point times are on the host clock without PTP. This was checked on 2026-12-23
+on jet-sone: the packets read 338316 s while each cloud's stamp was the host
+time of its first packet, and the last point time was 99 to 102 ms later. So
+`measure.py` can score latency from the scan's stamp. If a scan's stamp is
+more than 1 s from its receive time, `measure.py` measures receive to
+receive and says so. PTP (`sudo ptp4l -i end0 -S -m`, package `linuxptp`)
+would replace the arrival times with the sensor's own times. It is untested.
 
 **Replay.** Any recording, a bench one or a 10/4 one, plays through the
 same stack with `replay:=<bag>` (and `camera:=true` if it has images),
 with the same mount arguments as when it was recorded (`launch.txt` in its
-folder). Record and score the replay like a live run.
+folder). Record and score the replay like a live run. The replay moves the
+stamp and the point times of each cloud together. The detector's
+[deskew](../../ros2/src/lhr_perception/README.md#deskew) drops a cloud whose
+point times are more than 1 s from its stamp.
 
 ## Watch it in Foxglove
 
@@ -357,8 +367,9 @@ score it (no camera, no safety status).
 - **Detector handles at least 99% of scans**: cone maps over scans
   received in the same window. The detector publishes one map per scan it
   processes.
-- **Latency p95 and max**: a range, not a number. The detector does not tag
-  which scan a map came from. With static transforms it takes the newest
+- **Latency p95 and max**: a range, not a number, when the recording has no
+  `/lhr/sensor/cones_detected/scan_received`. Without that topic the
+  detector does not tag which scan a map came from. With static transforms it takes the newest
   scan it has when its 10 Hz timer fires, so while its ticks take under
   100 ms (the processed share says so), the scan behind a map is either the
   newest one received before the map or the one before it. The range runs
@@ -366,9 +377,10 @@ score it (no camera, no safety status).
   upper end passes, `FAIL` that even the lower end fails, `UNSURE` that the
   line falls inside the range. Pairing with the newest scan alone, as a
   first version did, caps the reading near 100 ms while scans keep coming,
-  so the 300 ms line could never fail. To settle `UNSURE` the detector has
-  to say which scan it used, for example in its map's stamp or a debug
-  topic. That is a perception change, not part of this kit.
+  so the 300 ms line could never fail. A detector with #417 publishes the
+  receive time of the scan behind each map on that topic, and `record.sh`
+  records it. `measure.py` then takes the scan the recorder received nearest
+  that time, and both ends of the range are the same number.
 - **Per cone**: in how many maps (ticks) a map cone sits within 0.5 m of
   the taped cone, and the median distance. Cones it cannot count are listed
   with the reason (range, car box).

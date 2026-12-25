@@ -56,6 +56,7 @@ void feed(SafetyCore & core, double t, double x = 0.0, double y = 0.0, bool cone
     m.on_cone_map(t, t);
   }
   m.on_command(t, 0.0);
+  m.on_path(t);
   m.on_steering(t, 0.0);
   m.on_odom(t, x, y, 5.0, 0.0, 0.0, 0.01, 0.01);
   m.on_imu(t, 0.0);
@@ -168,6 +169,34 @@ TEST(SafetyCore, TheGeofenceIsAnchoredWhereTheCarArms)
   }
 }
 
+TEST(SafetyCore, TheFenceComesBackWhenTheCarArmsAgainBetweenTwoTicks)
+{
+  // #614: no tick sees the OFF, so the latch sees no new arming. The fence
+  // of the first arming is gone, and the second one must bring its own.
+  SafetyCore core(kCfg, 0.0);
+  const double radius = kCfg.geofence_radius_m;
+  EXPECT_TRUE(step(core, 0.05, "DRIVING").decision.newly_armed);
+  core.on_mission_status(0.06, "OFF");
+  const Tick tick = step(core, 0.1, "DRIVING", 10.0);
+  EXPECT_FALSE(tick.decision.newly_armed);
+  EXPECT_EQ(tick.live, Fault::NONE);
+  EXPECT_EQ(step(core, 0.15, "DRIVING", 9.0 + radius).live, Fault::NONE);
+  EXPECT_EQ(step(core, 0.2, "DRIVING", 11.0 + radius).live, Fault::GEOFENCE);
+}
+
+TEST(SafetyCore, ACarThatIsArmedBeforeItsFirstPoseGetsAFence)
+{
+  // #614: safety_node starts while the mission is DRIVING, and its first
+  // tick comes before the first odometry.
+  SafetyCore core(kCfg, 0.0);
+  const double radius = kCfg.geofence_radius_m;
+  core.on_mission_status(0.01, "DRIVING");
+  EXPECT_TRUE(core.tick(0.05).decision.newly_armed);
+  EXPECT_EQ(step(core, 0.1, "DRIVING", 500.0).live, Fault::NONE);
+  EXPECT_EQ(step(core, 0.15, "DRIVING", 499.0 + radius).live, Fault::NONE);
+  EXPECT_EQ(step(core, 0.2, "DRIVING", 501.0 + radius).live, Fault::GEOFENCE);
+}
+
 TEST(SafetyCore, AfterAnEStopATowAndAResetTheCarArmsWhereItStands)
 {
   // #395: armed at the origin, e-stopped (from the pit, or by a trip
@@ -195,7 +224,7 @@ TEST(SafetyCore, AfterAnEStopATowAndAResetTheCarArmsWhereItStands)
     EXPECT_EQ(tick.live, Fault::NONE);
     EXPECT_FALSE(tick.decision.emergency);
     EXPECT_NE(tick.decision.heartbeat, std::nullopt);
-    // The arming tick checks before it anchors, and finds no fence to be outside.
+    // The status that arms the car centres the fence where it stands.
     t += 0.05;
     tick = step(core, t, "READY", 400.0);
     EXPECT_TRUE(tick.decision.newly_armed);
@@ -301,6 +330,96 @@ TEST(SafetyCore, TheCounterCountsHeartbeats)
   EXPECT_EQ(tick.decision.heartbeat, Heartbeat(4));
   EXPECT_EQ(tick.counter, 4U);
   EXPECT_EQ(core.latch().counter(), 4U);
+}
+
+// --- A step of the clock that stamps the messages (#611) ---
+
+// Feed every stream, then tick with the stamp clock this far ahead (s).
+Tick step_clocks(SafetyCore & core, double t, std::string_view state, double ahead)
+{
+  feed(core, t);
+  core.on_mission_status(t, state);
+  return core.tick(t, t + ahead);
+}
+
+TEST(SafetyCore, AStepOfTheStampClockTripsInEachDirection)
+{
+  for (const double jump : {5.0, -5.0, 0.15, -0.15}) {
+    SCOPED_TRACE(jump);
+    SafetyCore core(kCfg, 0.0);
+    double t = 0.0;
+    double ahead = 1000.0;
+    for (int i = 0; i < 20; ++i) {
+      t += 0.05;
+      EXPECT_EQ(step_clocks(core, t, "DRIVING", ahead).live, Fault::NONE);
+    }
+    ahead += jump;
+    t += 0.05;
+    Tick tick = step_clocks(core, t, "DRIVING", ahead);
+    EXPECT_EQ(tick.live, Fault::CLOCK_STEP);
+    EXPECT_TRUE(tick.decision.newly_tripped);
+    EXPECT_TRUE(tick.decision.emergency);
+    EXPECT_EQ(tick.decision.heartbeat, std::nullopt);
+
+    // The fault ends after its hold. The latch waits for a reset.
+    for (int i = 0; i < 21; ++i) {
+      t += 0.05;
+      tick = step_clocks(core, t, "EMERGENCY", ahead);
+    }
+    EXPECT_EQ(tick.live, Fault::NONE);
+    EXPECT_TRUE(tick.decision.emergency);
+    EXPECT_EQ(tick.decision.shown, Fault::CLOCK_STEP);
+    EXPECT_EQ(core.on_reset(true), Fault::CLOCK_STEP);
+    t += 0.05;
+    EXPECT_NE(step_clocks(core, t, "OFF", ahead).decision.heartbeat, std::nullopt);
+  }
+}
+
+TEST(SafetyCore, ASlowCorrectionOfTheStampClockIsNotAStep)
+{
+  // chrony slews by at most 1/12 s in each second. In 60 s that is 5 s.
+  for (const double rate : {1.0 / 12.0, -1.0 / 12.0}) {
+    SCOPED_TRACE(rate);
+    SafetyCore core(kCfg, 0.0);
+    for (int i = 1; i <= 1200; ++i) {
+      const double t = 0.05 * i;
+      ASSERT_EQ(step_clocks(core, t, "DRIVING", 1000.0 + rate * t).live, Fault::NONE) << t;
+    }
+  }
+}
+
+TEST(SafetyCore, AStepInOffStopsTheHeartbeatButDoesNotTrip)
+{
+  // mission_manager starts its settle time again after a gap of 0.25 s.
+  SafetyCore core(kCfg, 0.0);
+  EXPECT_NE(step_clocks(core, 0.05, "OFF", 1000.0).decision.heartbeat, std::nullopt);
+  int silent = 0;
+  for (int i = 2; i <= 60; ++i) {
+    const Tick tick = step_clocks(core, 0.05 * i, "OFF", 995.0);
+    EXPECT_FALSE(tick.decision.emergency);
+    silent += tick.decision.heartbeat ? 0 : 1;
+  }
+  EXPECT_NEAR(0.05 * silent, 1.0, 0.051);
+}
+
+TEST(SafetyCore, ALateTickTripsWhenEveryAgeIsNew)
+{
+  // Every stream is new in each tick, so only the time between the ticks
+  // shows the freeze. The limit is odom_timeout_s, which is 0.25 s. A clock
+  // that goes back (a sim reset) counts as late, as it does for the ages.
+  for (const double gap : {0.05, 0.25, 0.251, 0.6, 3.0, -0.5}) {
+    SCOPED_TRACE(gap);
+    const bool late = gap > 0.25 || gap < 0.0;
+    SafetyCore core(kCfg, 0.0);
+    EXPECT_EQ(step(core, 1.0, "DRIVING").live, Fault::NONE);
+    Tick tick = step(core, 1.0 + gap, "DRIVING");
+    EXPECT_EQ(tick.live, late ? Fault::ODOM_STALE : Fault::NONE);
+    EXPECT_EQ(tick.decision.newly_tripped, late);
+    // One tick has the fault. The latch waits for a reset.
+    tick = step(core, 1.05 + gap, "DRIVING");
+    EXPECT_EQ(tick.live, Fault::NONE);
+    EXPECT_EQ(tick.decision.emergency, late);
+  }
 }
 
 TEST(SafetyCore, StatusFieldsWhenHealthy)

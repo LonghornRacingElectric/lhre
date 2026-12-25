@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <memory>
 #include <nav_msgs/msg/odometry.hpp>
@@ -13,6 +14,7 @@
 #include <vector>
 #include <visualization_msgs/msg/marker_array.hpp>
 
+#include "lhr_cpp/node_clock.hpp"
 #include "lhr_skidpad_planner/skidpad_core.hpp"
 
 namespace lhr_skidpad_planner
@@ -29,10 +31,13 @@ DecodedCones decode_cones(const visualization_msgs::msg::MarkerArray & message, 
 visualization_msgs::msg::MarkerArray layout_markers(
   const Pose & layout, const std_msgs::msg::Header & header);
 
+// The ROS side of SkidpadCore: parameters, topics, timers and logs.
 class SkidpadShell : public rclcpp::Node
 {
 public:
-  explicit SkidpadShell(const rclcpp::NodeOptions & options);
+  // A test gives its own clock in place of the steady clock (lhr_cpp/node_clock.hpp).
+  explicit SkidpadShell(
+    const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock = nullptr);
 
   void on_odometry(const nav_msgs::msg::Odometry::ConstSharedPtr & message);
   void on_cones(const visualization_msgs::msg::MarkerArray::ConstSharedPtr & message);
@@ -44,6 +49,9 @@ private:
   void publish_layout(const Pose & layout);
   void report();
 
+  lhr_cpp::NodeClock clock_;
+  const bool trace_replay_lineage_;
+  int64_t layout_map_stamp_ns_ = 0;
   std::unique_ptr<SkidpadCore> core_;
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr path_pub_;
   rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr layout_pub_;

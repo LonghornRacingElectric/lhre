@@ -2,7 +2,7 @@
 
 import math
 
-from lhr_control.pursuit import (
+from lhr_control_core import (
     closest_index, estimate_curvature, find_lookahead, PursuitConfig, PursuitCore)
 from lhr_vehicle import load_vehicle
 import pytest
@@ -148,8 +148,10 @@ def test_open_endpoint_speed_can_fall_below_minimum_to_stop():
     controller = make(closed_path=False)
     set_pose(controller)
     set_path(controller, [(0., 0.), (.2, 0.)])
-    controller.previous_speed = 1.
-    assert command(controller).speed == pytest.approx(math.sqrt(2. * 3. * .2))
+    controller.previous_speed = .5
+    # The car starts to brake with 3 m/s^2 one tick and 0.3 s late.
+    lost = 3. * (1. / controller.config.control_hz + .3)
+    assert command(controller).speed == pytest.approx(math.sqrt(lost ** 2 + 2. * 3. * .2) - lost)
 
 
 @pytest.mark.parametrize('radius,expected', [(10., 3.1), (1., 2.)])

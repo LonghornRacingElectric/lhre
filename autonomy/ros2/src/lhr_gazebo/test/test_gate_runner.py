@@ -239,8 +239,41 @@ def test_fault_plan_runs_every_case_and_clean_lap_on_the_gate_stack(tmp_path):
     assert rows['controller_pause_v3_r1'][5]['fault_duration_s'] == '3'
 
 
+@pytest.mark.parametrize('kind, metrics, laps', [
+    ('lidar_drop', 'false', 'true'), ('geofence', 'false', 'true'), ('clean', 'true', 'false')])
+def test_only_fault_trials_keep_lapping(tmp_path, kind, metrics, laps):
+    """
+    A fault can start after the first lap, so its car must still be driving then.
+
+    A clean run ends its own lap, as the gate's runs and the car do.
+    """
+    stubs = r"""
+cleanup() { :; }
+stop_launch() { :; }
+python3() { :; }
+setsid() { "$@"; }
+ros2() { :; }
+one_run "$1_r1" "$1" oval 1 5 60
+"""
+    subprocess.run(['bash', '-c', fault_prefix() + stubs, 'test', kind],
+                   env=runner_env(tmp_path), text=True, capture_output=True, check=True)
+    saved = (tmp_path / f'bags/{kind}_r1.args.txt').read_text().splitlines()
+    args = dict(line.split(':=', 1) for line in saved)
+    assert (args['enable_metrics'], args['keep_lapping']) == (metrics, laps)
+
+
+def test_the_gate_drives_what_the_car_drives(tmp_path):
+    """No planned run changes where its lap ends, so the gate tests the mission's own finish."""
+    env = runner_env(tmp_path, SEEDS='1', REPEATS='1', ACCEL_REPEATS='1', SKIDPAD_REPEATS='0')
+    result = subprocess.run(['bash', '-c', runner_prefix() + '\nSKIDPAD_WORLD=/missing\nplan'],
+                            env=env, text=True, capture_output=True, check=True)
+    assert 'autocross_s1_r1' in result.stdout
+    assert not {'keep_lapping', 'autocross_finish_m'} & {
+        arg.split(':=', 1)[0] for arg in result.stdout.split()}
+
+
 def test_default_fault_matrix_is_the_sim_v2_cases(tmp_path):
-    """The Sim v2 criteria's fault cases, mission_kill included (#290)."""
+    """The Sim v2 criteria's fault cases, and those of the silent failures (#614)."""
     env = dict(os.environ, SPEEDS='3', REPEATS='1', CLEAN_SEEDS='', OUT=str(tmp_path))
     env.pop('CASES', None)
     result = subprocess.run(['bash', '-c', fault_prefix() + '\nplan'],
@@ -248,7 +281,8 @@ def test_default_fault_matrix_is_the_sim_v2_cases(tmp_path):
     kinds = {line.split()[1] for line in result.stdout.splitlines()}
     assert kinds == {'ekf_kill', 'controller_kill', 'controller_pause', 'odom_nan',
                      'odom_spike', 'lidar_drop', 'cmd_nan', 'steer_freeze', 'imu_drop',
-                     'wheel_drop', 'mission_kill', 'geofence'}
+                     'wheel_drop', 'mission_kill', 'planner_kill', 'lidar_blind', 'lidar_old',
+                     'geofence'}
 
 
 @pytest.mark.parametrize('share, gate', [('0.5', 4.0), ('1', 8.0), ('0', 0.0)])
@@ -686,7 +720,7 @@ def test_real_gate_plan_with_a_bad_repeat_count_is_refused(tmp_path, repeats):
 
 
 def test_default_fault_plan_is_the_sim_v2_matrix(tmp_path):
-    """The repo's defaults are the criteria's 77 runs, with no run's own settings."""
+    """The repo's defaults are the criteria's 95 runs, with no run's own settings."""
     result = subprocess.run(['bash', '-c', fault_prefix() + '\nchecked_plan'],
                             env=runner_env(tmp_path), text=True, capture_output=True, check=True)
     rows = {}
@@ -695,7 +729,7 @@ def test_default_fault_plan_is_the_sim_v2_matrix(tmp_path):
         rows[run_id] = (kind, track, seed, v_max, secs, launch)
     cases = ('ekf_kill', 'controller_kill', 'controller_pause', 'odom_nan', 'odom_spike',
              'lidar_drop', 'cmd_nan', 'steer_freeze', 'imu_drop', 'wheel_drop', 'mission_kill',
-             'geofence')
+             'planner_kill', 'lidar_blind', 'lidar_old', 'geofence')
     faults = {f'{kind}_v{v}_r{r}' for kind in cases for v in (3, 5, 8) for r in (1, 2)}
     assert set(rows) == faults | {f'clean_s{s}' for s in range(1, 6)}
     stack = gate_stack()
@@ -714,5 +748,5 @@ def test_real_fault_plan_passes_the_check(tmp_path):
     result = subprocess.run(['bash', '-c', fault_prefix() + '\nchecked_plan'],
                             env=runner_env(tmp_path), text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
-    # 12 cases at 3 speeds twice each, plus 5 clean laps.
-    assert len(result.stdout.splitlines()) == 77
+    # 15 cases at 3 speeds twice each, plus 5 clean laps.
+    assert len(result.stdout.splitlines()) == 95

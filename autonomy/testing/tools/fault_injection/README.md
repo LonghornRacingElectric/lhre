@@ -39,11 +39,14 @@ The faults themselves come from `lhr_gazebo`'s `fault_injector`
 | `odom_nan` | NaN in the estimated pose from then on | `EKF_DIVERGED` |
 | `odom_spike` | One estimated-odometry sample at 410 m/s | `EKF_DIVERGED` |
 | `lidar_drop` | Stop forwarding the point cloud | `LIDAR_STALE` |
+| `lidar_blind` | Forward each cloud with all points at the origin, as a covered window gives ([#614](https://github.com/LonghornRacingElectric/lhre/issues/614)) | `LIDAR_BLIND` |
+| `lidar_old` | Forward each cloud with a stamp 2 s in the past | `LIDAR_STALE` |
 | `cmd_nan` | NaN steering in every command | `CMD_INVALID` |
 | `steer_freeze` | The actuators keep the steering angle from the fault on; `safety_node` still sees the real command, and the measured angle stops following it | `STEER_TRACKING` |
 | `imu_drop` | Stop forwarding the IMU; the EKF keeps publishing fresh odometry ([#126](https://github.com/LonghornRacingElectric/lhre/issues/126)) | `IMU_STALE` |
 | `wheel_drop` | Stop forwarding the wheel speeds, likewise | `WHEEL_STALE` |
 | `mission_kill` | Kill `mission_manager` | `MISSION_STALE` |
+| `planner_kill` | Kill `track_builder` | `PATH_STALE` |
 | `geofence` | No injection: the fence shrinks to `FENCE` m (20) | `GEOFENCE` |
 | `clean` | None, on `CLEAN_TRACK` seeds, `rules_autocross` by default (a seed with no committed world gets one generated into `$OUT/worlds`) | Nothing |
 
@@ -75,9 +78,9 @@ If you set `ROS_DOMAIN_ID`, the next row can reuse that domain after the
 previous row finishes. If a run stops early, wait for its remaining processes
 to exit before you reuse its domain.
 
-With no variables set this is the Sim v2 fault matrix: the 12 cases at 3, 5
+With no variables set this is the Sim v2 fault matrix: the 15 cases at 3, 5
 and 8 m/s twice each on the oval, plus clean laps on `rules_autocross` seeds 1
-to 5, 77 runs on the stack in `stack.args`, `plant:=fmu` included. A test
+to 5, 95 runs on the stack in `stack.args`, `plant:=fmu` included. A test
 pins that plan (`test_default_fault_plan_is_the_sim_v2_matrix` in
 `lhr_gazebo`), and `test_gate_stack_is_the_sim_v2_stack` pins the stack.
 Every run loads Orion's FMU, so it needs the artifact, BobSim at its pin and
@@ -103,7 +106,7 @@ long ends as `hung` (the gate's
 [`watch_run.py`](../gate/README.md#sim-time-not-wall-time) does this for
 both tools, and writes `bags/<id>.end.txt`). `RECORD_TOPICS` adds topics to
 every bag, each once, as the [gate runner](../gate/README.md#running) does;
-it changes no run, so the campaign still counts. The full matrix is 77 runs. The
+it changes no run, so the campaign still counts. The full matrix is 95 runs. The
 59 it had on 11/1 took 71 minutes in the Mac container. A quick check:
 
 ```bash
@@ -148,18 +151,21 @@ the fault, and the summary names every injected run below that, so a tier that
 did not run at its speed cannot pass for one that did. `geofence` is left
 blank: where it trips is set by the fence, not the tier.
 
-Fault trials launch with `enable_metrics:=false`. Since #132 a finished lap
-ends the mission, and `safety_node` only arms in `READY` and `DRIVING`, so
-with metrics on a fault after the first lap would score `missed`. An 8 m/s
-oval lap takes about 24 s, under `AFTER`, and the 8 m/s tier can wait up to
-another lap for its speed. Fault trials run to `RUN_S`.
+Fault trials launch with `keep_lapping:=true` and `enable_metrics:=false`.
+A finished lap ends the mission
+([lhr_mission_manager](../../../ros2/src/lhr_mission_manager/README.md#autocross)),
+and `safety_node` only arms in `READY` and `DRIVING`. So a fault after the
+first lap would score `missed`. An 8 m/s oval lap takes about 24 s, under
+`AFTER`, and the 8 m/s tier can wait up to another lap for its speed. Fault
+trials run to `RUN_S`. `test_gate_runner.py` in `lhr_gazebo` checks both
+arguments.
 
 Clean trials launch with metrics on and record `/lhr/metrics/lap_complete`,
-so each one is a single lap: the mission reaches `FINISHED` after the lap and
-the stop, safety disarms, and `watch_run.py --settle 2` ends the run two sim
-seconds later, or at `CLEAN_S` if that comes first. When metrics invalidates
-the lap (a cone hit or the car off course), the mission stays `DRIVING`.
-`watch_run.py` then ends the run two sim seconds after metrics' outcome,
+so each one is a single lap: the mission ends its own lap and reaches
+`FINISHED` after the stop, safety disarms, and `watch_run.py --settle 2` ends
+the run two sim seconds later, or at `CLEAN_S` if that comes first. When
+metrics invalidates the lap (a cone hit or the car off course), the mission
+does not know it and drives on. `watch_run.py` then ends the run two sim seconds after metrics' outcome,
 with `reason=metrics` in `bags/<id>.end.txt`
 ([how a run ends](../gate/README.md#how-a-run-ends)). The row is
 `incomplete_lap`. Before #315 clean
@@ -211,7 +217,12 @@ SharePoint ([testing/README.md](../../README.md)).
 - `tripped`: the check that latched. Under its table the summary names the
   check behind every `wrong_check` and `early_trip`. `PERCEPTION_STALE` (a
   planner cone map that stopped advancing) has no case of its own, so it
-  only ever shows up there or as a clean lap's `false_trip`.
+  only ever shows up there or as a clean lap's `false_trip`. `CLOCK_STEP` has
+  no case either: with simulated time `/clock` is the only clock, so
+  `safety_node` cannot see a step in a simulation. Its tests step the clocks
+  ([lhr_safety](../../../ros2/src/lhr_safety/README.md#a-step-of-the-system-clock)).
+  Clouds of one packet and a missing geofence have no case: the unit tests of
+  `lhr_safety` make them.
 - `at_speed`: `v_at_fault` was at least 90% of `v_max`, so the run tested
   its tier (blank when either is unknown, and for `geofence`).
 - `trip_latency_s`: fault to latched trip, in sim time. Every time in the

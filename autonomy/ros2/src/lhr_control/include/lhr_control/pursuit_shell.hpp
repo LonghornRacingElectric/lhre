@@ -1,6 +1,9 @@
+// pure_pursuit's C++ shell: topics, parameters and the control timer around
+// PursuitCore (ADR-020). The steering and speed logic is in the core.
 #pragma once
 
 #include <ackermann_msgs/msg/ackermann_drive_stamped.hpp>
+#include <cstdint>
 #include <nav_msgs/msg/odometry.hpp>
 #include <nav_msgs/msg/path.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -11,6 +14,7 @@
 #include <visualization_msgs/msg/marker.hpp>
 
 #include "lhr_control/pursuit.hpp"
+#include "lhr_cpp/node_clock.hpp"
 
 namespace lhr_control
 {
@@ -28,7 +32,9 @@ visualization_msgs::msg::Marker make_lookahead_marker(
 class PursuitShell : public rclcpp::Node
 {
 public:
-  explicit PursuitShell(const rclcpp::NodeOptions & options);
+  // A test gives its own clock in place of the steady clock (lhr_cpp/node_clock.hpp).
+  explicit PursuitShell(
+    const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock = nullptr);
 
   [[nodiscard]] const PursuitConfig & config() const { return core_.config(); }
 
@@ -36,7 +42,10 @@ private:
   void on_path(const nav_msgs::msg::Path::ConstSharedPtr & msg);
   void on_timer();
 
+  lhr_cpp::NodeClock clock_;
   PursuitCore core_;
+  const bool trace_replay_lineage_;
+  std::int64_t path_header_ns_{0};
   std::vector<Point> points_;
   // Throttles the warnings on the steady clock, not on sim time.
   rclcpp::Clock steady_clock_{RCL_STEADY_TIME};

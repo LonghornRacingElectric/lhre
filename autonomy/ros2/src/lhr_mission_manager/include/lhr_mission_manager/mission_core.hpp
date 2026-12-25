@@ -1,11 +1,22 @@
-// What mission_manager decides between its messages and its topics: a
-// line-for-line port of mission_core.py (#379). The shell is only ROS
-// around this, so the parity harness compares everything the node decides.
+// What mission_manager decides between its messages and its topics: the
+// state machine, each mission's completion and the skidpad lap count. The
+// shell is only ROS around this, so the parity harness compares everything
+// the node decides.
 //
-// Time comes in as the node clock's nanoseconds and becomes seconds the two
-// ways the Python node always made it: the safety heartbeat in float
-// seconds (ns * 1e-9), the READY hold and the inspection timer as a
-// duration (ns difference / 1e9).
+// Between the mission completing and the car standing still the state stays
+// DRIVING, and /lhr/mission/complete tells the controller to brake. Skidpad
+// is counted here, not in the planner: every odometry pose goes to this
+// core's own lap counter, in the layout that the skidpad planner fitted. The
+// mission completes on the crossing that ends the fourth lap in the order
+// the rules require (2 right, then 2 left). Autocross is decided here too,
+// from the odometry alone (autocross_lap.hpp). The sim's scorer judges the
+// lap on its own and tells this node nothing.
+//
+// Time comes in as the node clock's nanoseconds and becomes seconds in two
+// ways: the safety heartbeat in float seconds (ns * 1e-9), the READY hold
+// and the standstill limit as a duration (ns difference / 1e9). The two can
+// round differently at a threshold, so a change of either can move a
+// transition by one tick.
 #pragma once
 
 #include <array>
@@ -16,19 +27,20 @@
 #include <string_view>
 #include <vector>
 
+#include "lhr_mission_manager/autocross_lap.hpp"
 #include "lhr_mission_manager/skidpad_laps.hpp"
 
 namespace lhr_mission_manager
 {
 
-// The FSAE driverless states (DO.1.1).
+// The driverless states (FSAE Driverless Supplement 2027, DO.1.1).
 enum class State : std::uint8_t
 {
-  OFF,
-  READY,
-  DRIVING,
-  FINISHED,
-  EMERGENCY
+  OFF,       // system idle
+  READY,     // checks passed, waiting for the go signal
+  DRIVING,   // runs the selected mission
+  FINISHED,  // mission complete, vehicle stopped
+  EMERGENCY  // shutdown circuit opened
 };
 
 // The state as /lhr/mission/status spells it.
@@ -38,25 +50,39 @@ double state_number(State state);
 
 inline constexpr std::array<std::string_view, 6> kMissions = {
   "inspection", "manual", "ebs_test", "acceleration", "skidpad", "autocross"};
+// The missions that may leave OFF, because the planner drives them. In manual
+// a person drives. Nothing sends the fixed motion that inspection needs or
+// plans the EBS test's run yet, so in DRIVING they would follow the cones.
+inline constexpr std::array<std::string_view, 3> kDrivenMissions = {
+  "acceleration", "skidpad", "autocross"};
 
 // Acceleration finishes when the nose crosses the finish line: 75 m from
 // the start line (FSAE D.9.1) plus the 0.30 m the nose is staged behind it
 // (DD.4.2.2). That is also how far base_link travels, whatever the overhang.
 inline constexpr double kAccelFinishM = 75.0 + 0.30;
-// Inspection drives 25 to 30 s (FSAE rules); finish in the middle.
-inline constexpr double kInspectionS = 28.0;
 // Below this the car counts as stopped, so a completed mission is FINISHED.
 inline constexpr double kStoppedMps = 0.5;
+// How long the car may stand still in DRIVING. The rules give a car 30 s to
+// start after the go (DD.3.2.4) and 30 s to continue after a stop (DD.3.3.1).
+// After that the run is lost, and people expect that the car stays there.
+inline constexpr double kStandstillS = 30.0;
 // safety_node beats at 20 Hz while its checks pass. Silence longer than
-// this means a check failed, so the settle period starts over.
+// this means that a check failed or that the node died: the settle period
+// starts over, and READY or DRIVING ends. The simulated plants fire their
+// brake at the same limit and hold it until OFF, so a longer limit here
+// would leave the mission in DRIVING with the brake on.
 inline constexpr double kHeartbeatGapS = 0.25;
 
 // The node parameters the state machine runs on (status_hz is the shell's
-// timer), with the Python node's defaults.
+// timer), with its defaults.
 struct MissionConfig
 {
   std::string mission = "autocross";
-  bool auto_go = true;
+  // Start with no go. Only for a simulation, whose launch files set it: on
+  // the car, a restarted node would then drive without a person's go.
+  bool auto_go = false;
+  // READY lasts at least this long before a go or auto_go counts. The rules
+  // want 5 s before the go (DD.3.2.2).
   double ready_hold_sec = 5.0;
   // With safety_node running, READY waits for its heartbeat to have been
   // steady this long. Arming on the first centerline would arm in the
@@ -64,6 +90,12 @@ struct MissionConfig
   // stale and latches an emergency.
   bool require_safety_heartbeat = false;
   double safety_settle_s = 2.0;
+  // Where the autocross run ends: metres ahead of the start pose, along the
+  // start heading.
+  double autocross_finish_m = kAutocrossFinishM;
+  // Never end autocross, so the car laps until someone stops it: for fault
+  // trials and for a viewer. Never for a run on the car.
+  bool keep_lapping = false;
 };
 
 // One log line for the shell to write.
@@ -98,8 +130,10 @@ public:
   explicit MissionCore(MissionConfig config);
 
   const MissionConfig & config() const { return config_; }
-  // Whether the mission is one of kMissions (the shell warns if not).
+  // Whether the mission is one of kMissions (the shell refuses any other).
   bool known_mission() const;
+  // Whether the mission is one of kDrivenMissions.
+  bool driven_mission() const;
 
   // Inputs: update cached state only.
   void on_go(bool data);
@@ -107,10 +141,13 @@ public:
   void on_reset(bool data);
   // One /lhr/track/centerline, by its number of poses.
   void on_centerline(std::size_t poses);
-  // One /lhr/vehicle/odom; returns the skidpad count's notes.
+  // One /lhr/vehicle/odom; returns the notes of the skidpad count and of the
+  // autocross lap. The pose and the speed are checked apart, and a non-finite
+  // one keeps its last finite value (#563). A car with a good pose and a NaN
+  // velocity still drives, so its finish must still count. The shell warns
+  // when odom_finite() is false.
   std::vector<Note> on_odom(
     double x, double y, double qx, double qy, double qz, double qw, double vx, double vy);
-  void on_lap_complete(bool data);
   // The skidpad planner's latched /lhr/skidpad/layout.
   void on_layout(double x, double y, double qx, double qy, double qz, double qw);
   // One /lhr/safety/heartbeat, received at now_ns.
@@ -118,6 +155,8 @@ public:
 
   // Whether safety_node has said all is well, unbroken, for the settle time.
   bool safety_settled(std::int64_t now_ns) const;
+  // Whether that heartbeat has stopped since READY began, also if it is back.
+  bool safety_lost(std::int64_t now_ns) const;
   // Evaluate transitions as the shell's timer does; return what it publishes.
   Tick tick(std::int64_t now_ns);
   // Distance along the heading the car had when DRIVING began.
@@ -126,45 +165,54 @@ public:
   State state() const { return state_; }
   bool complete() const { return complete_; }
   bool path_available() const { return path_available_; }
-  bool lap_complete() const { return lap_complete_; }
+  // The last finite speed, or 0 before the first one.
   double current_speed() const { return current_speed_; }
+  // Whether the last odometry sample was finite.
+  bool odom_finite() const { return odom_finite_; }
   const std::optional<Pose> & pose() const { return pose_; }
   const std::optional<Pose> & start_pose() const { return start_pose_; }
   const std::optional<Pose> & skidpad_layout() const { return skidpad_layout_; }
   const SkidpadLaps & skidpad_laps() const { return skidpad_laps_; }
+  const AutocrossLap & autocross_lap() const { return autocross_lap_; }
   // The last heartbeat's time in seconds, if one has come.
   const std::optional<double> & last_heartbeat() const { return last_heartbeat_; }
 
 private:
+  bool heartbeat_alive(double now) const;
   std::vector<Note> count_skidpad(const Pose & pose, const Pose & layout);
+  std::vector<Note> follow_autocross(const Pose & pose);
   void tick_off(std::int64_t now_ns, std::vector<Note> & notes);
   void tick_ready(std::int64_t now_ns, std::vector<Note> & notes);
   void start_driving(std::int64_t now_ns, std::vector<Note> & notes);
   void tick_driving(std::int64_t now_ns, std::vector<Note> & notes);
   void tick_emergency(std::vector<Note> & notes);
-  bool mission_complete(std::int64_t now_ns) const;
+  bool mission_complete() const;
   void transition(State new_state, std::vector<Note> & notes);
 
   MissionConfig config_;
   State state_ = State::OFF;
-  std::optional<std::int64_t> ready_enter_ns_;
-  std::optional<std::int64_t> driving_enter_ns_;
+  std::int64_t ready_enter_ns_ = 0;
+  std::int64_t last_motion_ns_ = 0;  // in DRIVING, from its first tick
 
   // Cached inputs
   bool path_available_ = false;
   bool go_received_ = false;
   bool emergency_received_ = false;
   bool reset_received_ = false;
-  bool lap_complete_ = false;
   bool complete_ = false;
   double current_speed_ = 0.0;
+  bool speed_known_ = true;  // false if FINISHED must not use current_speed_
+  bool moved_ = false;       // an odometry sample since the last tick showed motion
+  bool odom_finite_ = true;
   std::optional<Pose> pose_;            // from odometry
   std::optional<Pose> start_pose_;      // pose on entering DRIVING
   std::optional<Pose> skidpad_layout_;  // the fitted layout
   SkidpadLaps skidpad_laps_;
+  AutocrossLap autocross_lap_;
   std::optional<double> last_heartbeat_;  // seconds
   double healthy_since_ = 0.0;            // start of the current unbroken run
-  bool waiting_logged_ = false;
+  bool heartbeat_broken_ = false;         // a run ended since READY began
+  bool waiting_logged_ = false;           // why the car waits in OFF
 };
 
 }  // namespace lhr_mission_manager

@@ -1,0 +1,10 @@
+program,breaks_made,caught_by_old_tests,caught_by_new_tests,source
+Safety monitor,261,134,257,PR 626 and PR 631
+Mission manager,62,19,61,PR 626 and PR 631
+Track builder,60,30,59,PR 626 and PR 631
+Steering and speed controller,60,50,59,PR 626 and PR 631
+LiDAR cone detector,64,34,63,PR 626 and PR 631
+Position estimator,72,53,68,PR 626 and PR 631
+Skidpad planner,60,13,58,PR 626 and PR 631
+Camera and LiDAR fusion,68,46,66,PR 626 and PR 631
+Camera debug view,62,52,59,PR 626 and PR 631

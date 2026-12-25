@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cinttypes>
 #include <cmath>
 #include <cstdint>
 #include <geometry_msgs/msg/point.hpp>
 #include <numbers>
 #include <rclcpp_components/register_node_macro.hpp>
+#include <utility>
 #include <visualization_msgs/msg/marker.hpp>
 
 #include "lhr_vehicle/vehicle.hpp"
@@ -86,8 +88,11 @@ visualization_msgs::msg::MarkerArray layout_markers(
   return markers;
 }
 
-SkidpadShell::SkidpadShell(const rclcpp::NodeOptions & options)
-: rclcpp::Node("skidpad_planner", options)
+SkidpadShell::SkidpadShell(
+  const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock)
+: rclcpp::Node("skidpad_planner", options),
+  clock_(*this, std::move(steady_clock)),
+  trace_replay_lineage_(declare_parameter("trace_replay_lineage", false))
 {
   const PlannerConfig defaults;
   PlannerConfig config;
@@ -110,13 +115,14 @@ SkidpadShell::SkidpadShell(const rclcpp::NodeOptions & options)
   config.exit_distance_m = declare_parameter("exit_distance_m", defaults.exit_distance_m);
   config.max_cte_m = declare_parameter("max_cte_m", defaults.max_cte_m);
   config.odom_timeout_s = declare_parameter("odom_timeout_s", defaults.odom_timeout_s);
+  // lhr_skidpad_planner/defaults.py gives the launch file the same two topic defaults.
   const auto cone_topic =
     declare_parameter("cone_topic", std::string("/lhr/sensor/cones_detected"));
+  // Empty means no camera color check. Fusion's measured colors are on cones_fused.
   const auto color_topic = declare_parameter("color_topic", std::string{});
   const auto vehicle = lhr_vehicle::load_vehicle();
-  config.nose_m = std::max(
-    vehicle.chassis_center_x_m() + vehicle.body_length_m / 2.0,
-    vehicle.wheelbase_m + vehicle.wheel_radius_m);
+  // The foremost point of the car, as the skidpad world stages it: the body or a front wheel.
+  config.nose_m = std::max(vehicle.body_front_x_m(), vehicle.wheelbase_m + vehicle.wheel_radius_m);
   core_ = std::make_unique<SkidpadCore>(config);
 
   using nav_msgs::msg::Odometry;
@@ -140,8 +146,8 @@ SkidpadShell::SkidpadShell(const rclcpp::NodeOptions & options)
   emergency_pub_ = create_publisher<std_msgs::msg::Bool>("/lhr/mission/emergency", 10);
 
   using namespace std::chrono_literals;
-  tick_timer_ = create_timer(50ms, [this]() { tick(); });
-  report_timer_ = create_timer(5s, [this]() { report(); });
+  tick_timer_ = clock_.create_timer(50ms, [this]() { tick(); });
+  report_timer_ = clock_.create_timer(5s, [this]() { report(); });
 }
 
 std::vector<std::string> SkidpadShell::subscribed_topics() const
@@ -157,7 +163,7 @@ std::vector<std::string> SkidpadShell::subscribed_topics() const
 void SkidpadShell::on_odometry(const nav_msgs::msg::Odometry::ConstSharedPtr & message)
 {
   if (const auto pose = decode_odometry(*message)) {
-    core_->odom(*pose, static_cast<double>(get_clock()->now().nanoseconds()) * 1e-9);
+    core_->odom(*pose, clock_.now().elapsed_s());
   }
 }
 
@@ -166,6 +172,10 @@ void SkidpadShell::on_cones(const visualization_msgs::msg::MarkerArray::ConstSha
   const bool had_fault = !core_->fault().empty();
   const auto cones = decode_cones(*message, false);
   if (const auto layout = core_->cones(cones.points)) {
+    if (trace_replay_lineage_ && !message->markers.empty()) {
+      const auto & stamp = message->markers.front().header.stamp;
+      layout_map_stamp_ns_ = static_cast<int64_t>(stamp.sec) * 1'000'000'000 + stamp.nanosec;
+    }
     publish_layout(*layout);
   }
   if (!had_fault && !core_->fault().empty()) {
@@ -181,19 +191,20 @@ void SkidpadShell::on_colors(const visualization_msgs::msg::MarkerArray::ConstSh
 
 Tick SkidpadShell::tick()
 {
-  const auto now = get_clock()->now();
-  auto result = core_->tick(static_cast<double>(now.nanoseconds()) * 1e-9);
+  const auto now = clock_.now();
+  auto result = core_->tick(now.elapsed_s());
   if (result.new_fault) {
     RCLCPP_ERROR(get_logger(), "Skidpad planner fault: %s", core_->fault().c_str());
   }
   if (result.emergency) {
+    // Like a safety trip: on every tick while the fault is latched.
     std_msgs::msg::Bool emergency;
     emergency.data = true;
     emergency_pub_->publish(emergency);
   }
   nav_msgs::msg::Path path;
   path.header.frame_id = "map";
-  path.header.stamp = now;
+  path.header.stamp = now.stamp;
   path.poses.reserve(result.path.size());
   for (const auto & point : result.path) {
     auto & pose = path.poses.emplace_back();
@@ -203,6 +214,11 @@ Tick SkidpadShell::tick()
     pose.pose.orientation.w = 1.0;
   }
   path_pub_->publish(path);
+  if (trace_replay_lineage_ && !path.poses.empty()) {
+    RCLCPP_INFO(
+      get_logger(), "LHR_HEADROOM_PATH map_ns=%" PRId64 " path_ns=%" PRId64, layout_map_stamp_ns_,
+      now.stamp.nanoseconds());
+  }
   std_msgs::msg::String status;
   status.data = result.status_json;
   status_pub_->publish(status);

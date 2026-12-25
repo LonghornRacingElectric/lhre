@@ -1,6 +1,7 @@
 #include "lhr_mission_manager/mission_core.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -48,16 +49,26 @@ double yaw_from_quaternion(double x, double y, double z, double w)
   return std::atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z));
 }
 
-MissionCore::MissionCore(MissionConfig config) : config_(std::move(config)) {}
+MissionCore::MissionCore(MissionConfig config)
+: config_(std::move(config)), autocross_lap_(config_.autocross_finish_m)
+{
+}
 
 bool MissionCore::known_mission() const
 {
   return std::ranges::find(kMissions, config_.mission) != kMissions.end();
 }
 
+bool MissionCore::driven_mission() const
+{
+  return std::ranges::find(kDrivenMissions, config_.mission) != kDrivenMissions.end();
+}
+
 void MissionCore::on_go(bool data)
 {
-  if (data) {
+  // A go only means something in READY. Keeping one sent in any other state
+  // would start the car by itself at the next READY, also after a reset.
+  if (data && state_ == State::READY) {
     go_received_ = true;
   }
 }
@@ -83,25 +94,45 @@ void MissionCore::on_centerline(std::size_t poses) { path_available_ = poses > 0
 std::vector<Note> MissionCore::on_odom(
   double x, double y, double qx, double qy, double qz, double qw, double vx, double vy)
 {
-  current_speed_ = std::hypot(vx, vy);
+  const double speed = std::hypot(vx, vy);
   const Pose pose{x, y, yaw_from_quaternion(qx, qy, qz, qw)};
+  // The quaternion too: an infinite component can give a finite yaw.
+  const std::array<double, 7> fields{x, y, qx, qy, qz, qw, pose.yaw};
+  const bool pose_finite =
+    std::ranges::all_of(fields, [](double value) { return std::isfinite(value); });
+  const bool speed_finite = std::isfinite(speed);
+  odom_finite_ = pose_finite && speed_finite;
+  // pure_pursuit drives on the pose alone. So a car with a good pose and an
+  // unknown speed can be on its way, and it must not end as a standstill.
+  if (speed_finite ? speed >= kStoppedMps : pose_finite) {
+    moved_ = true;
+  }
+  if (speed_finite) {
+    current_speed_ = speed;
+    speed_known_ = true;
+  } else if (!complete_) {
+    // The car can be fast by the time the mission completes. After that it
+    // only brakes, so the last finite speed stays good.
+    speed_known_ = false;
+  }
+  if (!pose_finite) {
+    return {};
+  }
   pose_ = pose;
-  // The count starts in DRIVING, then follows the car in every state, as
-  // the planner's route does: a car that rolls on after a trip has moved
-  // along both.
+  // The counts start in DRIVING, then follow the car in every state, as the
+  // skidpad planner's route does: a car that rolls on after a trip has moved
+  // along the course too.
   if (
     config_.mission == "skidpad" && skidpad_layout_ &&
     (state_ == State::DRIVING || skidpad_laps_.started())) {
     return count_skidpad(pose, *skidpad_layout_);
   }
-  return {};
-}
-
-void MissionCore::on_lap_complete(bool data)
-{
-  if (data) {
-    lap_complete_ = true;
+  if (
+    config_.mission == "autocross" && !config_.keep_lapping &&
+    (state_ == State::DRIVING || autocross_lap_.started())) {
+    return follow_autocross(pose);
   }
+  return {};
 }
 
 void MissionCore::on_layout(double x, double y, double qx, double qy, double qz, double qw)
@@ -112,10 +143,24 @@ void MissionCore::on_layout(double x, double y, double qx, double qy, double qz,
 void MissionCore::on_heartbeat(std::int64_t now_ns)
 {
   const double now = static_cast<double>(now_ns) * 1e-9;
-  if (!last_heartbeat_ || now - *last_heartbeat_ > kHeartbeatGapS) {
+  if (!heartbeat_alive(now)) {
     healthy_since_ = now;
+    // A gap can end between two ticks. The plants brake on that gap too, so
+    // the next tick must still see it.
+    heartbeat_broken_ = true;
   }
   last_heartbeat_ = now;
+}
+
+bool MissionCore::heartbeat_alive(double now) const
+{
+  if (!last_heartbeat_) {
+    return false;
+  }
+  // A clock that goes back (sim time restarting) says nothing about how long
+  // the heartbeat has been silent, so it counts as lost.
+  const double age = now - *last_heartbeat_;
+  return age >= 0.0 && age <= kHeartbeatGapS;
 }
 
 std::vector<Note> MissionCore::count_skidpad(const Pose & pose, const Pose & layout)
@@ -139,14 +184,41 @@ std::vector<Note> MissionCore::count_skidpad(const Pose & pose, const Pose & lay
   return notes;
 }
 
+std::vector<Note> MissionCore::follow_autocross(const Pose & pose)
+{
+  const auto end = autocross_lap_.update(pose);
+  if (!end) {
+    return {};
+  }
+  const auto whole = [](double value) { return std::to_string(std::lround(value)); };
+  const std::string travel = whole(autocross_lap_.travel()) + " m";
+  if (*end == AutocrossLap::End::NO_FINISH) {
+    return {
+      {Note::Level::ERROR, "Autocross: no finish in " + travel +
+                             ", so the run ends here. The pose drifted too far, or the course is "
+                             "not one closed loop"}};
+  }
+  // How far beside the start pose the lap closed shows the drift.
+  return {
+    {Note::Level::INFO, "Autocross: crossed the finish after " + travel + ", " +
+                          whole(std::abs(autocross_lap_.place().y)) + " m beside the start pose"}};
+}
+
 bool MissionCore::safety_settled(std::int64_t now_ns) const
 {
   if (!config_.require_safety_heartbeat) {
     return true;
   }
   const double now = static_cast<double>(now_ns) * 1e-9;
-  return last_heartbeat_ && now - *last_heartbeat_ <= kHeartbeatGapS &&
-         now - healthy_since_ >= config_.safety_settle_s;
+  return heartbeat_alive(now) && now - healthy_since_ >= config_.safety_settle_s;
+}
+
+bool MissionCore::safety_lost(std::int64_t now_ns) const
+{
+  if (!config_.require_safety_heartbeat) {
+    return false;
+  }
+  return heartbeat_broken_ || !heartbeat_alive(static_cast<double>(now_ns) * 1e-9);
 }
 
 Tick MissionCore::tick(std::int64_t now_ns)
@@ -178,6 +250,15 @@ void MissionCore::tick_off(std::int64_t now_ns, std::vector<Note> & notes)
   // just reset) is stale. A supervisor that is still tripped, like
   // safety_node, keeps sending it and trips READY again.
   emergency_received_ = false;
+  if (!driven_mission()) {
+    if (!waiting_logged_) {
+      notes.push_back(
+        {Note::Level::INFO,
+         "The " + config_.mission + " mission commands no motion: staying in OFF"});
+      waiting_logged_ = true;
+    }
+    return;
+  }
   if (!path_available_) {
     return;
   }
@@ -191,6 +272,9 @@ void MissionCore::tick_off(std::int64_t now_ns, std::vector<Note> & notes)
     return;
   }
   waiting_logged_ = false;
+  // An e-stop on the same tick as a go wins and leaves that go unused.
+  go_received_ = false;
+  heartbeat_broken_ = false;
   transition(State::READY, notes);
   ready_enter_ns_ = now_ns;
 }
@@ -203,23 +287,32 @@ void MissionCore::tick_ready(std::int64_t now_ns, std::vector<Note> & notes)
     transition(State::EMERGENCY, notes);
     return;
   }
-  if (go_received_) {
-    go_received_ = false;
-    start_driving(now_ns, notes);
+  if (safety_lost(now_ns)) {
+    // The car stands still, so this needs no reset. OFF waits for a steady
+    // heartbeat again, and it releases the brake that the plants hold after
+    // a gap. A go in READY would drive against that brake.
+    notes.push_back({Note::Level::INFO, "Safety heartbeat lost in READY"});
+    transition(State::OFF, notes);
     return;
   }
-  if (config_.auto_go && ready_enter_ns_) {
-    const double elapsed = static_cast<double>(now_ns - *ready_enter_ns_) / 1e9;
-    if (elapsed >= config_.ready_hold_sec) {
+  const double held = static_cast<double>(now_ns - ready_enter_ns_) / 1e9;
+  const bool go = std::exchange(go_received_, false);
+  if (held >= config_.ready_hold_sec) {
+    if (go || config_.auto_go) {
       start_driving(now_ns, notes);
     }
+  } else if (go) {
+    // Dropped, not kept for the end of the hold: the car must not start
+    // seconds after the operator pressed the button.
+    notes.push_back({Note::Level::INFO, "Ignored a go: the READY hold is not over"});
   }
 }
 
 void MissionCore::start_driving(std::int64_t now_ns, std::vector<Note> & notes)
 {
   transition(State::DRIVING, notes);
-  driving_enter_ns_ = now_ns;
+  last_motion_ns_ = now_ns;
+  moved_ = false;
   // The course is fixed: the first drive's start is the reference for the
   // rest of this launch. Re-arming after an emergency mid-course must not
   // move the finish 75 m past wherever the car stopped.
@@ -235,15 +328,33 @@ void MissionCore::tick_driving(std::int64_t now_ns, std::vector<Note> & notes)
     transition(State::EMERGENCY, notes);
     return;
   }
+  if (safety_lost(now_ns)) {
+    // Latched like any other trip, so the car does not start again by itself
+    // when safety_node comes back.
+    notes.push_back({Note::Level::ERROR, "Safety heartbeat lost in DRIVING"});
+    transition(State::EMERGENCY, notes);
+    return;
+  }
   if (!start_pose_) {
     start_pose_ = pose_;  // odometry arrived after the go
   }
-  if (!complete_ && mission_complete(now_ns)) {
+  if (!complete_ && mission_complete()) {
     complete_ = true;
     notes.push_back({Note::Level::INFO, "Mission complete, braking"});
   }
-  if (complete_ && current_speed_ < kStoppedMps) {
+  if (complete_ && speed_known_ && current_speed_ < kStoppedMps) {
     transition(State::FINISHED, notes);
+    return;
+  }
+  if (moved_) {
+    moved_ = false;
+    last_motion_ns_ = now_ns;
+  } else if (static_cast<double>(now_ns - last_motion_ns_) / 1e9 >= kStandstillS) {
+    // A path or a pose that comes back would start the car again by itself.
+    // EMERGENCY holds the brakes and needs a person's reset. FINISHED would
+    // say that the mission is complete.
+    notes.push_back({Note::Level::ERROR, "No motion for 30 s in DRIVING"});
+    transition(State::EMERGENCY, notes);
   }
 }
 
@@ -252,28 +363,23 @@ void MissionCore::tick_emergency(std::vector<Note> & notes)
   if (reset_received_) {
     reset_received_ = false;
     emergency_received_ = false;
-    lap_complete_ = false;
-    // The skidpad count stays, like acceleration's start pose. The planner
-    // keeps its place on the route across a reset, so a count started again
-    // would wait for laps the route no longer has, and the car would stop at
-    // the end of the exit lane still DRIVING.
+    // The skidpad count and the autocross lap stay, like acceleration's
+    // start pose. A car that trips mid-lap ends the same lap, and a new
+    // start pose there would put the finish where the car stopped. The
+    // skidpad planner keeps its place on the route across a reset, so a
+    // count started again would wait for laps the route no longer has, and
+    // the car would stop at the end of the exit lane with no FINISHED.
     complete_ = false;
     path_available_ = false;
     transition(State::OFF, notes);
   }
 }
 
-bool MissionCore::mission_complete(std::int64_t now_ns) const
+bool MissionCore::mission_complete() const
 {
   const std::string & mission = config_.mission;
   if (mission == "autocross") {
-    return lap_complete_;
-  }
-  if (mission == "inspection") {
-    if (!driving_enter_ns_) {
-      return false;
-    }
-    return static_cast<double>(now_ns - *driving_enter_ns_) / 1e9 >= kInspectionS;
+    return autocross_lap_.end().has_value();
   }
   if (mission == "acceleration") {
     return distance_driven() >= kAccelFinishM;
@@ -281,7 +387,7 @@ bool MissionCore::mission_complete(std::int64_t now_ns) const
   if (mission == "skidpad") {
     return skidpad_laps_.complete();
   }
-  // ebs_test, manual: not yet implemented
+  // The other missions never drive (kDrivenMissions).
   return false;
 }
 

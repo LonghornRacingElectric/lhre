@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <bit>
 #include <chrono>
+#include <cinttypes>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <numbers>
+#include <optional>
 #include <rclcpp_components/register_node_macro.hpp>
 #include <stdexcept>
 #include <utility>
@@ -54,6 +56,9 @@ DetectorConfig declare_config(rclcpp::Node & node, Eigen::Isometry3d & configure
   config.max_cluster_points =
     node.declare_parameter("max_cluster_points", config.max_cluster_points);
   config.dedup_radius = node.declare_parameter("dedup_radius", config.dedup_radius);
+  config.min_cone_sightings =
+    node.declare_parameter("min_cone_sightings", config.min_cone_sightings);
+  config.max_empty_scans = node.declare_parameter("max_empty_scans", config.max_empty_scans);
   config.publish_hz = node.declare_parameter("publish_hz", config.publish_hz);
   config.classify_sides = node.declare_parameter("classify_sides", config.classify_sides);
   config.side_vote_max_range =
@@ -112,72 +117,106 @@ Eigen::Isometry3d transform_matrix(const geometry_msgs::msg::Transform & transfo
   return result;
 }
 
-void cloud_to_xyz(const sensor_msgs::msg::PointCloud2 & cloud, std::vector<float> & out)
+void cloud_to_xyz(
+  const sensor_msgs::msg::PointCloud2 & cloud, std::vector<float> & out,
+  std::vector<double> * times)
 {
+  // The offset of a field of one value inside the point, or none if the cloud lacks it.
+  const auto find_field = [&cloud](
+                            const std::string & name, std::uint8_t datatype,
+                            std::size_t size) -> std::optional<std::uint32_t> {
+    const auto field = std::find_if(
+      cloud.fields.begin(), cloud.fields.end(),
+      [&](const auto & candidate) { return candidate.name == name; });
+    if (field == cloud.fields.end()) {
+      return std::nullopt;
+    }
+    if (
+      field->datatype != datatype || field->count != 1 || cloud.point_step < size ||
+      field->offset > cloud.point_step - size) {
+      throw std::runtime_error(
+        "Cloud field " + name + " must contain one " + (size == 4 ? "float32" : "float64") +
+        " inside the point");
+    }
+    return field->offset;
+  };
   std::array<std::uint32_t, 3> offsets{};
   const std::array<std::string, 3> names{"x", "y", "z"};
   for (std::size_t axis = 0; axis < names.size(); ++axis) {
-    const auto field = std::find_if(
-      cloud.fields.begin(), cloud.fields.end(),
-      [&](const auto & candidate) { return candidate.name == names[axis]; });
-    if (field == cloud.fields.end()) {
+    const auto offset = find_field(names[axis], sensor_msgs::msg::PointField::FLOAT32, 4);
+    if (!offset) {
       throw std::runtime_error("Cloud has no " + names[axis] + " field");
     }
-    if (
-      field->datatype != sensor_msgs::msg::PointField::FLOAT32 || field->count != 1 ||
-      cloud.point_step < sizeof(float) || field->offset > cloud.point_step - sizeof(float)) {
-      throw std::runtime_error(
-        "Cloud field " + names[axis] + " must contain one float32 inside the point");
-    }
-    offsets[axis] = field->offset;
+    offsets[axis] = *offset;
   }
+  const auto time_field =
+    times ? find_field("timestamp", sensor_msgs::msg::PointField::FLOAT64, 8) : std::nullopt;
+  const bool timed = time_field.has_value();
+  const std::uint32_t time_offset = time_field.value_or(0);
   const auto row_bytes = static_cast<std::uint64_t>(cloud.width) * cloud.point_step;
   const auto total_bytes = static_cast<std::uint64_t>(cloud.row_step) * cloud.height;
   if (row_bytes > cloud.row_step || total_bytes != cloud.data.size()) {
     throw std::runtime_error("Cloud data does not match its width and height");
   }
   out.clear();
+  if (times) {
+    times->clear();
+  }
   if (cloud.data.empty()) {
     return;
   }
   out.reserve(static_cast<std::size_t>(cloud.width) * cloud.height * 3U);
-  // By hand: PointCloud2Iterator ignores is_bigendian, and Python's read_points_numpy does not.
+  // By hand: PointCloud2Iterator ignores is_bigendian.
   const bool swap = cloud.is_bigendian != (std::endian::native == std::endian::big);
+  const auto read = [&cloud, swap]<typename T>(std::size_t offset, T & value) {
+    std::array<std::uint8_t, sizeof(T)> bytes{};
+    std::memcpy(bytes.data(), cloud.data.data() + offset, bytes.size());
+    if (swap) {
+      std::reverse(bytes.begin(), bytes.end());
+    }
+    std::memcpy(&value, bytes.data(), bytes.size());
+  };
   for (std::size_t row = 0; row < cloud.height; ++row) {
     for (std::size_t column = 0; column < cloud.width; ++column) {
       const auto point_offset = row * cloud.row_step + column * cloud.point_step;
       std::array<float, 3> point{};
       for (std::size_t axis = 0; axis < point.size(); ++axis) {
-        std::array<std::uint8_t, sizeof(float)> bytes{};
-        std::memcpy(bytes.data(), cloud.data.data() + point_offset + offsets[axis], bytes.size());
-        if (swap) {
-          std::reverse(bytes.begin(), bytes.end());
-        }
-        std::memcpy(&point[axis], bytes.data(), bytes.size());
+        read(point_offset + offsets[axis], point[axis]);
       }
-      if (std::all_of(
-            point.begin(), point.end(), [](float value) { return std::isfinite(value); })) {
+      double time = 0.0;
+      if (timed) {
+        read(point_offset + time_offset, time);
+      }
+      if (
+        std::all_of(point.begin(), point.end(), [](float value) { return std::isfinite(value); }) &&
+        std::isfinite(time)) {
         out.insert(out.end(), point.begin(), point.end());
+        if (timed) {
+          times->push_back(time);
+        }
       }
     }
   }
 }
 
 visualization_msgs::msg::MarkerArray make_markers(
-  const std::vector<std::array<double, 3>> & cones, const std::vector<int> & sides,
-  std::vector<std::string> & previous_namespaces, const builtin_interfaces::msg::Time & stamp,
-  bool debug)
+  const std::vector<std::array<double, 3>> & cones, const std::vector<std::int32_t> & ids,
+  const std::vector<int> & sides, std::map<std::int32_t, std::string> & published,
+  const builtin_interfaces::msg::Time & stamp, bool debug)
 {
   visualization_msgs::msg::MarkerArray result;
-  if (cones.empty()) {
-    return result;
+  if (cones.empty() || debug) {
+    auto & clear = result.markers.emplace_back();
+    clear.header.frame_id = "map";
+    clear.header.stamp = stamp;
+    clear.action = visualization_msgs::msg::Marker::DELETEALL;
   }
-  std::vector<std::string> namespaces;
-  for (std::size_t index = 0; index < std::min(cones.size(), sides.size()); ++index) {
+  std::map<std::int32_t, std::string> namespaces;
+  for (std::size_t index = 0; index < std::min({cones.size(), ids.size(), sides.size()}); ++index) {
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "map";
     marker.header.stamp = stamp;
-    marker.id = static_cast<std::int32_t>(index);
+    marker.id = ids[index];
     std_msgs::msg::ColorRGBA color;
     switch (sides[index]) {
       case 1:
@@ -199,13 +238,7 @@ visualization_msgs::msg::MarkerArray make_markers(
         color.b = 0.0F;
         break;
     }
-    namespaces.push_back(marker.ns);
-    if (!debug && index < previous_namespaces.size() && previous_namespaces[index] != marker.ns) {
-      auto removed = marker;
-      removed.ns = previous_namespaces[index];
-      removed.action = visualization_msgs::msg::Marker::DELETE;
-      result.markers.push_back(removed);
-    }
+    namespaces.emplace(marker.id, marker.ns);
     marker.type = visualization_msgs::msg::Marker::SPHERE;
     marker.action = visualization_msgs::msg::Marker::ADD;
     marker.pose.position.x = cones[index][0];
@@ -222,21 +255,39 @@ visualization_msgs::msg::MarkerArray make_markers(
     result.markers.push_back(marker);
   }
   if (!debug) {
-    previous_namespaces = std::move(namespaces);
+    for (const auto & [id, ns] : published) {
+      const auto now = namespaces.find(id);
+      if (!cones.empty() && (now == namespaces.end() || now->second != ns)) {
+        auto & removed = result.markers.emplace_back();
+        removed.header.frame_id = "map";
+        removed.header.stamp = stamp;
+        removed.ns = ns;
+        removed.id = id;
+        removed.action = visualization_msgs::msg::Marker::DELETE;
+      }
+    }
+    published = std::move(namespaces);
   }
   return result;
 }
 
-DetectorShell::DetectorShell(const rclcpp::NodeOptions & options)
+DetectorShell::DetectorShell(
+  const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock)
 : rclcpp::Node("lidar_cone_detector", options),
+  clock_(*this, std::move(steady_clock)),
   core_(declare_config(*this, configured_mount_)),
+  trace_replay_lineage_(declare_parameter("trace_replay_lineage", false)),
   tf_buffer_(std::make_unique<tf2_ros::Buffer>(get_clock())),
   tf_listener_(std::make_unique<tf2_ros::TransformListener>(*tf_buffer_, this, false))
 {
   detected_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>(
     "/lhr/sensor/cones_detected", rclcpp::QoS(1).reliable().transient_local());
+  // Which scan each map came from, on this node's clock, for scan-to-map latency (#417).
+  scan_pub_ = create_publisher<std_msgs::msg::Header>(
+    "/lhr/sensor/cones_detected/scan_received", rclcpp::QoS(1).reliable().transient_local());
   debug_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("/lhr/perception/debug", 10);
-  // Band mode fits nothing, so it publishes nothing, as in the Python node.
+  // One JSON record per scan, for gate bags and Foxglove. Band mode fits nothing, so it
+  // publishes nothing.
   if (core_.config().ground_model == "plane") {
     ground_pub_ = create_publisher<std_msgs::msg::String>("/lhr/perception/ground_plane", 100);
   }
@@ -246,22 +297,80 @@ DetectorShell::DetectorShell(const rclcpp::NodeOptions & options)
   odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
     "/lhr/vehicle/odom", 10,
     [this](const nav_msgs::msg::Odometry::ConstSharedPtr & odom) { on_odom(*odom); });
-  // The core checked the rate. Truncate the period as Python's create_timer does.
+  mission_sub_ = create_subscription<std_msgs::msg::String>(
+    "/lhr/mission/status", 10,
+    [this](const std_msgs::msg::String::ConstSharedPtr & status) { on_mission(*status); });
+  // The core checked the rate, so the period fits.
   const auto period =
     std::chrono::nanoseconds(static_cast<std::int64_t>(1.0 / core_.config().publish_hz * 1e9));
-  timer_ = create_timer(period, [this]() { process(); });
+  timer_ = clock_.create_timer(period, [this]() { process(); });
 }
 
 void DetectorShell::on_cloud(sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud)
 {
-  pending_.push_back({std::move(cloud), now()});
-  if (pending_.size() > 5U) {
+  // Five scans last the default transform_wait_sec of 0.5 s at the Mid-360's 10 Hz.
+  // Older ones expire before this bound matters.
+  constexpr std::size_t kPendingScans = 5;
+  pending_.push_back({std::move(cloud), clock_.now()});
+  if (pending_.size() > kPendingScans) {
     pending_.pop_front();
   }
 }
 
+void DetectorShell::on_mission(const std_msgs::msg::String & status)
+{
+  if (core_.observe_mission(status.data)) {
+    announce_clear("Mission reset");
+  }
+}
+
+void DetectorShell::announce_clear(const char * reason)
+{
+  RCLCPP_INFO(get_logger(), "%s: cleared the cone map", reason);
+  pending_.clear();
+  publish_map();
+}
+
+std::int64_t DetectorShell::publish_map()
+{
+  // An empty map goes out once, when the last cone leaves it.
+  if (core_.cone_map.empty() && published_.empty()) {
+    return 0;
+  }
+  const auto stamp = now();
+  detected_pub_->publish(
+    make_markers(core_.cone_map, core_.cone_ids, core_.cone_sides, published_, stamp, false));
+  // Nothing reads the volatile debug topic without a subscriber, so do not build it.
+  if (debug_pub_->get_subscription_count() > 0) {
+    debug_pub_->publish(
+      make_markers(core_.cone_map, core_.cone_ids, core_.cone_sides, published_, stamp, true));
+  }
+  return stamp.nanoseconds();
+}
+
 void DetectorShell::on_odom(const nav_msgs::msg::Odometry & odom)
 {
+  // The clock went back. The poses from before are in the new clock's future, and a lookup
+  // would take one of them for a pose of now. clear() keeps the static mount.
+  const auto stamp_ns =
+    static_cast<std::int64_t>(odom.header.stamp.sec) * 1'000'000'000 + odom.header.stamp.nanosec;
+  if (stamp_ns < last_odom_ns_) {
+    tf_buffer_->clear();
+  }
+  last_odom_ns_ = stamp_ns;
+  const auto & pose = odom.pose.pose;
+  const auto & q = pose.orientation;
+  const auto & twist = odom.twist.twist;
+  if (core_.observe_odometry(
+        {stamp_ns, pose.position.x, pose.position.y,
+         std::atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z)),
+         std::hypot(twist.linear.x, twist.linear.y), twist.angular.z})) {
+    // The buffered poses are from the old origin.
+    tf_buffer_->clear();
+    announce_clear("The odometry jumped");
+  }
+  // Buffer the stamped full pose, with roll and pitch. Then Gazebo's odometry bridge need
+  // not also publish a map to base_link transform.
   geometry_msgs::msg::TransformStamped transform;
   transform.header = odom.header;
   transform.child_frame_id = odom.child_frame_id;
@@ -274,12 +383,17 @@ void DetectorShell::on_odom(const nav_msgs::msg::Odometry & odom)
 
 void DetectorShell::process()
 {
+  // The timer runs apart from the scans. With one pending slot, a timer that fired just
+  // after each scan, before that scan's pose, let every new scan replace one whose pose was
+  // about to arrive, and the detector stopped (#402). So older scans wait too: the newest
+  // one that resolves is processed, and it and everything older leave the queue.
   std::string error;
   for (std::size_t remaining = pending_.size(); remaining > 0; --remaining) {
     const auto index = remaining - 1;
-    const auto cloud = pending_[index].cloud;
+    const auto [cloud, received] = pending_[index];
+    // rclcpp::Time refuses a negative stamp with an exception, which would stop the node (#611).
     if (
-      cloud->header.frame_id.empty() ||
+      cloud->header.frame_id.empty() || cloud->header.stamp.sec < 0 ||
       (cloud->header.stamp.sec == 0 && cloud->header.stamp.nanosec == 0)) {
       RCLCPP_WARN(get_logger(), "Dropping cloud with missing frame or timestamp");
       pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(index));
@@ -300,32 +414,76 @@ void DetectorShell::process()
       error = caught.what();
       continue;
     } catch (const std::invalid_argument & caught) {
-      // tf2 stores an infinite pose, but transform_matrix refuses it.
+      // tf2 refuses a NaN pose but stores an infinite one, which transform_matrix refuses.
+      // Uncaught, it would stop the node from its timer (#564).
       error = caught.what();
       continue;
     }
-    pending_.erase(pending_.begin(), pending_.begin() + static_cast<std::ptrdiff_t>(remaining));
     try {
-      cloud_to_xyz(*cloud, xyz_);
+      cloud_to_xyz(*cloud, xyz_, &times_);
     } catch (const std::runtime_error & caught) {
+      pending_.erase(pending_.begin(), pending_.begin() + static_cast<std::ptrdiff_t>(remaining));
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "Skipping a cloud: %s", caught.what());
       return;
     }
-    const int new_cones = core_.process(xyz_, stamp.nanoseconds(), sensor_to_base, base_to_map);
+    // A cloud with point times also waits for the poses at its first and last point time.
+    std::optional<Deskew> deskew;
+    if (!times_.empty()) {
+      const auto [low, high] = std::minmax_element(times_.begin(), times_.end());
+      const double first = std::floor(*low);
+      const double last = std::ceil(*high);
+      // A frame is 100 ms. Point times farther from the stamp are a clock fault.
+      constexpr std::int64_t kMaxPointTimeOffsetNs = 1000000000;
+      if (
+        first < 0.0 || last >= 0x1p63 ||
+        stamp.nanoseconds() - static_cast<std::int64_t>(first) > kMaxPointTimeOffsetNs ||
+        static_cast<std::int64_t>(last) - stamp.nanoseconds() > kMaxPointTimeOffsetNs) {
+        RCLCPP_WARN(get_logger(), "Dropping cloud with point times over 1 s from its stamp");
+        pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(index));
+        continue;
+      }
+      const auto first_ns = static_cast<std::int64_t>(first);
+      const auto last_ns = static_cast<std::int64_t>(last);
+      try {
+        deskew = Deskew{
+          times_, first_ns,
+          transform_matrix(
+            tf_buffer_->lookupTransform("map", "base_link", rclcpp::Time(first_ns, RCL_ROS_TIME))
+              .transform),
+          last_ns,
+          transform_matrix(
+            tf_buffer_->lookupTransform("map", "base_link", rclcpp::Time(last_ns, RCL_ROS_TIME))
+              .transform)};
+      } catch (const tf2::TransformException & caught) {
+        error = caught.what();
+        continue;
+      } catch (const std::invalid_argument & caught) {
+        error = caught.what();
+        continue;
+      }
+    }
+    pending_.erase(pending_.begin(), pending_.begin() + static_cast<std::ptrdiff_t>(remaining));
+    const std::size_t old_cones = core_.cone_map.size();
+    const auto new_cones = static_cast<std::size_t>(
+      core_.process(xyz_, stamp.nanoseconds(), sensor_to_base, base_to_map, deskew));
     if (ground_pub_ && core_.last_ground) {
       publish_ground(*core_.last_ground, stamp.nanoseconds());
     }
-    if (new_cones > 0) {
-      RCLCPP_INFO(get_logger(), "+%d cones (total: %zu)", new_cones, core_.cone_map.size());
+    if (core_.cone_map.size() != old_cones || new_cones > 0) {
+      RCLCPP_INFO(
+        get_logger(), "+%zu -%zu cones (total: %zu)", new_cones,
+        old_cones + new_cones - core_.cone_map.size(), core_.cone_map.size());
     }
-    if (!core_.cone_map.empty()) {
-      detected_pub_->publish(
-        make_markers(core_.cone_map, core_.cone_sides, published_namespaces_, now(), false));
-      // Nothing reads the volatile debug topic without a subscriber, so do not build it.
-      if (debug_pub_->get_subscription_count() > 0) {
-        debug_pub_->publish(
-          make_markers(core_.cone_map, core_.cone_sides, published_namespaces_, now(), true));
-      }
+    const std::int64_t map_stamp_ns = publish_map();
+    if (map_stamp_ns != 0) {
+      std_msgs::msg::Header scan;
+      scan.stamp = received.stamp;
+      scan_pub_->publish(scan);
+    }
+    if (trace_replay_lineage_) {
+      RCLCPP_INFO(
+        get_logger(), "LHR_HEADROOM_SCAN scan_ns=%" PRId64 " map_ns=%" PRId64, stamp.nanoseconds(),
+        map_stamp_ns);
     }
     return;
   }
@@ -333,9 +491,11 @@ void DetectorShell::process()
     RCLCPP_WARN_THROTTLE(
       get_logger(), *get_clock(), 5000, "Waiting for scan-time TF: %s", error.c_str());
   }
-  const auto current = now();
+  // Never use a newer pose, and never keep a scan that no pose fits.
+  const auto elapsed_ns = clock_.now().elapsed_ns;
   while (!pending_.empty() &&
-         (current - pending_.front().received_at).seconds() > core_.config().transform_wait_sec) {
+         static_cast<double>(elapsed_ns - pending_.front().received.elapsed_ns) * 1e-9 >
+           core_.config().transform_wait_sec) {
     pending_.pop_front();
     RCLCPP_WARN(get_logger(), "Dropping cloud without scan-time TF: %s", error.c_str());
   }
@@ -347,7 +507,7 @@ void DetectorShell::publish_ground(const GroundPlane & plane, std::int64_t stamp
   record.data = ground_record_json(plane, stamp_ns, core_.ground_frames, core_.ground_fallbacks);
   ground_pub_->publish(record);
   const double degrees = 180.0 / std::numbers::pi;
-  // One line every 5 s for each kind, on the steady clock as in the Python node.
+  // One line every 5 s for each kind, on the steady clock.
   if (plane.valid()) {
     RCLCPP_INFO_THROTTLE(
       get_logger(), steady_clock_, 5000,

@@ -11,8 +11,7 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.utilities import evaluate_parameters
-from lhr_control.pursuit_node import PurePursuit
-from lhr_mission_manager.mission_manager_node import MissionManager
+from lhr_cpp import component
 from lhr_sensor_sim.inertial_sim_node import InertialSim
 from lhr_sensor_sim.sensor_sim_node import SensorSim
 from lhr_trackgen.publish_cones import ConePublisher
@@ -20,16 +19,14 @@ import pytest
 import rclpy
 import yaml
 
-# Executable -> (node class, launch arguments it gets under the same name).
+# Executable -> (a Python node class or a C++ component's package, launch
+# arguments it gets under the same name).
 NODES = {
-    # The C++ shells are the default (#377, #379). Each declares the Python
-    # node's parameters with the same types (its shell gtest pins them), and
-    # rclcpp refuses a mistyped override as rclpy does, so the Python node
-    # stands in to start.
-    'pursuit_node_cpp': (PurePursuit, [
+    'pursuit_node_cpp': ('lhr_control', [
         'lookahead_dist', 'lookahead_min', 'lookahead_curvature_gain',
         'a_lat_max', 'v_min', 'v_max', 'max_accel', 'max_decel']),
-    'mission_manager_cpp': (MissionManager, ['mission', 'auto_go', 'ready_hold_sec']),
+    'mission_manager_cpp': ('lhr_mission_manager', [
+        'mission', 'auto_go', 'ready_hold_sec', 'autocross_finish_m', 'keep_lapping']),
     'inertial_sim': (InertialSim, ['wheel_scale_error', 'wheel_speed_noise_std']),
     'publish_cones': (ConePublisher, ['seed', 'track_style', 'num_waypoints',
                                       'width_m', 'cone_spacing_m']),
@@ -37,7 +34,7 @@ NODES = {
 }
 
 # Argument -> (command-line text, value the node must see). Each differs from
-# both the launch default and the node's own, and every double is written as
+# both the launch default and the node's own (auto_go cannot), and every double is written as
 # a whole number: untyped, "8" arrived as an INTEGER and killed the node (#130).
 OVERRIDES = {
     'lookahead_dist': ('6', 6.0),
@@ -51,6 +48,8 @@ OVERRIDES = {
     'mission': ('inspection', 'inspection'),
     'auto_go': ('false', False),
     'ready_hold_sec': ('0', 0.0),
+    'autocross_finish_m': ('8', 8.0),
+    'keep_lapping': ('true', True),
     'gyro_bias': ('1', 1.0),
     'wheel_scale_error': ('2', 2.0),
     'wheel_speed_noise_std': ('1', 1.0),
@@ -66,7 +65,6 @@ OVERRIDES = {
 ALWAYS = ['parameter_bridge', 'joint_cmd_adapter', 'pursuit_node_cpp',
           'mission_manager_cpp', 'metrics_node']
 EKF = ['inertial_sim', 'ekf_node_cpp']
-# safety_node's C++ shell is the default (#380); safety_impl:=python runs safety_node.
 SAFETY = ['safety_node_cpp', 'fault_injector']
 
 # Every branch that adds nodes, with the executables it must start, so a
@@ -79,13 +77,13 @@ CONFIGS = [
      ALWAYS + EKF + SAFETY + ['publish_cones', 'sensor_sim', 'track_builder_cpp']),
     ({'perception': 'lidar', 'estimator': 'truth',
       'lidar_classify_sides': 'true'},
-     ALWAYS + ['lidar_cone_detector', 'track_builder_cpp']),
+     ALWAYS + ['lidar_cone_detector_cpp', 'track_builder_cpp']),
     ({'perception': 'lidar', 'estimator': 'ekf', 'safety': 'true',
       'fault': 'lidar_drop', 'enable_stereo_camera': 'true',
       'enable_camera_color_classifier': 'true'},
-     ALWAYS + EKF + SAFETY + ['lidar_cone_detector', 'track_builder_cpp',
+     ALWAYS + EKF + SAFETY + ['lidar_cone_detector_cpp', 'track_builder_cpp',
                               'parameter_bridge', 'static_transform_publisher',
-                              'camera_color_classifier']),
+                              'camera_color_classifier_cpp']),
 ]
 
 
@@ -147,6 +145,9 @@ def _evaluate(context, nodes):
 
 def _start(node_class, params, names):
     """Start the node on params as ROS would, and read names back."""
+    if isinstance(node_class, str):
+        started = component.start(node_class, params).parameters
+        return {name: started[name] for name in names}
     ros_args = ['--ros-args']
     for name, value in params.items():
         ros_args.extend(['-p', f'{name}:={json.dumps(value)}'])
@@ -210,45 +211,12 @@ def test_overrides_start_the_node_with_their_types(monkeypatch, exe):
     reached = _start(node_class, params, args)
     for arg in args:
         want = OVERRIDES[arg][1]
-        assert defaults[arg] != want, f'{arg} override is the node default'
+        # auto_go is on in the launch and off in the node, so no value differs
+        # from both. test_mission_launch.py shows that it arrives.
+        if arg != 'auto_go':
+            assert defaults[arg] != want, f'{arg} override is the node default'
         assert reached[arg] == want, arg
         assert type(reached[arg]) is type(want), arg
-
-
-@pytest.mark.parametrize('source', ['gazebo', 'mid360'])
-@pytest.mark.parametrize('impl, package, executable', [
-    (None, 'lhr_perception', 'lidar_cone_detector'),
-    ('python', 'lhr_perception', 'lidar_cone_detector'),
-    ('cpp', 'lhr_lidar_cone_detector', 'lidar_cone_detector_cpp')])
-def test_detector_switch_preserves_contract(monkeypatch, source, impl, package, executable):
-    # test_detector_parameters checks that perception sim starts no detector.
-    overrides = {'detector_impl': impl} if impl else {}
-    context, nodes = _launch(monkeypatch, perception='lidar', lidar_source=source, **overrides)
-    (node,) = [n for n in nodes if n._Node__node_name == 'lidar_cone_detector']
-    assert node.node_package == package
-    assert node.node_executable == executable
-    assert not node._Node__remappings
-    py_context, py_nodes = _launch(monkeypatch, perception='lidar', lidar_source=source,
-                                   detector_impl='python')
-    (python,) = [n for n in py_nodes if n._Node__node_name == 'lidar_cone_detector']
-    assert (evaluate_parameters(context, node._Node__parameters)
-            == evaluate_parameters(py_context, python._Node__parameters))
-
-
-@pytest.mark.parametrize('perception', ['sim', 'lidar'])
-@pytest.mark.parametrize('impl, executable', [
-    (None, 'track_builder_cpp'), ('python', 'track_builder'), ('cpp', 'track_builder_cpp')])
-def test_track_builder_impl_swaps_only_the_executable(monkeypatch, perception, impl, executable):
-    overrides = {'track_builder_impl': impl} if impl else {}
-    context, nodes = _launch(monkeypatch, perception=perception, **overrides)
-    (node,) = [n for n in nodes if n.node_package == 'lhr_track_builder']
-    assert node.node_executable == executable
-    assert node._Node__node_name == 'track_builder'
-    py_context, py_nodes = _launch(monkeypatch, perception=perception,
-                                   track_builder_impl='python')
-    (python,) = [n for n in py_nodes if n.node_package == 'lhr_track_builder']
-    assert (evaluate_parameters(context, node._Node__parameters)
-            == evaluate_parameters(py_context, python._Node__parameters))
 
 
 def _remap_text(node):
@@ -256,20 +224,59 @@ def _remap_text(node):
             for rule in node._Node__remappings]
 
 
-@pytest.mark.parametrize('impl, executable', [
-    (None, 'pursuit_node_cpp'), ('python', 'pursuit_node'), ('cpp', 'pursuit_node_cpp')])
+def _start_launched(context, node):
+    """Start a launched component on its own parameters and remaps."""
+    (params,) = evaluate_parameters(context, node._Node__parameters)
+    started = component.start(node.node_package, params, remappings=_remap_text(node))
+    # The launch file's name replaces the component's own, so they must match.
+    assert started.name == f'/{node._Node__node_name}'
+    return started
+
+
+@pytest.mark.parametrize('source', ['gazebo', 'mid360'])
+def test_detector_starts_on_its_launch_parameters(monkeypatch, source):
+    # test_detector_parameters checks that perception sim starts no detector.
+    context, nodes = _launch(monkeypatch, perception='lidar', lidar_source=source)
+    (node,) = [n for n in nodes if n._Node__node_name == 'lidar_cone_detector']
+    assert node.node_package == 'lhr_lidar_cone_detector'
+    assert node.node_executable == 'lidar_cone_detector_cpp'
+    assert not node._Node__remappings
+    started = _start_launched(context, node)
+    assert started.parameters['trace_replay_lineage'] is False
+    assert '/lhr/sensor/cones_detected' in started.publishers
+
+
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
-def test_pursuit_impl_swaps_only_the_executable(monkeypatch, perception, impl, executable):
-    overrides = {'pursuit_impl': impl} if impl else {}
-    context, nodes = _launch(monkeypatch, perception=perception, fault='cmd_nan', **overrides)
+def test_track_builder_starts_on_its_launch_parameters(monkeypatch, perception):
+    context, nodes = _launch(monkeypatch, perception=perception)
+    (node,) = [n for n in nodes if n.node_package == 'lhr_track_builder']
+    assert node.node_executable == 'track_builder_cpp'
+    assert node._Node__node_name == 'track_builder'
+    started = _start_launched(context, node)
+    assert started.parameters['trace_replay_lineage'] is False
+    assert started.parameters['pairing_strategy'] == 'boundary'
+    assert '/lhr/sensor/cones_detected' in started.subscriptions
+
+
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+def test_pursuit_starts_on_its_launch_parameters(monkeypatch, perception):
+    context, nodes = _launch(monkeypatch, perception=perception, fault='cmd_nan')
     (node,) = [n for n in nodes if n.node_package == 'lhr_control']
-    assert node.node_executable == executable
+    assert node.node_executable == 'pursuit_node_cpp'
     assert node._Node__node_name == 'pure_pursuit'
-    py_context, py_nodes = _launch(
-        monkeypatch, perception=perception, fault='cmd_nan', pursuit_impl='python')
-    (python,) = [n for n in py_nodes if n.node_package == 'lhr_control']
-    assert (evaluate_parameters(context, node._Node__parameters)
-            == evaluate_parameters(py_context, python._Node__parameters))
-    remaps = _remap_text(node)
-    assert remaps == _remap_text(python)
-    assert ('/lhr/vehicle/cmd', '/lhr/vehicle/cmd_raw') in remaps
+    assert ('/lhr/vehicle/cmd', '/lhr/vehicle/cmd_raw') in _remap_text(node)
+    started = _start_launched(context, node)
+    assert started.parameters['trace_replay_lineage'] is False
+    # The fault injector sits between the controller and the car.
+    assert '/lhr/vehicle/cmd_raw' in started.publishers
+    assert '/lhr/vehicle/cmd' not in started.publishers
+
+
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+@pytest.mark.parametrize('enabled', ['true', 'false'])
+def test_replay_trace_reaches_track_builder_and_pursuit(monkeypatch, perception, enabled):
+    context, nodes = _launch(monkeypatch, perception=perception, trace_replay_lineage=enabled)
+    for package in ('lhr_track_builder', 'lhr_control'):
+        (node,) = [n for n in nodes if n.node_package == package]
+        (params,) = evaluate_parameters(context, node._Node__parameters)
+        assert params['trace_replay_lineage'] is (enabled == 'true')

@@ -1,0 +1,17 @@
+{
+  "title": "Path planning and control",
+  "menu": "Planning and control",
+  "share": {"title": "Path planning and control", "line": "29 of 29 simulated acceptance laps with no cone hit", "col": 470, "size": 58, "lane": 476},
+  "summary": "A Delaunay track builder, a robust fit for the skidpad and a pure pursuit controller that simulates its own steering to plan speed: method, ablations and 29 simulated laps on 19 courses.",
+  "abstract": "The planner gets an unordered set of cones, some with a color and some without, and the controller needs a path and a speed. The track builder triangulates the cones, keeps the edges that can be gates and chains their midpoints. Rules on the direction of each cone pair keep the path in the lane on the FSG and FSI layouts with no cone colors, where a chain by distance and heading alone runs more than 0.9 m off the centerline at 133 of 261 places. For the skidpad, whose lanes cross, a robust fit places the known figure on the cones to within 5 cm. The controller is pure pursuit with a lookahead that shrinks with curvature. It plans speed by driving a kinematic copy of the car along the path with its own steering law on every tick, which cut the peak lateral acceleration in a hairpin at 8 m/s from 7.6 to 3.3 m/s². Over 29 acceptance laps in Gazebo, 8.9 km in all, the median distance from the centerline is 3.7 cm.",
+  "results": [["3.7 cm", "median distance from the centerline over 29 simulated laps, 8.9 km"], ["0 of 261", "places on the FSG and FSI layouts where a path without cone colors strays by 0.9 m. Before: 133"], ["3.3 m/s²", "peak lateral acceleration in a hairpin at 8 m/s in simulation. Before: 7.6 m/s²"], ["29 of 29", "acceptance laps on 19 simulated courses with no cone hit"], ["0.44 ms", "median tick of the track builder on the computer of the car"]],
+  "code": [["lhr_track_builder", "autonomy/ros2/src/lhr_track_builder"], ["lhr_control", "autonomy/ros2/src/lhr_control"], ["lhr_skidpad_planner", "autonomy/ros2/src/lhr_skidpad_planner"], ["lhr_mission_manager", "autonomy/ros2/src/lhr_mission_manager"], ["Extreme course campaign", "autonomy/testing/2026-11-19-extreme-hil"], ["Skidpad campaign", "autonomy/testing/2026-11-29-skidpad-hil"]],
+  "refs": {
+    "barber1996": "C. B. Barber, D. P. Dobkin, H. Huhdanpaa. The Quickhull Algorithm for Convex Hulls. ACM Transactions on Mathematical Software 22(4), 469-483, 1996. https://doi.org/10.1145/235815.235821",
+    "coulter1992": "R. C. Coulter. Implementation of the Pure Pursuit Path Tracking Algorithm. Technical report CMU-RI-TR-92-01, Carnegie Mellon University, 1992. https://www.ri.cmu.edu/publications/implementation-of-the-pure-pursuit-path-tracking-algorithm/",
+    "kabzan2020": "J. Kabzan et al. AMZ Driverless: The Full Autonomous Racing System. Journal of Field Robotics 37(7), 1267-1294, 2020. https://doi.org/10.1002/rob.21977",
+    "paden2016": "B. Paden, M. Čáp, S. Z. Yong, D. Yershov, E. Frazzoli. A Survey of Motion Planning and Control Techniques for Self-Driving Urban Vehicles. IEEE Transactions on Intelligent Vehicles 1(1), 33-55, 2016. https://doi.org/10.1109/TIV.2016.2578706",
+    "charbonnier1997": "P. Charbonnier, L. Blanc-Féraud, G. Aubert, M. Barlaud. Deterministic Edge-Preserving Regularization in Computed Imaging. IEEE Transactions on Image Processing 6(2), 298-311, 1997. https://doi.org/10.1109/83.551699",
+    "fssim": "AMZ Racing. FSSIM, a vehicle simulator for Formula Student Driverless, with the FSG and FSI layouts. https://github.com/AMZ-Racing/fssim"
+  }
+}

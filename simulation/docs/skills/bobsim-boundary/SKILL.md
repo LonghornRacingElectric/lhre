@@ -12,9 +12,11 @@ BobSim only through imports and `make` targets.
 
 ## Rules
 
-1. **Do not edit `simulation/bobsim/`.** Nothing lhre runs writes into
-   it: `make car` hands BobSim our car and an output folder. Before you
-   commit, this command must print nothing:
+1. **Do not edit `simulation/bobsim/`.** `make car` hands BobSim our car
+   and an output folder, and it fails a target that writes into
+   `bobsim/`. `make bobsim T=...` runs BobSim as is, so it can leave
+   ignored outputs in the checkout. Those files do not change a
+   `make car` run. Before you commit, this command must print nothing:
    `git -C simulation/bobsim status --short`.
 2. **Import BobSim. Do not copy it.** BobSim is GPL-3.0 and lhre is MIT.
    Every use of BobSim in lhre is an `import`. Do not paste BobSim code,
@@ -62,8 +64,8 @@ BobSim only through imports and `make` targets.
 7. **Keep one vehicle file.** The vehicle is `vehicle/vehicle.yml`. A
    study reads it from `BOBSIM_VEHICLE`. To test a change, change the
    value in memory or in a copy under `OUT_DIR`. `make bobsim T=...`
-   targets read `simulation/bobsim/vehicle.yml` until BobSim reads
-   `BOBSIM_VEHICLE`. To run one on our car, use `make car T=...`. See
+   empties `BOBSIM_VEHICLE`, so it runs BobSim's own car. To run a BobSim
+   target on our car, use `make car T=...`. See
    [bobsim.md](../../bobsim.md#our-vehicle-and-bobsim).
 8. **Run BobSim through `make`.** Run each `make` target from
    `simulation/`. Every target runs in Docker. Do not run BobSim with a

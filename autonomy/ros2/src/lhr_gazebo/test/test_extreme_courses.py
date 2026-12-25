@@ -11,7 +11,6 @@ from launch import LaunchContext
 from lhr_metrics.course import CourseEnvelope
 from lhr_metrics.reference import (
     CircuitProgress, paired_centerline, ReferenceTrack, world_geometry)
-from lhr_track_builder.track_builder_node import TrackBuilder
 from lhr_trackgen.extreme_autocross import generate_extreme_track, SCENARIOS
 from lhr_trackgen.publish_cones import ConePublisher, GENERATORS, pairing_width_m
 from lhr_trackgen.rules_autocross import check_envelope
@@ -75,7 +74,7 @@ def test_fixed_style_reaches_both_perception_branches(monkeypatch, name, percept
     builder = _params(context, nodes, 'track_builder_cpp')
     width = pairing_width_m(name)
     assert builder['track_width'] == width
-    assert _start(TrackBuilder, builder, ['track_width'])['track_width'] == width
+    assert _start('lhr_track_builder', builder, ['track_width'])['track_width'] == width
     assert _params(context, nodes, 'metrics_node')['track_style'] == name
     if perception == 'sim':
         params = _params(context, nodes, 'publish_cones')

@@ -12,11 +12,13 @@ import os
 import subprocess
 import tempfile
 
+from builtin_interfaces.msg import Time
 from lhr_cpp import bags, timing
 import pytest
 from rclpy.qos import (
     DurabilityPolicy, LivelinessPolicy, qos_check_compatible, QoSCompatibility, QoSProfile,
     ReliabilityPolicy)
+from rosgraph_msgs.msg import Clock
 from std_msgs.msg import Float64
 
 MS = 1_000_000
@@ -34,40 +36,38 @@ class FakeClock:
 
 
 class _Costly:
-    def __init__(self, clock, cost_ns, name, calls):
-        self.clock, self.cost, self.name, self.calls = clock, cost_ns, name, calls
+    def __init__(self, clock, cost_ns, calls):
+        self.clock, self.cost, self.calls = clock, cost_ns, calls
 
     def feed(self, name, data, stamp_ns):
-        self.calls.append((self.name, 'feed', stamp_ns))
-        data.append(self.name)
+        self.calls.append(('feed', stamp_ns))
+        data.append('fed')
         self.clock.now += self.cost
         return None
 
     def tick(self, stamp_ns):
-        self.calls.append((self.name, 'tick', stamp_ns))
+        self.calls.append(('tick', stamp_ns))
         self.clock.now += self.cost // 10
         return None
 
 
 class Costly:
-    """Python costs 500 us a message and C++ 100 us; ticks a tenth of that."""
+    """The core costs 100 us a message, unless told otherwise, and a tenth of that a tick."""
 
     inputs = {'value': '/value'}
 
-    def __init__(self, clock, tick_period_ns=None):
+    def __init__(self, clock, tick_period_ns=None, cost_ns=100 * US):
         self.clock = clock
+        self.cost_ns = cost_ns
         self.tick_period_ns = tick_period_ns
         self.calls = []
 
     def decode(self, name, msg):
-        # A list each implementation appends to, to show each gets its own copy.
+        # A list the core appends to, to show each call gets its own copy.
         return [msg.data]
 
-    def python(self):
-        return _Costly(self.clock, 500 * US, 'python', self.calls)
-
-    def cpp(self):
-        return _Costly(self.clock, 100 * US, 'cpp', self.calls)
+    def core(self):
+        return _Costly(self.clock, self.cost_ns, self.calls)
 
 
 def _bag(path, count, topic='/value'):
@@ -121,23 +121,13 @@ def test_clock_state_off_a_jetson_is_unknown_not_stock():
 def test_core_mode_times_each_call_and_drops_the_warm_up(tmp_path):
     clock = FakeClock()
     adapter = Costly(clock)
-    samples, messages = timing.time_cores(adapter, [_bag(tmp_path / 'b', 10)], repeats=3,
-                                          clock=clock, cpu_clock=clock)
+    samples, messages = timing.time_core(adapter, [_bag(tmp_path / 'b', 10)], repeats=3,
+                                         clock=clock, cpu_clock=clock)
     assert messages == 10
-    assert samples['python']['value']['wall'] == [500 * US] * 30
-    assert samples['cpp']['value']['wall'] == [100 * US] * 30
-    assert samples['cpp']['value']['cpu'] == [100 * US] * 30
-    # Four passes ran (one warm-up), each implementation once per message.
-    assert len(adapter.calls) == 2 * 10 * 4
-
-
-def test_core_mode_alternates_which_goes_first(tmp_path):
-    clock = FakeClock()
-    adapter = Costly(clock)
-    timing.time_cores(adapter, [_bag(tmp_path / 'b', 4)], repeats=1, clock=clock,
-                      cpu_clock=clock)
-    first_pass = [name for name, _, _ in adapter.calls[:8]]
-    assert first_pass == ['python', 'cpp', 'cpp', 'python', 'python', 'cpp', 'cpp', 'python']
+    assert samples['value']['wall'] == [100 * US] * 30
+    assert samples['value']['cpu'] == [100 * US] * 30
+    # Four passes ran (one warm-up), each with one call per message.
+    assert len(adapter.calls) == 10 * 4
 
 
 def test_core_mode_gives_each_call_its_own_input(tmp_path):
@@ -150,28 +140,27 @@ def test_core_mode_gives_each_call_its_own_input(tmp_path):
             seen.append(data)
             return data
 
-    timing.time_cores(Recording(clock), [_bag(tmp_path / 'b', 3)], repeats=2, clock=clock,
-                      cpu_clock=clock)
-    # The implementations appended to copies; the decoded inputs are untouched.
+    timing.time_core(Recording(clock), [_bag(tmp_path / 'b', 3)], repeats=2, clock=clock,
+                     cpu_clock=clock)
+    # The core appended to copies; the decoded inputs are untouched.
     assert all(len(data) == 1 for data in seen)
 
 
 def test_core_mode_times_timer_ticks_as_their_own_source(tmp_path):
     clock = FakeClock()
     adapter = Costly(clock, tick_period_ns=100 * MS)
-    samples, _ = timing.time_cores(adapter, [_bag(tmp_path / 'b', 10)], repeats=1,
-                                   clock=clock, cpu_clock=clock)
+    samples, _ = timing.time_core(adapter, [_bag(tmp_path / 'b', 10)], repeats=1,
+                                  clock=clock, cpu_clock=clock)
     # Messages every 50 ms for 450 ms: ticks at 100, 200, 300 and 400 ms.
-    assert samples['python']['tick']['wall'] == [50 * US] * 4
-    assert samples['cpp']['tick']['wall'] == [10 * US] * 4
+    assert samples['tick']['wall'] == [10 * US] * 4
 
 
 def test_core_mode_limit_spans_bags(tmp_path):
     clock = FakeClock()
     bag_paths = [_bag(tmp_path / 'a', 5), _bag(tmp_path / 'b', 5)]
-    samples, messages = timing.time_cores(Costly(clock), bag_paths, repeats=1, limit=7,
-                                          clock=clock, cpu_clock=clock)
-    assert messages == 7 and len(samples['cpp']['value']['wall']) == 7
+    samples, messages = timing.time_core(Costly(clock), bag_paths, repeats=1, limit=7,
+                                         clock=clock, cpu_clock=clock)
+    assert messages == 7 and len(samples['value']['wall']) == 7
 
 
 def test_core_mode_leaves_out_messages_the_decoder_refuses(tmp_path):
@@ -182,9 +171,9 @@ def test_core_mode_leaves_out_messages_the_decoder_refuses(tmp_path):
             return super().decode(name, msg)
 
     clock = FakeClock()
-    samples, messages = timing.time_cores(Picky(clock), [_bag(tmp_path / 'b', 6)], repeats=2,
-                                          clock=clock, cpu_clock=clock)
-    assert messages == 6 and len(samples['python']['value']['wall']) == 3 * 2
+    samples, messages = timing.time_core(Picky(clock), [_bag(tmp_path / 'b', 6)], repeats=2,
+                                         clock=clock, cpu_clock=clock)
+    assert messages == 6 and len(samples['value']['wall']) == 3 * 2
 
 
 @pytest.mark.parametrize('durability', [DurabilityPolicy.VOLATILE,
@@ -208,18 +197,28 @@ def test_node_mode_cleans_up_when_the_node_cannot_start(tmp_path, monkeypatch):
     assert list(tmp_path.glob('lhr-timing-*.log')) == []
 
 
+STOCK = {'clocks': 'stock (power mode 0000)', 'power_mode': 'MAXN', 'stock': True}
+
+
 def test_core_report_gives_percentiles_and_speedup(tmp_path):
-    clock = FakeClock()
-    samples, messages = timing.time_cores(Costly(clock), [_bag(tmp_path / 'b', 10)],
-                                          repeats=2, clock=clock, cpu_clock=clock)
-    clocks = {'clocks': 'stock (power mode 0000)', 'power_mode': 'MAXN', 'stock': True}
-    report = timing.core_report(samples, messages, 2, ['b'], clocks)
-    value = report['sources']['value']
-    assert value['python']['p50_us'] == 500.0 and value['cpp']['p99_us'] == 100.0
-    assert value['cpp']['cpu_mean_us'] == 100.0 and value['speedup_p50'] == 5.0
-    text = timing.summary(report)
+    bag = _bag(tmp_path / 'b', 10)
+
+    def report(cost_ns, baseline=None):
+        clock = FakeClock()
+        samples, messages = timing.time_core(Costly(clock, cost_ns=cost_ns), [bag], repeats=2,
+                                             clock=clock, cpu_clock=clock)
+        return timing.core_report(samples, messages, 2, ['b'], STOCK, baseline)
+
+    before = report(500 * US)
+    after = report(100 * US, before)
+    assert before['sources']['value']['p50_us'] == 500.0
+    value = after['sources']['value']
+    assert value['p99_us'] == 100.0
+    assert value['cpu_mean_us'] == 100.0 and value['speedup_p50'] == 5.0
+    text = timing.summary(after)
     assert 'clocks stock (power mode 0000), power mode MAXN' in text
-    assert 'C++ is 5.0x faster at p50' in text and 'not stock' not in text
+    assert '5.0x faster than the baseline at p50' in text and 'not stock' not in text
+    assert 'baseline' not in timing.summary(before)
 
 
 # node mode pieces
@@ -273,6 +272,41 @@ def test_replay_offsets_follow_record_time_at_the_rate():
         timing.replay_offsets(stamps, 0.0)
 
 
+def _sim_bag(path, events):
+    """Write a sim at a tenth of real time: ('clock', ms) and ('value', ms) in order."""
+    messages = []
+    for name, sim_ms in events:
+        message = Float64(data=float(sim_ms))
+        if name == 'clock':
+            message = Clock(clock=Time(sec=sim_ms // 1000, nanosec=sim_ms % 1000 * MS))
+        messages.append((f'/{name}', message, 10**15 + 10 * sim_ms * MS))
+    bags.write_messages(path, messages)
+    return path
+
+
+def test_sim_time_replay_follows_the_bag_clock_and_thins_it(tmp_path):
+    bag = _sim_bag(tmp_path / 'b', [
+        ('value', 10_000), *[('clock', ms) for ms in range(10_000, 10_026)], ('value', 10_026),
+        ('clock', 10_027), ('clock', 10_040)])
+    _, messages = bags.read_raw(bag, ['/value', '/clock'])
+    replay = [(topic, stamp // MS) for topic, _, stamp in timing.on_sim_time(messages)]
+    assert replay == [
+        # The value before the first clock goes out with it.
+        ('/clock', 10_000), ('/value', 10_000), ('/clock', 10_010), ('/clock', 10_020),
+        # The node's clock is current when a value arrives.
+        ('/clock', 10_025), ('/value', 10_025), ('/clock', 10_040)]
+    stamps = [stamp for _, _, stamp in timing.on_sim_time(messages)]
+    # The bag took 0.4 s to record 0.04 s of sim. The replay takes 0.04 s.
+    assert timing.replay_offsets(stamps, 1.0)[-1] == pytest.approx(0.04)
+
+
+def test_sim_time_replay_needs_a_clock(tmp_path):
+    bag = _sim_bag(tmp_path / 'b', [('value', 10)])
+    _, messages = bags.read_raw(bag, ['/value'])
+    with pytest.raises(ValueError, match='/clock'):
+        timing.on_sim_time(messages)
+
+
 def test_resolve_executable_finds_installed_ones_only():
     assert timing.resolve_executable('lhr_cpp/parity').name == 'parity'
     for spec in ('lhr_cpp', 'no_such_package_here/x', 'lhr_cpp/no_such_executable'):
@@ -281,40 +315,38 @@ def test_resolve_executable_finds_installed_ones_only():
 
 
 def test_node_report_totals_bags_and_subtracts_idle():
-    runs = {
-        'python': [timing.NodeRun(100, 100, 10.0, 1.2, 0.2, 80.0),
-                   timing.NodeRun(100, 90, 10.0, 1.3, 0.3, 90.0)],
-        'cpp': [timing.NodeRun(100, 100, 10.0, 0.15, 0.05, 20.0),
-                timing.NodeRun(100, 100, 10.0, 0.15, 0.05, 21.0)]}
     clocks = {'clocks': 'full (power mode 0000)', 'power_mode': 'MAXN', 'stock': False}
-    report = timing.node_report(runs, ['a', 'b'], '/count', 1.0, clocks)
-    python, cpp = report['implementations']['python'], report['implementations']['cpp']
-    assert python['busy_cpu_ms_per_input'] == pytest.approx(10.0)
-    assert python['kept'] == pytest.approx(0.95) and python['peak_rss_mb'] == 90.0
-    assert cpp['busy_cpu_ms_per_input'] == pytest.approx(1.0)
-    assert report['cpu_ratio'] == pytest.approx(10.0)
-    text = timing.summary(report)
-    assert 'kept 190/200 (95%)' in text and 'C++ uses 10.0x less CPU per input' in text
-    assert 'not stock' in text
+    before = timing.node_report([timing.NodeRun(100, 100, 10.0, 1.2, 0.2, 80.0),
+                                 timing.NodeRun(100, 90, 10.0, 1.3, 0.3, 90.0)],
+                                ['a', 'b'], '/count', 1.0, clocks)
+    after = timing.node_report([timing.NodeRun(100, 100, 10.0, 0.15, 0.05, 20.0),
+                                timing.NodeRun(100, 100, 10.0, 0.15, 0.05, 21.0)],
+                               ['a', 'b'], '/count', 1.0, clocks, before)
+    assert before['node']['busy_cpu_ms_per_input'] == pytest.approx(10.0)
+    assert before['node']['kept'] == pytest.approx(0.95)
+    assert before['node']['peak_rss_mb'] == 90.0
+    assert after['node']['busy_cpu_ms_per_input'] == pytest.approx(1.0)
+    assert after['node']['cpu_ratio'] == pytest.approx(10.0)
+    assert 'kept 190/200 (95%)' in timing.summary(before)
+    text = timing.summary(after)
+    assert '10.0x less CPU per input than the baseline' in text and 'not stock' in text
 
 
-def test_a_slower_port_reads_as_slower():
-    report = {'mode': 'core', 'messages': 1, 'repeats': 1, 'bags': ['b'],
-              'clock_state': {'clocks': 'stock', 'power_mode': 'MAXN', 'stock': True},
+def test_a_slower_change_reads_as_slower():
+    report = {'mode': 'core', 'messages': 1, 'repeats': 1, 'bags': ['b'], 'clock_state': STOCK,
               'sources': {'points': {'speedup_p50': 0.25}}}
-    assert 'C++ is 4.0x SLOWER at p50' in timing.summary(report)
-    runs = {'python': [timing.NodeRun(10, 10, 1.0, 0.1, 0.0)],
-            'cpp': [timing.NodeRun(10, 10, 1.0, 0.5, 0.0)]}
-    node = timing.node_report(runs, ['b'], '/count', 1.0, report['clock_state'])
-    assert 'C++ uses 5.0x MORE CPU per input' in timing.summary(node)
+    assert '4.0x SLOWER than the baseline at p50' in timing.summary(report)
+    before = timing.node_report([timing.NodeRun(10, 10, 1.0, 0.1, 0.0)], ['b'], '/count', 1.0,
+                                STOCK)
+    after = timing.node_report([timing.NodeRun(10, 10, 1.0, 0.5, 0.0)], ['b'], '/count', 1.0,
+                               STOCK, before)
+    assert '5.0x MORE CPU per input than the baseline' in timing.summary(after)
 
 
 def test_node_report_without_an_output_counts_inputs_only():
-    runs = {'python': [timing.NodeRun(50, 0, 5.0, 0.5, 0.0)],
-            'cpp': [timing.NodeRun(50, 0, 5.0, 0.1, 0.0)]}
     clocks = {'clocks': 'unknown', 'power_mode': 'unknown', 'stock': False}
-    report = timing.node_report(runs, ['a'], None, 1.0, clocks)
-    assert report['implementations']['python']['kept'] is None
+    report = timing.node_report([timing.NodeRun(50, 0, 5.0, 0.5, 0.0)], ['a'], None, 1.0, clocks)
+    assert report['node']['kept'] is None
     assert '50 inputs' in timing.summary(report)
 
 
@@ -327,8 +359,7 @@ def test_idle_cpu_never_makes_busy_cpu_negative():
 
 @pytest.fixture
 def stock(monkeypatch):
-    monkeypatch.setattr(timing, 'clock_state', lambda: {
-        'clocks': 'stock (power mode 0000)', 'power_mode': 'MAXN', 'stock': True})
+    monkeypatch.setattr(timing, 'clock_state', lambda: STOCK)
 
 
 def test_core_command_line_prints_and_writes_a_report(tmp_path, capsys, stock):
@@ -340,14 +371,51 @@ def test_core_command_line_prints_and_writes_a_report(tmp_path, capsys, stock):
     text = capsys.readouterr().out
     assert text.startswith('core timing: 5 messages x 2 passes')
     report = json.loads(out.read_text())
-    assert report['sources']['value']['python']['n'] == 10
+    assert report['sources']['value']['n'] == 10
     assert report['clock_state']['stock'] is True
 
 
-def test_node_command_line_passes_what_follows_the_separator_to_the_nodes():
-    args = timing._parse_args(['node', '--python', 'p/a', '--cpp', 'p/b', '--bag', 'x',
-                               '--input', '/points', '--', '-r', 'points:=/points'])
+def test_command_line_compares_with_an_earlier_report(tmp_path, capsys, monkeypatch, stock):
+    bag = _bag(tmp_path / 'b', 5)
+    before = tmp_path / 'before.json'
+    command = ['core', '--adapter', 'parity_fakes:Doubling', '--bag', str(bag)]
+    assert timing.main([*command, '--report', str(before)]) == 0
+    assert 'baseline' not in capsys.readouterr().out
+    assert timing.main([*command, '--baseline', str(before)]) == 0
+    assert 'than the baseline at p50' in capsys.readouterr().out
+    # Pinned and stock runs, and the two modes, say nothing about each other.
+    monkeypatch.setattr(timing, 'clock_state', lambda: {**STOCK, 'stock': False})
+    assert timing.main([*command, '--baseline', str(before)]) == 2
+    assert 'not comparable' in capsys.readouterr().err
+    with pytest.raises(ValueError, match='not a report of node mode'):
+        timing.load_baseline(before, 'node', STOCK)
+
+
+def test_node_command_line_passes_what_follows_the_separator_to_the_node():
+    args = timing._parse_args(['node', '--node', 'p/a', '--bag', 'x', '--input', '/points',
+                               '--', '-r', 'points:=/points'])
     assert args.node_args == ['-r', 'points:=/points'] and args.input == ['/points']
+    assert args.sim_time is False
+
+
+def test_sim_time_reaches_the_node_and_the_replay(tmp_path, monkeypatch, stock):
+    calls = []
+
+    def fake_time_node(command, bag, inputs, output, rate, sim_time):
+        calls.append((command[1:], inputs, sim_time))
+        return timing.NodeRun(1, 1, 1.0, 0.1, 0.0)
+
+    monkeypatch.setattr(timing, 'time_node', fake_time_node)
+    monkeypatch.setattr(timing, 'resolve_executable', lambda spec: spec)
+    command = ['node', '--node', 'p/a', '--bag', 'x', '--input', '/points']
+    assert timing.main([*command, '--sim-time', '--', '-r', 'points:=/points']) == 0
+    use_sim_time = ['--ros-args', '-p', 'use_sim_time:=true', '-r', 'points:=/points']
+    assert calls == [(use_sim_time, ['/points'], True)]
+    del calls[:]
+    assert timing.main(command) == 0
+    assert calls == [(['--ros-args'], ['/points'], False)]
+    # The replay sends /clock itself, so an input would send it twice.
+    assert timing.main([*command, '--input', '/clock', '--sim-time']) == 2
 
 
 def test_command_line_errors_exit_2_before_starting_anything(tmp_path, capsys, stock):
@@ -355,8 +423,8 @@ def test_command_line_errors_exit_2_before_starting_anything(tmp_path, capsys, s
     assert timing.main(['core', '--adapter', 'parity_fakes', '--bag', str(bag)]) == 2
     assert timing.main(['core', '--adapter', 'parity_fakes:Doubling', '--bag', str(bag),
                         '--repeats', '0']) == 2
-    assert timing.main(['node', '--python', 'lhr_cpp/nope', '--cpp', 'lhr_cpp/parity',
-                        '--bag', str(bag), '--input', '/value']) == 2
+    assert timing.main(['node', '--node', 'lhr_cpp/nope', '--bag', str(bag),
+                        '--input', '/value']) == 2
     assert timing.main(['core', '--adapter', 'parity_fakes:Doubling',
                         '--bag', str(tmp_path / 'no_such_bag.mcap')]) == 2
     assert capsys.readouterr().err.count('timing:') == 4

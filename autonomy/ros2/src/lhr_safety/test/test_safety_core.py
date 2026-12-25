@@ -2,14 +2,11 @@
 safety_core's glue: mission state, arming, the geofence anchor, reset, status.
 
 The checks and the latch have their own tests; these cover what the core
-adds between them. test_safety_core.cpp runs the same cases on the C++ core
-under the same names (#380). Every name the cases use from the package is
-imported here and looked up when a case runs, so a test can rerun them on
-the C++ binding by swapping these names.
+adds between them. test_safety_core.cpp runs the same cases in C++ under the
+same names.
 """
 
-from lhr_safety.monitors import Fault, SafetyConfig
-from lhr_safety.safety_core import SafetyCore, status_fields
+from lhr_safety_core import Fault, SafetyConfig, SafetyCore, status_fields
 import pytest
 
 WHEELBASE = 1.5494
@@ -40,6 +37,7 @@ def _feed(core, t, x=0.0, y=0.0, cone_map=True):
     if cone_map:
         m.on_cone_map(t, t)
     m.on_command(t, 0.0)
+    m.on_path(t)
     m.on_steering(t, 0.0)
     m.on_odom(t, x, y, 5.0, 0.0, 0.0, 0.01, 0.01)
     m.on_imu(t, 0.0)
@@ -129,6 +127,31 @@ def test_the_geofence_is_anchored_where_the_car_arms(arming_state):
     assert tick.decision.newly_tripped and core.latch.tripped == Fault.GEOFENCE
 
 
+def test_the_fence_comes_back_when_the_car_arms_again_between_two_ticks():
+    # #614: no tick sees the OFF, so the latch sees no new arming. The fence
+    # of the first arming is gone, and the second one must bring its own.
+    core = _core()
+    radius = _config().geofence_radius_m
+    assert _step(core, 0.05, 'DRIVING').decision.newly_armed
+    core.on_mission_status(0.06, 'OFF')
+    tick = _step(core, 0.1, 'DRIVING', x=10.0)
+    assert not tick.decision.newly_armed and tick.live == Fault.NONE
+    assert _step(core, 0.15, 'DRIVING', x=9.0 + radius).live == Fault.NONE
+    assert _step(core, 0.2, 'DRIVING', x=11.0 + radius).live == Fault.GEOFENCE
+
+
+def test_a_car_that_is_armed_before_its_first_pose_gets_a_fence():
+    # #614: safety_node starts while the mission is DRIVING, and its first
+    # tick comes before the first odometry.
+    core = _core()
+    radius = _config().geofence_radius_m
+    core.on_mission_status(0.01, 'DRIVING')
+    assert core.tick(0.05).decision.newly_armed
+    assert _step(core, 0.1, 'DRIVING', x=500.0).live == Fault.NONE
+    assert _step(core, 0.15, 'DRIVING', x=499.0 + radius).live == Fault.NONE
+    assert _step(core, 0.2, 'DRIVING', x=501.0 + radius).live == Fault.GEOFENCE
+
+
 @pytest.mark.parametrize('tripped', [False, True])
 def test_after_an_e_stop_a_tow_and_a_reset_the_car_arms_where_it_stands(tripped):
     # #395: armed at the origin, e-stopped (from the pit, or by a trip
@@ -150,7 +173,7 @@ def test_after_an_e_stop_a_tow_and_a_reset_the_car_arms_where_it_stands(tripped)
     tick = _step(core, t, 'OFF', x=400.0)
     assert tick.live == Fault.NONE and not tick.decision.emergency
     assert tick.decision.heartbeat is not None
-    # The arming tick checks before it anchors, and finds no fence to be outside.
+    # The status that arms the car centres the fence where it stands.
     t += 0.05
     tick = _step(core, t, 'READY', x=400.0)
     assert tick.decision.newly_armed and tick.live == Fault.NONE
@@ -234,6 +257,16 @@ def test_the_counter_counts_heartbeats():
     tick = _step(core, 0.25, 'OFF')
     assert tick.decision.heartbeat == 4 and tick.counter == 4
     assert core.latch.counter == 4
+
+
+def test_a_step_of_the_stamp_clock_trips():
+    core = _core()
+    _step(core, 0.05, 'DRIVING')
+    assert core.tick(0.1, stamp=1000.1).live == Fault.CLOCK_STEP
+    # One clock for both cannot step against itself.
+    core = _core()
+    _step(core, 0.05, 'DRIVING')
+    assert core.tick(0.1).live == Fault.NONE
 
 
 def test_status_fields_when_healthy():

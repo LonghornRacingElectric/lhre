@@ -1,0 +1,5 @@
+dist/
+node_modules/
+# The clips are files of a GitHub release. See videos.py.
+*.mp4
+*.part

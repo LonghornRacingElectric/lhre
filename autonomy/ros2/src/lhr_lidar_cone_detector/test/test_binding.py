@@ -2,8 +2,8 @@
 
 from types import SimpleNamespace
 
+from lhr_lidar_cone_detector.config import car_box
 import lhr_lidar_cone_detector_core as core
-from lhr_perception.lidar_cone_detector import car_box
 from lhr_vehicle import load_vehicle
 import numpy as np
 import pytest
@@ -14,15 +14,17 @@ import pytest
     # Distinct values, so a swapped or dropped argument cannot match by chance.
     SimpleNamespace(wheel_radius_m=.21, body_front_x_m=2.3, half_track_m=.61, wheel_width_m=.19),
 ])
-def test_car_box_matches_python(vehicle):
-    """The shell's box comes from core.car_box; parity gives Python's box to both cores."""
-    assert core.car_box(vehicle.wheel_radius_m, vehicle.body_front_x_m, vehicle.half_track_m,
-                        vehicle.wheel_width_m) == car_box(vehicle)
+def test_car_box_covers_the_car_with_margins(vehicle):
+    """The shell and the tools take the box from core.car_box, with these margins."""
+    assert car_box(vehicle) == pytest.approx((
+        -(vehicle.wheel_radius_m + .3), vehicle.body_front_x_m + .25,
+        vehicle.half_track_m + vehicle.wheel_width_m / 2. + .12), abs=1e-12)
 
 
 def test_process_updates_map_with_transforms_and_preserves_scan_state():
     config = core.DetectorConfig()
     config.min_cluster_points = 1
+    config.min_cone_sightings = 1
     config.classify_sides = False
     detector = core.DetectorCore(config)
     sensor, vehicle = np.eye(4), np.eye(4)
@@ -30,6 +32,7 @@ def test_process_updates_map_with_transforms_and_preserves_scan_state():
     points = np.array([[4., 2., .25]], dtype=np.float32)
     assert detector.process(points, 10**9, sensor, vehicle) == 1
     assert detector.cone_map == [[5., 5., 1.]]
+    assert detector.cone_ids == [0]
     assert detector.cone_sides == [0]
     assert detector.last_scan_ns == 10**9
     assert detector.history_size() == 1
@@ -58,6 +61,18 @@ def test_process_refuses_invalid_transforms(matrix):
     with pytest.raises(ValueError):
         core.DetectorCore(core.DetectorConfig()).process(
             np.zeros((0, 3), dtype=np.float32), 1, matrix)
+
+
+@pytest.mark.parametrize('deskew', [
+    {'times': np.zeros(1)},
+    {'motion': (0, None, 1, None)},
+    {'times': np.zeros(1, dtype=np.float32), 'motion': (0, None, 1, None)},
+    {'times': np.zeros(2), 'motion': (0, None, 1, None)},
+])
+def test_process_refuses_incomplete_deskew(deskew):
+    with pytest.raises(ValueError):
+        core.DetectorCore(core.DetectorConfig()).process(
+            np.zeros((1, 3), dtype=np.float32), 1, **deskew)
 
 
 def test_stack_cluster_and_cone_checks_keep_array_values():

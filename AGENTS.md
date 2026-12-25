@@ -134,6 +134,10 @@ Every check that gates a merge is in one workflow, `ci.yml`.
 `All checks passed` is the only required check
 ([docs/ci.md](docs/ci.md), [tools/ci](tools/ci/README.md)).
 
+- Do not put an issue number in a PR title. GitHub adds the PR number to
+  the title at merge, so the commit on `main` shows two numbers. Put
+  `Closes #<issue>` in the PR description, which also closes the issue.
+  Use `Part of #<issue>` when work on the issue stays open.
 - Queue a PR with `gh pr merge <number> --squash --auto`, or click
   **Merge when ready**. Do not watch CI and then merge by hand. The merge
   queue tests the PR on top of `main`

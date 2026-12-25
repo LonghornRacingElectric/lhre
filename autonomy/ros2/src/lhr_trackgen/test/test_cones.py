@@ -5,7 +5,8 @@ from lhr_trackgen.publish_cones import ConePublisher
 import numpy as np
 import pytest
 import rclpy
-from visualization_msgs.msg import Marker
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from visualization_msgs.msg import Marker, MarkerArray
 
 
 @pytest.mark.parametrize('kind', list(CONE_SPECS))
@@ -37,5 +38,27 @@ def test_cone_marker_preserves_boundary_ids_and_ground_origin():
         assert gate.text == 'orange_large'
         assert max(point.z for point in gate.points) == .505
     finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+def test_a_late_subscriber_gets_the_track_from_one_message():
+    """A repeat of the megabytes of meshes keeps each subscriber busy."""
+    rclpy.init()
+    node = ConePublisher()
+    late = rclpy.create_node('late_subscriber')
+    try:
+        assert list(node.timers) == []
+        received = []
+        qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                         durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        late.create_subscription(MarkerArray, '/lhr/track/cones', received.append, qos)
+        for _ in range(100):
+            rclpy.spin_once(late, timeout_sec=.1)
+            if received:
+                break
+        assert len(received[0].markers) == len(node.left) + len(node.right)
+    finally:
+        late.destroy_node()
         node.destroy_node()
         rclpy.shutdown()

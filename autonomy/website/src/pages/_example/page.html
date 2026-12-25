@@ -1,0 +1,17 @@
+<section id="model" data-toc="Motion model">
+<h2>Motion model</h2>
+<aside class="side"><p>A side note sits in the margin on a wide screen. Use it for a detail that would break the argument: a unit, a rejected option, a rule number.</p></aside>
+<p>The filter has the state \(x = [p_x, p_y, \psi, v, r]^\top\) and runs at 50 Hz on ROS 2 {{cite:macenski2022}}. {{ref:eq-predict}} moves the state over one tick \(\Delta t\). The code is in {{code:autonomy/ros2/src/lhr_state_estimation/src/ekf.cpp|ekf.cpp}}.</p>
+<div class="eq" id="eq-predict">\[\hat{x}_{k|k-1} = \begin{bmatrix} p_x + v\,\Delta t \cos(\psi + \tfrac{1}{2} r \Delta t) \\ p_y + v\,\Delta t \sin(\psi + \tfrac{1}{2} r \Delta t) \\ \psi + r\,\Delta t \\ v + a_x \Delta t \\ r \end{bmatrix}, \qquad P_{k|k-1} = F P F^\top + Q\]</div>
+<h3>Update</h3>
+<p>{{ref:fig-lines}} compares two settings, {{ref:fig-dist}} shows the distribution, and {{ref:tab-noise}} lists the noise values.</p>
+<figure class="wide" id="fig-lines"><div data-chart="lines" data-alt="Position error over time for two filter settings"></div><figcaption>A wide figure may use the margin. The caption says what the reader must see, then the conditions: simulation, FSG course, 5 m/s, seed 3.</figcaption></figure>
+{{excerpt:autonomy/ros2/src/lhr_state_estimation/src/ekf.cpp:84-101|An excerpt comes straight from the repository, so it is always real code.}}
+<figure id="fig-dist"><div class="multi"><div data-chart="dist"></div><div data-chart="bars"></div></div><figcaption>Two small charts side by side.</figcaption></figure>
+<figure id="tab-noise"><figcaption>Measurement noise of each source.</figcaption><div class="scroll"><table><thead><tr><th>Source</th><th class="n">Rate (Hz)</th><th class="n">\(\sigma\)</th></tr></thead><tbody><tr><td>Wheel speed</td><td class="n">50</td><td class="n">0.10 m/s</td></tr><tr class="best"><td>IMU yaw rate</td><td class="n">200</td><td class="n">0.01 rad/s</td></tr></tbody></table></div></figure>
+</section>
+<section id="graph" data-toc="A diagram">
+<h2>A diagram</h2>
+<p>{{ref:fig-graph}} is an inline SVG with the classes of the site, so it follows the theme.</p>
+<figure class="wide" id="fig-graph"><div class="plate diagram"><svg viewBox="0 0 900 210" role="img" aria-label="Detector feeds the track builder, which feeds the controller"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="tip" d="M0 0L10 5L0 10z"/></marker></defs><rect class="box" x="10" y="60" width="210" height="84" rx="4"/><text class="th" x="28" y="96">Cone detector</text><text class="t2" x="28" y="120">10 Hz, C++</text><path class="ln" d="M220 102H335" marker-end="url(#ah)"/><text class="t2" x="236" y="90">cone map</text><rect class="box b" x="340" y="60" width="210" height="84" rx="4"/><text class="th" x="358" y="96">Track builder</text><text class="t2" x="358" y="120">5 Hz, C++</text><path class="ln" d="M550 102H665" marker-end="url(#ah)"/><text class="t2" x="580" y="90">path</text><rect class="box c" x="670" y="60" width="210" height="84" rx="4"/><text class="th" x="688" y="96">Pursuit</text><text class="t2" x="688" y="120">20 Hz, C++</text></svg></div><figcaption>A diagram with three boxes.</figcaption></figure>
+</section>

@@ -1,6 +1,5 @@
-// The C++ pursuit core for Python, with the names and arguments of
-// lhr_control/pursuit.py, so test_cpp_core.py reruns the Python tests on it
-// and the parity adapter feeds both cores the same way.
+// The pursuit core for Python: the package's Python tests and the parity
+// adapter (lhr_control.parity) run the core through it.
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
@@ -42,7 +41,7 @@ constexpr std::array<std::string_view, 16> kConfigFields{
   "max_accel",
   "max_decel"};
 
-// PursuitConfig(**fields), like the dataclass: any other name is an error.
+// PursuitConfig(**fields): any other name is an error.
 PursuitConfig make_config(const py::kwargs & kwargs)
 {
   PursuitConfig config;
@@ -57,7 +56,7 @@ PursuitConfig make_config(const py::kwargs & kwargs)
   return config;
 }
 
-// A list of (x, y) pairs, as the Python core takes them.
+// The points of a list of (x, y) pairs.
 std::vector<Point> to_points(const py::iterable & points)
 {
   std::vector<Point> path;
@@ -73,7 +72,7 @@ std::vector<Point> to_points(const py::iterable & points)
 
 PYBIND11_MODULE(lhr_control_core, m)
 {
-  m.doc() = "The C++ pursuit core: pursuit.py's API on the C++ port.";
+  m.doc() = "The pure pursuit core: steering and speed planning with no ROS.";
 
   py::class_<PursuitConfig>(m, "PursuitConfig")
     .def(py::init(&make_config))
@@ -132,6 +131,12 @@ PYBIND11_MODULE(lhr_control_core, m)
     },
     py::arg("path"), py::arg("x"), py::arg("y"), py::arg("yaw"), py::arg("lookahead"),
     py::arg("closed"));
+  m.def(
+    "remaining_distance",
+    [](const py::iterable & path, std::size_t closest, double x, double y) {
+      return lhr_control::remaining_distance(to_points(path), closest, x, y);
+    },
+    py::arg("path"), py::arg("closest"), py::arg("x"), py::arg("y"));
 
   py::class_<PursuitCore>(m, "PursuitCore")
     .def(py::init<const PursuitConfig &>(), py::arg("config"))
@@ -148,7 +153,7 @@ PYBIND11_MODULE(lhr_control_core, m)
       py::arg("points"), py::arg("stamp_ns"))
     .def(
       "odom", &PursuitCore::odom, py::arg("x"), py::arg("y"), py::arg("qx"), py::arg("qy"),
-      py::arg("qz"), py::arg("qw"))
+      py::arg("qz"), py::arg("qw"), py::arg("speed") = py::none())
     .def("mission_status", &PursuitCore::mission_status, py::arg("status"))
     .def("mission_complete", &PursuitCore::mission_complete, py::arg("complete"))
     .def("tick", &PursuitCore::tick, py::arg("stamp_ns"));

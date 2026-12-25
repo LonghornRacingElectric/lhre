@@ -12,7 +12,7 @@ import math
 from pathlib import Path
 from types import SimpleNamespace
 
-from lhr_perception.lidar_cone_detector import car_box
+from lhr_lidar_cone_detector.config import car_box
 from lhr_perception.mount_check import gravity_up
 from lhr_vehicle import load_vehicle
 import numpy as np
@@ -117,6 +117,17 @@ def test_latency_is_a_range_between_two_scans(measure, delay_ms, period_ms, p95)
     assert ' '.join(lines['latency p95 <= 150 ms']) == p95
 
 
+@pytest.mark.parametrize('lag,p95', [(0, '100 to 100 ms PASS'), (1, '200 to 200 ms FAIL')])
+def test_a_map_that_names_its_scan_has_one_latency(measure, lag, p95):
+    """The detector's scan_received tag (#417) settles which of the two scans it was."""
+    bag = _bag(measure, delay_ns=100_000_000)
+    scans = bag[measure.CLOUD]
+    bag[measure.SCAN] = [(recv, SimpleNamespace(stamp=_stamp(scans[max(0, k - lag)][0])))
+                         for k, (recv, _) in enumerate(bag[measure.MAP])]
+    _, lines = _lidar(measure, bag, {'c1': (5.0, 0.0)})
+    assert ' '.join(lines['latency p95 <= 150 ms']) == p95
+
+
 def test_a_slow_session_fails_the_maximum_latency(measure):
     """With scans 0.5 s apart and maps 0.4 s late, even the newer scan is over 300 ms."""
     _, lines = _lidar(measure, _bag(measure, scans=1300, delay_ns=400_000_000,
@@ -125,7 +136,7 @@ def test_a_slow_session_fails_the_maximum_latency(measure):
 
 
 def test_scan_stamps_off_the_host_clock_score_receive_times(measure):
-    """Without PTP the Mid-360 stamps scans from power-on, so receive times are used."""
+    """If scan stamps are on another clock, such as time since power-on, receive times are used."""
     bag = _bag(measure)
     bag[measure.CLOUD] = [(recv, stamp - T0) for recv, stamp in bag[measure.CLOUD]]
     rep, lines = _lidar(measure, bag, {'c1': (5.0, 0.0)})

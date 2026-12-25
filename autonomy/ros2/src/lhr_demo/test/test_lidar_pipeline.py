@@ -7,41 +7,27 @@ from pathlib import Path
 from geometry_msgs.msg import TransformStamped
 from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument
-from launch.utilities import normalize_to_list_of_substitutions, perform_substitutions
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
-from lhr_control.pursuit_node import PurePursuit
+from lhr_control.parity import PursuitAdapter
+from lhr_lidar_cone_detector.replay import DetectorReplay
 from lhr_lidar_sim.lidar_sim_node import yaw_pitch_roll_to_quat
 from lhr_lidar_sim.mid360 import Mid360Config
 from lhr_lidar_sim.sensor import Mid360Sensor, MountPose
-from lhr_perception.lidar_cone_detector import LidarConeDetector
-from lhr_track_builder.track_builder_node import TrackBuilder
+from lhr_track_builder.parity import TrackBuilderAdapter
+from lhr_track_builder_core import UNKNOWN
 from lhr_trackgen.publish_cones import generate_autocross_track
 from nav_msgs.msg import Odometry
 import numpy as np
 import pytest
-import rclpy
-from rclpy.parameter import Parameter
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header
-
-
-class Capture:
-    """Keep messages at a ROS topic seam for deterministic pipeline checks."""
-
-    def __init__(self):
-        self.messages = []
-
-    def publish(self, message):
-        """Capture a publication."""
-        self.messages.append(message)
 
 
 @pytest.mark.parametrize(
     'mode,cloud_only', [('sim', 'false'), ('sim', 'true'), ('lidar', 'false')])
 @pytest.mark.parametrize('classify_sides', ['false', 'true'])
-@pytest.mark.parametrize('impl', ['python', 'cpp'])
-def test_launch_selects_exactly_one_cone_source(mode, cloud_only, classify_sides, impl):
+def test_launch_selects_exactly_one_cone_source(mode, cloud_only, classify_sides):
     path = Path(__file__).parents[1] / 'launch' / 'mvs_demo.launch.py'
     spec = importlib.util.spec_from_file_location('mvs_launch', path)
     module = importlib.util.module_from_spec(spec)
@@ -49,23 +35,19 @@ def test_launch_selects_exactly_one_cone_source(mode, cloud_only, classify_sides
     description = module.generate_launch_description()
     context = LaunchContext()
     context.launch_configurations.update(
-        perception=mode, lidar=cloud_only, lidar_classify_sides=classify_sides, detector_impl=impl)
+        perception=mode, lidar=cloud_only, lidar_classify_sides=classify_sides)
     for action in description.entities:
         if isinstance(action, DeclareLaunchArgument):
             action.execute(context)
     nodes = [action for action in description.entities if isinstance(action, Node)]
     active = {
-        perform_substitutions(context, normalize_to_list_of_substitutions(
-            node.node_executable)): node
+        node.node_executable: node
         for node in nodes if node.condition is None or node.condition.evaluate(context)
     }
     assert ('sensor_sim' in active) == (mode == 'sim')
-    detector = 'lidar_cone_detector_cpp' if impl == 'cpp' else 'lidar_cone_detector'
-    assert (detector in active) == (mode == 'lidar')
+    assert ('lidar_cone_detector_cpp' in active) == (mode == 'lidar')
     assert ('lidar_sim' in active) == (mode == 'lidar' or cloud_only == 'true')
-    # track_builder_impl picks the executable with a substitution, so find the node by package.
-    (builder,) = [n for n in active.values() if n.node_package == 'lhr_track_builder']
-    params = evaluate_parameters(context, builder._Node__parameters)
+    params = evaluate_parameters(context, active['track_builder_cpp']._Node__parameters)
     expected = 'boundary_graph' if mode == 'lidar' else 'boundary'
     assert params[0]['pairing_strategy'] == expected
     metrics = evaluate_parameters(context, active['metrics_node']._Node__parameters)[0]
@@ -77,78 +59,65 @@ def test_launch_selects_exactly_one_cone_source(mode, cloud_only, classify_sides
     metrics = evaluate_parameters(context, metrics_node._Node__parameters)[0]
     assert metrics['timeout_sec'] == 60.0
     assert type(metrics['timeout_sec']) is float
-    # pursuit_impl picks the executable with a substitution, so find the node by package.
-    (control,) = [n for n in active.values() if n.node_package == 'lhr_control']
-    control_params = evaluate_parameters(context, control._Node__parameters)
+    control_params = evaluate_parameters(context, active['pursuit_node_cpp']._Node__parameters)
     assert control_params[0]['closed_path'] == (mode == 'sim')
     assert control_params[0]['v_max'] == (4.0 if mode == 'lidar' else 12.0)
 
 
 def test_imported_cloud_drives_boundary_path_and_command_without_cone_ids():
-    rclpy.init()
-    detector = LidarConeDetector()
-    builder = TrackBuilder()
-    control = PurePursuit(parameter_overrides=[Parameter('closed_path', value=False)])
-    try:
-        builder._pairing_strategy = 'boundary_graph'
-        builder._pairing_algorithm = builder._get_pairing_algorithm()
-        detections, paths, commands = Capture(), Capture(), Capture()
-        detector._det_pub, builder._path_pub, control._cmd_pub = detections, paths, commands
-        mount = MountPose()   # autonomy.yml: upside down inside the main hoop
-        sensor = Mid360Sensor(Mid360Config(range_noise_std_m=0.0), mount, seed=1)
-        tf = TransformStamped()
-        tf.header.frame_id, tf.child_frame_id = 'base_link', 'lidar'
-        tf.header.stamp.sec = 10
-        tf.transform.translation.x = mount.x_m
-        tf.transform.translation.y = mount.y_m
-        tf.transform.translation.z = mount.z_m
-        q = yaw_pitch_roll_to_quat(mount.roll_rad, mount.pitch_rad, mount.yaw_rad)
-        tf.transform.rotation.x, tf.transform.rotation.y = q[0], q[1]
-        tf.transform.rotation.z, tf.transform.rotation.w = q[2], q[3]
-        detector._tf_buffer.set_transform(tf, 'test')
-        odom = Odometry()
-        odom.header.frame_id, odom.child_frame_id = 'map', 'base_link'
-        odom.header.stamp.sec = 10
-        odom.pose.pose.orientation.w = 1.0
-        detector._odom_cb(odom)
-        builder._odom_cb(odom)
-        control._odom_cb(odom)
-        cones = np.array([[x, y] for x in (6., 8., 10., 12., 14., 16., 18.)
-                          for y in (-1.75, 1.75)])
-        header = Header(frame_id='lidar')
-        header.stamp.sec = 10
-        for frame in range(40):
-            header.stamp.sec = 10 + frame // 10
-            header.stamp.nanosec = (frame % 10) * 100000000
-            tf.header.stamp = header.stamp
-            odom.header.stamp = header.stamp
-            detector._tf_buffer.set_transform(tf, 'test')
-            detector._odom_cb(odom)
-            points = sensor.frame(frame / 10., 0., 0., 0., cones)
-            detector._cloud_cb(point_cloud2.create_cloud_xyz32(header, points))
-            detector._process()
-        assert detections.messages
-        detected = detections.messages[-1]
-        assert all(marker.ns == 'cones' for marker in detected.markers)
-        # Far sparse cones need not meet three-point evidence in a 0.5 s window.
-        assert 10 <= len(detected.markers) <= len(cones)
-        positions = np.array([[m.pose.position.x, m.pose.position.y] for m in detected.markers])
-        for cone in cones[cones[:, 0] <= 14.]:
-            assert np.linalg.norm(positions - cone, axis=1).min() < 0.15
-        for position in positions:
-            assert np.linalg.norm(cones - position, axis=1).min() < 0.15
-        builder._cones_cb(detected)
-        builder._on_timer()
-        assert paths.messages and len(paths.messages[-1].poses) >= 3
-        assert max(abs(p.pose.position.y) for p in paths.messages[-1].poses) < 0.15
-        control._path_cb(paths.messages[-1])
-        control._control_loop()
-        assert commands.messages[-1].drive.speed > 0.0
-        assert abs(commands.messages[-1].drive.steering_angle) < 0.1
-    finally:
-        for node in (detector, builder, control):
-            node.destroy_node()
-        rclpy.shutdown()
+    detector = DetectorReplay()
+    planning = TrackBuilderAdapter({'pairing_strategy': 'boundary_graph'})
+    pursuit = PursuitAdapter({'closed_path': False})
+    builder, control = planning.core(), pursuit.core()
+    mount = MountPose()   # autonomy.yml: upside down inside the main hoop
+    sensor = Mid360Sensor(Mid360Config(range_noise_std_m=0.0), mount, seed=1)
+    tf = TransformStamped()
+    tf.header.frame_id, tf.child_frame_id = 'base_link', 'lidar'
+    tf.header.stamp.sec = 10
+    tf.transform.translation.x = mount.x_m
+    tf.transform.translation.y = mount.y_m
+    tf.transform.translation.z = mount.z_m
+    q = yaw_pitch_roll_to_quat(mount.roll_rad, mount.pitch_rad, mount.yaw_rad)
+    tf.transform.rotation.x, tf.transform.rotation.y = q[0], q[1]
+    tf.transform.rotation.z, tf.transform.rotation.w = q[2], q[3]
+    detector.tf_buffer.set_transform(tf, 'test')
+    odom = Odometry()
+    odom.header.frame_id, odom.child_frame_id = 'map', 'base_link'
+    odom.header.stamp.sec = 10
+    odom.pose.pose.orientation.w = 1.0
+    detector.on_odom(odom)
+    builder.feed('odom', planning.decode('odom', odom), 0)
+    control.feed('odom', pursuit.decode('odom', odom), 0)
+    cones = np.array([[x, y] for x in (6., 8., 10., 12., 14., 16., 18.)
+                      for y in (-1.75, 1.75)])
+    header = Header(frame_id='lidar')
+    for frame in range(40):
+        header.stamp.sec = 10 + frame // 10
+        header.stamp.nanosec = (frame % 10) * 100000000
+        tf.header.stamp = header.stamp
+        odom.header.stamp = header.stamp
+        detector.tf_buffer.set_transform(tf, 'test')
+        detector.on_odom(odom)
+        points = sensor.frame(frame / 10., 0., 0., 0., cones)
+        detector.on_cloud(point_cloud2.create_cloud_xyz32(header, points))
+        detector.process()
+    # No side is known, so the planner gets a map of uncoloured cones.
+    assert not any(detector.core.cone_sides)
+    positions = np.array([cone[:2] for cone in detector.core.cone_map])
+    # Far sparse cones need not meet three-point evidence in a 0.5 s window.
+    assert 10 <= len(positions) <= len(cones)
+    for cone in cones[cones[:, 0] <= 14.]:
+        assert np.linalg.norm(positions - cone, axis=1).min() < 0.15
+    for position in positions:
+        assert np.linalg.norm(cones - position, axis=1).min() < 0.15
+    builder.feed('cones', [(UNKNOWN, i, x, y) for i, (x, y) in enumerate(positions)], 0)
+    path = [(pose['x'], pose['y']) for pose in builder.tick(0)['centerline']['poses']]
+    assert len(path) >= 3
+    assert max(abs(y) for _, y in path) < 0.15
+    control.feed('centerline', path, 0)
+    command = control.tick(0)['cmd']
+    assert command['speed'] > 0.0
+    assert abs(command['steering_angle']) < 0.1
 
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])

@@ -77,14 +77,13 @@ if [[ "$*" == *plant:=bobsim* ]]; then
     fi
 fi
 
-# A normal run is a gated one: metrics decides when it is over, so a completed
-# lap ends it after about 17 s and the viewer drops its connection. That is
-# right for the gate and useless for looking at the car. Turning metrics off
-# leaves nothing to publish /lhr/metrics/lap_complete, so the mission never
-# completes, the car keeps driving, and no process exit emits Shutdown: the run
-# lasts until Ctrl-C. Pass enable_metrics:=true to get the gated behaviour back.
+# A normal run ends after one lap: metrics exits, which stops the launch after
+# about 17 s, and the viewer drops its connection. That is right for a scored
+# run and useless for looking at the car. So turn metrics off, and tell the
+# mission to keep lapping instead of stopping the car after the lap: the run
+# lasts until Ctrl-C. Pass enable_metrics:=true to get the one-lap run back.
 if [[ "$*" != *enable_metrics:=* ]]; then
-    set -- enable_metrics:=false "$@"
+    set -- enable_metrics:=false keep_lapping:=true "$@"
 fi
 
 # build.sh is what installs the car mesh into share/, which is what makes its

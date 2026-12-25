@@ -18,6 +18,7 @@ A time alone is not enough: on the oval the 8 m/s tier was at a tight end,
 doing 5.3 m/s, every time 25 s came round (#207).
 """
 
+from array import array
 from dataclasses import dataclass
 import math
 import signal
@@ -26,9 +27,13 @@ from typing import Optional, Tuple
 
 from ackermann_msgs.msg import AckermannDriveStamped
 from nav_msgs.msg import Odometry
+import numpy as np
 import rclpy
+from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.serialization import deserialize_message
+from rclpy.time import Time
 from sensor_msgs.msg import Imu, JointState, PointCloud2
 from std_msgs.msg import String
 
@@ -51,15 +56,18 @@ class FaultKind:
     needs: Tuple[Tuple[str, str], ...] = ()
 
 
-EKF = 'lib/lhr_state_estimation/ekf_node'
-# Also matches the C++ port's pursuit_node_cpp (#377), the launch default.
-CONTROLLER = 'lib/lhr_control/pursuit_node'
-# Also matches the C++ port's mission_manager_cpp (#379), the launch default.
-MISSION = 'lib/lhr_mission_manager/mission_manager'
+EKF = 'lib/lhr_state_estimation/ekf_node_cpp'
+CONTROLLER = 'lib/lhr_control/pursuit_node_cpp'
+MISSION = 'lib/lhr_mission_manager/mission_manager_cpp'
+# The launch starts one of the two, by the event.
+PLANNER = 'lib/lhr_(track_builder/track_builder|skidpad_planner/skidpad_planner)_cpp'
 ODOM = '/lhr/vehicle/odom'
 CMD = '/lhr/vehicle/cmd'
 IMU = '/lhr/imu/data'
 WHEELS = '/lhr/sensor/wheel_speeds'
+CLOUD = '/lhr/lidar/points'
+# How old lidar_old makes a cloud. safety_node accepts 0.5 s.
+OLD_CLOUD_S = 2.0
 # Remapped by the launch to the plant's own odometry.
 PLANT_ODOM = '/lhr/sim/plant_odom'
 
@@ -77,8 +85,14 @@ FAULTS = {
         'EKF_DIVERGED', ODOM + '_raw', ODOM, Odometry),
     # safety_node only watches the LiDAR under perception:=lidar.
     'lidar_drop': FaultKind(
-        'LIDAR_STALE', '/lhr/lidar/points_raw', '/lhr/lidar/points',
-        PointCloud2, needs=(('perception', 'lidar'),)),
+        'LIDAR_STALE', CLOUD + '_raw', CLOUD, PointCloud2, needs=(('perception', 'lidar'),)),
+    # A covered window: the clouds arrive at their rate, but no beam comes
+    # back. The Mid-360 puts such a beam at the origin (#614).
+    'lidar_blind': FaultKind(
+        'LIDAR_BLIND', CLOUD + '_raw', CLOUD, PointCloud2, needs=(('perception', 'lidar'),)),
+    # The clouds arrive at their rate, but each one is an old scan (#614).
+    'lidar_old': FaultKind(
+        'LIDAR_STALE', CLOUD + '_raw', CLOUD, PointCloud2, needs=(('perception', 'lidar'),)),
     'cmd_nan': FaultKind(
         'CMD_INVALID', CMD + '_raw', CMD, AckermannDriveStamped),
     # Only the actuators see the frozen command; safety_node still reads
@@ -95,7 +109,32 @@ FAULTS = {
     # No EMERGENCY follows: the node that would go there is dead. Each
     # plant's stand-in for the car's hardware loop stops the car (#290).
     'mission_kill': FaultKind('MISSION_STALE', process=MISSION, sig=signal.SIGKILL),
+    # The controller keeps the last path until it is 1 s old (#614).
+    'planner_kill': FaultKind('PATH_STALE', process=PLANNER, sig=signal.SIGKILL),
 }
+
+
+def blind_cloud(cloud: PointCloud2) -> PointCloud2:
+    """Return the cloud with every point at the origin, as beams that did not come back."""
+    points = np.array(cloud.data, dtype=np.uint8).reshape(-1, cloud.point_step)
+    for field in cloud.fields:
+        if field.name in ('x', 'y', 'z'):
+            points[:, field.offset:field.offset + 4] = 0
+    cloud.data = array('B', points.tobytes())
+    return cloud
+
+
+def old_cloud(cloud: PointCloud2) -> PointCloud2:
+    """Return the cloud with its stamp and its point times OLD_CLOUD_S earlier."""
+    age = Duration(seconds=OLD_CLOUD_S)
+    cloud.header.stamp = (Time.from_msg(cloud.header.stamp) - age).to_msg()
+    for field in cloud.fields:
+        if field.name == 'timestamp':
+            points = np.array(cloud.data, dtype=np.uint8).reshape(-1, cloud.point_step)
+            times = points[:, field.offset:field.offset + 8]
+            times[:] = (times.copy().view(np.float64) - age.nanoseconds).view(np.uint8)
+            cloud.data = array('B', points.tobytes())
+    return cloud
 
 
 class FaultClock:
@@ -182,7 +221,7 @@ class FaultInjector(Node):
         if f.src is not None:
             # Reliable like the producers it stands in for: a best-effort
             # relay is invisible to reliable consumers (lidar_cone_detector).
-            # Clouds pass through as bytes; nothing here looks inside one.
+            # Clouds pass through as bytes, and only a fault looks inside one.
             self._out = self.create_publisher(f.msg, f.dst, 10)
             self.create_subscription(f.msg, f.src, self._relay_cb, 10,
                                      raw=f.msg is PointCloud2)
@@ -248,7 +287,11 @@ class FaultInjector(Node):
         kind = self._kind
         if kind in ('lidar_drop', 'imu_drop', 'wheel_drop'):
             return None
-        if kind == 'odom_nan':
+        if kind == 'lidar_blind':
+            msg = blind_cloud(deserialize_message(msg, PointCloud2))
+        elif kind == 'lidar_old':
+            msg = old_cloud(deserialize_message(msg, PointCloud2))
+        elif kind == 'odom_nan':
             msg.pose.pose.position.x = math.nan
         elif kind == 'odom_spike' and not self._spiked:
             # One bad sample, the case the held-sample check exists for.

@@ -1,0 +1,15 @@
+/* The link preview of each page, 1200 x 630 px. share.py makes the pictures. */
+*{box-sizing:border-box;margin:0}
+html,body{width:1200px;height:630px;overflow:hidden}
+body{position:relative;background:#00324a;color:#fff;font:600 27px/1.32 "Urbanist",sans-serif}
+.logo{position:absolute;left:56px;top:50px;width:232px;z-index:2}
+.team{position:absolute;left:58px;top:150px;z-index:2;color:#cfe3ec;font-size:23px}
+.words{position:absolute;left:56px;bottom:92px;width:var(--col,500px);z-index:2}
+h1{font:600 var(--size,58px)/1.06 "Montserrat",sans-serif;letter-spacing:-.04em;text-wrap:balance}
+p{margin-top:20px;color:#cfe3ec;text-wrap:balance}
+/* The dashes of the logo, as a lane line to the picture. */
+.lane{position:absolute;left:0;bottom:44px;height:10px;width:var(--lane,560px);z-index:2;background:repeating-linear-gradient(90deg,#ff9404 0 56px,transparent 56px 84px)}
+.art{position:absolute;inset:0;z-index:1;background:#00324a}
+.art>*{position:absolute}
+.art svg{overflow:visible}
+.art text{font:600 21px "Urbanist",sans-serif;fill:#fff}

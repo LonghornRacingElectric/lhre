@@ -34,7 +34,9 @@ Then, for each run:
    `ws://localhost:8765` (or the port you gave `foxglove_port:=`) and click
    **Open**. From another computer, use the host's address instead of
    `localhost`: a team machine's tailnet name, or the Orin's address on the
-   car's Ethernet.
+   car's Ethernet. The car's bridge is
+   [read-only](../src/lhr_jetson/README.md#the-car-network): a viewer cannot
+   publish or change a parameter there.
 3. Select the master layout. A live connection updates on its own; there is
    no play button to press.
 
@@ -142,7 +144,7 @@ on every FMU launch, so that includes the gate and fault runners' bags and
 the panels draw `/lhr/vehicle/body` as before; the layout enables both and
 only one is ever published. All 38 part frames' axes are hidden. Keep the
 panels' mesh up-axis at Z-up, or the car lies on its side. Details are in
-[lhr_vehicle](../src/lhr_vehicle/README.md#moving-parts-in-foxglove).
+[lhr_vehicle_viz](../src/lhr_vehicle_viz/README.md#moving-parts-in-foxglove).
 
 The Sim tab plots the same joints: roll and pitch in degrees, and heave
 and spring travel in millimetres from the car at rest. Body motion on

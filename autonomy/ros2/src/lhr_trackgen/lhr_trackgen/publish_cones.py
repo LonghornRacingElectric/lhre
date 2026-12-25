@@ -273,9 +273,9 @@ def generate_autocross_track(
 # ---------------------------------------------------------------------------
 
 # Start line at x = 0, driving along +x. Length and width are D.9.1 of the
-# main FSAE rules, which the Driverless Supplement points to; check them
-# against the 2026 rules. The rules' cone interval is looser than
-# cone_spacing_m, which keeps gaps inside track_builder's max_step_m.
+# Formula SAE Rules 2027, which the Driverless Supplement points to. The
+# rules put the cones about 6 m apart (D.9.1.3). cone_spacing_m is smaller,
+# which keeps gaps inside track_builder's max_step_m.
 ACCEL_LENGTH_M = 75.0     # start line to finish line
 ACCEL_WIDTH_M = 4.9       # minimum clear width, between the cone bases
 ACCEL_STAGING_M = 0.30    # nose to start line (DD.4.2.2)
@@ -414,7 +414,6 @@ class ConePublisher(Node):
         self.declare_parameter('start_finish_cones', False)
         self.declare_parameter('seed', 1)
         self.declare_parameter('frame_id', 'map')
-        self.declare_parameter('publish_hz', 5.0)
         self.declare_parameter('track_style', 'autocross')
         self.declare_parameter('num_waypoints', 10)
         self.declare_parameter('radius_m', 25.0)
@@ -425,7 +424,6 @@ class ConePublisher(Node):
         self.seed = int(self.get_parameter('seed').value)
         self.start_finish_cones = bool(self.get_parameter('start_finish_cones').value)
         self.frame_id = str(self.get_parameter('frame_id').value)
-        hz = float(self.get_parameter('publish_hz').value)
         style = self.style = str(self.get_parameter('track_style').value)
         num_wp = int(self.get_parameter('num_waypoints').value)
         radius = float(self.get_parameter('radius_m').value)
@@ -461,8 +459,10 @@ class ConePublisher(Node):
         self.pub = self.create_publisher(
             MarkerArray, '/lhr/track/cones', qos)
 
-        period = 1.0 / max(hz, 0.1)
-        self.timer = self.create_timer(period, self.on_timer)
+        # The track does not change, and a late subscriber gets it from the
+        # latched topic. With the meshes it is megabytes long, so a repeat
+        # keeps each subscriber busy.
+        self.pub.publish(self.markers())
 
         self.get_logger().info(
             f'Publishing {len(self.left)} left + {len(self.right)} right '
@@ -499,8 +499,8 @@ class ConePublisher(Node):
         m.color.r = m.color.g = m.color.b = 1.0
         return m
 
-    def on_timer(self):
-        """Publish all cone markers."""
+    def markers(self) -> MarkerArray:
+        """Return all cone markers."""
         arr = MarkerArray()
 
         for i, ((x, y), kind) in enumerate(zip(self.left, self.left_kinds)):
@@ -526,7 +526,7 @@ class ConePublisher(Node):
             for i, (x, y) in enumerate(start_finish_gates(self.left, self.right)):
                 arr.markers.append(self.make_cone_marker(
                     20000 + i, 'start_finish', x, y, 1., .35, 0., kind='orange_large'))
-        self.pub.publish(arr)
+        return arr
 
 
 def main():

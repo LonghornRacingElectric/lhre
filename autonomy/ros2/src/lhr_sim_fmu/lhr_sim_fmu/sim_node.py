@@ -115,7 +115,7 @@ class SimFmu(SimKinematic):
         self._target_speed, self._target_steer = 0., 0.
         self._command_time = -math.inf
         # Its own topic, not TF: in EKF mode this node's /tf becomes /tf_truth,
-        # which recordings drop. lhr_vehicle's vehicle_scene turns it into TF.
+        # which recordings drop. lhr_vehicle_viz's vehicle_scene turns it into TF.
         self._joint_pub = self.create_publisher(JointState, JOINTS_TOPIC, 10)
         self._joints, self._joints_checked = JointTracker(), False
         # Also never TF, for the same reason. Pose only: the twist is unset.

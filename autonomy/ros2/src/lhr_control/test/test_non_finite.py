@@ -2,13 +2,12 @@
 A NaN or an infinity in the pose, the path or the speed state gives no command (#554).
 
 Before the fix, the min() and max() clamps turned the NaN steering angle of
-a NaN pose into full left lock at v_min. test_cpp_core.py runs these cases
-on the C++ core too.
+a NaN pose into full left lock at v_min.
 """
 
 import math
 
-from lhr_control.pursuit import PursuitConfig, PursuitCore
+from lhr_control_core import PursuitConfig, PursuitCore
 from lhr_vehicle import load_vehicle
 import pytest
 
@@ -25,6 +24,10 @@ BAD_POSES = {
     'nan_quaternion': (2.0, 0.0, 0.0, 0.0, NAN, 1.0),
     # atan2(inf, -inf) is finite, so a check of the yaw alone misses this one.
     'inf_quaternion': (2.0, 0.0, 0.0, 0.0, INF, 1.0),
+    # The measured speed.
+    'nan_speed': (*GOOD_POSE, NAN),
+    'inf_speed': (*GOOD_POSE, INF),
+    'minus_inf_speed': (*GOOD_POSE, -INF),
 }
 BAD_POINTS = {
     'nan': (NAN, NAN),

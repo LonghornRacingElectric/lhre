@@ -1,1 +1,1 @@
-"""The template package's Python node and its parity adapter (ADR-020)."""
+"""The template package's parity adapter (ADR-020)."""

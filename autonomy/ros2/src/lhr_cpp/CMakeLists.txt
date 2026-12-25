@@ -1,14 +1,44 @@
 cmake_minimum_required(VERSION 3.22)
-project(lhr_cpp NONE)
+project(lhr_cpp CXX)
 
 find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
+find_package(class_loader REQUIRED)
+find_package(Python3 REQUIRED COMPONENTS Interpreter Development)
+find_package(pybind11 REQUIRED)
+# The flags that every node package gets, from this package's own helpers.
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/lhr_cpp-extras.cmake)
 
-# The launch switch and the port tools (lhr_cpp.impl_switch, lhr_cpp.parity,
-# lhr_cpp.timing).
+# The harnesses and the component starter (lhr_cpp.parity, lhr_cpp.timing,
+# lhr_cpp.component).
 ament_python_install_package(${PROJECT_NAME})
+# Not lhr_add_binding: that one is for a core, and this module loads shells.
+pybind11_add_module(lhr_cpp_component MODULE NO_EXTRAS src/component.cpp)
+target_link_libraries(lhr_cpp_component PRIVATE
+  class_loader::class_loader rclcpp::rclcpp rclcpp_components::component)
+_lhr_apply_flags(lhr_cpp_component)
+ament_get_python_install_dir(_python_dir)
+install(TARGETS lhr_cpp_component LIBRARY DESTINATION ${_python_dir})
 install(PROGRAMS scripts/parity.py DESTINATION lib/${PROJECT_NAME} RENAME parity)
 install(PROGRAMS scripts/timing.py DESTINATION lib/${PROJECT_NAME} RENAME timing)
+
+# The clock of every shell's timers and ages. lhr_add_shell links it.
+add_library(node_clock STATIC src/node_clock.cpp)
+# The warning about a second publisher, for the shells that read a command topic.
+add_library(publisher_watch STATIC src/publisher_watch.cpp)
+foreach(_library node_clock publisher_watch)
+  target_include_directories(${_library} PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
+  target_link_libraries(${_library} PUBLIC rclcpp::rclcpp)
+  _lhr_apply_flags(${_library})
+endforeach()
+install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
+install(TARGETS node_clock publisher_watch EXPORT ${PROJECT_NAME}Targets
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin)
+ament_export_targets(${PROJECT_NAME}Targets HAS_LIBRARY_TARGET)
 
 # One copy of the style and analysis configs, in autonomy/ros2/ where editors
 # and clang-format find them; installed so lhr_add_lint_tests() can name them.
@@ -21,14 +51,28 @@ install(FILES
 install(FILES cmake/lhr_shell_threads.cmake DESTINATION share/${PROJECT_NAME}/cmake)
 
 if(BUILD_TESTING)
-  # No compiled code here to analyze, only C++ test fixtures to format.
   find_package(ament_cmake_clang_format REQUIRED)
+  find_package(ament_cmake_clang_tidy REQUIRED)
   ament_clang_format(CONFIG_FILE ${CMAKE_CURRENT_SOURCE_DIR}/../../.clang-format)
+  # The file, not the folder: the cases below build projects with planted bugs
+  # in the build folder, and a search of the folder finds them.
+  ament_clang_tidy("${CMAKE_BINARY_DIR}/compile_commands.json"
+    CONFIG_FILE ${CMAKE_CURRENT_SOURCE_DIR}/../../.clang-tidy TIMEOUT 900)
+  find_package(std_msgs REQUIRED)
+  add_library(component_fixture SHARED test/component/fixture.cpp)
+  target_link_libraries(component_fixture
+    rclcpp::rclcpp rclcpp_components::component ${std_msgs_TARGETS})
+  _lhr_apply_flags(component_fixture)
   find_package(ament_cmake_pytest REQUIRED)
   # From the package source: the flake8 and pep257 tests lint their working
   # directory, which otherwise is the build folder.
   ament_add_pytest_test(pytest test
-    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 300)
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 300
+    ENV LHR_CPP_COMPONENT_FIXTURE=$<TARGET_FILE:component_fixture>)
+
+  lhr_add_gtest(test_node_clock SOURCES test/test_node_clock.cpp LINK node_clock)
+  lhr_add_gtest(test_publisher_watch SOURCES test/test_publisher_watch.cpp
+    LINK publisher_watch ${std_msgs_TARGETS})
 
   # The core rule is only worth having if it rejects violations, so each case
   # configures a small project and must fail with the rule's message.
@@ -88,8 +132,9 @@ if(BUILD_TESTING)
       -DLHR_CPP_EXTRAS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/lhr_cpp-extras.cmake
       -S ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/gtest_labels
       -B ${_cases}/gtest_labels)
+  set(_off "ROS_AUTOMATIC_DISCOVERY_RANGE=OFF")
   set_tests_properties(cmake_gtest_labels PROPERTIES PASS_REGULAR_EXPRESSION
-    "gtest plain: core\n-- gtest direct_ros: not core\n-- gtest indirect_ros: not core\n-- gtest named_ros: not core\n")
+    "gtest plain: core, ${_off}\n-- gtest direct_ros: not core, ${_off}\n-- gtest indirect_ros: not core, ${_off}\n-- gtest named_ros: not core, ${_off}\n")
 
   # CI runs clang-tidy in its own job, by the label ament_clang_tidy gives its
   # test, and leaves that label out of the autonomy job (tools/ci/README.md).

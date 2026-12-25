@@ -6,7 +6,7 @@ from ament_index_python.resources import get_resource
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import ComposableNodeContainer, Node
+from launch_ros.actions import ComposableNodeContainer
 from launch_ros.descriptions import ComposableNode
 
 
@@ -48,7 +48,7 @@ def _remaps(pairs):
     return [(source, target) for source, target in pairs if source and source != target]
 
 
-def _path(context, *, consumer, publisher, executable, topics):
+def _path(context, *, consumer, publisher, node_name, topics):
     def value(name):
         return LaunchConfiguration(name).perform(context)
 
@@ -65,31 +65,25 @@ def _path(context, *, consumer, publisher, executable, topics):
     if driver is not None:
         components.append(driver)
 
-    actions = []
-    impl = value(f'{consumer}_impl')
-    params = _parameters(value, consumer, node_name=executable)
-    remaps = _remaps((canonical, target) for canonical, _, target in targets)
-    if impl == 'python':
-        actions.append(Node(
-            package='lhr_perception', executable=executable, name=executable,
-            parameters=params, remappings=remaps, output='screen'))
-    elif impl == 'cpp':
+    params = _parameters(value, consumer, node_name=node_name)
+    if value(consumer) == 'true':
         components.append(_component(
             value, consumer, required=True, extra_arguments=extra_arguments,
-            name=executable, parameters=params, remappings=remaps))
-    if components:
-        actions.append(ComposableNodeContainer(
-            package='rclcpp_components', executable=value('container_executable'),
-            name=f'{consumer}_components', namespace='', output='screen',
-            composable_node_descriptions=components))
-    return actions
+            name=node_name, parameters=params,
+            remappings=_remaps((canonical, target) for canonical, _, target in targets)))
+    if not components:
+        return []
+    return [ComposableNodeContainer(
+        package='rclcpp_components', executable=value('container_executable'),
+        name=f'{consumer}_components', namespace='', output='screen',
+        composable_node_descriptions=components)]
 
 
 def _launch_setup(context):
     return [
-        *_path(context, consumer='lidar', publisher='livox', executable='lidar_cone_detector',
+        *_path(context, consumer='lidar', publisher='livox', node_name='lidar_cone_detector',
                topics=[(_POINTS, 'livox_points_source', 'lidar_points_topic')]),
-        *_path(context, consumer='fusion', publisher='zed', executable='camera_lidar_fusion',
+        *_path(context, consumer='fusion', publisher='zed', node_name='camera_lidar_fusion',
                topics=[(_IMAGE, 'zed_image_source', 'left_image_topic'),
                        (_INFO, 'zed_info_source', 'left_info_topic')]),
     ]
@@ -115,13 +109,17 @@ def generate_launch_description():
         DeclareLaunchArgument('zed_image_source', default_value=''),
         DeclareLaunchArgument('zed_info_source', default_value=''),
     ]
-    for consumer in ('lidar', 'fusion'):
+    for consumer, node in (('lidar', 'cone detector'), ('fusion', 'camera and LiDAR fusion')):
         args.append(DeclareLaunchArgument(
-            f'{consumer}_impl', default_value='python', choices=['python', 'cpp', 'off']))
-    for prefix in ('lidar', 'fusion', 'livox', 'zed'):
+            consumer, default_value='true', choices=['true', 'false'],
+            description=f'Run the {node}. Its driver component does not depend on this.'))
+    for prefix, package, plugin in (
+            ('lidar', 'lhr_lidar_cone_detector', 'lhr_lidar_cone_detector::DetectorShell'),
+            ('fusion', 'lhr_camera_lidar_fusion', 'lhr_camera_lidar_fusion::FusionShell'),
+            ('livox', '', ''), ('zed', '', '')):
         args.extend([
-            DeclareLaunchArgument(f'{prefix}_package', default_value=''),
-            DeclareLaunchArgument(f'{prefix}_plugin', default_value=''),
+            DeclareLaunchArgument(f'{prefix}_package', default_value=package),
+            DeclareLaunchArgument(f'{prefix}_plugin', default_value=plugin),
             DeclareLaunchArgument(f'{prefix}_params', default_value=''),
         ])
     for publisher in ('livox', 'zed'):

@@ -22,7 +22,7 @@ source "$HERE/../gate/stack.sh"
 STACK=$(gate_stack) || exit 2
 
 # Empty means none, like CLEAN_SEEDS: CASES= runs only the clean laps.
-CASES=${CASES-"ekf_kill controller_kill controller_pause odom_nan odom_spike lidar_drop cmd_nan steer_freeze imu_drop wheel_drop mission_kill geofence"}
+CASES=${CASES-"ekf_kill controller_kill controller_pause odom_nan odom_spike lidar_drop cmd_nan steer_freeze imu_drop wheel_drop mission_kill planner_kill lidar_blind lidar_old geofence"}
 SPEEDS=${SPEEDS:-"3 5 8"}
 REPEATS=${REPEATS:-2}
 CLEAN_SEEDS=${CLEAN_SEEDS-"1 2 3 4 5"}   # clean laps: false trips
@@ -96,10 +96,11 @@ one_run() {  # id kind track seed v_max seconds [launch args...]
     local id=$1 kind=$2 track=$3 seed=$4 vmax=$5 secs=$6
     shift 6
     local bag="$OUT/bags/$id"
-    local metrics=false
+    local metrics=false keep_lapping=true
     local watch_args=()
     if [ "$kind" = clean ]; then
         metrics=true
+        keep_lapping=false
         watch_args=(--settle 2)
     fi
     echo "=== $id"
@@ -113,12 +114,13 @@ one_run() {  # id kind track seed v_max seconds [launch args...]
     ros2 bag record -s mcap -o "$bag" --qos-profile-overrides-path "$RECORD_QOS" \
         --topics $TOPICS > "$OUT/bags/$id.record.log" 2>&1 &
     local rec=$!
-    # Only clean runs need metrics. During fault trials the mission must
-    # stay armed after the first lap so delayed faults still take effect.
+    # Only clean runs need metrics. A fault trial keeps lapping: the mission
+    # ends itself after one lap, and a delayed fault would find the car stopped
+    # and safety disarmed.
     local launch_args=(
         gui:=false track_style:="$track" seed:="$seed" \
         v_max:="$vmax" ${world:+"$world"} $EXTRA "$@" enable_metrics:="$metrics" \
-        output_csv:="$bag.metrics.csv")
+        keep_lapping:="$keep_lapping" output_csv:="$bag.metrics.csv")
     printf '%s\n' "${launch_args[@]}" > "$bag.args.txt"
     setsid ros2 launch lhr_gazebo gazebo_demo.launch.py "${launch_args[@]}" \
         > "$bag.launch.log" 2>&1 &

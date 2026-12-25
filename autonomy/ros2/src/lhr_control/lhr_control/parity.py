@@ -1,26 +1,31 @@
 """
-pursuit_node's parity adapter: both pursuit cores on the node's recorded inputs.
+pure_pursuit's parity adapter: the pursuit core on the node's recorded inputs.
 
 ``ros2 run lhr_cpp parity --adapter lhr_control.parity:PursuitAdapter
---sim-time`` replays bags through the Python PursuitCore and the C++ one in
-lockstep and compares every control tick: the drive command, the goal point
+--sim-time`` replays bags through the PursuitCore and compares every control
+tick with a recording of an earlier build: the drive command, the goal point
 and the curvature and speed the debug topics carry (lhr_cpp's README,
 "Parity harness"). Give the run's parameters with ``--params``: the demo
 launches set closed_path and the speed limits.
 """
 
-from dataclasses import fields
-
-from lhr_control import pursuit
-from lhr_control.pursuit_node import path_points
-import lhr_control_core
+from lhr_control_core import PursuitConfig, PursuitCore
 from lhr_vehicle import load_vehicle
+
+# PursuitConfig's fields, which are the node's parameters.
+PARAMETERS = tuple(name for name in dir(PursuitConfig) if not name.startswith('_'))
+
+
+def path_points(msg):
+    """Return the (x, y) points of a path message."""
+    return [(ps.pose.position.x, ps.pose.position.y) for ps in msg.poses]
 
 
 class _Replay:
-    """One core fed the way pursuit_node feeds it."""
+    """The core fed the way pure_pursuit feeds it."""
 
     def __init__(self, core):
+        self.core = core
         # Look up each method once, so the timing harness times only the call.
         centerline, odom = core.centerline, core.odom
         status, complete = core.mission_status, core.mission_complete
@@ -50,7 +55,7 @@ class _Replay:
 
 
 class PursuitAdapter:
-    """Feeds both pursuit cores what pursuit_node would receive and compares its ticks."""
+    """Feeds the pursuit core what pure_pursuit would receive and returns its ticks."""
 
     node_name = 'pure_pursuit'
     inputs = {
@@ -62,11 +67,9 @@ class PursuitAdapter:
 
     def __init__(self, params):
         vehicle = load_vehicle()
-        defaults = pursuit.PursuitConfig(
-            max_steer=vehicle.max_steer_rad, wheelbase=vehicle.wheelbase_m)
-        self.values = {field.name: params.get(field.name, getattr(defaults, field.name))
-                       for field in fields(pursuit.PursuitConfig)}
-        # rclpy's create_timer truncates the period to whole nanoseconds.
+        defaults = PursuitConfig(max_steer=vehicle.max_steer_rad, wheelbase=vehicle.wheelbase_m)
+        self.values = {name: params.get(name, getattr(defaults, name)) for name in PARAMETERS}
+        # The shell's timer truncates the period to whole nanoseconds.
         self.tick_period_ns = int(1.0 / float(self.values['control_hz']) * 1e9)
 
     def decode(self, name, msg):
@@ -75,16 +78,11 @@ class PursuitAdapter:
             return path_points(msg)
         if name == 'odom':
             p, q = msg.pose.pose.position, msg.pose.pose.orientation
-            return (p.x, p.y, q.x, q.y, q.z, q.w)
+            return (p.x, p.y, q.x, q.y, q.z, q.w, msg.twist.twist.linear.x)
         if name in ('status', 'complete'):
             return msg.data
         raise ValueError(f'unknown input {name!r}')
 
-    def python(self):
-        """Start a Python replay with a fresh core."""
-        return _Replay(pursuit.PursuitCore(pursuit.PursuitConfig(**self.values)))
-
-    def cpp(self):
-        """Start a C++ replay with a fresh core."""
-        return _Replay(lhr_control_core.PursuitCore(
-            lhr_control_core.PursuitConfig(**self.values)))
+    def core(self):
+        """Start a replay with a fresh core."""
+        return _Replay(PursuitCore(PursuitConfig(**self.values)))

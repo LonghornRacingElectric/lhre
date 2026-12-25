@@ -138,7 +138,7 @@ instances unsuppressed and the stale references repaired.
 
 ## parts/: the moving parts
 
-`parts/` is what [`vehicle_scene`](../README.md#moving-parts-in-foxglove)
+`parts/` is what [`vehicle_scene`](../../lhr_vehicle_viz/README.md#moving-parts-in-foxglove)
 draws: 38 GLBs, one per part that moves on its own, and `parts.json`,
 which says where each part's frame and pivots are and gives each corner's
 `linkage`, the joint centres and rocker axis the suspension is solved

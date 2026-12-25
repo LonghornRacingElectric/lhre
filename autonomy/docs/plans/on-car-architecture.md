@@ -101,8 +101,9 @@ interface swaps (see the
 | `joint_cmd_adapter` → Gazebo joints | `vehicle_interface` → CAN: column angle to the steering motor and a signed torque request to the VCU; feedback back in. The emergency brake is not on CAN | Sim & test infra + ELC |
 | `auto_go` timer | An explicit go command from the pit device over the same link as the heartbeat. Heartbeat presence is liveness only and never grants go. `safety_node` heartbeat that the VCU watchdogs | Lead + ELC |
 | Foxglove and PlotJuggler on the dev box | BEVO relays autonomy status frames from CAN over 5G to the existing telemetry stack; point clouds stay in rosbag on the Jetson. The Pi is already on the team tailnet, so low-rate topics (cones, path, pose) can reach Foxglove on a pit laptop live through `foxglove_bridge` once the Jetson joins it; full-rate viewing (clouds, images) is over Ethernet with the car parked. There is no WiFi on the car | Telemetry + Sim & test infra |
+| Default ROS domain, open to each computer on the network | Own ROS domain, and a read-only `foxglove_bridge`. The car launch file, which does not exist yet, must include [`car_base.launch.py`](../../ros2/src/lhr_jetson/README.md#the-car-network) first | Sim & test infra |
 | `map → base_link` only | `map → odom → base_link` plus sensor frames with measured extrinsics | State estimation |
-| `use_sim_time` | PPS from GNSS into the LiDAR, PTP/chrony on the Jetson | Sim & test infra |
+| `use_sim_time` | PPS from GNSS into the LiDAR, PTP/chrony on the Jetson ([what the stack needs from them](../../ros2/README.md#what-the-stack-needs-from-the-time-sync)) | Sim & test infra |
 
 Two things deliberately have no software in the loop: the remote emergency
 stop and the fail-safe brake. There are two heartbeats, and each ends in
@@ -114,10 +115,15 @@ hardware:
   stop; that GPIO sits in the normally-energized relay chain. The Pi's
   software can keep the chain alive and can never hold it open: a crashed
   daemon, a frozen kernel, a dead modem, or a lost cell all read as "brakes
-  on". Only authenticated, fresh heartbeats count: each carries a sequence
-  number and a MAC under a key shared with the pit device, and the validator
-  on BEVO drops anything unsigned, stale, or replayed before it can touch the
-  GPIO, so a replayed packet cannot hold the chain closed. The timeout comes
+  on". Only authenticated, fresh heartbeats count. Each phone has its own key
+  in its Secure Enclave, and BEVO holds only the public keys, so a lost phone
+  can be removed alone. Each heartbeat returns a random challenge from BEVO
+  with a signature. The checker on BEVO drops anything unsigned, stale, or
+  replayed before it can touch the GPIO, so a replayed packet cannot hold the
+  chain closed. The [phone e-stop messages](phone-estop-protocol.md) page has
+  the draft format, the latch and the key list. A planned page behind the
+  team's GitHub sign-in decides who may pair a phone, and it is never in the
+  live path. The timeout comes
   from measured link-gap statistics, not a guess; BEVO already streams, so
   log heartbeat gaps at the test site first.
 - **Jetson.** `safety_node` publishes a heartbeat on CAN and the VCU
@@ -130,6 +136,14 @@ presence permits nothing. Go is an explicit command from the pit device;
 `mission_manager` moves READY → DRIVING only with go received and both
 heartbeats alive, and the `mode` that `safety_node` sends to
 `vehicle_interface` is that enable state, so a lost heartbeat clears it.
+`mission_manager` does this today for the Jetson heartbeat, with
+`require_safety_heartbeat`. After more than 0.25 s without a heartbeat, READY
+goes back to OFF and DRIVING goes to EMERGENCY, which needs a reset
+([lost heartbeat](../../ros2/src/lhr_mission_manager/README.md#lost-safety-heartbeat)).
+It does not read the remote heartbeat yet. A go counts only after 5 s in READY,
+and a car that stands still in DRIVING for 30 s goes to EMERGENCY
+([go](../../ros2/src/lhr_mission_manager/README.md#go),
+[standstill](../../ros2/src/lhr_mission_manager/README.md#standstill-in-driving)).
 
 Power loss or a de-energized chain removes torque enable and opens the front
 line valve, so the spring-preloaded pedal applies the front brakes.
@@ -161,9 +175,11 @@ line valve, so the spring-preloaded pedal applies the front brakes.
   column against about 17 N·m peak at 2.5:1, so DYN is re-speccing it before
   the Kraken is ordered.
 - The remote e-stop is the 5G heartbeat unless the GF2000i sponsorship
-  lands. Telemetry owns the heartbeat validator, the key handling, and the
-  sequence state on BEVO; ELC owns the hardware timer and the GPIO into the
-  relay chain; the timeout needs measured link data.
+  lands. Telemetry owns the checker, the key list, and the challenges on
+  BEVO; ELC owns the hardware timer and the GPIO into the relay chain; the
+  timeout needs measured link data. The
+  [message format](phone-estop-protocol.md) is a draft until telemetry and
+  ELC review it.
 - The LocusLock integration: ROS 2 driver, output rate, whether the pair
   gives heading directly (moving-base) or the EKF derives it, and whether
   the second unit works at all after ELC looks at it.

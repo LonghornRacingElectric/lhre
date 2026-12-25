@@ -1,16 +1,40 @@
 #include "lhr_safety/safety_shell.hpp"
 
+#include <algorithm>
+#include <bit>
+#include <builtin_interfaces/msg/time.hpp>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <lhr_state_estimation/inputs.hpp>
 #include <lhr_vehicle/vehicle.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
+#include <sensor_msgs/msg/point_field.hpp>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <visualization_msgs/msg/marker.hpp>
 
 namespace lhr_safety
 {
+
+namespace
+{
+
+// A stamp in seconds. rclcpp::Time throws for a negative one.
+double seconds(const builtin_interfaces::msg::Time & stamp)
+{
+  return static_cast<double>(stamp.sec) + static_cast<double>(stamp.nanosec) * 1e-9;
+}
+
+double seconds(const rclcpp::Time & stamp)
+{
+  return static_cast<double>(stamp.nanoseconds()) * 1e-9;
+}
+
+}  // namespace
 
 std::optional<double> newest_cone_stamp(const visualization_msgs::msg::MarkerArray & map)
 {
@@ -20,13 +44,54 @@ std::optional<double> newest_cone_stamp(const visualization_msgs::msg::MarkerArr
     if (marker.action != visualization_msgs::msg::Marker::ADD) {
       continue;
     }
-    const double stamp = static_cast<double>(marker.header.stamp.sec) +
-                         static_cast<double>(marker.header.stamp.nanosec) * 1e-9;
+    const double stamp = seconds(marker.header.stamp);
     if (!newest || stamp > *newest) {
       newest = stamp;
     }
   }
   return newest;
+}
+
+bool lidar_sees(const sensor_msgs::msg::PointCloud2 & cloud)
+{
+  std::array<std::size_t, 3> offsets{};
+  const std::array<std::string, 3> names{"x", "y", "z"};
+  for (std::size_t axis = 0; axis < names.size(); ++axis) {
+    const auto field = std::find_if(
+      cloud.fields.begin(), cloud.fields.end(),
+      [&](const auto & candidate) { return candidate.name == names[axis]; });
+    if (
+      field == cloud.fields.end() || field->datatype != sensor_msgs::msg::PointField::FLOAT32 ||
+      std::size_t{field->offset} + sizeof(float) > cloud.point_step) {
+      return false;
+    }
+    offsets[axis] = field->offset;
+  }
+  if (
+    std::size_t{cloud.width} * cloud.point_step > cloud.row_step ||
+    std::size_t{cloud.row_step} * cloud.height != cloud.data.size() ||
+    cloud.is_bigendian != (std::endian::native == std::endian::big)) {
+    return false;
+  }
+  int returns = 0;
+  for (std::size_t row = 0; row < cloud.height; ++row) {
+    for (std::size_t column = 0; column < cloud.width; ++column) {
+      const std::size_t point = row * cloud.row_step + column * cloud.point_step;
+      double range_sq = 0.0;
+      for (const std::size_t offset : offsets) {
+        float value = 0.0F;
+        std::memcpy(&value, cloud.data.data() + point + offset, sizeof(value));
+        range_sq += static_cast<double>(value) * static_cast<double>(value);
+      }
+      if (kLidarNearM * kLidarNearM <= range_sq && range_sq <= kLidarFarM * kLidarFarM) {
+        ++returns;
+      }
+      if (returns >= kMinLidarReturns) {
+        return true;  // a good cloud needs no full count
+      }
+    }
+  }
+  return false;
 }
 
 diagnostic_msgs::msg::DiagnosticStatus status_message(const Tick & tick)
@@ -47,7 +112,8 @@ diagnostic_msgs::msg::DiagnosticStatus status_message(const Tick & tick)
   return status;
 }
 
-SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("safety_node", options)
+SafetyShell::SafetyShell(const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock)
+: rclcpp::Node("safety_node", options), clock_(*this, std::move(steady_clock))
 {
   const lhr_vehicle::Vehicle vehicle = lhr_vehicle::load_vehicle();
   // Threshold defaults come from the core's struct, so the two can't drift.
@@ -65,6 +131,8 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("sa
   const auto imu_topic = declare_parameter("imu_topic", std::string("/lhr/imu/data"));
   const auto wheel_topic =
     declare_parameter("wheel_topic", std::string("/lhr/sensor/wheel_speeds"));
+  rear_wheel_names_ = declare_parameter("rear_wheel_names", std::vector<std::string>{"rl", "rr"});
+  lidar_rpy_rad_ = vehicle.lidar_rpy_rad;
   // Members in declaration order, which is also the order these run in.
   config_ = SafetyConfig{
     .wheelbase_m = vehicle.wheelbase_m,
@@ -81,6 +149,7 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("sa
     .wheel_timeout_s = declare_parameter("wheel_timeout_s", defaults.wheel_timeout_s),
     .mission_timeout_s = declare_parameter("mission_timeout_s", defaults.mission_timeout_s),
     .cmd_timeout_s = declare_parameter("cmd_timeout_s", defaults.cmd_timeout_s),
+    .path_timeout_s = declare_parameter("path_timeout_s", defaults.path_timeout_s),
     .max_position_std_m = declare_parameter("max_position_std_m", defaults.max_position_std_m),
     .max_speed_factor = declare_parameter("max_speed_factor", defaults.max_speed_factor),
     .geofence_radius_m = declare_parameter("geofence_radius_m", defaults.geofence_radius_m),
@@ -121,8 +190,8 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("sa
   status_pub_ = create_publisher<diagnostic_msgs::msg::DiagnosticStatus>("/lhr/safety/status", 10);
 
   if (config_.monitor_lidar) {
-    // Only arrival matters. A const shared pointer means no copy, and none
-    // at all from a driver in the same container.
+    // A const shared pointer means no copy, and none at all from a driver in
+    // the same container.
     subscriptions_.push_back(create_subscription<sensor_msgs::msg::PointCloud2>(
       lidar_topic, rclcpp::SensorDataQoS(),
       [this](const sensor_msgs::msg::PointCloud2::ConstSharedPtr & cloud) { on_lidar(cloud); }));
@@ -138,7 +207,6 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("sa
       imu_topic, 10, [this](const sensor_msgs::msg::Imu & imu) { on_imu(imu); }));
   }
   if (config_.monitor_wheels) {
-    // Only arrival matters, like the cloud.
     subscriptions_.push_back(create_subscription<sensor_msgs::msg::JointState>(
       wheel_topic, 10,
       [this](const sensor_msgs::msg::JointState::ConstSharedPtr & wheels) { on_wheels(wheels); }));
@@ -147,19 +215,22 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("sa
     "/lhr/vehicle/odom", 10, [this](const nav_msgs::msg::Odometry & odom) { on_odom(odom); }));
   subscriptions_.push_back(create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
     "/lhr/vehicle/cmd", 10,
-    [this](const ackermann_msgs::msg::AckermannDriveStamped & cmd) { on_command(cmd); }));
+    [this](const ackermann_msgs::msg::AckermannDriveStamped & cmd) { on_command(cmd); },
+    publisher_watch_.watch("/lhr/vehicle/cmd")));
+  subscriptions_.push_back(create_subscription<nav_msgs::msg::Path>(
+    "/lhr/track/centerline", 10,
+    [this](const nav_msgs::msg::Path::ConstSharedPtr & path) { on_path(path); }));
   subscriptions_.push_back(create_subscription<sensor_msgs::msg::JointState>(
     steering_topic, 10,
     [this](const sensor_msgs::msg::JointState & steering) { on_steering(steering); }));
   subscriptions_.push_back(create_subscription<std_msgs::msg::String>(
-    "/lhr/mission/status", 10,
-    [this](const std_msgs::msg::String & status) { on_status(status); }));
+    "/lhr/mission/status", 10, [this](const std_msgs::msg::String & status) { on_status(status); },
+    publisher_watch_.watch("/lhr/mission/status")));
   subscriptions_.push_back(create_subscription<std_msgs::msg::Bool>(
     "/lhr/mission/reset", 10, [this](const std_msgs::msg::Bool & reset) { on_reset(reset); }));
 
-  // On the node's clock, which is sim time under use_sim_time.
   const auto period = std::chrono::nanoseconds(static_cast<std::int64_t>(period_ns));
-  timer_ = create_timer(period, [this]() { tick(); });
+  timer_ = clock_.create_timer(period, [this]() { tick(); });
 
   const auto on = [](bool check) { return check ? "on" : "off"; };
   RCLCPP_INFO(
@@ -179,11 +250,13 @@ std::vector<std::string> SafetyShell::subscribed_topics() const
   return topics;
 }
 
-double SafetyShell::now_s() { return static_cast<double>(get_clock()->now().nanoseconds()) * 1e-9; }
+double SafetyShell::now_s() const { return clock_.now().elapsed_s(); }
 
-void SafetyShell::on_lidar(const sensor_msgs::msg::PointCloud2::ConstSharedPtr & /*cloud*/)
+void SafetyShell::on_lidar(const sensor_msgs::msg::PointCloud2::ConstSharedPtr & cloud)
 {
-  core_->monitor().on_lidar(now_s());
+  const auto now = clock_.now();
+  const double delay = seconds(now.stamp) - seconds(cloud->header.stamp);
+  core_->monitor().on_lidar(now.elapsed_s(), delay, lidar_sees(*cloud));
 }
 
 void SafetyShell::on_cones(const visualization_msgs::msg::MarkerArray & map)
@@ -193,17 +266,34 @@ void SafetyShell::on_cones(const visualization_msgs::msg::MarkerArray & map)
 
 void SafetyShell::on_imu(const sensor_msgs::msg::Imu & imu)
 {
-  core_->monitor().on_imu(now_s(), imu.angular_velocity.z);
+  // A message that the EKF drops is no input to it, so it does not count as
+  // fresh here either. The same holds for the wheels.
+  const auto & accel = imu.linear_acceleration;
+  const auto & gyro = imu.angular_velocity;
+  const auto sample = lhr_state_estimation::imu_sample(
+    imu.header.frame_id, {accel.x, accel.y, accel.z}, {gyro.x, gyro.y, gyro.z}, lidar_rpy_rad_);
+  if (sample) {
+    core_->monitor().on_imu(now_s(), sample->yaw_rate);
+  }
 }
 
-void SafetyShell::on_wheels(const sensor_msgs::msg::JointState::ConstSharedPtr & /*wheels*/)
+void SafetyShell::on_wheels(const sensor_msgs::msg::JointState::ConstSharedPtr & wheels)
 {
-  core_->monitor().on_wheels(now_s());
+  if (lhr_state_estimation::rear_wheel_rates(wheels->name, wheels->velocity, rear_wheel_names_)) {
+    core_->monitor().on_wheels(now_s());
+  }
 }
 
 void SafetyShell::on_command(const ackermann_msgs::msg::AckermannDriveStamped & cmd)
 {
   core_->monitor().on_command(now_s(), static_cast<double>(cmd.drive.steering_angle));
+}
+
+void SafetyShell::on_path(const nav_msgs::msg::Path::ConstSharedPtr & /*path*/)
+{
+  // Only arrival matters. The planner also sends an empty path, and the
+  // controller stops for that one.
+  core_->monitor().on_path(now_s());
 }
 
 void SafetyShell::on_steering(const sensor_msgs::msg::JointState & steering)
@@ -237,7 +327,8 @@ void SafetyShell::on_reset(const std_msgs::msg::Bool & reset)
 
 Tick SafetyShell::tick()
 {
-  Tick tick = core_->tick(now_s());
+  const auto now = clock_.now();
+  Tick tick = core_->tick(now.elapsed_s(), seconds(now.stamp));
   if (tick.decision.newly_tripped) {
     RCLCPP_ERROR(
       get_logger(), "Safety trip: %s in %s", std::string(fault_name(tick.live)).c_str(),

@@ -1,7 +1,7 @@
 """safety_node's arm / latch / heartbeat / reset decisions."""
 
-from lhr_safety.latch import ARMED_STATES, SafetyLatch
-from lhr_safety.monitors import Fault, SafetyConfig, SafetyMonitor
+from lhr_safety_core import (
+    ARMED_STATES, Fault, SafetyConfig, SafetyLatch, SafetyMonitor)
 
 
 def test_healthy_ticks_beat_and_never_trip():
@@ -75,6 +75,15 @@ def test_arming_edge_fires_once_per_arming():
     assert edges == [False, True, False, False, False, True]
 
 
+def test_a_reset_while_armed_is_not_a_new_arming():
+    # A new arming centres a new fence, so a reset must not look like one.
+    latch = SafetyLatch()
+    assert latch.step(Fault.NONE, 'DRIVING').newly_armed
+    latch.step(Fault.CMD_STALE, 'DRIVING')
+    latch.reset()
+    assert not latch.step(Fault.NONE, 'DRIVING').newly_armed
+
+
 # --- A dead mission_manager through the monitor and the latch together (#127) ---
 
 CFG = SafetyConfig(wheelbase_m=1.5494, max_speed_mps=15.0)
@@ -84,6 +93,7 @@ def _tick(monitor, t, state):
     """Every stream fresh; state is what the manager last said (None: it said nothing)."""
     monitor.on_lidar(t)
     monitor.on_command(t, 0.0)
+    monitor.on_path(t)
     monitor.on_steering(t, 0.0)
     monitor.on_odom(t, 5.0 * t, 0.0, 5.0, 0.0, 0.0, 0.01, 0.01)
     monitor.on_imu(t, 0.0)

@@ -19,17 +19,15 @@
   <depend>nav_msgs</depend>
   <depend>std_msgs</depend>
 
-  <!-- The Python node, its skidpad geometry and the parity adapter. -->
-  <exec_depend>lhr_cpp</exec_depend>
-  <exec_depend>lhr_trackgen</exec_depend>
-  <exec_depend>rclpy</exec_depend>
-
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
   <test_depend>python3-pytest</test_depend>
-  <!-- test_parity.py writes a sim-time bag. -->
+  <!-- The Python skidpad geometry that the tests compare with. -->
+  <test_depend>lhr_trackgen</test_depend>
+  <!-- test_parity.py replays sim-time bags with lhr_cpp.parity. -->
+  <test_depend>lhr_cpp</test_depend>
   <test_depend>rosbag2_py</test_depend>
   <test_depend>rosgraph_msgs</test_depend>
 

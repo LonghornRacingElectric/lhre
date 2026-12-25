@@ -6,7 +6,9 @@ Compare the Python and C++ car stacks with the same recording.
 See [#381](https://github.com/LonghornRacingElectric/lhre/issues/381).
 
 See the [Orin zero-copy campaign](../../2026-12-20-orin-perception-zero-copy/README.md)
-for the live measurements, matched replay results, and raw data.
+for the live measurements, matched replay results, and raw data. The
+[Orin C++ stack campaign](../../2026-12-23-orin-cpp-stack/README.md) has
+scripts that run the whole comparison. They also count the lost messages.
 
 ## Before a run
 
@@ -31,6 +33,10 @@ wheel speeds, steering, and seed odometry. Keep its `bag/` and `args.txt`
 together. The original headroom recordings use a simulated sensor workload.
 Record a real bench session separately if the comparison needs real sensor data.
 
+The Python nodes left the repo with
+[#382](https://github.com/LonghornRacingElectric/lhre/issues/382).
+Build a revision from before that change to compare the two versions.
+
 Run from the repository root. This example selects the detector implementation.
 Add launch overrides for each port in a whole-stack comparison. Give the
 executables installed by the builds under test.
@@ -52,7 +58,7 @@ wrapper fixes `lidar_ground_model:=band` for both runs to reproduce the
 campaign workload. The C++ detector also supports `plane`. To compare with
 the plane fit, run the headroom harness with `lidar_ground_model:=plane`
 for both variants. The wrapper checks the power
-mode, input counts, and process failures. It matches the launch's process
+mode, input counts, and nodes that died during the replay. It matches the launch's process
 IDs against the executable samples in `proc.csv`. If a launch ignores
 an implementation switch, the wrapper rejects the result before it writes
 `headroom.csv` or `headroom.md`.
@@ -62,8 +68,10 @@ processing unit (CPU) samples. Use the per-edge test below for components.
 Components in a shared process have one combined CPU count.
 The Python callback logs give scan-to-command age and scans processed.
 A dash means that the report lacks the callback data for that metric.
-Use C++ callback or message tracing to report equivalent C++ scan-to-command
-age and dropped scans. Use the [node timing harness](../../../ros2/src/lhr_cpp/README.md#timing-harness)
+For the same metrics from the C++ nodes, add
+`--cpp-arg trace_replay_lineage:=true`
+([replay lineage](../../2026-12-05-orin-headroom/README.md#trace-c-replay-lineage)).
+Use the [node timing harness](../../../ros2/src/lhr_cpp/README.md#timing-harness)
 for a standalone consumer CPU comparison. Its playback starts outside the
 consumer process, so its results cannot measure intra-process handoff.
 

@@ -20,22 +20,24 @@ lhr_add_shell(pursuit_shell
   LINK ${ackermann_msgs_TARGETS} ${nav_msgs_TARGETS} ${std_msgs_TARGETS}
     ${visualization_msgs_TARGETS} lhr_vehicle::vehicle)
 
-# Match the scalar rounding of Python on architectures with fused operations.
+# Keep GCC from fusing a multiply and an add into one FMA (aarch64 has them),
+# so the Jetson and the PCs give the same outputs.
 target_compile_options(pursuit_core PRIVATE -ffp-contract=off)
 target_compile_options(pursuit_shell PRIVATE -ffp-contract=off)
 
 lhr_add_binding(lhr_control_core CORE pursuit_core SOURCES src/binding.cpp)
 
-# Keep the Python executable for comparison.
+# The parity adapter (lhr_control.parity).
 ament_python_install_package(${PROJECT_NAME})
-install(PROGRAMS scripts/pursuit_node.py
-  DESTINATION lib/${PROJECT_NAME} RENAME pursuit_node)
 install(FILES config/pursuit_parity_tolerances.yaml DESTINATION share/${PROJECT_NAME}/config)
 
 if(BUILD_TESTING)
   find_package(rosgraph_msgs REQUIRED)
   lhr_add_lint_tests()
   lhr_add_gtest(test_pursuit_core SOURCES test/test_pursuit_core.cpp LINK pursuit_core)
+  lhr_add_gtest(test_path_end SOURCES test/test_path_end.cpp LINK pursuit_core)
+  lhr_add_gtest(test_speed_plan SOURCES test/test_speed_plan.cpp LINK pursuit_core)
+  lhr_add_gtest(test_measured_speed SOURCES test/test_measured_speed.cpp LINK pursuit_core)
   lhr_add_gtest(test_pursuit_shell SOURCES test/test_pursuit_shell.cpp
     LINK pursuit_shell ${rosgraph_msgs_TARGETS})
   find_package(ament_cmake_pytest REQUIRED)
