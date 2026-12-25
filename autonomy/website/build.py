@@ -27,7 +27,7 @@ import videos
 HERE = Path(__file__).resolve().parent
 SRC, DIST = HERE / 'src', HERE / 'dist'
 SITE = 'https://autonomous.lhre.org/'
-PIN = 'd24b6e3cf8558b5447e55300b00e0b4e00278339'  # main of 2026-12-24; code links and excerpts use it
+PIN = '7ace07652f82e31f82db685149961a70bcfd64ae'  # main of 2026-12-24; code links and excerpts use it
 GITHUB = 'https://github.com/LonghornRacingElectric/lhre'
 ORDER = [  # menu group, page keys
     ('Autonomy', ['architecture', 'perception', 'estimation', 'planning', 'safety']),
@@ -343,7 +343,7 @@ def write(key, up):
 def not_found():
     """404.html answers at any depth, so its links start at the root."""
     t = (SRC / 'template.html').read_text(encoding='utf-8')
-    body = '<section class="band"><div class="wrap"><h2>This page is not here.</h2><p>The address may be old. ' \
+    body = '<section class="band"><div class="wrap"><h2>This page is not here.</h2><p style="margin-top:18px">The address may be old. ' \
         'Start again from <a href="/">the main page</a>.</p></div></section>'
     for k, v in dict(title='Page not found | LHR Autonomous', summary='', url=SITE, root=SITE, up='/', home='/', menu=menu('', '/'),
                      body=body, page_script='', footer=SEASONS[0]['footer'], kind='home').items():

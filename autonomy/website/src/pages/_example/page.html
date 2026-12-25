@@ -6,7 +6,7 @@
 <h3>Update</h3>
 <p>{{ref:fig-lines}} compares two settings, {{ref:fig-dist}} shows the distribution, and {{ref:tab-noise}} lists the noise values.</p>
 <figure class="wide" id="fig-lines"><div data-chart="lines" data-alt="Position error over time for two filter settings"></div><figcaption>A wide figure may use the margin. The caption says what the reader must see, then the conditions: simulation, FSG course, 5 m/s, seed 3.</figcaption></figure>
-{{excerpt:autonomy/ros2/src/lhr_state_estimation/src/ekf.cpp:120-150|An excerpt comes straight from the repository, so it is always real code.}}
+{{excerpt:autonomy/ros2/src/lhr_state_estimation/src/ekf.cpp:84-101|An excerpt comes straight from the repository, so it is always real code.}}
 <figure id="fig-dist"><div class="multi"><div data-chart="dist"></div><div data-chart="bars"></div></div><figcaption>Two small charts side by side.</figcaption></figure>
 <figure id="tab-noise"><figcaption>Measurement noise of each source.</figcaption><div class="scroll"><table><thead><tr><th>Source</th><th class="n">Rate (Hz)</th><th class="n">\(\sigma\)</th></tr></thead><tbody><tr><td>Wheel speed</td><td class="n">50</td><td class="n">0.10 m/s</td></tr><tr class="best"><td>IMU yaw rate</td><td class="n">200</td><td class="n">0.01 rad/s</td></tr></tbody></table></div></figure>
 </section>
