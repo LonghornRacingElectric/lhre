@@ -60,12 +60,13 @@ def _edit_study(study, change):
 def test_new_study_copies_a_template_that_runs_and_fills_its_record(run_study):
     study, run = run_study
     assert sorted(p.name for p in study.iterdir()) == ["README.md", "run.py", "study.yml"]
-    assert "STUDY_NAME" not in "".join(p.read_text(encoding="utf-8") for p in study.iterdir())
     result, verdict = run()
     assert result.returncode == 0, result.stderr
     assert verdict.startswith("First answer: ")
     text = (study / "README.md").read_text(encoding="utf-8")
-    assert text.startswith("# demo-study\n") and "TODO<!-- /out -->" not in text
+    question = yaml.safe_load((study / "study.yml").read_text(encoding="utf-8"))["question"]
+    assert text.startswith(f"# <!-- out:readme.json#question -->{question}<!-- /out -->\n")
+    assert "TODO<!-- /out -->" not in text
     assert "2026-12-25<!-- /out -->" in text and f"{'b' * 12}<!-- /out -->" in text
     assert (study / "provenance.json").is_file()
 
