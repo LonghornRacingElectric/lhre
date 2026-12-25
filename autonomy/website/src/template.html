@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{title}}</title>
+<meta name="description" content="{{summary}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="{{up}}media/icon.svg" type="image/svg+xml">
+<link rel="canonical" href="{{url}}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="LHR Autonomous">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{summary}}">
+<meta property="og:url" content="{{url}}">
+<meta property="og:image" content="{{root}}media/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&family=Montserrat:wght@600&family=Urbanist:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="{{up}}site.css">
+</head>
+<body class="{{kind}}">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="{{home}}"><img src="{{up}}media/logo-white.png" width="640" height="253" alt="LHR Autonomous, main page"></a>
+    <nav aria-label="Main">
+      <button class="menu" type="button" aria-expanded="false" aria-controls="sheet">Engineering <svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5"/></svg></button>
+      <a class="opt" href="{{home}}#team">Team</a>
+      <a class="opt" href="https://github.com/LonghornRacingElectric/lhre">GitHub</a>
+    </nav>
+    <div class="sheet" id="sheet" hidden>{{menu}}</div>
+  </div>
+</header>
+<main id="content">
+{{body}}
+</main>
+<footer class="foot">
+  <div class="wrap">
+    <img src="{{up}}media/logo-white.png" width="640" height="253" alt="LHR Autonomous">
+    <div>
+      <p>LHR Autonomous is part of Longhorn Racing Electric, a student team at The University of Texas at Austin. {{footer}}</p>
+      <p>Our software, simulation setup and test reports are public at <a href="https://github.com/LonghornRacingElectric/lhre">github.com/LonghornRacingElectric/lhre</a>.</p>
+      <p>Two course layouts come from data that AMZ Racing, ETH Zurich, published under the MIT license. BeamNG content shown courtesy of BeamNG GmbH.</p>
+    </div>
+  </div>
+</footer>
+<script src="{{up}}site.js"></script>
+{{page_script}}
+</body>
+</html>

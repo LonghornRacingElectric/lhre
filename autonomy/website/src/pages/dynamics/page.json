@@ -1,0 +1,31 @@
+{
+  "title": "A multibody model of Orion in the autonomy loop",
+  "menu": "Vehicle dynamics",
+  "summary": "How a Modelica multibody model of our race car drives the autonomy simulator: linkages, tires, solver cost, co-simulation with Gazebo and a comparison with the car.",
+  "abstract": "Our autonomy stack drives a multibody model of Orion: suspension linkages from the real hardpoints, Magic Formula tires with relaxation states, tabulated damper curves, a clutch-type differential and an electric powertrain, written in Modelica in the open-source BobSim and BobLib projects. We export the model as a Functional Mock-up Unit, step it in lockstep with Gazebo every 20 ms, and let its six-degree-of-freedom body pose carry the LiDAR, the cameras and the IMU. Two changes to the solver runtime cut the cost of a 20 ms step from 140.9 to 43.3 ms and moved the pose by 0.06 mm over a 30 s slalom. The same toolchain computes the handling numbers of the car each week and compared steering geometries for our next car. The stack passed 35 of 35 acceptance runs in simulation with this model as the plant.",
+  "results": [
+    ["3.25x", "faster model step after LU reuse and a longer-lived Jacobian"],
+    ["0.06 mm", "largest pose change that this speedup caused in 30 s of slalom"],
+    ["0.38 deg/g", "understeer gradient of the Orion model at 15 m/s"],
+    ["35 / 35", "acceptance runs passed in simulation with this model as the plant"],
+    ["38 ms", "oldest car pose behind any sensor frame in those runs"]
+  ],
+  "code": [
+    ["simulation: studies and tools", "simulation"],
+    ["vehicle: one file for the car", "vehicle"],
+    ["lhr_sim_fmu: the plant node", "autonomy/ros2/src/lhr_sim_fmu"],
+    ["lhr_gazebo: lockstep and sensors", "autonomy/ros2/src/lhr_gazebo"],
+    ["Solver campaign and raw data", "autonomy/testing/2026-12-03-fmu-realtime"]
+  ],
+  "refs": {
+    "bobsim": "BobDyn. BobSim: vehicle simulation orchestration. GPL-3.0. https://github.com/BobDyn/BobSim",
+    "boblib": "BobDyn. BobLib: Modelica vehicle dynamics library. GPL-3.0. https://github.com/BobDyn/BobLib",
+    "modelica": "Modelica Association. Modelica: a unified object-oriented language for systems modeling. Language specification 3.6, 2023. https://specification.modelica.org/maint/3.6/MLS.html",
+    "openmodelica": "P. Fritzson et al. The OpenModelica integrated environment for modeling, simulation, and model-based development. Modeling, Identification and Control 41(4), 241-295, 2020. https://doi.org/10.4173/mic.2020.4.1",
+    "pacejka": "H. B. Pacejka. Tire and Vehicle Dynamics, 3rd edition. Elsevier, 2012. https://doi.org/10.1016/C2010-0-68548-8",
+    "fmi": "Modelica Association. Functional Mock-up Interface for model exchange and co-simulation, version 2.0.5. https://github.com/modelica/fmi-standard/releases/tag/v2.0.5",
+    "fmpy": "Dassault Systemes. FMPy: simulate Functional Mock-up Units in Python. https://github.com/CATIA-Systems/FMPy",
+    "sundials": "A. C. Hindmarsh, P. N. Brown, K. E. Grant, S. L. Lee, R. Serban, D. E. Shumaker, C. S. Woodward. SUNDIALS: suite of nonlinear and differential/algebraic equation solvers. ACM Transactions on Mathematical Software 31(3), 363-396, 2005. https://doi.org/10.1145/1089014.1089020",
+    "higham": "N. J. Higham. Accuracy and Stability of Numerical Algorithms, 2nd edition, chapter 12: iterative refinement. SIAM, 2002. https://doi.org/10.1137/1.9780898718027"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "title": "State estimation and mapping",
+  "menu": "State estimation",
+  "summary": "A five-state extended Kalman filter fuses IMU and rear wheel speeds at 50 Hz. We trace its position error to the noise of each sensor and derive what a gyro bias does to a closed lap.",
+  "abstract": "The LiDAR pipeline, the planner and the controller share one fixed frame, so an error of the pose becomes an error of the cone map and of the path. A five-state extended Kalman filter fuses the yaw rate and the forward acceleration of the IMU with the speed of the two rear wheels at 50 Hz. Over 29 closed-loop laps in simulation with the white noise of the sensors, 9.1 km from the first movement to standstill, its largest position error is 0.126 m, and its heading error grows at the rate that the white noise of the gyro predicts. We derive the effect of a constant gyro bias on a closed lap in closed form. The same error model predicts the largest error of two simulated laps within 2%. We also measure noise and bias of the real IMU at rest. The result fixes the role of RTK GNSS in the design of the car. The filter is a C++ core that needs 11 µs for each tick on the computer of the car.",
+  "results": [["0.126 m", "largest position error in 29 simulated laps with sensor noise, 9.1 km"], ["0.8 mrad", "RMS heading error over the same laps"], ["1.7 cm", "RMS change of the position error over 4 s, from first sight of a cone to passing it"], ["6.4 mdps", "per √Hz: noise density of the yaw gyro, measured on the real sensor"], ["11 µs", "for each filter tick on the computer of the car"]],
+  "code": [["lhr_state_estimation", "autonomy/ros2/src/lhr_state_estimation"], ["lhr_perception_common, the cone map", "autonomy/ros2/src/lhr_perception_common"], ["Mid-360 acceptance test", "autonomy/testing/2026-10-04-mid360-acceptance"], ["IMU fidelity campaign", "autonomy/testing/2026-11-08-native-imu"]],
+  "refs": {
+    "barshalom2001": "Y. Bar-Shalom, X. R. Li, T. Kirubarajan. Estimation with Applications to Tracking and Navigation. Wiley, 2001. https://doi.org/10.1002/0471221279",
+    "kelly2004": "A. Kelly. Linearized Error Propagation in Odometry. The International Journal of Robotics Research 23(2), 179-218, 2004. https://doi.org/10.1177/0278364904041326",
+    "elsheimy2008": "N. El-Sheimy, H. Hou, X. Niu. Analysis and Modeling of Inertial Sensors Using Allan Variance. IEEE Transactions on Instrumentation and Measurement 57(1), 140-149, 2008. https://doi.org/10.1109/TIM.2007.908635",
+    "tdk": "TDK InvenSense. ICM-40609-D Datasheet, DS-000330, revision 1.2. https://product.tdk.com/system/files/dam/doc/product/sensor/mortion-inertial/imu/data_sheet/ds-000330_icm-40609-d_v1.2.pdf",
+    "livox": "Livox. Mid-360 specifications. https://www.livoxtech.com/mid-360/specs",
+    "rep105": "W. Meeussen. REP 105: Coordinate Frames for Mobile Platforms. 2010. https://www.ros.org/reps/rep-0105.html"
+  }
+}
