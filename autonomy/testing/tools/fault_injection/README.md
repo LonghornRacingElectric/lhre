@@ -82,8 +82,8 @@ default `3 5 8`), `REPEATS` (2), `TRACK` (for the fault cases, `oval`),
 `CLEAN_TRACK` (for the clean laps, `rules_autocross`; `autocross` gives the
 MVP seeds), `CLEAN_SEEDS` (`1 2 3 4 5`, empty for none; with `CASES` empty too there is
 nothing to run and the runner refuses), `AFTER` (fault seconds after
-`DRIVING`, 25), `AT_SPEED` (0.92: the fault also waits for this share of
-`v_max`; 0 to 1, 0 fires on time alone, anything else stops the runner), `RUN_S` (60),
+`DRIVING`, 28), `AT_SPEED` (0.92: the fault also waits for this share of
+`v_max`; 0 to 1, 0 fires on time alone, anything else stops the runner), `RUN_S` (63),
 `CLEAN_S` (180, the gate's cap on the same courses at the same `v_max`), `HANG_S` (60), `OUT` and
 `EXTRA` (more launch arguments; the gate stack and each case's own arguments
 follow it and take precedence). Any `EXTRA` makes the campaign diagnostic:
@@ -114,8 +114,10 @@ FAIL, since Sim v2 keeps the 0.3 s timeout with no exception.
 
 The car stands still for the
 [first 3 s of `DRIVING`](../../../ros2/src/lhr_control/README.md#the-first-3-s-of-driving),
-and `AFTER` includes them. In campaigns from before this rule, the car drove
-for 3 s more before the fault.
+and `AFTER` includes them. So `AFTER` is 28 s and `RUN_S` is 63 s. Campaigns
+from before this rule used 25 s and 60 s. The car drives for 25 s before the
+fault in both. With `AFTER=25` and the hold, the 8 m/s fault came at 7.37 m/s,
+while the car was still speeding up. That row needs 7.5 m/s.
 
 A fault fires `AFTER` sim seconds into `DRIVING` and once the car is doing
 `AT_SPEED` times its tier's `v_max`, read from the plant's own odometry

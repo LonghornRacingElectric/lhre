@@ -98,7 +98,7 @@ Some other times also count from the start of Driving:
 | --- | --- |
 | The 30 s to start ([`lhr_mission_manager`](../lhr_mission_manager/README.md#standstill-in-driving)) | The hold uses 3 s of them |
 | The lap time ([`lhr_metrics`](../lhr_metrics/README.md)) | Nothing. A lap starts at the first motion of the car. Only the run is 3 s longer |
-| `fault_after_s` of the [fault injector](../../../testing/tools/fault_injection/README.md#what-each-tier-tests) | The car drives for 3 s less before the fault |
+| `fault_after_s` of the [fault injector](../../../testing/tools/fault_injection/README.md#what-each-tier-tests) | The car drives for 3 s less before the fault. So the fault trials now wait 28 s and not 25 s |
 
 Other steering and speed parameters are listed in the
 [workspace reference](../../README.md#lhr_control-pursuit_node).
