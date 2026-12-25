@@ -116,8 +116,9 @@ public:
   void odom(
     double x, double y, double qx, double qy, double qz, double qw,
     std::optional<double> speed = std::nullopt) noexcept;
-  // The mission manager's state name. The car then moves only on "DRIVING".
-  // An empty name means that there is no manager.
+  // The mission manager's state name. The car then moves only on "DRIVING",
+  // after a hold of 3 s. An empty name means that there is no manager, and then
+  // there is no hold.
   void mission_status(std::string_view status) noexcept;
   // True once the mission is past its finish.
   void mission_complete(bool complete) noexcept;
@@ -139,6 +140,8 @@ public:
 
 private:
   PursuitCommand stop() noexcept;
+  // True in DRIVING until the car has stood still for the first 3 s.
+  bool start_hold(std::int64_t stamp_ns) noexcept;
   // The adaptive lookahead distance with the car near path_[closest].
   [[nodiscard]] double lookahead_at(std::size_t closest) const;
   // The steering angle for an arc of this curvature, inside max_steer.
@@ -189,6 +192,9 @@ private:
   // No status at all means no mission manager: run freely.
   bool have_status_ = false;
   bool driving_ = false;
+  // The first tick in DRIVING. The hold counts from it.
+  std::optional<std::int64_t> driving_since_ns_;
+  bool hold_over_ = false;
   bool complete_ = false;
   std::string_view non_finite_input_;
 };

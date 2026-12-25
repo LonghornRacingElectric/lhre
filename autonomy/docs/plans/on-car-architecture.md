@@ -141,6 +141,8 @@ heartbeats alive, and the `mode` that `safety_node` sends to
 goes back to OFF and DRIVING goes to EMERGENCY, which needs a reset
 ([lost heartbeat](../../ros2/src/lhr_mission_manager/README.md#lost-safety-heartbeat)).
 It does not read the remote heartbeat yet. A go counts only after 5 s in READY,
+the car stands still for the
+[first 3 s of DRIVING](../../ros2/src/lhr_control/README.md#the-first-3-s-of-driving),
 and a car that stands still in DRIVING for 30 s goes to EMERGENCY
 ([go](../../ros2/src/lhr_mission_manager/README.md#go),
 [standstill](../../ros2/src/lhr_mission_manager/README.md#standstill-in-driving)).
