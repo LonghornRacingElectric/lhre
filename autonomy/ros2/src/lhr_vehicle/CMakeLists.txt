@@ -34,7 +34,7 @@ endif()
 set(LHR_VEHICLE_LOADER "${LHR_VEHICLE_DIR}/loader")
 
 # The C++ loader, so C++ node shells read vehicle numbers from the same file
-# as the Python nodes: the shared vehicle_loader source plus this package's
+# as the Python tools: the shared vehicle_loader source plus this package's
 # ament lookup. Consumers write find_package(lhr_vehicle) and link
 # lhr_vehicle::vehicle; yaml-cpp and the ament index stay private.
 add_library(vehicle SHARED "${LHR_VEHICLE_LOADER}/cpp/src/vehicle.cpp" src/vehicle.cpp)
@@ -75,17 +75,18 @@ install(TARGETS vehicle EXPORT ${PROJECT_NAME}Targets
   RUNTIME DESTINATION bin)
 ament_export_targets(${PROJECT_NAME}Targets HAS_LIBRARY_TARGET)
 
-# The shared Python loader, then this package's ament wrapper around it and
-# the viewer nodes.
+# The shared Python loader, then this package's ament wrapper around it.
 ament_python_install_package(vehicle_loader
   PACKAGE_DIR "${LHR_VEHICLE_LOADER}/python/vehicle_loader")
 ament_python_install_package(${PROJECT_NAME})
-install(PROGRAMS scripts/vehicle_viz.py
-  DESTINATION lib/${PROJECT_NAME} RENAME vehicle_viz)
-install(PROGRAMS scripts/vehicle_scene.py
-  DESTINATION lib/${PROJECT_NAME} RENAME vehicle_scene)
 install(DIRECTORY config DESTINATION share/${PROJECT_NAME}
-  FILES_MATCHING PATTERN "*.yaml")
+  FILES_MATCHING PATTERN "*.yaml" PATTERN "*.xml")
+# install/setup.bash runs this hook, so each program that starts from a shell of this
+# workspace gets the DDS profile: the nodes, ros2 bag record and foxglove_bridge. colcon
+# reads the description, and a shell that sources only this package runs the .sh file.
+set(AMENT_CMAKE_ENVIRONMENT_HOOKS_DESC_fastdds_profile
+  "set-if-unset;FASTRTPS_DEFAULT_PROFILES_FILE;share/${PROJECT_NAME}/config/fastdds_profile.xml")
+ament_environment_hooks(env-hooks/fastdds_profile.sh)
 # The car's numbers live once, in the repo's vehicle/ folder (vehicle/README.md):
 # vehicle.yml, which BobSim and the FMU also read, and autonomy.yml beside it.
 # Both files go next to record_qos.yaml, since the loaders read vehicle.yml
@@ -93,8 +94,8 @@ install(DIRECTORY config DESTINATION share/${PROJECT_NAME}
 install(FILES "${LHR_VEHICLE_DIR}/vehicle.yml" "${LHR_VEHICLE_DIR}/autonomy.yml"
   DESTINATION share/${PROJECT_NAME}/config)
 # In share/ because that is where a package:// URI resolves, which is how
-# the viewer fetches orion.stl. vehicle_scene reads the parts from here and
-# sends them inside its message instead.
+# the viewer fetches orion.stl. lhr_vehicle_viz's vehicle_scene reads the
+# parts from here and sends them inside its message instead.
 install(DIRECTORY meshes DESTINATION share/${PROJECT_NAME}
   FILES_MATCHING PATTERN "*.stl" PATTERN "*.glb" PATTERN "parts.json")
 

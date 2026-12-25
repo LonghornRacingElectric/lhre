@@ -15,7 +15,7 @@ from launch.utilities import (
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
 from lhr_gazebo.fault_injector import FaultClock, FaultInjector, FAULTS
-from lhr_safety.monitors import Fault
+from lhr_safety_core import Fault
 from nav_msgs.msg import Odometry
 import pytest
 import rclpy
@@ -276,25 +276,21 @@ def _launch(monkeypatch, **overrides):
 
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
-@pytest.mark.parametrize('impl, executable', [
-    (None, 'ekf_node_cpp'), ('python', 'ekf_node'), ('cpp', 'ekf_node_cpp'),
-])
-def test_ekf_impl_keeps_the_seed_topic_and_fault_remap(monkeypatch, perception, impl, executable):
-    overrides = {'ekf_impl': impl} if impl else {}
+def test_ekf_gets_the_seed_topic_and_fault_remap(monkeypatch, perception):
     context, nodes, remaps = _launch(
-        monkeypatch, estimator='ekf', perception=perception, fault='odom_nan', **overrides)
+        monkeypatch, estimator='ekf', perception=perception, fault='odom_nan')
     (node,) = [n for n in nodes if n.node_package == 'lhr_state_estimation']
-    assert node.node_executable == executable
+    assert node.node_executable == 'ekf_node_cpp'
     assert node._Node__node_name == 'ekf_node'
     params = evaluate_parameters(context, node._Node__parameters)[0]
     assert params['use_sim_time'] is True
     assert params['init_pose_topic'] == '/lhr/vehicle/odom_truth'
-    assert remaps[executable] == [('/lhr/vehicle/odom', '/lhr/vehicle/odom_raw')]
+    assert remaps['ekf_node_cpp'] == [('/lhr/vehicle/odom', '/lhr/vehicle/odom_raw')]
 
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
-def test_ekf_impl_does_not_select_the_estimator(monkeypatch, perception):
-    _, nodes, _ = _launch(monkeypatch, estimator='truth', perception=perception, ekf_impl='cpp')
+def test_truth_estimator_starts_no_ekf(monkeypatch, perception):
+    _, nodes, _ = _launch(monkeypatch, estimator='truth', perception=perception)
     assert all(n.node_package != 'lhr_state_estimation' for n in nodes)
 
 
@@ -367,10 +363,11 @@ def test_process_faults_need_no_rewiring(monkeypatch, fault):
     ('mission_kill', 'lhr_mission_manager', 'mission_manager'),
     ('ekf_kill', 'lhr_state_estimation', 'ekf_node'),
 ])
-@pytest.mark.parametrize('suffix', ['', '_cpp'])
-def test_process_faults_find_either_implementation(fault, package, node_name, suffix):
+def test_process_faults_find_the_launched_executable(monkeypatch, fault, package, node_name):
+    _, nodes, _ = _launch(monkeypatch, fault=fault, estimator='ekf')
+    (node,) = [n for n in nodes if n.node_package == package]
     # pkill -f searches the command line, including the executable path.
-    command = (f'/ws/install/{package}/lib/{package}/{node_name}{suffix} '
+    command = (f'/ws/install/{package}/lib/{package}/{node.node_executable} '
                f'--ros-args -r __node:={node_name}')
     assert re.search(FAULTS[fault].process, command)
 

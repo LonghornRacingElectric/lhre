@@ -141,18 +141,21 @@ the fault, and the summary names every injected run below that, so a tier that
 did not run at its speed cannot pass for one that did. `geofence` is left
 blank: where it trips is set by the fence, not the tier.
 
-Fault trials launch with `enable_metrics:=false`. Since #132 a finished lap
-ends the mission, and `safety_node` only arms in `READY` and `DRIVING`, so
-with metrics on a fault after the first lap would score `missed`. An 8 m/s
-oval lap takes about 24 s, under `AFTER`, and the 8 m/s tier can wait up to
-another lap for its speed. Fault trials run to `RUN_S`.
+Fault trials launch with `keep_lapping:=true` and `enable_metrics:=false`.
+A finished lap ends the mission
+([lhr_mission_manager](../../../ros2/src/lhr_mission_manager/README.md#autocross)),
+and `safety_node` only arms in `READY` and `DRIVING`. So a fault after the
+first lap would score `missed`. An 8 m/s oval lap takes about 24 s, under
+`AFTER`, and the 8 m/s tier can wait up to another lap for its speed. Fault
+trials run to `RUN_S`. `test_gate_runner.py` in `lhr_gazebo` checks both
+arguments.
 
 Clean trials launch with metrics on and record `/lhr/metrics/lap_complete`,
-so each one is a single lap: the mission reaches `FINISHED` after the lap and
-the stop, safety disarms, and `watch_run.py --settle 2` ends the run two sim
-seconds later, or at `CLEAN_S` if that comes first. When metrics invalidates
-the lap (a cone hit or the car off course), the mission stays `DRIVING`.
-`watch_run.py` then ends the run two sim seconds after metrics' outcome,
+so each one is a single lap: the mission ends its own lap and reaches
+`FINISHED` after the stop, safety disarms, and `watch_run.py --settle 2` ends
+the run two sim seconds later, or at `CLEAN_S` if that comes first. When
+metrics invalidates the lap (a cone hit or the car off course), the mission
+does not know it and drives on. `watch_run.py` then ends the run two sim seconds after metrics' outcome,
 with `reason=metrics` in `bags/<id>.end.txt`
 ([how a run ends](../gate/README.md#how-a-run-ends)). The row is
 `incomplete_lap`. Before #315 clean
@@ -204,7 +207,10 @@ SharePoint ([testing/README.md](../../README.md)).
 - `tripped`: the check that latched. Under its table the summary names the
   check behind every `wrong_check` and `early_trip`. `PERCEPTION_STALE` (a
   planner cone map that stopped advancing) has no case of its own, so it
-  only ever shows up there or as a clean lap's `false_trip`.
+  only ever shows up there or as a clean lap's `false_trip`. `CLOCK_STEP` has
+  no case either: with simulated time `/clock` is the only clock, so
+  `safety_node` cannot see a step in a simulation. Its tests step the clocks
+  ([lhr_safety](../../../ros2/src/lhr_safety/README.md#a-step-of-the-system-clock)).
 - `at_speed`: `v_at_fault` was at least 90% of `v_max`, so the run tested
   its tier (blank when either is unknown, and for `geofence`).
 - `trip_latency_s`: fault to latched trip, in sim time. Every time in the

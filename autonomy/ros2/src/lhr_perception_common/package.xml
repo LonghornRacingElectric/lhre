@@ -3,7 +3,7 @@
 <package format="3">
   <name>lhr_perception_common</name>
   <version>0.0.0</version>
-  <description>Shared cone mapping and side classification for perception cores.</description>
+  <description>Shared cone mapping, side classification, color segmentation and rigid transforms for perception cores.</description>
   <maintainer email="gray@todo.todo">gray</maintainer>
   <license>MIT</license>
 
@@ -14,12 +14,13 @@
   <build_depend>python3-dev</build_depend>
   <depend>eigen</depend>
   <depend>libqhull</depend>
+  <depend>libopencv-dev</depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_pytest</test_depend>
-  <test_depend>lhr_perception</test_depend>
+  <!-- The seeded tests compare with parity_golden.json through lhr_cpp.parity. -->
+  <test_depend>lhr_cpp</test_depend>
   <test_depend>python3-numpy</test_depend>
-  <test_depend>python3-scipy</test_depend>
   <test_depend>python3-pytest</test_depend>
 
   <export>

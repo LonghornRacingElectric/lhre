@@ -11,7 +11,22 @@ namespace lhr_control
 namespace
 {
 
-// Python's % for a positive divisor: the result is never negative.
+// One step of the preview in corner_speed(). At 5 m/s and 20 Hz, the car also
+// drives 0.25 m in one control period.
+constexpr double kPreviewStepM = 0.25;
+// The preview ends after 100 m, the braking distance from 20 m/s at 2 m/s^2.
+// This limits the time of a tick.
+constexpr int kPreviewSteps = 400;
+// How far along the path the preview looks for its next closest point. In one
+// step the car passes much less of the path.
+constexpr double kPreviewSearchM = 2.0;
+// The car follows a speed command late. In Gazebo with the FMU, the car had the
+// speed of a falling command 0.2 s later (median), and 0.3 s later at the 90th
+// percentile. The preview brakes this much earlier. The delay of Orion is not
+// known (#617, item 8).
+constexpr double kSpeedDelayS = 0.3;
+
+// The modulo for a positive divisor that is never negative, as Python's %.
 std::int64_t python_mod(std::int64_t value, std::int64_t divisor)
 {
   const std::int64_t r = value % divisor;
@@ -131,6 +146,61 @@ std::optional<Lookahead> lookahead_from(
   return Lookahead{index, path[index].x, path[index].y};
 }
 
+// The curvature of the arc from the car, along its heading, to the goal. None
+// if the car stands on the goal.
+std::optional<double> arc_curvature(const Lookahead & goal, double x, double y, double yaw)
+{
+  const double dx = goal.x - x;
+  const double dy = goal.y - y;
+  const double cos_yaw = std::cos(-yaw);
+  const double sin_yaw = std::sin(-yaw);
+  const double local_x = cos_yaw * dx - sin_yaw * dy;
+  const double local_y = sin_yaw * dx + cos_yaw * dy;
+  const double ld_sq = local_x * local_x + local_y * local_y;
+  if (ld_sq < 1e-6) {
+    return std::nullopt;
+  }
+  return 2.0 * local_y / ld_sq;
+}
+
+// The index of the point closest to (x, y) from path[from] on. The search ends
+// at the first point more than kPreviewSearchM from there along the path. So
+// it is short on a long path, and it does not jump to a different part of a
+// path that comes back near the car.
+std::size_t closest_ahead(
+  std::span<const Point> path, std::size_t from, double x, double y, bool closed)
+{
+  const std::size_t n = path.size();
+  const std::size_t count = closed ? n : n - from;
+  std::size_t best = from;
+  double best_d2 = std::numeric_limits<double>::infinity();
+  double arc = 0.0;
+  Point last = path[from];
+  for (std::size_t j = 0; j < count && arc <= kPreviewSearchM; ++j) {
+    const std::size_t k = from + j;
+    const std::size_t index = k < n ? k : k - n;
+    const Point point = path[index];
+    arc +=
+      std::sqrt((point.x - last.x) * (point.x - last.x) + (point.y - last.y) * (point.y - last.y));
+    const double d2 = (point.x - x) * (point.x - x) + (point.y - y) * (point.y - y);
+    if (d2 < best_d2) {
+      best_d2 = d2;
+      best = index;
+    }
+    last = point;
+  }
+  return best;
+}
+
+// The part of (dx, dy) in the direction from a to b, two different points.
+double along(const Point & a, const Point & b, double dx, double dy)
+{
+  const double step_x = b.x - a.x;
+  const double step_y = b.y - a.y;
+  const double length = python_hypot(step_x, step_y);
+  return dx * (step_x / length) + dy * (step_y / length);
+}
+
 bool all_finite(std::span<const Point> path) noexcept
 {
   return std::all_of(path.begin(), path.end(), [](const Point & point) {
@@ -145,11 +215,34 @@ void require_positive(double value, const char * name)
   }
 }
 
+void require_finite(double value, const char * name)
+{
+  if (!std::isfinite(value)) {
+    throw std::invalid_argument(std::string("Set ") + name + " to a finite value.");
+  }
+}
+
+// std::min and std::max hide a NaN: with a NaN a_lat_max, the target
+// speed was always v_max (#562).
 const PursuitConfig & validated(const PursuitConfig & config)
 {
+  // A division, a square root or a speed limit uses each of these.
   require_positive(config.wheelbase, "wheelbase");
   require_positive(config.max_steer, "max_steer");
   require_positive(config.control_hz, "control_hz");
+  require_positive(config.a_lat_max, "a_lat_max");
+  require_positive(config.kappa_eps, "kappa_eps");
+  require_positive(config.max_accel, "max_accel");
+  require_positive(config.max_decel, "max_decel");
+  require_finite(config.lookahead_dist, "lookahead_dist");
+  require_finite(config.lookahead_min, "lookahead_min");
+  require_finite(config.lookahead_curvature_gain, "lookahead_curvature_gain");
+  require_finite(config.path_timeout_sec, "path_timeout_sec");
+  require_finite(config.v_min, "v_min");
+  require_finite(config.v_max, "v_max");
+  if (config.v_min < 0.0 || config.v_min > config.v_max) {
+    throw std::invalid_argument("Require 0 <= v_min <= v_max.");
+  }
   return config;
 }
 
@@ -248,6 +341,38 @@ std::optional<Lookahead> find_lookahead(
   return lookahead_from(path, closest_index(path, x, y), x, y, yaw, lookahead, closed);
 }
 
+double remaining_distance(std::span<const Point> path, std::size_t closest, double x, double y)
+{
+  if (closest >= path.size()) {
+    throw std::out_of_range("The closest index is past the end of the path.");
+  }
+  const Point & here = path[closest];
+  const double dx = here.x - x;
+  const double dy = here.y - y;
+  // A repeated point gives no direction, so look for one that is different.
+  const auto differs = [&here](const Point & p) { return p.x != here.x || p.y != here.y; };
+  const auto head = path.first(closest);
+  const auto tail = path.subspan(closest + 1);
+  const auto before = std::find_if(head.rbegin(), head.rend(), differs);
+  const auto after = std::find_if(tail.begin(), tail.end(), differs);
+  const bool has_before = before != head.rend();
+  const bool has_after = after != tail.end();
+  if (!has_before && !has_after) {
+    return python_hypot(dx, dy);
+  }
+  // How far the car is before the point on the step to it, and past the
+  // point on the step from it. The larger one is on the nearer step. Outside
+  // a corner, neither is positive.
+  const double to_go = has_before ? along(*before, here, dx, dy) : along(here, *after, dx, dy);
+  const double past = has_after ? -along(here, *after, dx, dy) : -along(*before, here, dx, dy);
+  const double gap = to_go > past ? std::max(0.0, to_go) : -std::max(0.0, past);
+  PythonSum steps;
+  for (std::size_t i = closest; i + 1 < path.size(); ++i) {
+    steps.add(python_hypot(path[i].x - path[i + 1].x, path[i].y - path[i + 1].y));
+  }
+  return std::max(0.0, gap + steps.result());
+}
+
 PursuitCore::PursuitCore(const PursuitConfig & config)
 : config_(validated(config)), dt_(1.0 / config_.control_hz), lookahead_(config_.lookahead_dist)
 {
@@ -289,7 +414,9 @@ void PursuitCore::mission_complete(bool complete) noexcept { complete_ = complet
 PursuitCommand PursuitCore::stop() noexcept
 {
   previous_speed_ = 0.0;
-  return {};
+  // The car still rolls after a stop. In a corner, straight wheels would take
+  // it over the outside cones (#606).
+  return {0.0, last_steering_, std::nullopt};
 }
 
 std::string_view PursuitCore::first_non_finite_input() const noexcept
@@ -306,13 +433,69 @@ std::string_view PursuitCore::first_non_finite_input() const noexcept
   return {};
 }
 
-double PursuitCore::remaining_distance(std::size_t closest) const
+double PursuitCore::lookahead_at(std::size_t closest) const
 {
-  PythonSum along;
-  for (std::size_t i = closest; i + 1 < path_.size(); ++i) {
-    along.add(python_hypot(path_[i].x - path_[i + 1].x, path_[i].y - path_[i + 1].y));
+  // Shorten the lookahead on tight turns, to cut corners less.
+  const auto & c = config_;
+  const double kappa =
+    std::fabs(estimate_curvature(path_, closest, c.curvature_window, c.closed_path));
+  return std::max(
+    c.lookahead_min,
+    std::min(c.lookahead_dist, c.lookahead_dist - c.lookahead_curvature_gain * kappa));
+}
+
+double PursuitCore::steering_angle(double curvature) const noexcept
+{
+  const auto & c = config_;
+  return std::max(-c.max_steer, std::min(c.max_steer, std::atan(curvature * c.wheelbase)));
+}
+
+double PursuitCore::corner_speed(std::size_t closest) const
+{
+  const auto & c = config_;
+  // The highest speed that this tick can command.
+  const double v_next = std::clamp(previous_speed_ + c.max_accel * dt_, c.v_min, c.v_max);
+  // The car brakes only after the command: it holds a command for one period and
+  // follows it late. A corner can start anywhere in a step, so count from the
+  // start of the step.
+  const double late = v_next * (dt_ + kSpeedDelayS) + kPreviewStepM;
+  double limit_sq = c.v_max * c.v_max;
+  double x = x_;
+  double y = y_;
+  double yaw = yaw_;
+  for (int step = 0; step < kPreviewSteps; ++step) {
+    const double braking_sq = 2.0 * c.max_decel * std::max(0.0, step * kPreviewStepM - late);
+    if (braking_sq >= std::min(limit_sq, v_next * v_next)) {
+      return std::sqrt(limit_sq);
+    }
+    const auto goal =
+      lookahead_from(path_, closest, x, y, yaw, lookahead_at(closest), c.closed_path);
+    const auto curvature = goal ? arc_curvature(*goal, x, y, yaw) : std::nullopt;
+    if (!goal || !curvature) {
+      if (!c.closed_path) {
+        // The end of the path. remaining_distance() makes the car stop there.
+        return std::sqrt(limit_sq);
+      }
+      return std::sqrt(std::min(limit_sq, braking_sq));
+    }
+    const double driven = std::tan(steering_angle(*curvature)) / c.wheelbase;
+    // For a corner tighter than max_steer, take the speed of that corner. But
+    // the last point of an open path can be very near, and there a small
+    // offset is a large curvature, so take what the car can drive.
+    const bool at_end = !c.closed_path && goal->index + 1 == path_.size();
+    const double kappa = std::fabs(at_end ? driven : *curvature);
+    limit_sq = std::min(limit_sq, c.a_lat_max / std::max(kappa, c.kappa_eps) + braking_sq);
+    const double turn = kPreviewStepM * driven;
+    // The chord of the arc: sin(turn / 2) / (turn / 2) of its length.
+    const double chord = kPreviewStepM * (1.0 - turn * turn / 24.0);
+    x += chord * std::cos(yaw + turn / 2.0);
+    y += chord * std::sin(yaw + turn / 2.0);
+    yaw += turn;
+    closest = closest_ahead(path_, closest, x, y, c.closed_path);
   }
-  return python_hypot(path_[closest].x - x_, path_[closest].y - y_) + along.result();
+  // The preview did not see the rest of the path, so the car must be able to
+  // stop there.
+  return std::sqrt(std::min(limit_sq, 2.0 * c.max_decel * (kPreviewSteps * kPreviewStepM - late)));
 }
 
 std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
@@ -333,7 +516,8 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
   }
   if (!c.closed_path) {
     const double age = static_cast<double>(stamp_ns - path_stamp_ns_) * 1e-9;
-    if (age > c.path_timeout_sec) {
+    // A path from the future says nothing about its age, so it counts as old.
+    if (age > c.path_timeout_sec || age < 0.0) {
       return stop();
     }
   }
@@ -346,14 +530,8 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
     return std::nullopt;
   }
 
-  // Shorten the lookahead on tight turns, to cut corners less.
   const std::size_t closest = closest_index(path_, x_, y_);
-  const double kappa_near =
-    std::fabs(estimate_curvature(path_, closest, c.curvature_window, c.closed_path));
-  lookahead_ = std::max(
-    c.lookahead_min,
-    std::min(c.lookahead_dist, c.lookahead_dist - c.lookahead_curvature_gain * kappa_near));
-
+  lookahead_ = lookahead_at(closest);
   const auto goal = lookahead_from(path_, closest, x_, y_, yaw_, lookahead_, c.closed_path);
   if (!goal) {
     if (braking || !c.closed_path) {
@@ -362,30 +540,22 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
     return std::nullopt;
   }
 
-  const double dx = goal->x - x_;
-  const double dy = goal->y - y_;
-  const double cos_yaw = std::cos(-yaw_);
-  const double sin_yaw = std::sin(-yaw_);
-  const double local_x = cos_yaw * dx - sin_yaw * dy;
-  const double local_y = sin_yaw * dx + cos_yaw * dy;
-  const double ld_sq = local_x * local_x + local_y * local_y;
-  if (ld_sq < 1e-6) {
+  const auto curvature_pp = arc_curvature(*goal, x_, y_, yaw_);
+  if (!curvature_pp) {
     if (braking) {
       return stop();
     }
     return std::nullopt;
   }
-  const double curvature_pp = 2.0 * local_y / ld_sq;
-  const double steer =
-    std::max(-c.max_steer, std::min(c.max_steer, std::atan(curvature_pp * c.wheelbase)));
+  const double steer = steering_angle(*curvature_pp);
 
   const double kappa = estimate_curvature(path_, goal->index, c.curvature_window, c.closed_path);
   double v_cmd = 0.0;
   if (!braking) {
-    double v_des = std::sqrt(c.a_lat_max / std::max(std::fabs(kappa), c.kappa_eps));
-    v_des = std::max(c.v_min, std::min(c.v_max, v_des));
+    double v_des = std::max(c.v_min, corner_speed(closest));
     if (!c.closed_path) {
-      v_des = std::min(v_des, std::sqrt(2.0 * c.max_decel * remaining_distance(closest)));
+      const double remaining = remaining_distance(path_, closest, x_, y_);
+      v_des = std::min(v_des, std::sqrt(2.0 * c.max_decel * remaining));
     }
     const double dv =
       std::max(-c.max_decel * dt_, std::min(c.max_accel * dt_, v_des - previous_speed_));
@@ -393,6 +563,7 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
     v_cmd = std::max(floor, std::min(c.v_max, previous_speed_ + dv));
   }
   previous_speed_ = v_cmd;
+  last_steering_ = steer;
   return PursuitCommand{v_cmd, steer, PursuitTarget{goal->x, goal->y, kappa}};
 }
 

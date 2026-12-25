@@ -52,6 +52,28 @@ std::vector<std::array<double, 2>> points_array(std::span<const Point> points)
   return result;
 }
 
+// Visit each planner parameter with its node name. nose_m is not a parameter.
+template <typename Config, typename Visit>
+void visit_parameters(Config & config, const Visit & visit)
+{
+  visit("fit_inlier_distance", config.fit_inlier_distance);
+  visit("fit_rms_limit", config.fit_rms_limit);
+  visit("fit_min_cones_per_circle", config.fit_min_cones_per_circle);
+  visit("fit_min_arc_deg", config.fit_min_arc_deg);
+  visit("fit_max_offset_m", config.fit_max_offset_m);
+  visit("fit_max_heading_deg", config.fit_max_heading_deg);
+  visit("fit_stable_frames", config.fit_stable_frames);
+  visit("fit_stable_m", config.fit_stable_m);
+  visit("fit_range_m", config.fit_range_m);
+  visit("refit_max_step_m", config.refit_max_step_m);
+  visit("refit_max_step_deg", config.refit_max_step_deg);
+  visit("refit_gain", config.refit_gain);
+  visit("route_ahead_m", config.route_ahead_m);
+  visit("exit_distance_m", config.exit_distance_m);
+  visit("max_cte_m", config.max_cte_m);
+  visit("odom_timeout_s", config.odom_timeout_s);
+}
+
 template <typename T>
 void read(const py::dict & config, const char * name, T & value)
 {
@@ -63,24 +85,19 @@ void read(const py::dict & config, const char * name, T & value)
 PlannerConfig config_from(const py::dict & values)
 {
   PlannerConfig config;
-  read(values, "fit_inlier_distance", config.fit_inlier_distance);
-  read(values, "fit_rms_limit", config.fit_rms_limit);
-  read(values, "fit_min_cones_per_circle", config.fit_min_cones_per_circle);
-  read(values, "fit_min_arc_deg", config.fit_min_arc_deg);
-  read(values, "fit_max_offset_m", config.fit_max_offset_m);
-  read(values, "fit_max_heading_deg", config.fit_max_heading_deg);
-  read(values, "fit_stable_frames", config.fit_stable_frames);
-  read(values, "fit_stable_m", config.fit_stable_m);
-  read(values, "fit_range_m", config.fit_range_m);
-  read(values, "refit_max_step_m", config.refit_max_step_m);
-  read(values, "refit_max_step_deg", config.refit_max_step_deg);
-  read(values, "refit_gain", config.refit_gain);
-  read(values, "route_ahead_m", config.route_ahead_m);
-  read(values, "exit_distance_m", config.exit_distance_m);
-  read(values, "max_cte_m", config.max_cte_m);
-  read(values, "odom_timeout_s", config.odom_timeout_s);
+  visit_parameters(
+    config, [&values](const char * name, auto & value) { read(values, name, value); });
   read(values, "nose_m", config.nose_m);
   return config;
+}
+
+py::dict planner_defaults()
+{
+  const PlannerConfig config;
+  py::dict values;
+  visit_parameters(
+    config, [&values](const char * name, const auto & value) { values[name] = value; });
+  return values;
 }
 
 }  // namespace
@@ -90,6 +107,10 @@ PYBIND11_MODULE(lhr_skidpad_planner_core, module)
 {
   using namespace lhr_skidpad_planner;
   py::module_::import("lhr_mission_manager_core");
+  module.attr("SEGMENTS") = py::tuple(py::cast(SkidpadRoute::kSegments));
+  module.attr("RING_COLORS") = py::tuple(py::cast(kRingColors));
+  // The one source of the planner's parameter defaults: the launch file reads them here.
+  module.def("planner_defaults", &planner_defaults);
   py::class_<SkidpadRoute>(module, "SkidpadRoute")
     .def(
       py::init<double, double, double, double>(), py::arg("start_y"), py::arg("exit_y"),

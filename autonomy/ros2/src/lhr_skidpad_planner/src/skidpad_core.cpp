@@ -16,7 +16,9 @@ namespace
 {
 
 constexpr double kRadiansPerDegree = std::numbers::pi / 180.0;
-constexpr double kStagingM = 15.0;
+constexpr double kStagingM = 15.0;  // DD.4.3: the foremost part stages 15 m before the line
+// Camera colors reject a fit only on clear evidence against it.
+constexpr int kColorRejectMin = 3;
 
 double distance(const Pose & a, const Pose & b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
@@ -56,6 +58,7 @@ void SkidpadCore::odom(const Pose & pose, double now)
   pose_ = pose;
   odom_time_ = now;
   if (!prior_) {
+    // The car stages per DD.4.3, and the estimator starts at that spot.
     const double ahead = kStagingM + config_.nose_m;
     prior_ = Pose{
       pose.x + ahead * std::cos(pose.yaw), pose.y + ahead * std::sin(pose.yaw),
@@ -102,7 +105,7 @@ std::optional<Pose> SkidpadCore::acquire(std::span<const Point> points, const Po
   fit_ = fit;
   color_counts_ = color_check(fit->pose, color_points_, colors_, config_.fit_inlier_distance);
   const auto [agree, disagree] = color_counts_;
-  if (disagree >= 3 && disagree > agree) {
+  if (disagree >= kColorRejectMin && disagree > agree) {
     stable_ = 0;
     why_ = "camera colors disagree with the fit (" + std::to_string(agree) + " agree, " +
            std::to_string(disagree) + " not)";
@@ -148,7 +151,9 @@ std::optional<Pose> SkidpadCore::refit(std::span<const Point> points, Pose previ
 Tick SkidpadCore::tick(double now)
 {
   std::vector<Point> path;
-  const bool fresh = prior_ && now - odom_time_ <= config_.odom_timeout_s;
+  // Odometry from the future says nothing about its age, so it counts as old.
+  const double odom_age = now - odom_time_;
+  const bool fresh = prior_ && odom_age >= 0.0 && odom_age <= config_.odom_timeout_s;
   bool new_fault = false;
   if (route_ && layout_ && fresh && fault_.empty()) {
     const Pose layout = *layout_;

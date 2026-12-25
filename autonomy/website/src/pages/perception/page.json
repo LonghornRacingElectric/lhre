@@ -1,0 +1,30 @@
+{
+  "title": "Perception: cones from sparse LiDAR returns and one camera",
+  "menu": "Perception",
+  "share": {"title": "Cones from sparse LiDAR and one camera", "line": "LiDAR returns from a cone at 7.7 m in 99% of 0.1 s frames", "col": 560, "size": 58, "lane": 476},
+  "summary": "LiDAR cone detection with a Livox Mid-360 and camera fusion with a ZED 2i: hit statistics on real cones, ground fit, motion compensation, track side recovery, sensor mount and color in different light.",
+  "abstract": "The perception stack maps traffic cones with a Livox Mid-360 LiDAR and a ZED 2i camera. The scan pattern of the LiDAR does not repeat, so one 0.1 s frame puts 2.4 points on a 325 mm cone at 7.7 m and one point at 10.3 m, outdoors. On 43 recordings of real cones the count per frame behaves as a Poisson draw, and that sets the design: a ground fit on every scan, a 0.5 s stack in the map frame and clusters from three points. On these recordings the detector matches 100% of the scans to 7.7 m and 78 to 91% at 10.3 m. Motion compensation of each point cuts the cone position error at 8 m/s from 0.27 m to 0.042 m in simulation. The camera adds the color from about 17 m down to the nose of the car, well before the LiDAR alone can tell the left boundary from the right one.",
+  "results": [
+    ["99%", "of 0.1 s frames hit a 325 mm cone at 7.7 m outdoors"],
+    ["100%", "of recorded scans matched to 7.7 m, 78 to 91% at 10.3 m"],
+    ["0.042 m", "mean cone position error at 8 m/s with motion compensation in simulation, 0.27 m without"],
+    ["6.5 ms", "CPU time for one real scan on the Jetson AGX Orin"],
+    ["98 to 99%", "of cones within 10 m found in eight simulated drives on two courses"]
+  ],
+  "code": [
+    ["lhr_lidar_cone_detector", "autonomy/ros2/src/lhr_lidar_cone_detector"],
+    ["lhr_perception_common", "autonomy/ros2/src/lhr_perception_common"],
+    ["lhr_camera_lidar_fusion", "autonomy/ros2/src/lhr_camera_lidar_fusion"],
+    ["lhr_lidar_sim", "autonomy/ros2/src/lhr_lidar_sim"]
+  ],
+  "refs": {
+    "mid360": "Livox. Mid-360 specifications. https://www.livoxtech.com/mid-360/specs",
+    "livoxsim": "Livox. livox_laser_simulation: scan tables of the Livox LiDARs, MIT license. https://github.com/Livox-SDK/livox_laser_simulation",
+    "fsds": "Formula Student Germany. Formula Student Driverless Specification 2026, version 1.1, section DS 1.3 and Table 1. https://www.formulastudent.de/fileadmin/user_upload/all/2026/rules/FS_Driverless_Specification_2026_v1.1.pdf",
+    "macenski2022": "S. Macenski, T. Foote, B. Gerkey, C. Lalancette, W. Woodall. Robot Operating System 2: Design, architecture, and uses in the wild. Science Robotics 7(66), 2022. https://doi.org/10.1126/scirobotics.abm6074",
+    "rousseeuw1984": "P. J. Rousseeuw. Least median of squares regression. Journal of the American Statistical Association 79(388), 871-880, 1984. https://doi.org/10.1080/01621459.1984.10477105",
+    "loam": "J. Zhang, S. Singh. LOAM: Lidar odometry and mapping in real-time. Robotics: Science and Systems X, 2014. https://doi.org/10.15607/RSS.2014.X.007",
+    "quickhull": "C. B. Barber, D. P. Dobkin, H. Huhdanpaa. The Quickhull algorithm for convex hulls. ACM Transactions on Mathematical Software 22(4), 469-483, 1996. https://doi.org/10.1145/235815.235821",
+    "zed": "Stereolabs. ZED camera specifications. https://docs.stereolabs.com/docs/products/cameras/zed/specifications"
+  }
+}

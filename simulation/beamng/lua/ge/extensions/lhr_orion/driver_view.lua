@@ -1,9 +1,10 @@
--- Hides the driver model in the driver camera. The camera is at the driver's eye, inside the helmet, so the helmet
+-- Hides the driver's head in the driver camera. The camera is at the driver's eye, inside the helmet, so the helmet
 -- filled the view and hid the dash. The game hides the head of its own seat occupants in the first person view with
--- the same per-view flag. Other cameras and other players still show the driver.
+-- the same per-view flag. The driver model's arms and hands stay in view. The mannequin is one mesh, so all of it
+-- goes. Other cameras and other players still show the driver.
 local M = {}
 
-local MESH = "lhr_orion_driver"
+local MESHES = {"lhr_orion_driver", "lhr_orion_driver_head"}
 local CAMERA = "driver"
 local PLAYER = 0
 
@@ -12,7 +13,9 @@ local hidden = {}
 local lastId = nil
 
 local function set(veh, value)
-  veh:setMeshHiddenInRenderView(MESH, PLAYER, value)
+  for _, mesh in ipairs(MESHES) do
+    veh:setMeshHiddenInRenderView(mesh, PLAYER, value)
+  end
   hidden[veh:getId()] = value
 end
 

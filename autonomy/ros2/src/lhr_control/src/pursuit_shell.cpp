@@ -1,10 +1,12 @@
 #include "lhr_control/pursuit_shell.hpp"
 
 #include <chrono>
+#include <cinttypes>
 #include <cmath>
 #include <cstdint>
 #include <rclcpp_components/register_node_macro.hpp>
 #include <stdexcept>
+#include <utility>
 
 #include "lhr_vehicle/vehicle.hpp"
 
@@ -102,8 +104,12 @@ Marker make_lookahead_marker(const PursuitTarget & target, const rclcpp::Time & 
   return m;
 }
 
-PursuitShell::PursuitShell(const rclcpp::NodeOptions & options)
-: rclcpp::Node("pure_pursuit", options), core_(declare_config(*this))
+PursuitShell::PursuitShell(
+  const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock)
+: rclcpp::Node("pure_pursuit", options),
+  clock_(*this, std::move(steady_clock)),
+  core_(declare_config(*this)),
+  trace_replay_lineage_(declare_parameter("trace_replay_lineage", false))
 {
   const auto & config = core_.config();
   const auto period = timer_period(config.control_hz);
@@ -125,7 +131,7 @@ PursuitShell::PursuitShell(const rclcpp::NodeOptions & options)
   lookahead_pub_ = create_publisher<Marker>("/lhr/control/lookahead", 10);
   curvature_pub_ = create_publisher<Float32>("/lhr/debug/curvature", 10);
   v_cmd_pub_ = create_publisher<Float32>("/lhr/debug/v_cmd", 10);
-  timer_ = create_timer(period, [this]() { on_timer(); });
+  timer_ = clock_.create_timer(period, [this]() { on_timer(); });
   RCLCPP_INFO(
     get_logger(), "PurePursuit ready  (ld=[%g..%g], v=[%g..%g], a_lat_max=%g)",
     config.lookahead_min, config.lookahead_dist, config.v_min, config.v_max, config.a_lat_max);
@@ -134,13 +140,19 @@ PursuitShell::PursuitShell(const rclcpp::NodeOptions & options)
 void PursuitShell::on_path(const Path::ConstSharedPtr & msg)
 {
   path_points(*msg, points_);
-  core_.swap_centerline(points_, now().nanoseconds());
+  if (trace_replay_lineage_) {
+    const auto & stamp = msg->header.stamp;
+    constexpr std::int64_t kNsPerSecond = 1'000'000'000;
+    const bool valid = stamp.sec >= 0 && stamp.nanosec < kNsPerSecond;
+    path_header_ns_ = valid ? stamp.sec * kNsPerSecond + stamp.nanosec : 0;
+  }
+  core_.swap_centerline(points_, clock_.now().elapsed_ns);
 }
 
 void PursuitShell::on_timer()
 {
-  const auto stamp = now();
-  const auto command = core_.tick(stamp.nanoseconds());
+  const auto [stamp, elapsed_ns] = clock_.now();
+  const auto command = core_.tick(elapsed_ns);
   if (!command) {
     const auto input = core_.non_finite_input();
     if (!input.empty()) {
@@ -152,6 +164,11 @@ void PursuitShell::on_timer()
     return;
   }
   cmd_pub_->publish(make_command(*command, stamp));
+  if (trace_replay_lineage_) {
+    RCLCPP_INFO(
+      get_logger(), "LHR_HEADROOM_CMD path_ns=%" PRId64 " cmd_ns=%" PRId64,
+      command->target ? path_header_ns_ : 0, stamp.nanoseconds());
+  }
   if (!command->target) {
     return;
   }

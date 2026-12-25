@@ -1,12 +1,14 @@
-// The shell: the Python node's parameters (names, types, defaults), the
-// vehicle numbers in its config, the topics it subscribes to, message
+// The shell: the node's parameters (names, types, defaults), the vehicle
+// numbers in its config, the topics it subscribes to, message
 // decoding, and handlers through to a published tick. Nothing spins an
 // executor or waits on discovery. use_sim_time with no /clock holds the
-// node's time at zero, so every input is fresh and every output exact.
+// node's time at zero until a test moves it, so every output is exact.
 #include <gtest/gtest.h>
+#include <rcl/time.h>
 
 #include <ackermann_msgs/msg/ackermann_drive_stamped.hpp>
 #include <cmath>
+#include <cstdint>
 #include <lhr_vehicle/vehicle.hpp>
 #include <limits>
 #include <map>
@@ -19,6 +21,7 @@
 #include <vector>
 #include <visualization_msgs/msg/marker.hpp>
 
+#include "lhr_cpp/test_clock.hpp"
 #include "lhr_safety/safety_shell.hpp"
 
 namespace lhr_safety
@@ -41,7 +44,7 @@ protected:
   }
 };
 
-TEST_F(SafetyShellTest, DeclaresThePythonNodesParametersAndNoOthers)
+TEST_F(SafetyShellTest, DeclaresItsParametersAndNoOthers)
 {
   SafetyShell shell(sim_time());
   EXPECT_EQ(shell.get_name(), std::string("safety_node"));
@@ -94,7 +97,11 @@ TEST_F(SafetyShellTest, DeclaresThePythonNodesParametersAndNoOthers)
     EXPECT_EQ(shell.get_parameter(name).as_string(), value) << name;
     expected.insert(name);
   }
-  EXPECT_EQ(expected.size(), 28U);
+  EXPECT_EQ(
+    shell.get_parameter("rear_wheel_names").as_string_array(),
+    (std::vector<std::string>{"rl", "rr"}));
+  expected.insert("rear_wheel_names");
+  EXPECT_EQ(expected.size(), 29U);
   std::set<std::string> declared;
   for (const auto & name : shell.list_parameters({}, 0).names) {
     // Every rclcpp and rclpy node declares these two, and every rclcpp node
@@ -120,21 +127,60 @@ TEST_F(SafetyShellTest, TakesTheVehicleNumbersFromVehicleYaml)
 
 TEST_F(SafetyShellTest, TakesParameterOverrides)
 {
-  SafetyShell shell(sim_time({
-    {"lidar_timeout_s", 1.5},
-    {"geofence_radius_m", 20.0},
-    {"require_steer_measurement", false},
-    {"monitor_wheels", false},
-  }));
-  EXPECT_EQ(shell.config().lidar_timeout_s, 1.5);
-  EXPECT_EQ(shell.config().geofence_radius_m, 20.0);
-  EXPECT_FALSE(shell.config().require_steer_measurement);
-  EXPECT_FALSE(shell.config().monitor_wheels);
+  // Each threshold gets its own value and each flag is off alone, so a
+  // parameter that the node ignores or stores in the wrong place shows.
+  const std::vector<std::pair<std::string, double SafetyConfig::*>> thresholds = {
+    {"lidar_timeout_s", &SafetyConfig::lidar_timeout_s},
+    {"perception_timeout_s", &SafetyConfig::perception_timeout_s},
+    {"odom_timeout_s", &SafetyConfig::odom_timeout_s},
+    {"imu_timeout_s", &SafetyConfig::imu_timeout_s},
+    {"wheel_timeout_s", &SafetyConfig::wheel_timeout_s},
+    {"mission_timeout_s", &SafetyConfig::mission_timeout_s},
+    {"cmd_timeout_s", &SafetyConfig::cmd_timeout_s},
+    {"max_position_std_m", &SafetyConfig::max_position_std_m},
+    {"max_speed_factor", &SafetyConfig::max_speed_factor},
+    {"geofence_radius_m", &SafetyConfig::geofence_radius_m},
+    {"steer_angle_tol_rad", &SafetyConfig::steer_angle_tol_rad},
+    {"steer_angle_window_s", &SafetyConfig::steer_angle_window_s},
+    {"steer_angle_timeout_s", &SafetyConfig::steer_angle_timeout_s},
+    {"steer_min_speed_mps", &SafetyConfig::steer_min_speed_mps},
+    {"steer_yaw_rate_tol", &SafetyConfig::steer_yaw_rate_tol},
+    {"steer_rel_tol", &SafetyConfig::steer_rel_tol},
+    {"steer_window_s", &SafetyConfig::steer_window_s},
+  };
+  std::vector<rclcpp::Parameter> overrides;
+  double value = 1000.0;
+  for (const auto & [name, member] : thresholds) {
+    overrides.emplace_back(name, value += 1.0);
+  }
+  {
+    // This node ends before the next ones start. Two nodes with one name in
+    // one process leak a rosout publisher, which fails the ASan run.
+    const SafetyShell shell(sim_time(overrides));
+    value = 1000.0;
+    for (const auto & [name, member] : thresholds) {
+      EXPECT_EQ(shell.config().*member, value += 1.0) << name;
+    }
+  }
+
+  const std::vector<std::pair<std::string, bool SafetyConfig::*>> flags = {
+    {"monitor_lidar", &SafetyConfig::monitor_lidar},
+    {"monitor_perception", &SafetyConfig::monitor_perception},
+    {"monitor_imu", &SafetyConfig::monitor_imu},
+    {"monitor_wheels", &SafetyConfig::monitor_wheels},
+    {"require_steer_measurement", &SafetyConfig::require_steer_measurement},
+  };
+  for (const auto & off : flags) {
+    const SafetyShell one_off(sim_time({{off.first, false}}));
+    for (const auto & [name, member] : flags) {
+      EXPECT_EQ(one_off.config().*member, name != off.first) << name << ", off: " << off.first;
+    }
+  }
 }
 
 TEST_F(SafetyShellTest, RefusesARateThatIsNotPositive)
 {
-  // The Python node dies on 1.0 / 0 too; neither can run without a tick.
+  // The node cannot run without a tick.
   EXPECT_THROW(SafetyShell(sim_time({{"rate_hz", 0.0}})), std::invalid_argument);
   EXPECT_THROW(SafetyShell(sim_time({{"rate_hz", -5.0}})), std::invalid_argument);
 }
@@ -196,6 +242,17 @@ TEST_F(SafetyShellTest, SubscribesToWhatEachCheckReads)
       {"monitor_wheels", false},
     }))),
     always);
+  // One check off removes the topic of that check and no other.
+  const std::vector<std::pair<std::string, std::string>> checks = {
+    {"monitor_lidar", "/lhr/lidar/points"},
+    {"monitor_perception", "/lhr/sensor/cones_detected"},
+    {"monitor_imu", "/lhr/imu/data"},
+    {"monitor_wheels", "/lhr/sensor/wheel_speeds"}};
+  for (const auto & [flag, removed] : checks) {
+    std::set<std::string> rest = all;
+    rest.erase(removed);
+    EXPECT_EQ(topics(SafetyShell(sim_time({{flag, false}}))), rest) << flag;
+  }
   // The launch file points the cone check at the planner's topic.
   const auto fused =
     topics(SafetyShell(sim_time({{"cone_topic", "/lhr/perception/cones_classified"}})));
@@ -226,7 +283,7 @@ TEST(NewestConeStamp, TakesTheNewestAddMarkerOnly)
   EXPECT_EQ(*newest_cone_stamp(map), 2.0 + 250000000.0 * 1e-9);
 }
 
-TEST(StatusMessage, FillsWhatThePythonNodePublishes)
+TEST(StatusMessage, FillsEveryField)
 {
   const Tick latched{
     Decision{
@@ -266,6 +323,22 @@ TEST(StatusMessage, FillsWhatThePythonNodePublishes)
   EXPECT_EQ(ok.values[1].value, "False");
 }
 
+// Messages that the EKF uses: a simulated IMU has the axes of the car.
+sensor_msgs::msg::Imu car_imu()
+{
+  sensor_msgs::msg::Imu imu;
+  imu.header.frame_id = "base_link";
+  return imu;
+}
+
+sensor_msgs::msg::JointState wheel_speeds()
+{
+  sensor_msgs::msg::JointState wheels;
+  wheels.name = {"fl", "fr", "rl", "rr"};
+  wheels.velocity = {25.0, 25.0, 25.0, 25.0};
+  return wheels;
+}
+
 // Every stream once, all at time zero.
 void feed_healthy(SafetyShell & shell, float steering)
 {
@@ -274,8 +347,8 @@ void feed_healthy(SafetyShell & shell, float steering)
   visualization_msgs::msg::MarkerArray map;
   map.markers.push_back(marker(Marker::ADD, 1, 0));
   shell.on_cones(map);
-  shell.on_imu(sensor_msgs::msg::Imu{});
-  shell.on_wheels(std::make_shared<const sensor_msgs::msg::JointState>());
+  shell.on_imu(car_imu());
+  shell.on_wheels(std::make_shared<const sensor_msgs::msg::JointState>(wheel_speeds()));
   ackermann_msgs::msg::AckermannDriveStamped cmd;
   cmd.drive.steering_angle = steering;
   shell.on_command(cmd);
@@ -349,6 +422,247 @@ TEST_F(SafetyShellTest, ReadsTheVarianceFromThePoseCovarianceDiagonal)
     shell.on_odom(odom);
     EXPECT_EQ(shell.tick().live == Fault::EKF_DIVERGED, diverges) << "covariance[" << index << "]";
   }
+}
+
+// Moves the node's clock, which has no /clock publisher here.
+void set_time(SafetyShell & shell, double seconds)
+{
+  const auto now_ns = static_cast<rcl_time_point_value_t>(std::llround(seconds * 1e9));
+  ASSERT_EQ(rcl_set_ros_time_override(shell.get_clock()->get_clock_handle(), now_ns), RCL_RET_OK);
+}
+
+// Every stream of a car that drives straight at 5 m/s, except the silent one.
+void feed_driving(
+  SafetyShell & shell, double seconds, const std::string & silent,
+  const sensor_msgs::msg::Imu & imu = car_imu())
+{
+  using visualization_msgs::msg::Marker;
+  if (silent != "lidar") {
+    shell.on_lidar(std::make_shared<const sensor_msgs::msg::PointCloud2>());
+  }
+  if (silent != "cones") {
+    visualization_msgs::msg::MarkerArray map;
+    map.markers.push_back(
+      marker(Marker::ADD, 1, static_cast<std::uint32_t>(std::llround(seconds * 1e8))));
+    shell.on_cones(map);
+  }
+  if (silent != "imu") {
+    shell.on_imu(imu);
+  }
+  if (silent != "wheels") {
+    shell.on_wheels(std::make_shared<const sensor_msgs::msg::JointState>(wheel_speeds()));
+  }
+  if (silent != "command") {
+    shell.on_command(ackermann_msgs::msg::AckermannDriveStamped{});
+  }
+  if (silent != "steering") {
+    sensor_msgs::msg::JointState measured;
+    measured.position = {0.0};
+    shell.on_steering(measured);
+  }
+  if (silent != "odom") {
+    nav_msgs::msg::Odometry odom;
+    odom.twist.twist.linear.x = 5.0;
+    shell.on_odom(odom);
+  }
+  if (silent != "status") {
+    shell.on_status(state("DRIVING"));
+  }
+}
+
+TEST_F(SafetyShellTest, AStreamThatStopsTripsItsOwnCheck)
+{
+  // Each handler is the only path from its topic to a check (#126, #127).
+  const std::vector<std::pair<std::string, Fault>> cases = {
+    {"none", Fault::NONE},
+    {"lidar", Fault::LIDAR_STALE},
+    {"cones", Fault::PERCEPTION_STALE},
+    {"imu", Fault::IMU_STALE},
+    {"wheels", Fault::WHEEL_STALE},
+    {"command", Fault::CMD_STALE},
+    {"steering", Fault::STEER_TRACKING},
+    {"odom", Fault::ODOM_STALE},
+    {"status", Fault::MISSION_STALE}};
+  for (const auto & [silent, fault] : cases) {
+    SafetyShell shell(sim_time());
+    feed_driving(shell, 0.0, "none");
+    Fault first = shell.tick().live;
+    for (int step = 1; step <= 30 && first == Fault::NONE; ++step) {
+      const double seconds = 0.1 * step;
+      set_time(shell, seconds);
+      feed_driving(shell, seconds, silent);
+      first = shell.tick().live;
+    }
+    EXPECT_EQ(first, fault) << silent;
+  }
+}
+
+// The first fault of a car that drives, whose IMU and wheels send these messages from 0.1 s on.
+Fault first_fault(
+  const rclcpp::NodeOptions & options, const sensor_msgs::msg::Imu & imu,
+  const sensor_msgs::msg::JointState & wheels)
+{
+  SafetyShell shell(options);
+  feed_driving(shell, 0.0, "none");
+  Fault first = shell.tick().live;
+  for (int step = 1; step <= 10 && first == Fault::NONE; ++step) {
+    set_time(shell, 0.1 * step);
+    feed_driving(shell, 0.1 * step, "wheels", imu);
+    shell.on_wheels(std::make_shared<const sensor_msgs::msg::JointState>(wheels));
+    first = shell.tick().live;
+  }
+  return first;
+}
+
+TEST_F(SafetyShellTest, AMessageThatTheEkfDropsDoesNotCountAsFresh)
+{
+  constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_EQ(first_fault(sim_time(), car_imu(), wheel_speeds()), Fault::NONE);
+
+  std::vector<sensor_msgs::msg::Imu> bad_imu(3, car_imu());
+  bad_imu[0].header.frame_id = "";
+  bad_imu[1].angular_velocity.z = kNan;
+  bad_imu[2].linear_acceleration.x = kNan;
+  for (std::size_t i = 0; i < bad_imu.size(); ++i) {
+    SCOPED_TRACE(i);
+    EXPECT_EQ(first_fault(sim_time(), bad_imu[i], wheel_speeds()), Fault::IMU_STALE);
+  }
+
+  std::vector<sensor_msgs::msg::JointState> bad_wheels(4, wheel_speeds());
+  bad_wheels[0].name.clear();
+  bad_wheels[1].name[3] = "back_r";
+  bad_wheels[2].velocity.resize(3);
+  bad_wheels[3].velocity[2] = kNan;
+  for (std::size_t i = 0; i < bad_wheels.size(); ++i) {
+    SCOPED_TRACE(i);
+    EXPECT_EQ(first_fault(sim_time(), car_imu(), bad_wheels[i]), Fault::WHEEL_STALE);
+  }
+}
+
+TEST_F(SafetyShellTest, TheRearWheelNamesAreAParameter)
+{
+  auto wheels = wheel_speeds();
+  wheels.name = {"front_l", "front_r", "back_l", "back_r"};
+  const auto options =
+    sim_time({{"rear_wheel_names", std::vector<std::string>{"back_l", "back_r"}}});
+  EXPECT_EQ(first_fault(options, car_imu(), wheels), Fault::NONE);
+}
+
+constexpr std::int64_t kMs = 1'000'000;
+
+// The system clock was at 8 s when the steady clock was at zero, and has
+// stepped by step_ns since then.
+void set_clocks(
+  SafetyShell & shell, rclcpp::Clock & steady, std::int64_t elapsed_ns, std::int64_t step_ns)
+{
+  lhr_cpp::set_test_clock(steady, elapsed_ns);
+  lhr_cpp::set_test_clock(*shell.get_clock(), 8000 * kMs + elapsed_ns + step_ns);
+}
+
+TEST_F(SafetyShellTest, AStepOfTheSystemClockTripsAndStopsNoTick)
+{
+  // The step comes in the 20th tick of a drive.
+  for (const std::int64_t step : lhr_cpp::kClockSteps) {
+    SCOPED_TRACE(step);
+    const auto steady = lhr_cpp::make_test_clock(0);
+    SafetyShell shell(rclcpp::NodeOptions{}, steady);
+    for (int i = 1; i <= 45; ++i) {
+      set_clocks(shell, *steady, i * 50 * kMs, i >= 20 ? step : 0);
+      feed_driving(shell, shell.now().seconds(), "none");
+      const Tick tick = shell.tick();
+      // The hold of the fault ends 1 s after the step.
+      const bool stepped = i >= 20 && i < 40;
+      if (i != 40) {
+        EXPECT_EQ(tick.live, stepped ? Fault::CLOCK_STEP : Fault::NONE) << i;
+      }
+      EXPECT_EQ(tick.decision.newly_tripped, i == 20) << i;
+      EXPECT_EQ(tick.decision.emergency, i >= 20) << i;
+    }
+  }
+}
+
+TEST_F(SafetyShellTest, AfterAStepAStreamThatStopsTripsInItsOwnTime)
+{
+  for (const std::int64_t step : lhr_cpp::kClockSteps) {
+    SCOPED_TRACE(step);
+    const auto steady = lhr_cpp::make_test_clock(0);
+    SafetyShell shell(rclcpp::NodeOptions{}, steady);
+    set_clocks(shell, *steady, 0, 0);
+    shell.tick();
+    set_clocks(shell, *steady, 50 * kMs, step);
+    feed_driving(shell, shell.now().seconds(), "none");
+    EXPECT_EQ(shell.tick().live, Fault::CLOCK_STEP);
+    // Past the hold of CLOCK_STEP, with every stream fresh for the last time.
+    set_clocks(shell, *steady, 2000 * kMs, step);
+    feed_driving(shell, shell.now().seconds(), "none");
+    shell.tick();
+    set_clocks(shell, *steady, 2200 * kMs, step);
+    EXPECT_EQ(shell.tick().live, Fault::NONE);
+    // odom_timeout_s is 0.25 s.
+    set_clocks(shell, *steady, 2251 * kMs, step);
+    EXPECT_EQ(shell.tick().live, Fault::ODOM_STALE);
+  }
+}
+
+TEST_F(SafetyShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)
+{
+  const auto steady = lhr_cpp::make_test_clock(0);
+  SafetyShell shell(rclcpp::NodeOptions{}, steady);
+  EXPECT_TRUE(lhr_cpp::first_timer_follows(shell, *steady, 50 * kMs));
+}
+
+TEST_F(SafetyShellTest, ARepublishedMapIsNotAFreshOne)
+{
+  // odom_nan_v8_r2: fusion relays the detector's stamp, so the same map again
+  // is not a new one. A snapshot of deletions alone carries no map.
+  using visualization_msgs::msg::Marker;
+  SafetyShell shell(sim_time());
+  feed_driving(shell, 0.0, "none");
+  visualization_msgs::msg::MarkerArray same;
+  same.markers = {marker(Marker::DELETEALL, 0, 0), marker(Marker::ADD, 1, 0)};
+  visualization_msgs::msg::MarkerArray deletions;
+  deletions.markers = {marker(Marker::DELETE, 21, 0)};
+  for (int step = 1; step <= 11; ++step) {
+    const double seconds = 0.1 * step;
+    set_time(shell, seconds);
+    feed_driving(shell, seconds, "cones");
+    shell.on_cones(same);
+    shell.on_cones(deletions);
+    EXPECT_EQ(shell.tick().live, step < 11 ? Fault::NONE : Fault::PERCEPTION_STALE) << seconds;
+  }
+  feed_driving(shell, 1.1, "none");
+  EXPECT_EQ(shell.tick().live, Fault::NONE);
+}
+
+TEST_F(SafetyShellTest, TheYawRuleReadsTheGyrosYawAxis)
+{
+  SafetyShell shell(sim_time({{"require_steer_measurement", false}}));
+  sensor_msgs::msg::Imu imu = car_imu();
+  imu.angular_velocity.x = 3.0;
+  imu.angular_velocity.y = 2.0;
+  Tick tick;
+  for (int step = 0; step <= 30; ++step) {
+    const double seconds = 0.1 * step;
+    set_time(shell, seconds);
+    // Straight ahead until 1.5 s, then the car yaws with the wheels straight.
+    imu.angular_velocity.z = step <= 15 ? 0.0 : 1.0;
+    feed_driving(shell, seconds, "steering", imu);
+    tick = shell.tick();
+    if (step <= 15) {
+      ASSERT_EQ(tick.live, Fault::NONE) << seconds;
+    }
+  }
+  EXPECT_EQ(tick.live, Fault::STEER_TRACKING);
+}
+
+TEST_F(SafetyShellTest, TheConeMapSubscriptionHasThePlannersQos)
+{
+  // A latched map reaches a late subscriber.
+  SafetyShell shell(sim_time());
+  const auto info = shell.get_subscriptions_info_by_topic("/lhr/sensor/cones_detected");
+  ASSERT_EQ(info.size(), 1U);
+  EXPECT_EQ(info[0].qos_profile().durability(), rclcpp::DurabilityPolicy::TransientLocal);
+  EXPECT_EQ(info[0].qos_profile().reliability(), rclcpp::ReliabilityPolicy::Reliable);
 }
 
 }  // namespace

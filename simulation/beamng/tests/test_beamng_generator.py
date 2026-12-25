@@ -426,7 +426,7 @@ def test_mit_code_does_not_import_the_gpl_folder():
     # simulation/beamng is GPL-3.0 (ADR-040). Code outside it is MIT and must not import it.
     root = b.SIMULATION.parent
     found = []
-    for folder in ("simulation/tools", "simulation/studies", "simulation/tests", "tools", "apps", "vehicle"):
+    for folder in ("simulation/tools", "simulation/studies", "simulation/tests", "tools", "apps", "vehicle", "autonomy"):
         for path in (root / folder).rglob("*.py"):
             text = path.read_text(encoding="utf-8", errors="replace")
             if any(line.lstrip().startswith(("import beamng", "from beamng")) for line in text.splitlines()):
@@ -539,7 +539,10 @@ def test_body_meshes_ride_only_on_the_load_carrying_nodes(model, doc):
     assert groups[b.CHASSIS_GROUP] == set(model.derived["carrier_nodes"]) == set(model.derived["frame"]["payload_nodes"])
     flex = {row["mesh"]: row["[group]:"] for row, _ in _rows(doc["flexbodies"])}
     assert flex["lhr_orion_body"] == [b.CHASSIS_GROUP]
-    assert flex["lhr_orion_driver"] == [b.CHASSIS_GROUP]
+    # The mannequin moved to its part in the driver slot (generator/driver.py), on the same nodes.
+    assert "lhr_orion_driver" not in flex
+    mannequin = json.loads(model.files["vehicles/lhr_orion/lhr_orion_driver.jbeam"])["lhr_orion_driver_mannequin"]
+    assert mannequin["flexbodies"][1] == ["lhr_orion_driver", [b.CHASSIS_GROUP]]
 
 
 def test_frame_nodes_are_the_merged_frame_graph(model):

@@ -1,6 +1,8 @@
 """State machine transitions around emergency and reset."""
 
-from lhr_mission_manager.mission_core import MissionConfig, MissionCore
+import math
+
+from lhr_mission_manager_core import MissionConfig, MissionCore
 
 
 def _core():
@@ -83,7 +85,6 @@ def test_false_messages_change_nothing():
     mm = _core()
     mm.on_go(False)
     mm.on_emergency(False)
-    mm.on_lap_complete(False)
     mm.on_centerline(0)
     mm.tick(0)
     assert mm.state == 'OFF'
@@ -109,6 +110,56 @@ def test_go_skips_the_hold():
     mm.on_go(True)
     mm.tick(1)
     assert mm.state == 'DRIVING'
+
+
+def _wait_for_go(core):
+    """Run OFF -> READY and show that the car then waits there."""
+    core.on_centerline(1)
+    core.tick(0)
+    assert core.state == 'READY'
+    core.tick(0)
+    assert core.state == 'READY'
+
+
+def test_a_go_before_ready_does_not_start_the_car():
+    mm = MissionCore(MissionConfig(auto_go=False))
+    mm.on_go(True)
+    _wait_for_go(mm)
+    # The operator sends it again, now that the car is ready.
+    mm.on_go(True)
+    mm.tick(0)
+    assert mm.state == 'DRIVING'
+
+
+def test_a_second_go_does_not_start_the_car_after_a_reset():
+    mm = MissionCore(MissionConfig(auto_go=False))
+    _wait_for_go(mm)
+    mm.on_go(True)
+    mm.tick(0)
+    mm.on_go(True)
+    mm.tick(0)
+    assert mm.state == 'DRIVING'
+    mm.on_emergency(True)
+    mm.tick(0)
+    assert mm.state == 'EMERGENCY'
+    mm.on_go(True)
+    mm.on_reset(True)
+    mm.tick(0)
+    assert mm.state == 'OFF'
+    _wait_for_go(mm)
+
+
+def test_a_go_that_meets_an_emergency_does_not_start_the_car_after_a_reset():
+    mm = MissionCore(MissionConfig(auto_go=False))
+    _wait_for_go(mm)
+    mm.on_go(True)
+    mm.on_emergency(True)
+    mm.tick(0)
+    assert mm.state == 'EMERGENCY'
+    mm.on_reset(True)
+    mm.tick(0)
+    assert mm.state == 'OFF'
+    _wait_for_go(mm)
 
 
 def test_a_clock_that_goes_back_holds_ready():
@@ -157,11 +208,16 @@ def test_ticks_report_state_completion_and_notes():
     assert (tick.state, tick.state_num) == ('EMERGENCY', 4.0)
 
 
-def test_unknown_mission_runs_but_never_completes():
+def test_unknown_mission_never_drives():
+    # The node refuses the name at startup. The core alone stays in OFF.
     mm = MissionCore(MissionConfig(mission='rally', ready_hold_sec=0.0))
-    assert not mm.known_mission
-    _drive(mm)
-    mm.on_lap_complete(True)
-    mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0)
-    mm.tick(0)
-    assert mm.state == 'DRIVING' and not mm.complete
+    assert not mm.known_mission and not mm.driven_mission
+    mm.on_centerline(1)
+    mm.on_go(True)
+    for i in range(356):  # one lap of a 15 m circle, which would finish autocross
+        a = 0.02 * i
+        mm.on_odom(15.0 * math.sin(a), 15.0 * (1.0 - math.cos(a)),
+                   0.0, 0.0, math.sin(a / 2), math.cos(a / 2), 0.0, 0.0)
+    for t in range(10):
+        mm.tick(t * 100_000_000)
+        assert mm.state == 'OFF' and not mm.complete

@@ -10,6 +10,21 @@ SafetyMonitor::SafetyMonitor(const SafetyConfig & config, double now) : config_(
 {
 }
 
+void SafetyMonitor::on_clock(double now, double stamp)
+{
+  const double offset = stamp - now;
+  // Against the last check, not the first, so that a slow correction never
+  // adds up to a step.
+  if (clock_offset_ && std::abs(offset - *clock_offset_) > kClockStepS) {
+    clock_step_at_ = now;
+  }
+  clock_offset_ = offset;
+  // After a freeze, the messages that waited can run before this check. Then
+  // every age is new again, and only the time between two checks shows it.
+  late_ = last_check_ && age(last_check_, now) > config_.odom_timeout_s;
+  last_check_ = now;
+}
+
 void SafetyMonitor::on_lidar(double now) { last_lidar_ = now; }
 
 void SafetyMonitor::on_imu(double now, double yaw_rate)
@@ -46,7 +61,7 @@ void SafetyMonitor::on_mission(double now, bool armed, bool driving)
 
 void SafetyMonitor::on_cone_map(double now, std::optional<double> stamp)
 {
-  // !(stamp > 0) also refuses NaN, as monitors.py's "not stamp > 0.0" does.
+  // !(stamp > 0) also refuses NaN.
   if (!stamp || !(*stamp > 0.0) || stamp == cone_map_stamp_) {
     return;
   }
@@ -195,7 +210,13 @@ Fault SafetyMonitor::check(double now)
   outside_seen_ = false;
   cmd_invalid_seen_ = false;
 
-  if (age(last_odom_, now) > config_.odom_timeout_s) {
+  // No age here changes with the system clock. But a step separates the
+  // stamps from before it and after it, and the computers on the car from each
+  // other, so it can cause every fault below.
+  if (clock_step_at_ && now - *clock_step_at_ < kClockStepHoldS) {
+    return Fault::CLOCK_STEP;
+  }
+  if (late_ || age(last_odom_, now) > config_.odom_timeout_s) {
     return Fault::ODOM_STALE;
   }
   if (diverged) {

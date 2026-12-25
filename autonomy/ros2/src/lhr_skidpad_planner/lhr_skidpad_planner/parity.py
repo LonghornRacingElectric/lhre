@@ -1,19 +1,30 @@
-"""Compare the skidpad planners on the same odometry and cone inputs."""
+"""
+The skidpad planner's parity adapter: the SkidpadCore on the node's recorded inputs.
+
+``ros2 run lhr_cpp parity --adapter lhr_skidpad_planner.parity:SkidpadAdapter
+--sim-time`` replays skidpad bags through the core. It compares each layout,
+path, emergency flag and status field with an earlier build's (lhr_cpp's
+README, "Parity harness"). Give the run's parameters with ``--params``,
+because the topics that the node reads depend on them.
+"""
 
 import json
 import math
-import weakref
 
-import lhr_skidpad_planner_core
-from lhr_track_builder.skidpad_planner import (
-    _yaw, nose_m, PLANNER_DEFAULTS, SkidpadPlanner, TOPIC_DEFAULTS,
-)
+from lhr_skidpad_planner.defaults import PLANNER_DEFAULTS, TOPIC_DEFAULTS
+from lhr_skidpad_planner_core import SkidpadCore
 from lhr_vehicle import load_vehicle
 import numpy as np
-import rclpy
-from rclpy.context import Context
-from rclpy.logging import LoggingSeverity
-from rclpy.parameter import Parameter
+from visualization_msgs.msg import Marker
+
+
+def nose_m(vehicle):
+    """Return how far the car's foremost point is ahead of base_link, as the world uses."""
+    return max(vehicle.body_front_x_m, vehicle.wheelbase_m + vehicle.wheel_radius_m)
+
+
+def _yaw(q):
+    return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
 
 
 def _pose(msg):
@@ -24,67 +35,31 @@ def _pose(msg):
     return pose
 
 
-def _close(node, context):
-    node.destroy_node()
-    context.try_shutdown()
+def _points(msg, namespaces=None):
+    """Return the finite cones of the map frame as an (N, 2) array, and their namespaces."""
+    points, names = [], []
+    for marker in msg.markers:
+        if (marker.action != Marker.ADD or marker.header.frame_id != 'map'
+                or (namespaces is not None and marker.ns not in namespaces)):
+            continue
+        point = (marker.pose.position.x, marker.pose.position.y)
+        if all(map(math.isfinite, point)):
+            points.append(point)
+            names.append(marker.ns)
+    return np.asarray(points, dtype=float).reshape(-1, 2), names
 
 
-class _Python:
-    """Run the Python node callbacks with a replay clock and capture their outputs."""
-
-    def __init__(self, params):
-        context = Context()
-        rclpy.init(args=[], context=context)
-        try:
-            self.node = SkidpadPlanner(context=context, enable_rosout=False, parameter_overrides=[
-                Parameter(name, value=value) for name, value in params.items()])
-        except Exception:
-            context.try_shutdown()
-            raise
-        weakref.finalize(self, _close, self.node, context)
-        self.node.get_logger().set_level(LoggingSeverity.FATAL)
-        self.output = {}
-        output = self.output
-        self.node._path_pub.publish = lambda msg: output.update(
-            path=[[p.pose.position.x, p.pose.position.y] for p in msg.poses])
-        self.node._layout_pub.publish = lambda msg: output.update(layout=True)
-        self.node._markers_pub.publish = lambda msg: None
-        self.node._status_pub.publish = lambda msg: output.update(status=json.loads(msg.data))
-        self.node._emergency_pub.publish = lambda msg: output.update(emergency=msg.data)
-        clock = [0.0]
-        self.clock = clock
-        self.node._now = lambda: clock[0]
-
-    def feed(self, name, data, stamp_ns):
-        """Feed one decoded input and return a layout if one was published."""
-        self.clock[0] = stamp_ns * 1e-9
-        if name == 'cones_colors':
-            layout = self.feed('cones', data[0], stamp_ns)
-            self.feed('colors', data[1], stamp_ns)
-            return layout
-        if name == 'odom':
-            self.node._receive_pose(data)
-        elif name == 'colors':
-            self.node._colors = data
-        else:
-            self.node._receive_cones(data)
-            if self.output.pop('layout', False):
-                return {'layout': self.node._layout.tolist()}
-        return None
-
-    def tick(self, stamp_ns):
-        """Return one timer output."""
-        self.clock[0] = stamp_ns * 1e-9
-        self.output.clear()
-        self.node._tick()
-        return dict(self.output, emergency=self.output.get('emergency', False))
+def _colored_points(msg):
+    """Return the blue and yellow cones, and a list with 0 for blue and 1 for yellow."""
+    points, names = _points(msg, ('blue_cones', 'yellow_cones'))
+    return points, [0 if name == 'blue_cones' else 1 for name in names]
 
 
-class _Cpp:
-    """Run the bound C++ core with the same replay clock."""
+class _Node:
+    """A SkidpadCore fed the way the skidpad planner node feeds it."""
 
     def __init__(self, params):
-        self.core = lhr_skidpad_planner_core.SkidpadCore(params)
+        self.core = SkidpadCore(params)
 
     def feed(self, name, data, stamp_ns):
         """Feed one decoded input and return a layout if one was published."""
@@ -95,7 +70,7 @@ class _Cpp:
         if name == 'odom':
             self.core.odom(data, stamp_ns * 1e-9)
         elif name == 'colors':
-            self.core.colors(data[0], data[1].tolist())
+            self.core.colors(*data)
         else:
             layout = self.core.cones(data)
             if layout is not None:
@@ -109,7 +84,7 @@ class _Cpp:
 
 
 class SkidpadAdapter:
-    """Replay skidpad planner inputs and compare layout, path and status fields."""
+    """Feeds a SkidpadCore what the node would receive and returns its outputs."""
 
     node_name = 'skidpad_planner'
     tick_period_ns = 50_000_000
@@ -121,26 +96,23 @@ class SkidpadAdapter:
         self.inputs = {'odom': '/lhr/vehicle/odom', 'cones': self.params['cone_topic']}
         color_topic = self.params['color_topic']
         if color_topic == self.params['cone_topic']:
+            # One message goes to both handlers, the cones first.
             self.inputs = {'odom': self.inputs['odom'], 'cones_colors': color_topic}
         elif color_topic:
             self.inputs['colors'] = color_topic
-        self.cpp_params = dict(self.params, nose_m=nose_m(load_vehicle()))
+        self.core_params = dict(self.params, nose_m=nose_m(load_vehicle()))
 
     def decode(self, name, msg):
-        """Decode each message once for both cores."""
+        """Decode one message as the node does. ValueError marks odometry that it ignores."""
         if name == 'odom':
             return _pose(msg)
         if name == 'colors':
-            return SkidpadPlanner._decode_colors(msg)
-        cones = np.ascontiguousarray(SkidpadPlanner._points(msg)[0])
+            return _colored_points(msg)
+        cones = _points(msg)[0]
         if name == 'cones_colors':
-            return cones, SkidpadPlanner._decode_colors(msg)
+            return cones, _colored_points(msg)
         return cones
 
-    def python(self):
-        """Return a Python replay planner."""
-        return _Python(self.params)
-
-    def cpp(self):
-        """Return a C++ replay planner."""
-        return _Cpp(self.cpp_params)
+    def core(self):
+        """Return a fresh C++ core."""
+        return _Node(self.core_params)

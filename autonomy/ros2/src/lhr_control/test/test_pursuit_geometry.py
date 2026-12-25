@@ -2,7 +2,7 @@
 
 import math
 
-from lhr_control.pursuit import (
+from lhr_control_core import (
     closest_index, estimate_curvature, find_lookahead, PursuitConfig, PursuitCore)
 from lhr_vehicle import load_vehicle
 import pytest

@@ -326,7 +326,8 @@ def test_plan_command_writes_plan_and_spec(tmp_path, capsys):
     cockpit = json.loads((out / "cockpit_meshes.json").read_text(encoding="utf-8"))
     assert {m["source"] for m in spec["meshes"] + cockpit["meshes"]} == {f"{g}.glb" for g in plan["meshes"]}
     # props.py writes the props GLBs in every run, so the cockpit spec keeps them with no scene part.
-    assert [m["source"] for m in cockpit["meshes"]] == ["props.glb", "props_brake_fl.glb", "props_brake_fr.glb"]
+    assert [m["source"] for m in cockpit["meshes"]] == ["props.glb", "props_harness.glb", "props_harness_mannequin.glb",
+                                                        "props_brake_fl.glb", "props_brake_fr.glb"]
     text = capsys.readouterr().out
     assert "wheel centre residual rms 0.0 mm" in text
     missing = next(line for line in text.splitlines() if line.startswith("template groups with no parts"))

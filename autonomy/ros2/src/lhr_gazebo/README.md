@@ -280,23 +280,18 @@ LiDAR perception, and name no plant, so they run the Gazebo plant.
 Combined-source launch tests check both truth/EKF modes, the caster's clean
 plant pose, single cloud ownership, classified planner input and side fallback.
 
-With `estimator:=ekf`, both perception modes use the C++ EKF by default.
-Set `ekf_impl:=python` to select the Python EKF. See
-[the estimator README](../lhr_state_estimation/README.md) for parity and timing.
+With `estimator:=ekf`, both perception modes run
+[the EKF](../lhr_state_estimation/README.md).
 
-## Detector implementation
+## Detector
 
-`detector_impl:=python` remains the default. Select `detector_impl:=cpp` to run
-[lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md).
-Both implementations use the same node name, parameters, topics and quality of service (QoS).
-The switch applies to both cloud sources in `perception:=lidar`.
-`perception:=sim` starts no detector.
+`perception:=lidar` runs
+[lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md) with both
+cloud sources. `perception:=sim` starts no detector.
 
-```bash
-ros2 launch lhr_gazebo gazebo_demo.launch.py perception:=lidar detector_impl:=cpp
-```
-
-The default remains Python until the C++ port passes the gate and Jetson AGX Orin acceptance checks.
+Set `trace_replay_lineage:=true` to log source stamps from the detector,
+track builder, skidpad planner, and pursuit during a replay. The default
+leaves tracing disabled.
 
 ## LiDAR coordinates
 
@@ -319,6 +314,8 @@ in `perception:=sim`.
 | `lidar_ground_z_max` | `1.05` |
 | `lidar_min_cluster_points` | `1` |
 | `lidar_dedup_radius` | `1.5` |
+| `lidar_min_cone_sightings` | `2` |
+| `lidar_max_empty_scans` | `10` |
 | `lidar_max_cluster_points` | `50` |
 | `lidar_stack_window_sec` | `0.0` |
 | `lidar_stack_max_frames` | `10` |
@@ -489,19 +486,13 @@ unless told `foxglove:=false`. The launch file's own default stays `false`,
 so the gate and fault runners stay off the bridge. See the workspace
 [README](../../README.md) for all launch arguments and topic diagrams.
 
-`mission_impl` picks the mission manager's implementation in both perception
-branches: `cpp` (the default, the C++ port from #379) or `python`, with the
-same node name, topics and parameters. See
-[lhr_mission_manager](../lhr_mission_manager/README.md).
-
-`track_builder_impl` does the same for the track builder in both perception
-branches: `cpp` (the default, the C++ port from #376) or `python`. See
-[lhr_track_builder](../lhr_track_builder/README.md#c-node).
-
-`pursuit_impl` picks the pure pursuit controller's implementation in both
-perception branches: `cpp` (the default, the C++ port from #377) or
-`python`, with the same node name, topics and parameters. See
-[lhr_control](../lhr_control/README.md#python-and-c-nodes).
+Both perception branches run
+[lhr_mission_manager](../lhr_mission_manager/README.md),
+[lhr_track_builder](../lhr_track_builder/README.md) and
+[lhr_control](../lhr_control/README.md). There is no launch switch for a
+Python version of a node, and `ros2 launch` does not warn about an argument
+that a launch file does not declare. So an old `*_impl:=python` argument
+does nothing.
 
 ## Mid-360 cloud source and Foxglove
 
@@ -522,7 +513,7 @@ car markers; no mesh server is needed. With `plant:=fmu`,
 `vehicle_scene` replaces those markers: it draws Orion's CAD parts and moves
 the body, suspension links, steering and wheels from the FMU's joints, with
 the meshes inside its message, so no mesh server is needed there either
-([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)). It runs
+([moving parts](../lhr_vehicle_viz/README.md#moving-parts-in-foxglove)). It runs
 on every FMU launch, `foxglove:=false` included, so the gate and fault
 runners' bags hold the car too. `show_driver:=true` (default `false`) adds
 the seated driver; whether autonomous runs carry one is open
@@ -686,9 +677,6 @@ brakes the car in the exit lane once the nose crosses the finish:
 
 ## Skidpad
 
-The [C++ skidpad planner](../lhr_skidpad_planner/README.md) is the default.
-Select the Python planner with `skidpad_planner_impl:=python`.
-
 `worlds/skidpad_seed1.sdf` is the [rules skidpad](../lhr_trackgen/README.md#skidpad),
 generated with `generate_world.py --style skidpad`, with the car staged on
 the entry lane, its foremost part 15 m before the timing line. The gate
@@ -701,7 +689,7 @@ launch, as with acceleration:
 ```
 
 In either perception branch the skidpad mission starts the
-[skidpad planner](../lhr_track_builder/README.md#skidpad-planning) instead of
+[skidpad planner](../lhr_skidpad_planner/README.md#skidpad-planning) instead of
 `track_builder`: it fits the layout from staging, then drives 2 right and
 2 left laps and exits; the mission manager counts the laps and completes on
 the finish line; metrics scores the run on the
@@ -765,8 +753,10 @@ follows the FMU plant's heartbeat rule:
 3. It opens when the heartbeat has been silent for more than
    `adapter_heartbeat_timeout_s` (0.25 s). A gap of exactly the timeout does
    not open it. A sim clock that jumps backwards opens it too.
-4. It stays open until the mission status is `OFF`, which comes only after a
-   reset. A heartbeat that comes back does not close it.
+4. It stays open until the mission status is `OFF`. That comes after a reset,
+   or, when the heartbeat stops in `READY`, at `mission_manager`'s next tick
+   ([lost heartbeat](../lhr_mission_manager/README.md#lost-safety-heartbeat)).
+   A heartbeat that comes back does not close it.
 
 While it is open, the adapter ignores the speed command. It ramps the wheels
 down from the speed it last sent, at `ebs_decel_mps2` (6 m/s²) with no
@@ -778,11 +768,13 @@ stop opens, with the heartbeat gap, and once when it closes.
 It does not open on `safety_node`'s latch or on `EMERGENCY`. On this plant
 `mission_manager` stops the car first after every latch. It should reach
 `EMERGENCY` within about one 10 Hz status, before the heartbeat gap, and the
-stop does not count in `EMERGENCY`. So the heartbeat stop is faster than the
-`mission_manager` path only when nothing reaches `EMERGENCY`: a dead
-`mission_manager` (`mission_kill`), or a dead or hung `safety_node`. Every
-other trip stops as it did before. `test_heartbeat_stop.py` pins the rule,
-the ramp and the launch wiring.
+stop does not count in `EMERGENCY`. So the heartbeat stop acts only when no
+emergency arrives: a dead `mission_manager` (`mission_kill`), or a dead or
+hung `safety_node`. After the second, `mission_manager` also goes to
+`EMERGENCY` at the same 0.25 s limit. Its 10 Hz tick or the adapter's 20 Hz
+timer can be first, and the wheels ramp down at the same 6 m/s² in both
+cases. Every other trip stops as it did before. `test_heartbeat_stop.py` pins
+the rule, the ramp and the launch wiring.
 
 On 12/20 on hil, `mission_kill` stopped the Gazebo car at 3, 5 and 8 m/s,
 where it used to drive on. The 20 Hz timer opened the stop at a gap of
@@ -848,9 +840,7 @@ The matrix runner and scoring are in
 on stale odometry, commands or LiDAR, a diverged EKF, a planner cone map
 that stops advancing, leaving the geofence, or a measured steering angle
 that does not follow the command. It is off by default while the thresholds
-are tuned; each one is a `safety_*` launch argument. `safety_impl` picks
-the implementation: `cpp` (the default, the C++ port from #380) or `python`,
-with the same node name, topics and parameters. See
+are tuned; each one is a `safety_*` launch argument. See
 [lhr_safety](../lhr_safety/README.md).
 
 With safety on, the mission manager also waits for the safety heartbeat to
@@ -972,8 +962,9 @@ Opt into labeled blue/yellow/orange candidate regions:
 ```
 
 `enable_camera_color_classifier` defaults to `false` and requires
-`enable_stereo_camera:=true`. It starts `lhr_perception`'s
-`camera_color_classifier` in either perception mode and with either estimator.
+`enable_stereo_camera:=true`. It starts
+[`camera_color_classifier`](../lhr_camera_color_classifier/README.md)
+in either perception mode and with either estimator.
 The master Foxglove layout's Perception tab shows
 `/lhr/perception/cone_colors/debug_image` through its `/compressed` copy,
 which `foxglove:=true` publishes. It receives no frames until classification
@@ -1027,9 +1018,10 @@ without a usable camera match, the timer republishes the LiDAR fallback even
 without a new map. Missing/ambiguous matches use the current LiDAR side sooner.
 See the [fusion contract and complete parameter table](../lhr_perception/README.md#cameralidar-inspection-map).
 Launch tests cover disabled behavior, invalid combinations, and typed defaults
-and overrides through actual node startup with both estimators. ROS launch
-checks and synthetic image/TF/DDS-to-planner integration run in the isolated
-Docker environment. Manual camera-color and autocross/EKF visuals were also
+and overrides with both estimators. The synthetic image-and-TF-to-planner
+integration runs the fusion and track builder cores on messages. The node's
+[shell gtest](../lhr_camera_lidar_fusion/README.md#tests) covers its topics,
+TF and timer. These tests run in the isolated Docker environment. Manual camera-color and autocross/EKF visuals were also
 confirmed; the [validation record](#fusion-planner-validation-2026-11-01) states
 the remaining limits.
 

@@ -16,6 +16,7 @@ nav:
       - Cookbook: docs/cookbook.md
       - Writing (STE): docs/skills/simple-technical-english/SKILL.md
       - Orchestrate Subagents: docs/skills/orchestrate-subagents/SKILL.md
+      - Verify a Change: docs/skills/verify/SKILL.md
   - Boards:
       - Overview: boards/README.md
       - VCU (Reference): boards/VCU/README.md
@@ -36,6 +37,8 @@ nav:
       - VS Code & Hardware Debug: tools/debug/README.md
       - Firmware Project Macro: tools/firmware/README.md
       - Code Formatting: tools/format/README.md
+      - Pre-push Checks: tools/check/README.md
+      - Git Hooks: tools/githooks/README.md
       - Lint: tools/lint/README.md
       - Skill Stubs: tools/skills/README.md
       - OpenOCD: tools/openocd/README.md
@@ -53,14 +56,18 @@ nav:
       - Autonomy CI Image: tools/ci/autonomy_image/README.md
       - Docs Check: tools/docs_check/README.md
       - Docs Nav Hook: tools/docs/README.md
+      - Host Integration (SIL): tools/sil/README.md
   - Autonomy:
       - Overview: autonomy/README.md
       - Getting Started: autonomy/ros2/GETTING-STARTED.md
+      - Website: autonomy/website/README.md
       - ROS 2 Workspace: autonomy/ros2/README.md
       - Foxglove Layout: autonomy/ros2/foxglove/README.md
+      - "Skill: Expose a Launch Parameter": autonomy/docs/skills/expose-launch-parameter/SKILL.md
       - Docker (macOS): autonomy/ros2/docker/README.md
       - Vehicle Parameters: autonomy/ros2/src/lhr_vehicle/README.md
       - Vehicle Mesh: autonomy/ros2/src/lhr_vehicle/meshes/README.md
+      - Vehicle Viewers: autonomy/ros2/src/lhr_vehicle_viz/README.md
       - Sensor Simulation: autonomy/ros2/src/lhr_sensor_sim/README.md
       - Metrics: autonomy/ros2/src/lhr_metrics/README.md
       - Kinematic Sim: autonomy/ros2/src/lhr_sim_kinematic/README.md
@@ -77,6 +84,8 @@ nav:
       - LiDAR Perception: autonomy/ros2/src/lhr_perception/README.md
       - Perception Launch: autonomy/ros2/src/lhr_perception/launch/README.md
       - C++ LiDAR Detector: autonomy/ros2/src/lhr_lidar_cone_detector/README.md
+      - C++ Camera-LiDAR Fusion: autonomy/ros2/src/lhr_camera_lidar_fusion/README.md
+      - C++ Camera Color Classifier: autonomy/ros2/src/lhr_camera_color_classifier/README.md
       - Shared Perception Core: autonomy/ros2/src/lhr_perception_common/README.md
       - Perception Tests: autonomy/ros2/src/lhr_perception/test/README.md
       - Gazebo: autonomy/ros2/src/lhr_gazebo/README.md
@@ -99,7 +108,7 @@ nav:
           - ZED 2i Stereo: autonomy/docs/plans/zed2i-stereo.md
           - ZED 2i Implementation: autonomy/docs/plans/zed2i-stereo-implementation.md
           - On-Car Architecture: autonomy/docs/plans/on-car-architecture.md
-          - Porting a Node to C++: autonomy/docs/plans/cpp-port.md
+          - Writing a C++ Node: autonomy/docs/plans/cpp-port.md
           - MVP Pass Criteria: autonomy/docs/plans/mvp-pass-criteria.md
           - Sim v2 Pass Criteria: autonomy/docs/plans/sim-v2-pass-criteria.md
           - Bench Prep Pass Criteria: autonomy/docs/plans/bench-prep-pass-criteria.md
@@ -112,6 +121,7 @@ nav:
           - Livox Test Tools: autonomy/testing/tools/livox/README.md
           - Fault Injection Tools: autonomy/testing/tools/fault_injection/README.md
           - MVP Gate Tools: autonomy/testing/tools/gate/README.md
+          - Labelled Drive Tools: autonomy/testing/tools/drives/README.md
       - FSAE Rules:
           - Track and Events: autonomy/docs/rules/fsae-track-and-events.md
           - Vehicle Systems: autonomy/docs/rules/fsae-vehicle-systems.md
@@ -130,6 +140,7 @@ nav:
       - BeamNG Model Fidelity: simulation/beamng/fidelity.md
       - BeamNG Human-like Driver: simulation/beamng/humandriver/README.md
       - BeamNG Camera Rig: simulation/beamng/cams/README.md
+      - BeamNG Labelled Drives: simulation/beamng/drives/README.md
       - BeamNG Media Tools:
           - Overview: simulation/beamng/media/README.md
           - Telemetry Overlay: simulation/beamng/media/overlay/README.md
@@ -167,6 +178,7 @@ nav:
           - Orion Steering Decode: apps/telemetry/analysis/orion_steering/README.md
           - Drive-Day Overlay Videos: apps/telemetry/analysis/overlay_video/README.md
           - Overlay Video Skill: apps/telemetry/docs/skills/drive-day-overlay-video/SKILL.md
+          - Agent Instructions: apps/telemetry/AGENTS.md
           - Replay Viewer: apps/telemetry/analysis/replay_viewer/README.md
           - Cone Map: apps/telemetry/analysis/cone_map/README.md
           - Car Status: apps/telemetry/docs/car_status_design.md
@@ -234,6 +246,7 @@ plugins:
         - "external/**" # third-party staging
         - "patches/**"
         - "**/node_modules/**" # npm deps of viewer_tool and the autonomy UI, when installed locally
+        - "autonomy/website/dist/**" # built website
         - "autonomy/ros2/build/**" # colcon outputs on dev machines
         - "autonomy/ros2/install/**"
         - "autonomy/ros2/log/**"

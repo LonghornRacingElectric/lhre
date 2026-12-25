@@ -28,7 +28,7 @@ ament lookup of the installed files (`config_path()`) and keeps the
   overrides still work; the file only replaces the hardcoded fallbacks.
 - `lhr_gazebo/joint_cmd_adapter` uses it for the Ackermann and
   differential-speed math.
-- `lhr_perception/lidar_cone_detector` uses the body dimensions for the
+- `lhr_lidar_cone_detector` uses the body dimensions for the
   self-exclusion box. It takes its mount from TF by default and uses the
   LiDAR position and rotation for the sensor→`base_link` transform only with
   `sensor_transform_source:=vehicle_config`, which the Gazebo launch
@@ -40,7 +40,7 @@ ament lookup of the installed files (`config_path()`) and keeps the
   and wheel dimensions, and stamps the file's hash on every row.
 - `lhr_safety` takes its wheelbase and speed-limit defaults from it.
 - `lhr_sensor_sim/inertial_sim` takes its wheel radius and track defaults
-  from it, and `lhr_state_estimation/ekf_node` its wheel radius.
+  from it, and `lhr_state_estimation` its wheel radius.
 - `lhr_sim_bobsim` refuses to start when BobSim's wheelbase or wheel radius
   disagrees with it, and records the hash of both files in the plant
   provenance.
@@ -122,8 +122,8 @@ the right than to the left, so `body_width_m` is twice the widest point
 some aero parts, so the box can be a few millimetres small in places.
 
 The box centre is not the chassis link origin. `chassis_center_x_m` stays
-at half the wheelbase, because the Gazebo chassis mass and the IMU sit
-there. Use `body_front_x_m` and `body_rear_x_m` (Python and C++) for the
+at half the wheelbase, because the Gazebo chassis link and the IMU sit
+there. The chassis mass does not: it sits at `chassis_cg_m`. Use `body_front_x_m` and `body_rear_x_m` (Python and C++) for the
 ends of the box. These read the box:
 
 - the LiDAR detector's own-car crop, whose front is the nose plus 0.25 m;
@@ -140,6 +140,13 @@ ends of the box. These read the box:
 loader drops the small cross terms. The Gazebo model used to take the inertia of a
 solid box of the collision size. With the CAD box that would be 2.5 times
 BobSim's yaw inertia, so the model now takes BobSim's numbers.
+
+`chassis_cg_m` is `vehicle.yml`'s `sprung_mass.cg_m`, moved to the
+autonomy frame: x forward from the rear axle, z up from the ground. For
+Orion it is 0.6294 m forward and 0.25 m up, so about 41 % of the sprung
+mass is on the front axle. The Gazebo model puts the chassis mass and
+inertia there, not at the link origin. Both loaders refuse a centre of
+mass that is not between the axles or not above the ground.
 
 ## Brakes
 
@@ -199,7 +206,7 @@ the field.
 
 ## C++
 
-C++ node shells ([porting guide](../../../docs/plans/cpp-port.md)) read the
+C++ node shells ([C++ node guide](../../../docs/plans/cpp-port.md)) read the
 same file, so a port can't bring back a hardcoded wheelbase. The shell links
 the exported library and puts the numbers in its core's config struct; the
 core never reads files.
@@ -247,14 +254,13 @@ fuse a multiply-add that Python rounds twice. It uses yaml-cpp through the
 `yaml-cpp` rosdep key (Ubuntu's `libyaml-cpp-dev`) rather than
 `yaml_cpp_vendor`, which on Jazzy only depends on that key. Since the C++
 loader, the package builds with `ament_cmake`: the Python package installs
-through `ament_cmake_python` and `vehicle_viz` is the launcher in
-`scripts/`, as in the other converted packages
+through `ament_cmake_python`, as in the other C++ packages
 ([ADR-020](../../../../docs/architecture/020-cpp-node-packages.md)).
 
 The tests: the `test_vehicle` gtest (also under `scripts/sanitize.sh`), the
 `consumer` test, which builds a package that links `lhr_vehicle::vehicle`
 against the install and runs it, the pytest folder (the Python loader, the
-mesh, the moving parts and their transforms, `vehicle_scene`, and the
+mesh, the moving parts and their transforms, and the
 cross-language cases), and clang-format and clang-tidy.
 
 ## Native Gazebo IMU
@@ -305,190 +311,67 @@ rigid chassis that touches it would hold the car off its wheels. The cut
 box still meets a 0.325 m cone. The generator's `--check` flag and the
 `lhr_gazebo` tests check all four against the vehicle files and templates.
 
-## Seeing the car
+## DDS profile
 
-`vehicle_viz` publishes the car on `/lhr/vehicle/body`, in `base_link`. It
-exists because a 3D viewer otherwise shows a grid, a line and a cloud,
-with nothing to say where the car is or which way it points.
+`config/fastdds_profile.xml` sets how the nodes on one computer exchange messages through
+shared memory. `install/setup.bash` sets `FASTRTPS_DEFAULT_PROFILES_FILE` to it, with the hook
+in `env-hooks/`. So each program that starts from a shell of the workspace uses it: the launch
+files, the scripts, the gate, `ros2 bag record` and `foxglove_bridge`. To use another profile,
+set the variable before you source the workspace.
 
-```bash
-ros2 run lhr_vehicle vehicle_viz
-```
+The profile is here because the nodes and the tools on the computer must use the same one, and
+each package that starts a stack depends on this package.
 
-By default it draws Orion's actual CAD, as a `MESH_RESOURCE` marker
-pointing at [`meshes/orion.stl`](meshes/README.md). The mesh is in metres
-and its origin is the front axle, so the marker's whole transform is a
-translation of one wheelbase along x, read from this file rather than
-hardcoded.
-
-In Foxglove, set **3D panel → Scene → Mesh up-axis → Z-up** (already
-set in the committed master layout). STL has no up-axis metadata;
-loading this Z-up CAD as Y-up rolls the car onto its side. Existing
-layouts need that setting changed or the updated layout imported.
-
-```bash
-ros2 run lhr_vehicle vehicle_viz --ros-args -p use_mesh:=false
-```
-
-`use_mesh:=false` falls back to the older primitives, a chassis box and
-four cylinders. That fallback is kept deliberately: a mesh marker names an
-asset the viewer has to **fetch**, which works against a live
-`foxglove_bridge` but not when replaying a bag, because a bag has no asset
-server. If a recorded run has to open as a visible car, record it with
-`use_mesh:=false`. On the FMU plant, `vehicle_scene` draws a moving car
-whose meshes travel inside the recording instead
-([moving parts](#moving-parts-in-foxglove)).
-
-Serving the mesh needs no bridge configuration. `foxglove_bridge`'s
-`asset_uri_allowlist` already defaults to a pattern that allows
-`package://<pkg>/<path>/<name>.stl`.
-
-The demo launch starts the node, and `mvs_demo.launch.py` records the
-topic. The markers are latched and published once rather than on a timer:
-the car's shape does not change, and a marker array per tick would bloat
-every bag for no information.
-
-The primitives are still worth understanding, because `use_mesh:=false`
-draws them and their two halves differ in provenance. The wheels and axles
-are real: wheelbase, track and wheel radius all come from BobDyn (see
-[Provenance](#provenance)). The chassis box is the CAD
-[body box](#body-box), so it shows the space the car takes, main hoop
-included, not its shape. The mesh shows the shape, and
-[`meshes/README.md`](meshes/README.md) records where it came from and the
-one body in it that is reconstructed rather than extracted.
-
-## Moving parts in Foxglove
-
-`vehicle_scene` draws Orion as 37 CAD parts (body, four uprights and
-wheels, and per corner two A-arms, a pushrod, a rocker, a damper in two
-halves and a tie rod or toe link) and moves them from the FMU plant's
-joints: the body rolls, pitches and heaves, the suspension follows the
-springs, the front wheels steer and every wheel spins, all at true scale.
-A seated driver is a 38th part, off by default. The Gazebo launch and
-`mvs_demo` start it on every FMU run (`plant:=fmu`), with Foxglove or
-without, and leave out `vehicle_viz`. The gate and fault runners never open
-a viewer, but their bags still replay the car.
-
-```bash
-ros2 run lhr_vehicle vehicle_scene
-ros2 launch lhr_gazebo gazebo_demo.launch.py plant:=fmu foxglove:=true show_driver:=true
-```
-
-It runs without `use_sim_time`, on purpose. It reads no clock: its TF
-carries each joint state's own stamp, and the scene's stamp is zero. On sim
-time rclpy processes every `/clock` tick, about 600 a second in a slowed FMU
-run, and that cost the node half a core on hil.
-
-| Topic | Direction | Type | What |
+| Setting | Default | Profile | Reason |
 | --- | --- | --- | --- |
-| `/lhr/vehicle/joint_states` | in | `sensor_msgs/JointState` | The plant's joints ([table](../lhr_sim_fmu/README.md#body-and-wheel-motion)) |
-| `/lhr/vehicle/scene` | out | `foxglove_msgs/SceneUpdate` | Latched once: one frame-locked entity per part, its GLB inside the message |
-| `/tf` | out | `tf2_msgs/TFMessage` | One `orion_*` frame per part, stamped with the joint state |
+| `segment_size` | 0.5 MB | 32 MB | One camera image is 2.76 MB. Images push out the other messages of the same process |
+| `port_queue_capacity` | 512 | 8192 | An image is 43 fragments, so 12 images fill the default queue |
+| `healthy_check_timeout_ms` | 1000 ms | 150 ms | A new subscriber can stop a node for 1/3 of this time |
 
-| Parameter | Default | What |
+Measured on the Orin on 2026-12-24, with recorded drives and all nodes in C++:
+
+| Test | Default | Profile |
 | --- | --- | --- |
-| `show_driver` | `false` | Add the seated driver to the scene and its frame to `/tf`. Off because whether the car runs with someone in the seat is open ([#449](https://github.com/LonghornRacingElectric/lhre/issues/449)). Read once at startup, since the scene is sent once. Both launches expose it as `show_driver` |
+| Failed safety checks in 300 s with 250 new subscribers | 52 to 69 | 0 |
+| Callbacks above 100 ms in the same test | 97 to 175 | 0 |
+| Lost images without other load | 16% | 0 of 8752 |
+| Oldest image in the simulator (limit 500 ms) | 623 ms | 25 ms |
+| Oldest wheel speed with 24 busy loops (limit 250 ms) | 220 ms | 67 ms |
 
-A joint state that lacks a joint moves the rest; one with a value that is
-not finite is dropped and logged. One with no `travel_*` joints, from an
-FMU without spring lengths, still draws a consistent car: the suspension
-then takes up the body's roll, pitch and heave so the wheel centres stay at
-their design height, as if the tyres were rigid, and the node warns once.
+A longer test on the same day used the installed file. It was 2 h of driving with cameras, with
+249 starts of `ros2 bag record` and 56 of `foxglove_bridge` with one client. No safety check failed,
+no running reader counted as dead, and `safety_node` got all 71 674 scans. The longest callback
+was 64 ms.
 
-**Recording it.** Record all three topics: `/tf` carries the part frames.
-The scene is sent once, so a recorder has to ask for it as transient
-local. `ros2 bag record` infers each topic's QoS from its publishers and
-asks for transient local only if every one of them offers it. With
-`vehicle_scene` alone that works whichever starts first. One volatile
-publisher on the topic makes it ask for volatile, though, and a recorder
-that starts after the one publish then gets nothing. On hil on 12/7, every
-start order recorded the scene with `vehicle_scene` alone; with a second,
-volatile publisher and the recorder last, the bag had no scene without the
-override and one with it. `config/record_qos.yaml` pins the scene to
-reliable, transient local, depth 1. The gate and fault runners and
-`mvs_demo` pass it with `--qos-profile-overrides-path`, and
-`record_qos_path()` finds it the way `config_path()` finds `autonomy.yml`.
-`test_vehicle_scene.py` checks it against the publisher, and that a
-recorder subscribed before the node starts still gets the scene once.
+What to know:
 
-**Why a scene with the meshes in it, and not a URDF.** A replay has to
-show the moving car from the MCAP alone: no stack, no checkout and no asset
-server. A URDF on `/robot_description` with joint states would get the
-joints right, but its meshes are `package://` or URL references that the
-viewer has to fetch, which is the same problem `use_mesh:=false` exists
-for. The `SceneUpdate` carries the meshes' bytes, 3.37 MB once per
-recording (3.54 MB with the driver), and the parts move by plain TF, which
-every viewer and `tf2` understand. A URDF could not close the suspension's
-loops anyway: the rocker, pushrod and arm form a four-bar that joint states
-alone do not solve. The cost is that the scene is Foxglove-only: RViz does
-not read `foxglove_msgs`, and the kinematic and BobSim plants, which
-publish no joints, keep `vehicle_viz`. The plant's joints are on their own
-topic rather than its TF because the FMU node's `/tf` becomes `/tf_truth`
-in EKF mode, which recordings drop.
+- **The process that joins decides.** Fast DDS keeps the check time in the port of the process
+  that reads. In one test drive, the recorders and bridges started from a shell without the
+  profile. The 17th start blocked three nodes for 202 ms to 290 ms and ended the drive with
+  `ODOM_STALE`.
+- **Each process uses 34 MB of `/dev/shm`**, and this is real memory. The car stack with cameras
+  has 12 processes, so it uses 0.4 GB. Docker gives a container only 64 MB. Start it with
+  `--shm-size 2g`. With too little, Fast DDS prints `Failed to create segment` and uses its
+  defaults or UDP, which loses images.
+- **A stopped reader counts as dead sooner.** When a process joins while a reader does not run for
+  more than 150 ms, Fast DDS deletes the port of the reader, and the reader makes a new one. The
+  messages of the stop are lost. In a test with 26 stops of 300 ms while processes joined, this
+  occurred 1 time and lost 33 messages at 100 Hz. It did not occur with the default (1000 ms).
+- **A killed process leaves its files**, now 34 MB for each process. `fastdds shm clean` deletes the
+  files of dead processes and leaves the others.
 
-**Frames.** Every part frame sits, at rest, at the part's origin with
-`base_link`'s axes, so each mesh needs only a translation into its frame:
+`test/test_fastdds_profile.py` checks that a shell, a launched process and the start scripts get
+the profile, and that a profile of the user wins. It also starts a node and reads the size of its
+segment, the size of its ports, the wake time of its readers and its UDP sockets. It does this with
+`LOCALHOST` too, because `rmw_fastrtps` then adds its own transports to those of the profile.
 
-| Frame | Parent | Origin | Moves by |
-| --- | --- | --- | --- |
-| `orion_body` | `base_link` | Rear-axle reference point: rear axle centre at wheel-centre height | Roll and pitch about its origin, then heave up |
-| `orion_upper_arm_<corner>`, `orion_lower_arm_<corner>` | `orion_body` | Fore inboard joint | Turns about the line through its two inboard joints |
-| `orion_rocker_<corner>` | `orion_body` | A point on its bore axis | Turns about the bore axis |
-| `orion_pushrod_<corner>` | `orion_body` | Arm end | Two-point link between its arm and its rocker |
-| `orion_tie_rod_fl`, `fr`, `orion_toe_link_rl`, `rr` | `orion_body` | Inboard rod end | Two-point link; at the front the inboard end slides across with the rack |
-| `orion_damper_<corner>` | `orion_body` | Chassis eye | Turns about the chassis eye to aim at the rocker eye |
-| `orion_damper_shaft_<corner>` | `orion_body` | Rocker eye | Rides the rocker eye along the same axis, so the damper telescopes |
-| `orion_upright_<corner>` | `base_link` | Wheel centre | The body's pose, then the linkage's: on its ball joints, turned about them by steer or the toe link |
-| `orion_wheel_<corner>` | `orion_upright_<corner>` | Wheel centre | Spin about the wheel's own axle, which keeps the CAD's 1 degree of static camber |
-| `orion_driver` | `orion_body` | Rear-axle reference point | Rigid with the body; only with `show_driver` |
+## Viewers
 
-Each corner is solved in the body's frame from its spring inwards, as the
-FMU's own linkage does. The damper is the CAD length less the plant's
-spring travel, which sets the rocker's angle; the rocker sets the
-pushrod's far end, and the pushrod's length sets the arm it rides on (the
-lower arm at the front, the upper at the rear, where it is a pullrod). The
-upright keeps its ball joints' spacing, which sets the other arm. At the
-front the upright then turns about its ball joints until the wheel points
-at the FMU's steer angle, which is the wheel's heading relative to the
-body, and the rack slides to keep the tie rod's length; at the rear the toe
-link's length sets that turn. Every step is closed form except the heading,
-a few Newton steps. A sample takes about 0.25 ms in Python.
-
-Body roll and pitch are the FMU wrapper's own definitions, which turn the
-body about the same point, so the drawn body sits where the FMU's does.
-The uprights hang off `base_link` because the wheels are unsprung, but
-their pose now includes the body's and the suspension's, so a wheel moves
-against the road only by what the springs do not take up, which is the
-tyre's deflection: a few millimetres. Heave and travel are both measured
-from the car at rest, so the drawn car at rest is the CAD's design pose.
-
-The FMU's car (`vehicle/vehicle.yml`) has these exact joints, so the
-linkage driven by the FMU's spring lengths should put each wheel where the
-FMU's hub is. On hil on 12/7, the #458 FMU ran through acceleration, a
-steady turn, a slalom and braking, with spring travel from -15 to +20 mm.
-Compared every 20 ms with the hub frames inside the FMU, after one constant
-offset common to all four corners (the two models' frame origins), the
-drawn wheel centres stayed within 0.03 mm at the front and 0.94 mm at the
-rear, and the uprights' rotation within 0.007 and 0.09 degrees. So the
-plant needs no hub-pose outputs for this. The 12/8 rebuild on BobSim
-`eed0aba` and BobLib `f3d2ccb` (#418) gave the same numbers.
-
-[`articulation.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_vehicle/lhr_vehicle/articulation.py)
-holds all of this as plain Python, so `test/test_articulation.py` checks
-each physical fact without ROS, through the published frames as the viewer
-composes them: a wheel spins about its own centre and rolls forward for a
-positive angle, a steered wheel points at the FMU's heading and its ball
-joints stay put, 1.85 degrees of roll draws as 1.85 degrees, and the rest
-pose is the CAD unmoved. Across travel, steer and body motion, both arms'
-outboard ends stay on the upright's ball joints, every pivot stays on the
-chassis, the pushrod, tie rod and toe link keep their length with both ends
-on what they join, the damper telescopes by exactly the spring travel, and
-bump lifts the wheel. `test_parts.py` checks the linkage against
-`vehicle/vehicle.yml`.
-
-In Foxglove, the 3D panel needs **Mesh up-axis → Z-up**, as for
-`orion.stl`; the master layout sets it, shows `/lhr/vehicle/scene` and
-hides every part frame's axes.
+The nodes that draw the car are in
+[`lhr_vehicle_viz`](../lhr_vehicle_viz/README.md), because they need `rclpy`
+and this package runs on the car. This package keeps what they read: the
+[meshes](meshes/README.md), `articulation.py`, which turns the plant's joints
+into part poses, and `config/record_qos.yaml`.
 
 ## Stereo camera
 

@@ -277,6 +277,22 @@ def test_the_chassis_inertia_is_vehicle_yamls_not_a_box(external_plant):
 
 
 @pytest.mark.parametrize('external_plant', [False, True])
+def test_the_chassis_mass_sits_at_vehicle_yamls_centre_of_mass(external_plant):
+    gen = _generator()
+    # A centre of mass away from the link origin in all three axes, so a
+    # model that leaves the mass at the link fails.
+    veh = replace(gen.load_source_vehicle(), chassis_cg_m=(0.5, 0.02, 0.2))
+    root = ET.fromstring(gen.render(veh, external_plant=external_plant))
+    chassis = root.find("model/link[@name='chassis']")
+    link = [float(v) for v in chassis.findtext('pose').split()]
+    offset = [float(v) for v in chassis.findtext('inertial/pose').split()]
+    # The link has no rotation, so the offset adds in the model frame.
+    assert link[3:] == [0, 0, 0] and offset[3:] == [0, 0, 0]
+    assert [a + b for a, b in zip(link[:3], offset[:3])] == pytest.approx(
+        [0.5, 0.02, 0.2], abs=1e-4)
+
+
+@pytest.mark.parametrize('external_plant', [False, True])
 def test_front_wheels_get_the_front_mass_and_rear_wheels_the_rear(external_plant):
     gen = _generator()
     # Masses far from the real car's, so a swapped mapping fails whatever

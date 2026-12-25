@@ -1,9 +1,10 @@
-// safety_node's C++ shell: the Python node's name, topics, QoS and
-// parameters around SafetyCore (#380, ADR-020). Messages in, core calls, the
-// tick's emergency, heartbeat and status out; the logic is all in the core.
+// safety_node: topics, QoS and parameters around SafetyCore (ADR-020).
+// Messages in, core calls, the tick's emergency, heartbeat and status out; the
+// logic is all in the core.
 #pragma once
 
 #include <ackermann_msgs/msg/ackermann_drive_stamped.hpp>
+#include <array>
 #include <diagnostic_msgs/msg/diagnostic_status.hpp>
 #include <memory>
 #include <nav_msgs/msg/odometry.hpp>
@@ -15,9 +16,12 @@
 #include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <std_msgs/msg/u_int32.hpp>
+#include <string>
 #include <vector>
 #include <visualization_msgs/msg/marker_array.hpp>
 
+#include "lhr_cpp/node_clock.hpp"
+#include "lhr_cpp/publisher_watch.hpp"
 #include "lhr_safety/safety_core.hpp"
 
 namespace lhr_safety
@@ -28,13 +32,15 @@ namespace lhr_safety
 // cone, so it doesn't count.
 std::optional<double> newest_cone_stamp(const visualization_msgs::msg::MarkerArray & map);
 
-// The status message for one tick, as the Python node fills it.
+// The status message for one tick.
 diagnostic_msgs::msg::DiagnosticStatus status_message(const Tick & tick);
 
 class SafetyShell : public rclcpp::Node
 {
 public:
-  explicit SafetyShell(const rclcpp::NodeOptions & options);
+  // A test gives its own clock in place of the steady clock (lhr_cpp/node_clock.hpp).
+  explicit SafetyShell(
+    const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock = nullptr);
 
   const SafetyConfig & config() const { return config_; }
   // The topics this node subscribes to, for tests.
@@ -55,13 +61,18 @@ public:
   Tick tick();
 
 private:
-  double now_s();
+  // The time that every check uses. A step of the system clock does not change it.
+  double now_s() const;
 
+  lhr_cpp::NodeClock clock_;
   SafetyConfig config_;
+  std::vector<std::string> rear_wheel_names_;
+  std::array<double, 3> lidar_rpy_rad_{};
   std::unique_ptr<SafetyCore> core_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr emergency_pub_;
   rclcpp::Publisher<std_msgs::msg::UInt32>::SharedPtr heartbeat_pub_;
   rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticStatus>::SharedPtr status_pub_;
+  lhr_cpp::PublisherWatch publisher_watch_{*this};
   std::vector<rclcpp::SubscriptionBase::SharedPtr> subscriptions_;
   rclcpp::TimerBase::SharedPtr timer_;
 };

@@ -2,7 +2,7 @@
 
 import math
 
-from lhr_safety.monitors import Fault, SafetyConfig, SafetyMonitor
+from lhr_safety_core import Fault, SafetyConfig, SafetyMonitor
 import pytest
 
 WHEELBASE = 1.5494
@@ -140,6 +140,21 @@ def test_geofence_anchors_where_the_car_arms():
     _healthy(m, 0.05, x=500.0 + CFG.geofence_radius_m - 1.0, y=500.0)
     assert m.check(0.05) == Fault.NONE
     _healthy(m, 0.1, x=500.0 + CFG.geofence_radius_m + 1.0, y=500.0)
+    assert m.check(0.1) == Fault.GEOFENCE
+
+
+@pytest.mark.parametrize('sign_x, sign_y', [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)])
+def test_the_fence_is_a_circle(sign_x, sign_y):
+    # On the diagonals, where a square fence or a limit on x + y gives another
+    # answer: 0.7 and 0.8 of the radius on each axis are 0.99 and 1.13 of it.
+    near = 0.7 * CFG.geofence_radius_m
+    far = 0.8 * CFG.geofence_radius_m
+    m = SafetyMonitor(CFG, now=0.0)
+    _healthy(m, 0.0)
+    m.anchor_geofence()
+    _healthy(m, 0.05, x=sign_x * near, y=sign_y * near)
+    assert m.check(0.05) == Fault.NONE
+    _healthy(m, 0.1, x=sign_x * far, y=sign_y * far)
     assert m.check(0.1) == Fault.GEOFENCE
 
 
@@ -332,11 +347,11 @@ def test_non_finite_command_is_a_fault():
 
 def test_fault_codes_are_stable():
     # These go on the CAN heartbeat; renumbering breaks the receiver.
-    assert [f.value for f in Fault] == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    assert [f.value for f in Fault] == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     assert [f.name for f in Fault] == [
         'NONE', 'ODOM_STALE', 'EKF_DIVERGED', 'LIDAR_STALE', 'GEOFENCE',
         'STEER_TRACKING', 'CMD_STALE', 'CMD_INVALID', 'IMU_STALE', 'WHEEL_STALE',
-        'MISSION_STALE', 'PERCEPTION_STALE']
+        'MISSION_STALE', 'PERCEPTION_STALE', 'CLOCK_STEP']
 
 
 # --- Measured steering angle (#208) ---
@@ -546,8 +561,8 @@ def test_without_an_imu_the_yaw_rate_rule_reads_the_odometry(turning, expected):
 
 
 def test_non_finite_gyro_is_not_read_as_a_steering_fault():
-    # A NaN gyro reaches the EKF too, which then trips EKF_DIVERGED; the
-    # yaw-rate rule must not blame the steering for it.
+    # The node drops a NaN gyro and trips IMU_STALE. If one comes here all the
+    # same, the yaw-rate rule must not blame the steering for it.
     m = SafetyMonitor(YAW_CFG, now=0.0)
     turning = 5.0 * math.tan(0.3) / WHEELBASE
     t = 0.0
@@ -786,3 +801,193 @@ def test_stale_pose_ranks_above_a_stale_map():
         m.on_steering(t, 0.0)
         _sensors(m, t)
     assert m.check(t) == Fault.ODOM_STALE
+
+
+# --- Priority, limits and the steering windows ---
+
+def _feed_odom(monitor, t, **fields):
+    """Feed one odometry sample: healthy, but for the fields given."""
+    odom = {'x': 0.0, 'y': 0.0, 'vx': 5.0, 'vy': 0.0, 'yaw_rate': 0.0,
+            'var_x': 0.01, 'var_y': 0.01}
+    odom.update(fields)
+    monitor.on_odom(t, **odom)
+
+
+def test_the_checks_rank_in_one_fixed_order():
+    # Every check has a fault. The checks then recover one by one from the top
+    # of the list, and each recovery shows the next fault. Each step checks
+    # twice, because a fault without a new sample is still a fault.
+    m = SafetyMonitor(CFG, now=0.0)
+
+    def expect(fault):
+        assert [m.check(10.0), m.check(10.0)] == [fault, fault]
+    outside = CFG.geofence_radius_m + 1.0
+    m.on_mission(0.0, True, True)
+    _feed_odom(m, 0.0)
+    m.anchor_geofence()
+    _feed_odom(m, 0.1, x=outside)
+    _feed_odom(m, 0.1, x=math.nan)
+    m.on_command(0.1, math.inf)
+    expect(Fault.ODOM_STALE)
+    _feed_odom(m, 10.0, x=math.nan)
+    expect(Fault.EKF_DIVERGED)
+    _feed_odom(m, 10.0, x=outside)
+    expect(Fault.IMU_STALE)
+    m.on_imu(10.0, 0.0)
+    expect(Fault.WHEEL_STALE)
+    m.on_wheels(10.0)
+    expect(Fault.MISSION_STALE)
+    m.on_mission(10.0, True, True)
+    expect(Fault.CMD_STALE)
+    m.on_command(10.0, math.inf)
+    expect(Fault.CMD_INVALID)
+    m.on_command(10.0, 0.0)
+    expect(Fault.LIDAR_STALE)
+    m.on_lidar(10.0)
+    expect(Fault.PERCEPTION_STALE)
+    # The map check ends with DRIVING and comes back with it.
+    m.on_mission(10.0, True, False)
+    expect(Fault.GEOFENCE)
+    m.on_mission(10.0, True, True)
+    expect(Fault.PERCEPTION_STALE)
+    m.on_cone_map(10.0, 10.0)
+    expect(Fault.GEOFENCE)
+    _feed_odom(m, 10.0)
+    expect(Fault.STEER_TRACKING)
+    m.on_steering(10.0, 0.0)
+    expect(Fault.NONE)
+
+
+@pytest.mark.parametrize('odom, expected', [
+    ({'vx': 19.0}, Fault.NONE),
+    ({'vx': 21.0}, Fault.EKF_DIVERGED),
+    ({'vx': -21.0}, Fault.EKF_DIVERGED),
+    ({'vx': 15.0, 'vy': 15.0}, Fault.EKF_DIVERGED),
+    ({'var_x': 1.9 ** 2}, Fault.NONE),
+    ({'var_x': 2.1 ** 2}, Fault.EKF_DIVERGED),
+    ({'var_y': 2.1 ** 2}, Fault.EKF_DIVERGED),
+])
+def test_the_speed_and_the_uncertainty_have_their_own_limits(odom, expected):
+    # The limits are 2 x 10 m/s in any direction and a 2 m standard deviation
+    # on either axis. The estimate reports a variance.
+    cfg = SafetyConfig(wheelbase_m=WHEELBASE, max_speed_mps=10.0,
+                       max_position_std_m=2.0, max_speed_factor=2.0)
+    m = SafetyMonitor(cfg, now=0.0)
+    _feed_odom(m, 0.0, **odom)
+    assert m.check(0.0) == expected
+
+
+def test_steering_to_the_right_is_checked_like_the_left():
+    # The cases above turn left. These are the same turns to the right.
+    m = SafetyMonitor(RATE_CFG, now=0.0)
+    assert _steer_run(m, lambda t: -0.5 if t >= 1.0 else 0.0,
+                      lambda t: -min(0.5, max(0.0, t - 1.0)), 4.0) is None
+    lock_cfg = SafetyConfig(wheelbase_m=WHEELBASE, max_speed_mps=15.0, max_steer_rad=0.55)
+    m = SafetyMonitor(lock_cfg, now=0.0)
+    assert _steer_run(m, lambda t: -0.7, lambda t: -0.55, 3.0) is None
+    m = SafetyMonitor(CFG, now=0.0)
+    trip = _steer_run(m, lambda t: -0.1 - 0.1 * t, lambda t: -0.1, 3.0)
+    visible = CFG.steer_angle_tol_rad / 0.1
+    assert trip == pytest.approx(visible + CFG.steer_angle_window_s, abs=0.05)
+
+
+def test_the_reference_starts_where_the_wheels_are():
+    # At 1 rad/s a reference that starts 0.5 rad away from the wheels needs
+    # 0.5 s to arrive, and the rule trips after 0.2 s. The wheels are at 0.5 rad
+    # at the first sample, and at 0 when a bad command ends.
+    m = SafetyMonitor(RATE_CFG, now=0.0)
+
+    def commands(t):
+        if t < 1.0:
+            return 0.5
+        return math.nan if t < 2.0 else 0.0
+    assert _steer_run(m, commands, lambda t: 0.5 if t < 1.0 else 0.0, 3.0) is None
+    # A sim reset starts the clock at 0 again, with the wheels at -0.5 rad.
+    assert _steer_run(m, lambda t: -0.5, lambda t: -0.5, 1.0) is None
+
+
+# The rules that can find a steering fault: the measured angle, required or
+# not, and the yaw rate when no angle ever arrives. Each has its own window.
+STEERING_RULES = pytest.mark.parametrize('cfg, measured, window', [
+    pytest.param(CFG, True, CFG.steer_angle_window_s, id='required angle'),
+    pytest.param(YAW_CFG, True, YAW_CFG.steer_angle_window_s, id='optional angle'),
+    pytest.param(YAW_CFG, False, YAW_CFG.steer_window_s, id='yaw rate'),
+])
+
+
+def _steer_ticks(monitor, measured, window, start, ticks, follows):
+    """
+    Command 0.3 rad for some ticks of a tenth of the window; return the end and the last fault.
+
+    The car follows, or the rule's own sensor shows a mismatch. A NaN angle is
+    a mismatch at any reference.
+    """
+    turning = 5.0 * math.tan(0.3) / WHEELBASE
+    t, fault = start, Fault.NONE
+    for _ in range(ticks):
+        t += window / 10.0
+        monitor.on_lidar(t)
+        monitor.on_command(t, 0.3)
+        _feed_odom(monitor, t)
+        monitor.on_wheels(t)
+        monitor.on_imu(t, turning if follows or measured else 0.0)
+        if measured:
+            monitor.on_steering(t, 0.3 if follows else math.nan)
+        fault = monitor.check(t)
+    return t, fault
+
+
+@STEERING_RULES
+def test_a_steering_mismatch_counts_only_while_it_lasts(cfg, measured, window):
+    m = SafetyMonitor(cfg, now=0.0)
+    t, fault = _steer_ticks(m, measured, window, 0.0, 5, follows=True)
+    assert fault == Fault.NONE
+    # Two mismatches of 0.7 windows do not add up to one of 1.4.
+    t, fault = _steer_ticks(m, measured, window, t, 7, follows=False)
+    assert fault == Fault.NONE
+    t, fault = _steer_ticks(m, measured, window, t, 1, follows=True)
+    assert fault == Fault.NONE
+    t, fault = _steer_ticks(m, measured, window, t, 7, follows=False)
+    assert fault == Fault.NONE
+    # The second one goes on past its window, and ends when the car follows.
+    t, fault = _steer_ticks(m, measured, window, t, 5, follows=False)
+    assert fault == Fault.STEER_TRACKING
+    t, fault = _steer_ticks(m, measured, window, t, 1, follows=True)
+    assert fault == Fault.NONE
+
+
+@STEERING_RULES
+def test_a_steering_mismatch_counts_again_after_a_clock_reset(cfg, measured, window):
+    # A mismatch starts at 100 s, and a sim reset takes the clock back to 0.
+    # The window must not wait until the clock reaches 100 s again.
+    m = SafetyMonitor(cfg, now=0.0)
+    _, fault = _steer_ticks(m, measured, window, 100.0, 3, follows=False)
+    assert fault == Fault.NONE
+    _, fault = _steer_ticks(m, measured, window, 0.0, 12, follows=False)
+    assert fault == Fault.STEER_TRACKING
+
+
+@pytest.mark.parametrize('speed, command, error, expected', [
+    (5.0, 0.3, 0.4, Fault.NONE),
+    (5.0, 0.3, 0.6, Fault.STEER_TRACKING),
+    (5.0, 0.03, 0.1, Fault.NONE),
+    (5.0, 0.03, 0.2, Fault.STEER_TRACKING),
+    (-5.0, 0.3, 0.4, Fault.NONE),
+    (-5.0, 0.3, 0.6, Fault.STEER_TRACKING),
+])
+def test_the_yaw_rate_band_is_the_wider_of_its_two_tolerances(speed, command, error, expected):
+    # At 5 m/s, 0.3 rad gives 1.0 rad/s and a relative band of 0.5 rad/s.
+    # 0.03 rad gives 0.1 rad/s, where the absolute band of 0.15 rad/s is wider.
+    cfg = SafetyConfig(wheelbase_m=WHEELBASE, max_speed_mps=15.0,
+                       require_steer_measurement=False, steer_yaw_rate_tol=0.15,
+                       steer_rel_tol=0.5)
+    m = SafetyMonitor(cfg, now=0.0)
+    yaw_rate = speed * math.tan(command) / WHEELBASE + error
+    t = 0.0
+    while t < cfg.steer_window_s + 0.2:
+        t += 0.05
+        m.on_lidar(t)
+        m.on_command(t, command)
+        _feed_odom(m, t, vx=speed)
+        _sensors(m, t, yaw_rate)
+    assert m.check(t) == expected

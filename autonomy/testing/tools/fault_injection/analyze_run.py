@@ -15,14 +15,14 @@ same id.
 
 import argparse
 import csv
-import dataclasses
 import math
 import os
 from pathlib import Path
 import sys
 
 from lhr_metrics.bag_time import on_sim_time
-from lhr_safety.monitors import SafetyConfig
+from lhr_safety.parity import config_from_params, PARAMETERS
+from lhr_vehicle import load_vehicle
 from rclpy.serialization import deserialize_message
 from ros2launch.api.api import parse_launch_arguments
 from rosbag2_py import ConverterOptions, SequentialReader, StorageOptions
@@ -49,10 +49,12 @@ STALE_TIMERS = {
     # false_trip or wrong_check. The deadline is here for a case that will.
     'PERCEPTION_STALE': 'perception_timeout_s',
 }
+# What safety_node runs with when a launch changes nothing.
+DEFAULTS = config_from_params({}, load_vehicle())
 # Every safety_node timer, each launched as safety_<name>. Sim v2 runs all of
 # them at their defaults, the LiDAR timeout included, so a run that changes
 # one is a diagnostic and cannot pass.
-TIMERS = tuple(f.name for f in dataclasses.fields(SafetyConfig) if f.name.endswith('_s'))
+TIMERS = tuple(name for name in PARAMETERS if name.endswith('_s'))
 STOPPED = 0.1  # m/s
 MOVED = 0.5  # m/s: rolling again after the stop fails the run
 MIN_DRIVE_M = 10.0  # less than this before the fault and the run proves nothing
@@ -62,7 +64,7 @@ AT_SPEED = 0.9
 # A frozen actuator is invisible while the command still asks for the
 # frozen angle; STEER_TRACKING's budget runs from when the two differ by
 # its tolerance (#208).
-STEER_TOL_RAD = SafetyConfig.steer_angle_tol_rad
+STEER_TOL_RAD = DEFAULTS.steer_angle_tol_rad
 
 FIELDS = [
     'id', 'case', 'track', 'seed', 'v_max', 'result', 'expected', 'tripped',
@@ -115,7 +117,7 @@ def trip_limits(launch_args):
     limits = TRIP_LIMITS.copy()
     for check, parameter in STALE_TIMERS.items():
         name = f'safety_{parameter}'
-        timeout = float(args.get(name, getattr(SafetyConfig, parameter)))
+        timeout = float(args.get(name, getattr(DEFAULTS, parameter)))
         if not math.isfinite(timeout) or timeout < 0:
             raise ValueError(f'{name} must be finite and nonnegative')
         limits[check] = timeout + .2
@@ -129,7 +131,7 @@ def overrides(launch_args, extra=()):
     for name in TIMERS:
         value = args.get(f'safety_{name}')
         try:
-            default = float(value) == getattr(SafetyConfig, name)
+            default = float(value) == getattr(DEFAULTS, name)
         except (TypeError, ValueError):
             default = value is None
         if not default:

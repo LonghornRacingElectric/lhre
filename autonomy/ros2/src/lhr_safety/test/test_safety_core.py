@@ -2,14 +2,11 @@
 safety_core's glue: mission state, arming, the geofence anchor, reset, status.
 
 The checks and the latch have their own tests; these cover what the core
-adds between them. test_safety_core.cpp runs the same cases on the C++ core
-under the same names (#380). Every name the cases use from the package is
-imported here and looked up when a case runs, so a test can rerun them on
-the C++ binding by swapping these names.
+adds between them. test_safety_core.cpp runs the same cases in C++ under the
+same names.
 """
 
-from lhr_safety.monitors import Fault, SafetyConfig
-from lhr_safety.safety_core import SafetyCore, status_fields
+from lhr_safety_core import Fault, SafetyConfig, SafetyCore, status_fields
 import pytest
 
 WHEELBASE = 1.5494
@@ -234,6 +231,16 @@ def test_the_counter_counts_heartbeats():
     tick = _step(core, 0.25, 'OFF')
     assert tick.decision.heartbeat == 4 and tick.counter == 4
     assert core.latch.counter == 4
+
+
+def test_a_step_of_the_stamp_clock_trips():
+    core = _core()
+    _step(core, 0.05, 'DRIVING')
+    assert core.tick(0.1, stamp=1000.1).live == Fault.CLOCK_STEP
+    # One clock for both cannot step against itself.
+    core = _core()
+    _step(core, 0.05, 'DRIVING')
+    assert core.tick(0.1).live == Fault.NONE
 
 
 def test_status_fields_when_healthy():

@@ -1,0 +1,3 @@
+# Tolerances for `ros2 run lhr_cpp parity` with this package's ClassifierAdapter.
+# None: every debug image byte, header field and warning must match exactly.
+fields: {}

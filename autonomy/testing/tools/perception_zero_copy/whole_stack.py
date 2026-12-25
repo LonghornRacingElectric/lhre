@@ -16,6 +16,8 @@ HEADROOM = Path(__file__).resolve().parents[2] / '2026-12-05-orin-headroom'
 LAUNCH = ['ros2', 'launch', 'lhr_gazebo', 'gazebo_demo.launch.py']
 POWER_MODES = {'MAXN': 'MAXN', '30W': 'MODE_30W'}
 STARTED = re.compile(r'^\[INFO\] \[([^\]]+)-\d+\]: process started with pid \[(\d+)\]$')
+# headroom.sh stops the launch with an interrupt after the replay.
+STOP = 'user interrupted with ctrl-c'
 INPUTS = (
     '/lhr/lidar/points',
     '/lhr/imu/data',
@@ -67,10 +69,21 @@ def plan(run_dir, mode, py_args, cpp_args):
     ]
 
 
+def died_in_replay(path):
+    """
+    Tell a node that died during the replay from one that the stop ended.
+
+    A Python node exits with an error code when the interrupt lands in its
+    executor, so nearly every Python run records a death after the stop.
+    """
+    return 'process has died' in (path / 'launch.log').read_text().partition(STOP)[0]
+
+
 def check_run(path, mode):
     """Reject a failed run or a run with incomplete sensor inputs."""
     machine = (path / 'machine.txt').read_text().splitlines()
-    if 'player_exit=0' not in machine or any(line.startswith('died: ') for line in machine):
+    died = any(line.startswith('died: ') for line in machine)
+    if 'player_exit=0' not in machine or died and died_in_replay(path):
         raise ValueError(f'Replay or stack failed in {path}. Inspect the run logs.')
     mode_record = f'nvpmodel=NV Power Mode: {POWER_MODES[mode]}'
     if not any(line == mode_record or line.startswith(mode_record + ' ') for line in machine):

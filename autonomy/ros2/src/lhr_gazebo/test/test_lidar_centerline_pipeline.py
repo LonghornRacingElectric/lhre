@@ -2,22 +2,25 @@
 
 import math
 import random
-from types import SimpleNamespace
 
-from lhr_perception.cone_side_classifier import (
+from lhr_lidar_cone_detector.replay import DetectorReplay
+from lhr_perception_common_core import (
     classify_cone_sides,
     LEFT,
+    Pose2D,
     RIGHT,
     StableSideLabels,
     vehicle_relative_side_vote,
 )
-from lhr_perception.lidar_cone_detector import LidarConeDetector
-from lhr_perception.pose_history import Pose2D
-from lhr_track_builder.centerline import pair_classified_cones
-from lhr_track_builder.track_builder_node import TrackBuilder
+from lhr_track_builder.parity import TrackBuilderAdapter
+from lhr_track_builder_core import (
+    LEFT as LEFT_CONES,
+    pair_classified_cones,
+    RIGHT as RIGHT_CONES,
+    UNKNOWN,
+)
 from lhr_trackgen.publish_cones import generate_autocross_track
 import pytest
-import rclpy
 
 
 def _spawn_index(centerline):
@@ -130,61 +133,54 @@ def test_sparse_viewpoints_recover_boundaries_and_centerline(seed):
     truth = [LEFT] * len(left) + [RIGHT] * len(right)
     centerline = [((a[0]+b[0])/2, (a[1]+b[1])/2) for a, b in zip(left, right)]
     trajectory = _one_metre_trajectory(centerline, _spawn_index(centerline))
-    rclpy.init()
-    detector = LidarConeDetector()
+    detector = DetectorReplay().core
     rng = random.Random(seed)
     mapped = []
     seen = set()
-    try:
-        # Revisit the course so sparse late detections have independent viewpoints.
-        for step, (x, y, yaw) in enumerate(trajectory + trajectory):
-            for index, cone in enumerate(cones):
-                if index not in seen and math.dist((x, y), cone) < 15. and rng.random() < .25:
-                    mapped.append(index)
-                    seen.add(index)
-                    detector._cone_map.append([*cone, 1.])
-            detector._update_side_classification(Pose2D(step+1, x, y, yaw))
-        assert len(seen) == len(cones)
-        assert detector._cone_sides == [truth[index] for index in mapped]
-        inferred_left = [cones[i] for i, side in zip(mapped, detector._cone_sides)
-                         if side == LEFT]
-        inferred_right = [cones[i] for i, side in zip(mapped, detector._cone_sides)
-                          if side == RIGHT]
-        midpoints = pair_classified_cones(inferred_left, inferred_right, 3., 1.)
-        assert len(midpoints) == len(centerline)
-        assert max(min(math.dist(p, expected) for expected in centerline) for p in midpoints) < .25
-    finally:
-        detector.destroy_node()
-        rclpy.shutdown()
+    # Revisit the course so sparse late detections have independent viewpoints.
+    for step, (x, y, yaw) in enumerate(trajectory + trajectory):
+        for index, cone in enumerate(cones):
+            if index not in seen and math.dist((x, y), cone) < 15. and rng.random() < .25:
+                mapped.append(index)
+                seen.add(index)
+                # The binding returns a copy of the map.
+                detector.cone_map = [*detector.cone_map, [*cone, 1.]]
+        detector.update_side_classification(Pose2D(step+1, x, y, yaw))
+    assert len(seen) == len(cones)
+    assert detector.cone_sides == [truth[index] for index in mapped]
+    inferred_left = [cones[i] for i, side in zip(mapped, detector.cone_sides) if side == LEFT]
+    inferred_right = [cones[i] for i, side in zip(mapped, detector.cone_sides) if side == RIGHT]
+    midpoints = pair_classified_cones(inferred_left, inferred_right, 3., 1.)
+    assert len(midpoints) == len(centerline)
+    assert max(min(math.dist(p, expected) for expected in centerline) for p in midpoints) < .25
 
 
 def test_unknown_startup_and_corrected_labels_reach_geometry_planner():
     """Unknown sides can start a path, and corrected snapshots replace old planner IDs."""
-    rclpy.init(args=['--ros-args', '-p', 'pairing_strategy:=boundary',
-                     '-p', 'boundary_use_color:=false'])
-    detector, planner = LidarConeDetector(), TrackBuilder()
-    detector._cone_map = [[x, y, 1.] for y in (1.5, -1.5) for x in (4., 6., 8.)]
-    detector._det_pub = SimpleNamespace(publish=planner._cones_cb)
-    try:
-        detector._update_side_classification(Pose2D(1, 0., 3., 0.))
-        detector._publish_accumulated()
-        assert len(planner._unknown_cones) == 6
-        assert planner._compute_midpoints()
-        for stamp, x in enumerate((1., 2.), start=2):
-            detector._update_side_classification(Pose2D(stamp, x, 3., 0.))
-        detector._publish_accumulated()
-        assert 0 in planner._right_cones
-        assert planner._compute_midpoints(), (
-            'Wrong inferred sides must not prevent recovery motion')
-        for stamp, x in enumerate((3., 4., 5., 6.), start=4):
-            detector._update_side_classification(Pose2D(stamp, x, 0., 0.))
-        detector._publish_accumulated()
-        assert set(planner._left_cones) == {0, 1, 2}
-        assert set(planner._right_cones) == {3, 4, 5}
-        path = planner._compute_midpoints()
-        assert path
-        assert max(abs(y) for _, y in path) < 1e-6
-    finally:
-        planner.destroy_node()
-        detector.destroy_node()
-        rclpy.shutdown()
+    detector = DetectorReplay().core
+    planner = TrackBuilderAdapter(
+        {'pairing_strategy': 'boundary', 'boundary_use_color': False}).core().core
+    detector.cone_map = [[x, y, 1.] for y in (1.5, -1.5) for x in (4., 6., 8.)]
+    side_cones = {LEFT: LEFT_CONES, RIGHT: RIGHT_CONES}
+
+    def publish():
+        planner.cones([(side_cones.get(side, UNKNOWN), i, x, y) for i, ((x, y, _), side) in
+                       enumerate(zip(detector.cone_map, detector.cone_sides))])
+
+    detector.update_side_classification(Pose2D(1, 0., 3., 0.))
+    publish()
+    assert len(planner.unknown_cones) == 6
+    assert planner.tick()
+    for stamp, x in enumerate((1., 2.), start=2):
+        detector.update_side_classification(Pose2D(stamp, x, 3., 0.))
+    publish()
+    assert 0 in planner.right_cones
+    assert planner.tick(), 'Wrong inferred sides must not prevent recovery motion'
+    for stamp, x in enumerate((3., 4., 5., 6.), start=4):
+        detector.update_side_classification(Pose2D(stamp, x, 0., 0.))
+    publish()
+    assert set(planner.left_cones) == {0, 1, 2}
+    assert set(planner.right_cones) == {3, 4, 5}
+    path = planner.tick()
+    assert path
+    assert max(abs(y) for _, y in path) < 1e-6

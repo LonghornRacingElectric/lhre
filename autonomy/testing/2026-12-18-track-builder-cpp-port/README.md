@@ -129,6 +129,11 @@ calls its core directly and does not pay that cost.
 
 ## How to rerun
 
+The Python node left the repo with [#382](https://github.com/LonghornRacingElectric/lhre/issues/382). Run these commands on the commit
+under Setup, or on another one that has both versions.
+On a later commit, the launch ignores `track_builder_impl:=python` without a
+warning and runs the C++ node.
+
 From `autonomy/ros2`, with the workspace sourced:
 
 ```bash
