@@ -1,6 +1,7 @@
 {
   "title": "Telemetry: from a CAN frame to a measured car",
   "menu": "Telemetry",
+  "share": {"title": "From a CAN frame to a measured car", "line": "5,502 CAN frames per second from two buses", "col": 450, "size": 56, "lane": 476},
   "summary": "One CAN specification that generates every decoder, a gateway in the car, a stream and a query cache on the server, and the analysis that turns a drive day into vehicle parameters.",
   "abstract": "The electronics and telemetry groups of the team built a data system in which one specification defines every signal on the car. It generates the firmware code, the wire format, the database schema and the signal list of the viewer, and a lock file makes each change of the wire format visible in review. The pipeline is built for the 2026-27 car of the team: a gateway computer decodes both CAN buses, keeps a complete local log and sends batches over cellular. Orion, whose buses carry 5,500 frames per second, supplied the measurements. On the server, a replayable stream feeds the storage and a query gateway with prepared columns. This page describes the design, the measured behavior of the cellular link, and what the data gives back: a steering angle recovered from a signal that wrapped twice, a steering curve, a map of the course and the checks on our digital twin.",
   "results": [

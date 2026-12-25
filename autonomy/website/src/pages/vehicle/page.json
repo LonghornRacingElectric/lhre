@@ -1,6 +1,7 @@
 {
   "title": "Orion as an autonomous platform",
   "menu": "Vehicle and electronics",
+  "share": {"title": "Orion as an autonomous platform", "line": "Adding LiDAR, stereo camera, RTK GNSS and a Jetson AGX Orin", "col": 410, "size": 52, "lane": 392},
   "summary": "The electric race car, the sensors and the computer, how they connect, where they mount, and the power, timing and electronics design behind the driverless conversion.",
   "abstract": "Orion is the 2025-26 electric race car of the team: 80 kW, rear-wheel drive, more than 275 miles of testing with human drivers. The driverless conversion adds a LiDAR, a stereo camera, an RTK GNSS receiver and a Jetson AGX Orin, and it reaches the car through CAN. This page gives the design from the mechanical interface to the software interface: the sensor mount and the geometry that fixes its angle, the links and their load, a 12 V budget from measured power, the time base, steering and brake actuation, and the firmware layer that runs one application on a microcontroller and in a host test. The bench measurements use the real sensors. A scan goes from the LiDAR driver to the detector in 0.41 ms, and the LiDAR sent 200,000 points per second for one hour without a lost packet.",
   "results": [

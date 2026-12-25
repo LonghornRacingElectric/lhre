@@ -1,6 +1,7 @@
 {
   "title": "Autonomy software architecture",
   "menu": "Architecture",
+  "share": {"title": "Autonomy software architecture", "line": "202 ms median from LiDAR scan to command on a Jetson AGX Orin", "col": 470, "size": 54, "lane": 476},
   "summary": "The ROS 2 graph from sensors to commands, the split of every node into a ROS shell and a core without ROS, two clocks, the latency budget from scan to command, and the move from Python to C++ on a Jetson AGX Orin.",
   "abstract": "The stack is a graph of nine ROS 2 nodes in C++ that turns LiDAR scans, stereo images, IMU samples and wheel speeds into a steering angle and a speed. Every node is a ROS shell around a core that cannot link ROS, so the same source runs on the car computer, behind four simulated plants, under sanitizers, and in a Python binding that compares it with its predecessor sample by sample. Timers and ages follow a steady clock, headers follow the system clock, and a step between the two is a detected fault. On a Jetson AGX Orin the C++ stack uses 1.35 cores where the Python stack used 3.26, takes every camera image where Python took half of them, and halves the median age of the scan behind each command on the autocross replay.",
   "results": [

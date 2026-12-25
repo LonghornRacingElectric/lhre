@@ -8,8 +8,10 @@ src/pages/<key>/page.html    the body, with the macros that README.md describes
 src/pages/<key>/charts.js    the charts of this page
 src/pages/<key>/data/        CSV or JSON; charts get it as data.<file name>
 src/pages/<key>/media/       pictures and clips of this page
+src/pages/<key>/share.jpg    the link preview, from share.html and share.py
 """
 import csv
+import hashlib
 import html
 import json
 from pathlib import Path
@@ -291,6 +293,19 @@ def past():
     return f'<div class="past"><h3>Earlier seasons</h3>{out}</div>' if out else ''
 
 
+def share(key):
+    """The link preview of a page. The hash in the address makes chat apps load a new picture."""
+    picture = SRC / 'pages' / key / 'share.jpg'
+    if not picture.exists():
+        problems.append(f'{key}: no share.jpg. Write share.html and run share.py {key}')
+        return dict(share='', share_alt='')
+    out = DIST / 'media' / 'share' / f'{key}.jpg'
+    out.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(picture, out)
+    tag = hashlib.sha256(picture.read_bytes()).hexdigest()[:8]
+    return dict(share=f'media/share/{key}.jpg?{tag}', share_alt=html.escape(f'LHR Autonomous: {head(key)["share"]["title"]}'))
+
+
 def write(key, up):
     folder = SRC / 'pages' / key
     meta = head(key)
@@ -328,7 +343,7 @@ def write(key, up):
     t = (SRC / 'template.html').read_text(encoding='utf-8')
     title = 'LHR Autonomous' if key == 'home' else f'{meta["title"]} | LHR Autonomous'
     fill = dict(title=title, summary=html.escape(meta['summary']), url=SITE + ('' if key == 'home' else key + '/'), root=SITE, up=up, home=up or './', menu=menu(key, up), body=body,
-                page_script=script, footer=SEASONS[0]['footer'], kind='home' if key == 'home' else 'doc')
+                page_script=script, footer=SEASONS[0]['footer'], kind='home' if key == 'home' else 'doc', **share(key))
     for k, v in fill.items():
         t = t.replace('{{%s}}' % k, v)
     left = re.findall(r'\{\{[^}]*\}\}', t)
@@ -346,7 +361,7 @@ def not_found():
     body = '<section class="band"><div class="wrap"><h2>This page is not here.</h2><p style="margin-top:18px">The address may be old. ' \
         'Start again from <a href="/">the main page</a>.</p></div></section>'
     for k, v in dict(title='Page not found | LHR Autonomous', summary='', url=SITE, root=SITE, up='/', home='/', menu=menu('', '/'),
-                     body=body, page_script='', footer=SEASONS[0]['footer'], kind='home').items():
+                     body=body, page_script='', footer=SEASONS[0]['footer'], kind='home', **share('home')).items():
         t = t.replace('{{%s}}' % k, v)
     (DIST / '404.html').write_text(t, encoding='utf-8', newline='\n')
 

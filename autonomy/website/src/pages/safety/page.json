@@ -1,6 +1,7 @@
 {
   "title": "Safety supervision and remote stop",
   "menu": "Safety",
+  "share": {"title": "Safety supervision and remote stop", "line": "72 of 72 injected faults caught in simulation", "col": 470, "size": 56, "lane": 476},
   "summary": "How an independent C++ supervisor and a signed phone link decide, twenty times a second, whether an autonomous race car may keep moving, and how 72 injected faults test it.",
   "abstract": "An autonomy stack can fail while every part of it still looks healthy: a filter that keeps predicting after its IMU dies, a planner that follows a path from a frozen map, a heartbeat that waits six seconds in a cellular queue and then arrives. We treat permission to move as a lease that has to be renewed all the time. A C++ supervisor in its own process runs 12 checks at 20 Hz and advances a heartbeat only while all of them pass, so a fault, a crash and a hang all produce the same signal: silence. In 77 simulation runs of the C++ stack it caught all 72 injected faults with the intended check, stopped the car inside the computed bound every time and never tripped in 1.9 km of clean laps. A second lease is held by a phone, over a cellular link that we measured on the car. Each message is signed with a key in the Secure Enclave and returns a random challenge from the car, so the car measures its age on one clock and no queue can make an old message look new.",
   "results": [

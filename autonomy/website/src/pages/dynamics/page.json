@@ -1,6 +1,7 @@
 {
   "title": "A multibody model of Orion in the autonomy loop",
   "menu": "Vehicle dynamics",
+  "share": {"title": "A multibody model of Orion", "line": "A 3.25x faster model step, in the loop with the full stack", "col": 440, "size": 58, "lane": 476},
   "summary": "How a Modelica multibody model of our race car drives the autonomy simulator: linkages, tires, solver cost, co-simulation with Gazebo and a comparison with the car.",
   "abstract": "Our autonomy stack drives a multibody model of Orion: suspension linkages from the real hardpoints, Magic Formula tires with relaxation states, tabulated damper curves, a clutch-type differential and an electric powertrain, written in Modelica in the open-source BobSim and BobLib projects. We export the model as a Functional Mock-up Unit, step it in lockstep with Gazebo every 20 ms, and let its six-degree-of-freedom body pose carry the LiDAR, the cameras and the IMU. Two changes to the solver runtime cut the cost of a 20 ms step from 140.9 to 43.3 ms and moved the pose by 0.06 mm over a 30 s slalom. The same toolchain computes the handling numbers of the car each week and compared steering geometries for our next car. The stack passed 35 of 35 acceptance runs in simulation with this model as the plant.",
   "results": [
