@@ -139,6 +139,22 @@ private:
   double compensation_ = 0.0;
 };
 
+// The point between a and b that is radius away from (x, y). a is inside the
+// circle, and b is on it or outside. With numbers too large to calculate, b.
+Point on_circle(const Point & a, const Point & b, double x, double y, double radius)
+{
+  const double ax = a.x - x;
+  const double ay = a.y - y;
+  const double step_x = b.x - a.x;
+  const double step_y = b.y - a.y;
+  const double step_sq = step_x * step_x + step_y * step_y;
+  const double half = ax * step_x + ay * step_y;
+  const double inside = radius * radius - (ax * ax + ay * ay);
+  const double part = (std::sqrt(half * half + step_sq * inside) - half) / step_sq;
+  // Not (part >= 1.0): with NaN, that is false.
+  return part > 0.0 && part < 1.0 ? Point{a.x + part * step_x, a.y + part * step_y} : b;
+}
+
 std::optional<Lookahead> lookahead_from(
   std::span<const Point> path, std::size_t closest, double x, double y, double yaw,
   double lookahead, bool closed)
@@ -149,20 +165,28 @@ std::optional<Lookahead> lookahead_from(
   const double sin_yaw = std::sin(yaw);
   // A partial perception path ends. It cannot wrap to its start.
   const std::size_t count = closed ? n : n - closest;
+  const auto ahead = [&](const Point & point) {
+      return closed || (point.x - x) * cos_yaw + (point.y - y) * sin_yaw > 0.1;
+    };
   std::optional<Lookahead> last_forward;
+  std::optional<Point> inside;
   for (std::size_t j = 0; j < count; ++j) {
     const std::size_t k = closest + j;
     const std::size_t index = k < n ? k : k - n;
-    const auto [px, py] = path[index];
-    const double dx = px - x;
-    const double dy = py - y;
-    if (!closed && dx * cos_yaw + dy * sin_yaw <= 0.1) {
-      continue;
+    const Point point = path[index];
+    const double dx = point.x - x;
+    const double dy = point.y - y;
+    const bool far = dx * dx + dy * dy >= ld_sq;
+    if (ahead(point)) {
+      last_forward = Lookahead{index, point.x, point.y};
+      if (far) {
+        // Between two path points, so that the goal moves with the car. From
+        // point to point, it would jump, and the steering with it.
+        const Point goal = inside ? on_circle(*inside, point, x, y, lookahead) : point;
+        return ahead(goal) ? Lookahead{index, goal.x, goal.y} : *last_forward;
+      }
     }
-    last_forward = Lookahead{index, px, py};
-    if (dx * dx + dy * dy >= ld_sq) {
-      return last_forward;
-    }
+    inside = far ? std::nullopt : std::optional<Point>{point};
   }
   if (!closed) {
     return last_forward;
@@ -551,7 +575,8 @@ PursuitCore::SpeedLimit PursuitCore::corner_speed(std::size_t closest) const
     // For a corner tighter than max_steer, take the speed of that corner. But
     // the last point of an open path can be very near, and there a small
     // offset is a large curvature, so take what the car can drive.
-    const bool at_end = !c.closed_path && goal->index + 1 == path_.size();
+    const bool at_end =
+      !c.closed_path && goal->x == path_.back().x && goal->y == path_.back().y;
     const double kappa = std::fabs(at_end ? driven : *curvature);
     const double corner_sq = c.a_lat_max / std::max(kappa, c.kappa_eps);
     plan_sq = std::min(plan_sq, corner_sq + braking_sq);

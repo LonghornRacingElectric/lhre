@@ -78,7 +78,7 @@ def test_sharp_target_saturates_at_vehicle_steering_limit(direction):
 def test_closed_lookahead_wraps_forward_from_nearest_vertex():
     path = [(0., 0.), (5., 0.), (5., 5.), (0., 5.)]
     assert closest_index(path, 0., 4.5) == 3
-    assert find_lookahead(path, 0., 4.5, -math.pi / 2., 4., True) == (0, 0., 0.)
+    assert find_lookahead(path, 0., 4.5, -math.pi / 2., 4., True) == (0, 0., .5)
 
 
 @pytest.mark.parametrize('direction', [-1, 1])

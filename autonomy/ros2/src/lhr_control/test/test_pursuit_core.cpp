@@ -201,7 +201,66 @@ TEST(Geometry, ClosedLookaheadWrapsForwardFromTheNearestVertex)
   ASSERT_TRUE(goal);
   EXPECT_EQ(goal->index, 0U);
   EXPECT_EQ(goal->x, 0.0);
-  EXPECT_EQ(goal->y, 0.0);
+  EXPECT_EQ(goal->y, 0.5);
+}
+
+TEST(Geometry, LookaheadIsBetweenTwoPathPoints)
+{
+  // Points 5 m apart. The car drives along them in steps of 1 mm.
+  std::vector<Point> path;
+  for (int i = 0; i < 12; ++i) {
+    path.push_back({5.0 * i, i % 2 == 0 ? 0.0 : 1.0});
+  }
+  for (const bool closed : {true, false}) {
+    std::optional<Lookahead> last;
+    for (int step = 0; step < 40000; ++step) {
+      const double x = 0.001 * step;
+      const auto goal = find_lookahead(path, x, 0.5, 0.0, 4.0, closed);
+      ASSERT_TRUE(goal);
+      ASSERT_NEAR(std::hypot(goal->x - x, goal->y - 0.5), 4.0, 1e-9) << x;
+      if (last) {
+        // From point to point, the goal jumped by 5 m.
+        ASSERT_LT(std::hypot(goal->x - last->x, goal->y - last->y), 0.002) << x;
+      }
+      last = goal;
+    }
+  }
+}
+
+TEST(Geometry, LookaheadFromFarAwayIsTheClosestPoint)
+{
+  const std::vector<Point> path{{0.0, 0.0}, {2.0, 0.0}, {4.0, 0.0}, {6.0, 0.0}};
+  for (const bool closed : {true, false}) {
+    const auto goal = find_lookahead(path, 2.0, 9.0, -kPi / 2.0, 4.0, closed);
+    ASSERT_TRUE(goal);
+    EXPECT_EQ(goal->index, 1U);
+    EXPECT_EQ(goal->x, 2.0);
+    EXPECT_EQ(goal->y, 0.0);
+  }
+}
+
+TEST(Geometry, OpenLookaheadBetweenPointsIsAheadOfTheCar)
+{
+  // The path crosses the circle beside the car, 0.25 m behind it. So the goal
+  // is the next point, which is ahead. A closed path has no such rule.
+  const std::vector<Point> path{{-1.0, 1.0}, {1.0, 9.0}};
+  const auto open = find_lookahead(path, 0.0, 0.0, 0.0, 4.0, false);
+  ASSERT_TRUE(open);
+  EXPECT_EQ(open->x, 1.0);
+  EXPECT_EQ(open->y, 9.0);
+  const auto closed = find_lookahead(path, 0.0, 0.0, 0.0, 4.0, true);
+  ASSERT_TRUE(closed);
+  EXPECT_NEAR(closed->x, -0.252, 1e-3);
+  EXPECT_NEAR(std::hypot(closed->x, closed->y), 4.0, 1e-12);
+}
+
+TEST(Geometry, LookaheadOnAHugeStepIsThePathPoint)
+{
+  const std::vector<Point> path{{0.0, 0.0}, {1e200, 1.0}};
+  const auto goal = find_lookahead(path, 0.0, 0.0, 0.0, 4.0, false);
+  ASSERT_TRUE(goal);
+  EXPECT_EQ(goal->x, 1e200);
+  EXPECT_EQ(goal->y, 1.0);
 }
 
 TEST(Geometry, ClosedLookaheadFallsBackHalfwayRound)
