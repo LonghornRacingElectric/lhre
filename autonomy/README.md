@@ -12,7 +12,7 @@ FSAE driverless stack for Longhorn Racing Electric. The goal: retrofit Orion (th
 | `ros2/foxglove/` | The team's one Foxglove layout, `lhr_master.json`. Foxglove is the stack's only viewer ([ADR-036](../docs/architecture/036-foxglove-only-viewer.md)); [connect and import the master layout](ros2/foxglove/README.md#viewing-a-run) |
 | `website/` | The [public website](website/README.md), <https://autonomous.lhre.org> |
 | `docs/plans/` | Working docs: plans, change logs, roadmap. Context for contributors and AI agents, not onboarding material |
-| `docs/rules/` | FSAE 2026 rules breakdowns relevant to driverless |
+| `docs/rules/` | Our notes on the FSAE 2027 driverless rules |
 | `testing/` | [Hardware test results](testing/README.md) and the tools that recorded them. Raw data lives in [SharePoint, _VMS_ > Autonomous > Test Data](https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/Test%20Data), not git |
 
 ## Software lanes
@@ -24,7 +24,7 @@ The code is organized so each lane owns whole packages. Lane ownership is tracke
 | Perception | `lhr_perception`, `lhr_lidar_cone_detector`, `lhr_camera_lidar_fusion`, `lhr_camera_color_classifier`, `lhr_perception_common` (+ `lhr_sensor_sim` and `lhr_lidar_sim` as its sim stand-ins) | Autocross reliability: sparse LiDAR returns can cause incorrect track-side labels. See [known issues](docs/plans/gazebo-integration.md) |
 | State estimation | `lhr_state_estimation` (+ `lhr_sensor_sim`'s `inertial_sim` as its sensor stand-in) | GNSS: no sim model exists yet, and position drift is unbounded without it. Slip handling, IMU lever arm |
 | Planning & control | `lhr_track_builder`, `lhr_skidpad_planner`, `lhr_control`, `lhr_mission_manager` | Centerline ordering on tight corners. Skidpad mission and world ([#114](https://github.com/LonghornRacingElectric/lhre/issues/114)) |
-| Safety | `lhr_safety` | Hardware half of the loop (CAN heartbeat, BEVO timer, relay, valve) for the 12/2 bench rig. Sim brake model, threshold tuning by fault injection |
+| Safety | `lhr_safety`, `lhr_phone_estop` | Hardware half of the loop (CAN heartbeat, BEVO timer, relay, valve) for the 12/2 bench rig. Sim brake model, threshold tuning by fault injection |
 | Sim & test infra | `lhr_gazebo`, `lhr_sim_kinematic`, `lhr_sim_bobsim`, `lhr_sim_fmu`, `lhr_trackgen`, `lhr_metrics`, `lhr_demo`, `lhr_vehicle`, `lhr_vehicle_viz`, `lhr_jetson`, `lhr_cpp`, `lhr_cpp_example`, `scripts/`, `testing/tools/gate/` | Extend the generated-track tests to model real sensor visibility and vehicle feedback |
 
 ## How the pieces fit

@@ -73,7 +73,7 @@ TEST_F(MissionShellTest, DeclaresItsParametersAndNoOthers)
     {"safety_settle_s", 2.0},
     {"autocross_finish_m", 10.0}};
   const std::map<std::string, bool> bools = {
-    {"auto_go", true}, {"require_safety_heartbeat", false}, {"keep_lapping", false}};
+    {"auto_go", false}, {"require_safety_heartbeat", false}, {"keep_lapping", false}};
   std::set<std::string> expected = {"mission"};
   // as_double() and the others throw on the wrong type, so these check it.
   EXPECT_EQ(shell.get_parameter("mission").as_string(), "autocross");
@@ -112,7 +112,7 @@ TEST_F(MissionShellTest, TakesParameterOverrides)
 {
   MissionShell shell(sim_time({
     {"mission", "acceleration"},
-    {"auto_go", false},
+    {"auto_go", true},
     {"ready_hold_sec", 0.0},
     {"require_safety_heartbeat", true},
     {"safety_settle_s", 3.5},
@@ -120,7 +120,7 @@ TEST_F(MissionShellTest, TakesParameterOverrides)
     {"keep_lapping", true},
   }));
   EXPECT_EQ(shell.core().config().mission, "acceleration");
-  EXPECT_FALSE(shell.core().config().auto_go);
+  EXPECT_TRUE(shell.core().config().auto_go);
   EXPECT_EQ(shell.core().config().ready_hold_sec, 0.0);
   EXPECT_TRUE(shell.core().config().require_safety_heartbeat);
   EXPECT_EQ(shell.core().config().safety_settle_s, 3.5);
@@ -394,7 +394,7 @@ nav_msgs::msg::Odometry::ConstSharedPtr lap_pose(double turned, double speed)
 
 TEST_F(MissionShellTest, HandlersReachTheCoreAndTheTickDecides)
 {
-  MissionShell shell(sim_time({{"ready_hold_sec", 0.0}}));
+  MissionShell shell(sim_time({{"auto_go", true}, {"ready_hold_sec", 0.0}}));
   EXPECT_EQ(shell.tick().state, State::OFF);
   shell.on_centerline(path(0));
   EXPECT_EQ(shell.tick().state, State::OFF);
@@ -476,7 +476,7 @@ TEST_F(MissionShellTest, ANanKeepsThePoseOrTheSpeed)
 
 TEST_F(MissionShellTest, GoEmergencyAndResetReachTheCore)
 {
-  MissionShell shell(sim_time({{"auto_go", false}}));
+  MissionShell shell(sim_time({{"auto_go", false}, {"ready_hold_sec", 0.0}}));
   shell.on_centerline(path(1));
   shell.tick();
   shell.tick();
@@ -511,6 +511,7 @@ TEST_F(MissionShellTest, AHeartbeatThatStopsEndsTheDriveOnTheNodesClock)
 {
   MissionShell shell(sim_time({
     {"auto_go", false},
+    {"ready_hold_sec", 0.0},
     {"require_safety_heartbeat", true},
     {"safety_settle_s", 0.0},
   }));
@@ -531,8 +532,9 @@ TEST_F(MissionShellTest, AHeartbeatThatStopsEndsTheDriveOnTheNodesClock)
 
 TEST_F(MissionShellTest, TheMissionsWithoutADriveStillStartTheNode)
 {
-  for (const char * mission : {"manual", "ebs_test"}) {
-    MissionShell shell(sim_time({{"mission", mission}, {"ready_hold_sec", 0.0}}));
+  for (const char * mission : {"manual", "ebs_test", "inspection"}) {
+    MissionShell shell(
+      sim_time({{"mission", mission}, {"auto_go", true}, {"ready_hold_sec", 0.0}}));
     shell.on_centerline(path(1));
     shell.tick();
     EXPECT_EQ(shell.tick().state, State::OFF) << mission;
@@ -550,10 +552,12 @@ void set_clocks(
 
 TEST_F(MissionShellTest, AStepOfTheSystemClockDoesNotChangeTheReadyHold)
 {
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"auto_go", true}});
   for (const std::int64_t step : lhr_cpp::kClockSteps) {
     SCOPED_TRACE(step);
     const auto steady = lhr_cpp::make_test_clock(0);
-    MissionShell shell(rclcpp::NodeOptions{}, steady);
+    MissionShell shell(options, steady);
     set_clocks(shell, *steady, 0, 0);
     shell.on_centerline(path(1));
     EXPECT_EQ(shell.tick().state, State::READY);
@@ -562,13 +566,19 @@ TEST_F(MissionShellTest, AStepOfTheSystemClockDoesNotChangeTheReadyHold)
     EXPECT_EQ(shell.tick().state, State::READY);
     set_clocks(shell, *steady, 5'000'000'000, step);
     EXPECT_EQ(shell.tick().state, State::DRIVING);
+    // The car then stands still, and it may do that for 30 s.
+    set_clocks(shell, *steady, 34'900'000'000, 2 * step);
+    EXPECT_EQ(shell.tick().state, State::DRIVING);
+    set_clocks(shell, *steady, 35'000'000'000, 2 * step);
+    EXPECT_EQ(shell.tick().state, State::EMERGENCY);
   }
 }
 
 TEST_F(MissionShellTest, AStepOfTheSystemClockDoesNotAgeTheHeartbeat)
 {
   rclcpp::NodeOptions options;
-  options.parameter_overrides({{"require_safety_heartbeat", true}, {"ready_hold_sec", 0.0}});
+  options.parameter_overrides(
+    {{"auto_go", true}, {"require_safety_heartbeat", true}, {"ready_hold_sec", 0.0}});
   for (const std::int64_t step : lhr_cpp::kClockSteps) {
     SCOPED_TRACE(step);
     const auto steady = lhr_cpp::make_test_clock(0);
@@ -732,6 +742,7 @@ TEST_F(MissionShellTest, DrivesAnAutocrossLapFromTopicsOnTheSimClock)
   // No tick is on a limit: READY after 150 ms of heartbeats, DRIVING after 150 ms of READY.
   MissionShellIo io(
     {{"status_hz", 20.0},
+     {"auto_go", true},
      {"ready_hold_sec", 0.12},
      {"require_safety_heartbeat", true},
      {"safety_settle_s", 0.12}});
@@ -764,7 +775,10 @@ TEST_F(MissionShellTest, DrivesAnAutocrossLapFromTopicsOnTheSimClock)
 TEST_F(MissionShellTest, WarnsAndDrivesOnWhenACommandTopicGetsASecondPublisher)
 {
   MissionShellIo io(
-    {{"ready_hold_sec", 0.0}, {"require_safety_heartbeat", true}, {"safety_settle_s", 0.0}});
+    {{"auto_go", true},
+     {"ready_hold_sec", 0.0},
+     {"require_safety_heartbeat", true},
+     {"safety_settle_s", 0.0}});
   const auto other =
     std::make_shared<rclcpp::Node>("other", rclcpp::NodeOptions{}.use_global_arguments(false));
   int now_ms = 0;
@@ -809,7 +823,7 @@ TEST_F(MissionShellTest, ObeysTheGoEmergencyAndResetTopics)
 
 TEST_F(MissionShellTest, AccelerationEnds75Point3MetresAlongTheStartHeading)
 {
-  MissionShellIo io({{"mission", "acceleration"}, {"ready_hold_sec", 0.0}});
+  MissionShellIo io({{"mission", "acceleration"}, {"auto_go", true}, {"ready_hold_sec", 0.0}});
   // A heading 1 degree off reads 75.31 m as less than 75.30 m.
   const auto drive_to = [&io](double metres, double speed) {
     auto msg = *odom(3.0 + metres / std::sqrt(50.0), -2.0 + 7.0 * metres / std::sqrt(50.0), 0, 0);
@@ -837,7 +851,7 @@ TEST_F(MissionShellTest, AccelerationEnds75Point3MetresAlongTheStartHeading)
 
 TEST_F(MissionShellTest, SkidpadCompletesOnTheFourthLapInTheLatchedLayout)
 {
-  MissionShellIo io({{"mission", "skidpad"}, {"ready_hold_sec", 0.0}});
+  MissionShellIo io({{"mission", "skidpad"}, {"auto_go", true}, {"ready_hold_sec", 0.0}});
   // A layout-frame pose in the map: the layout is at (12, -40) with a heading of atan(7).
   const auto drive_to = [&io](double x, double y, double yaw) {
     const double c = 1.0 / std::sqrt(50.0);

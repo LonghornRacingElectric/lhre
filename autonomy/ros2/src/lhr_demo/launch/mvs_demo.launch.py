@@ -349,14 +349,14 @@ def generate_launch_description():
     # Mission manager
     mission_arg = DeclareLaunchArgument(
         'mission', default_value='autocross',
-        description='Mission: inspection | acceleration | autocross (skidpad is '
-                    'Gazebo-only; manual and ebs_test stay in OFF)')
+        description='Mission: acceleration | autocross (skidpad is Gazebo-only; '
+                    'inspection, manual and ebs_test stay in OFF)')
     auto_go_arg = DeclareLaunchArgument(
         'auto_go', default_value='true',
         description='Auto-transition READY -> DRIVING after hold time')
     ready_hold_arg = DeclareLaunchArgument(
         'ready_hold_sec', default_value='5.0',
-        description='Seconds to hold in READY before auto-go')
+        description='Seconds in READY before a go or auto_go counts')
     autocross_finish_arg = DeclareLaunchArgument(
         'autocross_finish_m', default_value='10.0',
         description='Autocross ends this far ahead of the start pose, after one lap')

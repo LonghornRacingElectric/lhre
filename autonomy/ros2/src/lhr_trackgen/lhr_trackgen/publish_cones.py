@@ -273,9 +273,9 @@ def generate_autocross_track(
 # ---------------------------------------------------------------------------
 
 # Start line at x = 0, driving along +x. Length and width are D.9.1 of the
-# main FSAE rules, which the Driverless Supplement points to; check them
-# against the 2026 rules. The rules' cone interval is looser than
-# cone_spacing_m, which keeps gaps inside track_builder's max_step_m.
+# Formula SAE Rules 2027, which the Driverless Supplement points to. The
+# rules put the cones about 6 m apart (D.9.1.3). cone_spacing_m is smaller,
+# which keeps gaps inside track_builder's max_step_m.
 ACCEL_LENGTH_M = 75.0     # start line to finish line
 ACCEL_WIDTH_M = 4.9       # minimum clear width, between the cone bases
 ACCEL_STAGING_M = 0.30    # nose to start line (DD.4.2.2)

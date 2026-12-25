@@ -29,6 +29,7 @@ MissionCore make(std::string mission = "autocross", double ready_hold_sec = 0.0)
 {
   MissionConfig config;
   config.mission = std::move(mission);
+  config.auto_go = true;
   config.ready_hold_sec = ready_hold_sec;
   return MissionCore(config);
 }
@@ -193,10 +194,11 @@ void wait_for_go(MissionCore & mm)
   ASSERT_EQ(mm.state(), State::READY);
 }
 
-MissionCore make_manual_go()
+MissionCore make_manual_go(double ready_hold_sec = 0.0)
 {
   MissionConfig config;
   config.auto_go = false;
+  config.ready_hold_sec = ready_hold_sec;
   return MissionCore(config);
 }
 
@@ -244,14 +246,52 @@ TEST(StateMachine, AGoThatMeetsAnEmergencyDoesNotStartTheCarAfterAReset)
   wait_for_go(mm);
 }
 
-TEST(StateMachine, GoSkipsTheHold)
+TEST(StateMachine, AGoDoesNotShortenTheHold)
+{
+  // The rules want 5 s in READY before the go (DD.3.2.2). An early go is
+  // dropped, not kept: it does not start the car when the hold ends.
+  MissionCore mm = make_manual_go(5.0);
+  mm.on_centerline(1);
+  mm.tick(1 * kS);
+  for (const std::int64_t now : {1 * kS, 3 * kS, 6 * kS - 1}) {
+    mm.on_go(true);
+    const Tick tick = mm.tick(now);
+    EXPECT_EQ(tick.state, State::READY) << now;
+    EXPECT_EQ(
+      texts(tick.notes), (std::vector<std::pair<Note::Level, std::string>>{
+                           {Note::Level::INFO, "Ignored a go: the READY hold is not over"}}));
+  }
+  const Tick tick = mm.tick(6 * kS);
+  EXPECT_EQ(tick.state, State::READY);
+  EXPECT_TRUE(tick.notes.empty());
+  mm.on_go(true);
+  EXPECT_EQ(mm.tick(6 * kS).state, State::DRIVING);
+}
+
+TEST(StateMachine, AnEarlyGoDoesNotStopTheAutomaticStart)
 {
   MissionCore mm = make("autocross", 5.0);
   mm.on_centerline(1);
   mm.tick(0);
   mm.on_go(true);
-  mm.tick(1);
-  EXPECT_EQ(mm.state(), State::DRIVING);
+  EXPECT_EQ(mm.tick(5 * kS - 1).state, State::READY);
+  EXPECT_EQ(mm.tick(5 * kS).state, State::DRIVING);
+}
+
+TEST(StateMachine, ANewProcessWaitsForAGo)
+{
+  // A manager that restarts after an emergency has forgotten it. With the
+  // default parameters, only a person's go starts the car.
+  MissionCore mm{MissionConfig{}};
+  EXPECT_FALSE(mm.config().auto_go);
+  EXPECT_EQ(mm.config().ready_hold_sec, 5.0);
+  mm.on_centerline(1);
+  for (std::int64_t t = 0; t < 1000; ++t) {
+    mm.tick(t * kS / 10);
+  }
+  EXPECT_EQ(mm.state(), State::READY);
+  mm.on_go(true);
+  EXPECT_EQ(mm.tick(100 * kS).state, State::DRIVING);
 }
 
 TEST(StateMachine, AutoGoHoldsReadyForTheHoldTime)
@@ -283,7 +323,7 @@ TEST(StateMachine, ANewPathDuringTheHoldDoesNotRestartIt)
 TEST(StateMachine, AFalseMessageDoesNotUndoATrueOne)
 {
   // Two messages can arrive between two ticks.
-  MissionCore mm = make("autocross", 5.0);
+  MissionCore mm = make_manual_go();
   mm.on_centerline(1);
   mm.tick(0);
   mm.on_go(true);
@@ -304,7 +344,7 @@ TEST(StateMachine, ARestartNeedsItsOwnHoldAndReset)
   mm.on_centerline(1);
   mm.tick(0);
   mm.on_go(true);
-  ASSERT_EQ(mm.tick(1 * kS).state, State::DRIVING);
+  ASSERT_EQ(mm.tick(5 * kS).state, State::DRIVING);
   mm.on_emergency(true);
   mm.tick(10 * kS);
   mm.on_reset(true);
@@ -322,7 +362,7 @@ TEST(StateMachine, ARestartNeedsItsOwnHoldAndReset)
 
 TEST(StateMachine, AnEmergencyWinsOverAGoOrAFinishInTheSameTick)
 {
-  MissionCore ready = make("autocross", 5.0);
+  MissionCore ready = make_manual_go();
   ready.on_centerline(1);
   ready.tick(0);
   ready.on_go(true);
@@ -506,38 +546,9 @@ TEST(MissionComplete, ResetClearsCompletion)
   EXPECT_FALSE(mm.path_available());
 }
 
-TEST(MissionComplete, InspectionCompletesAfter28Seconds)
+TEST(MissionComplete, EbsTestManualAndInspectionNeverDriveOrComplete)
 {
-  MissionCore mm = make("inspection");
-  mm.on_centerline(1);
-  mm.tick(1 * kS);
-  mm.tick(2 * kS);
-  ASSERT_EQ(mm.state(), State::DRIVING);
-  mm.tick(30 * kS - 1);
-  EXPECT_FALSE(mm.complete());
-  mm.tick(30 * kS);
-  EXPECT_TRUE(mm.complete());
-  EXPECT_EQ(mm.state(), State::FINISHED);  // standing still all along
-}
-
-TEST(MissionComplete, InspectionTimeStartsAgainAfterARestart)
-{
-  MissionCore mm = make("inspection");
-  drive(mm);
-  mm.on_emergency(true);
-  mm.tick(20 * kS);
-  mm.on_reset(true);
-  mm.tick(21 * kS);
-  mm.on_centerline(1);
-  mm.tick(22 * kS);
-  ASSERT_EQ(mm.tick(23 * kS).state, State::DRIVING);
-  EXPECT_FALSE(mm.tick(51 * kS - 1).complete);
-  EXPECT_TRUE(mm.tick(51 * kS).complete);
-}
-
-TEST(MissionComplete, EbsTestAndManualNeverDriveOrComplete)
-{
-  for (const char * mission : {"ebs_test", "manual"}) {
+  for (const char * mission : {"ebs_test", "manual", "inspection"}) {
     MissionCore mm = make(mission);
     mm.on_centerline(1);
     mm.tick(0);
@@ -817,6 +828,7 @@ TEST(Autocross, ARunWithNoFinishEndsAndSaysWhy)
 TEST(Autocross, KeepLappingNeverEnds)
 {
   MissionConfig config;
+  config.auto_go = true;
   config.ready_hold_sec = 0.0;
   config.keep_lapping = true;
   MissionCore mm(config);
@@ -830,6 +842,7 @@ TEST(Autocross, KeepLappingNeverEnds)
 TEST(Autocross, TheFinishComesFromTheConfig)
 {
   MissionConfig config;
+  config.auto_go = true;
   config.ready_hold_sec = 0.0;
   config.autocross_finish_m = 1.0;
   MissionCore mm(config);
@@ -844,7 +857,7 @@ TEST(Autocross, TheFinishComesFromTheConfig)
 
 TEST(Autocross, OnlyAutocrossFollowsTheLap)
 {
-  for (const char * mission : {"acceleration", "inspection"}) {
+  for (const char * mission : {"acceleration", "skidpad"}) {
     MissionCore mm = make(mission);
     drive(mm);
     EXPECT_TRUE(autocross(mm).empty()) << mission;
