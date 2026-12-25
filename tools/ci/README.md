@@ -87,6 +87,38 @@ clang-tidy runs those tests:
 The runbook says why the four jobs other than Autonomy (colcon) never use
 hil.
 
+## The phone e-stop app job
+
+Phone e-stop app (iOS) builds and tests the
+[iPhone app](../../autonomy/ios/phone_estop/README.md) on `xcode-27`,
+GitHub's Mac runner with Xcode 27. It is a standard runner, so it is free
+for this public repo. The job does these steps:
+
+1. It runs the logic tests (`swift test`), also against the Python
+   reference checker in `lhr_phone_estop`. A change to that package runs
+   this job too. So does a change to the list of faults in `lhr_safety`,
+   because the app must have a sentence for each fault.
+2. It builds the app for a phone, with no signing.
+3. It builds the screen tests, but does not run them.
+
+The workflow `phone-estop-screens.yml` runs the screen tests in the
+simulator, when a PR changes the app or when a person starts it. It takes
+about 30 minutes and **gates no merge**. GitHub's Mac is slow, and the tests
+need answers within seconds. In two runs on 2026-12-25, different tests
+failed there, and all of them passed on a faster Mac. So a failed test runs
+again, at most three times in total. If the run is still red, look at the
+failed test before you merge. The run keeps the result bundle for 7 days,
+with a picture of each failure. To be sure, run the tests
+[on your own Mac](../../autonomy/ios/phone_estop/README.md#test-it).
+
+Both workflows pin the Xcode version, and the second one also pins the
+simulator. The runner image removes old Xcode versions. If a job says that
+Xcode or the simulator is missing, read the [image's list](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
+and move all pins together.
+
+No job installs the app on a phone, sign it or send it to
+TestFlight.
+
 ## `init_bobsim.sh`: fetch BobSim in CI
 
 Simulation fast checks, FourPost and the autonomy jobs other than
@@ -149,7 +181,8 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 | `viewer` | Telemetry viewer | `apps/telemetry/`, `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, including viewer files |
 | `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules`, `tools/ci/init_bobsim.sh`. The BeamNG generator tests read `vehicle/autonomy.yml` through `vehicle/loader/`, so a change to either runs this job |
 | `car` | FourPost | `vehicle/` except `vehicle/autonomy.yml` and `vehicle/loader/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`, `tools/ci/init_bobsim.sh`; never on the weekly run |
-| `autonomy` | Autonomy (colcon), Autonomy BobSim tests, Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/`, the BobSim pin, `vehicle/`, `tools/ci/autonomy_image/install_deps.sh`, `tools/ci/init_bobsim.sh` |
+| `autonomy` | Autonomy (colcon), Autonomy BobSim tests, Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/` except `autonomy/ios/`, the BobSim pin, `vehicle/`, `tools/ci/autonomy_image/install_deps.sh`, `tools/ci/init_bobsim.sh` |
+| `ios` | Phone e-stop app (iOS) | `autonomy/ios/` and `autonomy/ros2/src/lhr_phone_estop/`, except their `.md` files. Also `lhr_safety`'s `monitors.hpp`, which has the list of faults |
 | `bevo` | BEVO Pi binaries, BEVO dash frontend | `apps/BEVO/`, `apps/telemetry/schema_registry/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, `platforms/`, `toolchains/`, `MODULE.bazel(.lock)` |
 | `docs` | Docs | any `.md`, `docs/`, `tools/docs/`, `mkdocs.yml`, `pyproject.toml`, `uv.lock` |
 | `runner` | HIL dashboard | `apps/job_runner/` |

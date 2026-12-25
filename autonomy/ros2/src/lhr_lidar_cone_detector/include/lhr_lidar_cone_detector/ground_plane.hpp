@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -96,8 +97,18 @@ GroundPlane fit_ground_plane(
   std::span<const std::array<double, 3>> points, double sensor_x, double sensor_y,
   const GroundFitConfig & config, const CarBox & car_box);
 
+// Where one scan's ground is farthest from its plane, and its height above the plane there.
+struct ReliefPeak
+{
+  double height;
+  double x;
+  double y;
+  bool operator==(const ReliefPeak &) const = default;
+};
+
 // The JSON record the node publishes for each fitted scan, with null for a
-// value that is not finite.
+// value that is not finite or not known.
 std::string ground_record_json(
-  const GroundPlane & plane, std::int64_t stamp_ns, std::int64_t frames, std::int64_t fallbacks);
+  const GroundPlane & plane, const std::optional<ReliefPeak> & relief, std::int64_t stamp_ns,
+  std::int64_t frames, std::int64_t fallbacks);
 }  // namespace lhr_lidar_cone_detector

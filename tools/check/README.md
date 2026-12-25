@@ -68,9 +68,9 @@ When a check prints `SKIP`, the last line says that not every check ran.
 Run the skipped checks, or say in the PR that you did not.
 
 These areas print `SKIP` and the CI job that checks them: FourPost,
-autonomy, BEVO images and the dash frontend, the telemetry stack and the
-telemetry viewer. They need hil, the autonomy image, Docker Compose,
-secrets or npm, or they are slow. The
+autonomy, the phone e-stop app, BEVO images and the dash frontend, the
+telemetry stack and the telemetry viewer. They need hil, the autonomy
+image, a Mac, Docker Compose, secrets or npm, or they are slow. The
 [verify skill](../../docs/skills/verify/SKILL.md) says how to run them by
 hand.
 

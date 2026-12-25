@@ -100,6 +100,19 @@ py::dict planner_defaults()
   return values;
 }
 
+py::object fit_dict(const std::optional<LayoutFit> & fit)
+{
+  if (!fit) {
+    return py::none();
+  }
+  py::dict result;
+  result["pose"] = pose_array(fit->pose);
+  result["rms"] = fit->rms;
+  result["support"] = fit->support;
+  result["rings"] = fit->rings;
+  return result;
+}
+
 }  // namespace
 }  // namespace lhr_skidpad_planner
 
@@ -137,6 +150,7 @@ PYBIND11_MODULE(lhr_skidpad_planner_core, module)
       [](SkidpadCore & self, const PoseArray & pose, double now) {
         self.odom(pose_from(pose), now);
       })
+    .def("mission", &SkidpadCore::mission)
     .def(
       "colors",
       [](SkidpadCore & self, const py::buffer & points, const std::vector<int> & colors) {
@@ -154,24 +168,14 @@ PYBIND11_MODULE(lhr_skidpad_planner_core, module)
     });
 
   module.def(
-    "fit_layout",
-    [](
-      const py::buffer & points, const PoseArray & prior, const py::dict & values,
-      const std::optional<PoseArray> & start) -> py::object {
-      const auto fit = fit_layout(
-        points_from(points), pose_from(prior), config_from(values),
-        start ? std::optional{pose_from(*start)} : std::nullopt);
-      if (!fit) {
-        return py::none();
-      }
-      py::dict result;
-      result["pose"] = pose_array(fit->pose);
-      result["rms"] = fit->rms;
-      result["support"] = fit->support;
-      result["rings"] = fit->rings;
-      return result;
-    },
-    py::arg("points"), py::arg("prior"), py::arg("limits"), py::arg("start") = py::none());
+    "fit_layout", [](const py::buffer & points, const PoseArray & prior, const py::dict & values) {
+      return fit_dict(fit_layout(points_from(points), pose_from(prior), config_from(values)));
+    });
+  module.def(
+    "find_layout",
+    [](const py::buffer & points, const PoseArray & car, double ahead, const py::dict & values) {
+      return fit_dict(find_layout(points_from(points), pose_from(car), ahead, config_from(values)));
+    });
   module.def(
     "color_check", [](
                      const PoseArray & pose, const py::buffer & points,

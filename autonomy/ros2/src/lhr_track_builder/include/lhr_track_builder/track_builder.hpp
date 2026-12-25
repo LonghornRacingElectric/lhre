@@ -147,7 +147,8 @@ public:
   std::vector<Point> chain_path_without_vehicle(
     std::span<const Point> points, std::optional<Pairs> pairs);
   // Takes the lowest-cost step inside a sector that follows the path heading. With no heading,
-  // the first sector follows initial_heading().
+  // the first sector follows initial_heading(). When the path is short, it tries the steps that
+  // it did not take (#669).
   std::vector<Point> constrained_greedy(
     std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs,
     std::optional<double> heading = std::nullopt);
@@ -188,6 +189,22 @@ private:
     double score;
     double heading;
   };
+  // A path that constrained_greedy extends step by step.
+  struct Chain
+  {
+    std::vector<Point> path;
+    std::vector<char> remaining;
+    std::size_t current = 0;
+    double heading = 0.0;
+    double length = 0.0;
+    double sharpest_turn = 0.0;
+  };
+  // A step that a chain did not take.
+  struct Option
+  {
+    Chain chain;
+    Step step;
+  };
 
   // Each left cone with the nearest unpaired right cone: a method to benchmark.
   std::vector<Point> pair_nearest();
@@ -218,6 +235,26 @@ private:
   void lone_cone_steps(
     std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
     std::size_t current, double heading);
+  // Fills adjacent_ with steps to a gate that shares one cone with the current gate, as the
+  // gates between staggered cones and in a hairpin do (#669). The chain uses them only when the
+  // three functions above find nothing.
+  void adjacent_steps(
+    std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
+    std::size_t current, double heading);
+  // The steps of the first of the four functions above that finds some. A bridge longer than
+  // max_bridge_m does not count.
+  const std::vector<Step> & next_steps(
+    std::span<const Point> points, std::optional<Pairs> pairs, Chain & chain, double max_bridge_m);
+  static bool step_before(const Step & a, const Step & b);
+  static void take(std::span<const Point> points, Chain & chain, const Step & step);
+  // Adds the steps that next_steps() found, without the one taken. The best one is the last.
+  void keep_others(
+    std::span<const Point> points, const Chain & chain, std::size_t taken,
+    std::vector<Option> & others);
+  // Takes the best step until no step is left. A retry stops as soon as the path is long enough.
+  void extend(
+    std::span<const Point> points, std::optional<Pairs> pairs, Chain & chain, bool retry,
+    std::vector<Option> * others);
   // The step from the gate at start to the gate at end, half a lane beside the best cone
   // between them. Its index is not set. It is empty when no cone is on either side of the
   // lane, when a cone is near the path, or when one half of the step is not a bridge.
@@ -276,6 +313,7 @@ private:
   std::vector<std::pair<std::int32_t, std::size_t>> id_order_;
   std::vector<Step> steps_;
   std::vector<Step> fallbacks_;
+  std::vector<Step> adjacent_;
   std::vector<std::size_t> redundant_;
 };
 

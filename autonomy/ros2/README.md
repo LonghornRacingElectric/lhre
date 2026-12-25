@@ -11,6 +11,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | Package | Description |
 |---------|-------------|
 | `lhr_trackgen` | Publishes a synthetic cone track (`/lhr/track/cones`) and cone IDs (left: 0..N-1, right: 10000..10000+N-1) |
+| `lhr_stress` | Random courses with random sensor faults, in a fast closed loop of the real cores without ROS and Gazebo. Finds new failures and compares two versions of the stack. No node. See [its README](src/lhr_stress/README.md) |
 | `lhr_sensor_sim` | FOV-limited sensor simulation — filters cones by vehicle pose, accumulates detections. `inertial_sim` does the same job for the IMU and wheel speeds |
 | `lhr_lidar_sim` | Simulated Livox Mid-360: ray-casts the vendor beam table against cones and ground onto `/lhr/lidar/points`. Kinematic stack only, with `lidar:=true` or `perception:=lidar`. See [its README](src/lhr_lidar_sim/README.md) |
 | `lhr_track_builder` | Builds an ordered centerline using nearest-neighbor, one-to-one classified, or Delaunay boundary pairing. Runs as `track_builder_cpp`. See [its README](src/lhr_track_builder/README.md) |
@@ -30,7 +31,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_perception_common` | The C++ cone-map association, side classification, color segmentation and rigid transforms that the C++ perception nodes share, with a binding for tests and offline tools. See [its README](src/lhr_perception_common/README.md) |
 | `lhr_state_estimation` | EKF fusing IMU and wheel speeds into `/lhr/vehicle/odom` + `map → base_link`, replacing ground-truth odometry. Runs as `ekf_node_cpp`. See [its README](src/lhr_state_estimation/README.md) |
 | `lhr_demo` | Launch file that starts the full kinematic stack in one command |
-| `lhr_jetson` | Tools for the Jetson car computer. `jetperf` pins its clocks only while a run or a mission needs them, instead of `jetson_clocks` holding them at max (about 4 W) all the time. `car_base.launch.py` gives the car its own ROS domain and a read-only `foxglove_bridge`. See [its README](src/lhr_jetson/README.md) |
+| `lhr_jetson` | The Jetson car computer. `car.launch.py` starts the driverless stack of the car. `jetperf` pins its clocks only while a run or a mission needs them, instead of `jetson_clocks` holding them at max (about 4 W) all the time. `car_base.launch.py` gives the car its own ROS domain and a read-only `foxglove_bridge`. See [its README](src/lhr_jetson/README.md) |
 | `lhr_vehicle` | Orion's physical parameters (`vehicle/vehicle.yml` and `vehicle/autonomy.yml`) and their Python and C++ loaders, the single source for wheelbase, track, steering limits, masses and sensor mounts. See [its README](src/lhr_vehicle/README.md) |
 | `lhr_vehicle_viz` | The Python viewer nodes that draw Orion in Foxglove, for the sims and for bags. Not for the car. See [its README](src/lhr_vehicle_viz/README.md) |
 | `lhr_cpp` | Shared CMake helpers for C++ node packages (core, component shell, binding, gtest, lint, sanitizers), the parity harness (`ros2 run lhr_cpp parity`) that shows whether a change moves a core's outputs on recorded data, and the timing harness (`ros2 run lhr_cpp timing`) that measures a node per message. See [its README](src/lhr_cpp/README.md) |
@@ -713,11 +714,11 @@ The stack needs this from it:
 | `/lhr/safety/heartbeat` | `std_msgs/UInt32` | Counter that advances only while every safety check passes and no trip is latched |
 | `/lhr/safety/heartbeat_raw` | `std_msgs/UInt32` | `safety_node`'s own heartbeat under `phone_estop:=true` (Gazebo). The `phone_estop` node passes it on to `/lhr/safety/heartbeat` while the phone holds the car |
 | `/lhr/safety/status` | `diagnostic_msgs/DiagnosticStatus` | Safety state: `OK` or the fault name, with code, latch and heartbeat |
-| `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency → Off, and clears `safety_node`'s latch. The step to Off clears the LiDAR cone map |
+| `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency → Off, and clears `safety_node`'s latch. The step to Off clears the LiDAR cone map and starts the skidpad planner again |
 | `/lhr/metrics/lap_complete` | `std_msgs/Bool` | Published by the metrics node when it accepts a lap on truth. The gate scores with it. No node that drives the car reads it |
 | `/lhr/metrics/outcome` | `std_msgs/String` | Latched: the metrics run's `outcome`, published once when the run ends. The gate and fault runners read it to end a run after an invalid lap. See [run outcome](src/lhr_metrics/README.md#run-outcome) |
 | `/lhr/skidpad/layout` | `geometry_msgs/PoseStamped` | Latched skidpad layout pose in `map` (origin on the timing line, yaw along the circle centers), from `skidpad_planner` once its fit is steady; the mission manager counts laps in it |
-| `/lhr/skidpad/status` | `std_msgs/String` | JSON: planner phase or route segment, fit support and RMS, laps, progress, CTE, refits, fault |
+| `/lhr/skidpad/status` | `std_msgs/String` | JSON: planner phase or route segment, fit support and RMS, laps, progress, CTE, refits, fault, and in `waiting` why there is no layout yet, with the direction to move the car |
 | `/lhr/skidpad/layout_markers` | `visualization_msgs/MarkerArray` | Latched fitted lane centerline circles, for Foxglove |
 | `/lhr/debug/curvature` | `std_msgs/Float32` | Debug: estimated path curvature at lookahead |
 | `/lhr/debug/v_cmd` | `std_msgs/Float32` | Debug: commanded speed after accel limiting |
@@ -962,7 +963,7 @@ emergency and trips Ready again.
 
 Mission completion triggers:
 - **autocross**: one lap, found from odometry alone: the car is back at the start pose, 10 m past it, after a full turn and at least 50 m ([how, and what makes it fail](src/lhr_mission_manager/README.md#autocross))
-- **skidpad**: the manager's own count of laps, from odometry in the layout the skidpad planner fitted, reaches 2 right then 2 left; the crossing that ends the fourth lap is the finish line. Like the planner's route, the count survives an emergency and reset, so a car re-armed mid-sequence finishes the laps it has left ([lhr_mission_manager](src/lhr_mission_manager/README.md#skidpad))
+- **skidpad**: the manager's own count of laps, from odometry in the layout the skidpad planner fitted, reaches 2 right then 2 left; the crossing that ends the fourth lap is the finish line. A reset clears the count and the planner's route together, so the car then starts again from the staging spot ([lhr_mission_manager](src/lhr_mission_manager/README.md#skidpad))
 - **acceleration**: odometry says the car has gone 75.30 m along the heading it had when it first began Driving in this launch (the course is fixed, so re-arming after an emergency mid-course keeps the same finish). The staged nose is 0.30 m behind the start line and the finish is 75 m past it, so that's the moment the nose crosses the finish, whatever the overhang
 - **inspection, ebs_test, manual**: none, because they never start ([why](src/lhr_mission_manager/README.md#missions-that-do-not-drive))
 

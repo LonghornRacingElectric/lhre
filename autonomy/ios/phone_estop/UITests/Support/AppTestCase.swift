@@ -22,10 +22,16 @@ class AppTestCase: XCTestCase {
     /// What happened to the last press.
     var banner: XCUIElement { app.staticTexts["banner"] }
 
-    override func setUp() async throws {
+    /// Keep this and each override without async. With an async setUp and no
+    /// continueAfterFailure, `xcodebuild -retry-tests-on-failure` does not run a
+    /// failed test again. XCTest calls this on the main thread.
+    override nonisolated func setUpWithError() throws {
         continueAfterFailure = false
-        bevo = try FakeBevoServer()
-        bevo.change { $0.mission = .off }
+        nonisolated(unsafe) let test = self
+        try MainActor.assumeIsolated {
+            test.bevo = try FakeBevoServer()
+            test.bevo.change { $0.mission = .off }
+        }
     }
 
     func launch(address: String = "127.0.0.1", port: UInt16? = nil, conditions: String = "good",
@@ -64,6 +70,16 @@ class AppTestCase: XCTestCase {
                   "expected \(text), got \(element.exists ? element.label : "nothing")", line: line)
     }
 
+    /// Give a slow Mac time to end an animation.
+    func wait(within seconds: Double = 10, until isTrue: () -> Bool) -> Bool {
+        let end = Date.now + seconds
+        while !isTrue() {
+            if Date.now > end { return false }
+            sleep(0.2)
+        }
+        return true
+    }
+
     /// The line below STOP: what BEVO said about it, or whether it can arrive.
     func expectStopNote(_ text: String, within seconds: Double = 5, line: UInt = #line) {
         let end = Date.now + seconds
@@ -74,7 +90,9 @@ class AppTestCase: XCTestCase {
     /// Slide the thumb this part of the way, then keep the finger there.
     func slideArm(_ part: Double = 1, hold: Double = 0.05) {
         XCTAssert(arm.waitForExistence(timeout: 5))
-        let frame = arm.frame
+        // The control has no place for a moment when it appears.
+        var frame = CGRect.null
+        XCTAssert(wait { frame = arm.frame; return !frame.isNull })
         point(0.1, of: frame).press(
             forDuration: 0.05, thenDragTo: point(0.1 + 0.88 * part, of: frame),
             withVelocity: .fast, thenHoldForDuration: hold)

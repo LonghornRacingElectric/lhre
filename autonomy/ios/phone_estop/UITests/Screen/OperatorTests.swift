@@ -258,7 +258,7 @@ final class OperatorTests: AppTestCase {
         XCTAssertEqual(stop.frame, place)
         // STOP covers the lower part of the sheet. The ways to send and the way out are above it.
         let close = app.buttons["header.closeButton"], ways = app.cells
-        XCTAssert(isClear(close), sheet.debugDescription)
+        XCTAssert(wait { isClear(close) }, sheet.debugDescription)
         XCTAssertGreaterThan(ways.count, 0)
         for way in ways.allElementsBoundByIndex where !way.frame.isEmpty {
             XCTAssertLessThanOrEqual(way.frame.maxY, place.minY, way.label)

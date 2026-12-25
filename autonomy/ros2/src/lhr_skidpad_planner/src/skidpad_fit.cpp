@@ -24,6 +24,15 @@ constexpr double kTurn = 2.0 * std::numbers::pi;
 constexpr double kLossScale = 0.1;
 constexpr double kSolveTolerance = 1e-8;
 constexpr int kMaxEvaluations = 50;
+constexpr double kRadiansPerDegree = std::numbers::pi / 180.0;
+// Headings that find_layout() tries on each side. At the default limit of 10 degrees they are
+// 2 degrees apart. The search then starts at most 0.3 m beside the layout because of the
+// heading, and the rings are 3.2 m apart.
+constexpr int kSearchSteps = 10;
+// No cone stands on the path of the correct layout. A wrong layout puts its path across many
+// cones. A few wrong detections there must not stop the start, so the limit is one cone on the
+// path for four cones on the rings.
+constexpr std::ptrdiff_t kConesPerBlocker = 4;
 
 struct Observation
 {
@@ -79,6 +88,11 @@ private:
   double sin_yaw_;
   std::array<Point, 2> centers_;
 };
+
+bool finite(const Pose & pose)
+{
+  return std::isfinite(pose.x) && std::isfinite(pose.y) && std::isfinite(pose.yaw);
+}
 
 std::vector<Point> unique_points(std::span<const Point> points)
 {
@@ -197,10 +211,9 @@ Eigen::Vector3d trust_region_step(const Linearization & model, double radius)
 
 std::optional<Pose> refine(Pose pose, std::span<const Observation> observations)
 {
-  double radius = Eigen::Vector3d(pose.x, pose.y, pose.yaw).norm();
-  if (radius == 0.0) {
-    radius = 1.0;
-  }
+  // A layout can be at the map origin, so the size of the pose must not limit the first step.
+  // A radius of 1e-15 stops the solver at its start.
+  double radius = std::max(1.0, Eigen::Vector3d(pose.x, pose.y, pose.yaw).norm());
   auto model = linearize(pose, observations, true);
   for (int evaluation = 1; evaluation < kMaxEvaluations; ++evaluation) {
     const Eigen::Vector3d gradient = model.jacobian.transpose() * model.residual;
@@ -253,17 +266,45 @@ double arc_coverage(const Rings & rings, std::span<const Observation> selected, 
   return (kTurn - largest_gap) * (180.0 / std::numbers::pi);
 }
 
-std::optional<LayoutFit> validate_fit(
-  const Pose & pose, const Pose & prior, const FitConfig & limits, std::span<const Point> points,
-  std::span<const RingMatch> matches)
+// A layout that the solver stopped at, and the ring of each cone in it.
+struct Solution
 {
-  using lhr_mission_manager::wrap;
-  if (
-    std::hypot(pose.x - prior.x, pose.y - prior.y) > limits.fit_max_offset_m ||
-    std::abs(wrap(pose.yaw - prior.yaw)) >
-      limits.fit_max_heading_deg * (std::numbers::pi / 180.0)) {
-    return std::nullopt;
+  Pose pose;
+  std::vector<RingMatch> matches;
+};
+
+std::optional<Solution> solve(
+  std::span<const Point> unique, Pose pose, const FitConfig & limits, std::size_t minimum)
+{
+  const double threshold = limits.fit_inlier_distance;
+  auto matches = match(pose, unique);
+  for (int iteration = 0; iteration < 12; ++iteration) {
+    // The coarse passes can recover a staging error larger than the inlier distance.
+    const double gate = iteration < 2 ? std::max(1.0, threshold) : threshold;
+    const auto selected = inliers(unique, matches, gate);
+    if (selected.size() / 2 < minimum) {
+      return std::nullopt;
+    }
+    const auto refined = refine(pose, selected);
+    if (!refined) {
+      return std::nullopt;
+    }
+    pose = *refined;
+    pose.yaw = lhr_mission_manager::wrap(pose.yaw);
+    auto updated = match(pose, unique);
+    if (iteration >= 2 && stable_matches(matches, updated, threshold)) {
+      return Solution{pose, std::move(updated)};
+    }
+    matches = std::move(updated);
   }
+  return std::nullopt;
+}
+
+// Whether the cones prove the layout: enough of them, on each ring and round each circle.
+std::optional<LayoutFit> validate_fit(
+  const Solution & solution, const FitConfig & limits, std::span<const Point> points)
+{
+  const auto & [pose, matches] = solution;
   LayoutFit fit{pose, 0.0, {}, {}};
   double squared_error = 0.0;
   for (const auto & [residual, ring] : matches) {
@@ -298,6 +339,22 @@ std::optional<LayoutFit> validate_fit(
   return svd.rank() == 3 ? std::optional<LayoutFit>(fit) : std::nullopt;
 }
 
+// The cones that stand where the car would drive: on the lane from the car to the timing line,
+// and on the two circles. The path is 3 m wide, and a cone can be fit_inlier_distance off.
+std::ptrdiff_t blockers(
+  const Pose & layout, const Pose & car, std::span<const Point> points, const FitConfig & limits)
+{
+  const double half_width = lhr_mission_manager::kLaneHalfWidth - limits.fit_inlier_distance;
+  const double start_y = lhr_mission_manager::to_layout(car, layout).y;
+  return std::ranges::count_if(points, [&layout, half_width, start_y](const Point & point) {
+    const auto [x, y, yaw] = lhr_mission_manager::to_layout({point.x, point.y, 0.0}, layout);
+    const double circle = std::min(
+      std::abs(std::hypot(x + kHalfSeparation, y) - kMidRadius),
+      std::abs(std::hypot(x - kHalfSeparation, y) - kMidRadius));
+    return circle < half_width || (std::abs(x) < half_width && y > start_y && y < 0.0);
+  });
+}
+
 }  // namespace
 
 RadialResidual layout_residual(const Pose & pose, Point point, std::size_t ring)
@@ -308,40 +365,63 @@ RadialResidual layout_residual(const Pose & pose, Point point, std::size_t ring)
 RingMatch nearest_ring(const Pose & pose, Point point) { return Rings(pose).nearest(point); }
 
 std::optional<LayoutFit> fit_layout(
-  std::span<const Point> points, const Pose & prior, const FitConfig & limits,
-  std::optional<Pose> start)
+  std::span<const Point> points, const Pose & prior, const FitConfig & limits)
 {
   const auto unique = unique_points(points);
   const auto minimum = static_cast<std::size_t>(limits.fit_min_cones_per_circle);
-  if (limits.fit_min_cones_per_circle < 3 || unique.size() / 2 < minimum) {
+  if (limits.fit_min_cones_per_circle < 3 || unique.size() / 2 < minimum || !finite(prior)) {
     return std::nullopt;
   }
-  Pose pose = start.value_or(prior);
-  if (!std::isfinite(pose.x) || !std::isfinite(pose.y) || !std::isfinite(pose.yaw)) {
+  const auto solution = solve(unique, prior, limits, minimum);
+  if (
+    !solution ||
+    std::hypot(solution->pose.x - prior.x, solution->pose.y - prior.y) > limits.fit_max_offset_m ||
+    std::abs(lhr_mission_manager::wrap(solution->pose.yaw - prior.yaw)) >
+      limits.fit_max_heading_deg * kRadiansPerDegree) {
     return std::nullopt;
   }
-  const double threshold = limits.fit_inlier_distance;
-  auto matches = match(pose, unique);
-  for (int iteration = 0; iteration < 12; ++iteration) {
-    // The coarse passes can recover a staging error larger than the inlier distance.
-    const double gate = iteration < 2 ? std::max(1.0, threshold) : threshold;
-    const auto selected = inliers(unique, matches, gate);
-    if (selected.size() / 2 < minimum) {
-      return std::nullopt;
-    }
-    const auto refined = refine(pose, selected);
-    if (!refined) {
-      return std::nullopt;
-    }
-    pose = *refined;
-    pose.yaw = lhr_mission_manager::wrap(pose.yaw);
-    auto updated = match(pose, unique);
-    if (iteration >= 2 && stable_matches(matches, updated, threshold)) {
-      return validate_fit(pose, prior, limits, unique, updated);
-    }
-    matches = std::move(updated);
+  return validate_fit(*solution, limits, unique);
+}
+
+std::optional<LayoutFit> find_layout(
+  std::span<const Point> points, const Pose & car, double ahead, const FitConfig & limits)
+{
+  const auto unique = unique_points(points);
+  const auto minimum = static_cast<std::size_t>(limits.fit_min_cones_per_circle);
+  if (limits.fit_min_cones_per_circle < 3 || unique.size() / 2 < minimum || !finite(car)) {
+    return std::nullopt;
   }
-  return std::nullopt;
+  const double turn =
+    2.0 * limits.fit_max_heading_deg * kRadiansPerDegree / static_cast<double>(kSearchSteps);
+  std::optional<Solution> best;
+  std::ptrdiff_t most = 0;
+  for (int i = 0; i <= 2 * kSearchSteps; ++i) {
+    // From straight ahead to the sides, so that the straight one wins if two are equal.
+    const int step = i % 2 == 0 ? i / 2 : -(i + 1) / 2;
+    const double yaw = car.yaw + turn * step;
+    auto solution = solve(
+      unique,
+      {car.x + ahead * std::cos(yaw), car.y + ahead * std::sin(yaw),
+       lhr_mission_manager::wrap(yaw - std::numbers::pi / 2.0)},
+      limits, minimum);
+    if (!solution) {
+      continue;
+    }
+    const auto count = std::ranges::count_if(solution->matches, [&limits](const RingMatch & match) {
+      return std::abs(match.residual) <= limits.fit_inlier_distance;
+    });
+    if (count > most) {
+      most = count;
+      best = std::move(solution);
+    }
+  }
+  // Only the layout with the most cones counts. If it does not pass, the next one is not a
+  // substitute: it can pass by chance, some meters from the correct place.
+  const auto fit = best ? validate_fit(*best, limits, unique) : std::nullopt;
+  if (!fit || kConesPerBlocker * blockers(fit->pose, car, unique, limits) > most) {
+    return std::nullopt;
+  }
+  return fit;
 }
 
 std::array<int, 2> color_check(

@@ -6,6 +6,7 @@
 #include <functional>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -20,6 +21,7 @@ using lhr_lidar_cone_detector::fit_ground_plane;
 using lhr_lidar_cone_detector::GroundFitConfig;
 using lhr_lidar_cone_detector::GroundFitReason;
 using lhr_lidar_cone_detector::GroundPlane;
+using lhr_lidar_cone_detector::ReliefPeak;
 using Point = std::array<double, 3>;
 
 namespace
@@ -195,14 +197,16 @@ TEST(GroundPlane, RecordIsJsonWithNullForMissingValues)
   const GroundPlane empty{
     std::nan(""), std::nan(""), std::nan(""), 2, 0, GroundFitReason::too_few_points};
   EXPECT_EQ(
-    lhr_lidar_cone_detector::ground_record_json(empty, 7, 1, 1),
+    lhr_lidar_cone_detector::ground_record_json(empty, std::nullopt, 7, 1, 1),
     "{\"stamp_ns\": 7, \"reason\": \"too_few_points\", \"roll_rad\": null, \"pitch_rad\": null, "
-    "\"offset_m\": null, \"candidates\": 2, \"inliers\": 0, \"frames\": 1, \"fallbacks\": 1}");
+    "\"offset_m\": null, \"relief_m\": null, \"relief_x_m\": null, \"relief_y_m\": null, "
+    "\"candidates\": 2, \"inliers\": 0, \"frames\": 1, \"fallbacks\": 1}");
   const GroundPlane level{0.0, -0.0, 0.0, 300, 300, GroundFitReason::ok};
   EXPECT_EQ(
-    lhr_lidar_cone_detector::ground_record_json(level, 1, 2, 0),
+    lhr_lidar_cone_detector::ground_record_json(level, ReliefPeak{-0.25, 12.5, -3.0}, 1, 2, 0),
     "{\"stamp_ns\": 1, \"reason\": \"ok\", \"roll_rad\": 0.0, \"pitch_rad\": 0.0, "
-    "\"offset_m\": 0.0, \"candidates\": 300, \"inliers\": 300, \"frames\": 2, \"fallbacks\": 0}");
+    "\"offset_m\": 0.0, \"relief_m\": -0.25, \"relief_x_m\": 12.5, \"relief_y_m\": -3.0, "
+    "\"candidates\": 300, \"inliers\": 300, \"frames\": 2, \"fallbacks\": 0}");
 }
 
 TEST(DetectorGround, PlaneDropsTiltedGroundThatTheBandKeeps)

@@ -2,7 +2,7 @@
 
 import math
 
-from ground_scenes import scan, SCENES, TILTED
+from ground_scenes import scan, SCENES, STEPS, TILTED, UNEVEN
 from lhr_cpp import component
 from lhr_lidar_cone_detector.ground_plane import GROUND_FIT_DEFAULTS, GroundPlane, OK
 from lhr_lidar_cone_detector.replay import DetectorReplay
@@ -14,6 +14,13 @@ from test_detector import cloud_in_sensor, mount_transform, odometry
 GROUND_TOPIC = '/lhr/perception/ground_plane'
 # A map cone further than this from every real cone is a false cone.
 MATCH_M = 0.3
+# The node's defaults, and what the Gazebo and the car launch files set: one return makes a cone.
+DETECTORS = {
+    'defaults': {},
+    'launch': {'ground_z_min': .15, 'ground_z_max': 1.05, 'min_cluster_points': 1,
+               'max_cluster_points': 50, 'cluster_radius': .5, 'dedup_radius': 1.5,
+               'stack_window_sec': 0., 'min_range': .8},
+}
 
 
 def start(**params):
@@ -79,6 +86,33 @@ def test_band_maps_tilted_ground_as_cones(name):
     assert false_cones > 0
 
 
+@pytest.mark.parametrize('params', DETECTORS.values(), ids=DETECTORS)
+@pytest.mark.parametrize('name', UNEVEN)
+def test_uneven_ground_maps_every_cone_and_no_ground(name, params):
+    detector = start(**params)
+    ground, cones, centres = scan(UNEVEN[name])
+    assert score(detect(detector, np.concatenate([ground, cones])), centres) == (0, 0)
+    record = detector.ground_record
+    assert record['reason'] == OK
+    # The record shows that this ground is not one plane.
+    assert abs(record['relief_m']) > 0.1
+
+
+@pytest.mark.parametrize('name', STEPS)
+def test_step_is_no_cone_for_the_launch_settings(name):
+    # The defaults cut at 0.05 m, which is lower than the step, and can take its edge for a cone.
+    detector = start(**DETECTORS['launch'])
+    ground, cones, centres = scan(STEPS[name])
+    assert score(detect(detector, np.concatenate([ground, cones])), centres) == (0, 0)
+
+
+@pytest.mark.parametrize('name', sorted(SCENES))
+def test_ground_of_one_plane_has_no_relief(name):
+    detector = start()
+    detect(detector, np.concatenate(scan(SCENES[name])[:2]))
+    assert abs(detector.ground_record['relief_m']) < 0.03
+
+
 def test_band_on_level_ground_maps_every_cone_and_no_ground():
     detector = start(ground_model='band')
     ground, cones, centres = scan(SCENES['level'])
@@ -110,6 +144,7 @@ def test_plane_falls_back_to_the_band_and_reports_why():
     record = detector.ground_record
     assert record['reason'] == 'too_few_points'
     assert record['roll_rad'] is None
+    assert record['relief_m'] is record['relief_x_m'] is record['relief_y_m'] is None
     assert (record['frames'], record['fallbacks']) == (1, 1)
 
 
