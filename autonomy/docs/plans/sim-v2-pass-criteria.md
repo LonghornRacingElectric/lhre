@@ -90,6 +90,7 @@ setting.
 | Check | Threshold | Change from the MVP |
 | --- | --- | --- |
 | Completes | `lap` (autocross) or `mission_finished` (acceleration, skidpad) | None |
+| Start | At least 5 s in `READY`, and then 3 s without motion in `DRIVING` | New ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)), from the 2027 rules DD.3.2.2 and DD.3.2.3 |
 | Stops after finish | Speed 0 and `FINISHED` within 30 m (autocross), 75 m (acceleration), 25 m (skidpad) of the finish, and stays stopped | None, but now on modeled brakes (#199) |
 | Stops on the way | 0 | New ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)) |
 | Brake at the finish | The spring brake comes on once, after the finish and before `FINISHED` | New ([#650](https://github.com/LonghornRacingElectric/lhre/issues/650)) |

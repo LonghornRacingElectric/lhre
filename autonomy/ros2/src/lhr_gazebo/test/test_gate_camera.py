@@ -38,6 +38,7 @@ def snapshot(namespaces, time=1.):
 def judged(fields):
     row = {'id': RUN, 'event': 'autocross', 'track_style': 'autocross', 'seed': '1',
            'outcome': 'lap', 'lap_time_s': '30', 'reference_lap_s': '30',
+           'ready_s': 5., 'still_s': 3.,
            'stop_dist_m': 1., 'finished': True, 'max_v_after_stop': 0., 'max_cte': '0.1',
            'max_pos_error': '0.1', 'off_track_count': '0', 'cones_hit': '0',
            'early_exits': '', 'pose_lag_source': 'n/a', **fields}

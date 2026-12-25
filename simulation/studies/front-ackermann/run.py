@@ -15,6 +15,7 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
 import numpy as np
 import yaml
+from scipy.constants import g as G, inch as IN_TO_M, lb as LB_TO_KG
 from scipy.optimize import brentq, least_squares, minimize_scalar
 
 from app.tire_eval import _mf52_fx_pure, _mf52_fy_pure
@@ -26,9 +27,10 @@ from simulations.lap.core.racing_line import optimize_racing_line
 from simulations.lap.core.track import RacingLine, TrackCorridor
 from tools.parallel import map_cases
 
-G = 9.80665
-LB_TO_KG = 0.45359237
-IN_TO_M = 0.0254
+CHECKS = (
+    "no envelope has a gap at a design radius", "every lap converges",
+    "a lap on an 8 m circle takes the time of a hand calculation",
+)
 HERE = Path(__file__).resolve().parent
 NOMINAL = ("lky_1", "pos", 0.0)
 BASELINE = "+0%"
@@ -66,11 +68,6 @@ def grid(spec):
     return np.arange(spec["start"], spec["stop"], spec["step"])
 
 
-def bundle_id(vehicle_path):
-    path = vehicle_path.with_name("bundle.yml")
-    return load(path).get("bundle_id") if path.is_file() else None
-
-
 def load_inputs(path, vehicle, quick=False):
     study = load(path)
     front, car, lsd, method = study["front_geometry"], value(study["car"]), value(study["lsd"]), value(study["method"])
@@ -90,7 +87,7 @@ def load_inputs(path, vehicle, quick=False):
     method["report_rack_mm"] = tuple(sorted({*method["report_rack_mm"], rack_travel_mm}))
     return Inputs(
         **sweep, **value(study["policy"]), **value(study["rules"]), **method,
-        question=study["question"], bundle=study["bundle"], lap_config=study["lap_config"], design=front["name"],
+        question=study["question"], lap_config=study["lap_config"], design=front["name"],
         front_m={k: [c / 1000.0 for c in v] for k, v in value(front["hardpoints_mm"]).items()},
         rack_pickup_m=[c / 1000.0 for c in value(front["rack_pickup_mm"])],
         rack_travel_mm=rack_travel_mm,
@@ -910,6 +907,12 @@ def robust_region(rows, tols):
     return out
 
 
+def answer(laws, inputs):
+    signs = {math.copysign(1.0, p) if p else 0.0 for p in (0, *inputs.map_pcts) if f"{p:+d}%" in laws}
+    direction = {(1.0,): "Pro-Ackermann", (-1.0,): "Anti-Ackermann"}.get(tuple(signs), "No clear direction")
+    return f"{direction}. These laws stay good: {', '.join(laws)}"
+
+
 def hairpin_time_s(rows, curve, radius):
     ay = next(r["ay_max_g"] for r in rows if r["curve"] == curve and r["ax_g"] == 0.0 and r["radius_m"] == radius)
     return math.pi * radius / math.sqrt(ay * G * radius)
@@ -1205,6 +1208,8 @@ def write_readme_parts(out, s, op_rows, inputs):
     bias = limits[f"{inputs.brake_bias:.2f}"]
     values = {
         "question": inputs.question,
+        "answer": answer(region["all"], inputs),
+        "checks": "; ".join(CHECKS),
         "lltd_front_pct": 100.0 * s["vehicle"]["lltd_front"],
         "base_ackermann_pct": f"{signed(min(ack.values()))} to {signed(max(ack.values()))}",
         "steer_at_travel_deg": lock["mean_steer_at_travel_deg"],
@@ -1370,8 +1375,6 @@ def main():
     vehicle_path = Path(os.environ["BOBSIM_VEHICLE"])
     orion = load_yaml(vehicle_path)
     inputs = load_inputs(args.config, orion, args.quick)
-    if bundle_id(vehicle_path) != inputs.bundle:
-        raise SystemExit(f"{args.config} names bundle {inputs.bundle}, but the vehicle has {bundle_id(vehicle_path)}.")
     base = with_front(orion, inputs)
     (out / "vehicle_front.yml").write_text(yaml.safe_dump(base, sort_keys=False), encoding="utf-8")
 

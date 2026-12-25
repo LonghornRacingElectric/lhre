@@ -81,7 +81,8 @@ def straight(staged_x=-2.5):
 def judged(scorer, result, event):
     row = {'id': f'{event}_r1', 'event': event, 'track_style': event, 'seed': '',
            'outcome': 'mission_finished', 'max_cte': '0.1', 'max_pos_error': '0.1',
-           'off_track_count': '0', 'cones_hit': '0', 'early_exits': '', **result}
+           'off_track_count': '0', 'cones_hit': '0', 'early_exits': '',
+           'ready_s': 5., 'still_s': 3., **result}
     scorer.judge(row, {})
     return row
 

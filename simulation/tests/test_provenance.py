@@ -8,7 +8,7 @@ import pytest
 import yaml
 from study_tree import build_tree, git
 
-from tools import invalidation, provenance
+from tools import invalidation, provenance, readme
 from tools.invalidation import Layout
 
 SIM = Path(__file__).resolve().parents[1]
@@ -130,6 +130,7 @@ def _set_bundle(repo, change):
 
 
 def _run_main(repo, out, monkeypatch, capsys):
+    monkeypatch.delenv("LHRE_REQUIRE_GIT", raising=False)
     for name, value in {**_env(repo), "OUT_DIR": str(out)}.items():
         monkeypatch.setenv(name, value)
     code = provenance.main(ARGV, layout=Layout(repo))
@@ -167,6 +168,26 @@ def test_main_fails_when_git_is_required_and_unavailable(tree, tmp_path, monkeyp
     assert not (tmp_path / "out/provenance.json").exists()
 
 
+def test_main_stops_before_a_run_that_could_not_name_its_versions(tree, tmp_path, monkeypatch, capsys):
+    shutil.rmtree(tree / "simulation/bobsim/engines/boblib/.git")
+    code, err = _run_main(tree, tmp_path / "out", monkeypatch, capsys)
+    assert code == 1 and "no commit for boblib" in err and "BOBLIB_SHA" in err
+
+
+def test_a_worktree_record_names_the_commits_that_the_host_gives(tree, tmp_path, monkeypatch, capsys):
+    for repo in ("", "simulation/bobsim", "simulation/bobsim/engines/boblib"):
+        shutil.rmtree(tree / repo / ".git")
+    shas = {"LHRE_SHA": "a" * 40, "BOBSIM_SHA": "b" * 40, "BOBLIB_SHA": "c" * 40}
+    for name, value in shas.items():
+        monkeypatch.setenv(name, value)
+    code, err = _run_main(tree, tmp_path / "out", monkeypatch, capsys)
+    assert code == 0, err
+    study = tree / "simulation/studies/demo"
+    (study / "README.md").write_text("<!-- out:provenance.json#boblib/sha|.12 --><!-- /out -->\n", encoding="utf-8")
+    readme.fill(study, tmp_path / "out")
+    assert "c" * 12 in (study / "README.md").read_text(encoding="utf-8")
+
+
 def _dry_run(*args):
     result = subprocess.run(  # noqa: PLW1510 pre-existing when the lint gate went on
         ["make", "-n", "study", "COMPOSE=compose", *args], cwd=SIM, capture_output=True, text=True
@@ -179,6 +200,26 @@ def test_make_study_records_argv_variant_image_and_git_policy():
     commands = _dry_run("S=front-ackermann", "ARGS=--quick", "V=smoke")
     assert "python tools/provenance.py studies/front-ackermann/run.py --quick &&" in commands
     assert "python studies/front-ackermann/run.py --quick" in commands
-    for name in ("STUDY_VARIANT=smoke", "LHRE_IMAGE_ID=", "LHRE_SHA=", "LHRE_REQUIRE_GIT="):
+    for name in ("STUDY_VARIANT=smoke", "LHRE_IMAGE_ID=", "LHRE_SHA=", "BOBSIM_SHA=", "BOBLIB_SHA=", "LHRE_REQUIRE_GIT="):
         assert name in commands
+    assert "readme.py" not in commands
     assert commands.index("tools/provenance.py") < commands.index("python studies/front-ackermann/run.py")
+
+
+def test_make_study_gives_no_boblib_commit_when_boblib_is_not_checked_out(tree):
+    shutil.copy(SIM / "Makefile", tree / "simulation/Makefile")
+    boblib = tree / "simulation/bobsim/engines/boblib"
+
+    def commands():
+        result = subprocess.run(
+            ["make", "-n", "study", "S=demo", "COMPOSE=compose"], cwd=tree / "simulation", capture_output=True, text=True, check=True
+        )
+        return result.stdout
+
+    assert f"-e BOBLIB_SHA={git(boblib, 'rev-parse', 'HEAD')} " in commands()
+    shutil.rmtree(boblib / ".git")
+    assert "-e BOBLIB_SHA= " in commands()
+
+
+def test_make_study_without_a_variant_updates_the_record():
+    assert "&& python tools/readme.py studies/front-ackermann out/front-ackermann" in _dry_run("S=front-ackermann")

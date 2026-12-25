@@ -1,4 +1,4 @@
-"""The gate scores the braking after an autocross finish, and stops on the way."""
+"""The gate scores the start, stops on the way, and the braking after an autocross finish."""
 
 import csv
 import importlib.util
@@ -14,6 +14,7 @@ WORLD = Path(__file__).parents[1]/'worlds/autocross_seed1.sdf'
 STEP_S = .02
 SPEED = 4.
 FINISH_S = 6.  # sim time of the scorer's lap
+READY_AT, GO_AT = -8.1, -3.1  # the car starts to move at 0
 
 
 def load():
@@ -33,7 +34,7 @@ def odom(x, y, yaw, speed):
 
 def lap_end(side_m=0., from_s=math.inf, to_s=math.inf):
     """
-    Drive the center line past the finish at FINISH_S and brake to rest.
+    Stand at the start, drive the center line past the finish at FINISH_S and brake to rest.
 
     Between from_s and to_s the car is side_m to the left of the line.
     """
@@ -55,10 +56,12 @@ def lap_end(side_m=0., from_s=math.inf, to_s=math.inf):
         truth.append((t, odom(ax+f*(bx-ax)-side*math.sin(yaw), ay+f*(by-ay)+side*math.cos(yaw),
                               yaw, speed)))
         t += STEP_S
-    return {'/lhr/vehicle/odom_truth': truth,
+    staged = [(READY_AT+k*STEP_S, odom(*line[0], 0., 0.)) for k in range(round(-READY_AT/STEP_S))]
+    return {'/lhr/vehicle/odom_truth': staged+truth,
             '/lhr/metrics/lap_complete': [(FINISH_S, SimpleNamespace(data=True))],
             '/lhr/mission/complete': [(FINISH_S+2., SimpleNamespace(data=True))],
-            '/lhr/mission/status': [(0., SimpleNamespace(data='DRIVING')),
+            '/lhr/mission/status': [(READY_AT, SimpleNamespace(data='READY')),
+                                    (GO_AT, SimpleNamespace(data='DRIVING')),
                                     (t, SimpleNamespace(data='FINISHED'))]}
 
 
@@ -169,3 +172,64 @@ def test_a_car_that_stops_and_drives_on_fails(tmp_path, monkeypatch):
     assert (row['stops_before_finish'], row['first_stop_s']) == ('2', '2.00')
     assert failed(row) == ['nonstop'] and row['passed'] == 'False'
     assert 'stood still on the way 2 times, first at 2.00 s' in summary
+
+
+def start(states, moves_at, speed=5.):
+    """Return the topics of a start: the mission states, and a car that moves at one time."""
+    truth = [(k*.02, odom(0., 0., 0., speed if k*.02 >= moves_at else 0.)) for k in range(1000)]
+    return {'/lhr/vehicle/odom_truth': truth, '/lhr/mission/status': [
+        (t, SimpleNamespace(data=state)) for t, state in states]}
+
+
+@pytest.mark.parametrize(('states', 'moves_at', 'ready_s', 'still_s'), [
+    ([(1., 'IDLE'), (2., 'READY'), (4., 'READY'), (7., 'DRIVING'), (8., 'DRIVING')], 10., 5., 3.),
+    # Only the READY just before the go counts.
+    ([(1., 'READY'), (6., 'IDLE'), (7., 'READY'), (8., 'DRIVING')], 11., 1., 3.),
+    ([(1., 'IDLE'), (2., 'DRIVING')], 5., 0., 3.),
+    # The car rolled away in READY.
+    ([(1., 'READY'), (6., 'DRIVING')], 4., 5., -2.),
+])
+def test_the_times_of_a_start(states, moves_at, ready_s, still_s):
+    assert load().start_timing(start(states, moves_at)) == {
+        'ready_s': pytest.approx(ready_s), 'still_s': pytest.approx(still_s, abs=.021)}
+
+
+def test_a_push_to_the_line_before_ready_is_not_the_start():
+    topics = start([(1., 'IDLE'), (3., 'READY'), (8., 'DRIVING')], 11.)
+    topics['/lhr/vehicle/odom_truth'][50] = (1., odom(0., 0., 0., 1.))
+    assert load().start_timing(topics)['still_s'] == pytest.approx(3., abs=.021)
+
+
+def test_a_start_that_never_was_has_no_times():
+    gate = load()
+    assert gate.start_timing(start([(1., 'READY')], 4.)) == {}
+    assert gate.start_timing({}) == {}
+    assert gate.start_timing(start([(1., 'READY'), (6., 'DRIVING')], 99.)) == {
+        'ready_s': pytest.approx(5.)}
+
+
+@pytest.mark.parametrize(('ready_at', 'go_at', 'passes'), [
+    (-8., -3., True),
+    # One period of the mission status short, which its receive time can be.
+    (-7.91, -2.91, True),
+    (-7.91, -3., True),
+    (-7.8, -3., False),
+    (-7.8, -2.8, False),
+    (-8., .5, False),
+])
+def test_a_start_that_is_too_early_fails(tmp_path, monkeypatch, ready_at, go_at, passes):
+    topics = lap_end()
+    ready, driving, finished = topics['/lhr/mission/status']
+    topics['/lhr/mission/status'] = [(ready_at, ready[1]), (go_at, driving[1]), finished]
+    row, summary = scored(tmp_path, monkeypatch, topics)
+    assert failed(row) == ([] if passes else ['start'])
+    assert row['passed'] == str(passes)
+    times = f'{go_at-ready_at:.2f} s in READY, first motion {-go_at:.2f} s after DRIVING'
+    assert (times in summary) is not passes
+
+
+def test_a_run_without_a_start_fails_it(tmp_path, monkeypatch):
+    topics = lap_end()
+    topics['/lhr/mission/status'] = topics['/lhr/mission/status'][-1:]
+    row, _ = scored(tmp_path, monkeypatch, topics)
+    assert (row['start'], row['ready_s'], row['still_s']) == ('FAIL', '', '')

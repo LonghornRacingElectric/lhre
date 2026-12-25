@@ -921,7 +921,7 @@ launch log. The injector exists to test `lhr_safety`
 | Kind | How |
 |---|---|
 | `ekf_kill`, `controller_kill` | `pkill -9` the node |
-| `controller_pause` | `SIGSTOP` the controller, `SIGCONT` after `fault_duration_s` (with the default 0 it stays frozen) |
+| `controller_pause` | `SIGSTOP` the controller, `SIGCONT` after `fault_duration_s` (with the default 0 it stays frozen). After 1 s or more, the controller can [stay deaf](../lhr_vehicle/README.md#dds-profile). Then it sends no command, because it gets no `/clock`, and the run fails. |
 | `odom_nan`, `odom_spike` | The odometry producer (the EKF, or the bridge under `estimator:=truth`) publishes `/lhr/vehicle/odom_raw`; the injector relays it, corrupted |
 | `lidar_drop` | The selected source publishes `/lhr/lidar/points_raw`; the injector stops relaying |
 | `lidar_blind` | As `lidar_drop`, but the injector relays each cloud with all points at the origin. A Mid-360 with a covered window sends such clouds. |

@@ -291,8 +291,8 @@ def test_scorer_recognizes_imports_and_fails_missing_runs(tmp_path):
     scorer.judge(row, {('amz_fsi', '1'): 50.})
     assert not row['passed']
     assert row['lap_time'] == 'FAIL'
-    row.update(outcome='lap', lap_time_s='60', stop_dist_m=1., finished=True,
-               max_v_after_stop=0., max_cte='.1', max_pos_error='.1',
+    row.update(outcome='lap', lap_time_s='60', ready_s=5., still_s=3., stop_dist_m=1.,
+               finished=True, max_v_after_stop=0., max_cte='.1', max_pos_error='.1',
                off_track_count='0', cones_hit='0')
     scorer.judge(row, {('amz_fsi', '1'): 50.})
     assert not row['passed']  # another layout cannot supply the baseline

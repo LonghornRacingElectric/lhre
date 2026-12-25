@@ -353,6 +353,7 @@ Each gate run gets a pass or fail per check:
 | Check | Pass when | Source |
 |---|---|---|
 | `completes` | metrics `outcome` is `lap` (autocross) or `mission_finished` (acceleration, skidpad), and for acceleration and skidpad the truth pose crossed the finish | metrics, bag |
+| `start` | the car was in `READY` for 5 s or more before `DRIVING`, and then stood still (below 0.1 m/s) for 3 s or more. `ready_s` and `still_s` are the two times, and a `still_s` below 0 is a car that moved in `READY`. Both can be 0.1 s short, one period of the mission status | bag |
 | `nonstop` | the car never stood still (below 0.1 m/s) on the way and then drove on. `stops_before_finish` is the count and `first_stop_s` is the time of the first one | bag |
 | `stops` | standstill within 30 m (autocross), 75 m (acceleration) or 25 m (skidpad) of where truth crossed the finish, mission `FINISHED`, and the car never rolls above 0.5 m/s again. `n/a` when metrics' `outcome` is `invalid_lap`: the [run ended](#how-a-run-ends) soon after, so there is no stop to score | bag, metrics |
 | `brake` | on the FMU plant, `/lhr/sim/ebs` holds one record: the spring brake came on with the reason `mission_finished`, after the mission's completion and before `FINISHED`. No record, an earlier one, another reason or a release fails. `n/a` on another plant and for an `invalid_lap` | bag; `args.txt` |
@@ -378,7 +379,7 @@ line to the end of the bag
 summary shows such an error as `0 + 3 after the finish`. If this machine does
 not have the world of the run, the counts are empty and both checks fail. The
 other two events need no second check, because metrics scores them until
-`FINISHED`. `test_gate_stop_scoring.py` in `lhr_gazebo` pins this and
+`FINISHED`. `test_gate_stop_scoring.py` in `lhr_gazebo` pins this, `start` and
 `nonstop`.
 
 The finish is judged on truth. For autocross it is the reference gate
@@ -643,23 +644,35 @@ has in the unsharded campaign:
   `expected.txt`. A planned run missing from every shard then fails, as it
   would in one campaign.
 
-**Keep concurrent runs apart.** `cleanup()` in both runners pkills every
-`gz sim` and bridge it can see, so each concurrent campaign needs its own PID
-namespace: a container, or `unshare --pid --fork --mount-proc` as root. ROS
-and Gazebo traffic must stay on the machine too. With the default
-`ROS_DOMAIN_ID` 0 and subnet discovery, a run on one machine took in another
-machine's odometry and mission state over the LAN on 11/30, and both went to
-`EMERGENCY`. Give every run outside an isolated container its own
-`ROS_DOMAIN_ID`, `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, its own
-`GZ_PARTITION` and `GZ_IP=127.0.0.1`. The runners and the launch pass the
-environment through unchanged, and the launch keeps a `GZ_PARTITION` that is
-already set. Check for foreign traffic in the bags afterwards, not on the
-live graph. Anything that joins the graph during a run (`ros2 topic info`,
-`ros2 node list`, even with `--no-daemon`) delays DDS delivery under load,
-and on 11/30 that caused pose-lag outliers and very likely a stalled cone
-subscription. A foreign publisher shows in the bag's `metadata.yaml` as a
-second offered QoS profile on `/lhr/vehicle/odom_truth`, and as stamps that
-go backwards.
+### Concurrent runs
+
+The gate and fault runners reserve a ROS domain from 1 to 101 for each run.
+They also generate a unique Gazebo partition.
+They set `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` and `GZ_IP=127.0.0.1`.
+Set `ROS_DOMAIN_ID`, `GZ_PARTITION`, `ROS_AUTOMATIC_DISCOVERY_RANGE` or
+`GZ_IP` in the environment to override its default. A runner refuses a
+domain that another gate or fault run holds.
+
+`ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` is not an override. The setup file of
+ROS sets this value when the variable is empty, so the runners cannot see who
+chose it. They change it to `LOCALHOST`. To let a run use the network, set
+`SYSTEM_DEFAULT`.
+
+Both runners use `/tmp/lhr-run-domains` for reservations. If containers
+share a network namespace, mount the same lock directory in each container
+and set `LHR_RUN_LOCK_DIR` to that mount. The lock covers only these runners.
+Keep other ROS processes on separate domains.
+
+Each concurrent campaign still needs its own PID namespace. The cleanup
+commands stop Gazebo and bridge processes that they can see. Use a container
+or `unshare --pid --fork --mount-proc` as root. When campaigns share a LAN,
+the caller provides separate network namespaces or containers with
+`--network none`.
+
+Check for foreign traffic in the bags after each run. Live graph queries,
+including with `--no-daemon`, delayed DDS delivery during the 11/30 campaign.
+A foreign publisher can appear as a second offered QoS profile on
+`/lhr/vehicle/odom_truth` in `metadata.yaml`, or as timestamps that go backwards.
 
 **FMU pose lag.** `score_gate.py` scores the criteria's last row (rendered
 sensor pose at most 100 ms behind the FMU state) from each run's bag; see

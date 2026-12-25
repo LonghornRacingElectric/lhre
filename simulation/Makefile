@@ -3,12 +3,13 @@
 COMPOSE ?= docker compose
 RUN := $(COMPOSE) run --rm -T
 BOBSIM_SHA = $(shell git -C bobsim rev-parse HEAD)
+# With no .git of its own, git would answer with the BobSim commit.
+BOBLIB_SHA = $(if $(wildcard bobsim/engines/boblib/.git),$(shell git -C bobsim/engines/boblib rev-parse HEAD))
 STUDY_WORKERS ?=
 ARGS ?=
 V ?=
 STUDY_OUT = $(S)$(if $(V),--$(V))
 STUDY_TEMPLATE := tools/study_template
-BUNDLE_ID = $(shell sed -n 's/^bundle_id: *//p' ../vehicle/bundle.yml 2>/dev/null)
 
 GIT_LF := git -c core.autocrlf=false -c core.longpaths=true
 
@@ -26,8 +27,8 @@ help:
 	@echo "                           VEHICLE=out/<name>/vehicle.yml runs a candidate copy instead"
 	@echo "make four-post-acceptance  Check the FourPost outputs of make car (T=<target>)"
 	@echo "make new-study S=<name>    Copy the study template to studies/<name>/"
-	@echo "make study S=<name>        Run studies/<name>/run.py (STUDY_WORKERS=n limits CPUs)"
-	@echo "make stale [S=<name>]      Check if a committed study result is stale (no S: every study)"
+	@echo "make study S=<name>        Run a study, update its record, and say if the answer changed"
+	@echo "make stale [S=<name>]      Show what changed since a study ran (no S: every study)"
 	@echo "make bump-bobsim REF=<ref> Move the BobSim pin"
 	@echo "make fmu                   Build the identified Orion FMU (fetches pinned exporter)"
 	@echo "make fmu-source            Fetch the pinned BobLib exporter into out/fmu/"
@@ -108,9 +109,7 @@ four-post-acceptance:
 new-study:
 	@echo '$(S)' | grep -Eqx '[a-z0-9]+(-[a-z0-9]+)*' || { echo "Set S=<name>, a kebab-case name such as rear-stabar-rate."; exit 1; }
 	@test ! -e studies/$(S) || { echo "studies/$(S) exists. Pick another name, or run make study S=$(S)."; exit 1; }
-	@test -n "$(BUNDLE_ID)" || { echo "../vehicle/bundle.yml has no bundle_id."; exit 1; }
-	mkdir studies/$(S)
-	for f in $(notdir $(wildcard $(STUDY_TEMPLATE)/*)); do sed -e 's/STUDY_NAME/$(S)/g' -e 's/BUNDLE_ID/$(BUNDLE_ID)/g' $(STUDY_TEMPLATE)/$$f > studies/$(S)/$$f || { rm -rf studies/$(S); echo "Could not copy $$f."; exit 1; }; done
+	mkdir studies/$(S) && cp $(STUDY_TEMPLATE)/*.* studies/$(S)/
 	@echo "Made studies/$(S)/. Fill study.yml, run.py and README.md, then run make study S=$(S)."
 
 study:
@@ -118,11 +117,11 @@ study:
 	@test -f studies/$(S)/run.py || { echo "studies/$(S)/run.py does not exist."; exit 1; }
 	@test -z "$(ARGS)" || test -n "$(V)" || { echo "Set V=<variant name> with ARGS."; exit 1; }
 	$(RUN) -e STUDY=$(S) -e STUDY_VARIANT=$(V) -e OUT_DIR=out/.staging/$(STUDY_OUT) -e STUDY_WORKERS=$(STUDY_WORKERS) \
-		-e BOBSIM_SHA=$(BOBSIM_SHA) -e LHRE_SHA=$$(git -C .. rev-parse HEAD 2>/dev/null) -e LHRE_REQUIRE_GIT=$(LHRE_REQUIRE_GIT) \
+		-e BOBSIM_SHA=$(BOBSIM_SHA) -e BOBLIB_SHA=$(BOBLIB_SHA) -e LHRE_SHA=$$(git -C .. rev-parse HEAD 2>/dev/null) -e LHRE_REQUIRE_GIT=$(LHRE_REQUIRE_GIT) \
 		-e LHRE_IMAGE_ID=$$(docker image inspect --format '{{.Id}}' $$($(COMPOSE) config --images sim 2>/dev/null) 2>/dev/null) sim \
 		sh -c 'rm -rf out/.staging/$(STUDY_OUT) && python tools/provenance.py studies/$(S)/run.py $(ARGS) && python studies/$(S)/run.py $(ARGS) \
 			&& rm -rf out/$(STUDY_OUT) && mv out/.staging/$(STUDY_OUT) out/$(STUDY_OUT) \
-			$(if $(V),,&& python tools/readme.py studies/$(S)/README.md out/$(S))'
+			$(if $(V),,&& python tools/readme.py studies/$(S) out/$(S))'
 
 stale:
 	$(RUN) sim python tools/invalidation.py stale $(S)

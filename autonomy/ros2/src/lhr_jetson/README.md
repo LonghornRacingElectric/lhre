@@ -373,6 +373,10 @@ also leaves the files of dead processes of another user, which it may not delete
 clean, it prints why, and the car starts all the same. The gate and the fault matrix run it
 between two runs.
 
+Do the same two steps when a node did not run for 1 s or more, for example after a debugger
+stopped it. Such a node can [stay deaf](../lhr_vehicle/README.md#dds-profile), and a mission reset
+does not repair it.
+
 Do not use `fastdds shm clean` while a node starts. In a test, nodes were killed and started
 again and again. In 70 s that tool deleted 81 files of nodes that still ran, and `shm_clean`
 deleted none.
