@@ -102,12 +102,13 @@ uses the same restamping, and `test_bench_replay.py` tests that too.
 - The Mid-360's IMU stays on `/livox/imu` and is only recorded. The driver
   reports acceleration in g, not the m/s^2 the EKF's `/lhr/imu/data`
   expects, and nothing on the bench reads it.
-- **`safety_node` reads only `LIDAR_STALE` here.** The bench has no
-  odometry, controller, wheel speeds or car IMU, so it would trip on all of
-  them. Worse, `ODOM_STALE` and `CMD_STALE` rank above `LIDAR_STALE`, so its
-  status would never show a stale LiDAR. `bench.launch.py` sets those two
-  timeouts to 10^6 s, so they never trip, and disables the IMU and wheel
-  checks. The LiDAR check keeps the gate's 0.3 s. It still shows
+- **`safety_node` reads only the LiDAR here.** The bench has no
+  odometry, controller, planner, wheel speeds or car IMU, so it would trip on
+  all of them. Worse, `ODOM_STALE` and `CMD_STALE` rank above `LIDAR_STALE`, so
+  its status would never show a stale LiDAR. `bench.launch.py` sets those two
+  timeouts and the one of the path to 10^6 s, so they never trip, and disables
+  the IMU and wheel checks. Since 12/24 the node also shows `LIDAR_BLIND` for a
+  covered window. The LiDAR check keeps the gate's 0.3 s. It still shows
   `STEER_TRACKING` (no steering measurement) and never arms, so it never
   latches. `measure.py` counts the ticks whose live fault is `LIDAR_STALE`.
 

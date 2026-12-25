@@ -795,6 +795,97 @@ The FMU plant uses `fmu_command_timeout_sec` and
 until [#200](https://github.com/LonghornRacingElectric/lhre/issues/200)
 picks the car's.
 
+## Phone e-stop
+
+`phone_estop:=true` lets a phone, or the test sender, stop the simulated car
+([#396](https://github.com/LonghornRacingElectric/lhre/issues/396)). It is for
+tests of the [message format](../../../docs/plans/phone-estop-protocol.md),
+which is a draft. It is off by default, and a default launch starts the same
+nodes with the same parameters and topics as before.
+
+The `phone_estop` node stands in for BEVO and its hardware timer. It runs the
+[reference checker](../lhr_phone_estop/README.md) on a UDP port of localhost.
+
+1. The launch moves `safety_node`'s heartbeat to `/lhr/safety/heartbeat_raw`.
+2. The node passes a heartbeat on to `/lhr/safety/heartbeat` only while the
+   checker feeds.
+3. While the checker does not feed, the node publishes `/lhr/mission/emergency`.
+4. It publishes `/lhr/mission/go` once for each accepted Go.
+
+So a Stop or a lost link uses the stop paths that exist. `mission_manager`
+goes to `EMERGENCY`. If `mission_manager` is dead, the
+[heartbeat stop](#heartbeat-stop) brakes the car. If the node dies, the
+heartbeat stops too.
+
+To try it, make a throwaway key, start the car, then send from a second
+terminal:
+
+```bash
+ros2 run lhr_phone_estop phone_estop_sender new-key ~/estop-keys ana
+./scripts/run_gazebo_demo.sh safety:=true auto_go:=false phone_estop:=true \
+  phone_estop_keys:=$HOME/estop-keys/phones.txt phone_estop_max_age_ms:=<ms>
+
+ros2 run lhr_phone_estop phone_estop_sender run ~/estop-keys ana --port 47396 \
+  --script "until can-arm, arm, until can-go, go, until driving, wait 5, stop, wait 5"
+```
+
+The first Arm needs no reset. The mission stays `OFF` until the phone holds the
+car, because `mission_manager` waits for the heartbeat. After a Stop or a lost
+link, the mission needs its own reset. Send this, then arm, and press Go when
+the car is ready:
+
+```bash
+ros2 topic pub --once -w 2 /lhr/mission/reset std_msgs/msg/Bool "{data: true}"
+```
+
+`-w 2` waits for both nodes that listen, `mission_manager` and `safety_node`.
+Arm does not send the reset, because that would also clear a trip of
+`safety_node`.
+
+Give each Go from the phone. If the mission changes to `DRIVING` while the phone
+only holds the car armed, the checker stops the car with `NO_GO`. That occurs
+when a person sends `/lhr/mission/go` from a terminal.
+
+One Go is for one drive. If the car stops without a Stop from the phone, for
+example after a trip of `safety_node`, the phone still shows `GO`. Press Stop, send
+the reset, then arm and press Go. If the car starts to drive again with the old Go,
+the checker stops it with `NO_GO`.
+
+The step `give-up` in the script ends the hold, as the app does when it is not in front
+of the operator. The checker then stops the car at once with `RELEASED`.
+
+The car must be `READY` for 5 s before a Go, as on the real car. The phone offers Go
+only then, and `until can-go` in the script waits for it. The checker refuses an earlier
+Go with `NOT_READY`. After a Go, the car must change to `DRIVING` in 5 s at most. If it
+does not, the checker stops it with `GO_UNUSED`. No launch argument changes these times.
+
+Both times are real time, but `mission_manager` runs in sim time. So in a slow
+simulation, the car is `READY` for less than 5 s of sim time before the Go. The launch
+sets `ready_hold_sec` of `mission_manager` to 0 with the phone, also if you give another
+value. Its own count of 5 s in sim time would drop a Go that the checker accepted.
+`mission_manager` reports 10 times in each second of sim time, and the node takes a
+report that is older than 1 s of real time as unknown. Unknown starts the 5 s again. So a
+simulation at about 0.1 times real time or slower may never offer Go.
+
+The simulation has no relay, so the node reports it as unknown. The checks of the
+relay do nothing here.
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `phone_estop` | `false` | Start the node. The launch refuses it without `safety:=true` and `auto_go:=false` |
+| `phone_estop_max_age_ms` | 0 | Age limit of the phone link in milliseconds. 0 means not set, and the launch refuses it. [#200](https://github.com/LonghornRacingElectric/lhre/issues/200) picks the car's |
+| `phone_estop_keys` | empty | Key list file with the public keys. The launch refuses a file that does not exist |
+| `phone_estop_port` | 47396 | UDP port on 127.0.0.1 |
+| `phone_estop_settle_ms` | 2000 | Milliseconds that the link must be fresh before an Arm |
+| `phone_estop_log` | empty | File for the checker log, one JSON record in each line |
+
+The node uses the real clock of the computer, not sim time. When a simulation
+runs slower than real time, the car moves less during the age limit than the
+real car would. So do not read a stop distance for the car from it.
+
+`test_phone_estop.py` pins the wiring in both perception branches, the refused
+combinations and the node.
+
 ## Fault injection
 
 `fault:=<kind>` starts `fault_injector`, which breaks one thing
@@ -818,15 +909,18 @@ never opens shows in the launch log. It exists to test `lhr_safety`
 | `controller_pause` | `SIGSTOP` the controller, `SIGCONT` after `fault_duration_s` (with the default 0 it stays frozen) |
 | `odom_nan`, `odom_spike` | The odometry producer (the EKF, or the bridge under `estimator:=truth`) publishes `/lhr/vehicle/odom_raw`; the injector relays it, corrupted |
 | `lidar_drop` | The selected source publishes `/lhr/lidar/points_raw`; the injector stops relaying |
+| `lidar_blind` | As `lidar_drop`, but the injector relays each cloud with all points at the origin. A Mid-360 with a covered window sends such clouds. |
+| `lidar_old` | As `lidar_drop`, but the injector relays each cloud with its stamp and its point times 2 s earlier. |
 | `cmd_nan` | `pure_pursuit` publishes `/lhr/vehicle/cmd_raw`; the injector relays it with NaN steering |
 | `steer_freeze` | `joint_cmd_adapter` reads `/lhr/vehicle/cmd_actuated`, which the injector holds at the fault's steering angle |
 | `imu_drop` | The bridge or FMU publishes `/lhr/imu/data_raw`. The injector stops relaying it. |
 | `wheel_drop` | `inertial_sim` or the FMU publishes `/lhr/sensor/wheel_speeds_raw`. The injector stops relaying it. |
 | `mission_kill` | `pkill -9` `mission_manager`. It trips `MISSION_STALE`, and no `EMERGENCY` follows. The FMU plant's spring brake fires on the latch. On the Gazebo plant the [heartbeat stop](#heartbeat-stop) brakes the car (see [lhr_safety](../lhr_safety/README.md#not-done-here)) |
+| `planner_kill` | `pkill -9` the planner of the course: `track_builder` or `skidpad_planner` |
 
 `ekf_kill`, `imu_drop` and `wheel_drop` need `estimator:=ekf` (there is no
 `ekf_node` otherwise, and `safety_node` only watches its inputs under it) and
-`lidar_drop` needs `perception:=lidar` (`safety_node` only watches the LiDAR
+`lidar_drop`, `lidar_blind` and `lidar_old` need `perception:=lidar` (`safety_node` only watches the LiDAR
 there); the launch refuses any of these combinations rather than run a fault
 that cannot trip. The `/lhr/sim/fault` event goes out before the signal, and the
 injector logs an error if `pkill` finds no process.
@@ -837,8 +931,8 @@ The matrix runner and scoring are in
 ## Safety monitor
 
 `safety:=true` adds `lhr_safety`'s `safety_node`, which trips the mission
-on stale odometry, commands or LiDAR, a diverged EKF, a planner cone map
-that stops advancing, leaving the geofence, or a measured steering angle
+on stale odometry, commands or LiDAR, a LiDAR that sees nothing, a dead
+planner, a diverged EKF, a planner cone map that stops advancing, leaving the geofence, or a measured steering angle
 that does not follow the command. It is off by default while the thresholds
 are tuned; each one is a `safety_*` launch argument. See
 [lhr_safety](../lhr_safety/README.md).

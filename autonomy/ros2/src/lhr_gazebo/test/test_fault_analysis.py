@@ -134,6 +134,15 @@ def test_analysis_uses_recorded_timeout_override(
     assert row['passed'] == 'False'
 
 
+@pytest.mark.parametrize(('check', 'argument', 'default'), [
+    ('LIDAR_BLIND', 'safety_lidar_timeout_s', 0.3),
+    ('PATH_STALE', 'safety_path_timeout_s', 0.6),
+])
+def test_the_silent_failures_have_a_deadline_from_their_timeout(check, argument, default):
+    assert analyze.trip_limits([])[check] == pytest.approx(default + 0.2)
+    assert analyze.trip_limits([f'{argument}:=1.0'])[check] == pytest.approx(1.2)
+
+
 def _lidar_drop_run(tmp_path, monkeypatch, args, extra):
     """Score a LiDAR dropout that meets every check, with these launch settings."""
     launch_args = tmp_path / 'launch-args.txt'

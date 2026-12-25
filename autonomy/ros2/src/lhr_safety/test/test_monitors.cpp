@@ -15,6 +15,8 @@
 #include <limits>
 #include <optional>
 #include <ostream>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -61,6 +63,7 @@ void healthy(SafetyMonitor & m, double t, const HealthyArgs & a = {})
 {
   m.on_lidar(t);
   m.on_command(t, a.steer);
+  m.on_path(t);
   m.on_steering(t, a.steer);
   const double yaw_rate = a.speed * std::tan(a.steer) / kWheelbase;
   m.on_odom(t, a.x, a.y, a.speed, 0.0, yaw_rate, 0.01, 0.01);
@@ -145,6 +148,7 @@ TEST(SafetyMonitor, LidarThatStopsIsStale)
   while (t < last + 0.5) {
     t += 0.05;
     m.on_command(t, 0.0);
+    m.on_path(t);
     m.on_odom(t, 0.0, 0.0, 5.0, 0.0, 0.0, 0.01, 0.01);
     sensors(m, t);
   }
@@ -157,6 +161,7 @@ TEST(SafetyMonitor, LidarCheckCanBeOff)
     .wheelbase_m = kWheelbase, .max_speed_mps = 15.0, .monitor_lidar = false};
   SafetyMonitor m(cfg, 0.0);
   m.on_command(1.0, 0.0);
+  m.on_path(1.0);
   m.on_steering(1.0, 0.0);
   m.on_odom(1.0, 0.0, 0.0, 5.0, 0.0, 0.0, 0.01, 0.01);
   sensors(m, 1.0);
@@ -215,7 +220,7 @@ TEST(SafetyMonitor, GeofenceAnchorsWhereTheCarArms)
   healthy(m, 0.0, {.x = 0.0, .y = 0.0});
   healthy(m, 0.02, {.x = 500.0, .y = 500.0});
   EXPECT_EQ(m.check(0.02), Fault::NONE);
-  m.anchor_geofence();
+  m.on_mission(0.02, true);
   healthy(m, 0.05, {.x = 500.0 + kCfg.geofence_radius_m - 1.0, .y = 500.0});
   EXPECT_EQ(m.check(0.05), Fault::NONE);
   healthy(m, 0.1, {.x = 500.0 + kCfg.geofence_radius_m + 1.0, .y = 500.0});
@@ -233,7 +238,7 @@ TEST(SafetyMonitor, TheFenceIsACircle)
     SCOPED_TRACE(testing::Message() << "x " << sign_x << ", y " << sign_y);
     SafetyMonitor m(kCfg, 0.0);
     healthy(m, 0.0);
-    m.anchor_geofence();
+    m.on_mission(0.0, true);
     healthy(m, 0.05, {.x = sign_x * near, .y = sign_y * near});
     EXPECT_EQ(m.check(0.05), Fault::NONE);
     healthy(m, 0.1, {.x = sign_x * far, .y = sign_y * far});
@@ -249,6 +254,7 @@ TEST(SafetyMonitor, SteeringThatDoesNotTrackTripsAfterTheWindow)
   while (t < kCfg.steer_window_s - 0.1) {
     m.on_lidar(t);
     m.on_command(t, 0.3);
+    m.on_path(t);
     m.on_odom(t, 5.0 * t, 0.0, 5.0, 0.0, 0.0, 0.01, 0.01);
     sensors(m, t);
     EXPECT_EQ(m.check(t), Fault::NONE) << "at t = " << t;
@@ -257,6 +263,7 @@ TEST(SafetyMonitor, SteeringThatDoesNotTrackTripsAfterTheWindow)
   while (t < kCfg.steer_window_s + 0.1) {
     m.on_lidar(t);
     m.on_command(t, 0.3);
+    m.on_path(t);
     m.on_odom(t, 5.0 * t, 0.0, 5.0, 0.0, 0.0, 0.01, 0.01);
     sensors(m, t);
     t += 0.05;
@@ -282,6 +289,7 @@ TEST(SafetyMonitor, SteeringIsIgnoredAtLowSpeed)
   while (t < 3.0) {
     m.on_lidar(t);
     m.on_command(t, 0.5);
+    m.on_path(t);
     m.on_odom(t, 0.0, 0.0, 1.0, 0.0, 0.0, 0.01, 0.01);
     sensors(m, t);
     t += 0.05;
@@ -352,7 +360,7 @@ TEST(SafetyMonitor, OneSampleOutsideTheFenceIsCaught)
 {
   SafetyMonitor m(kCfg, 0.0);
   healthy(m, 0.0);
-  m.anchor_geofence();
+  m.on_mission(0.0, true);
   healthy(m, 0.02, {.x = kCfg.geofence_radius_m + 1.0});
   healthy(m, 0.04, {.x = kCfg.geofence_radius_m - 1.0});
   EXPECT_EQ(m.check(0.05), Fault::GEOFENCE);
@@ -366,17 +374,15 @@ TEST(SafetyMonitor, TheFenceClearsWhenTheMissionDisarms)
   SafetyMonitor m(kCfg, 0.0);
   m.on_mission(0.0, true);
   healthy(m, 0.0);
-  m.anchor_geofence();
   healthy(m, 0.05, {.x = kCfg.geofence_radius_m - 1.0});
   EXPECT_EQ(m.check(0.05), Fault::NONE);
   m.on_mission(0.1, false);
   healthy(m, 0.1, {.x = 400.0});
   EXPECT_EQ(m.check(0.1), Fault::NONE);
-  // Armed again 400 m away: no fence until the arming tick anchors one.
+  // Armed again 400 m away: a new fence there.
   m.on_mission(0.15, true);
   healthy(m, 0.15, {.x = 400.0});
   EXPECT_EQ(m.check(0.15), Fault::NONE);
-  m.anchor_geofence();
   healthy(m, 0.2, {.x = 400.0 + kCfg.geofence_radius_m - 1.0});
   EXPECT_EQ(m.check(0.2), Fault::NONE);
   healthy(m, 0.25, {.x = 400.0 + kCfg.geofence_radius_m + 1.0});
@@ -389,10 +395,54 @@ TEST(SafetyMonitor, AStatusThatStaysArmedKeepsTheFence)
   SafetyMonitor m(kCfg, 0.0);
   m.on_mission(0.0, true);
   healthy(m, 0.0);
-  m.anchor_geofence();
   m.on_mission(0.05, true, true);
   healthy(m, 0.05, {.x = kCfg.geofence_radius_m + 1.0});
   m.on_mission(0.1, true, true);
+  EXPECT_EQ(m.check(0.1), Fault::GEOFENCE);
+}
+
+TEST(SafetyMonitor, ACarThatArmedBeforeTheFirstPoseHasAFence)
+{
+  // #614: the node started while the car was armed, before any odometry. The
+  // fence had no centre then, and it never got one.
+  SafetyMonitor m(kCfg, 0.0);
+  m.on_mission(0.0, true, true);
+  m.on_mission(0.1, true, true);
+  healthy(m, 0.15, {.x = 500.0});
+  healthy(m, 0.2, {.x = 500.0 + kCfg.geofence_radius_m - 1.0});
+  m.on_cone_map(0.2, 0.2);
+  EXPECT_EQ(m.check(0.2), Fault::NONE);
+  healthy(m, 0.25, {.x = 500.0 + kCfg.geofence_radius_m + 1.0});
+  EXPECT_EQ(m.check(0.25), Fault::GEOFENCE);
+}
+
+TEST(SafetyMonitor, ADisarmAndAnArmingBetweenTwoChecksCentreANewFence)
+{
+  // #614: OFF and DRIVING both arrived between two ticks. OFF dropped the
+  // fence, and the tick saw no new arming, so the fence stayed off.
+  SafetyMonitor m(kCfg, 0.0);
+  m.on_mission(0.0, true);
+  healthy(m, 0.0);
+  EXPECT_EQ(m.check(0.0), Fault::NONE);
+  healthy(m, 0.05, {.x = 200.0});
+  m.on_mission(0.06, false);
+  m.on_mission(0.07, true);
+  EXPECT_EQ(m.check(0.1), Fault::NONE);
+  healthy(m, 0.15, {.x = 200.0 + kCfg.geofence_radius_m - 1.0});
+  EXPECT_EQ(m.check(0.15), Fault::NONE);
+  healthy(m, 0.2, {.x = 200.0 + kCfg.geofence_radius_m + 1.0});
+  EXPECT_EQ(m.check(0.2), Fault::GEOFENCE);
+}
+
+TEST(SafetyMonitor, TheFenceIgnoresAPoseThatIsNotFinite)
+{
+  SafetyMonitor m(kCfg, 0.0);
+  m.on_mission(0.0, true);
+  feed_odom(m, 0.0, {.x = kNan});
+  EXPECT_EQ(m.check(0.0), Fault::EKF_DIVERGED);
+  healthy(m, 0.05, {.x = 500.0});
+  EXPECT_EQ(m.check(0.05), Fault::NONE);
+  healthy(m, 0.1, {.x = 500.0 + kCfg.geofence_radius_m + 1.0});
   EXPECT_EQ(m.check(0.1), Fault::GEOFENCE);
 }
 
@@ -403,7 +453,6 @@ TEST(SafetyMonitor, ADisarmDropsASampleOutsideTheFenceHeldForTheCheck)
   SafetyMonitor m(kCfg, 0.0);
   m.on_mission(0.0, true);
   healthy(m, 0.0);
-  m.anchor_geofence();
   healthy(m, 0.02, {.x = kCfg.geofence_radius_m + 1.0});
   healthy(m, 0.04, {.x = kCfg.geofence_radius_m - 1.0});
   m.on_mission(0.045, false);
@@ -417,6 +466,7 @@ TEST(SafetyMonitor, ReversingDoesNotTripSteering)
   while (t < 3.0) {
     m.on_lidar(t);
     m.on_command(t, 0.2);
+    m.on_path(t);
     // Backing up: negative forward speed flips the yaw rate's sign.
     const double yaw_rate = -3.0 * std::tan(0.2) / kWheelbase;
     m.on_odom(t, 0.0, 0.0, -3.0, 0.0, yaw_rate, 0.01, 0.01);
@@ -463,22 +513,22 @@ TEST(SafetyMonitor, FaultCodesAreStable)
 {
   // These go on the CAN heartbeat; renumbering breaks the receiver.
   const std::vector<Fault> faults = {
-    Fault::NONE,      Fault::ODOM_STALE,     Fault::EKF_DIVERGED,  Fault::LIDAR_STALE,
-    Fault::GEOFENCE,  Fault::STEER_TRACKING, Fault::CMD_STALE,     Fault::CMD_INVALID,
-    Fault::IMU_STALE, Fault::WHEEL_STALE,    Fault::MISSION_STALE, Fault::PERCEPTION_STALE,
-    Fault::CLOCK_STEP};
+    Fault::NONE,       Fault::ODOM_STALE,     Fault::EKF_DIVERGED,  Fault::LIDAR_STALE,
+    Fault::GEOFENCE,   Fault::STEER_TRACKING, Fault::CMD_STALE,     Fault::CMD_INVALID,
+    Fault::IMU_STALE,  Fault::WHEEL_STALE,    Fault::MISSION_STALE, Fault::PERCEPTION_STALE,
+    Fault::CLOCK_STEP, Fault::PATH_STALE,     Fault::LIDAR_BLIND};
   std::vector<int> values;
   std::vector<std::string_view> names;
   for (const Fault fault : faults) {
     values.push_back(static_cast<int>(fault));
     names.push_back(fault_name(fault));
   }
-  EXPECT_EQ(values, (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}));
+  EXPECT_EQ(values, (std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}));
   EXPECT_EQ(
     names, (std::vector<std::string_view>{
              "NONE", "ODOM_STALE", "EKF_DIVERGED", "LIDAR_STALE", "GEOFENCE", "STEER_TRACKING",
              "CMD_STALE", "CMD_INVALID", "IMU_STALE", "WHEEL_STALE", "MISSION_STALE",
-             "PERCEPTION_STALE", "CLOCK_STEP"}));
+             "PERCEPTION_STALE", "CLOCK_STEP", "PATH_STALE", "LIDAR_BLIND"}));
   // Python lists every member; here a name past the last code would be a
   // fault the list above misses.
   EXPECT_EQ(kFaultNames.size(), faults.size());
@@ -500,6 +550,7 @@ std::optional<double> steer_run(
   while (t <= end + 1e-9) {
     m.on_lidar(t);
     m.on_command(t, commands(t));
+    m.on_path(t);
     // A car that does not turn: the yaw-rate rule would trip, the angle rule must decide.
     m.on_odom(t, 5.0 * t, 0.0, 5.0, 0.0, 0.0, 0.01, 0.01);
     sensors(m, t);
@@ -573,6 +624,7 @@ TEST(SafetyMonitor, LosingTheMeasuredAngleTrips)
     t += 0.02;
     m.on_lidar(t);
     m.on_command(t, 0.0);
+    m.on_path(t);
     m.on_odom(t, 5.0 * t, 0.0, 5.0, 0.0, 0.0, 0.01, 0.01);
     sensors(m, t);
   }
@@ -596,6 +648,7 @@ TEST(SafetyMonitor, AMeasuredAngleThatNeverArrivesTripsByDefault)
   while (t < kCfg.steer_angle_timeout_s + 0.1) {
     m.on_lidar(t);
     m.on_command(t, 0.0);
+    m.on_path(t);
     m.on_odom(t, 0.0, 0.0, 5.0, 0.0, 0.0, 0.01, 0.01);
     sensors(m, t);
     t += 0.02;
@@ -628,6 +681,7 @@ TEST(SafetyMonitor, WithoutARequirementTheYawRateRuleTakesOver)
     while (t < 3.0) {
       m.on_lidar(t);
       m.on_command(t, 0.3);
+      m.on_path(t);
       m.on_odom(t, 0.0, 0.0, 5.0, 0.0, yaw_rate, 0.01, 0.01);
       sensors(m, t, yaw_rate);
       t += 0.05;
@@ -653,6 +707,7 @@ double without(
   while (t <= end + 1e-9) {
     m.on_lidar(t);
     m.on_command(t, 0.0);
+    m.on_path(t);
     m.on_steering(t, 0.0);
     // The EKF predicts on its own timer: odometry stays fresh and finite.
     m.on_odom(t, 5.0 * t, 0.0, 5.0, 0.0, 0.0, 0.01, 0.01);
@@ -749,6 +804,7 @@ TEST(SafetyMonitor, YawRateRuleReadsTheGyroNotTheEstimate)
     while (t < 3.0) {
       m.on_lidar(t);
       m.on_command(t, 0.3);
+      m.on_path(t);
       m.on_odom(t, 0.0, 0.0, 5.0, 0.0, turning, 0.01, 0.01);
       sensors(m, t, c.turning ? turning : 0.0);
       t += 0.05;
@@ -772,6 +828,7 @@ TEST(SafetyMonitor, WithoutAnImuTheYawRateRuleReadsTheOdometry)
     while (t < 3.0) {
       m.on_lidar(t);
       m.on_command(t, 0.3);
+      m.on_path(t);
       m.on_odom(t, 0.0, 0.0, 5.0, 0.0, yaw_rate, 0.01, 0.01);
       m.on_wheels(t);
       t += 0.05;
@@ -790,6 +847,7 @@ TEST(SafetyMonitor, NonFiniteGyroIsNotReadAsASteeringFault)
   while (t < 3.0) {
     m.on_lidar(t);
     m.on_command(t, 0.3);
+    m.on_path(t);
     m.on_odom(t, 0.0, 0.0, 5.0, 0.0, turning, 0.01, 0.01);
     m.on_imu(t, kNan);
     m.on_wheels(t);
@@ -876,6 +934,7 @@ void yaw_tick(SafetyMonitor & m, double t, double gyro)
 {
   m.on_lidar(t);
   m.on_command(t, 0.3);
+  m.on_path(t);
   m.on_odom(t, 0.0, 0.0, 5.0, 0.0, 0.0, 0.01, 0.01);
   m.on_imu(t, gyro);
   m.on_wheels(t);
@@ -943,6 +1002,7 @@ Seen perceive(SafetyMonitor & m, double start, double end, const PerceiveArgs & 
     const double t = round9(start + i * a.dt);
     m.on_mission(t, true, a.driving);
     m.on_command(t, 0.0);
+    m.on_path(t);
     m.on_steering(t, 0.0);
     m.on_odom(t, 5.0 * t, 0.0, 5.0, 0.0, 0.0, 0.01, 0.01);
     sensors(m, t);
@@ -1107,10 +1167,190 @@ TEST(SafetyMonitor, StalePoseRanksAboveAStaleMap)
     m.on_mission(t, true, true);
     m.on_lidar(t);
     m.on_command(t, 0.0);
+    m.on_path(t);
     m.on_steering(t, 0.0);
     sensors(m, t);
   }
   EXPECT_EQ(m.check(t), Fault::ODOM_STALE);
+}
+
+// --- The path, a LiDAR that sees nothing, and limits that are no limits (#614) ---
+
+// What one tick of the stack gets, and what a case changes.
+struct TickArgs
+{
+  std::string_view state = "DRIVING";
+  bool path = true;
+  double delay = 0.0;
+  bool sees = true;
+};
+
+// Feed every stream but the ones that a case stops, and check.
+Fault tick(SafetyMonitor & m, double t, const TickArgs & a = {})
+{
+  m.on_mission(t, a.state == "READY" || a.state == "DRIVING", a.state == "DRIVING");
+  m.on_lidar(t, a.delay, a.sees);
+  m.on_cone_map(t, t);
+  m.on_command(t, 0.0);
+  if (a.path) {
+    m.on_path(t);
+  }
+  m.on_steering(t, 0.0);
+  feed_odom(m, t, {});
+  sensors(m, t);
+  return m.check(t);
+}
+
+constexpr std::array<std::string_view, 4> kTickStates{"OFF", "READY", "DRIVING", "FINISHED"};
+
+TEST(SafetyMonitor, APlannerThatStopsTrips)
+{
+  for (const std::string_view state : kTickStates) {
+    SCOPED_TRACE(state);
+    SafetyMonitor m(kCfg, 0.0);
+    for (int i = 0; i < 101; ++i) {
+      ASSERT_EQ(tick(m, 0.05 * i, {.state = state}), Fault::NONE);
+    }
+    // The last path came at 5.0 s. 0.6 s is two paths missed at 5 Hz.
+    EXPECT_EQ(tick(m, 5.59, {.state = state, .path = false}), Fault::NONE);
+    EXPECT_EQ(tick(m, 5.61, {.state = state, .path = false}), Fault::PATH_STALE);
+    EXPECT_EQ(tick(m, 5.66, {.state = state}), Fault::NONE);
+  }
+}
+
+TEST(SafetyMonitor, APathThatNeverArrivesIsStale)
+{
+  SafetyMonitor m(kCfg, 0.0);
+  EXPECT_EQ(tick(m, 0.59, {.state = "OFF", .path = false}), Fault::NONE);
+  EXPECT_EQ(tick(m, 0.61, {.state = "OFF", .path = false}), Fault::PATH_STALE);
+}
+
+TEST(SafetyMonitor, APathAtTheRateOfThePlannerWithOneLostNeverTrips)
+{
+  SafetyMonitor m(kCfg, 0.0);
+  for (int i = 0; i < 400; ++i) {
+    // 5 Hz, and every tenth path is lost.
+    ASSERT_EQ(tick(m, 0.05 * i, {.path = i % 4 == 0 && i % 40 != 20}), Fault::NONE);
+  }
+}
+
+TEST(SafetyMonitor, ALidarThatSeesNothingTripsAlthoughItsCloudsArrive)
+{
+  // The detector sends its old map with a new stamp for such a cloud, so the
+  // map is fresh here too.
+  for (const std::string_view state : kTickStates) {
+    SCOPED_TRACE(state);
+    SafetyMonitor m(kCfg, 0.0);
+    for (int i = 0; i < 101; ++i) {
+      ASSERT_EQ(tick(m, 0.05 * i, {.state = state}), Fault::NONE);
+    }
+    EXPECT_EQ(tick(m, 5.29, {.state = state, .sees = false}), Fault::NONE);
+    EXPECT_EQ(tick(m, 5.31, {.state = state, .sees = false}), Fault::LIDAR_BLIND);
+    EXPECT_EQ(tick(m, 5.36, {.state = state}), Fault::NONE);
+  }
+}
+
+TEST(SafetyMonitor, ALidarThatNeverSeesAnythingTrips)
+{
+  SafetyMonitor m(kCfg, 0.0);
+  EXPECT_EQ(tick(m, 0.29, {.state = "OFF", .sees = false}), Fault::NONE);
+  EXPECT_EQ(tick(m, 0.31, {.state = "OFF", .sees = false}), Fault::LIDAR_BLIND);
+}
+
+TEST(SafetyMonitor, TwoCloudsWithoutAViewDoNotTrip)
+{
+  SafetyMonitor m(kCfg, 0.0);
+  for (int i = 0; i < 300; ++i) {
+    ASSERT_EQ(tick(m, 0.1 * i, {.sees = i % 10 != 4 && i % 10 != 5}), Fault::NONE);
+  }
+}
+
+TEST(SafetyMonitor, ABlindLidarIsIgnoredWithItsCheckOff)
+{
+  SafetyMonitor m(kNoLidarCfg, 0.0);
+  for (int i = 0; i < 20; ++i) {
+    ASSERT_EQ(tick(m, 0.1 * i, {.sees = false}), Fault::NONE);
+  }
+}
+
+TEST(SafetyMonitor, ACloudFarFromItsStampIsNotFresh)
+{
+  const std::vector<std::pair<double, bool>> cases = {
+    {0.0, true},    {0.499, true},   {0.501, false}, {2.0, false}, {9.0, false},
+    {-0.499, true}, {-0.501, false}, {kNan, false},  {kInf, false}};
+  for (const auto & [delay, fresh] : cases) {
+    SCOPED_TRACE(delay);
+    SafetyMonitor m(kCfg, 0.0);
+    EXPECT_EQ(tick(m, 0.0), Fault::NONE);
+    std::vector<Fault> faults;
+    for (int i = 1; i < 6; ++i) {
+      faults.push_back(tick(m, 0.1 * i, {.delay = delay}));
+    }
+    const Fault late = fresh ? Fault::NONE : Fault::LIDAR_STALE;
+    EXPECT_EQ(faults[1], Fault::NONE);
+    EXPECT_EQ(faults[3], late);
+    EXPECT_EQ(faults[4], late);
+  }
+}
+
+TEST(SafetyMonitor, ALimitThatWouldTurnItsCheckOffIsRefused)
+{
+  // Every comparison with NaN is false, so such a check never trips.
+  struct Limit
+  {
+    std::string name;
+    double SafetyConfig::*field;
+    bool zero = false;
+    bool infinite = false;
+  };
+  const std::vector<Limit> limits = {
+    {.name = "wheelbase_m", .field = &SafetyConfig::wheelbase_m},
+    {.name = "max_speed_mps", .field = &SafetyConfig::max_speed_mps},
+    {.name = "lidar_timeout_s", .field = &SafetyConfig::lidar_timeout_s},
+    {.name = "perception_timeout_s", .field = &SafetyConfig::perception_timeout_s},
+    {.name = "odom_timeout_s", .field = &SafetyConfig::odom_timeout_s},
+    {.name = "imu_timeout_s", .field = &SafetyConfig::imu_timeout_s},
+    {.name = "wheel_timeout_s", .field = &SafetyConfig::wheel_timeout_s},
+    {.name = "mission_timeout_s", .field = &SafetyConfig::mission_timeout_s},
+    {.name = "cmd_timeout_s", .field = &SafetyConfig::cmd_timeout_s},
+    {.name = "path_timeout_s", .field = &SafetyConfig::path_timeout_s},
+    {.name = "max_position_std_m", .field = &SafetyConfig::max_position_std_m, .zero = true},
+    {.name = "max_speed_factor", .field = &SafetyConfig::max_speed_factor},
+    {.name = "geofence_radius_m", .field = &SafetyConfig::geofence_radius_m},
+    {.name = "max_steer_rate_rad_s",
+     .field = &SafetyConfig::max_steer_rate_rad_s,
+     .infinite = true},
+    {.name = "max_steer_rad", .field = &SafetyConfig::max_steer_rad, .infinite = true},
+    {.name = "steer_angle_tol_rad", .field = &SafetyConfig::steer_angle_tol_rad, .zero = true},
+    {.name = "steer_angle_window_s", .field = &SafetyConfig::steer_angle_window_s, .zero = true},
+    {.name = "steer_angle_timeout_s", .field = &SafetyConfig::steer_angle_timeout_s},
+    {.name = "steer_min_speed_mps", .field = &SafetyConfig::steer_min_speed_mps, .zero = true},
+    {.name = "steer_yaw_rate_tol", .field = &SafetyConfig::steer_yaw_rate_tol, .zero = true},
+    {.name = "steer_rel_tol", .field = &SafetyConfig::steer_rel_tol, .zero = true},
+    {.name = "steer_window_s", .field = &SafetyConfig::steer_window_s, .zero = true}};
+  const auto monitor = [](const Limit & limit, double value) {
+    SafetyConfig config = kCfg;
+    config.*limit.field = value;
+    return SafetyMonitor(config, 0.0);
+  };
+  for (const Limit & limit : limits) {
+    SCOPED_TRACE(limit.name);
+    std::vector<double> refused{kNan, -kInf, -0.1};
+    std::vector<double> allowed{0.1, 1e6};
+    (limit.infinite ? allowed : refused).push_back(kInf);
+    (limit.zero ? allowed : refused).push_back(0.0);
+    for (const double value : refused) {
+      try {
+        monitor(limit, value);
+        ADD_FAILURE() << "accepted " << value;
+      } catch (const std::invalid_argument & error) {
+        EXPECT_EQ(std::string(error.what()).rfind(limit.name + " must be", 0), 0U) << error.what();
+      }
+    }
+    for (const double value : allowed) {
+      EXPECT_NO_THROW(monitor(limit, value)) << value;
+    }
+  }
 }
 
 // --- Priority, limits and the steering windows ---
@@ -1128,7 +1368,6 @@ TEST(SafetyMonitor, TheChecksRankInOneFixedOrder)
   const double outside = kCfg.geofence_radius_m + 1.0;
   m.on_mission(0.0, true, true);
   feed_odom(m, 0.0, {});
-  m.anchor_geofence();
   feed_odom(m, 0.1, {.x = outside});
   feed_odom(m, 0.1, {.x = kNan});
   m.on_command(0.1, kInf);
@@ -1147,14 +1386,18 @@ TEST(SafetyMonitor, TheChecksRankInOneFixedOrder)
   expect(Fault::CMD_INVALID);
   m.on_command(10.0, 0.0);
   expect(Fault::LIDAR_STALE);
+  m.on_lidar(10.0, 0.0, /*sees=*/false);
+  expect(Fault::LIDAR_BLIND);
   m.on_lidar(10.0);
   expect(Fault::PERCEPTION_STALE);
   // The map check ends with DRIVING and comes back with it.
   m.on_mission(10.0, true, false);
-  expect(Fault::GEOFENCE);
+  expect(Fault::PATH_STALE);
   m.on_mission(10.0, true, true);
   expect(Fault::PERCEPTION_STALE);
   m.on_cone_map(10.0, 10.0);
+  expect(Fault::PATH_STALE);
+  m.on_path(10.0);
   expect(Fault::GEOFENCE);
   feed_odom(m, 10.0, {});
   expect(Fault::STEER_TRACKING);
@@ -1261,6 +1504,7 @@ Fault steer_ticks(SafetyMonitor & m, const SteeringRule & rule, double & t, int 
     t += rule.window / 10.0;
     m.on_lidar(t);
     m.on_command(t, 0.3);
+    m.on_path(t);
     feed_odom(m, t, {});
     m.on_wheels(t);
     m.on_imu(t, follows || rule.measured ? turning : 0.0);
@@ -1334,6 +1578,7 @@ TEST(SafetyMonitor, TheYawRateBandIsTheWiderOfItsTwoTolerances)
       t += 0.05;
       m.on_lidar(t);
       m.on_command(t, c.command);
+      m.on_path(t);
       feed_odom(m, t, {.vx = c.speed});
       sensors(m, t, yaw_rate);
     }

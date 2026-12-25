@@ -148,8 +148,8 @@ def _fault_remaps(fault: str, use_ekf: bool, configs: dict) -> dict:
     return {
         'odom_nan': {odom_owner: odom_raw},
         'odom_spike': {odom_owner: odom_raw},
-        'lidar_drop': {cloud_owner: [
-            ('/lhr/lidar/points', '/lhr/lidar/points_raw')]},
+        **dict.fromkeys(('lidar_drop', 'lidar_blind', 'lidar_old'), {cloud_owner: [
+            ('/lhr/lidar/points', '/lhr/lidar/points_raw')]}),
         # Gazebo's physics IMU comes over the bridge; inertial_sim makes the
         # wheel speeds from truth.
         'imu_drop': {'ros_gz_bridge': [('/lhr/imu/data', '/lhr/imu/data_raw')]},
@@ -160,6 +160,29 @@ def _fault_remaps(fault: str, use_ekf: bool, configs: dict) -> dict:
         'steer_freeze': {'joint_cmd_adapter': [
             ('/lhr/vehicle/cmd', '/lhr/vehicle/cmd_actuated')]},
     }.get(fault, {})
+
+
+def _phone_estop_on(configs: dict) -> bool:
+    """
+    Return whether phone_estop:=true, after a check that it can work.
+
+    A wrong combination fails the launch. A phone e-stop that cannot stop the
+    car, or a car that starts without a Go from the phone, would look correct.
+    """
+    if configs.get('phone_estop', 'false').lower() != 'true':
+        return False
+    if configs.get('safety', 'false').lower() != 'true':
+        raise RuntimeError('phone_estop:=true stops the car through the safety heartbeat, '
+                           'so it needs safety:=true')
+    if configs.get('auto_go', 'true').lower() != 'false':
+        raise RuntimeError('phone_estop:=true takes Go from the phone, so it needs auto_go:=false')
+    if configs.get('phone_estop_max_age_ms', '0') == '0':
+        raise RuntimeError('phone_estop:=true needs phone_estop_max_age_ms:=<ms>. '
+                           '#200 picks it for the car, so there is no default')
+    if not os.path.isfile(configs.get('phone_estop_keys', '')):
+        raise RuntimeError('phone_estop:=true needs phone_estop_keys:=<key list file>. '
+                           'phone_estop_sender new-key makes one')
+    return True
 
 
 def _launch_setup(context: LaunchContext):
@@ -733,6 +756,7 @@ def _launch_setup(context: LaunchContext):
 
     # ----- Mission manager -----
     safety_on = context.launch_configurations.get('safety', 'false').lower() == 'true'
+    phone_estop = _phone_estop_on(context.launch_configurations)
     # Both perception branches share this node.
     mission_mgr = Node(
         package='lhr_mission_manager',
@@ -742,7 +766,11 @@ def _launch_setup(context: LaunchContext):
             'mission': mission,
             'auto_go': ParameterValue(
                 LaunchConfiguration('auto_go'), value_type=bool),
-            'ready_hold_sec': _float('ready_hold_sec'),
+            # With the phone, its checker counts the 5 s in READY, in real
+            # time. A second count in sim time would drop the Go that the
+            # checker accepted when the simulation is slow, and the checker
+            # then stops the car with GO_UNUSED.
+            'ready_hold_sec': 0.0 if phone_estop else _float('ready_hold_sec'),
             'autocross_finish_m': _float('autocross_finish_m'),
             'keep_lapping': ParameterValue(
                 LaunchConfiguration('keep_lapping'), value_type=bool),
@@ -757,6 +785,26 @@ def _launch_setup(context: LaunchContext):
 
     # ----- Safety monitor -----
     safety_nodes = []
+    if phone_estop:
+        # Sim only (#396). This node passes safety_node's heartbeat on.
+        safety_nodes.append(Node(
+            package='lhr_gazebo',
+            executable='phone_estop',
+            name='phone_estop',
+            parameters=[{
+                'port': ParameterValue(LaunchConfiguration('phone_estop_port'), value_type=int),
+                'max_age_ms': ParameterValue(
+                    LaunchConfiguration('phone_estop_max_age_ms'), value_type=int),
+                'settle_ms': ParameterValue(
+                    LaunchConfiguration('phone_estop_settle_ms'), value_type=int),
+                'key_list': ParameterValue(
+                    LaunchConfiguration('phone_estop_keys'), value_type=str),
+                'log_path': ParameterValue(
+                    LaunchConfiguration('phone_estop_log'), value_type=str),
+                # No use_sim_time: the phone link lives in real time.
+            }],
+            output='screen',
+        ))
     if safety_on:
         safety_nodes.append(Node(
             package='lhr_safety',
@@ -784,6 +832,7 @@ def _launch_setup(context: LaunchContext):
                 'wheel_timeout_s': _float('safety_wheel_timeout_s'),
                 'mission_timeout_s': _float('safety_mission_timeout_s'),
                 'cmd_timeout_s': _float('safety_cmd_timeout_s'),
+                'path_timeout_s': _float('safety_path_timeout_s'),
                 'max_position_std_m': _float('safety_max_position_std_m'),
                 'max_speed_factor': _float('safety_max_speed_factor'),
                 'geofence_radius_m': _float('safety_geofence_radius_m'),
@@ -796,6 +845,8 @@ def _launch_setup(context: LaunchContext):
                 'steer_window_s': _float('safety_steer_window_s'),
                 'use_sim_time': True,
             }],
+            remappings=([('/lhr/safety/heartbeat', '/lhr/safety/heartbeat_raw')]
+                        if phone_estop else []),
             output='screen',
         ))
 
@@ -1153,6 +1204,7 @@ def generate_launch_description():
         DeclareLaunchArgument('safety_wheel_timeout_s', default_value='0.25'),
         DeclareLaunchArgument('safety_mission_timeout_s', default_value='0.5'),
         DeclareLaunchArgument('safety_cmd_timeout_s', default_value='0.25'),
+        DeclareLaunchArgument('safety_path_timeout_s', default_value='0.6'),
         DeclareLaunchArgument('safety_max_position_std_m', default_value='0.0'),
         DeclareLaunchArgument('safety_max_speed_factor', default_value='1.5'),
         DeclareLaunchArgument('safety_geofence_radius_m', default_value='300.0'),
@@ -1163,6 +1215,22 @@ def generate_launch_description():
         DeclareLaunchArgument('safety_steer_yaw_rate_tol', default_value='0.15'),
         DeclareLaunchArgument('safety_steer_rel_tol', default_value='0.5'),
         DeclareLaunchArgument('safety_steer_window_s', default_value='1.0'),
+        # Phone e-stop on localhost, for tests of the message format (#396).
+        DeclareLaunchArgument(
+            'phone_estop', default_value='false', choices=['true', 'false'],
+            description='Run the phone e-stop checker. Needs safety:=true auto_go:=false'),
+        DeclareLaunchArgument(
+            'phone_estop_max_age_ms', default_value='0',
+            description='Age limit of the phone link. 0 = not set, and the launch refuses it'),
+        DeclareLaunchArgument('phone_estop_keys', default_value='',
+                              description='Key list file with the public keys of the phones'),
+        DeclareLaunchArgument('phone_estop_port', default_value='47396',
+                              description='UDP port on 127.0.0.1'),
+        DeclareLaunchArgument(
+            'phone_estop_settle_ms', default_value='2000',
+            description='How long the phone link must be fresh before an Arm'),
+        DeclareLaunchArgument('phone_estop_log', default_value='',
+                              description='Write the checker log here, as JSON lines'),
         # ----- Build all nodes via OpaqueFunction -----
         OpaqueFunction(function=_launch_setup),
     ])

@@ -93,6 +93,7 @@ def _tick(monitor, t, state):
     """Every stream fresh; state is what the manager last said (None: it said nothing)."""
     monitor.on_lidar(t)
     monitor.on_command(t, 0.0)
+    monitor.on_path(t)
     monitor.on_steering(t, 0.0)
     monitor.on_odom(t, 5.0 * t, 0.0, 5.0, 0.0, 0.0, 0.01, 0.01)
     monitor.on_imu(t, 0.0)
