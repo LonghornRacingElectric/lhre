@@ -356,6 +356,9 @@ class JobsTest(unittest.TestCase):
         self.assertIn("needs.changes.outputs.ios != 'false'", app)
         self.assertRegex(app, r"(?m)^    timeout-minutes: \d+$")
         self.assertLess(app.index("ESTOP_PYTHON="), app.index("swift test"))
+        # The screen tests depend on the speed of the Mac, so they must not gate.
+        self.assertIn("xcodebuild build-for-testing", app)
+        self.assertNotIn("xcodebuild test", app)
 
     def test_telemetry_stack_tests_run_exactly_when_telemetry_runs(self):
         # The Docker tests moved out of the Telemetry job so the two run side

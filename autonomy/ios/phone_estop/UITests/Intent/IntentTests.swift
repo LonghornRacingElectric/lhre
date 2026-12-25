@@ -45,7 +45,8 @@ final class IntentTests: AppTestCase {
         XCTAssertFalse(isConfirmed)
         bevo.setAnswers(true)
         let state = bevo.change { $0.stopCar(.linkLost); return $0.epoch }
-        sleep(1)
+        let end = Date.now + 10
+        while bevo.change({ $0.epoch }) == state, Date.now < end { sleep(0.05) }
         XCTAssertGreaterThan(bevo.change { $0.epoch }, state, "no STOP after the intent")
     }
 

@@ -892,26 +892,25 @@ jobs:
         run: colcon test-result --verbose
 
   # The phone e-stop app, on a Mac: Linux cannot build an iOS app. The screen
-  # tests run in the simulator, which has no Secure Enclave, no cellular and
-  # no Action Button. Those need a real iPhone
-  # (autonomy/ios/phone_estop/README.md#not-tested).
+  # tests need the simulator. They are slow and depend on the speed of the Mac,
+  # so phone-estop-screens.yml runs them and they gate no merge. This job only
+  # compiles them.
   #
   # xcode-27 is GitHub's standard Mac runner with Xcode 27. It is free for a
   # public repo. The Xcode version is pinned, because the default one moves
-  # with the image, and a simulator goes with its Xcode.
+  # with the image.
   phone-estop-app:
     name: Phone e-stop app (iOS)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.ios != 'false' }}
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
         working-directory: autonomy/ios/phone_estop
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      SIMULATOR: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
     steps:
       - uses: actions/checkout@v7
 
@@ -939,21 +938,11 @@ jobs:
             -configuration Release -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Test the app in the simulator
-        id: app
+      - name: Build the screen tests
         if: ${{ !cancelled() }}
         run: |
-          xcodebuild test -project PhoneEstop.xcodeproj -scheme PhoneEstop \
-            -destination "$SIMULATOR" -resultBundlePath "$RUNNER_TEMP/PhoneEstop.xcresult"
-
-      # Has a picture of the screen at each failure. Open it in Xcode.
-      - name: Upload the results of a failed test
-        if: ${{ failure() && steps.app.outcome == 'failure' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: phone-estop-app-results
-          path: ${{ runner.temp }}/PhoneEstop.xcresult
-          retention-days: 7
+          xcodebuild build-for-testing -quiet -project PhoneEstop.xcodeproj -scheme PhoneEstop \
+            -destination 'generic/platform=iOS Simulator'
 
   bevo:
     name: BEVO Pi binaries

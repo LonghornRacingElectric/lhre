@@ -22,9 +22,10 @@ nothing here. Do not add `BUILD.bazel` files.
   ([runbook](../tools/ci/hil/README.md)). [ros2/README.md](ros2/README.md#tests-and-ci) lists the lint
   rules that the job enforces. Run them locally before you push, if you can.
 - The iPhone app in `ios/` is not part of the ROS 2 workspace. The CI job
-  `Phone e-stop app (iOS)` tests it on a Mac. It also runs when you change
-  `lhr_phone_estop`, because the app's tests run that package
-  ([app README](ios/phone_estop/README.md#test-it)). When you add a fault to
+  `Phone e-stop app (iOS)` builds it on a Mac and tests its logic. It also runs
+  when you change `lhr_phone_estop`, because the app's tests run that package
+  ([app README](ios/phone_estop/README.md#test-it)). The screen tests run in
+  their own workflow, which gates no merge. Look at a red run of it. When you add a fault to
   `lhr_safety`, add its sentence to `Screen.faults` in the app.
 - From the repo root, `tools/check/check.sh autonomy` runs the docs
   checks and the switched-off test scan. The repo's ruff and shellcheck

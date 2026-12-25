@@ -99,15 +99,24 @@ for this public repo. The job does these steps:
    this job too. So does a change to the list of faults in `lhr_safety`,
    because the app must have a sentence for each fault.
 2. It builds the app for a phone, with no signing.
-3. It runs the screen tests in the simulator. If one fails, the run keeps
-   the result bundle for 7 days. It has a picture of each failure.
+3. It builds the screen tests, but does not run them.
 
-`ci.yml` pins the Xcode version and the simulator. The runner image
-removes old Xcode versions. If the job says that Xcode or the simulator is
-missing, read the [image's list](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
-and move both pins together.
+The workflow `phone-estop-screens.yml` runs the screen tests in the
+simulator, when a PR changes the app or when a person starts it. It takes
+about 30 minutes and **gates no merge**. GitHub's Mac is slow, and the tests
+need answers within seconds. In two runs on 2026-12-25, different tests
+failed there, and all of them passed on a faster Mac. So a failed test runs
+again, at most three times in total. If the run is still red, look at the
+failed test before you merge. The run keeps the result bundle for 7 days,
+with a picture of each failure. To be sure, run the tests
+[on your own Mac](../../autonomy/ios/phone_estop/README.md#test-it).
 
-The job does not install the app on a phone, sign it or send it to
+Both workflows pin the Xcode version, and the second one also pins the
+simulator. The runner image removes old Xcode versions. If a job says that
+Xcode or the simulator is missing, read the [image's list](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
+and move all pins together.
+
+No job installs the app on a phone, sign it or send it to
 TestFlight.
 
 ## `init_bobsim.sh`: fetch BobSim in CI

@@ -222,12 +222,15 @@ value for the car.
 
 ## Test it
 
-The CI job `Phone e-stop app (iOS)` runs the tests below on a Mac, and builds the
+The CI job `Phone e-stop app (iOS)` runs the logic tests on a Mac, and builds the
 app for a phone. It runs when a PR changes this folder,
 [`lhr_phone_estop`](../../ros2/src/lhr_phone_estop/README.md) or the list of faults
-in `lhr_safety`
-([tools/ci](../../../tools/ci/README.md#the-phone-e-stop-app-job)). CI has no real
-iPhone. To run the tests on your Mac:
+in `lhr_safety`. The workflow `Phone e-stop app screens` runs the UI tests in the
+simulator when a PR changes this folder. It does not stop a merge, because a slow Mac
+can make a test fail
+([tools/ci](../../../tools/ci/README.md#the-phone-e-stop-app-job)). So run the UI
+tests on your own Mac before you give a new version to an operator. CI has no real
+iPhone. To run all tests on your Mac:
 
 ```bash
 cd EstopCore
