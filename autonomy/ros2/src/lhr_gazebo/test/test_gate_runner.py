@@ -524,7 +524,9 @@ python3() {
 }
 """
     path, marker, here = RUNNERS['faults']
-    script = path.read_text().replace(HERE_LINE, f'HERE="{here}"').replace(marker, stubs + marker, 1)
+    script = path.read_text().replace(HERE_LINE, f'HERE="{here}"')
+    assert marker in script
+    script = script.replace(marker, stubs + marker, 1)
     env = runner_env(tmp_path, CASES='', CLEAN_SEEDS='1 2', ROS_DOMAIN_ID='74')
     result = subprocess.run(['bash', '-c', script], env=env, text=True, capture_output=True,
                             timeout=20, check=False)
