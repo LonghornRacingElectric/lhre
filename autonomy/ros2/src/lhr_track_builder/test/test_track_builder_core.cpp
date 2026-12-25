@@ -418,7 +418,12 @@ TEST(Beam, TakesANormalPathOverABridgedOne)
   setup.config.beam_depth = 2;
   auto builder = make_builder(setup);
   Points points{{0.0, 0.0}, {2.0, 0.0}, {1.0, 1.4}, {2.0, 3.5}, {6.5, 0.0}};
-  PairList pairs(points.size(), pair({0.0, 1.0}, false, true));
+  // Each pair faces the path through points 0, 2 and 3, which turns left.
+  PairList pairs;
+  for (const double turn_deg : {0.0, 0.0, 30.0, 60.0, 0.0}) {
+    pairs.emplace_back(
+      pair({-std::sin(radians(turn_deg)), std::cos(radians(turn_deg))}, false, false));
+  }
   const Points expected{points[0], points[2], points[3]};
   EXPECT_EQ(builder.fixed_width_beam_search(points, 0, std::nullopt), expected);
   EXPECT_EQ(builder.fixed_width_beam_search(points, 0, Pairs{pairs}), expected);

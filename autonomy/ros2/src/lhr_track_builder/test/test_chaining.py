@@ -474,7 +474,9 @@ def test_beam_takes_a_normal_path_over_a_bridged_one():
     """A branch that needs a fallback never beats one that steps normally."""
     builder = make_builder(beam_depth=2)
     points = [(0.0, 0.0), (2.0, 0.0), (1.0, 1.4), (2.0, 3.5), (6.5, 0.0)]
-    pairs = [ConePair((0.0, 1.0), False, True)] * len(points)
+    # Each pair faces the path through points 0, 2 and 3, which turns left.
+    pairs = [ConePair((-math.sin(turn), math.cos(turn)), False, False)
+             for turn in map(math.radians, (0.0, 0.0, 30.0, 60.0, 0.0))]
     expected = [points[0], points[2], points[3]]
     assert builder.fixed_width_beam_search(points, 0) == expected
     assert builder.fixed_width_beam_search(points, 0, pairs) == expected
