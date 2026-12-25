@@ -34,7 +34,7 @@ NODES = {
 }
 
 # Argument -> (command-line text, value the node must see). Each differs from
-# both the launch default and the node's own, and every double is written as
+# both the launch default and the node's own (auto_go cannot), and every double is written as
 # a whole number: untyped, "8" arrived as an INTEGER and killed the node (#130).
 OVERRIDES = {
     'lookahead_dist': ('6', 6.0),
@@ -211,7 +211,10 @@ def test_overrides_start_the_node_with_their_types(monkeypatch, exe):
     reached = _start(node_class, params, args)
     for arg in args:
         want = OVERRIDES[arg][1]
-        assert defaults[arg] != want, f'{arg} override is the node default'
+        # auto_go is on in the launch and off in the node, so no value differs
+        # from both. test_mission_launch.py shows that it arrives.
+        if arg != 'auto_go':
+            assert defaults[arg] != want, f'{arg} override is the node default'
         assert reached[arg] == want, arg
         assert type(reached[arg]) is type(want), arg
 

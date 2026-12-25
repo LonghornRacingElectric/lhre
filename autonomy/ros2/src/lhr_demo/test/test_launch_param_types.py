@@ -36,7 +36,7 @@ NODES = {
 }
 
 # Argument -> (command-line text, value the node must see). Each differs from
-# both the launch default and the node's own, and every double is written as
+# both the launch default and the node's own (auto_go cannot), and every double is written as
 # a whole number: untyped, "8" arrived as an INTEGER and killed the node (#130).
 OVERRIDES = {
     'seed': ('7', 7),
@@ -225,9 +225,20 @@ def test_overrides_start_the_node_with_their_types(exe):
         reached = _start(node_class, params, args)
         for arg in args:
             want = OVERRIDES[arg][1]
-            assert defaults[arg] != want, f'{arg} override is the node default'
+            # auto_go is on in the launch and off in the node, so no value
+            # differs from both. The next test shows that it arrives.
+            if arg != 'auto_go':
+                assert defaults[arg] != want, f'{arg} override is the node default'
             assert reached[arg] == want, arg
             assert type(reached[arg]) is type(want), arg
+
+
+def test_the_launch_starts_with_no_go_and_the_node_alone_does_not():
+    # A car launch file that forgets auto_go must wait for a person's go.
+    context, nodes = _launch()
+    (params,) = _evaluate(context, nodes, 'mission_manager_cpp')
+    assert _start('lhr_mission_manager', params, ['auto_go']) == {'auto_go': True}
+    assert _start('lhr_mission_manager', {}, ['auto_go']) == {'auto_go': False}
 
 
 def test_pursuit_waits_for_the_mission_manager():
