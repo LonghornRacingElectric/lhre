@@ -673,6 +673,14 @@ jobs:
             ../testing/2026-12-05-orin-headroom/test_report.py \
             ../testing/2026-12-23-orin-cpp-stack/test_reports.py
 
+      # The image has no JavaScript, and Foxglove runs these scripts as such.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Test Foxglove layout scripts
+        run: node --test foxglove/*.test.mjs
+
       - name: Report test results
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         run: |
