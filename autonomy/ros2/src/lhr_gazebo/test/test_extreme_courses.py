@@ -114,9 +114,9 @@ def test_gate_plans_all_cases_and_keeps_matching_baselines(tmp_path):
         row = scorer.score(str(tmp_path/'missing'), expected[1])
         assert row['event'] == 'autocross'
         assert row['track_style'] == name
-        row.update(outcome='lap', stop_dist_m=1., finished=True, max_v_after_stop=0.,
-                   max_cte=0., max_pos_error=0., off_track_count='0', cones_hit='0',
-                   lap_time_s=100.)
+        row.update(outcome='lap', ready_s=5., still_s=3., stop_dist_m=1., finished=True,
+                   max_v_after_stop=0., max_cte=0., max_pos_error=0., off_track_count='0',
+                   cones_hit='0', lap_time_s=100.)
         scorer.judge(row, {(name, '1'): 100., ('autocross', '1'): 10.})
         assert row['passed']
     # Every named planned row must fail if a campaign never actually ran it.

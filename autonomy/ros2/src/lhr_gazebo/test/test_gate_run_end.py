@@ -157,7 +157,7 @@ def judged(event, outcome, **result):
     row = {'id': f'{event}_r1', 'event': event, 'track_style': event, 'seed': '',
            'outcome': outcome, 'lap_time_s': '30', 'reference_lap_s': '30', 'max_cte': '0.1',
            'max_pos_error': '0.1', 'off_track_count': '0', 'cones_hit': '1',
-           'early_exits': '', 'end': 'metrics', **result}
+           'early_exits': '', 'end': 'metrics', 'ready_s': 5., 'still_s': 3., **result}
     gate.judge(row, {})
     return row
 
@@ -188,7 +188,7 @@ def test_an_n_a_never_passes_a_run(monkeypatch):
 
 
 def campaign(tmp_path, outcome, reason, end):
-    """Write one autocross run folder as run_gate.sh leaves it, without a bag."""
+    """Write one autocross run folder as run_gate.sh leaves it, without a bag (so no start)."""
     run = tmp_path / 'runs' / 'autocross_s1_r1'
     run.mkdir(parents=True)
     with open(run / 'metrics.csv', 'w', newline='') as f:
@@ -219,7 +219,7 @@ def test_the_summary_leads_with_the_invalidation_not_a_missing_stop(tmp_path):
     assert not [line for line in summary if 'never stopped' in line]
     failures = summary[summary.index('## Failures') + 2:]
     assert failures == [
-        '- autocross_s1_r1: invalid lap (cone_contact), fails completes, cones, lap_time']
+        '- autocross_s1_r1: invalid lap (cone_contact), fails completes, start, cones, lap_time']
 
 
 def test_a_run_that_never_stopped_still_says_so(tmp_path):
@@ -230,7 +230,7 @@ def test_a_run_that_never_stopped_still_says_so(tmp_path):
     table = next(line for line in summary if line.startswith('| autocross_s1_r1 |'))
     assert '| never stopped (FAIL) |' in table
     failures = summary[summary.index('## Failures') + 2:]
-    assert failures == ['- autocross_s1_r1: completes, stops, cones, lap_time']
+    assert failures == ['- autocross_s1_r1: completes, start, stops, cones, lap_time']
 
 
 # --- analyze_run.py ---
