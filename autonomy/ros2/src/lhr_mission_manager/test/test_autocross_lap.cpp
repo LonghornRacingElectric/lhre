@@ -476,5 +476,353 @@ TEST(AutocrossLap, ALapDrivenBackwardsNeverFinishes)
   EXPECT_LT(lap.travel(), -AutocrossLap::kMaxTravelM);
 }
 
+// ----- The cones of the start -----
+
+using Cones = std::vector<StartCones::Point>;
+
+// The four large cones before and after the line of a start at a pose.
+void add_line(Cones & cones, const Pose & at)
+{
+  for (const double x : {5.0, 7.0}) {
+    for (const double y : {-2.8, 2.8}) {
+      const double c = std::cos(at.yaw);
+      const double s = std::sin(at.yaw);
+      cones.push_back({at.x + c * x - s * y, at.y + s * x + c * y});
+    }
+  }
+}
+
+// A cone on each side of the lap for each 4 m.
+Cones rows(const std::vector<Piece> & pieces)
+{
+  const auto lap = course(pieces);
+  Cones cones;
+  for (std::size_t i = 20; i < lap.size(); i += static_cast<std::size_t>(4.0 / kStepM)) {
+    for (const double y : {-1.8, 1.8}) {
+      cones.push_back({lap[i].x - y * std::sin(lap[i].yaw), lap[i].y + y * std::cos(lap[i].yaw)});
+    }
+  }
+  return cones;
+}
+
+Cones with_line(const std::vector<Piece> & pieces)
+{
+  auto cones = rows(pieces);
+  add_line(cones, {});
+  return cones;
+}
+
+// The fresh cones of the map at a true pose, in the frame of the estimate. The
+// map keeps the cones that the car passed.
+Cones map_from(const Cones & world, const Pose & truth, const Pose & estimate)
+{
+  Cones map;
+  for (const auto & cone : world) {
+    const Pose seen = to_layout({cone[0], cone[1], 0.0}, truth);
+    if (std::hypot(seen.x, seen.y) < 20.0) {
+      const double c = std::cos(estimate.yaw);
+      const double s = std::sin(estimate.yaw);
+      map.push_back({estimate.x + c * seen.x - s * seen.y, estimate.y + s * seen.x + c * seen.y});
+    }
+  }
+  return map;
+}
+
+struct Seen
+{
+  std::size_t from = 0;  // the poses with a cone map after the first 20 m
+  std::size_t to = std::numeric_limits<std::size_t>::max();
+  std::size_t learn_from = 0;  // the first pose with a cone map
+  double shake = 0.0;          // each second map is this far ahead
+};
+
+// Two laps with a cone map at 10 Hz, as the core gets them.
+Finish drive(
+  AutocrossLap & lap, const std::vector<Pose> & truth, const std::vector<Pose> & estimate,
+  const Cones & world, const Seen & end = {})
+{
+  const auto learned = static_cast<std::size_t>(20.0 / kStepM);
+  for (std::size_t i = 0; i < truth.size(); ++i) {
+    if (const auto done = lap.update(estimate[i])) {
+      return {done, i, lap.travel()};
+    }
+    if (i % 5 == 0 && i >= end.learn_from && (i < learned || (i >= end.from && i <= end.to))) {
+      Pose from = truth[i];
+      if (i >= learned && i % 10 == 0) {
+        from.x += end.shake;
+      }
+      lap.see(map_from(world, from, estimate[i]));
+    }
+  }
+  return {};
+}
+
+// 183 m and 497 m.
+const std::vector<std::vector<Piece>> & lengths()
+{
+  static const std::vector<std::vector<Piece>> kCourses = {stadium(60.0, 10.0), longest()};
+  return kCourses;
+}
+
+std::size_t index_at(const std::vector<Piece> & pieces, double past_start_m)
+{
+  return static_cast<std::size_t>(std::lround((length(pieces) + past_start_m) / kStepM));
+}
+
+TEST(AutocrossLapCones, PutADriftedFinishBack)
+{
+  double worst_without = 0.0;
+  for (const auto & pieces : lengths()) {
+    const auto truth = laps(pieces, 2);
+    for (const double bias : {-0.005, -0.002, 0.0, 0.002, 0.005}) {
+      for (const double scale : {0.98, 1.0, 1.02}) {
+        SCOPED_TRACE(
+          testing::Message() << length(pieces) << " m, bias " << bias << ", scale " << scale);
+        const auto estimate = dead_reckoned(truth, bias, scale);
+        AutocrossLap lap;
+        const auto finish = drive(lap, truth, estimate, with_line(pieces));
+        ASSERT_EQ(finish.end, End::FINISH);
+        EXPECT_NEAR(past_start(finish, pieces), kAutocrossFinishM, 1.0);
+        EXPECT_TRUE(lap.correction());
+        const auto without = drive(estimate);
+        worst_without = std::max(
+          worst_without, without.end == End::FINISH
+                           ? std::abs(past_start(without, pieces) - kAutocrossFinishM)
+                           : AutocrossLap::kMaxTravelM);
+      }
+    }
+  }
+  // The odometry alone finds no finish on one of them, or this showed nothing.
+  EXPECT_EQ(worst_without, AutocrossLap::kMaxTravelM);
+}
+
+TEST(AutocrossLapCones, AMissingOrAFalseConeAtTheLineIsNoProblem)
+{
+  const auto pieces = longest();
+  const auto truth = laps(pieces, 2);
+  const auto estimate = dead_reckoned(truth, 0.004, 1.0);
+  for (const bool missing : {true, false}) {
+    auto world = with_line(pieces);
+    if (missing) {
+      world.pop_back();
+    } else {
+      world.push_back({6.0, 3.8});
+    }
+    AutocrossLap lap;
+    const auto finish = drive(lap, truth, estimate, world);
+    EXPECT_EQ(finish.end, End::FINISH);
+    EXPECT_NEAR(past_start(finish, pieces), kAutocrossFinishM, 1.0);
+  }
+}
+
+TEST(AutocrossLapCones, NoConesIsTheFinishOfTheOdometry)
+{
+  const auto pieces = longest();
+  const auto truth = laps(pieces, 2);
+  for (const double bias : {0.0, 0.002}) {
+    const auto estimate = dead_reckoned(truth, bias, 1.0);
+    AutocrossLap lap;
+    const auto finish = drive(lap, truth, estimate, {});
+    EXPECT_EQ(finish.end, End::FINISH);
+    EXPECT_EQ(finish.index, drive(estimate).index);
+    EXPECT_FALSE(lap.correction());
+  }
+}
+
+TEST(AutocrossLapCones, AnEvenRowDoesNotMoveTheFinish)
+{
+  // Without the large cones, all straights look like the start.
+  const auto pieces = stadium(100.0, 10.0);
+  const auto truth = laps(pieces, 2);
+  for (const double bias : {-0.002, 0.0, 0.002}) {
+    const auto estimate = dead_reckoned(truth, bias, 1.0);
+    AutocrossLap lap;
+    const auto finish = drive(lap, truth, estimate, rows(pieces));
+    EXPECT_EQ(finish.end, End::FINISH);
+    EXPECT_EQ(finish.index, drive(estimate).index);
+    EXPECT_FALSE(lap.correction());
+  }
+}
+
+TEST(AutocrossLapCones, ASecondLineOnTheCourseDoesNotEndTheLap)
+{
+  // The same four cones in the middle of the other straight.
+  const auto pieces = stadium(100.0, 10.0);
+  const auto truth = laps(pieces, 2);
+  auto world = with_line(pieces);
+  add_line(world, course(pieces)[index_at({}, length(pieces) / 2.0)]);
+  for (const double bias : {-0.004, 0.0, 0.004}) {
+    AutocrossLap lap;
+    const auto finish = drive(lap, truth, dead_reckoned(truth, bias, 1.0), world);
+    EXPECT_EQ(finish.end, End::FINISH);
+    EXPECT_GT(past_start(finish, pieces), 0.0) << bias;
+  }
+}
+
+TEST(AutocrossLapCones, TheCarLooksForTheConesOnlyALittlePastTheLine)
+{
+  // The car knows the start, but the cones never come back.
+  const auto pieces = stadium(60.0, 10.0);
+  const auto truth = laps(pieces, 2);
+  AutocrossLap lap;
+  const auto finish = drive(lap, truth, truth, with_line(pieces), {truth.size(), truth.size()});
+  EXPECT_EQ(finish.end, End::FINISH);
+  EXPECT_NEAR(past_start(finish, pieces), kAutocrossFinishM + AutocrossLap::kSearchM, 3.0 * kStepM);
+  // It still stops at 8 m/s and 2 m/s^2 (16 m) in the 30 m after the line.
+  EXPECT_LE(kAutocrossFinishM + AutocrossLap::kSearchM + 16.0, kStagedM + kStopZoneM + 1e-9);
+  // Never past the last finish that the parameter allows.
+  AutocrossLap late(kAutocrossFinishLimitM - 4.0);
+  const auto last = drive(late, truth, truth, with_line(pieces), {truth.size(), truth.size()});
+  EXPECT_EQ(last.end, End::FINISH);
+  EXPECT_NEAR(past_start(last, pieces), kAutocrossFinishLimitM, 3.0 * kStepM);
+}
+
+TEST(AutocrossLapCones, AFinishOfTheOdometryThatIsTooEarlyWaitsForTheCones)
+{
+  // The odometry ends the lap 7 m too early. The maps with the cones come after that.
+  const auto pieces = stadium(60.0, 20.0);
+  const auto truth = laps(pieces, 2);
+  const auto estimate = dead_reckoned(truth, 0.009, 1.0);
+  ASSERT_LT(past_start(drive(estimate), pieces), 3.5);
+  AutocrossLap lap;
+  const auto finish =
+    drive(lap, truth, estimate, with_line(pieces), {index_at(pieces, 3.5), truth.size()});
+  EXPECT_EQ(finish.end, End::FINISH);
+  EXPECT_NEAR(past_start(finish, pieces), kAutocrossFinishM, 1.0);
+}
+
+TEST(AutocrossLapCones, FindTheStartWithATurnFarFromAFullOne)
+{
+  // The heading drifts more than kMaxTurnError, so the odometry has no finish.
+  const auto pieces = stadium(110.0, 20.0);
+  const auto truth = laps(pieces, 2);
+  const auto estimate = dead_reckoned(truth, 0.0165, 1.0);
+  ASSERT_NE(drive(estimate).end, End::FINISH);
+  AutocrossLap lap;
+  const auto finish = drive(lap, truth, estimate, with_line(pieces));
+  EXPECT_EQ(finish.end, End::FINISH);
+  EXPECT_NEAR(past_start(finish, pieces), kAutocrossFinishM, 1.5);
+  EXPECT_GT(std::abs(std::abs(lap.turn()) - 2.0 * kPi), AutocrossLap::kMaxTurnError);
+}
+
+TEST(AutocrossLapCones, ALineSoonAfterTheStartIsNotALookAlike)
+{
+  // The same four cones 28 m after the start. A search there would find them
+  // three times, and then the car would not look for the start any more.
+  const auto pieces = stadium(100.0, 12.0);
+  const auto truth = laps(pieces, 2);
+  auto world = with_line(pieces);
+  add_line(world, {28.0, 0.0, 0.0});
+  AutocrossLap lap;
+  const auto finish = drive(lap, truth, dead_reckoned(truth, -0.008, 1.0), world);
+  EXPECT_EQ(finish.end, End::FINISH);
+  EXPECT_NEAR(past_start(finish, pieces), kAutocrossFinishM, 1.0);
+}
+
+TEST(AutocrossLapCones, TheCarLearnsTheStartWhileItDrivesOff)
+{
+  // The map has no cones in the first meters, because each cone needs some scans.
+  const auto pieces = stadium(60.0, 10.0);
+  const auto truth = laps(pieces, 2);
+  for (const double from : {10.0, 16.0}) {
+    Seen seen;
+    seen.learn_from = static_cast<std::size_t>(from / kStepM);
+    AutocrossLap lap;
+    drive(lap, truth, truth, with_line(pieces), seen);
+    EXPECT_EQ(lap.correction().has_value(), from < 15.0) << from;
+  }
+}
+
+TEST(AutocrossLapCones, MatchesAtDifferentPlacesDoNotCount)
+{
+  const auto pieces = stadium(60.0, 10.0);
+  const auto truth = laps(pieces, 2);
+  for (const double shake : {0.8, 1.2}) {
+    Seen seen;
+    seen.shake = shake;
+    AutocrossLap lap;
+    drive(lap, truth, truth, with_line(pieces), seen);
+    EXPECT_EQ(lap.correction().has_value(), shake < 1.0) << shake;
+  }
+}
+
+TEST(AutocrossLapCones, AStartFoundPastTheLineEndsTheLapAtOnce)
+{
+  const auto pieces = stadium(60.0, 10.0);
+  const auto truth = laps(pieces, 2);
+  // The estimate jumps back, so the odometry finds the line late. The cones
+  // then find the start more than kDepthM past the line.
+  auto estimate = truth;
+  for (std::size_t i = estimate.size() / 4; i < estimate.size(); ++i) {
+    estimate[i].x -= 2.8;
+  }
+  AutocrossLap lap(2.0);
+  const double from = 2.0 + AutocrossLap::kDepthM - 1.0;
+  const auto finish =
+    drive(lap, truth, estimate, with_line(pieces), {index_at(pieces, from), truth.size()});
+  EXPECT_EQ(finish.end, End::FINISH);
+  EXPECT_NEAR(past_start(finish, pieces), from + 2.5, 0.6);
+  EXPECT_GT(lap.place().x, 2.0 + AutocrossLap::kDepthM);
+}
+
+TEST(AutocrossLapCones, OneMatchIsNotEnough)
+{
+  const auto pieces = longest();
+  const auto truth = laps(pieces, 2);
+  const auto estimate = dead_reckoned(truth, 0.002, 1.0);
+  const auto from = index_at(pieces, 0.0);
+  for (const int maps : {AutocrossLap::kFoundInARow - 1, AutocrossLap::kFoundInARow}) {
+    AutocrossLap lap;
+    // One map for each five poses, and the first pose is one of them.
+    const auto first = (from + 4) / 5 * 5;
+    drive(
+      lap, truth, estimate, with_line(pieces),
+      {first, first + static_cast<std::size_t>(maps - 1) * 5});
+    EXPECT_EQ(lap.correction().has_value(), maps == AutocrossLap::kFoundInARow);
+  }
+}
+
+// What the cones do on a lap with a pose error, and the correction.
+std::optional<double> corrected(const std::vector<Piece> & pieces, double bias, double jump = 0.0)
+{
+  const auto truth = laps(pieces, 2);
+  auto estimate = dead_reckoned(truth, bias, 1.0);
+  for (std::size_t i = estimate.size() / 4; i < estimate.size(); ++i) {
+    estimate[i].x += jump;
+  }
+  AutocrossLap lap;
+  drive(lap, truth, estimate, with_line(pieces));
+  return lap.correction();
+}
+
+TEST(AutocrossLapCones, ADriftOfTheHeadingThatIsTooLargeIsAWrongMatch)
+{
+  // The limit is 17.5 mrad/s at this speed.
+  for (const double sign : {-1.0, 1.0}) {
+    EXPECT_TRUE(corrected(stadium(60.0, 10.0), sign * 0.016));
+    EXPECT_FALSE(corrected(stadium(60.0, 10.0), sign * 0.020));
+  }
+}
+
+TEST(AutocrossLapCones, AnErrorThatTheDriftDoesNotExplainIsAWrongMatch)
+{
+  const double limit = AutocrossLap::kMaxRestM;
+  for (const double sign : {-1.0, 1.0}) {
+    const auto correction = corrected(stadium(60.0, 10.0), 0.0, sign * (limit - 0.2));
+    ASSERT_TRUE(correction);
+    EXPECT_NEAR(*correction, limit - 0.2, 0.05);
+    EXPECT_FALSE(corrected(stadium(60.0, 10.0), 0.0, sign * (limit + 0.2)));
+  }
+}
+
+TEST(AutocrossLapCones, TheConesMoveTheLineOnlySoFar)
+{
+  // On this wide course, the two drifts move the line by 98 m and by 108 m.
+  const auto correction = corrected(stadium(150.0, 40.0), -0.014);
+  ASSERT_TRUE(correction);
+  EXPECT_NEAR(*correction, 98.0, 1.0);
+  EXPECT_FALSE(corrected(stadium(150.0, 40.0), -0.015));
+}
+
 }  // namespace
 }  // namespace lhr_mission_manager

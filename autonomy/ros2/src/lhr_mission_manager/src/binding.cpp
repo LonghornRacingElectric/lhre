@@ -205,6 +205,7 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def(
       "on_layout", &MissionCore::on_layout, py::arg("x"), py::arg("y"), py::arg("qx"),
       py::arg("qy"), py::arg("qz"), py::arg("qw"))
+    .def("on_cones", &MissionCore::on_cones, py::arg("cones"))
     .def("on_heartbeat", &MissionCore::on_heartbeat, py::arg("now_ns"))
     .def("safety_settled", &MissionCore::safety_settled, py::arg("now_ns"))
     .def("safety_lost", &MissionCore::safety_lost, py::arg("now_ns"))

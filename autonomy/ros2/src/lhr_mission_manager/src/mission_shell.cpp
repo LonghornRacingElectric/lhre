@@ -135,6 +135,16 @@ MissionShell::MissionShell(
     "/lhr/skidpad/layout", rclcpp::QoS(1).reliable().transient_local(),
     [this](const geometry_msgs::msg::PoseStamped::ConstSharedPtr & layout) { on_layout(layout); }));
 
+  if (!config.keep_lapping) {
+    // The LiDAR's cone map, in the frame of the odometry. The colors do not
+    // count here, so it is the same with and without a camera. In each mission,
+    // because autocross can be the next one.
+    using visualization_msgs::msg::MarkerArray;
+    subscriptions_.push_back(create_subscription<MarkerArray>(
+      "/lhr/sensor/cones_detected", rclcpp::QoS(1).reliable().transient_local(),
+      [this](const MarkerArray::ConstSharedPtr & markers) { on_cones(markers); }));
+  }
+
   status_pub_ = create_publisher<std_msgs::msg::String>("/lhr/mission/status", 10);
   selected_pub_ = create_publisher<std_msgs::msg::String>("/lhr/mission/selected", 10);
   complete_pub_ = create_publisher<Bool>("/lhr/mission/complete", 10);
@@ -195,6 +205,20 @@ void MissionShell::on_reset(const std_msgs::msg::Bool::ConstSharedPtr & msg)
 void MissionShell::on_centerline(const nav_msgs::msg::Path::ConstSharedPtr & path)
 {
   core_->on_centerline(path->poses.size());
+}
+
+void MissionShell::on_cones(const visualization_msgs::msg::MarkerArray::ConstSharedPtr & markers)
+{
+  std::vector<StartCones::Point> cones;
+  cones.reserve(markers->markers.size());
+  for (const auto & marker : markers->markers) {
+    if (
+      marker.action == visualization_msgs::msg::Marker::ADD &&
+      (marker.ns == "left_cones" || marker.ns == "right_cones" || marker.ns == "cones")) {
+      cones.push_back({marker.pose.position.x, marker.pose.position.y});
+    }
+  }
+  log(core_->on_cones(cones));
 }
 
 void MissionShell::on_odom(const nav_msgs::msg::Odometry::ConstSharedPtr & odom)

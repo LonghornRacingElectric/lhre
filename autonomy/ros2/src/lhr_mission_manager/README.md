@@ -71,12 +71,14 @@ Two limits follow from the last finite values:
 
 ## Autocross
 
-The manager finds the end of the lap from odometry alone
-([#607](https://github.com/LonghornRacingElectric/lhre/issues/607)). It uses
-no cones and no colors, because colors are not reliable yet. The sim and the
-car run the same code, so the gate tests what the car runs. `AutocrossLap` in
-`src/autocross_lap.cpp` takes the first pose in DRIVING as the start pose.
-The run ends when two poses in a row meet all of these conditions:
+The manager finds the end of the lap from odometry
+([#607](https://github.com/LonghornRacingElectric/lhre/issues/607)). The cones
+at the start then correct the drift of the pose
+([below](#the-cones-at-the-start)). It uses no colors, because colors are not
+reliable yet. The sim and the car run the same code, so the gate tests what
+the car runs. `AutocrossLap` in `src/autocross_lap.cpp` takes the first pose
+in DRIVING as the start pose. The run ends when two poses in a row meet all of
+these conditions:
 
 | Condition | Value | Why |
 | --- | --- | --- |
@@ -93,7 +95,8 @@ not count as driven distance. Driving backwards subtracts from the distance.
 **An early finish or none.** An early finish loses the run. A run that never
 finishes leaves a car that does not stop, so the window is wide. The turn
 condition keeps a wide window safe. A sweep over the 19 courses of the gate
-drove 1281 start places with a constant gyro bias:
+drove 1281 start places with a constant gyro bias, without the cones at the
+start:
 
 | Gyro bias | Ends on the lap | Ends early | Finds no finish |
 | --- | --- | --- | --- |
@@ -105,6 +108,66 @@ With a window of 5 m, 18.7% of the places find no finish at 1 mrad/s. With no
 window at all, 1.2% end early with no bias. `test_autocross_courses.py`
 repeats the sweep at 0 and 1 mrad/s with fewer start places.
 
+### The cones at the start
+
+The pose drifts over a lap, and the finish line drifts with it. A gyro bias of
+2 mrad/s moves it by some metres. The cones do not move. So `StartCones` in
+`src/start_cones.cpp` finds the start again by the shape that the cones make.
+It reads the cone map `/lhr/sensor/cones_detected`, which comes from the LiDAR
+alone. A camera changes nothing.
+
+1. In the first 15 m, the manager learns the cones within 30 m of the start
+   pose.
+2. After 50 m of driving, it compares each new cone map with them. Only the
+   cones within 15 m of the car count. A match needs seven cones, and 90% of
+   the cones must agree to 0.4 m. So one missing or false cone at the line is
+   no problem.
+3. After five matches in a row that agree to 1 m, it moves the start pose to
+   the place that they give. It does this once, and the log says how far the
+   pose drifted. The turn no longer counts then.
+
+If the car crosses the finish of the odometry before that, it drives up to
+10 m farther to find the cones. It never goes past 30 m, the largest
+`autocross_finish_m`.
+
+**A wrong match** would end the run early or hide the finish. These limits
+prevent that:
+
+| Limit | Value | Why |
+| --- | --- | --- |
+| Drift of the heading that the match needs | 3.5 mrad for each metre driven | 17.5 mrad/s (three sigma of the startup bias) at 5 m/s |
+| Place of the match, compared with the place that this drift gives | 3 m | A drift that grows evenly explains almost all of the error. The rest is for the wheels |
+| Distance that the line can move | 100 m | A gyro bias of 10 mrad/s moves it by 87 m on a lap of 500 m with two long lanes |
+| Matches that the drift does not explain | 3 | The course then has other parts that look like the start. The cones do not count any more in this run |
+
+If a limit refuses the match, or if there is no match, the odometry alone ends
+the lap, and the stop is up to 10 m later. A wrong match inside all limits moves
+the finish by some metres. In 10,000 random laps without a fault, one car
+stopped 4 m too early, but still behind the line.
+
+The table gives the part of the laps that end within 1 m of the right place in
+the [stress test](../lhr_stress/README.md). Each value is 32 laps on 8 random
+courses with the four large cones, with the bias in both directions, with and
+without a camera:
+
+| Gyro bias | Lap of 330 m: odometry alone | with the cones | Lap of 500 m: odometry alone | with the cones |
+| --- | --- | --- | --- | --- |
+| 1 mrad/s | 50% | 100% | 28% | 100% |
+| 2 mrad/s | 38% | 100% | 13% | 100% |
+| 5 mrad/s | 19% | 100% | 0% | 100% |
+| 7.5 mrad/s | 13% | 88% | 0% | 100% |
+| 10 mrad/s | 13% | 72% | 0% | 69% |
+
+A wheel scale error of up to 2% moves the finish by less than 1 m, with and
+without the cones. With a larger error, the cones make the finish worse. The
+map no longer matches on some courses, and the car stops later. At 6%, 61% of
+the laps end within 1 m, and 97% with the odometry alone.
+
+The start must look different from the rest of the course. The four large cones
+before and after the line (DD.1.1) do that. Without them, two even rows look
+the same at many places, and the odometry alone ends most laps. Put the four
+cones down for each autocross test.
+
 **If the lap has no end.** The run also ends after 600 m, which is the longest
 legal lap (500 m) and 20% for the odometry's scale error. The manager then
 logs an error. This cannot end a legal lap early, but on a short course the
@@ -112,11 +175,12 @@ car drives two or three laps first. Be ready to stop the car by hand.
 
 These cases find no finish, or a wrong one:
 
-- **A gyro bias that nothing removes.** It is the main risk. The EKF does not
-  estimate the bias yet
+- **A gyro bias that nothing removes, when the cones do not find the start.**
+  The EKF does not estimate the bias yet
   ([#87](https://github.com/LonghornRacingElectric/lhre/issues/87)).
   `vehicle/autonomy.yml` assumes a startup bias of 5.8 mrad/s (one sigma).
-  Remove the bias before a run.
+  Remove the bias before a run. The cones correct the finish only. The path
+  still bends where old and new cones meet, and the car can touch a cone.
 - **A path that ends before the finish.** The drift can break the path first.
   In Gazebo, a bias of 1 mrad/s and a wheel scale error of 2% moved the cones
   of the start by 4 m at the end of a 487 m lap. The track builder joined
@@ -308,9 +372,9 @@ go ([protocol](../../../docs/plans/phone-estop-protocol.md)).
   parameter.
 
 **What a reset clears:** the selected mission, the start pose of acceleration, the
-autocross lap, the skidpad count and layout, the completion, the brake request, the
-last path, and each go, reset and emergency that waited for the next tick. A
-heartbeat that is steady stays steady.
+autocross lap with its start cones, the skidpad count and layout, the completion, the
+brake request, the last path, and each go, reset and emergency that waited for the
+next tick. A heartbeat that is steady stays steady.
 
 **Why a reset also ends the selection.** If the mission stayed selected, READY
 would come back about 0.2 s after the reset, with the next path. The car would
@@ -527,6 +591,7 @@ in a component shell
 |---|---|
 | State machine, completion, heartbeat settle | `mission_core.hpp`, `src/mission_core.cpp` |
 | Autocross lap | `autocross_lap.hpp`, `src/autocross_lap.cpp` |
+| Cones at the start of the lap | `start_cones.hpp`, `src/start_cones.cpp` |
 | Skidpad lap count | `skidpad_laps.hpp`, `src/skidpad_laps.cpp` |
 | ROS | `mission_shell.hpp`, `src/mission_shell.cpp` |
 | Binding | `src/binding.cpp` (`lhr_mission_manager_core`) |
@@ -548,7 +613,7 @@ round differently from the PCs.
 node subscribes to and returns each tick: the state, completion, the plot
 number, the log lines, the acceleration distance, the skidpad laps and, under
 autocross, the driven distance and turn, plus the notes each odometry message
-logs. Use it to show that a change to the
+and cone map logs. Use it to show that a change to the
 core keeps its outputs: record them before the change and compare after it.
 Gate and fault-matrix bags hold the node's inputs only if recorded with
 them:
@@ -629,7 +694,12 @@ colcon test-result --verbose
 - The gtest `test_autocross_lap` has one case for each condition of the
   [autocross finish](#autocross): lanes near the start in both directions, a
   drifted pose, a gap and a jump in the odometry, a start off the course, a
-  car that stands on the line and a lap driven backwards.
+  car that stands on the line and a lap driven backwards. It also has a case
+  for each limit of the [cones at the start](#the-cones-at-the-start): a
+  missing and a false cone, an even row, a second line on the course and a map
+  that comes late.
+- The gtest `test_start_cones` checks the match alone: the place and the
+  heading, noise, too few cones, and each limit on both sides.
 - `test_autocross_courses.py` drives every course that the sim can generate,
   both ways and from many start places, with and without a gyro bias.
 - The gtest `test_mission_shell` checks the shell: the eight parameters by
@@ -654,7 +724,8 @@ colcon test-result --verbose
   which the build does not check.
 - `test_parity.py` writes sim-time bags (an acceleration run, a trip, runs
   where only the heartbeat stops, a skidpad run, a skidpad run with NaN and
-  infinite odometry), replays them and compares them with
+  infinite odometry, and autocross runs with and without a cone map), replays
+  them and compares them with
   `parity_golden.json`
   ([golden files](../lhr_cpp/README.md#golden-files)). The Python core wrote its
   first version. The C++ core wrote it again when the brake request came

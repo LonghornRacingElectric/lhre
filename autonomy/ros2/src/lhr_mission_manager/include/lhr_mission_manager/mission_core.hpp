@@ -11,8 +11,8 @@
 // core's own lap counter, in the layout that the skidpad planner fitted. The
 // mission completes on the crossing that ends the fourth lap in the order
 // the rules require (2 right, then 2 left). Autocross is decided here too,
-// from the odometry alone (autocross_lap.hpp). The sim's scorer judges the
-// lap on its own and tells this node nothing.
+// from the odometry and the cone map (autocross_lap.hpp). The sim's scorer
+// judges the lap on its own and tells this node nothing.
 //
 // A selection starts one run. It counts only in OFF. The reset that ends the
 // run also ends the selection, so each run needs a new one (#653).
@@ -182,6 +182,9 @@ public:
     double x, double y, double qx, double qy, double qz, double qw, double vx, double vy);
   // The skidpad planner's latched /lhr/skidpad/layout.
   void on_layout(double x, double y, double qx, double qy, double qz, double qw);
+  // The cones of one /lhr/sensor/cones_detected, for the end of the autocross
+  // lap. Returns a note when they move the finish line for the first time.
+  std::vector<Note> on_cones(const std::vector<StartCones::Point> & cones);
   // One /lhr/safety/heartbeat, received at now_ns.
   void on_heartbeat(std::int64_t now_ns);
 

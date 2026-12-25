@@ -628,6 +628,76 @@ TEST(MissionComplete, FinishedWaitsForAnEmergencyOrAReset)
   }
 }
 
+// ----- The cones of the start -----
+
+// The same lap with a cone map at each fifth pose. The estimate jumps back by
+// 2.7 m in the lap, so the finish of the odometry is 2.7 m late.
+std::vector<Note> autocross_with_cones(MissionCore & core)
+{
+  std::vector<StartCones::Point> world{{4.0, -3.0}, {6.0, -3.0}, {4.0, 4.0}, {6.0, 4.0}};
+  for (double a = 0.1; a < 2.0 * kPi; a += 0.25) {
+    for (const double radius : {13.2, 16.8}) {
+      world.push_back({radius * std::sin(a), 15.0 - radius * std::cos(a)});
+    }
+  }
+  std::vector<Note> notes;
+  int count = 0;
+  for (double a = 0.0; a <= kLapEnd + 0.4; a += 0.02) {
+    const double jump = a > 2.0 ? -2.7 : 0.0;
+    odom(core, 15.0 * std::sin(a) + jump, 15.0 * (1.0 - std::cos(a)), a, 5.0);
+    if (count++ % 5 == 0) {
+      auto map = world;
+      for (auto & cone : map) {
+        cone[0] += jump;
+      }
+      for (auto & note : core.on_cones(map)) {
+        notes.push_back(std::move(note));
+      }
+    }
+  }
+  return notes;
+}
+
+TEST(AutocrossCones, MoveTheFinishAndSayItOnce)
+{
+  MissionCore mm = make("autocross");
+  drive(mm);
+  const auto notes = autocross_with_cones(mm);
+  ASSERT_TRUE(mm.autocross_lap().correction());
+  EXPECT_NEAR(*mm.autocross_lap().correction(), 2.7, 0.05);
+  EXPECT_EQ(
+    texts(notes), (std::vector<std::pair<Note::Level, std::string>>{
+                    {Note::Level::INFO,
+                     "Autocross: found the cones of the start again. The pose drifted 3 m, so the "
+                     "finish moved"}}));
+  EXPECT_TRUE(mm.autocross_lap().end());
+}
+
+TEST(AutocrossCones, CountOnlyInAnAutocrossRunThatEnds)
+{
+  for (const std::string mission : {"acceleration", "skidpad"}) {
+    MissionCore mm = make(mission);
+    drive(mm);
+    EXPECT_TRUE(autocross_with_cones(mm).empty()) << mission;
+    EXPECT_FALSE(mm.autocross_lap().correction()) << mission;
+  }
+  MissionConfig config;
+  config.auto_go = true;
+  config.ready_hold_sec = 0.0;
+  config.keep_lapping = true;
+  MissionCore laps(config);
+  drive(laps);
+  EXPECT_TRUE(autocross_with_cones(laps).empty());
+  EXPECT_FALSE(laps.autocross_lap().correction());
+}
+
+TEST(AutocrossCones, SayNothingBeforeDriving)
+{
+  MissionCore mm = make("autocross");
+  EXPECT_TRUE(autocross_with_cones(mm).empty());
+  EXPECT_FALSE(mm.autocross_lap().started());
+}
+
 TEST(MissionComplete, SpeedCountsBothComponents)
 {
   MissionCore mm = make("autocross");
@@ -954,6 +1024,26 @@ TEST(Selection, TheSelectedMissionDecidesWhereTheRunEndsNotTheFirstOne)
   EXPECT_FALSE(mm.tick(0).complete);
   odom(mm, kAccelFinishM + 1.0, 0.0);
   EXPECT_TRUE(mm.tick(0).complete);
+}
+
+TEST(Selection, EachAutocrossRunLearnsItsOwnStartCones)
+{
+  MissionCore mm = make("skidpad");
+  for (int run = 0; run < 2; ++run) {
+    SCOPED_TRACE(run);
+    select_again(mm, "autocross");
+    EXPECT_FALSE(mm.autocross_lap().correction());
+    drive(mm);
+    EXPECT_EQ(autocross_with_cones(mm).size(), 1U);
+    ASSERT_TRUE(mm.autocross_lap().correction());
+    EXPECT_NEAR(*mm.autocross_lap().correction(), 2.7, 0.05);
+    mm.on_emergency(true);
+    ASSERT_EQ(mm.tick(0).state, State::EMERGENCY);
+    mm.on_reset(true);
+    ASSERT_EQ(mm.tick(0).state, State::OFF);
+    // The selector turns to another mission between the two runs.
+    select_again(mm, "manual");
+  }
 }
 
 TEST(Selection, KeepsTheLayoutOfAPlannerThatWasFaster)

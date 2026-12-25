@@ -12,6 +12,7 @@ from nav_msgs.msg import Odometry, Path
 import pytest
 from rosgraph_msgs.msg import Clock
 from std_msgs.msg import Bool, UInt32
+from visualization_msgs.msg import Marker, MarkerArray
 
 MS = 1_000_000
 # What the C++ core gave when the brake request came in. Before that, the Python
@@ -133,6 +134,16 @@ def _autocross():
     return messages
 
 
+def _cones(places):
+    """Return a cone map as the detector sends it, with a marker that is no cone."""
+    markers = [Marker(ns='cones', id=9, action=Marker.DELETE), Marker(ns='boundary')]
+    for i, (x, y) in enumerate(places):
+        marker = Marker(ns=('left_cones', 'right_cones', 'cones')[i % 3], id=i)
+        marker.pose.position.x, marker.pose.position.y = x, y
+        markers.append(marker)
+    return MarkerArray(markers=markers)
+
+
 def _run(adapter, bag):
     """Return a run's recording and its tick outputs alone."""
     recording = parity.record(adapter, [bag], sim_time=True)
@@ -252,6 +263,34 @@ def test_an_autocross_run_finishes_on_the_nodes_inputs(tmp_path):
     assert notes[0][1].startswith('Autocross: crossed the finish after 136 m')
 
 
+def test_the_cone_map_moves_the_finish_of_an_autocross_run(tmp_path):
+    """The estimate jumps by 2.7 m in the lap, and the cones put the finish back."""
+    # Cones at even distances on a circle look the same everywhere.
+    circle = [(20.0 * math.sin(a), 20.0 * (1.0 - math.cos(a)), a)
+              for a in (i * math.pi / 15 + 0.05 * math.sin(3.0 * i) for i in range(30))]
+    world = [(x - y * math.sin(a), z + y * math.cos(a)) for x, z, a in circle for y in (-2, 2)]
+    world += [(x, y) for x in (4.0, 6.0) for y in (-3.0, 4.0)]
+    messages, driven = [], 0.0
+    for topic, msg, ns in _autocross():
+        if topic == '/lhr/vehicle/odom':
+            driven += msg.twist.twist.linear.x * 0.02
+            jump = -2.7 if driven > 30.0 else 0.0
+            msg.pose.pose.position.x += jump
+            if ns % (100 * MS) == 0:
+                messages.append(('/lhr/sensor/cones_detected', _cones(
+                    [(x + jump, y) for x, y in world]), ns - 1))
+        messages.append((topic, msg, ns))
+    bag = tmp_path / 'autocross_cones'
+    bags.write_messages(bag, messages)
+    run, ticks = _run(MissionAdapter({'auto_go': True, 'ready_hold_sec': 1.0}), bag)
+    done = next(tick for tick in ticks if tick['complete'])
+    # The finish of the odometry is 2.7 m farther.
+    assert done['travel'] == pytest.approx(40.0 * math.pi + 10.8, abs=0.6)
+    notes = [note for step in run.steps if step.source == 'cones' for note in step.output or []]
+    assert notes == [('info', 'Autocross: found the cones of the start again. The pose drifted '
+                      '3 m, so the finish moved')]
+
+
 def test_a_core_that_drifts_fails_on_the_field(accel, monkeypatch):
     # Never write these outputs over the entry of the acceleration run.
     monkeypatch.delenv(parity.RECORD_GOLDEN, raising=False)
@@ -263,7 +302,9 @@ def test_a_core_that_drifts_fails_on_the_field(accel, monkeypatch):
 
 def test_inputs_follow_the_parameters():
     # Nothing from the sim's scorer.
-    assert set(MissionAdapter({}).inputs) == {'emergency', 'centerline', 'odom'}
+    assert set(MissionAdapter({}).inputs) == {'emergency', 'centerline', 'odom', 'cones'}
+    assert set(MissionAdapter({'keep_lapping': True}).inputs) == {
+        'emergency', 'centerline', 'odom'}
     assert MissionAdapter({'require_safety_heartbeat': True}).inputs['heartbeat'] == (
         '/lhr/safety/heartbeat')
     assert MissionAdapter({'mission': 'skidpad'}).inputs['layout'] == '/lhr/skidpad/layout'
@@ -279,6 +320,7 @@ def test_decode_reads_what_the_node_reads():
         1.0, 2.0, 0.0, 0.0, math.sin(0.25), math.cos(0.25), 3.0, 4.0)
     assert adapter.decode('centerline', Path(poses=[PoseStamped()] * 3)) == 3
     assert adapter.decode('emergency', Bool(data=True)) is True
+    assert adapter.decode('cones', _cones([(1.0, 2.0)])) == [(1.0, 2.0)]
     assert adapter.decode('heartbeat', UInt32(data=9)) is None
     with pytest.raises(ValueError):
         adapter.decode('status', None)
