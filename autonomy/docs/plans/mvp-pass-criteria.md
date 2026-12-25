@@ -103,7 +103,9 @@ the hardware half of the loop exists.
   not all four wheels out), and on a 3.5 m track a contact trips at about
   0.79 m of CTE, before the 1.0 m CTE row.
 - Distance to stop after the finish is measured from the recorded bag by
-  the gate scorer (`testing/tools/gate/score_gate.py`), not by metrics.
+  the gate scorer (`testing/tools/gate/score_gate.py`), not by metrics. The
+  scorer also counts cones and course exits while an autocross car brakes,
+  because metrics ends that run at the line.
 - Once the mission completes, pursuit commands speed 0 at once and
   Gazebo's wheels follow the command, so sim stop distances are optimistic.
   #199 added a regen and spring-brake model to the FMU plant that Sim v2

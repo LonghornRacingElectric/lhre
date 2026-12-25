@@ -350,10 +350,11 @@ Each gate run gets a pass or fail per check:
 | Check | Pass when | Source |
 |---|---|---|
 | `completes` | metrics `outcome` is `lap` (autocross) or `mission_finished` (acceleration, skidpad), and for acceleration and skidpad the truth pose crossed the finish | metrics, bag |
+| `nonstop` | the car never stood still (below 0.1 m/s) on the way and then drove on. `stops_before_finish` is the count and `first_stop_s` is the time of the first one | bag |
 | `stops` | standstill within 30 m (autocross), 75 m (acceleration) or 25 m (skidpad) of where truth crossed the finish, mission `FINISHED`, and the car never rolls above 0.5 m/s again. `n/a` when metrics' `outcome` is `invalid_lap`: the [run ended](#how-a-run-ends) soon after, so there is no stop to score | bag, metrics |
 | `brake` | on the FMU plant, `/lhr/sim/ebs` holds one record: the spring brake came on with the reason `mission_finished`, after the mission's completion and before `FINISHED`. No record, an earlier one, another reason or a release fails. `n/a` on another plant and for an `invalid_lap` | bag; `args.txt` |
-| `off_course` | `off_track_count` is 0 | metrics (#156) |
-| `cones` | `cones_hit` is 0 | metrics (#156) |
+| `off_course` | `off_track_count` is 0, and in autocross `off_track_after_finish` too | metrics (#156); bag and world |
+| `cones` | `cones_hit` is 0, and in autocross `cones_hit_after_finish` too | metrics (#156); bag and world |
 | `cte` | `max_cte` at most 1.0 m | metrics |
 | `ekf` | `max_pos_error` at most 0.5 m | metrics |
 | `lap_time` | at most 1.5 times the course's reference lap; always passes for acceleration and skidpad | metrics, world |
@@ -365,6 +366,16 @@ An `invalid_lap` run fails `completes`, and a `stops` of `n/a` never counts
 as a pass. The summary's failure list begins such a run's line with the
 reason, for example `invalid lap (cone_contact), fails completes, cones`.
 The stop column reads `n/a`, not `never stopped`.
+
+Metrics ends an autocross run at the line, but the car still has to brake
+there. So the scorer uses the same course check on the truth poses from the
+line to the end of the bag
+([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)). The
+summary shows such an error as `0 + 3 after the finish`. If this machine does
+not have the world of the run, the counts are empty and both checks fail. The
+other two events need no second check, because metrics scores them until
+`FINISHED`. `test_gate_stop_scoring.py` in `lhr_gazebo` pins this and
+`nonstop`.
 
 The finish is judged on truth. For autocross it is the reference gate
 (`/lhr/metrics/lap_complete`, which metrics scores on truth). For
