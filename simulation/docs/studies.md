@@ -77,6 +77,12 @@ Then change each input that is not frozen over the range that it can take.
 **Can it decide?** in the record says which one it is, near the top, and
 names the inputs that are not settled.
 
+A study that sets a target must not need the design that the target decides.
+For example, an Ackermann, anti-dive or anti-squat study gives the hardpoints
+a target. Its inputs are the tire, mass, CG, wheelbase, track, roll stiffness
+split, brake bias and differential. "Do these hardpoints meet the target?" is
+a second study.
+
 ## Versions
 
 A record is true for the versions that it names, and for no others. A BobSim,
