@@ -156,7 +156,7 @@ def test_gate_plan_selects_fusion_without_changing_truth_baselines(
             for line in result.stdout.splitlines()}
     expected = {f'{style}_s{s}_r{r}' for s in (1, 2) for r in (1, 2)}
     expected |= {'acceleration_r1', 'skidpad_r1'}
-    expected |= {f'{name}_s1_r1' for name in imports.split()}
+    expected |= {f'{name}_s1_r1' for name in imports.split()} | {f'phone_{style}_s1_r1'}
     if baseline == '1':
         expected |= {f'baseline_{style}_s{s}' for s in (1, 2)}
         expected |= {f'baseline_{name}_s1' for name in imports.split()}
@@ -189,7 +189,7 @@ def test_gate_draws_are_distinct_recorded_and_independent_of_track(tmp_path, bas
     rows = {line.split()[0]: dict(arg.split(':=', 1) for arg in line.split()[1:])
             for line in result.stdout.splitlines() if not line.startswith('baseline_')}
     assert [int(args['imu_seed']) for args in rows.values()] == list(
-        range(int(first), int(first) + 8))
+        range(int(first), int(first) + 9))
     assert rows['autocross_s7_r1']['seed'] == rows['autocross_s7_r2']['seed'] == '7'
     assert rows['autocross_s9_r1']['seed'] == rows['autocross_s9_r2']['seed'] == '9'
 
@@ -418,8 +418,8 @@ one_run() { echo "$1" >> "$OUT/ran.txt"; }
 """
 # The runners' own settings: a stray one in the caller's environment must not
 # change what a test plans.
-RUNNER_VARS = ('SEEDS', 'REPEATS', 'ACCEL_REPEATS', 'SKIDPAD_REPEATS', 'BASELINE',
-               'TRACK_STYLE', 'EXTRA', 'GATE_STACK_FILE', 'CASES', 'SPEEDS',
+RUNNER_VARS = ('SEEDS', 'REPEATS', 'ACCEL_REPEATS', 'SKIDPAD_REPEATS', 'PHONE_REPEATS',
+               'BASELINE', 'TRACK_STYLE', 'EXTRA', 'GATE_STACK_FILE', 'CASES', 'SPEEDS',
                'CLEAN_SEEDS', 'TRACK', 'CLEAN_TRACK', 'AT_SPEED', 'AFTER', 'RUN_S',
                'CLEAN_S', 'FENCE', 'STALE_NAME', 'LHR_RUN_LOCK_DIR',
                'ROS_DOMAIN_ID', 'ROS_AUTOMATIC_DISCOVERY_RANGE', 'GZ_PARTITION', 'GZ_IP')
@@ -742,7 +742,7 @@ def test_extra_cannot_take_a_gated_run_off_the_fmu(tmp_path, runner, drop_plant,
         assert 'diagnostic' in result.stderr
 
 
-@pytest.mark.parametrize('skidpad, rows', [(False, 18), (True, 21)])
+@pytest.mark.parametrize('skidpad, rows', [(False, 19), (True, 22)])
 def test_real_gate_plan_passes_the_check(tmp_path, skidpad, rows):
     """Skidpad's world is still missing on main: a complete plan without it is not refused."""
     world = tmp_path / 'skidpad.sdf'
