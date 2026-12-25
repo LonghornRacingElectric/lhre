@@ -24,6 +24,8 @@ constexpr double kMaxPairLeanDeg = 30.0;
 constexpr double kMaxPairTurnDeg = 50.0;
 // A bridge reaches further, so it has a smaller limit.
 constexpr double kMaxBridgeTurnDeg = 45.0;
+// Limit of a step to the next colored gate when a hairpin leaves no other step.
+constexpr double kMaxTightTurnDeg = 60.0;
 // Lets the chain bridge sparse or wide sections past the normal step and width limits.
 constexpr double kFallbackFactor = 2.0;
 // Limits of a step past a cone that has no partner (#617).
@@ -589,7 +591,11 @@ BoundaryCandidates TrackBuilderCore::collect_boundary_candidates()
     const double length = std::hypot(dx, dy);
     const Point axis{dx / length, dy / length};
     candidates.midpoints.push_back({(a.x + b.x) / 2.0, (a.y + b.y) / 2.0});
-    ConePair pair{.axis = axis, .width = length, .forward = std::nullopt};
+    ConePair pair{
+      .axis = axis,
+      .width = length,
+      .forward = std::nullopt,
+      .colored = boundary_use_color_ && first_color * second_color < 0};
     const int side = boundary_use_color_ ? first_color - second_color : 0;
     if (side != 0) {
       const double sign = side > 0 ? 1.0 : -1.0;
@@ -1000,7 +1006,9 @@ void TrackBuilderCore::sector_steps(
     const ConePair * pair = pair_at(pairs, j);
     if (distance > max_step_m_ || (pair && pair->width > track_width_ + track_width_tolerance_)) {
       if (pair) {
-        if (const auto step = bridge(points[current], previous, heading, points[j], *pair)) {
+        if (
+          const auto step =
+            bridge(points[current], previous, heading, points[j], *pair, kMaxBridgeTurnDeg)) {
           fallbacks_.push_back({step->score, j, step->heading, std::nullopt});
         }
       }
@@ -1028,7 +1036,7 @@ double TrackBuilderCore::step_score(double distance, double heading_error) const
 
 std::optional<TrackBuilderCore::Bridge> TrackBuilderCore::bridge(
   const Point & from, const ConePair * previous, double heading, const Point & to,
-  const ConePair & pair) const
+  const ConePair & pair, double max_turn_deg) const
 {
   const double dx = to.x - from.x;
   const double dy = to.y - from.y;
@@ -1038,11 +1046,53 @@ std::optional<TrackBuilderCore::Bridge> TrackBuilderCore::bridge(
   if (
     distance < min_step_m_ || distance > kFallbackFactor * max_step_m_ ||
     std::fabs(heading_error) > max_turn_rad_ || !pair_faces(&pair, direction) ||
-    !pair_follows(&pair, previous, kMaxBridgeTurnDeg) ||
+    !pair_follows(&pair, previous, max_turn_deg) ||
     (pair.forward && pair.forward->x * dx + pair.forward->y * dy <= 0.0)) {
     return std::nullopt;
   }
   return Bridge{step_score(distance, heading_error), direction};
+}
+
+bool TrackBuilderCore::lane_is_open(const Point & from, const Point & to)
+{
+  const double clearance = (track_width_ - track_width_tolerance_) / 2.0;
+  return std::ranges::none_of(cone_points(), [&](const Point & cone) {
+    return segment_distance(from, to, cone) < clearance;
+  });
+}
+
+void TrackBuilderCore::tight_turn_steps(
+  std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
+  std::size_t current, double heading)
+{
+  const ConePair * previous = pair_at(pairs, current);
+  if (!previous) {
+    return;
+  }
+  const Gate from = gate_along(points[current], *previous, heading);
+  for (std::size_t j = 0; j < points.size(); ++j) {
+    const ConePair * pair = pair_at(pairs, j);
+    if (
+      !remaining[j] || !pair || !pair->colored ||
+      pair->width > track_width_ + track_width_tolerance_ ||
+      python_dist(points[current], points[j]) > max_step_m_) {
+      continue;
+    }
+    const auto step =
+      bridge(points[current], previous, heading, points[j], *pair, kMaxTightTurnDeg);
+    if (!step) {
+      continue;
+    }
+    // One wrong color makes a pair from a cone of the current gate and the next cone on the
+    // same boundary. The next gate of a hairpin has two other cones.
+    const Gate to = gate_along(points[j], *pair, step->heading);
+    const bool other_cones = std::ranges::all_of(std::array{-1.0, 1.0}, [&](double side) {
+      return python_dist(from.at(side), to.at(side)) > min_step_m_;
+    });
+    if (other_cones && lane_is_open(points[current], points[j])) {
+      fallbacks_.push_back({step->score, j, step->heading, std::nullopt});
+    }
+  }
 }
 
 std::optional<TrackBuilderCore::Step> TrackBuilderCore::lone_cone_step(
@@ -1058,7 +1108,8 @@ std::optional<TrackBuilderCore::Step> TrackBuilderCore::lone_cone_step(
   const double sum_length = norm(sum.x, sum.y);
   const Point across{sum.x / sum_length, sum.y / sum_length};
   const double half_width = (from.half_width + to.half_width) / 2.0;
-  const ConePair beside{.axis = across, .width = 2.0 * half_width, .forward = std::nullopt};
+  const ConePair beside{
+    .axis = across, .width = 2.0 * half_width, .forward = std::nullopt, .colored = false};
 
   std::optional<Step> best;
   for (const Point & cone : cone_points()) {
@@ -1083,20 +1134,15 @@ std::optional<TrackBuilderCore::Step> TrackBuilderCore::lone_cone_step(
         continue;
       }
       const Point via{cone.x - side * half_width * across.x, cone.y - side * half_width * across.y};
-      const auto in = bridge(start, &previous, heading, via, beside);
+      const auto in = bridge(start, &previous, heading, via, beside, kMaxBridgeTurnDeg);
       if (!in) {
         continue;
       }
-      const auto out = bridge(via, &beside, in->heading, end, pair);
+      const auto out = bridge(via, &beside, in->heading, end, pair, kMaxBridgeTurnDeg);
       if (!out || (best && best->score <= in->score + out->score)) {
         continue;
       }
-      const bool open = std::ranges::none_of(cone_points(), [&](const Point & other) {
-        const double clearance =
-          std::min(segment_distance(start, via, other), segment_distance(via, end, other));
-        return clearance < (track_width_ - track_width_tolerance_) / 2.0;
-      });
-      if (open) {
+      if (lane_is_open(start, via) && lane_is_open(via, end)) {
         best = Step{in->score + out->score, 0, out->heading, via};
       }
     }
@@ -1150,6 +1196,9 @@ std::vector<Point> TrackBuilderCore::constrained_greedy(
       remaining[j] = 0;
     }
     remaining_count -= redundant_.size();
+    if (steps_.empty() && fallbacks_.empty()) {
+      tight_turn_steps(points, pairs, remaining, current, *heading);
+    }
     if (steps_.empty() && fallbacks_.empty()) {
       lone_cone_steps(points, pairs, remaining, current, *heading);
     }
@@ -1244,11 +1293,15 @@ std::vector<Point> TrackBuilderCore::fixed_width_beam_search(
       extend(normal, steps_, parent, state.cost);
       extend(bridged, fallbacks_, parent, state.cost);
     }
-    if (normal.empty() && bridged.empty()) {
+    for (const auto more_steps :
+         {&TrackBuilderCore::tight_turn_steps, &TrackBuilderCore::lone_cone_steps}) {
+      if (!normal.empty() || !bridged.empty()) {
+        break;
+      }
       for (std::size_t parent = 0; parent < beam.size(); ++parent) {
         const auto & state = beam[parent];
         fallbacks_.clear();
-        lone_cone_steps(points, pairs, state.remaining, state.path.back(), state.heading);
+        (this->*more_steps)(points, pairs, state.remaining, state.path.back(), state.heading);
         extend(bridged, fallbacks_, parent, state.cost);
       }
     }

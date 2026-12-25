@@ -52,6 +52,8 @@ struct ConePair
   double width = 0.0;
   // Travel direction that puts blue on the left, from any one known color.
   std::optional<Point> forward;
+  // Whether both colors are known, one blue and one yellow.
+  bool colored = false;
 };
 
 using Pairs = std::span<const std::optional<ConePair>>;
@@ -203,8 +205,13 @@ private:
   void sector_steps(
     std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
     std::size_t current, double heading);
+  // Fills fallbacks_ with steps to the next colored gate of a hairpin that turns further than
+  // sector_steps allows. The chain uses them only when sector_steps finds nothing.
+  void tight_turn_steps(
+    std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
+    std::size_t current, double heading);
   // Fills fallbacks_ with steps past a cone that has no partner (#617). The chain uses them
-  // only when sector_steps finds nothing.
+  // only when the two functions above find nothing.
   void lone_cone_steps(
     std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
     std::size_t current, double heading);
@@ -217,7 +224,9 @@ private:
   // A long step or a step to a wide pair, if it meets the pair squarely.
   std::optional<Bridge> bridge(
     const Point & from, const ConePair * previous, double heading, const Point & to,
-    const ConePair & pair) const;
+    const ConePair & pair, double max_turn_deg) const;
+  // Whether the line keeps half of the narrowest gate from every cone.
+  bool lane_is_open(const Point & from, const Point & to);
   double step_score(double distance, double heading_error) const;
   static bool sectored(Chaining chaining);
   std::size_t loop_cut(std::span<const Point> points) const;

@@ -92,7 +92,7 @@ ConeMap unknown_in_order(const Points & points)
 
 ConePair pair(Point axis, double width, std::optional<Point> forward = std::nullopt)
 {
-  return {.axis = axis, .width = width, .forward = forward};
+  return {.axis = axis, .width = width, .forward = forward, .colored = false};
 }
 
 TEST(Chaining, ForwardPrefixStopsAtGap)
@@ -790,7 +790,7 @@ TEST(SparseGates, AGateThatCrossesTheStepTurnsAtMost50Degrees)
 {
   // The step is 60 degrees from the heading of the car. The next gate leans 20 degrees from the step,
   // but 50 degrees from the direction halfway to it. So only the turn between the gates decides.
-  // Colors that agree with the travel direction do not change that.
+  // One color that agrees with the travel direction does not change that.
   const auto gate = [](double direction_deg, bool colored) {
     const Point forward{std::cos(radians(direction_deg)), std::sin(radians(direction_deg))};
     return pair(
@@ -1116,6 +1116,169 @@ TEST(LoneCone, ConeIsOnItsSideStraightAheadOfBothGates)
            corner(angle, kOuter)}));
       EXPECT_EQ(builder.constrained_greedy(points, 0, Pairs{pairs}).size(), past < 0.0 ? 3u : 1u);
     }
+  }
+}
+
+// Two colored gates on a circle, and the pairs of their midpoints.
+struct TightTurn
+{
+  double turn_deg = 55.0;
+  double radius = 4.0;
+  double width = 3.5;
+  double direction = 1.0;
+  bool colored = true;
+  bool against = false;
+
+  Point at(double turn, double offset) const
+  {
+    return {
+      (radius + offset) * std::sin(turn),
+      direction * (radius - (radius + offset) * std::cos(turn))};
+  }
+  ConePair gate(double turn) const
+  {
+    const Point forward{std::cos(turn), direction * std::sin(turn)};
+    const double sign = against ? -1.0 : 1.0;
+    ConePair result =
+      pair({-forward.y, forward.x}, width, Point{sign * forward.x, sign * forward.y});
+    result.colored = colored;
+    return result;
+  }
+  Points points() const { return {{0.0, 0.0}, at(radians(turn_deg), 0.0)}; }
+  PairList pairs() const { return {gate(0.0), gate(radians(turn_deg))}; }
+  Points cones() const
+  {
+    const double turn = radians(turn_deg);
+    const double half = width / 2.0;
+    return {at(0.0, half), at(0.0, -half), at(turn, half), at(turn, -half)};
+  }
+};
+
+std::array<Points, 2> chains(const Points & points, const PairList & pairs, const Points & cones)
+{
+  auto builder = make_builder();
+  set_cones(builder, {}, {}, unknown_in_order(cones));
+  return {
+    builder.constrained_greedy(points, 0, Pairs{pairs}),
+    builder.fixed_width_beam_search(points, 0, Pairs{pairs})};
+}
+
+TEST(TightTurn, StepGoesToTheNextColoredGateInsideTheLimits)
+{
+  const std::vector<std::pair<TightTurn, bool>> cases{
+    {{}, true},
+    {{.direction = -1.0}, true},
+    {{.turn_deg = 59.9}, true},
+    {{.turn_deg = 60.1}, false},
+    // Not longer than a normal step.
+    {{.radius = 4.3}, true},
+    {{.radius = 4.4}, false},
+    // Not a wide gate.
+    {{.width = 4.4}, true},
+    {{.width = 4.6}, false},
+    // With one color or none, the gate can be a pair on a boundary.
+    {{.colored = false}, false},
+    {{.against = true}, false},
+  };
+  for (const auto & [turn, reached] : cases) {
+    SCOPED_TRACE(
+      testing::Message() << turn.turn_deg << " deg, radius " << turn.radius << ", width "
+                         << turn.width << (turn.colored ? "" : ", no colors")
+                         << (turn.against ? ", against the colors" : ""));
+    for (const auto & path : chains(turn.points(), turn.pairs(), turn.cones())) {
+      EXPECT_EQ(path, reached ? turn.points() : Points{turn.points().front()});
+    }
+  }
+}
+
+TEST(TightTurn, StepKeepsHalfOfTheNarrowestGateFromACone)
+{
+  const TightTurn turn;
+  const double middle = radians(turn.turn_deg / 2.0);
+  const double line = turn.radius * std::cos(middle) - turn.radius;
+  for (const auto & [distance, reached] : {std::pair{1.3, true}, {1.2, false}}) {
+    for (const double side : {1.0, -1.0}) {
+      SCOPED_TRACE(side * distance);
+      auto cones = turn.cones();
+      cones.push_back(turn.at(middle, line + side * distance));
+      for (const auto & path : chains(turn.points(), turn.pairs(), cones)) {
+        // On the inside, a cone too near is a lone cone that the path can pass.
+        EXPECT_EQ(path == turn.points(), reached);
+      }
+    }
+  }
+}
+
+TEST(TightTurn, StepTurnsAtMost60Degrees)
+{
+  // The step turns 45 degrees, so the next gate leans only 15 degrees from it.
+  const double half = std::sqrt(0.5);
+  const Points points{{0.0, 0.0}, {2.5 * half, 2.5 * half}};
+  for (const auto & [turn_deg, reached] : {std::pair{59.9, true}, {60.1, false}}) {
+    SCOPED_TRACE(turn_deg);
+    const PairList pairs{TightTurn{}.gate(0.0), TightTurn{}.gate(radians(turn_deg))};
+    for (const auto & path : chains(points, pairs, {})) {
+      EXPECT_EQ(path, reached ? points : Points{points.front()});
+    }
+  }
+}
+
+TEST(TightTurn, APairWithAConeOfTheCurrentGateIsNotTheNextGate)
+{
+  // The left cone is in the two pairs. One wrong color gives this pair a blue and a yellow cone.
+  const Point left{0.0, 1.75};
+  for (const double turn_deg : {51.0, 59.0}) {
+    SCOPED_TRACE(turn_deg);
+    const double turn = radians(turn_deg);
+    const Point axis{-std::sin(turn), std::cos(turn)};
+    const Points points{{0.0, 0.0}, {left.x - 1.75 * axis.x, left.y - 1.75 * axis.y}};
+    PairList pairs{
+      pair({0.0, 1.0}, 3.5, Point{1.0, 0.0}),
+      pair(axis, 3.5, Point{std::cos(turn), std::sin(turn)})};
+    pairs[0]->colored = pairs[1]->colored = true;
+    const Points cones{left, {0.0, -1.75}, {left.x - 3.5 * axis.x, left.y - 3.5 * axis.y}};
+    for (const auto & path : chains(points, pairs, cones)) {
+      EXPECT_EQ(path, Points{points.front()});
+    }
+  }
+}
+
+TEST(TightTurn, AStepInsideTheNormalLimitsAlwaysWins)
+{
+  // The other gate is straight ahead: as a normal step, as a bridge and as a wide gate. It has a
+  // higher score than the tight turn, because it is farther away.
+  const TightTurn turn{.turn_deg = 55.0, .radius = 3.0};
+  ASSERT_EQ(chains(turn.points(), turn.pairs(), turn.cones())[0].size(), 2u);
+  for (const auto & [distance, width] : {std::pair{3.9, 3.5}, {7.9, 3.5}, {3.9, 5.4}}) {
+    SCOPED_TRACE(testing::Message() << distance << " m ahead, width " << width);
+    auto points = turn.points();
+    auto pairs = turn.pairs();
+    auto cones = turn.cones();
+    points.push_back({distance, 0.0});
+    pairs.emplace_back(pair({0.0, 1.0}, width));
+    for (const auto & path : chains(points, pairs, cones)) {
+      ASSERT_GE(path.size(), 2u);
+      EXPECT_EQ(path[1], points[2]);
+    }
+  }
+}
+
+TEST(TightTurn, StepWinsOverAStepPastALoneCone)
+{
+  // The lone cone leads to a gate 9 m ahead.
+  const TightTurn turn{.turn_deg = 55.0, .radius = 3.0};
+  auto points = turn.points();
+  auto pairs = turn.pairs();
+  points.push_back({9.0, 0.0});
+  pairs.emplace_back(pair({0.0, 1.0}, 3.5));
+  const Points cones{{0.0, 1.75}, {0.0, -1.75}, {4.5, -1.75}, {9.0, 1.75}, {9.0, -1.75}};
+  for (const auto & path : chains(points, pairs, cones)) {
+    ASSERT_GE(path.size(), 2u);
+    EXPECT_EQ(path[1], points[1]);
+  }
+  pairs[1]->colored = false;
+  for (const auto & path : chains(points, pairs, cones)) {
+    EXPECT_EQ(path, (Points{points[0], {4.5, 0.0}, points[2]}));
   }
 }
 

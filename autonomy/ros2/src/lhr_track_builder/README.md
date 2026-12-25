@@ -253,12 +253,24 @@ parameter:
   search only at a depth where no retained path has a normal step. Courses
   with normal steps throughout do not change. Without pair geometry (raw
   points, `nearest`, `classified`), the chain never bridges.
+- **A tight hairpin with colors gets a larger turn limit.** On a hairpin with
+  a 4.5 m center radius and a gate each 4 m, each gate turns by 51 degrees,
+  so the limits above end the path. When no candidate and no fallback
+  qualifies, the chain can take a normal step to a gate that turns by at most
+  60 degrees. The gate must have one blue and one yellow cone, and the step
+  keeps the other limits of a fallback. Two more limits apply:
+  - The gate has two other cones than the current gate. One wrong color makes
+    a pair from a cone of the current gate and the next cone on the same
+    boundary. Without this limit, the path left the course on 14 of 1600 maps
+    of FSG and FSI with one wrong color, not on 6.
+  - The step stays half of the narrowest gate (1.25 m by default) away from
+    every cone.
 - **A step can pass a lone cone.** Where one cone of a gate is missing, no
   pair is there, and the next gate can be too far for a fallback. On FSG, one
   missing cone then ended the path and stopped the car in 34 of 186 cases
   ([#617](https://github.com/LonghornRacingElectric/lhre/issues/617)). So
-  when no candidate and no fallback qualifies, the chain looks for a gate up
-  to `2.5 * max_step_m` (10 m by default) ahead that turns at most 60 degrees,
+  when no step above qualifies, the chain looks for a gate up to
+  `2.5 * max_step_m` (10 m by default) ahead that turns at most 60 degrees,
   and for a cone between the two gates on the left or the right side of the
   lane. The path goes half a lane beside that cone and then to the gate. Each
   of the two halves must be a valid fallback step. The path does not cross
@@ -305,17 +317,17 @@ parameter:
   point after more than `4 * max_step_m` of travel.
 
 The constants are `kMaxPairLeanDeg`, `kMaxPairTurnDeg`, `kMaxBridgeTurnDeg`,
-`kFallbackFactor`, `kLoneConeStepFactor`, `kMaxLoneConeTurnDeg`,
-`kMaxPublishedSpacingM` and `kLoopArcFactor` in
+`kMaxTightTurnDeg`, `kFallbackFactor`, `kLoneConeStepFactor`,
+`kMaxLoneConeTurnDeg`, `kMaxPublishedSpacingM` and `kLoopArcFactor` in
 [`track_builder.cpp`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_track_builder/src/track_builder.cpp).
 They are not parameters: a course that needs its own planner setting is a
 stack gap. Tests in `test_chaining.py` pin a sparse uncolored corridor, a
 colored one, a sparse arc under five labelings, a boundary pair next to the
 car or beside the current gate, the start bound, wide gates and their width
 bound, the fallback order in both chainers, one wrong color, one missing cone
-and one missing gate, each limit of the step past a lone cone, the travel
-direction, the far leg of a hairpin, the step split and the end before a
-lap, including its radius.
+and one missing gate, each limit of the step past a lone cone and of the step
+in a tight hairpin, the travel direction, the far leg of a hairpin, the step
+split and the end before a lap, including its radius.
 
 The facing test is a heuristic. An offline replay drives the reference line
 of all 19 courses (FSG, FSI, the generated seeds and the extremes) with

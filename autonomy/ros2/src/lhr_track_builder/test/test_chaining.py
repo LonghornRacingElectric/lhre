@@ -425,6 +425,21 @@ def test_sparse_arc_follows_the_centerline_whatever_the_labels(algorithm):
     assert all(path == paths['none'] for path in paths.values())
 
 
+@pytest.mark.parametrize('algorithm', ['constrained_greedy', 'fixed_width_beam_search'])
+def test_a_tight_hairpin_ends_the_path_unless_both_colors_are_known(algorithm):
+    """On a 4 m radius with a gate each 4 m, each gate turns 57 degrees from the last one."""
+    builder = make_builder(chaining_alg=algorithm)
+    for labels in ('none', 'inner_boundary'):
+        gates = sparse_arc(builder, ARC_LABELS[labels], radius=4.0, spacing=4.0)
+        assert builder.tick() == pytest.approx(gates[:1]), labels
+    sparse_arc(builder, ARC_LABELS['all'], radius=4.0, spacing=4.0)
+    path = builder.tick()
+    assert min(math.dist(p, gates[1]) for p in path) < 1e-6
+    assert max(math.dist(p, gates[0]) for p in path) > 6.0
+    # The path stays between the boundaries, 2.25 m and 5.75 m from the center.
+    assert all(2.9 < math.hypot(x, y) < 5.1 for x, y in path)
+
+
 @pytest.mark.parametrize('turn, step', [(90.0, 65.2), (55.0, -40.0)])
 def test_boundary_pair_beside_the_current_gate_is_not_a_step(turn, step):
     """A sideways step can face a boundary pair that runs across the current gate."""
