@@ -25,6 +25,7 @@ setup(
     entry_points={
         'console_scripts': [
             'jetperf = lhr_jetson.jetperf:main',
+            'shm_clean = lhr_jetson.shm_clean:main',
         ],
     },
     maintainer='gray',
