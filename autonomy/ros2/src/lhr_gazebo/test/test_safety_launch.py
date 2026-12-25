@@ -33,6 +33,7 @@ ARGS = {
     'safety_steer_rel_tol': 'steer_rel_tol',
     'safety_steer_window_s': 'steer_window_s',
     'safety_perception_timeout_s': 'perception_timeout_s',
+    'teleop_max_speed': 'teleop_max_speed_mps',
 }
 
 

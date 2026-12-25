@@ -69,8 +69,8 @@ def evaluate(launch, setup, **arguments):
     return nodes
 
 
-def car_nodes(mission):
-    return evaluate(CAR, CAR._stack, mission=mission)
+def car_nodes(mission, **arguments):
+    return evaluate(CAR, CAR._stack, mission=mission, **arguments)
 
 
 def car_nodes_as_gate(mission):
@@ -139,14 +139,38 @@ def test_only_a_person_starts_the_car(mission):
     assert values['mission'] == mission
 
 
-def test_the_launch_knows_each_topic_that_nobody_sends():
+@pytest.mark.parametrize('teleop, no_source', [
+    ('false', CAR.NO_SOURCE), ('true', CAR.TELEOP_NO_SOURCE)])
+def test_the_launch_knows_each_topic_that_nobody_sends(teleop, no_source):
     read, sent = set(), {'/lhr/mission/go', '/lhr/mission/reset'}  # by a person
     for mission in CAR.DRIVE:
-        for package, _, parameters in car_nodes(mission).values():
+        for package, _, parameters in car_nodes(mission, teleop=teleop).values():
             started = component.start(package, parameters)
             read.update(started.subscriptions)
             sent.update(started.publishers)
-    assert read - sent == set(CAR.NO_SOURCE)
+    assert read - sent == set(no_source)
+
+
+def test_teleop_adds_one_node_and_changes_only_what_safety_node_knows_of_it():
+    without, teleop = car_nodes('manual'), car_nodes('manual', teleop='true')
+    package, executable, bridge = teleop.pop('teleop_bridge')
+    assert (package, executable) == ('lhr_teleop', 'teleop_bridge_cpp')
+    changed = {name for name in teleop if teleop[name] != without[name]}
+    assert set(teleop) == set(without) and changed == {'safety_node'}
+    safety = teleop['safety_node'][2]
+    assert {key: safety[key] for key in safety.keys() - without['safety_node'][2].keys()} == {
+        'command_publishers': 2, 'teleop_max_speed_mps': bridge['max_speed']}
+    senders = [
+        name for name, (package, _, parameters) in teleop.items()
+        if '/lhr/vehicle/cmd' in component.start(package, parameters).publishers]
+    assert senders == ['pure_pursuit']
+    assert '/lhr/vehicle/cmd' in component.start(package, bridge).publishers
+
+
+def test_the_nodes_have_the_same_default_of_the_teleop_speed():
+    # Another launch file can start them without a value.
+    assert component.start('lhr_teleop', {}).parameters['max_speed'] == component.start(
+        'lhr_safety', {}).parameters['teleop_max_speed_mps'] == CAR.TELEOP_MAX_SPEED
 
 
 class Watch:
@@ -186,6 +210,9 @@ class Watch:
         self.measured = self.node.create_publisher(
             JointState, '/lhr/vehicle/steering_measured', 10)
         self.motor = None
+        self.operator = self.node.create_publisher(
+            AckermannDriveStamped, '/lhr/teleop/command', 1)
+        self.pedal, self.operator_timer = 0.0, None
 
     @staticmethod
     def note(log, value):
@@ -243,6 +270,15 @@ class Watch:
                 f'command {self.commands[-1:]}\n'
                 + '\n'.join(log.read_text() for log in self.folder.glob('*.log')))
             self.executor.spin_once(timeout_sec=0.05)
+
+    def operate(self):
+        """Start the page of the operator. It sends 20 commands each second."""
+        def send():
+            message = AckermannDriveStamped()
+            message.header.stamp = self.node.get_clock().now().to_msg()
+            message.drive.speed = self.pedal
+            self.operator.publish(message)
+        self.operator_timer = self.node.create_timer(0.05, send)
 
     def state(self):
         return self.states[-1][1] if self.states else None
@@ -390,6 +426,60 @@ def test_two_missions_one_after_the_other_with_one_launch(watch):
     # The same nodes drove both missions.
     text = log.read_text()
     assert 'process has died' not in text and 'process has finished' not in text
+
+
+def test_a_person_drives_in_teleop_and_then_the_car_drives(watch):
+    log = watch.car('teleop:=true')
+    watch.fake_car()
+    watch.operate()
+    watch.wait(lambda: watch.faults and watch.faults[-1][1] == 'PATH_STALE', 60)
+    watch.select('teleop')
+    # No path and no cone map belong to this mission.
+    watch.wait(lambda: watch.state() == 'READY', 20)
+    assert watch.faults[-1][1] == 'NONE'
+    watch.spin(5.5)
+    watch.go.publish(Bool(data=True))
+    watch.wait(lambda: watch.state() == 'DRIVING', 5)
+
+    # The bridge must see the released pedal after the go. Then the operator wants 8 m/s and
+    # gets the cap.
+    watch.spin(0.5)
+    watch.pedal = 8.0
+    watch.wait(lambda: watch.commands[-1][1] > 1.39, 5)
+    watch.spin(2)
+    assert max(speed for _, speed in watch.commands) == pytest.approx(CAR.TELEOP_MAX_SPEED)
+
+    # The page stops. The car stands, and it waits for the operator.
+    watch.operator_timer.cancel()
+    silent = time.monotonic()
+    watch.wait(lambda: watch.commands[-1][1] == 0.0, 2)
+    stop = watch.commands[-1][0] - silent
+    print(f'command 0 m/s {stop:.2f} s after the last command of the operator')
+    assert stop < 0.5
+    # It comes back with the pedal down.
+    watch.operate()
+    watch.spin(2)
+    assert watch.commands[-1][1] == 0.0
+    watch.pedal = 0.0
+    watch.spin(0.5)
+    watch.pedal = 1.0
+    watch.wait(lambda: watch.commands[-1][1] == 1.0, 5)
+    assert watch.state() == 'DRIVING' and not watch.paths
+    # Two nodes send commands, but never in the same mission. safety_node expects the two.
+    assert 'has 2 publishers' not in log.read_text()
+
+    kill('teleop_bridge_cpp', log)
+    watch.wait(lambda: watch.state() == 'EMERGENCY', 2)
+    assert watch.faults[-1][1] == 'CMD_STALE'
+
+    # The same nodes drive the next mission, without teleop_bridge.
+    watch.reset.publish(Bool(data=True))
+    watch.wait(lambda: watch.state() == 'OFF', 5)
+    watch.select('acceleration')
+    watch.wait(lambda: watch.state() == 'READY', 20)
+    watch.spin(5.5)
+    watch.go.publish(Bool(data=True))
+    watch.wait(lambda: watch.commands[-1][1] > 2.0, 15)
 
 
 def test_a_second_car_stack_does_not_start(watch):

@@ -950,6 +950,35 @@ be steady for `safety_settle_s` (2.0) before READY, so safety only arms
 once every stream it watches is flowing. That follows `safety:=` rather
 than being its own argument: without `safety_node` there is no heartbeat.
 
+## Teleop
+
+With `mission:=teleop`, a person drives the simulated car
+([#438](https://github.com/LonghornRacingElectric/lhre/issues/438)). The launch adds
+[`teleop_bridge`](../lhr_teleop/README.md), which limits the commands on
+`/lhr/teleop/command`. The planner runs, but it is quiet, as on the car.
+
+```bash
+./scripts/run_gazebo_demo.sh mission:=teleop safety:=true estimator:=ekf perception:=lidar
+```
+
+| Argument | Default |
+| --- | --- |
+| `teleop_max_speed` | `1.4` m/s. `safety_node` gets the same value |
+| `teleop_max_accel` | `1.0` m/s² |
+| `teleop_max_steer_rate` | `0.5` rad/s |
+| `teleop_command_timeout_s` | `0.25` s |
+| `teleop_max_extra_delay_s` | `0.25` s |
+
+- **Nothing in the repo sends the commands yet.** The page of the operator is
+  [#437](https://github.com/LonghornRacingElectric/lhre/issues/437). A program must send the
+  speed 0 before the car moves
+  ([why](../lhr_teleop/README.md#when-the-car-moves)).
+- `track_style:=acceleration` and `track_style:=skidpad` always run their own mission, so
+  teleop needs another course.
+- The run has no finish. It ends with an emergency or with Ctrl-C.
+- **The times are sim times.** Stamp the commands with `/clock`. When Gazebo runs slower than
+  real time, 0.25 s of sim time is more than 0.25 s for the operator.
+
 ## Visual check
 
 In Foxglove, inferred left cones are blue, inferred right cones are yellow, and

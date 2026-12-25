@@ -120,6 +120,9 @@ MissionShell::MissionShell(
   subscriptions_.push_back(create_subscription<nav_msgs::msg::Path>(
     "/lhr/track/centerline", 10,
     [this](const nav_msgs::msg::Path::ConstSharedPtr & path) { on_centerline(path); }));
+  subscriptions_.push_back(create_subscription<Bool>(
+    "/lhr/teleop/ready", 10,
+    [this](const Bool::ConstSharedPtr & msg) { core_->on_teleop_ready(msg->data); }));
   subscriptions_.push_back(create_subscription<nav_msgs::msg::Odometry>(
     "/lhr/vehicle/odom", 10,
     [this](const nav_msgs::msg::Odometry::ConstSharedPtr & odom) { on_odom(odom); }));

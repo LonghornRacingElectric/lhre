@@ -74,6 +74,7 @@ TEST_F(SafetyShellTest, DeclaresItsParametersAndNoOthers)
     {"steer_yaw_rate_tol", defaults.steer_yaw_rate_tol},
     {"steer_rel_tol", defaults.steer_rel_tol},
     {"steer_window_s", defaults.steer_window_s},
+    {"teleop_max_speed_mps", defaults.teleop_max_speed_mps},
   };
   const std::map<std::string, bool> bools = {
     {"monitor_lidar", true},
@@ -106,7 +107,9 @@ TEST_F(SafetyShellTest, DeclaresItsParametersAndNoOthers)
     shell.get_parameter("rear_wheel_names").as_string_array(),
     (std::vector<std::string>{"rl", "rr"}));
   expected.insert("rear_wheel_names");
-  EXPECT_EQ(expected.size(), 30U);
+  EXPECT_EQ(shell.get_parameter("command_publishers").as_int(), 1);
+  expected.insert("command_publishers");
+  EXPECT_EQ(expected.size(), 32U);
   std::set<std::string> declared;
   for (const auto & name : shell.list_parameters({}, 0).names) {
     // Every rclcpp and rclpy node declares these two, and every rclcpp node
@@ -154,6 +157,7 @@ TEST_F(SafetyShellTest, TakesParameterOverrides)
     {"steer_yaw_rate_tol", &SafetyConfig::steer_yaw_rate_tol},
     {"steer_rel_tol", &SafetyConfig::steer_rel_tol},
     {"steer_window_s", &SafetyConfig::steer_window_s},
+    {"teleop_max_speed_mps", &SafetyConfig::teleop_max_speed_mps},
   };
   std::vector<rclcpp::Parameter> overrides;
   double value = 1000.0;
@@ -234,8 +238,9 @@ std::set<std::string> topics(const SafetyShell & shell)
 TEST_F(SafetyShellTest, SubscribesToWhatEachCheckReads)
 {
   const std::set<std::string> always = {
-    "/lhr/vehicle/odom",   "/lhr/vehicle/cmd",   "/lhr/vehicle/steering_measured",
-    "/lhr/mission/status", "/lhr/mission/reset", "/lhr/track/centerline"};
+    "/lhr/vehicle/odom",    "/lhr/vehicle/cmd",   "/lhr/vehicle/steering_measured",
+    "/lhr/mission/status",  "/lhr/mission/reset", "/lhr/mission/selected",
+    "/lhr/track/centerline"};
   std::set<std::string> all = always;
   all.insert(
     {"/lhr/lidar/points", "/lhr/track/centerline/cone_map", "/lhr/imu/data",
@@ -606,11 +611,13 @@ TEST_F(SafetyShellTest, RefusesALimitThatIsNotANumber)
 {
   // With such a limit the check would never trip, and nothing would show it.
   for (const std::string name :
-       {"lidar_timeout_s", "perception_timeout_s", "odom_timeout_s", "imu_timeout_s",
-        "wheel_timeout_s", "mission_timeout_s", "cmd_timeout_s", "path_timeout_s",
-        "max_position_std_m", "max_speed_factor", "geofence_radius_m", "steer_lag_s",
+       {"lidar_timeout_s",     "perception_timeout_s", "odom_timeout_s",
+        "imu_timeout_s",       "wheel_timeout_s",      "mission_timeout_s",
+        "cmd_timeout_s",       "path_timeout_s",       "max_position_std_m",
+        "max_speed_factor",    "geofence_radius_m",    "steer_lag_s",
         "steer_angle_tol_rad", "steer_angle_window_s", "steer_angle_timeout_s",
-        "steer_min_speed_mps", "steer_yaw_rate_tol", "steer_rel_tol", "steer_window_s"}) {
+        "steer_min_speed_mps", "steer_yaw_rate_tol",   "steer_rel_tol",
+        "steer_window_s",      "teleop_max_speed_mps"}) {
     std::vector<rclcpp::Parameter> overrides;
     overrides.emplace_back(name, std::numeric_limits<double>::quiet_NaN());
     try {
@@ -620,6 +627,11 @@ TEST_F(SafetyShellTest, RefusesALimitThatIsNotANumber)
       EXPECT_EQ(std::string(error.what()).rfind(name + " must be", 0), 0U) << error.what();
     }
   }
+}
+
+TEST_F(SafetyShellTest, RefusesACommandTopicWithoutAPublisher)
+{
+  EXPECT_THROW(SafetyShell(sim_time({{"command_publishers", 0}})), std::invalid_argument);
 }
 
 // The first fault of a car that drives, whose IMU and wheels send these messages from 0.1 s on.

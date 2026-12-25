@@ -22,10 +22,11 @@ PublisherWatch::PublisherWatch(rclcpp::Node & node) : node_(node)
   });
 }
 
-rclcpp::SubscriptionOptions PublisherWatch::watch(const std::string & topic)
+rclcpp::SubscriptionOptions PublisherWatch::watch(const std::string & topic, std::size_t expected)
 {
   const auto watched = topics_.emplace_back(std::make_shared<Topic>());
   watched->name = node_.get_node_topics_interface()->resolve_topic_name(topic);
+  watched->expected = expected;
   rclcpp::SubscriptionOptions options;
   // An event and not a poll, because "ros2 topic pub --once" is gone in a moment.
   options.event_callbacks.matched_callback = [this, watched](const rclcpp::MatchedInfo & info) {
@@ -38,7 +39,7 @@ rclcpp::SubscriptionOptions PublisherWatch::watch(const std::string & topic)
 void PublisherWatch::warn(Topic & topic)
 {
   const auto now = steady_clock_.now();
-  if (topic.publishers < 2 || (topic.warned && now - *topic.warned < kRepeat)) {
+  if (topic.publishers <= topic.expected || (topic.warned && now - *topic.warned < kRepeat)) {
     return;
   }
   topic.warned = now;
@@ -48,9 +49,9 @@ void PublisherWatch::warn(Topic & topic)
   }
   RCLCPP_WARN(
     node_.get_logger(),
-    "%s has %zu publishers (%s). It must have one. Look for another computer or shell in this ROS "
+    "%s has %zu publishers (%s). It must have %zu. Look for another computer or shell in this ROS "
     "domain.",
-    topic.name.c_str(), topic.publishers, nodes.c_str());
+    topic.name.c_str(), topic.publishers, nodes.c_str(), topic.expected);
 }
 
 }  // namespace lhr_cpp

@@ -82,6 +82,7 @@ std::vector<Note> MissionCore::on_select(const std::string & mission, std::int64
   mission_ = mission;
   selected_ns_ = now_ns;
   path_available_ = false;
+  teleop_ready_ = false;
   waiting_logged_ = false;
   if (!mission.empty() && !known_mission()) {
     // Not the old mission: the person who turned the switch expects another one.
@@ -118,6 +119,8 @@ void MissionCore::on_reset(bool data)
 
 void MissionCore::on_centerline(std::size_t poses) { path_available_ = poses > 0; }
 
+void MissionCore::on_teleop_ready(bool data) { teleop_ready_ = data; }
+
 std::vector<Note> MissionCore::on_odom(
   double x, double y, double qx, double qy, double qz, double qw, double vx, double vy)
 {
@@ -132,7 +135,9 @@ std::vector<Note> MissionCore::on_odom(
   // pure_pursuit drives on the pose alone. So a car with a good pose and an
   // unknown speed can be on its way, and it must not end as a standstill.
   // With a complete mission the car only brakes, and the run has to end.
-  if (speed_finite ? speed >= kStoppedMps : pose_finite && !complete_) {
+  // An operator can drive slower than the planners do, and that is motion too.
+  const double motion = mission_ == kTeleop ? kHeldMps : kStoppedMps;
+  if (speed_finite ? speed >= motion : pose_finite && !complete_) {
     moved_ = true;
   }
   if (speed_finite) {
@@ -304,7 +309,7 @@ void MissionCore::tick_off(std::int64_t now_ns, std::vector<Note> & notes)
   if (selected_ns_ && static_cast<double>(now_ns - *selected_ns_) / 1e9 < kPlannerChangeS) {
     path_available_ = false;
   }
-  if (!path_available_) {
+  if (!can_drive()) {
     return;
   }
   if (!safety_settled(now_ns)) {
@@ -341,25 +346,27 @@ void MissionCore::tick_ready(std::int64_t now_ns, std::vector<Note> & notes)
     transition(State::OFF, notes);
     return;
   }
-  if (path_available_) {
+  if (can_drive()) {
     no_path_since_ns_.reset();
   } else if (!no_path_since_ns_) {
     no_path_since_ns_ = now_ns;
   } else if (static_cast<double>(now_ns - *no_path_since_ns_) / 1e9 >= kNoPathS) {
     // READY says that the car can drive after a go. Without a path it cannot.
-    notes.push_back({Note::Level::INFO, "No path in READY"});
+    notes.push_back(
+      {Note::Level::INFO,
+       mission_ == kTeleop ? "The operator is not ready in READY" : "No path in READY"});
     transition(State::OFF, notes);
     return;
   }
   const double held = static_cast<double>(now_ns - ready_enter_ns_) / 1e9;
   const bool go = std::exchange(go_received_, false);
   if (held >= config_.ready_hold_sec) {
-    if (path_available_ && (go || config_.auto_go)) {
+    if (can_drive() && (go || config_.auto_go)) {
       start_driving(now_ns, notes);
     }
     // One empty path must not lose the go. It waits for at most kNoPathS, because
     // READY ends then, and the next READY drops it.
-    go_received_ = go && !path_available_;
+    go_received_ = go && !can_drive();
   } else if (go) {
     // Dropped, not kept for the end of the hold: the car must not start
     // seconds after the operator pressed the button.
@@ -488,7 +495,8 @@ bool MissionCore::mission_complete() const
   if (mission_ == "skidpad") {
     return skidpad_laps_.complete();
   }
-  // The other missions never drive (kDrivenMissions).
+  // Teleop has no finish: it ends with an emergency or with the standstill
+  // limit. The other missions never drive (kDrivenMissions).
   return false;
 }
 

@@ -157,6 +157,7 @@ PYBIND11_MODULE(lhr_control_core, m)
     .def(
       "mission_status", &PursuitCore::mission_status, py::arg("status"),
       py::arg("stamp_ns") = py::none())
+    .def("mission_selected", &PursuitCore::mission_selected, py::arg("mission"))
     .def("mission_complete", &PursuitCore::mission_complete, py::arg("complete"))
     .def("tick", &PursuitCore::tick, py::arg("stamp_ns"));
 }

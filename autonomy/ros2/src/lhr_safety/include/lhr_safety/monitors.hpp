@@ -34,13 +34,14 @@ enum class Fault : std::uint8_t
   CLOCK_STEP = 12,
   PATH_STALE = 13,
   LIDAR_BLIND = 14,
+  TELEOP_SPEED = 15,
 };
 
 // Every fault's name, indexed by its code.
-inline constexpr std::array<std::string_view, 15> kFaultNames = {
-  "NONE",           "ODOM_STALE",       "EKF_DIVERGED", "LIDAR_STALE", "GEOFENCE",
-  "STEER_TRACKING", "CMD_STALE",        "CMD_INVALID",  "IMU_STALE",   "WHEEL_STALE",
-  "MISSION_STALE",  "PERCEPTION_STALE", "CLOCK_STEP",   "PATH_STALE",  "LIDAR_BLIND"};
+inline constexpr std::array<std::string_view, 16> kFaultNames = {
+  "NONE",       "ODOM_STALE",  "EKF_DIVERGED", "LIDAR_STALE", "GEOFENCE",      "STEER_TRACKING",
+  "CMD_STALE",  "CMD_INVALID", "IMU_STALE",    "WHEEL_STALE", "MISSION_STALE", "PERCEPTION_STALE",
+  "CLOCK_STEP", "PATH_STALE",  "LIDAR_BLIND",  "TELEOP_SPEED"};
 
 // The fault's name as the status message gives it, such as "ODOM_STALE".
 constexpr std::string_view fault_name(Fault fault)
@@ -155,6 +156,9 @@ struct SafetyConfig
   double steer_rel_tol = 0.5;
   // Long enough to ride through the steering actuator's rate limit.
   double steer_window_s = 1.0;
+  // The speed cap in teleop: 5 km/h, as in teleop_bridge. A command above it
+  // trips, and so does a car above max_speed_factor times it (#439).
+  double teleop_max_speed_mps = 1.4;
 };
 
 // Tracks the latest inputs and reports the highest-priority fault.
@@ -183,7 +187,12 @@ public:
   // the detector built the map, which fusion keeps when it relays it, so only a
   // new map advances it: fusion's timer republishing the same map does not.
   void on_cone_map(double now, std::optional<double> stamp);
-  void on_command(double now, double steering_angle);
+  // speed counts only in teleop. There, one that is not finite is too fast.
+  void on_command(double now, double steering_angle, double speed = 0.0);
+  // The selected mission: teleop or another one. It counts only while the car is
+  // not armed, so a message in a run cannot switch checks off. In teleop a
+  // person drives, and nothing reads the LiDAR, the cone map or the path.
+  void on_selected(bool teleop);
   // One path of the planner, also an empty one.
   void on_path(double now);
   // One odometry sample, twist in the body frame (REP-105).
@@ -251,6 +260,8 @@ private:
   bool outside_seen_ = false;
   bool cmd_invalid_ = false;
   bool cmd_invalid_seen_ = false;
+  bool teleop_ = false;
+  bool too_fast_seen_ = false;
   std::optional<double> steer_cmd_;
   std::optional<double> mismatch_since_;
   bool steer_fault_ = false;

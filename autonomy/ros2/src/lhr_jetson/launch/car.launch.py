@@ -4,7 +4,8 @@ Start the driverless stack of the car. The README has the steps, and what a dead
     ros2 launch lhr_jetson car.launch.py
 
 One start is enough for each run of the day. In OFF, /lhr/mission/select selects the mission. The
-planners of all missions run, and only the one of the selected mission sends a path.
+planners of all missions run, and only the one of the selected mission sends a path. With
+teleop:=true, a person can also drive the car from the pits, in the teleop mission.
 
 The nodes get the values of a gate run, which are gazebo_demo.launch.py with the gate's
 stack.args. A parameter that is not here keeps the default of its node. test_car_launch.py
@@ -23,6 +24,9 @@ from launch_ros.actions import Node
 # The missions of mission_manager. In the first group, it never leaves OFF.
 STAY_OFF = ('manual', 'inspection', 'ebs_test')
 DRIVE = ('acceleration', 'skidpad', 'autocross')
+
+# The speed cap of teleop, 5 km/h. teleop_bridge keeps it, and safety_node checks it.
+TELEOP_MAX_SPEED = 1.4
 
 # Each parameter with another value than in a gate run, and the reason.
 DIFFERENCES = {
@@ -45,6 +49,7 @@ NO_SOURCE = {
     '/lhr/sensor/zed2i/left/image_rect': 'driver of the ZED 2i (#359)',
     '/lhr/sensor/zed2i/left/camera_info': 'driver of the ZED 2i (#359)',
     '/tf_static': 'position of the ZED 2i on the car (#435)',
+    '/lhr/teleop/ready': 'teleop_bridge, which runs only with teleop:=true (#438)',
 }
 # What the stack sends, but no node of this launch reads.
 NO_READER = {
@@ -53,6 +58,9 @@ NO_READER = {
     '/lhr/mission/hold_brake':
         'vehicle_interface (#429). It must open the shutdown circuit, which holds a finished car',
 }
+# The same with teleop:=true.
+TELEOP_NO_SOURCE = {topic: who for topic, who in NO_SOURCE.items() if topic != '/lhr/teleop/ready'}
+TELEOP_NO_SOURCE['/lhr/teleop/command'] = 'page of the operator (#437)'
 
 
 # The name of a socket that one car stack holds. The kernel frees it when the launch ends, also
@@ -83,14 +91,17 @@ def _node(package, executable, name, **parameters):
 
 def _stack(context):
     mission = LaunchConfiguration('mission').perform(context)
+    teleop = LaunchConfiguration('teleop').perform(context) == 'true'
     log = get_logger('car').warning
-    for topic, who in NO_SOURCE.items():
+    for topic, who in (TELEOP_NO_SOURCE if teleop else NO_SOURCE).items():
         log(f'NOTHING SENDS {topic}: {who}')
     for topic, who in NO_READER.items():
         log(f'NOTHING READS {topic}: {who}')
     log(f'Mission {mission}. ' + (
         'The car drives only after a go in READY.' if mission in DRIVE
         else 'The car stays in OFF. To drive, select a mission on /lhr/mission/select.'))
+    if teleop:
+        log('A person can drive the car in the teleop mission. Not at a competition (DO.2.2).')
 
     def track_builder(name, mission, track_width):
         return _node('lhr_track_builder', 'track_builder_cpp', name, mission=mission,
@@ -120,7 +131,12 @@ def _stack(context):
         _node('lhr_mission_manager', 'mission_manager_cpp', 'mission_manager', mission=mission,
               auto_go=False, require_safety_heartbeat=True),
         _node('lhr_safety', 'safety_node_cpp', 'safety_node',
-              monitor_lidar=True, monitor_imu=True, monitor_wheels=True, monitor_perception=True),
+              monitor_lidar=True, monitor_imu=True, monitor_wheels=True, monitor_perception=True,
+              # pure_pursuit and teleop_bridge. Only one of them commands in a mission.
+              **({'command_publishers': 2, 'teleop_max_speed_mps': TELEOP_MAX_SPEED}
+                 if teleop else {})),
+        *([_node('lhr_teleop', 'teleop_bridge_cpp', 'teleop_bridge', max_speed=TELEOP_MAX_SPEED)]
+          if teleop else []),
     ]
 
 
@@ -130,6 +146,10 @@ def generate_launch_description():
             'mission', default_value='manual', choices=STAY_OFF + DRIVE,
             description='The mission that is selected at the start. In manual, inspection and '
                         'ebs_test the car stays in OFF until another one is selected'),
+        DeclareLaunchArgument(
+            'teleop', default_value='false', choices=['true', 'false'],
+            description='Run teleop_bridge, so that a person can drive the car from the pits '
+                        'after the selection of teleop'),
         OpaqueFunction(function=_only_one_stack),
         # Before the first node, because a node that starts earlier is not in the car's network.
         IncludeLaunchDescription(

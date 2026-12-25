@@ -199,6 +199,7 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def("on_emergency", &MissionCore::on_emergency, py::arg("data"))
     .def("on_reset", &MissionCore::on_reset, py::arg("data"))
     .def("on_centerline", &MissionCore::on_centerline, py::arg("poses"))
+    .def("on_teleop_ready", &MissionCore::on_teleop_ready, py::arg("data"))
     .def(
       "on_odom", &MissionCore::on_odom, py::arg("x"), py::arg("y"), py::arg("qx"), py::arg("qy"),
       py::arg("qz"), py::arg("qw"), py::arg("vx"), py::arg("vy"))

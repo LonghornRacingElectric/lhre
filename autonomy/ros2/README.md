@@ -19,6 +19,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_sim_kinematic` | Kinematic bicycle-model vehicle simulator (lightweight, no Gazebo needed) |
 | `lhr_sim_bobsim` | BobSim's 3 DOF dynamics as the optional kinematic-stack plant (`plant:=bobsim`), behind the same odometry, TF and clock interface as `lhr_sim_kinematic`. See [its README](src/lhr_sim_bobsim/README.md) |
 | `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning. Runs as `pursuit_node_cpp`. See [its README](src/lhr_control/README.md) |
+| `lhr_teleop` | `teleop_bridge`: takes the commands of a remote operator, with a speed cap, a steering rate limit and a stop for old commands. Only for tests. Runs as `teleop_bridge_cpp`. See [its README](src/lhr_teleop/README.md) |
 | `lhr_mission_manager` | FSAE driverless state machine (Off → Ready → Driving → Finished → Emergency). Runs as `mission_manager_cpp`. See [its README](src/lhr_mission_manager/README.md) |
 | `lhr_metrics` | Cross-track error, off-track count, and lap detection (CSV output) |
 | `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, path, geofence, steering and system clock checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. Runs as `safety_node_cpp`. Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
@@ -703,7 +704,10 @@ The stack needs this from it:
 | `/lhr/track/centerline` | `nav_msgs/Path` | Ordered centerline path through midpoints |
 | `/lhr/track/centerline/cone_map` | `std_msgs/Header` | Latched: the newest cone stamp of the map that the planner has, or 0 for a map without cones. `safety_node` trips on `PERCEPTION_STALE` when it stops |
 | `/lhr/track/centerline_markers` | `visualization_msgs/MarkerArray` | Debug: green spheres + line strip |
-| `/lhr/vehicle/cmd` | `ackermann_msgs/AckermannDriveStamped` | Steering + speed command |
+| `/lhr/vehicle/cmd` | `ackermann_msgs/AckermannDriveStamped` | Steering + speed command, from `pure_pursuit` or, in the teleop mission, from `teleop_bridge` |
+| `/lhr/teleop/command` | `ackermann_msgs/AckermannDriveStamped` | Command of the remote operator, with the time on their clock ([teleop](src/lhr_teleop/README.md)) |
+| `/lhr/teleop/ready` | `std_msgs/Bool` | The operator is there, with the pedal released. The teleop mission needs it for Ready |
+| `/lhr/teleop/state` | `std_msgs/String` | What `teleop_bridge` does with the commands ([states](src/lhr_teleop/README.md#states)) |
 | `/lhr/vehicle/odom` | `nav_msgs/Odometry` | Vehicle pose and twist — ground truth, or the EKF estimate under `estimator:=ekf` |
 | `/lhr/vehicle/odom_truth` | `nav_msgs/Odometry` | Ground truth, published only under `estimator:=ekf` |
 | `/tf_truth` | `tf2_msgs/TFMessage` | Ground-truth `map -> base_link`, published only under `estimator:=ekf` |
@@ -927,7 +931,7 @@ Both demo launches run it as `mission_manager_cpp`.
 
 | Param | Default | Description |
 |-------|---------|-------------|
-| `mission` | `"autocross"` | Selected mission: `inspection`, `manual`, `ebs_test`, `acceleration`, `skidpad`, `autocross`. Any other name stops the node at startup |
+| `mission` | `"autocross"` | Selected mission: `inspection`, `manual`, `ebs_test`, `acceleration`, `skidpad`, `autocross`, `teleop`. Any other name stops the node at startup |
 | `auto_go` | `false` | Start after `ready_hold_sec` with no go. Only for simulation: both demo launches set it to `true` ([why](src/lhr_mission_manager/README.md#go)) |
 | `ready_hold_sec` | `5.0` | Seconds in Ready before a go or `auto_go` counts |
 | `status_hz` | `10.0` | Status publish rate (Hz) |
@@ -954,7 +958,7 @@ stateDiagram-v2
 
 | Transition | Trigger |
 |------------|---------|
-| Off → Ready | A mission is selected and a centerline path becomes available, for a mission that drives (`inspection`, `manual` and `ebs_test` stay in Off). With `require_safety_heartbeat`, the safety heartbeat must also have been steady for `safety_settle_s`, so a sensor that never comes up holds the car in Off rather than tripping it from Ready |
+| Off → Ready | A mission is selected and a centerline path becomes available, for a mission that drives (`inspection`, `manual` and `ebs_test` stay in Off). In `teleop`, a ready operator counts and not a path. With `require_safety_heartbeat`, the safety heartbeat must also have been steady for `safety_settle_s`, so a sensor that never comes up holds the car in Off rather than tripping it from Ready |
 | Ready → Driving | `ready_hold_sec` in Ready are over, and a go signal arrives or `auto_go` is set. A go before that is ignored |
 | Ready → Off | With `require_safety_heartbeat`: no safety heartbeat for more than 0.25 s, or the clock went back. A go on the same tick is lost |
 | Driving → Finished | Mission complete. The controller brakes while `/lhr/mission/complete` is true. After 3 s below 0.5 m/s, `/lhr/mission/hold_brake` asks for the emergency brake. Finished follows after 0.5 s below 0.1 m/s ([the limits](src/lhr_mission_manager/README.md#why-these-limits)) |
@@ -972,6 +976,7 @@ Mission completion triggers:
 - **autocross**: one lap, found from odometry: the car is back at the start pose, 10 m past it, after a full turn and at least 50 m. The cones at the start correct the drift of the pose ([how, and what makes it fail](src/lhr_mission_manager/README.md#autocross))
 - **skidpad**: the manager's own count of laps, from odometry in the layout the skidpad planner fitted, reaches 2 right then 2 left; the crossing that ends the fourth lap is the finish line. A reset clears the count and the planner's route together, so the next run starts from the staging spot ([lhr_mission_manager](src/lhr_mission_manager/README.md#skidpad))
 - **acceleration**: odometry says the car has gone 75.30 m along the heading it had when it began Driving. The staged nose is 0.30 m behind the start line and the finish is 75 m past it, so that's the moment the nose crosses the finish, whatever the overhang
+- **teleop**: none. An emergency or 30 s of standing still ends the run ([teleop](src/lhr_mission_manager/README.md#teleop))
 - **inspection, ebs_test, manual**: none, because they never start ([why](src/lhr_mission_manager/README.md#missions-that-do-not-drive))
 
 The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/mission/complete`. It sends drive commands only while status is `DRIVING` and the mission is not complete; otherwise it commands speed 0. It also commands speed 0 for the [first 3 s of `DRIVING`](src/lhr_control/README.md#the-first-3-s-of-driving), because the rules want a car that stands still then. A stop [holds the last steering angle](src/lhr_control/README.md#steering-while-the-car-stops) until the car stands still in Off. Finished means that the emergency brake holds the car, so the braking after the finish happens in Driving. With no mission manager it drives freely, but only while `wait_for_mission` is false (the node default); both demo launches and `run_control.sh` set it true, so there the car stays stopped until the manager says `DRIVING`.
@@ -1302,6 +1307,8 @@ The executable is `safety_node_cpp`, and its node name is `safety_node`.
 | `path_timeout_s` | `0.6` | Path age (s) that counts as a dead planner; `track_builder` publishes at 5 Hz, `skidpad_planner` at 20 Hz |
 | `max_position_std_m` | `0.0` | Largest pose standard deviation (m) before the EKF counts as diverged; 0 is off, the default until GNSS bounds the EKF's covariance |
 | `max_speed_factor` | `1.5` | Speed above this multiple of `autonomy.yml`'s top speed counts as diverged |
+| `teleop_max_speed_mps` | `1.4` | In the teleop mission: a higher speed command trips, and a measured speed above `max_speed_factor` x this. The Gazebo argument is `teleop_max_speed`, for `teleop_bridge` too |
+| `command_publishers` | `1` | How many nodes may publish `/lhr/vehicle/cmd` without a warning. 2 with `teleop_bridge`; not a Gazebo launch argument |
 | `geofence_radius_m` | `300.0` | Distance (m) from where the car armed (entered Ready) that trips the geofence. The fence only exists while armed, so a disarm drops it. Holds every legal sim course (see [lhr_safety](src/lhr_safety/README.md)) |
 | `steering_measured_topic` | `"/lhr/vehicle/steering_measured"` | Measured steering angle (`sensor_msgs/JointState`, one joint) |
 | `steer_lag_s` | `0.1` | How late (s) the steering motor may follow the command. 0 allows no delay ([why](src/lhr_safety/README.md#a-steering-motor-that-is-late)) |

@@ -13,7 +13,8 @@ start heading (the nose on the finish line), skidpad for its lap sequence
 (below). Once complete, the manager publishes `true` on
 `/lhr/mission/complete` every tick and stays in DRIVING so pursuit can brake.
 When the car stands still, the manager asks for the emergency brake, and
-FINISHED follows ([the finish](#the-finish)). Inspection, manual and ebs_test
+FINISHED follows ([the finish](#the-finish)). [Teleop](#teleop) has no finish.
+Inspection, manual and ebs_test
 [never leave OFF](#missions-that-do-not-drive). A car that stands still in
 DRIVING for 30 s goes to [EMERGENCY](#standstill-in-driving).
 
@@ -400,7 +401,7 @@ Run it through [the demo launchers](../lhr_demo/README.md), or use
 
 | Parameter | Default | Purpose |
 | --- | --- | --- |
-| `mission` | `autocross` | The mission that is selected at startup, for one run: `inspection`, `manual`, `ebs_test`, `acceleration`, `skidpad` or `autocross`. Empty means none. Any other name stops the node at startup, with an error that lists these names. [Later runs](#select-a-mission-and-run-again) get theirs from a topic |
+| `mission` | `autocross` | The mission that is selected at startup, for one run: `inspection`, `manual`, `ebs_test`, `acceleration`, `skidpad`, `autocross` or `teleop`. Empty means none. Any other name stops the node at startup, with an error that lists these names. [Later runs](#select-a-mission-and-run-again) get theirs from a topic |
 | `auto_go` | `false` | Start after the READY hold without a go. Only for simulation: the simulation launch files set it to `true` ([why](#go)) |
 | `ready_hold_sec` | `5.0` | How long READY must last before a go or `auto_go` counts. The rules want 5 s (DD.3.2.2) |
 | `status_hz` | `10.0` | Status update rate. The node refuses zero or less, infinity, NaN, rates below about 1.1e-10 Hz, whose period overflows int64 nanoseconds, and rates above 1 kHz (100 times the default), whose timer would fire back to back |
@@ -484,7 +485,7 @@ the brake. Only a reset, a new selection, a new READY hold and a new go start th
 car again.
 
 - **What counts as motion.** An odometry speed of 0.5 m/s or more, the same
-  limit as for [the finish](#the-finish). One sample starts the 30 s again, so the limit
+  limit as for [the finish](#the-finish). In [teleop](#teleop) it is 0.1 m/s. One sample starts the 30 s again, so the limit
   counts one stop and not the sum of several. A shorter stop changes nothing.
 - **No odometry counts as no motion.** Nothing shows that the car moves, and
   `pure_pursuit` would drive on when the odometry comes back.
@@ -565,6 +566,26 @@ would stay in DRIVING while the plant holds its brake. `safety_node` sends a
 heartbeat every 0.05 s. In 332 recorded Gazebo runs, at 0.10 to 0.78 times
 real time, the largest gap in READY or DRIVING was 0.061 s of sim time. Nobody
 has measured the gap on the car's computer yet.
+
+### Teleop
+
+In the mission `teleop`, a person drives the car from the pits
+([lhr_teleop](../lhr_teleop/README.md),
+[#438](https://github.com/LonghornRacingElectric/lhre/issues/438)). It is not a mission of
+the rules, and the rules do not allow it at a competition (DO.2.2). It is for our tests.
+
+The states, the go, the heartbeat, the emergency and the reset are the same as in the
+other missions. Three things are different:
+
+- **READY needs the operator and not a path.** `teleop_bridge` sends `true` on
+  `/lhr/teleop/ready` while good commands arrive and the pedal is released. When that stops
+  for 0.5 s, READY ends, as for [an empty path](#no-path-in-ready).
+- **There is no finish.** The run ends with an emergency or after 30 s of
+  [standing still](#standstill-in-driving). Then a reset leads to OFF.
+- **Slow driving counts as motion.** Any speed of 0.1 m/s or more starts the 30 s again. In the
+  other missions, the limit is 0.5 m/s.
+
+Without `teleop_bridge`, a car with this mission stays in OFF.
 
 ### Missions that do not drive
 

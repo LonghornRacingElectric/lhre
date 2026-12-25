@@ -135,6 +135,7 @@ has the rules for the selection and says what a reset clears.
 | Argument | Default | Meaning |
 | --- | --- | --- |
 | `mission` | `manual` | The mission that is selected at the start: `acceleration`, `skidpad` or `autocross`. In `manual`, `inspection` and `ebs_test`, the car stays in `OFF` until a person selects another one. Another name stops the launch |
+| `teleop` | `false` | Also start [`teleop_bridge`](../lhr_teleop/README.md), so that a person can drive the car from the pits in the mission `teleop` ([below](#teleop)) |
 | `foxglove`, `foxglove_port` | `true`, `8765` | [The car network](#the-car-network) |
 
 **Why the default mission does not drive.** A forgotten argument must not start a wrong
@@ -165,6 +166,25 @@ run. The other nodes are the same for each mission.
   planners measure from the start pose. The cone map starts again at the reset, and again at
   the selection. `safety_node` drops its trip at the reset, and centers its geofence where the
   car arms.
+
+### Teleop
+
+With `teleop:=true`, the launch also starts `teleop_bridge`. Then select the mission
+`teleop`:
+
+```bash
+ros2 run lhr_mission_manager mission_command select teleop
+```
+
+- **The argument does not select the mission.** The other missions work as before in the same
+  launch, and `teleop_bridge` is then silent.
+- **Off by default**, because the rules do not allow teleop at a competition (DO.2.2). Without
+  the argument, a car with the mission `teleop` stays in `OFF`.
+- **One speed cap.** `TELEOP_MAX_SPEED` in `car.launch.py` goes to `teleop_bridge` and to
+  `safety_node`.
+- **The operator's page does not exist yet**
+  ([#437](https://github.com/LonghornRacingElectric/lhre/issues/437)). Until it does, nothing
+  sends `/lhr/teleop/command`.
 
 ### What is missing
 
