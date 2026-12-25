@@ -43,7 +43,8 @@ when [#92](https://github.com/LonghornRacingElectric/lhre/issues/92) closed).
 Open-path lookahead and curvature estimates do not wrap between
 the two endpoints. Targets behind the vehicle are rejected. Empty paths, expired local
 paths, or paths with no forward target produce a zero-speed command. That
-command [holds the steering angle](#steering-while-the-car-stops).
+command [holds the steering angle](#steering-while-the-car-stops). After a short
+stop of this kind, the car [drives on](#a-gap-in-the-path).
 
 Open-path speeds respect acceleration limits from zero and decrease with the
 [distance to the path end](#stop-at-the-end-of-an-open-path), even below
@@ -295,6 +296,51 @@ These limits stay:
   it takes the same time.
 - Nobody measured the delay of Orion.
 
+## A gap in the path
+
+With an empty path, an old path or a path with no point ahead, the node sends a
+stop. Before, the speed then started again from 0 when the path came back, also if
+the car still rolled. One empty path took the car from 4.9 m/s to 1.3 m/s in a
+hairpin in Gazebo, and the lap took 2.6 s longer
+([#617](https://github.com/LonghornRacingElectric/lhre/issues/617)).
+
+Now the first speed after the gap starts from the lower of these two:
+
+- the last command before the gap, less `max_decel` times the length of the gap
+- the measured speed
+
+The gap still brakes the car, because the node does not know why the path is
+missing. Only the restart is different.
+
+- **The plan stays above this.** Corners, the end of the path, the rate limits and
+  the correction for a car that is too fast apply from the first tick.
+- **A long gap.** After the last command divided by `max_decel`, the speed starts
+  from 0. From 5 m/s with 2 m/s^2, this is 2.5 s.
+- **No measured speed.** The speed starts from 0.
+- **A wrong measured speed.** If it is too low, the car starts slower. If it is too
+  high, the first limit stays.
+- **A stop of the mission.** After an emergency, a reset or the
+  [first 3 s](#the-first-3-s-of-driving), the speed starts from 0.
+
+With `max_accel` above `max_decel`, the first command after a gap of one tick can
+be above the last command before it, by the difference of the two in one tick. It is
+never above the command with no gap. No launch file has such values.
+
+We drove the core with a model of the FMU car at 5 m/s. The gap is on a straight.
+`track_builder` sends five paths per second, so one empty path is four ticks:
+
+| Gap | Lowest speed before | Now | Time lost before | Now |
+| --- | --- | --- | --- | --- |
+| 1 tick | 1.4 m/s | 4.9 m/s | 2.6 s | 0.1 s |
+| 4 ticks, one empty path | 1.3 m/s | 4.4 m/s | 2.7 s | 0.2 s |
+| 0.5 s | 1.1 m/s | 3.5 m/s | 3.0 s | 0.6 s |
+| 1 s | 0.7 m/s | 2.0 m/s | 3.5 s | 1.8 s |
+| 3 s | 0 | 0 | 5.5 s | 5.5 s |
+
+If the path is empty in each second tick, the car still slows until it stops. If
+one path of ten is empty, the same drive with a turn takes 2 s longer. Before, it
+took 107 s longer.
+
 ## Steering limit at speed
 
 The lateral acceleration of the steering command is not more than
@@ -336,7 +382,8 @@ corner in a straight line and could hit the outside cones.
 | Finished or Emergency | Holds the last angle |
 | Off and Ready after a reset | Holds the angle of the last run |
 | The first 3 s of Driving | Holds the angle of the last run |
-| After these 3 s, or a path that comes back | Follows the path from the first tick. The speed starts from 0 |
+| After these 3 s | Follows the path from the first tick. The speed starts from 0 |
+| A path that comes back | Follows the path from the first tick. The speed [goes on](#a-gap-in-the-path) |
 | A NaN or an infinite input | The node sends no command. The held angle does not change |
 
 After a reset the wheels stay where the last run left them, until the next
@@ -498,7 +545,8 @@ The gtests also have these cases, which are not in the Python files:
 - A corner ahead of the car near the end of an open path. The curvature at the
   goal comes from the corner, and the lookahead comes from the straight.
 - An open path with no odometry yet. The car must not start.
-- The first speed after a stop with no path point ahead. It starts from 0.
+- The first speed after a stop with no path point ahead and no measured speed. It
+  starts from 0.
 - A zigzag path, for the effect of `curvature_window` on the lookahead.
 - Two runs with a reset between them. The first ends at the finish and the
   second in an emergency.
@@ -514,6 +562,7 @@ The gtests also have these cases, which are not in the Python files:
 | `test_path_end.cpp` | The cases of `test_path_end.py` as gtests. Labeled `core` |
 | `test_speed_plan.cpp` | The [speed in corners](#speed-in-corners), most of it with a kinematic car: turns of 4.5 m and 6 m radius from entry to exit, two corners in one braking distance, the wrap point of a closed path, noisy straights, and short, repeated, crossing and very long paths. One test has a car that follows its commands late. The car must not lose more time than 1% and 0.3 s in each corner. Labeled `core` |
 | `test_measured_speed.cpp` | The [measured speed](#measured-speed) and the [steering limit](#steering-limit-at-speed): cars with a lag and with a delay of up to 0.6 s at the end of a path and in tight turns, a start from rest, wrong and noisy speeds, and both sides of each limit. Labeled `core` |
+| `test_path_gap.cpp` | The first speed after a [gap in the path](#a-gap-in-the-path): gaps from one tick to longer than the car needs to stop, wrong speeds, a corner and the end of a path after the gap, an old path, a clock that goes back, each stop of the mission, and a path that is often empty. Labeled `core` |
 | `test_start_hold.cpp` | The [first 3 s of Driving](#the-first-3-s-of-driving): the limit to the nanosecond, a late tick, a second Driving, a clock that goes back, no mission manager, the finish, and missing or NaN inputs. Labeled `core` |
 | `test_pursuit_core.cpp` | The cases as gtests, with the modulo, hypot and index edges. Labeled `core`, so CI also runs it under ThreadSanitizer |
 | `test_pursuit_shell.cpp` | The node's parameters, overrides, refused types and rates, message decoding and encoding, reliable subscriptions, the node on its topics with a simulated clock, and steps of the system clock |
