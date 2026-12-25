@@ -1173,10 +1173,9 @@ TEST_F(Skidpad, AnAutocrossLapDoesNotFinishSkidpad)
   EXPECT_FALSE(mission_.autocross_lap().started());
 }
 
-TEST_F(Skidpad, ResetAfterAnEmergencyKeepsTheCount)
+TEST_F(Skidpad, ResetAfterAnEmergencyStartsTheCountAgain)
 {
-  // The planner keeps its place on the route across a reset, so the count
-  // does too.
+  // The planner drops its route on the same step to OFF.
   layout();
   drive_now();
   entry();
@@ -1185,11 +1184,15 @@ TEST_F(Skidpad, ResetAfterAnEmergencyKeepsTheCount)
   mission_.on_emergency(true);
   mission_.tick(0);
   ASSERT_EQ(mission_.state(), State::EMERGENCY);
+  EXPECT_EQ(laps(), std::vector<std::string>{"right"});
   mission_.on_reset(true);
   mission_.tick(0);
   EXPECT_EQ(mission_.state(), State::OFF);
-  EXPECT_EQ(laps(), std::vector<std::string>{"right"});
-  EXPECT_TRUE(mission_.skidpad_laps().started());
+  EXPECT_TRUE(laps().empty());
+  EXPECT_FALSE(mission_.skidpad_laps().started());
+  // The crew pushes the car back across the line. OFF counts nothing.
+  entry();
+  EXPECT_FALSE(mission_.skidpad_laps().started());
 }
 
 TEST_F(Skidpad, ACrossingAfterATripCounts)
@@ -1217,30 +1220,26 @@ TEST_F(Skidpad, TheLatestLayoutCounts)
   EXPECT_TRUE(mission_.skidpad_laps().started());
 }
 
-TEST_F(Skidpad, ATripAndResetMidSequenceFinishesWithThePlannerRoute)
+TEST_F(Skidpad, ANewRunAfterAResetNeedsAllFourLaps)
 {
-  // The planner's route counts every pose with SkidpadLaps; stand one in.
-  route_.emplace();
   layout();
   drive_now();
   entry();
   lap(true);
-  lap(true, 1, 50);
-  // Safety trips half way round the second right lap; the car brakes on.
+  lap(true);
+  lap(false, 1, 50);
   mission_.on_emergency(true);
   mission_.tick(0);
   ASSERT_EQ(mission_.state(), State::EMERGENCY);
-  lap(true, 51, 60, 1.0);
-  lap(true, 60, 60, 0.0);
   mission_.on_reset(true);
   mission_.tick(0);
   ASSERT_EQ(mission_.state(), State::OFF);
+  // The planner's route starts again with the count. Stand one in.
+  route_.emplace();
+  pose(0.0, -17.5, kPi / 2, 0.0);
   drive_now();
-  // The car drives on along the route from where it stopped.
-  lap(true, 61);
-  EXPECT_EQ(laps(), (std::vector<std::string>{"right", "right"}));
-  EXPECT_EQ(route_->laps().size(), 2U);
-  for (const bool right : {false, false}) {
+  entry();
+  for (const bool right : {true, true, false, false}) {
     EXPECT_FALSE(mission_.complete());
     lap(right);
   }

@@ -119,9 +119,9 @@ std::vector<Note> MissionCore::on_odom(
     return {};
   }
   pose_ = pose;
-  // The counts start in DRIVING, then follow the car in every state, as the
-  // skidpad planner's route does: a car that rolls on after a trip has moved
-  // along the course too.
+  // The counts start in DRIVING, then follow the car in every state: a car
+  // that rolls on after a trip has moved along the course too. A reset ends
+  // the skidpad count (tick_emergency).
   if (
     config_.mission == "skidpad" && skidpad_layout_ &&
     (state_ == State::DRIVING || skidpad_laps_.started())) {
@@ -363,12 +363,12 @@ void MissionCore::tick_emergency(std::vector<Note> & notes)
   if (reset_received_) {
     reset_received_ = false;
     emergency_received_ = false;
-    // The skidpad count and the autocross lap stay, like acceleration's
-    // start pose. A car that trips mid-lap ends the same lap, and a new
-    // start pose there would put the finish where the car stopped. The
-    // skidpad planner keeps its place on the route across a reset, so a
-    // count started again would wait for laps the route no longer has, and
-    // the car would stop at the end of the exit lane with no FINISHED.
+    // The autocross lap stays, like acceleration's start pose. A car that
+    // trips mid-lap ends the same lap, and a new start pose there would put
+    // the finish where the car stopped. The skidpad starts again: its planner
+    // drops the route on this step to OFF and waits for a car at the staging
+    // spot, so an old count would be laps ahead of the new route.
+    skidpad_laps_ = SkidpadLaps{};
     complete_ = false;
     path_available_ = false;
     transition(State::OFF, notes);

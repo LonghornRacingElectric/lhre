@@ -9,6 +9,7 @@
 #include <numbers>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace lhr_skidpad_planner
 {
@@ -19,6 +20,9 @@ constexpr double kRadiansPerDegree = std::numbers::pi / 180.0;
 constexpr double kStagingM = 15.0;  // DD.4.3: the foremost part stages 15 m before the line
 // Camera colors reject a fit only on clear evidence against it.
 constexpr int kColorRejectMin = 3;
+// The states of the mission manager that change what this core does.
+constexpr std::string_view kOff = "OFF";
+constexpr std::string_view kReady = "READY";
 
 double distance(const Pose & a, const Pose & b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
@@ -57,13 +61,27 @@ void SkidpadCore::odom(const Pose & pose, double now)
   }
   pose_ = pose;
   odom_time_ = now;
-  if (!prior_) {
-    // The car stages per DD.4.3, and the estimator starts at that spot.
-    const double ahead = kStagingM + config_.nose_m;
-    prior_ = Pose{
-      pose.x + ahead * std::cos(pose.yaw), pose.y + ahead * std::sin(pose.yaw),
-      lhr_mission_manager::wrap(pose.yaw - std::numbers::pi / 2.0)};
+}
+
+void SkidpadCore::mission(std::string_view state)
+{
+  // The mission manager starts its lap count again on a reset, and a new mission manager has
+  // no count. Both give this step, so the route and the count always start together.
+  if (state == kOff && mission_ != kOff) {
+    start_again();
   }
+  mission_ = state;
+}
+
+void SkidpadCore::start_again()
+{
+  SkidpadCore fresh(config_);
+  fresh.pose_ = pose_;
+  fresh.odom_time_ = odom_time_;
+  fresh.color_points_ = std::move(color_points_);
+  fresh.colors_ = std::move(colors_);
+  fresh.mission_ = std::move(mission_);
+  *this = std::move(fresh);
 }
 
 void SkidpadCore::colors(std::span<const Point> points, std::span<const int> colors)
@@ -77,30 +95,54 @@ void SkidpadCore::colors(std::span<const Point> points, std::span<const int> col
 
 std::optional<Pose> SkidpadCore::cones(std::span<const Point> points)
 {
-  if (!prior_ || !fault_.empty()) {
+  if (!pose_ || !fault_.empty()) {
     return std::nullopt;
   }
   std::vector<Point> near;
   near.reserve(points.size());
   std::ranges::copy_if(points, std::back_inserter(near), [this](Point p) {
-    return std::hypot(p.x - pose_.x, p.y - pose_.y) <= config_.fit_range_m;
+    return std::hypot(p.x - pose_->x, p.y - pose_->y) <= config_.fit_range_m;
   });
-  return route_ && layout_ ? refit(near, *layout_) : acquire(near, *prior_);
+  if (layout_ && mission_ != kOff) {
+    return refit(near, *layout_);
+  }
+  if (!mission_.empty() && mission_ != kOff && mission_ != kReady) {
+    // A layout that comes after the go would start the car when nobody expects it.
+    why_ = "no layout before " + mission_;
+    return std::nullopt;
+  }
+  return acquire(near, *pose_);
 }
 
-std::optional<Pose> SkidpadCore::acquire(std::span<const Point> points, const Pose & prior)
+std::optional<Pose> SkidpadCore::acquire(std::span<const Point> points, const Pose & car)
 {
-  const auto fit = fit_layout(points, prior, config_, candidate_);
+  // In OFF the crew can still push the car, so each cone map must prove the layout again.
+  layout_.reset();
+  route_.reset();
+  const double ahead = kStagingM + config_.nose_m;
+  const auto fit = find_layout(points, car, ahead, config_);
   if (!fit) {
     stable_ = 0;
     candidate_.reset();
     why_ = "no fit from " + std::to_string(points.size()) + " cones in range";
     return std::nullopt;
   }
+  const Pose place = lhr_mission_manager::to_layout(car, fit->pose);
+  if (auto error = staging_error(place); !error.empty()) {
+    stable_ = 0;
+    candidate_.reset();
+    why_ = std::move(error);
+    return std::nullopt;
+  }
   const bool steady =
     candidate_ && distance(fit->pose, *candidate_) <= config_.fit_stable_m &&
-    std::abs(lhr_mission_manager::wrap(fit->pose.yaw - candidate_->yaw)) <= kRadiansPerDegree;
-  stable_ = steady ? stable_ + 1 : 1;
+    std::abs(lhr_mission_manager::wrap(fit->pose.yaw - candidate_->yaw)) <= kRadiansPerDegree &&
+    distance(car, staged_) <= config_.fit_stable_m;
+  if (!steady) {
+    stable_ = 0;
+    staged_ = car;
+  }
+  ++stable_;
   candidate_ = fit->pose;
   fit_ = fit;
   color_counts_ = color_check(fit->pose, color_points_, colors_, config_.fit_inlier_distance);
@@ -115,18 +157,38 @@ std::optional<Pose> SkidpadCore::acquire(std::span<const Point> points, const Po
     why_ = "fit steady for " + std::to_string(stable_) + " frames";
     return std::nullopt;
   }
-  layout_ = fit->pose;
-  const double start_y = lhr_mission_manager::to_layout(pose_, *layout_).y;
   try {
-    route_.emplace(start_y - 1.0, config_.exit_distance_m, config_.max_cte_m);
-  } catch (const std::invalid_argument & error) {
-    fault_ = std::string("car is not behind the timing line: ") + error.what();
-    return std::nullopt;
-  } catch (const std::length_error & error) {
-    fault_ = error.what();
+    route_.emplace(place.y - 1.0, config_.exit_distance_m, config_.max_cte_m);
+  } catch (const std::logic_error & error) {
+    // Only limits far above the defaults get here.
+    why_ = error.what();
     return std::nullopt;
   }
+  layout_ = fit->pose;
   return layout_;
+}
+
+std::string SkidpadCore::staging_error(const Pose & car) const
+{
+  // The rule is for the foremost point of the car. A car that points out of the lane has its
+  // nose nearer to the cones than its base_link.
+  const double turn = lhr_mission_manager::wrap(car.yaw - std::numbers::pi / 2.0);
+  const double right = car.x - config_.nose_m * std::sin(turn);
+  const double front = car.y + config_.nose_m * std::cos(turn) + kStagingM;
+  const double turn_deg = turn / kRadiansPerDegree;
+  if (
+    std::hypot(right, front) <= config_.fit_max_offset_m &&
+    std::max(std::abs(right), std::abs(car.x)) <= config_.max_cte_m &&
+    std::abs(turn_deg) <= config_.fit_max_heading_deg) {
+    return {};
+  }
+  std::ostringstream out;
+  out.imbue(std::locale::classic());
+  out << std::fixed << std::setprecision(1) << "the car is not at the staging spot: turned "
+      << std::abs(turn_deg) << " degrees to the " << (turn > 0.0 ? "left" : "right")
+      << ", its nose is " << std::abs(right) << " m too far " << (right > 0.0 ? "right" : "left")
+      << " and " << std::abs(front) << " m too far " << (front > 0.0 ? "forward" : "back");
+  return out.str();
 }
 
 std::optional<Pose> SkidpadCore::refit(std::span<const Point> points, Pose previous)
@@ -153,14 +215,24 @@ Tick SkidpadCore::tick(double now)
   std::vector<Point> path;
   // Odometry from the future says nothing about its age, so it counts as old.
   const double odom_age = now - odom_time_;
-  const bool fresh = prior_ && odom_age >= 0.0 && odom_age <= config_.odom_timeout_s;
+  const bool fresh = pose_ && odom_age >= 0.0 && odom_age <= config_.odom_timeout_s;
   bool new_fault = false;
   if (route_ && layout_ && fresh && fault_.empty()) {
     const Pose layout = *layout_;
-    route_->update(lhr_mission_manager::to_layout(pose_, layout));
-    fault_ = route_->fault();
-    new_fault = !fault_.empty();
-    if (!new_fault) {
+    route_->update(lhr_mission_manager::to_layout(*pose_, layout));
+    std::string problem = route_->fault();
+    if (problem.empty() && mission_ == kReady && route_->laps().started()) {
+      // The mission manager counts from the go, so its count would be one lap behind the route.
+      problem = "the car crossed the timing line before the go";
+    }
+    if (!problem.empty() && mission_ == kOff) {
+      // The crew moved the car. That is no fault, and in OFF no reset would clear one.
+      start_again();
+      why_ = "the car moved after the fit";
+    } else if (!problem.empty()) {
+      fault_ = std::move(problem);
+      new_fault = true;
+    } else {
       const auto window = route_->window(config_.route_ahead_m);
       path.reserve(window.size());
       for (const Point point : window) {
@@ -173,7 +245,7 @@ Tick SkidpadCore::tick(double now)
     phase = "FAULT";
   } else if (route_) {
     phase = route_->done() ? "DONE" : route_->label();
-  } else if (prior_) {
+  } else if (pose_) {
     phase = "ACQUIRE";
   }
   const bool phase_changed = phase != phase_;
@@ -223,7 +295,7 @@ std::string SkidpadCore::status(std::string_view phase) const
 
 std::optional<std::string> SkidpadCore::report() const
 {
-  if (!route_ && fault_.empty() && prior_) {
+  if (!route_ && fault_.empty() && pose_) {
     return why_;
   }
   return std::nullopt;
