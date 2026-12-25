@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <lhr_state_estimation/inputs.hpp>
 #include <lhr_vehicle/vehicle.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
 #include <stdexcept>
@@ -67,6 +68,8 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options, rclcpp::Clock::Sha
   const auto imu_topic = declare_parameter("imu_topic", std::string("/lhr/imu/data"));
   const auto wheel_topic =
     declare_parameter("wheel_topic", std::string("/lhr/sensor/wheel_speeds"));
+  rear_wheel_names_ = declare_parameter("rear_wheel_names", std::vector<std::string>{"rl", "rr"});
+  lidar_rpy_rad_ = vehicle.lidar_rpy_rad;
   // Members in declaration order, which is also the order these run in.
   config_ = SafetyConfig{
     .wheelbase_m = vehicle.wheelbase_m,
@@ -140,7 +143,6 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options, rclcpp::Clock::Sha
       imu_topic, 10, [this](const sensor_msgs::msg::Imu & imu) { on_imu(imu); }));
   }
   if (config_.monitor_wheels) {
-    // Only arrival matters, like the cloud.
     subscriptions_.push_back(create_subscription<sensor_msgs::msg::JointState>(
       wheel_topic, 10,
       [this](const sensor_msgs::msg::JointState::ConstSharedPtr & wheels) { on_wheels(wheels); }));
@@ -195,12 +197,22 @@ void SafetyShell::on_cones(const visualization_msgs::msg::MarkerArray & map)
 
 void SafetyShell::on_imu(const sensor_msgs::msg::Imu & imu)
 {
-  core_->monitor().on_imu(now_s(), imu.angular_velocity.z);
+  // A message that the EKF drops is no input to it, so it does not count as
+  // fresh here either. The same holds for the wheels.
+  const auto & accel = imu.linear_acceleration;
+  const auto & gyro = imu.angular_velocity;
+  const auto sample = lhr_state_estimation::imu_sample(
+    imu.header.frame_id, {accel.x, accel.y, accel.z}, {gyro.x, gyro.y, gyro.z}, lidar_rpy_rad_);
+  if (sample) {
+    core_->monitor().on_imu(now_s(), sample->yaw_rate);
+  }
 }
 
-void SafetyShell::on_wheels(const sensor_msgs::msg::JointState::ConstSharedPtr & /*wheels*/)
+void SafetyShell::on_wheels(const sensor_msgs::msg::JointState::ConstSharedPtr & wheels)
 {
-  core_->monitor().on_wheels(now_s());
+  if (lhr_state_estimation::rear_wheel_rates(wheels->name, wheels->velocity, rear_wheel_names_)) {
+    core_->monitor().on_wheels(now_s());
+  }
 }
 
 void SafetyShell::on_command(const ackermann_msgs::msg::AckermannDriveStamped & cmd)

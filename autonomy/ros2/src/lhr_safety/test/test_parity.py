@@ -1,6 +1,7 @@
 """safety_node's parity adapter, end to end on a recorded sim-time bag."""
 
 import dataclasses
+import math
 from pathlib import Path
 
 from ackermann_msgs.msg import AckermannDriveStamped
@@ -54,8 +55,13 @@ def _cones(t):
 
 def _imu():
     msg = Imu()
+    msg.header.frame_id = 'base_link'
     msg.angular_velocity.z = 0.05
     return msg
+
+
+def _wheels():
+    return JointState(name=['fl', 'fr', 'rl', 'rr'], velocity=[10.0] * 4)
 
 
 def _messages(odom_until_ms=None):
@@ -73,7 +79,7 @@ def _messages(odom_until_ms=None):
             messages.append(('/lhr/vehicle/odom', _odom(t), ns))
         if ms % 20 == 0:
             messages.append(('/lhr/imu/data', _imu(), ns))
-            messages.append(('/lhr/sensor/wheel_speeds', JointState(), ns))
+            messages.append(('/lhr/sensor/wheel_speeds', _wheels(), ns))
         if ms % 50 == 0:
             messages.append(('/lhr/vehicle/cmd', AckermannDriveStamped(), ns))
             # One message without a position, which the node ignores.
@@ -147,6 +153,20 @@ def test_inputs_follow_the_monitor_flags_and_topics():
     sim = SafetyAdapter({'monitor_lidar': False, 'monitor_perception': False})
     assert set(sim.inputs) == {'odom', 'cmd', 'steering', 'status', 'imu', 'wheels'}
     assert SafetyAdapter({'rate_hz': 30.0}).tick_period_ns == int(1.0 / 30.0 * 1e9)
+
+
+def test_a_sensor_message_that_the_ekf_drops_does_not_reach_the_core():
+    adapter = SafetyAdapter({})
+    assert adapter.decode('imu', _imu()) == 0.05
+    assert adapter.decode('wheels', _wheels()) is None
+    no_frame, nan_gyro, nan_wheel = _imu(), _imu(), _wheels()
+    no_frame.header.frame_id = ''
+    nan_gyro.angular_velocity.z = math.nan
+    nan_wheel.velocity[2] = math.nan
+    for name, dropped in (('imu', no_frame), ('imu', nan_gyro), ('wheels', JointState()),
+                          ('wheels', nan_wheel)):
+        with pytest.raises(ValueError, match='EKF drops'):
+            adapter.decode(name, dropped)
 
 
 def test_parameters_reach_the_core(healthy):

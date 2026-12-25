@@ -12,6 +12,7 @@ the harness refuses a bag without an input topic; the unit tests cover reset.
 """
 
 from lhr_safety_core import SafetyConfig, SafetyCore, status_fields
+from lhr_state_estimation_core import imu_sample, rear_wheel_rates
 from lhr_vehicle import load_vehicle
 from visualization_msgs.msg import Marker
 
@@ -101,7 +102,10 @@ class SafetyAdapter:
     node_name = 'safety_node'
 
     def __init__(self, params):
-        self.config = config_from_params(params, load_vehicle())
+        vehicle = load_vehicle()
+        self.config = config_from_params(params, vehicle)
+        self._lidar_rpy_rad = vehicle.lidar_rpy_rad
+        self._rear_names = params.get('rear_wheel_names', ['rl', 'rr'])
         topics = {name: params.get(name, default) for name, default in TOPIC_DEFAULTS.items()}
         # What the node subscribes to with these parameters.
         self.inputs = {
@@ -122,17 +126,27 @@ class SafetyAdapter:
         self.tick_period_ns = int(1.0 / float(params.get('rate_hz', 20.0)) * 1e9)
 
     def decode(self, name, msg):
-        if name in ('lidar', 'wheels'):
+        # The node feeds nothing for a message that raises here, so the core
+        # does not see it.
+        if name == 'lidar':
             return None  # only arrival matters
+        if name == 'wheels':
+            if rear_wheel_rates(msg.name, msg.velocity, self._rear_names) is None:
+                raise ValueError('wheel message that the EKF drops')
+            return None
         if name == 'cones':
             return newest_cone_stamp(msg)
         if name == 'imu':
-            return msg.angular_velocity.z
+            accel, gyro = msg.linear_acceleration, msg.angular_velocity
+            sample = imu_sample(msg.header.frame_id, (accel.x, accel.y, accel.z),
+                                (gyro.x, gyro.y, gyro.z), self._lidar_rpy_rad)
+            if sample is None:
+                raise ValueError('IMU message that the EKF drops')
+            return sample.yaw_rate
         if name == 'cmd':
             return msg.drive.steering_angle
         if name == 'steering':
             if not msg.position:
-                # The node feeds nothing for it, so the core does not see it.
                 raise ValueError('measured steering message without a position')
             return msg.position[0]
         if name == 'odom':

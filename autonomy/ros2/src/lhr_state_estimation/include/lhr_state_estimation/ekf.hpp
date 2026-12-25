@@ -107,10 +107,14 @@ struct EkfEstimate
 class EkfCore
 {
 public:
+  // Throws std::invalid_argument for a config that the filter cannot run with.
   EkfCore(EkfConfig config, std::int64_t start_ns);
 
-  // Take the start pose. Returns false if the core has one or needs none.
+  // Take the start pose. Returns false if the core has one or needs none, and
+  // for a pose that is not finite. The core then waits for the next pose.
   bool seed_pose(double x, double y, double yaw);
+  // A value that is not finite would stay in the state for good. So these two
+  // drop a sample that has one, and the state does not change.
   void imu(double accel_x, double yaw_rate);
   void wheels(double rear_left_rad_s, double rear_right_rad_s);
   // Predict to stamp_ns. Returns nothing while the core waits for its pose.
