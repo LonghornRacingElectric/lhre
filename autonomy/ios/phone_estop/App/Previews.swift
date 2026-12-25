@@ -117,7 +117,7 @@ extension Screen {
         mission: "Finished", relay: "Closed",
         action: .note(.init("Press STOP.",
                             "Orion can still move until you do. "
-                                + "Restart the mission software before the next run.")),
+                                + "It needs a reset before the next run.")),
         holdsCar: true))
 }
 

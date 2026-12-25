@@ -28,7 +28,7 @@ nothing about them.
 | Messages between BEVO and the Orin | Go does not reach the car. The screen shows `Stop is on` and cannot say more | Autonomy, ELC, telemetry | [#661](https://github.com/LonghornRacingElectric/lhre/issues/661), [#360](https://github.com/LonghornRacingElectric/lhre/issues/360) |
 | A link that does not drop | 5G alone stopped the car by mistake in 3 of 3 drives | Autonomy, telemetry | [#662](https://github.com/LonghornRacingElectric/lhre/issues/662) |
 | The age limit `max_age_ms` | It has no default, so the checker does not start | Autonomy | [#200](https://github.com/LonghornRacingElectric/lhre/issues/200) |
-| A reset of the mission without a laptop | After each Stop, a person needs a laptop before the next run | Autonomy | [#653](https://github.com/LonghornRacingElectric/lhre/issues/653), [#661](https://github.com/LonghornRacingElectric/lhre/issues/661) |
+| A reset and a mission selector at the car, without a laptop | After each Stop, a person needs a laptop before the next run | Autonomy | [#653](https://github.com/LonghornRacingElectric/lhre/issues/653), [#661](https://github.com/LonghornRacingElectric/lhre/issues/661) |
 | TestFlight on the team's Apple account | Each phone needs a Mac with Xcode, and a new build after 7 days | Autonomy | [#396](https://github.com/LonghornRacingElectric/lhre/issues/396) |
 | A review of the message format by telemetry and ELC | It can still change, and then the app must change too | Telemetry, ELC | [#396](https://github.com/LonghornRacingElectric/lhre/issues/396) |
 
@@ -73,7 +73,7 @@ symbol.
 | The screen says | What it means |
 | --- | --- |
 | `Stopped`, `Armed`, `Go` | The state of BEVO, not older than BEVO's `max_age_ms`. `Stopped` does not say that the wheels stand still. In Gazebo it came about 1 s before the car stood still |
-| `Driving`, `Finished`, `Emergency` | What the mission manager of the car reports after an Arm or a Go. After a Stop, the mission stays Emergency until a person resets it. The right order is Stop, reset, Arm, Go. An Arm before the reset shows `Emergency`, not `Armed`, and says that Orion needs a reset. `Finished` is the end of the mission manager. Press STOP, then restart the mission software before the next run |
+| `Driving`, `Finished`, `Emergency` | What the mission manager of the car reports after an Arm or a Go. After a Stop, the mission stays Emergency until a person resets it. The right order is Stop, reset, select the mission at the car, Arm, Go. An Arm before the reset shows `Emergency`, not `Armed`, and says that Orion needs a reset. `Finished` is the end of the run. Press STOP. The next run has the same order |
 | `Stopping` | BEVO stopped the car, but the car does not show it yet: the mission is Driving or the relay is Closed. The app marks that value and does not offer Arm |
 | `Stop is on` | BEVO stopped the car, but the car does not report its mission or its relay. Look at the car. Orion always shows this until BEVO can read these values |
 | `Stop sent` | The app repeats Stop. BEVO did not confirm it yet |
@@ -91,7 +91,7 @@ symbol.
 | `Waiting for the relay to close.` | The mission is Ready, but the car cannot move while the relay is Open |
 | `Reset Orion before you arm.` | The mission is Emergency. BEVO accepts an Arm, but the mission manager waits for a reset. So the slider stays |
 | `Look at Orion before you arm.` | The car does not report its mission or its relay. Nobody measured whether it stands still |
-| `You cannot arm yet.` | The next line gives the reason. A new link must be steady for 2 s, also after a clock error of BEVO. Or the car drove at its last report and then became silent. Then BEVO refuses an Arm until the car reports another mission. Or the mission is Finished. BEVO accepts an Arm then, but the car cannot start again before a restart of the mission software |
+| `You cannot arm yet.` | The next line gives the reason. A new link must be steady for 2 s, also after a clock error of BEVO. Or the car drove at its last report and then became silent. Then BEVO refuses an Arm until the car reports another mission. Or the mission is Finished. BEVO accepts an Arm then, but the car cannot start before a reset and a new selection of the mission |
 | `Orion did not answer.` | An Arm or a Go got no answer in 2 s. BEVO can have it, so look at the car |
 
 `No link` comes at once, and it goes only when BEVO answered for 1 s without a break.
