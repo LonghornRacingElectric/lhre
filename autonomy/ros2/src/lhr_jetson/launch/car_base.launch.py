@@ -9,11 +9,12 @@ from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, SetEnvironmentVariable
+from launch.actions import DeclareLaunchArgument, OpaqueFunction, SetEnvironmentVariable
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+from lhr_jetson import shm_clean
 
 
 def generate_launch_description():
@@ -22,6 +23,9 @@ def generate_launch_description():
                  if line and not line.startswith('#')]
     return LaunchDescription([
         *[SetEnvironmentVariable(name, value) for name, value in variables],
+        # Killed nodes of the last run leave 34 MB each. It runs to its end before the launch
+        # goes on, so no node of the car starts meanwhile.
+        OpaqueFunction(function=lambda context: shm_clean.main()),
         DeclareLaunchArgument(
             'foxglove', default_value='true', description='Serve the ROS graph to Foxglove'),
         DeclareLaunchArgument('foxglove_port', default_value='8765'),
