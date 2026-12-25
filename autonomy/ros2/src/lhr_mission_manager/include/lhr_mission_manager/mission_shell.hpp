@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "lhr_cpp/fixed_parameters.hpp"
 #include "lhr_cpp/node_clock.hpp"
 #include "lhr_cpp/publisher_watch.hpp"
 #include "lhr_mission_manager/mission_core.hpp"
@@ -59,6 +60,7 @@ private:
   void log(const std::vector<Note> & notes);
 
   lhr_cpp::NodeClock clock_;
+  lhr_cpp::FixedParameters fixed_parameters_{*this};
   std::unique_ptr<MissionCore> core_;
   std::chrono::nanoseconds tick_period_{0};
   // Throttles the warnings on the steady clock, not on sim time.

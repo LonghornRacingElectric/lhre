@@ -20,6 +20,7 @@
 
 #include "lhr_control/pursuit_shell.hpp"
 #include "lhr_cpp/test_clock.hpp"
+#include "lhr_cpp/test_parameters.hpp"
 #include "lhr_vehicle/vehicle.hpp"
 
 // The log throttles read the steady clock through a function of librcutils. The definition in the
@@ -598,6 +599,12 @@ TEST_F(PursuitShellTest, AStepOfTheSystemClockDoesNotAgeThePath)
       EXPECT_EQ(io.commands.back().drive.speed > 0.0F, period < 3) << period;
     }
   }
+}
+
+TEST_F(PursuitShellTest, NoParameterChangesWhileTheNodeRuns)
+{
+  PursuitShell shell(rclcpp::NodeOptions{});
+  EXPECT_EQ(lhr_cpp::changeable_parameters(shell), std::vector<std::string>{});
 }
 
 TEST_F(PursuitShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)

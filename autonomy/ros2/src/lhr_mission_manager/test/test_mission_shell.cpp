@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "lhr_cpp/test_clock.hpp"
+#include "lhr_cpp/test_parameters.hpp"
 #include "lhr_mission_manager/mission_shell.hpp"
 
 // The log throttles read the steady clock through a function of librcutils. The definition in the
@@ -600,6 +601,12 @@ TEST_F(MissionShellTest, AStepOfTheSystemClockDoesNotAgeTheHeartbeat)
     set_clocks(shell, *steady, 4'300'000'000, 2 * step);
     EXPECT_EQ(shell.tick().state, State::EMERGENCY);
   }
+}
+
+TEST_F(MissionShellTest, NoParameterChangesWhileTheNodeRuns)
+{
+  MissionShell shell(rclcpp::NodeOptions{});
+  EXPECT_EQ(lhr_cpp::changeable_parameters(shell), std::vector<std::string>{});
 }
 
 TEST_F(MissionShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "lhr_camera_color_classifier/classifier_shell.hpp"
+#include "lhr_cpp/test_parameters.hpp"
 
 namespace lhr_camera_color_classifier
 {
@@ -153,6 +154,12 @@ TEST_F(ClassifierShellTest, DeclaresAllDefaultsAndTypes)
     EXPECT_EQ(shell.get_parameter(parameter.get_name()), parameter) << parameter.get_name();
   }
   EXPECT_EQ(shell.config().thresholds, lhr_perception_common::default_color_thresholds());
+}
+
+TEST_F(ClassifierShellTest, NoParameterChangesWhileTheNodeRuns)
+{
+  ClassifierShell shell(rclcpp::NodeOptions{});
+  EXPECT_EQ(lhr_cpp::changeable_parameters(shell), std::vector<std::string>{});
 }
 
 TEST_F(ClassifierShellTest, PreservesTopicNamesAndSensorQos)
