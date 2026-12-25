@@ -8,10 +8,11 @@ manager enter READY. Go, emergency and reset commands arrive on the matching
 Completion depends on the mission: autocross waits for the end of one lap
 ([below](#autocross)), acceleration for 75.30 m of travel along the
 start heading (the nose on the finish line), skidpad for its lap sequence
-(below), inspection for 28 s. Once complete, the manager publishes `true` on
+(below). Once complete, the manager publishes `true` on
 `/lhr/mission/complete` every tick and stays in DRIVING so pursuit can brake;
-FINISHED means the car is below 0.5 m/s. Manual and ebs_test
-[never leave OFF](#missions-that-do-not-drive).
+FINISHED means the car is below 0.5 m/s. Inspection, manual and ebs_test
+[never leave OFF](#missions-that-do-not-drive). A car that stands still in
+DRIVING for 30 s goes to [EMERGENCY](#standstill-in-driving).
 
 The manager reads nothing from the sim's scorer
 ([lhr_metrics](../lhr_metrics/README.md)), because the car has none. The
@@ -56,7 +57,8 @@ Two limits follow from the last finite values:
 - A low speed from before the finish does not end the run. If the newest
   speed at the finish is not finite, the manager waits for a finite one
   before FINISHED. With no odometry at all, the speed still reads as zero,
-  as before.
+  as before. If no odometry shows motion for 30 s, the run ends in
+  [EMERGENCY](#standstill-in-driving).
 - A gap in the finite poses can lose a skidpad lap, and the run then does
   not complete. The count takes the turn across a gap as the shorter way
   round, so half a circle is too long anywhere. Over the timing line, a gap
@@ -75,7 +77,7 @@ The run ends when two poses in a row meet all of these conditions:
 
 | Condition | Value | Why |
 | --- | --- | --- |
-| Ahead of the start pose, along the start heading | `autocross_finish_m`, 10 m | The front wheels are staged 6 m behind the line (DD.4.5). The other 4 m are for the pose drift |
+| Ahead of the start pose, along the start heading | `autocross_finish_m`, 10 m | The front wheels are staged 6 m behind the line (DD.4.4.3). The other 4 m are for the pose drift |
 | Driven forward since the start | 50 m or more | A quarter of the shortest legal lap (200 m), so a turn near the start is not a lap |
 | Turned since the start | 360 degrees, plus or minus 60 | A closed course that does not cross itself always gives one full turn. A lane near the start gives half a turn or none, in either direction |
 | Beside the start pose | 25 m or less | The pose drifts over the lap. In a narrow window the car would never stop |
@@ -116,13 +118,15 @@ These cases find no finish, or a wrong one:
   In Gazebo, a bias of 1 mrad/s and a wheel scale error of 2% moved the cones
   of the start by 4 m at the end of a 487 m lap. The track builder joined
   them with the new ones, and the car stopped at the line in DRIVING. Half of
-  that drift was no problem.
+  that drift was no problem. Such a run now ends in
+  [EMERGENCY](#standstill-in-driving) after 30 s.
 - **A course that is not one closed loop, or that crosses itself.** A figure
   eight turns through 0 degrees.
 - **A car that is not staged on the course direction.** The finish is a line
   across the start heading. Up to 10 degrees off is tested.
 - **A second run in the same launch.** The lap starts once. Restart the node
-  for each run, also after you push the car back to the start.
+  for each run, also after you push the car back to the start
+  ([#653](https://github.com/LonghornRacingElectric/lhre/issues/653)).
 
 An emergency and a reset in the middle of a lap keep the start pose, the
 distance and the turn, as acceleration keeps its start pose. The car then
@@ -159,7 +163,7 @@ across the reset, and the count follows the car through EMERGENCY, OFF and
 READY as the route does, so after a trip mid-sequence the car drives the
 laps it has left and both finish together. A count started again would wait
 for four laps the route no longer has, and the car would stop at the end of
-the exit lane still DRIVING. `test/test_skidpad_completion.py` covers the
+the exit lane with no FINISHED. `test/test_skidpad_completion.py` covers the
 sequence, the wrong order, the layout and DRIVING preconditions, and a trip
 and reset mid-sequence against a stand-in for the planner's count. The gtest
 `test_skidpad_laps` covers the counter's laps and edges, and
@@ -181,8 +185,8 @@ Run it through [the demo launchers](../lhr_demo/README.md), or use
 | Parameter | Default | Purpose |
 | --- | --- | --- |
 | `mission` | `autocross` | Mission selection: `inspection`, `manual`, `ebs_test`, `acceleration`, `skidpad` or `autocross`. Any other name stops the node at startup, with an error that lists these names |
-| `auto_go` | `true` | Start after the READY hold without an explicit go command |
-| `ready_hold_sec` | `5.0` | Time to hold READY |
+| `auto_go` | `false` | Start after the READY hold without a go. Only for simulation: the simulation launch files set it to `true` ([why](#go)) |
+| `ready_hold_sec` | `5.0` | How long READY must last before a go or `auto_go` counts. The rules want 5 s (DD.3.2.2) |
 | `status_hz` | `10.0` | Status update rate. The node refuses zero or less, infinity, NaN, rates below about 1.1e-10 Hz, whose period overflows int64 nanoseconds, and rates above 1 kHz (100 times the default), whose timer would fire back to back |
 | `require_safety_heartbeat` | `false` | Wait for `/lhr/safety/heartbeat` before READY, and end READY and DRIVING when it stops ([lost heartbeat](#lost-safety-heartbeat)) |
 | `safety_settle_s` | `2.0` | How long the heartbeat must arrive without a gap |
@@ -196,11 +200,6 @@ when a sensor that is merely late reads as stale and safety latches an
 emergency ([#164](https://github.com/LonghornRacingElectric/lhre/issues/164)).
 A check that never passes keeps the car in OFF instead.
 
-A go counts only in READY. The manager ignores a go in every other state,
-so an early or a second go cannot start the car at the next READY, also
-after an emergency and a reset. If an emergency arrives together with a go,
-the emergency wins and the go is lost. Send a new go when the car is READY.
-
 The heartbeat gap and every hold are on a steady clock, or on `/clock` in the
 demo launches, which select simulated time. So a step of the system clock on
 the car changes none of them
@@ -210,6 +209,62 @@ the car changes none of them
 The node gives a warning when `/lhr/mission/go`, `/lhr/mission/reset` or
 `/lhr/safety/heartbeat` has more than one publisher
 ([why not a fault](../lhr_cpp/README.md#second-publisher-warning)).
+
+### Go
+
+A go counts only in READY, after `ready_hold_sec`. The manager drops every
+other go, so an early or a second go cannot start the car later, also after an
+emergency and a reset. For a go in the READY hold, the log says
+`Ignored a go: the READY hold is not over`. If an emergency arrives together
+with a go, the emergency wins and the go is lost. Send a new go when the car
+has been READY for 5 s.
+
+**Why an early go is not kept.** The car would start some seconds after the
+operator pressed the button, when nobody expects it.
+
+**Why `auto_go` is `false` here and `true` in the simulation launches.** The
+node keeps no memory of an EMERGENCY when it starts again. With `auto_go`, a
+restarted node would drive 5 s after READY, with no reset and no go. A car
+launch file that forgets the parameter must not do that. Nobody stands beside
+a simulated car, and the gate runs need the automatic start.
+
+**A simulation that is slower than real time.** The hold counts the node's
+clock, so 5 s of `/clock` can be 20 s of wall time. A program that counts 5 s
+of wall time and then sends one go is too early there. Set
+`ready_hold_sec:=0.0` for such a run.
+
+**Not done yet.** The rules also want the car to stand still for the first 3 s
+of DRIVING (DD.3.2.3,
+[#608](https://github.com/LonghornRacingElectric/lhre/issues/608)). The state
+is DRIVING in that time, so `pure_pursuit` must hold the car. Today it
+commands a speed on its first tick in DRIVING.
+
+### Standstill in DRIVING
+
+The rules give a car 30 s to start after the go (DD.3.2.4), and 30 s to
+continue after a stop (DD.3.3.1). `pure_pursuit` waits with no limit: it
+stops when the path ends and drives again when a path comes back. So a car
+that stood for some minutes could start while people walk to it.
+
+After 30 s with no motion, the manager goes from DRIVING to EMERGENCY, and
+the log says `No motion for 30 s in DRIVING`. The simulated plants then hold
+the brake. Only a reset, a new READY hold and a new go start the car again.
+
+- **What counts as motion.** An odometry speed of 0.5 m/s or more, the same
+  limit as for FINISHED. One sample starts the 30 s again, so the limit
+  counts one stop and not the sum of several. A shorter stop changes nothing.
+- **No odometry counts as no motion.** Nothing shows that the car moves, and
+  `pure_pursuit` would drive on when the odometry comes back.
+- **A NaN speed with a finite pose counts as motion.** `pure_pursuit` drives
+  on the pose alone, so the car can be on its way. A car that stands still
+  with a NaN speed therefore stays in DRIVING. `safety_node` trips on it.
+- **Why EMERGENCY.** FINISHED would say that the mission is complete, and OFF
+  would arm again with no reset.
+- **The limit is a constant**, because it comes from the rules. In 85 recorded
+  Gazebo runs that finished, the car moved 1.22 s or less after DRIVING began,
+  and no stop was longer than 0.05 s.
+
+On stands, the wheel speed must show the motion, or the run ends after 30 s.
 
 ### Lost safety heartbeat
 
@@ -238,12 +293,18 @@ has measured the gap on the car's computer yet.
 
 ### Missions that do not drive
 
-The rules list six missions (DO.1.2). Two of them never leave OFF here,
+The rules list six missions (DO.1.2). Three of them never leave OFF here,
 whatever go, path or heartbeat arrives. The node logs one line that says so.
 
 - `manual`: a person drives the car, so the planner must not command motion.
 - `ebs_test`: the run needs at least 40 km/h within 20 m and then a remote
-  stop. No node plans that run yet.
+  stop. No node plans that run yet
+  ([#655](https://github.com/LonghornRacingElectric/lhre/issues/655)).
+- `inspection`: the car stands on jacks with its wheels off. It must turn its
+  motors slowly and move the steering in a slow sine for 25 to 30 s, then go
+  to FINISHED (DO.1.3). No node sends that motion yet. In DRIVING, the car
+  would follow any cones that it sees. So inspection stays in OFF until a
+  node sends the fixed motion (#655).
 
 ## Code layout
 
@@ -263,7 +324,7 @@ The shell feeds `MissionCore` each message and the nanoseconds of that clock,
 publishes each tick's state, and logs the notes the core returns, so the
 parity harness compares everything the node decides. Time becomes seconds in
 two ways: the heartbeat in float seconds (`ns * 1e-9`), the READY hold and
-the inspection timer as an integer-nanosecond duration divided by `1e9`.
+the standstill limit as an integer-nanosecond duration divided by `1e9`.
 
 The core builds with `-ffp-contract=off`, since GCC on aarch64 would
 otherwise fuse a multiply and an add into one FMA, and the Jetson would then
@@ -292,7 +353,8 @@ ros2 run lhr_cpp parity --adapter lhr_mission_manager.parity:MissionAdapter --si
 
 `--params` holds the node's parameters for that run, from its `args.txt`:
 the mission the track forces (`acceleration`, `skidpad`, else `mission:=`),
-`require_safety_heartbeat: true` with `safety:=true`, and any `auto_go`,
+`auto_go: true` unless the run set `auto_go:=false`,
+`require_safety_heartbeat: true` with `safety:=true`, and any
 `ready_hold_sec` or `safety_settle_s` the run set. The skidpad layout is an
 input only under `mission: skidpad` and the heartbeat only with
 `require_safety_heartbeat`. `/lhr/mission/go` and `/lhr/mission/reset`
@@ -314,7 +376,8 @@ ros2 run lhr_cpp timing core --adapter lhr_mission_manager.parity:MissionAdapter
 ros2 run lhr_cpp timing node --node lhr_mission_manager/mission_manager_cpp --bag <run>/bag \
   --input /lhr/vehicle/odom --input /lhr/track/centerline --input /lhr/mission/emergency \
   --input /lhr/safety/heartbeat \
-  --output /lhr/mission/status --report before-node.json -- -p require_safety_heartbeat:=true
+  --output /lhr/mission/status --report before-node.json -- \
+  -p auto_go:=true -p require_safety_heartbeat:=true
 ```
 
 The [timing harness](../lhr_cpp/README.md#timing-harness) measures the core
@@ -332,9 +395,12 @@ colcon test-result --verbose
   `test_drive_guards.py` and `test_skidpad_completion.py` are the cases. They
   drive `MissionCore` directly through the binding.
 - `test_drive_guards.py` and the gtest `test_drive_guards` cover the lost
-  heartbeat and the missions that do not drive: a gap at the limit and 1 ns
-  over it, a gap between two ticks, a go or an emergency on the same tick, a
-  reset, a clock that goes back, and no change without the parameter.
+  heartbeat, the standstill and the missions that do not drive. The heartbeat
+  cases are a gap at the limit and 1 ns over it, a gap between two ticks, a go
+  or an emergency on the same tick, a reset, a clock that goes back, and no
+  change without the parameter. The standstill cases are 30 s and 1 ns less,
+  a path that comes back later, repeated short stops, the speed limit,
+  silent odometry, a NaN speed, and a finish or an emergency on the same tick.
 - The gtests `test_mission_core` and `test_skidpad_laps` have the same cases
   in C++, edges included, so they also run under ASan, UBSan and TSan
   (`scripts/sanitize.sh`). Some cases are only here: a restart after an
@@ -353,13 +419,13 @@ colcon test-result --verbose
   refused rates, mission names and finish distances, which topics each mission
   subscribes to and that they are reliable, message decoding, the warning for
   bad odometry, and handlers through to a tick. Steps of the system clock must
-  not change the heartbeat gap or a hold. It also runs the node on its topics,
-  with intra-process messages and sim time. The runs are an autocross lap with
-  the safety heartbeat, the go, emergency and reset topics, the 75.30 m
-  acceleration finish with roll and pitch in the odometry, and four skidpad
-  laps on a layout that the planner latched before the node started. At each
-  tick, the node must publish the expected status, completion and plot number
-  once.
+  not change the heartbeat gap, a hold or the standstill limit. It also runs
+  the node on its topics, with intra-process messages and sim time. The runs
+  are an autocross lap with the safety heartbeat, the go, emergency and reset
+  topics, the 75.30 m acceleration finish with roll and pitch in the odometry,
+  and four skidpad laps on a layout that the planner latched before the node
+  started. At each tick, the node must publish the expected status, completion
+  and plot number once.
 - `test_executable.py` runs the installed `mission_manager_cpp` with a refused
   rate. It fails if the executable does not find the node in its library,
   which the build does not check.

@@ -27,7 +27,7 @@
 namespace lhr_mission_manager
 {
 
-// The front wheels are staged 6 m behind the line (DD.4.5), so base_link
+// The front wheels are staged 6 m behind the line (DD.4.4.3), so base_link
 // goes 6 m until they are on it. The other 4 m are for the pose drift along
 // the course: an early finish stops the car before the line and loses the
 // run, and a late one only uses some of the 30 m that the car may stop in.

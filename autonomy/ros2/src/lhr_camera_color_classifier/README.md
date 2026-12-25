@@ -119,29 +119,8 @@ whole process and the node can share a container.
 These node numbers use a Fast DDS shared memory segment of 32 MB, so that every
 image arrives. The default segment (0.5 MB) cannot hold one image of 2.76 MB.
 The images then go over UDP, and best effort loses some of them: the node
-answered 79% of the images. To get the larger segment, write this profile to a
-file, and set `FASTRTPS_DEFAULT_PROFILES_FILE` to its path for every process:
-
-```xml
-<?xml version="1.0" encoding="UTF-8" ?>
-<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
-  <transport_descriptors>
-    <transport_descriptor>
-      <transport_id>shm</transport_id>
-      <type>SHM</type>
-      <segment_size>33554432</segment_size>
-      <port_queue_capacity>8192</port_queue_capacity>
-    </transport_descriptor>
-    <transport_descriptor><transport_id>udp</transport_id><type>UDPv4</type></transport_descriptor>
-  </transport_descriptors>
-  <participant profile_name="default" is_default_profile="true">
-    <rtps>
-      <userTransports><transport_id>shm</transport_id><transport_id>udp</transport_id></userTransports>
-      <useBuiltinTransports>false</useBuiltinTransports>
-    </rtps>
-  </participant>
-</profiles>
-```
+answered 79% of the images. `install/setup.bash` now gives each node the larger
+segment ([DDS profile](../lhr_vehicle/README.md#dds-profile)).
 
 ## Tests
 

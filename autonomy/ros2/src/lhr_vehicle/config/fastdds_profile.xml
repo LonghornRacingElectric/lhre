@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- How the ROS nodes on one computer exchange messages. install/setup.bash sets
+     FASTRTPS_DEFAULT_PROFILES_FILE to this file, unless it already has a value (env-hooks/).
+     The numbers are from the Orin, with recorded drives (README.md, "DDS profile"). -->
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <transport_descriptors>
+    <transport_descriptor>
+      <transport_id>shm</transport_id>
+      <type>SHM</type>
+      <!-- 32 MB for the messages that a process sends. The default is 0.5 MB, and one camera
+           image is 2.76 MB. With the default, the fusion node lost 16% of the images, and
+           images delayed the wheel speeds of the same process by up to 220 ms (limit 250 ms).
+           With 32 MB, it lost 0 of 8752 images, and the delay was 67 ms. -->
+      <segment_size>33554432</segment_size>
+      <!-- An image is 43 fragments. The default queue of 512 is full after 12 images. -->
+      <port_queue_capacity>8192</port_queue_capacity>
+      <!-- When a process subscribes, each node that publishes to it first checks its port. The
+           check can sleep for 1/3 of this time, and the node cannot publish in the sleep. With
+           the default of 1000 ms, the sleep is 333 ms, and safety_node stops the car after
+           250 ms without a message. 18 of 45 starts of "ros2 bag record" in a drive failed a
+           safety check. With 150 ms, the sleep is 50 ms, and 250 new subscribers caused none.
+           Do not go much lower: when a process joins, a reader that does not run for this time
+           counts as dead and loses messages. The process that reads sets the time of its port,
+           so the tools that join later need this file too. -->
+      <healthy_check_timeout_ms>150</healthy_check_timeout_ms>
+    </transport_descriptor>
+    <!-- userTransports replaces the default transports, and other computers need UDP. -->
+    <transport_descriptor>
+      <transport_id>udp</transport_id>
+      <type>UDPv4</type>
+    </transport_descriptor>
+  </transport_descriptors>
+  <participant profile_name="lhr" is_default_profile="true">
+    <rtps>
+      <userTransports>
+        <transport_id>shm</transport_id>
+        <transport_id>udp</transport_id>
+      </userTransports>
+      <useBuiltinTransports>false</useBuiltinTransports>
+    </rtps>
+  </participant>
+</profiles>

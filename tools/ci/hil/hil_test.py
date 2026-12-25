@@ -238,8 +238,8 @@ class RoutingTest(unittest.TestCase):
     def test_a_hung_job_cannot_hold_the_runner(self):
         self.assertLessEqual(int(value(self.autonomy, "timeout-minutes")), 60)
 
-    def test_tsan_can_still_turn_aslr_off(self):
-        self.assertEqual(value(self.autonomy, "options"), "--security-opt seccomp=unconfined")
+    def test_tsan_can_still_turn_aslr_off_and_dds_has_shared_memory(self):
+        self.assertEqual(value(self.autonomy, "options"), "--security-opt seccomp=unconfined --shm-size 2g")
 
 
 class SanitizerJobsTest(unittest.TestCase):
@@ -264,8 +264,8 @@ class SanitizerJobsTest(unittest.TestCase):
         name = "Install dependencies"
         self.assertEqual(value(step(self.sanitizers, name), "run"), value(step(self.autonomy, name), "run"))
 
-    def test_tsan_can_turn_aslr_off(self):
-        self.assertEqual(value(self.sanitizers, "options"), "--security-opt seccomp=unconfined")
+    def test_they_have_the_autonomy_jobs_container_options(self):
+        self.assertEqual(value(self.sanitizers, "options"), value(self.autonomy, "options"))
 
     def test_a_runtime_that_cannot_start_fails_the_job(self):
         self.assertEqual(value(self.sanitizers, "LHR_REQUIRE_SANITIZERS"), '"1"')

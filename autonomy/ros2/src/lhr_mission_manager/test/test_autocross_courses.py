@@ -18,7 +18,7 @@ import pytest
 STEP_M = 0.5
 SPEED_MPS = 5.0
 # base_link goes 6 m until the front wheels are on the line that they were
-# staged behind (DD.4.5), and then at least 4 m more until the car stands.
+# staged behind (DD.4.4.3), and then at least 4 m more until the car stands.
 EARLIEST_M = 6.0 - 4.0
 # 30 m to stop in after the line, and 16 m to stop from 8 m/s at 2 m/s^2.
 LATEST_M = 6.0 + 30.0 - 16.0
@@ -65,7 +65,7 @@ def _finish(lap, start, bias):
     The core gets what dead reckoning with this gyro bias (rad/s) makes of
     the lap, as the EKF would. None is a run with no end in two laps.
     """
-    core = MissionCore(MissionConfig(ready_hold_sec=0.0))
+    core = MissionCore(MissionConfig(auto_go=True, ready_hold_sec=0.0))
     core.on_centerline(1)
     core.tick(0)
     core.tick(0)

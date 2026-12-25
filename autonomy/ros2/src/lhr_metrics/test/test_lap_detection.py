@@ -219,7 +219,8 @@ def mission_manager(ros_domain, tmp_path):
     with open(tmp_path / 'mission_manager.log', 'w') as log:
         process = subprocess.Popen(
             [executable, '--ros-args', '-p', 'mission:=autocross', '-p', 'auto_go:=false',
-             '-p', 'status_hz:=50.0', '-r', f'/lhr/vehicle/odom:={MISSION_ODOM}'],
+             '-p', 'ready_hold_sec:=0.0', '-p', 'status_hz:=50.0',
+             '-r', f'/lhr/vehicle/odom:={MISSION_ODOM}'],
             cwd=tmp_path, stdout=log, stderr=subprocess.STDOUT,
             env={**os.environ, 'ROS_LOG_DIR': str(tmp_path)})
         try:
@@ -316,7 +317,7 @@ def test_the_scorer_and_the_mission_end_the_same_lap_on_their_own(metrics):
         (radius*math.sin(2*math.pi*i/count), radius*(1-math.cos(2*math.pi*i/count)))
         for i in range(count)]))
     metrics._status_cb(String(data='DRIVING'))
-    adapter = MissionAdapter({'ready_hold_sec': 0.})
+    adapter = MissionAdapter({'auto_go': True, 'ready_hold_sec': 0.})
     mission = adapter.core()
     initial = Path()
     initial.poses.append(PoseStamped())

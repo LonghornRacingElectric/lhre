@@ -139,7 +139,7 @@ def _run(adapter, bag):
 
 
 ACCEL = {'mission': 'acceleration', 'require_safety_heartbeat': True, 'safety_settle_s': 2.0,
-         'ready_hold_sec': 2.0}
+         'auto_go': True, 'ready_hold_sec': 2.0}
 
 
 @pytest.fixture
@@ -195,7 +195,7 @@ def test_a_heartbeat_that_stops_gives_the_recorded_ticks(tmp_path, entry, silent
 
 
 def test_a_skidpad_run_gives_the_recorded_ticks(skidpad):
-    adapter = MissionAdapter({'mission': 'skidpad', 'ready_hold_sec': 0.5})
+    adapter = MissionAdapter({'mission': 'skidpad', 'auto_go': True, 'ready_hold_sec': 0.5})
     assert set(adapter.inputs) == {'emergency', 'centerline', 'odom', 'layout'}
     run, ticks = _run(adapter, skidpad)
     assert not parity.check_golden(GOLDEN, 'skidpad', run.outputs())
@@ -224,7 +224,7 @@ def test_non_finite_odometry_gives_the_recorded_ticks(tmp_path):
     assert bad > 100
     bag = tmp_path / 'mixed'
     bags.write_messages(bag, mixed)
-    adapter = MissionAdapter({'mission': 'skidpad', 'ready_hold_sec': 0.5})
+    adapter = MissionAdapter({'mission': 'skidpad', 'auto_go': True, 'ready_hold_sec': 0.5})
     run, ticks = _run(adapter, bag)
     assert not parity.check_golden(GOLDEN, 'skidpad_bad_odom', run.outputs())
     assert ticks[-1]['laps'] == ['right', 'right', 'left', 'left']
@@ -234,7 +234,7 @@ def test_non_finite_odometry_gives_the_recorded_ticks(tmp_path):
 def test_an_autocross_run_finishes_on_the_nodes_inputs(tmp_path):
     bag = tmp_path / 'autocross'
     bags.write_messages(bag, _autocross())
-    run, ticks = _run(MissionAdapter({'ready_hold_sec': 1.0}), bag)
+    run, ticks = _run(MissionAdapter({'auto_go': True, 'ready_hold_sec': 1.0}), bag)
     done = next(i for i, tick in enumerate(ticks) if tick['complete'])
     # The finish is 10 m ahead of the start, which is 10.5 m of the circle, and a
     # tick is 0.5 m of driving.

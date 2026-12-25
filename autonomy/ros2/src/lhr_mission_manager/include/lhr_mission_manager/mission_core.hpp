@@ -14,7 +14,7 @@
 //
 // Time comes in as the node clock's nanoseconds and becomes seconds in two
 // ways: the safety heartbeat in float seconds (ns * 1e-9), the READY hold
-// and the inspection timer as a duration (ns difference / 1e9). The two can
+// and the standstill limit as a duration (ns difference / 1e9). The two can
 // round differently at a threshold, so a change of either can move a
 // transition by one tick.
 #pragma once
@@ -33,7 +33,7 @@
 namespace lhr_mission_manager
 {
 
-// The driverless states (FSAE Driverless Supplement 2026, DO.1.1).
+// The driverless states (FSAE Driverless Supplement 2027, DO.1.1).
 enum class State : std::uint8_t
 {
   OFF,       // system idle
@@ -50,19 +50,22 @@ double state_number(State state);
 
 inline constexpr std::array<std::string_view, 6> kMissions = {
   "inspection", "manual", "ebs_test", "acceleration", "skidpad", "autocross"};
-// The missions that may leave OFF. In manual a person drives, and nothing
-// plans the EBS test's run yet, so neither may command motion.
-inline constexpr std::array<std::string_view, 4> kDrivenMissions = {
-  "inspection", "acceleration", "skidpad", "autocross"};
+// The missions that may leave OFF, because the planner drives them. In manual
+// a person drives. Nothing sends the fixed motion that inspection needs or
+// plans the EBS test's run yet, so in DRIVING they would follow the cones.
+inline constexpr std::array<std::string_view, 3> kDrivenMissions = {
+  "acceleration", "skidpad", "autocross"};
 
 // Acceleration finishes when the nose crosses the finish line: 75 m from
 // the start line (FSAE D.9.1) plus the 0.30 m the nose is staged behind it
 // (DD.4.2.2). That is also how far base_link travels, whatever the overhang.
 inline constexpr double kAccelFinishM = 75.0 + 0.30;
-// Inspection drives 25 to 30 s (FSAE rules); finish in the middle.
-inline constexpr double kInspectionS = 28.0;
 // Below this the car counts as stopped, so a completed mission is FINISHED.
 inline constexpr double kStoppedMps = 0.5;
+// How long the car may stand still in DRIVING. The rules give a car 30 s to
+// start after the go (DD.3.2.4) and 30 s to continue after a stop (DD.3.3.1).
+// After that the run is lost, and people expect that the car stays there.
+inline constexpr double kStandstillS = 30.0;
 // safety_node beats at 20 Hz while its checks pass. Silence longer than
 // this means that a check failed or that the node died: the settle period
 // starts over, and READY or DRIVING ends. The simulated plants fire their
@@ -75,7 +78,11 @@ inline constexpr double kHeartbeatGapS = 0.25;
 struct MissionConfig
 {
   std::string mission = "autocross";
-  bool auto_go = true;
+  // Start with no go. Only for a simulation, whose launch files set it: on
+  // the car, a restarted node would then drive without a person's go.
+  bool auto_go = false;
+  // READY lasts at least this long before a go or auto_go counts. The rules
+  // want 5 s before the go (DD.3.2.2).
   double ready_hold_sec = 5.0;
   // With safety_node running, READY waits for its heartbeat to have been
   // steady this long. Arming on the first centerline would arm in the
@@ -179,13 +186,13 @@ private:
   void start_driving(std::int64_t now_ns, std::vector<Note> & notes);
   void tick_driving(std::int64_t now_ns, std::vector<Note> & notes);
   void tick_emergency(std::vector<Note> & notes);
-  bool mission_complete(std::int64_t now_ns) const;
+  bool mission_complete() const;
   void transition(State new_state, std::vector<Note> & notes);
 
   MissionConfig config_;
   State state_ = State::OFF;
-  std::optional<std::int64_t> ready_enter_ns_;
-  std::optional<std::int64_t> driving_enter_ns_;
+  std::int64_t ready_enter_ns_ = 0;
+  std::int64_t last_motion_ns_ = 0;  // in DRIVING, from its first tick
 
   // Cached inputs
   bool path_available_ = false;
@@ -195,6 +202,7 @@ private:
   bool complete_ = false;
   double current_speed_ = 0.0;
   bool speed_known_ = true;  // false if FINISHED must not use current_speed_
+  bool moved_ = false;       // an odometry sample since the last tick showed motion
   bool odom_finite_ = true;
   std::optional<Pose> pose_;            // from odometry
   std::optional<Pose> start_pose_;      // pose on entering DRIVING
