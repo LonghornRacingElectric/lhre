@@ -119,7 +119,9 @@ IncludeLaunchDescription(os.path.join(
     get_package_share_directory('lhr_jetson'), 'launch', 'car_base.launch.py')),
 ```
 
-To send a go or to look at a topic, open a shell on the car computer:
+To send a go or to look at a topic, open a shell on the car computer. Send the go
+when the car has been READY for 5 s, because the
+[mission manager](../lhr_mission_manager/README.md#go) ignores an earlier go:
 
 ```bash
 source scripts/car_env.sh   # from ros2/, once in each shell
