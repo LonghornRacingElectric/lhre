@@ -136,7 +136,8 @@ in the container. It does these steps:
    `simulations/envelope/results/`, `simulations/lap/results/` and
    `optimization/results/` (a CSV only under 1 MiB). These keep their path, for example
    `out/car/<target>/simulations/lap/results/`. It never copies a `.tir`
-   file from the metrics folder.
+   file, from the metrics folder or from these folders. Those stay under
+   `.bobsim/`.
 5. It fails if `bobsim/` has local changes after the run, or if the target
    wrote into an ignored file of `bobsim/` (see above).
 6. It writes `out/car/<target>/identity.json` (schema `lhre.car-run.v2`):
