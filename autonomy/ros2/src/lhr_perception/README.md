@@ -264,21 +264,29 @@ the FSG and FSI courses:
 | 1 m | 6 of 8 | 8 of 8 |
 | 2 m | 8 of 8 | 8 of 8 |
 | 3 m | 3 of 12 | 12 of 12 |
-| 4 m | 4 of 8 | 8 of 8 |
+| 4 m | 4 of 8 | 5 of 8 |
 | 8 m | 5 of 8 | 8 of 8 |
 
 With 1 m, the old and the new place are one cone, and the average keeps the
-old place. From 2 m, the map has both. With 12 m, 4 of 4 laps pass with the
-rule. With 16 m, one of 4 laps hits a cone before the end of the lap. There
-the pose moves 1 m in each 10 m, and the average of the cones in view cannot
-follow it.
+old place. From 2 m, the map has both.
+
+The limits of the rule:
+
+- With 4 m sideways, 3 of 4 laps fail. Without the rule, all 4 fail. The likely
+  cause is the width of the lane, which is 3.5 m. With an error of 3.5 m, 7 to
+  9 of 60 start cones are less than 0.3 m from an old cone of the other side.
+  They then get the ID and the color of that cone.
+- With 12 m, 4 of 4 laps pass. With 16 m, one of 4 laps hits a cone before the
+  end of the lap. There the pose moves 1 m in each 10 m, and the average of the
+  cones in view cannot follow it.
 
 **The 0.3 m of an old cone.** A lap with no fault has pose errors of up to
 0.15 m. The first form of this rule gave each old cone a new ID, so the start
 cones lost their colors at the end of each lap. The planner then took a cone
 with no color and an orange cone of the start gate on the same side as a pair,
-and the path left the lane. Of 6000 random laps with no fault, 18 failed only
-for this reason.
+and the path left the lane. Of 6000 random laps with no fault, 18
+that passed before failed, 16 of them just after the line. With the limit of
+0.3 m, all 18 pass.
 
 **The 15 m of an old cone.** Farther away, more cones stand behind others, so
 a scan without a sighting says less. On a clean second lap of a round course of
