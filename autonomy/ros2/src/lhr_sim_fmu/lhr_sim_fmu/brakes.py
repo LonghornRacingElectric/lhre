@@ -23,6 +23,10 @@ REGEN_ENABLE = 'vcu.enableRegenerativeBraking'
 # outside them, as mission_manager does, so the tail of a reset trip cannot
 # brake the next run.
 ARMED = ('READY', 'DRIVING')
+# The mission states in which a brake request at the end of a run counts. The
+# request comes just before FINISHED. In OFF it is the tail of a reset run.
+HOLDABLE = ('DRIVING', 'FINISHED')
+FINISH_REASON = 'mission_finished'
 
 
 def brake_parameters(description):
@@ -123,8 +127,10 @@ class ShutdownLoop:
 
     On the car it opens when safety_node maps a latched fault onto it, in the
     mission's EMERGENCY state, and when the heartbeat it watchdogs stops,
-    which covers a dead safety_node. It stays open until mission_manager
-    reports OFF: after a reset, or when the heartbeat stops in READY.
+    which covers a dead safety_node. It also opens when a finished car stands
+    still and mission_manager asks for the brake. It stays open until
+    mission_manager reports OFF: after a reset, or when the heartbeat stops in
+    READY.
     """
 
     def __init__(self, heartbeat_timeout_s):
@@ -143,6 +149,11 @@ class ShutdownLoop:
         """Open on safety_node's latch while the car can move."""
         if self.state in ARMED:
             self._open('safety_latch')
+
+    def hold(self):
+        """Open on mission_manager's brake request at the end of a run."""
+        if self.state in HOLDABLE:
+            self._open(FINISH_REASON)
 
     def mission(self, state):
         """Follow the mission state; EMERGENCY opens, OFF re-arms."""

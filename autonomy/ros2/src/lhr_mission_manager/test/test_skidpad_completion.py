@@ -56,6 +56,13 @@ def _lap(core, side, first=1, last=120, speed=5.0, route=None):
         core.tick(0)
 
 
+def _wait_for_the_end(core):
+    """Tick at 10 Hz with no new odometry until DRIVING ends."""
+    for k in range(100):
+        if core.tick(k * 100_000_000).state != STATE_DRIVING:
+            return
+
+
 def test_completes_on_the_crossing_that_ends_the_fourth_lap():
     mission = _mission()
     _layout(mission)
@@ -66,8 +73,8 @@ def test_completes_on_the_crossing_that_ends_the_fourth_lap():
         _lap(mission, side)
     assert mission.complete
     assert mission.state == STATE_DRIVING  # still moving: brake, then FINISHED
-    _odom(mission, 0.0, 3.0, math.pi / 2, speed=0.2)
-    mission.tick(0)
+    _odom(mission, 0.0, 3.0, math.pi / 2, speed=0.05)
+    _wait_for_the_end(mission)
     assert mission.state == STATE_FINISHED
 
 
@@ -170,8 +177,8 @@ def test_a_new_run_after_a_reset_needs_all_four_laps():
         assert not mission.complete
         _lap(mission, side, route=route)
     assert route.complete and mission.complete
-    _odom(mission, 0.0, 3.0, math.pi / 2, speed=0.2)
-    mission.tick(0)
+    _odom(mission, 0.0, 3.0, math.pi / 2, speed=0.05)
+    _wait_for_the_end(mission)
     assert mission.state == STATE_FINISHED
 
 

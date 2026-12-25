@@ -321,8 +321,32 @@ TEST(LostHeartbeat, FinishedDoesNotNeedTheHeartbeat)
   odom(mm, 0.0, 0.0);
   mm.tick(kReadyAt);
   odom(mm, kAccelFinishM, 0.0);
-  EXPECT_EQ(mm.tick(kReadyAt).state, State::FINISHED);
-  EXPECT_EQ(mm.tick(kReadyAt + 10 * kS).state, State::FINISHED);
+  const std::int64_t finished =
+    kReadyAt + std::llround(kFinishStillS * kS) + std::llround(kHeldS * kS);
+  run(mm, kReadyAt, finished - kTick);
+  EXPECT_EQ(mm.state(), State::DRIVING);
+  run(mm, finished - kTick, finished);
+  EXPECT_EQ(mm.state(), State::FINISHED);
+  // The crew switches the stack off. The brake already holds the car.
+  const Tick tick = mm.tick(finished + 600 * kS);
+  EXPECT_EQ(tick.state, State::FINISHED);
+  EXPECT_TRUE(tick.hold_brake);
+}
+
+TEST(LostHeartbeat, ALostHeartbeatWithTheBrakeOnKeepsItOn)
+{
+  // The brake is on, and FINISHED is half a second away. The run is not over.
+  MissionCore mm(guarded("acceleration"));
+  make_driving(mm);
+  odom(mm, 0.0, 0.0);
+  mm.tick(kReadyAt);
+  odom(mm, kAccelFinishM, 0.0);
+  const std::int64_t brake = kReadyAt + std::llround(kFinishStillS * kS);
+  run(mm, kReadyAt, brake);
+  ASSERT_TRUE(mm.hold_brake());
+  const Tick tick = mm.tick(brake + kGap + 1);
+  EXPECT_EQ(tick.state, State::EMERGENCY);
+  EXPECT_TRUE(tick.hold_brake);
 }
 
 TEST(LostHeartbeat, ASteadyHeartbeatDrivesOn)
@@ -408,7 +432,7 @@ TEST(Standstill, AShortStopDoesNotEndTheDrive)
 
 TEST(Standstill, ASlowCarDoesNotStandStill)
 {
-  // The limit of FINISHED: at 0.5 m/s the car moves, and below it stands.
+  // The limit of the finish too: at 0.5 m/s the car moves, and below it stands.
   for (const double speed : {kStoppedMps, kStoppedMps - 1e-9}) {
     MissionCore mm = still();
     for (std::int64_t t = kTick; t <= kStand; t += kTick) {
@@ -474,7 +498,11 @@ TEST(Standstill, AFinishedMissionWins)
   odom(mm, 0.0, 0.0);
   mm.tick(0);
   odom(mm, kAccelFinishM, 0.0);
-  EXPECT_EQ(mm.tick(kStand).state, State::FINISHED);
+  // The car stood for 30 s, and the last pose is over the line: no emergency.
+  const Tick tick = mm.tick(kStand);
+  EXPECT_EQ(tick.state, State::DRIVING);
+  EXPECT_TRUE(tick.hold_brake);
+  EXPECT_EQ(mm.tick(kStand + std::llround(kHeldS * kS)).state, State::FINISHED);
 }
 
 TEST(Standstill, AFinishThatNeverSeesTheStopEndsAfter30Seconds)
