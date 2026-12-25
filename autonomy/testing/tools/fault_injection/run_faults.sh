@@ -63,6 +63,7 @@ cleanup() {
     pkill -f '[g]z sim'
     pkill -f '[p]arameter_bridge'
     sleep 2
+    clean_shm
 }
 
 stop_launch() {  # pid of a setsid launch: stop it and every node it started

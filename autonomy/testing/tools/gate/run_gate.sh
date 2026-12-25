@@ -109,6 +109,7 @@ cleanup() {
     pkill -KILL -f '[p]arameter_bridge'
     pkill -KILL -f '[-]-params-file /tmp/launch_params'
     sleep 2
+    clean_shm
 }
 
 stop_run() {  # the watcher, then the launch, then the recorder

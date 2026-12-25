@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import secrets
 import subprocess
 
 import pytest
@@ -481,6 +482,22 @@ one_run lidar_drop_v5_r1 lidar_drop oval 1 5 60 safety_lidar_timeout_s:=0.2
     assert timers == ['safety_lidar_timeout_s:=1.5', 'safety_lidar_timeout_s:=0.2']
     analysis = (tmp_path / 'analysis.txt').read_text().splitlines()
     assert analysis[analysis.index('--launch-args') + 1] == str(args_file)
+
+
+@pytest.mark.parametrize('prefix', [runner_prefix, fault_prefix])
+def test_cleanup_deletes_the_shared_memory_of_killed_nodes(tmp_path, prefix):
+    """Otherwise the nodes of the fourth run get none in a container with 2 GB."""
+    name = f'fastrtps_{secrets.token_hex(8)}'
+    left = [Path('/dev/shm') / file for file in (name, f'sem.{name}_mutex', f'{name}_el')]
+    stubs = 'pkill() { :; }\npgrep() { return 1; }\nsleep() { :; }\ncleanup\n'
+    try:
+        for file in left:
+            file.touch()
+        subprocess.run(['bash', '-c', prefix() + stubs], env=runner_env(tmp_path), check=True)
+        assert [file for file in left if file.exists()] == []
+    finally:
+        for file in left:
+            file.unlink(missing_ok=True)
 
 
 @pytest.mark.parametrize('extra', ['', 'safety_lidar_timeout_s:=1.5 a_lat_max:=2.0'])

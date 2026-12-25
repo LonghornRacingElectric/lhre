@@ -27,6 +27,9 @@ numbers are not directly comparable.
 | `analyze_run.py` | Scores one bag and writes its row to `results.csv`, replacing an earlier run with the same id |
 | `summarize.py` | Turns `results.csv` into the markdown table for the campaign README |
 
+Between two runs, `run_faults.sh` deletes the
+[shared memory](../gate/README.md#the-sim-v2-gate) of the killed nodes.
+
 The faults themselves come from `lhr_gazebo`'s `fault_injector`
 (`fault:=<kind>` on the Gazebo launch); see
 [lhr_gazebo's README](../../../ros2/src/lhr_gazebo/README.md#fault-injection).

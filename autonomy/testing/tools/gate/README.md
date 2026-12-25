@@ -173,6 +173,13 @@ set; `score_gate.py` does not check the stack, so say so next to its
 results. `test_extra_cannot_take_a_gated_run_off_the_fmu` in `lhr_gazebo`
 pins both: `EXTRA` alone keeps the FMU, and the copied stack runs Gazebo's.
 
+**Shared memory.** The nodes of one run use 0.76 GB in `/dev/shm`, and the ones that
+get `SIGKILL` at the end leave 0.49 GB there. `cleanup()` in both runners deletes what
+dead nodes left, with [`shm_clean`](../../../ros2/src/lhr_jetson/README.md#after-a-crash).
+Without that, a container with `--shm-size 2g` was full in the fourth run, and nodes printed
+`Failed to create segment`. In the sixth run the car never drove, and its recording has no
+message of `pure_pursuit` or `mission_manager`.
+
 ### Sensor noise
 
 The Sim v2 criteria give the EKF the job it will have on the car: the FMU's

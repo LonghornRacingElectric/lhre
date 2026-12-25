@@ -301,7 +301,8 @@ For a stack without `car_base.launch.py`, run `ros2 run lhr_jetson shm_clean` be
 it. You can run it at any time. A process that runs holds a lock on its files, also when it is
 of another user or in a container that shares `/dev/shm`, and `shm_clean` leaves locked files. It
 also leaves the files of dead processes of another user, which it may not delete. If it cannot
-clean, it prints why, and the car starts all the same.
+clean, it prints why, and the car starts all the same. The gate and the fault matrix run it
+between two runs.
 
 Do not use `fastdds shm clean` while a node starts. In a test, nodes were killed and started
 again and again. In 70 s that tool deleted 81 files of nodes that still ran, and `shm_clean`
