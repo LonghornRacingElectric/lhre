@@ -47,6 +47,7 @@ flowchart LR
     sensor -- "/lhr/sensor/cones_detected<br>(FOV-filtered, accumulated)" --> builder["track_builder"]
     builder -- "/lhr/track/centerline" --> pursuit["pure_pursuit"]
     builder -- "/lhr/track/centerline" --> mission["mission_manager"]
+    sensor -- "/lhr/sensor/cones_detected<br>(autocross)" --> mission
     trackgen -- "/lhr/track/cones<br>(scoring reference)" --> metrics["metrics_node"]
     mission -- "/lhr/mission/status<br>/lhr/mission/complete<br>(gate control)" --> pursuit
     pursuit -- "/lhr/vehicle/cmd" --> sim["sim_kinematic"]
@@ -968,7 +969,7 @@ a supervisor that is still tripped, like `safety_node`, keeps sending the
 emergency and trips Ready again.
 
 Mission completion triggers:
-- **autocross**: one lap, found from odometry alone: the car is back at the start pose, 10 m past it, after a full turn and at least 50 m ([how, and what makes it fail](src/lhr_mission_manager/README.md#autocross))
+- **autocross**: one lap, found from odometry: the car is back at the start pose, 10 m past it, after a full turn and at least 50 m. The cones at the start correct the drift of the pose ([how, and what makes it fail](src/lhr_mission_manager/README.md#autocross))
 - **skidpad**: the manager's own count of laps, from odometry in the layout the skidpad planner fitted, reaches 2 right then 2 left; the crossing that ends the fourth lap is the finish line. A reset clears the count and the planner's route together, so the next run starts from the staging spot ([lhr_mission_manager](src/lhr_mission_manager/README.md#skidpad))
 - **acceleration**: odometry says the car has gone 75.30 m along the heading it had when it began Driving. The staged nose is 0.30 m behind the start line and the finish is 75 m past it, so that's the moment the nose crosses the finish, whatever the overhang
 - **inspection, ebs_test, manual**: none, because they never start ([why](src/lhr_mission_manager/README.md#missions-that-do-not-drive))

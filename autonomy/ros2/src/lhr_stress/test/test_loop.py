@@ -118,6 +118,19 @@ def test_a_long_gap_in_the_cone_map_ends_in_a_safe_stop():
     assert short['outcome'] == 'ok'
 
 
+@pytest.mark.parametrize('camera', [False, True])
+def test_the_cones_of_the_start_keep_the_finish_right_with_a_gyro_bias(camera):
+    """With the odometry alone, the car stops 1 m before the finish line here."""
+    result = run_case({'seed': 1, 'camera': camera, 'faults': {'gyro_bias': {'size': -0.00927}},
+                       'course': {
+        'family': 'amz_fsi', 'seed': 634267124, 'width_m': 4.37, 'reverse': True, 'mirror': True,
+        'start': 0.739, 'paired': False, 'spacing_m': [3.54, 4.79], 'phase': [0.507, 0.774],
+        'placement_sigma_m': 0.076, 'gate': False, 'offset': [0.151, 0.0233]}})
+    assert result['outcome'] == 'ok'
+    # The car stands about 5 m after the finish of the mission manager (10 m).
+    assert result['progress_m'] - result['length_m'] == pytest.approx(15.0, abs=1.0)
+
+
 def test_the_fixed_seeds_still_finish():
     """These random cases finish on main. README.md says what to do when one does not."""
     seeds = json.loads((Path(__file__).parent / 'fixed_seeds.json').read_text(encoding='utf-8'))

@@ -6,8 +6,8 @@ mission_manager's parity adapter: the MissionCore on the node's recorded inputs.
 compares every tick with a recording of an earlier build: the state,
 completion, the brake request, the plot number, the log lines, the
 acceleration distance, the skidpad laps and, under autocross, the distance and
-the angle that the car drove, plus the notes each odometry message logs
-(lhr_cpp's README, "Parity harness"). The node subscribes to what its parameters say, so the
+the angle that the car drove, plus the notes each odometry message and cone map
+logs (lhr_cpp's README, "Parity harness"). The node subscribes to what its parameters say, so the
 adapter does too: give the run's parameters with ``--params``.
 
 /lhr/mission/go and /lhr/mission/reset are not inputs: gated runs never
@@ -18,6 +18,7 @@ RECORD_TOPICS (this package's README says how).
 """
 
 from lhr_mission_manager_core import MissionConfig, MissionCore
+from visualization_msgs.msg import Marker
 
 # MissionConfig's fields, which are the node's parameters but for status_hz.
 PARAMETERS = tuple(name for name in dir(MissionConfig) if not name.startswith('_'))
@@ -55,7 +56,7 @@ class _Node:
         # lookup builds a new wrapper).
         on_go, on_emergency, on_reset = core.on_go, core.on_emergency, core.on_reset
         on_centerline, on_odom = core.on_centerline, core.on_odom
-        on_layout, on_heartbeat = core.on_layout, core.on_heartbeat
+        on_layout, on_heartbeat, on_cones = core.on_layout, core.on_heartbeat, core.on_cones
         self._tick, self._distance = core.tick, core.distance_driven
         self._laps = core.skidpad_laps
         self._autocross = core.autocross_lap if config.mission == 'autocross' else None
@@ -65,6 +66,7 @@ class _Node:
             'reset': lambda data, _: on_reset(data),
             'centerline': lambda data, _: on_centerline(data),
             'odom': lambda data, _: [(n.level, n.text) for n in on_odom(*data)],
+            'cones': lambda data, _: [(n.level, n.text) for n in on_cones(data)],
             'layout': lambda data, _: on_layout(*data),
             'heartbeat': lambda _, stamp_ns: on_heartbeat(stamp_ns),
         }
@@ -108,6 +110,11 @@ class MissionAdapter:
             self.inputs['heartbeat'] = '/lhr/safety/heartbeat'
         if self.config.mission == 'skidpad':
             self.inputs['layout'] = '/lhr/skidpad/layout'
+        self.optional_inputs = ()
+        if self.config.mission == 'autocross' and not self.config.keep_lapping:
+            self.inputs['cones'] = '/lhr/sensor/cones_detected'
+            # Without a cone map, the lap ends on the odometry alone.
+            self.optional_inputs = ('cones',)
         # The shell's timer truncates the period to whole nanoseconds.
         self.tick_period_ns = int(1.0 / float(params.get('status_hz', 10.0)) * 1e9)
 
@@ -120,6 +127,11 @@ class MissionAdapter:
             p, q = msg.pose.pose.position, msg.pose.pose.orientation
             v = msg.twist.twist.linear
             return (p.x, p.y, q.x, q.y, q.z, q.w, v.x, v.y)
+        if name == 'cones':
+            return [
+                (marker.pose.position.x, marker.pose.position.y) for marker in msg.markers
+                if marker.action == Marker.ADD and
+                marker.ns in ('left_cones', 'right_cones', 'cones')]
         if name == 'layout':
             p, q = msg.pose.position, msg.pose.orientation
             return (p.x, p.y, q.x, q.y, q.z, q.w)

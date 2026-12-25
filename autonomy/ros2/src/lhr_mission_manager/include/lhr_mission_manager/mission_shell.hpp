@@ -16,6 +16,7 @@
 #include <std_msgs/msg/u_int32.hpp>
 #include <string>
 #include <vector>
+#include <visualization_msgs/msg/marker_array.hpp>
 
 #include "lhr_cpp/fixed_parameters.hpp"
 #include "lhr_cpp/node_clock.hpp"
@@ -52,6 +53,7 @@ public:
   void on_centerline(const nav_msgs::msg::Path::ConstSharedPtr & path);
   void on_odom(const nav_msgs::msg::Odometry::ConstSharedPtr & odom);
   void on_layout(const geometry_msgs::msg::PoseStamped::ConstSharedPtr & layout);
+  void on_cones(const visualization_msgs::msg::MarkerArray::ConstSharedPtr & markers);
   void on_heartbeat(const std_msgs::msg::UInt32::ConstSharedPtr & heartbeat);
   Tick tick();
 

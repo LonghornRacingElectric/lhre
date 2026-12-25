@@ -168,6 +168,19 @@ void MissionCore::on_layout(double x, double y, double qx, double qy, double qz,
   skidpad_layout_ = Pose{x, y, yaw_from_quaternion(qx, qy, qz, qw)};
 }
 
+std::vector<Note> MissionCore::on_cones(const std::vector<StartCones::Point> & cones)
+{
+  const bool known = autocross_lap_.correction().has_value();
+  autocross_lap_.see(cones);  // does nothing before the lap starts
+  const auto correction = autocross_lap_.correction();
+  if (known || !correction) {
+    return {};
+  }
+  return {
+    {Note::Level::INFO, "Autocross: found the cones of the start again. The pose drifted " +
+                          std::to_string(std::lround(*correction)) + " m, so the finish moved"}};
+}
+
 void MissionCore::on_heartbeat(std::int64_t now_ns)
 {
   const double now = static_cast<double>(now_ns) * 1e-9;

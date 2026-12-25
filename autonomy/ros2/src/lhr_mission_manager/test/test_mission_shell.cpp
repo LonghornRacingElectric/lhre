@@ -207,35 +207,91 @@ std::set<std::string> topics(const MissionShell & shell)
   return {names.begin(), names.end()};
 }
 
-TEST_F(MissionShellTest, SubscribesToTheHeartbeatOnlyWhenItMatters)
+TEST_F(MissionShellTest, SubscribesToTheHeartbeatAndConesOnlyWhenTheyMatter)
 {
   // Nothing from the sim's scorer: the car has none. The layout in each mission, because skidpad
   // can be the next one.
   const std::set<std::string> always = {
     "/lhr/mission/select",   "/lhr/mission/go",   "/lhr/mission/emergency", "/lhr/mission/reset",
     "/lhr/track/centerline", "/lhr/vehicle/odom", "/lhr/skidpad/layout"};
-  EXPECT_EQ(topics(MissionShell(sim_time())), always);
-  std::set<std::string> safety = always;
+  EXPECT_EQ(topics(MissionShell(sim_time({{"keep_lapping", true}}))), always);
+  std::set<std::string> with_cones = always;
+  with_cones.insert("/lhr/sensor/cones_detected");
+  EXPECT_EQ(topics(MissionShell(sim_time())), with_cones);
+  std::set<std::string> safety = with_cones;
   safety.insert("/lhr/safety/heartbeat");
   EXPECT_EQ(topics(MissionShell(sim_time({{"require_safety_heartbeat", true}}))), safety);
-  EXPECT_EQ(topics(MissionShell(sim_time({{"mission", "skidpad"}}))), always);
+  // The cones too, because autocross can be the next mission.
+  EXPECT_EQ(topics(MissionShell(sim_time({{"mission", "skidpad"}}))), with_cones);
 }
 
 TEST_F(MissionShellTest, SubscribesReliably)
 {
   // The operator sends a go or a reset once. A best-effort subscription can lose it.
-  const MissionShell shell(sim_time({{"mission", "skidpad"}, {"require_safety_heartbeat", true}}));
-  for (const auto & name : shell.subscribed_topics()) {
-    int found = 0;
-    for (const auto & endpoint : shell.get_subscriptions_info_by_topic(name)) {
-      if (endpoint.node_name() == shell.get_name()) {
-        ++found;
-        EXPECT_EQ(endpoint.qos_profile().reliability(), rclcpp::ReliabilityPolicy::Reliable)
-          << name;
+  for (const std::string mission : {"skidpad", "autocross"}) {
+    const MissionShell shell(sim_time({{"mission", mission}, {"require_safety_heartbeat", true}}));
+    for (const auto & name : shell.subscribed_topics()) {
+      int found = 0;
+      for (const auto & endpoint : shell.get_subscriptions_info_by_topic(name)) {
+        if (endpoint.node_name() == shell.get_name()) {
+          ++found;
+          EXPECT_EQ(endpoint.qos_profile().reliability(), rclcpp::ReliabilityPolicy::Reliable)
+            << name;
+        }
+      }
+      EXPECT_GE(found, 1) << name;
+    }
+  }
+}
+
+TEST_F(MissionShellTest, ReadsTheConesOfAllSidesAndNoOtherMarker)
+{
+  using visualization_msgs::msg::Marker;
+  using visualization_msgs::msg::MarkerArray;
+  const auto add = [](MarkerArray & map, const std::string & ns, int action, double x, double y) {
+    Marker marker;
+    marker.ns = ns;
+    marker.action = action;
+    marker.pose.position.x = x;
+    marker.pose.position.y = y;
+    map.markers.push_back(marker);
+  };
+  auto map = std::make_shared<MarkerArray>();
+  // A circle of 15 m radius, and four cones before and after the line.
+  for (double a = 0.1; a < 2.0 * std::numbers::pi; a += 0.25) {
+    add(*map, "right_cones", Marker::ADD, 16.8 * std::sin(a), 15.0 - 16.8 * std::cos(a));
+    add(*map, "left_cones", Marker::ADD, 13.2 * std::sin(a), 15.0 - 13.2 * std::cos(a));
+  }
+  for (const double x : {4.0, 6.0}) {
+    add(*map, "cones", Marker::ADD, x, -3.0);
+    add(*map, "cones", Marker::ADD, x, 4.0);
+  }
+  MissionShell shell(sim_time({{"auto_go", true}, {"ready_hold_sec", 0.0}}));
+  auto path = std::make_shared<nav_msgs::msg::Path>();
+  path->poses.resize(1);
+  shell.on_centerline(path);
+  shell.tick();
+  shell.tick();
+  for (double a = 0.0; a < 2.0 * std::numbers::pi + 0.3; a += 0.02) {
+    auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+    odom->pose.pose.position.x = 15.0 * std::sin(a);
+    odom->pose.pose.position.y = 15.0 * (1.0 - std::cos(a));
+    odom->pose.pose.orientation.z = std::sin(a / 2.0);
+    odom->pose.pose.orientation.w = std::cos(a / 2.0);
+    shell.on_odom(odom);
+    auto now = std::make_shared<MarkerArray>(*map);
+    if (a > 4.0) {
+      // These would spoil the match.
+      for (int i = 0; i < 10; ++i) {
+        add(*now, "cones", Marker::DELETE, i, 0.5);
+        add(*now, "boundary", Marker::ADD, i, -0.5);
       }
     }
-    EXPECT_GE(found, 1) << name;
+    shell.on_cones(now);
   }
+  const auto correction = shell.core().autocross_lap().correction();
+  ASSERT_TRUE(correction);
+  EXPECT_NEAR(*correction, 0.0, 1e-6);
 }
 
 TEST(PythonFloat, WritesDoublesAsPythonsStrDoes)
