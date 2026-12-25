@@ -135,7 +135,10 @@ heartbeats alive, and the `mode` that `safety_node` sends to
 `require_safety_heartbeat`. After more than 0.25 s without a heartbeat, READY
 goes back to OFF and DRIVING goes to EMERGENCY, which needs a reset
 ([lost heartbeat](../../ros2/src/lhr_mission_manager/README.md#lost-safety-heartbeat)).
-It does not read the remote heartbeat yet.
+It does not read the remote heartbeat yet. A go counts only after 5 s in READY,
+and a car that stands still in DRIVING for 30 s goes to EMERGENCY
+([go](../../ros2/src/lhr_mission_manager/README.md#go),
+[standstill](../../ros2/src/lhr_mission_manager/README.md#standstill-in-driving)).
 
 Power loss or a de-energized chain removes torque enable and opens the front
 line valve, so the spring-preloaded pedal applies the front brakes.

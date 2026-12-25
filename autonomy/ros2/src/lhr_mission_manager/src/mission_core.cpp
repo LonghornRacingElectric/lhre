@@ -102,6 +102,11 @@ std::vector<Note> MissionCore::on_odom(
     std::ranges::all_of(fields, [](double value) { return std::isfinite(value); });
   const bool speed_finite = std::isfinite(speed);
   odom_finite_ = pose_finite && speed_finite;
+  // pure_pursuit drives on the pose alone. So a car with a good pose and an
+  // unknown speed can be on its way, and it must not end as a standstill.
+  if (speed_finite ? speed >= kStoppedMps : pose_finite) {
+    moved_ = true;
+  }
   if (speed_finite) {
     current_speed_ = speed;
     speed_known_ = true;
@@ -290,23 +295,24 @@ void MissionCore::tick_ready(std::int64_t now_ns, std::vector<Note> & notes)
     transition(State::OFF, notes);
     return;
   }
-  if (go_received_) {
-    go_received_ = false;
-    start_driving(now_ns, notes);
-    return;
-  }
-  if (config_.auto_go && ready_enter_ns_) {
-    const double elapsed = static_cast<double>(now_ns - *ready_enter_ns_) / 1e9;
-    if (elapsed >= config_.ready_hold_sec) {
+  const double held = static_cast<double>(now_ns - ready_enter_ns_) / 1e9;
+  const bool go = std::exchange(go_received_, false);
+  if (held >= config_.ready_hold_sec) {
+    if (go || config_.auto_go) {
       start_driving(now_ns, notes);
     }
+  } else if (go) {
+    // Dropped, not kept for the end of the hold: the car must not start
+    // seconds after the operator pressed the button.
+    notes.push_back({Note::Level::INFO, "Ignored a go: the READY hold is not over"});
   }
 }
 
 void MissionCore::start_driving(std::int64_t now_ns, std::vector<Note> & notes)
 {
   transition(State::DRIVING, notes);
-  driving_enter_ns_ = now_ns;
+  last_motion_ns_ = now_ns;
+  moved_ = false;
   // The course is fixed: the first drive's start is the reference for the
   // rest of this launch. Re-arming after an emergency mid-course must not
   // move the finish 75 m past wherever the car stopped.
@@ -332,12 +338,23 @@ void MissionCore::tick_driving(std::int64_t now_ns, std::vector<Note> & notes)
   if (!start_pose_) {
     start_pose_ = pose_;  // odometry arrived after the go
   }
-  if (!complete_ && mission_complete(now_ns)) {
+  if (!complete_ && mission_complete()) {
     complete_ = true;
     notes.push_back({Note::Level::INFO, "Mission complete, braking"});
   }
   if (complete_ && speed_known_ && current_speed_ < kStoppedMps) {
     transition(State::FINISHED, notes);
+    return;
+  }
+  if (moved_) {
+    moved_ = false;
+    last_motion_ns_ = now_ns;
+  } else if (static_cast<double>(now_ns - last_motion_ns_) / 1e9 >= kStandstillS) {
+    // A path or a pose that comes back would start the car again by itself.
+    // EMERGENCY holds the brakes and needs a person's reset. FINISHED would
+    // say that the mission is complete.
+    notes.push_back({Note::Level::ERROR, "No motion for 30 s in DRIVING"});
+    transition(State::EMERGENCY, notes);
   }
 }
 
@@ -351,24 +368,18 @@ void MissionCore::tick_emergency(std::vector<Note> & notes)
     // start pose there would put the finish where the car stopped. The
     // skidpad planner keeps its place on the route across a reset, so a
     // count started again would wait for laps the route no longer has, and
-    // the car would stop at the end of the exit lane still DRIVING.
+    // the car would stop at the end of the exit lane with no FINISHED.
     complete_ = false;
     path_available_ = false;
     transition(State::OFF, notes);
   }
 }
 
-bool MissionCore::mission_complete(std::int64_t now_ns) const
+bool MissionCore::mission_complete() const
 {
   const std::string & mission = config_.mission;
   if (mission == "autocross") {
     return autocross_lap_.end().has_value();
-  }
-  if (mission == "inspection") {
-    if (!driving_enter_ns_) {
-      return false;
-    }
-    return static_cast<double>(now_ns - *driving_enter_ns_) / 1e9 >= kInspectionS;
   }
   if (mission == "acceleration") {
     return distance_driven() >= kAccelFinishM;

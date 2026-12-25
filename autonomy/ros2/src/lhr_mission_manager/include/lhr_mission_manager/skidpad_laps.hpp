@@ -1,6 +1,6 @@
 // The mission manager and skidpad planner share this timed-lap count.
 // It gives the same count as SkidpadLaps in lhr_trackgen.skidpad_geometry
-// (D.10.1.8). test/test_cpp_skidpad.py compares the two.
+// (D.10.1.3.c). test/test_cpp_skidpad.py compares the two.
 #pragma once
 
 #include <array>
@@ -39,7 +39,7 @@ double wrap(double angle);
 // A map pose expressed in the frame of the layout pose.
 Pose to_layout(const Pose & pose, const Pose & layout);
 
-// Count timed laps from layout-frame poses, as D.10.1.8 defines them.
+// Count timed laps from layout-frame poses, as D.10.1.3.c defines them.
 //
 // A lap is one forward crossing of the timing line to the next. Which
 // circle it went round comes from the heading the car turned through in

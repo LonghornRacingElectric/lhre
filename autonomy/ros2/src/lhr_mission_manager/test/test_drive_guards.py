@@ -1,19 +1,28 @@
-"""What ends or prevents a drive besides an emergency: the heartbeat and the mission."""
+"""What ends or prevents a drive besides an emergency: heartbeat, standstill and mission."""
+
+import math
 
 from lhr_mission_manager_core import (
-    ACCEL_FINISH_M, HEARTBEAT_GAP_S, MissionConfig, MissionCore)
+    ACCEL_FINISH_M, HEARTBEAT_GAP_S, MissionConfig, MissionCore, STANDSTILL_S, STOPPED_MPS)
 
 S = 1_000_000_000  # nanoseconds per second
 BEAT = S // 20
 TICK = S // 10
 GAP = round(HEARTBEAT_GAP_S * S)
 READY_AT = 2 * S
+STAND = round(STANDSTILL_S * S)
 
 
-def _run(core, start, end):
+def _speed(core, speed, x=0.0):
+    core.on_odom(x, 0.0, 0.0, 0.0, 0.0, 1.0, speed, 0.0)
+
+
+def _run(core, start, end, speed=None):
     """Beat at 20 Hz and tick at 10 Hz, from after ``start`` to ``end``."""
     for t in range(start + BEAT, end + 1, BEAT):
         core.on_heartbeat(t)
+        if speed is not None:
+            _speed(core, speed)
         if (t - start) % TICK == 0:
             core.tick(t)
 
@@ -21,7 +30,8 @@ def _run(core, start, end):
 def _ready(**config):
     """Return a core that became READY at READY_AT, with a heartbeat at that instant."""
     core = MissionCore(MissionConfig(**{
-        'auto_go': False, 'require_safety_heartbeat': True, 'safety_settle_s': 2.0, **config}))
+        'ready_hold_sec': 0.0, 'require_safety_heartbeat': True, 'safety_settle_s': 2.0,
+        **config}))
     core.on_centerline(1)
     core.on_heartbeat(0)
     _run(core, 0, READY_AT)
@@ -36,6 +46,16 @@ def _driving(**config):
     core.tick(READY_AT)
     assert core.state == 'DRIVING'
     return core
+
+
+def _still(config):
+    """Return a core that began DRIVING at 0 with the car at a standstill."""
+    mm = MissionCore(config)
+    mm.on_centerline(1)
+    mm.tick(0)
+    mm.on_go(True)
+    assert mm.tick(0).state == 'DRIVING'
+    return mm
 
 
 def _notes(tick):
@@ -227,12 +247,12 @@ def test_finished_does_not_need_the_heartbeat():
 
 def test_a_steady_heartbeat_drives_on():
     mm = _driving()
-    _run(mm, READY_AT, 100 * S)
+    _run(mm, READY_AT, 100 * S, speed=5.0)
     assert mm.state == 'DRIVING'
 
 
 def test_without_the_parameter_the_heartbeat_changes_nothing():
-    mm = MissionCore(MissionConfig(auto_go=False))
+    mm = MissionCore(MissionConfig())
     mm.on_centerline(1)
     assert mm.tick(0).state == 'READY'
     assert mm.tick(10 * S).state == 'READY'
@@ -247,9 +267,140 @@ def test_without_the_parameter_the_heartbeat_changes_nothing():
     assert not mm.safety_lost(0)
 
 
-def test_manual_and_ebs_test_stay_off_and_say_so_once():
-    for mission in ('manual', 'ebs_test'):
-        mm = MissionCore(MissionConfig(mission=mission, ready_hold_sec=0.0))
+def test_a_standstill_of_30_s_ends_the_drive():
+    # The rules give the car 30 s to start after the go (DD.3.2.4) and to
+    # continue after a stop (DD.3.3.1). After that it must not start by itself.
+    assert STANDSTILL_S == 30.0
+    mm = _still(MissionConfig(ready_hold_sec=0.0))
+    assert mm.tick(STAND - 1).state == 'DRIVING'
+    tick = mm.tick(STAND)
+    assert _notes(tick) == [('error', 'No motion for 30 s in DRIVING'),
+                            ('info', 'State: DRIVING -> EMERGENCY')]
+    assert (tick.state, tick.complete) == ('EMERGENCY', False)
+    # The path comes back, and somebody sends a go.
+    for k in range(1, 101):
+        mm.on_centerline(5)
+        mm.on_go(True)
+        assert mm.tick(STAND + k * TICK).state == 'EMERGENCY'
+    mm.on_reset(True)
+    assert mm.tick(STAND + 101 * TICK).state == 'OFF'
+
+
+def test_a_short_stop_does_not_end_the_drive():
+    # The limit counts one stop, not the sum of several.
+    mm = _still(MissionConfig(ready_hold_sec=0.0))
+    start = 0
+    for _ in range(4):
+        for t in range(start + TICK, start + STAND, TICK):
+            _speed(mm, 0.0)
+            assert mm.tick(t).state == 'DRIVING'
+        start += STAND - TICK
+        _speed(mm, 5.0)
+        assert mm.tick(start).state == 'DRIVING'
+    assert mm.tick(start + STAND - 1).state == 'DRIVING'
+    assert mm.tick(start + STAND).state == 'EMERGENCY'
+
+
+def test_a_slow_car_does_not_stand_still():
+    # The limit of FINISHED: at 0.5 m/s the car moves, and below it stands.
+    for speed, state in ((STOPPED_MPS, 'DRIVING'), (STOPPED_MPS - 1e-9, 'EMERGENCY')):
+        mm = _still(MissionConfig(ready_hold_sec=0.0))
+        for t in range(TICK, STAND + 1, TICK):
+            _speed(mm, speed)
+            mm.tick(t)
+        assert mm.state == state
+
+
+def test_motion_between_two_ticks_counts():
+    mm = _still(MissionConfig(ready_hold_sec=0.0))
+    _speed(mm, 5.0)
+    _speed(mm, 0.0)
+    mm.tick(STAND - TICK)
+    assert mm.tick(STAND).state == 'DRIVING'
+    assert mm.tick(2 * STAND - TICK).state == 'EMERGENCY'
+
+
+def test_motion_before_driving_does_not_count():
+    # Someone pushes the car to its place in READY.
+    mm = MissionCore(MissionConfig(ready_hold_sec=0.0))
+    mm.on_centerline(1)
+    mm.tick(0)
+    _speed(mm, 1.0)
+    mm.on_go(True)
+    mm.tick(0)
+    assert mm.tick(STAND - 1).state == 'DRIVING'
+    assert mm.tick(STAND).state == 'EMERGENCY'
+
+
+def test_silent_odometry_is_no_motion():
+    # The last speed was 5 m/s. Nothing shows that the car still moves, and
+    # pure_pursuit would drive on when the odometry comes back.
+    mm = _still(MissionConfig(ready_hold_sec=0.0))
+    _speed(mm, 5.0)
+    mm.tick(TICK)
+    assert mm.tick(TICK + STAND - 1).state == 'DRIVING'
+    assert mm.tick(TICK + STAND).state == 'EMERGENCY'
+
+
+def test_an_unknown_speed_counts_as_motion_only_with_a_good_pose():
+    # pure_pursuit drives on the pose alone, so this car can be on its way.
+    for x, state in ((0.0, 'DRIVING'), (math.nan, 'EMERGENCY')):
+        mm = _still(MissionConfig(ready_hold_sec=0.0))
+        for t in range(TICK, STAND + 1, TICK):
+            _speed(mm, math.nan, x)
+            mm.tick(t)
+        assert mm.state == state
+
+
+def test_a_finished_mission_wins_over_the_standstill():
+    mm = _still(MissionConfig(mission='acceleration', ready_hold_sec=0.0))
+    _speed(mm, 0.0)
+    mm.tick(0)
+    _speed(mm, 0.0, x=ACCEL_FINISH_M)
+    assert mm.tick(STAND).state == 'FINISHED'
+
+
+def test_a_finish_that_never_sees_the_stop_ends_after_30_s():
+    # The odometry died while the car braked, so FINISHED has no proof.
+    mm = _still(MissionConfig(mission='acceleration', ready_hold_sec=0.0))
+    _speed(mm, 0.0)
+    mm.tick(0)
+    _speed(mm, 20.0, x=ACCEL_FINISH_M)
+    tick = mm.tick(TICK)
+    assert (tick.state, tick.complete) == ('DRIVING', True)
+    assert mm.tick(TICK + STAND - 1).state == 'DRIVING'
+    assert mm.tick(TICK + STAND).state == 'EMERGENCY'
+
+
+def test_an_emergency_and_a_standstill_are_one_trip():
+    mm = _still(MissionConfig(ready_hold_sec=0.0))
+    mm.on_emergency(True)
+    assert _notes(mm.tick(STAND)) == [('info', 'State: DRIVING -> EMERGENCY')]
+
+
+def test_the_next_drive_has_its_own_30_s():
+    mm = _still(MissionConfig(ready_hold_sec=0.0))
+    assert mm.tick(STAND).state == 'EMERGENCY'
+    mm.on_reset(True)
+    mm.tick(STAND)
+    mm.on_centerline(1)
+    mm.tick(STAND)
+    mm.on_go(True)
+    assert mm.tick(2 * STAND).state == 'DRIVING'
+    assert mm.tick(3 * STAND - 1).state == 'DRIVING'
+    assert mm.tick(3 * STAND).state == 'EMERGENCY'
+
+
+def test_ready_may_last_longer_than_30_s():
+    mm = MissionCore(MissionConfig())
+    mm.on_centerline(1)
+    mm.tick(0)
+    assert mm.tick(10 * STAND).state == 'READY'
+
+
+def test_the_missions_without_a_drive_stay_off_and_say_so_once():
+    for mission in ('manual', 'ebs_test', 'inspection'):
+        mm = MissionCore(MissionConfig(mission=mission, auto_go=True, ready_hold_sec=0.0))
         assert mm.known_mission and not mm.driven_mission
         # The line comes at once, not only when a path is there.
         assert _notes(mm.tick(0)) == [
@@ -271,8 +422,8 @@ def test_manual_ignores_an_emergency_and_a_heartbeat():
 
 
 def test_every_other_mission_drives():
-    for mission in ('inspection', 'acceleration', 'skidpad', 'autocross'):
-        mm = MissionCore(MissionConfig(mission=mission, ready_hold_sec=0.0))
+    for mission in ('acceleration', 'skidpad', 'autocross'):
+        mm = MissionCore(MissionConfig(mission=mission, auto_go=True, ready_hold_sec=0.0))
         assert mm.known_mission and mm.driven_mission
         mm.on_centerline(1)
         assert mm.tick(0).state == 'READY'
