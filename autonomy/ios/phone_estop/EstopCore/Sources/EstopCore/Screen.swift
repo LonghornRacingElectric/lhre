@@ -307,7 +307,8 @@ public struct Screen: Equatable, Sendable {
         case (.arming, _): return .note(Message(title: "Waiting for Orion to arm."))
         case (.going, _): return .note(Message(title: "Waiting for Orion to start."))
         case (_, .stopped):
-            if logic.canArm(at: now) { return .arm(epoch: status.epoch) }
+            // BEVO accepts an Arm in FINISHED, but the mission manager never leaves it.
+            if logic.canArm(at: now), status.mission != .finished { return .arm(epoch: status.epoch) }
             return .note(noArmNote(logic, status))
         case (.holding, .armed):
             if let wait = logic.goWait(at: now) {
@@ -330,7 +331,7 @@ public struct Screen: Equatable, Sendable {
         return isUnseen(status) ? "Look at Orion before you arm." : nil
     }
 
-    /// The one reason why BEVO or this phone does not allow an Arm now. A car that reports
+    /// The one reason why an Arm is not possible, or of no use, now. A car that reports
     /// driving or a closed relay has its own screen.
     private static func noArmNote(_ logic: PhoneLogic, _ status: StatusPacket) -> Message {
         if logic.block == .onCall {
@@ -338,6 +339,8 @@ public struct Screen: Equatable, Sendable {
         }
         let why = if logic.block == .notInFront {
             "This app is not in front."
+        } else if status.mission == .finished {
+            "Restart the mission software first."
         } else if status.mission == .unknown, logic.lastMission == .driving {
             "At its last report, Orion was driving. It must report again."
         } else {
@@ -353,7 +356,7 @@ public struct Screen: Equatable, Sendable {
     private static func goNote(_ mission: Mission) -> Message {
         switch mission {
         case .finished: Message(title: "Press STOP.", detail: "Orion can still move until you do. "
-                                + "Arm again for the next run.")
+                                + "Restart the mission software before the next run.")
         case .driving, .unknown: Message(title: "Keep this app open.", detail: "If you leave it, Orion stops.")
         default: Message(title: "Orion can drive off now.",
                          detail: "If it does not, press STOP and arm it again.")

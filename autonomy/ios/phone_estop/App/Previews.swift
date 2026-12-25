@@ -116,7 +116,8 @@ extension Screen {
         look: .finished, title: "Finished", line: "Orion reports the end of the run.",
         mission: "Finished", relay: "Closed",
         action: .note(.init("Press STOP.",
-                            "Orion can still move until you do. Arm again for the next run.")),
+                            "Orion can still move until you do. "
+                                + "Restart the mission software before the next run.")),
         holdsCar: true))
 }
 

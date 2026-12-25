@@ -342,9 +342,28 @@ struct ScreenTests {
 
     // MARK: - What the operator can do
 
+    /// The mission manager never leaves FINISHED, also not after a Stop. BEVO accepts an Arm
+    /// there, but the car could never start.
+    @Test func aFinishedRunOffersNoArm() {
+        pair.go()
+        pair.bevo.mission = .finished
+        pair.run(50)
+        #expect(pair.screen().title == "Finished" && pair.screen().note?.title == "Press STOP.")
+        pair.phone.pressStop(at: pair.now)
+        pair.bevo.relay = .open
+        pair.run(200)
+        #expect(pair.phone.canArm(at: pair.now), "BEVO accepts it")
+        #expect(pair.screen().title == "Stopped" && pair.screen().hint == nil)
+        #expect(pair.screen().note == Screen.Message("You cannot arm yet.",
+                                                     "Restart the mission software first."))
+        pair.bevo.mission = .off
+        pair.run(50)
+        #expect(pair.screen().action == .arm(epoch: pair.bevo.epoch))
+    }
+
     /// A car that needs no reset gets no hint, and a screen with no slider also not.
     @Test func theHintIsOnlyForAnArmThatNeedsMore() {
-        for mission in [Mission.off, .ready, .finished] {
+        for mission in [Mission.off, .ready] {
             pair.bevo.mission = mission
             pair.run(200)
             #expect(pair.screen().action == .arm(epoch: pair.bevo.epoch) && pair.screen().hint == nil)
@@ -477,7 +496,8 @@ struct ScreenTests {
         #expect(screen.title == title && screen.look == look && screen.line == line)
         #expect(screen.note?.title == note && screen.holdsCar)
         #expect(mission != .finished
-                || screen.note?.detail == "Orion can still move until you do. Arm again for the next run.")
+                || screen.note?.detail == "Orion can still move until you do. "
+                + "Restart the mission software before the next run.")
     }
 
     @Test func anEmergencyIsNeverArmedOrDriving() {

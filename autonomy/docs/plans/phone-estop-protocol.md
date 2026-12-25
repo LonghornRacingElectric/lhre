@@ -683,6 +683,9 @@ states in capitals, and in some places with other words.
 - BEVO accepts an Arm in `EMERGENCY`, so in `STOPPED` show `Reset Orion before you
   arm.` next to the control. If the mission and the relay are both unknown, show
   `Look at Orion before you arm.`
+- Do not offer an Arm in `STOPPED` while the car reports `FINISHED`. BEVO accepts it, but
+  `mission_manager` never leaves `FINISHED`, also not after a Stop. Say that the mission
+  software needs a restart first.
 - If BEVO does not accept an Arm from this phone (`flags`, bit 1), say why. The link
   must be steady for `settle_ms`, or the car reported `DRIVING` and then became
   silent. Give only the reason that applies. A car that drives or a closed relay has
