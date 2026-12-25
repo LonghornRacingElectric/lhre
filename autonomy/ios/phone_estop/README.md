@@ -223,8 +223,9 @@ value for the car.
 ## Test it
 
 The CI job `Phone e-stop app (iOS)` runs the tests below on a Mac, and builds the
-app for a phone. It runs when a PR changes this folder or
-[`lhr_phone_estop`](../../ros2/src/lhr_phone_estop/README.md)
+app for a phone. It runs when a PR changes this folder,
+[`lhr_phone_estop`](../../ros2/src/lhr_phone_estop/README.md) or the list of faults
+in `lhr_safety`
 ([tools/ci](../../../tools/ci/README.md#the-phone-e-stop-app-job)). CI has no real
 iPhone. To run the tests on your Mac:
 

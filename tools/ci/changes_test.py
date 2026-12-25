@@ -121,6 +121,13 @@ class AreasTest(unittest.TestCase):
         self.assertEqual(on([package + "README.md"]), {"autonomy", "docs"})
         self.assertEqual(on(["autonomy/ros2/src/lhr_phone_estop_old/x.py"]), {"autonomy"})
 
+    def test_fault_list_also_runs_the_phone_app(self):
+        # The app has a sentence for each fault. A new fault without one must
+        # fail in the PR that adds the fault.
+        safety = "autonomy/ros2/src/lhr_safety/"
+        self.assertEqual(on([safety + "include/lhr_safety/monitors.hpp"]), {"autonomy", "ios"})
+        self.assertEqual(on([safety + "src/monitors.cpp"]), {"autonomy"})
+
     def test_image_install_script_runs_the_autonomy_jobs(self):
         # Every autonomy job runs it. The image's other files change no job
         # until ci.yml's pin moves, and a change to ci.yml runs everything.

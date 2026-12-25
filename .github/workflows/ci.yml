@@ -919,11 +919,12 @@ jobs:
 
       # The Swift tests also run against the Python reference checker. Without
       # ESTOP_PYTHON they skip that part and still pass. The versions are the
-      # ones of Ubuntu 24.04, which the car's computer has.
+      # ones of Ubuntu 24.04, which the car's computer has. The reference shares
+      # its random events with a pytest file, so it also needs pytest.
       - name: Get Python for the reference checker
         run: |
           uv venv --python 3.12 "$RUNNER_TEMP/estop"
-          uv pip install --python "$RUNNER_TEMP/estop/bin/python" cryptography==41.0.7
+          uv pip install --python "$RUNNER_TEMP/estop/bin/python" cryptography==41.0.7 pytest==7.4.4
           echo "ESTOP_PYTHON=$RUNNER_TEMP/estop/bin/python" >> "$GITHUB_ENV"
 
       - name: Test the logic
