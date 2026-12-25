@@ -32,7 +32,7 @@ gap over 0.25 s ends READY (back to OFF) and DRIVING (to EMERGENCY)
 | `PERCEPTION_STALE` | While `DRIVING`, the planner's cone map has not advanced for `perception_timeout_s` (1.0 s) of arriving clouds (only with `monitor_perception`). The path is built from that map, so the car would drive a stale path to its end | the planner's `cone_topic`, `/lhr/lidar/points` |
 | `PATH_STALE` | No path for `path_timeout_s` (0.6 s): the planner died or hung, and the controller still drives its last path ([below](#a-dead-planner)) | `/lhr/track/centerline` |
 | `GEOFENCE` | Further than `geofence_radius_m` from where the car armed (entered `READY`). The fence only exists while armed: a status other than `READY` or `DRIVING` drops it, and the next arming centres a new one where the car is ([#395](https://github.com/LonghornRacingElectric/lhre/issues/395)). If no pose came before the car armed, the first pose is the centre | `/lhr/vehicle/odom` |
-| `STEER_TRACKING` | The measured steering angle differs from the command by more than `steer_angle_tol_rad` for `steer_angle_window_s`, after allowing the actuator `autonomy.yml`'s rate limit to get there; or the measured angle stops arriving, or never arrives, for `steer_angle_timeout_s`. The yaw-rate fallback below runs only with `require_steer_measurement` off | `/lhr/vehicle/cmd`, `/lhr/vehicle/steering_measured` (for the fallback, the gyro on `/lhr/imu/data` with `monitor_imu`, else `/lhr/vehicle/odom`, and the forward speed from `/lhr/vehicle/odom`) |
+| `STEER_TRACKING` | The measured steering angle differs from the command by more than `steer_angle_tol_rad` for `steer_angle_window_s`, after allowing the actuator `autonomy.yml`'s rate limit and `steer_lag_s` to get there ([below](#a-steering-motor-that-is-late)); or the measured angle stops arriving, or never arrives, for `steer_angle_timeout_s`. The yaw-rate fallback below runs only with `require_steer_measurement` off | `/lhr/vehicle/cmd`, `/lhr/vehicle/steering_measured` (for the fallback, the gyro on `/lhr/imu/data` with `monitor_imu`, else `/lhr/vehicle/odom`, and the forward speed from `/lhr/vehicle/odom`) |
 
 For `IMU_STALE` and `WHEEL_STALE`, a message that the EKF drops does not count
 as fresh: one with a value that is not finite, with an unknown IMU frame or
@@ -156,6 +156,42 @@ that the car must reach, and nobody has measured it on Orion. The design:
   `STEER_TRACKING` does for the angle.
 - Use the wheel speeds, not the EKF, so that a wrong pose cannot hide it.
 
+### A steering motor that is late
+
+The delay from a command to the motion of Orion's steering motor is not
+measured yet ([#430](https://github.com/LonghornRacingElectric/lhre/issues/430)).
+Before, `STEER_TRACKING` allowed no delay. A motor that followed each command
+exactly, but 0.06 s to 0.09 s late, then stopped 27% of the drives, although
+the car drove well
+([#615](https://github.com/LonghornRacingElectric/lhre/issues/615)).
+
+So the check now allows a delay of `steer_lag_s` (0.1 s). Each angle that a
+motor with no delay had in the last 0.1 s is right.
+
+2,000 drives of the [random courses](../lhr_stress/README.md) for each value,
+at up to 5 m/s, with a motor that is up to 0.25 s late and no other fault. The
+table gives the share of drives that this check stopped:
+
+| Delay of the motor | `steer_lag_s` 0 | 0.1 s | 0.2 s |
+| --- | ---: | ---: | ---: |
+| 0 to 0.03 s | 0% | 0% | 0% |
+| 0.03 to 0.06 s | 4% | 0% | 0% |
+| 0.06 to 0.09 s | 27% | 0% | 0% |
+| 0.09 to 0.12 s | 55% | 0% | 0% |
+| 0.12 to 0.15 s | 66% | 1% | 0% |
+| 0.15 to 0.20 s | 80% | 35% | 0% |
+| 0.20 to 0.25 s | 81% | 64% | 0% |
+
+With the check off, 1,991 of these cars finish with no cone hit, and a late
+motor does not make it worse. So the driving does not set the limit. The limit
+is the time to see a stuck motor.
+
+- A stuck motor trips at most 0.1 s later than before: about 0.35 s after the
+  command moves away from the frozen angle. The budget is 1 s.
+- An angle that the command did not have in this time is wrong. So a motor that
+  is ahead of its command trips.
+- When the delay of the motor is known, set `steer_lag_s` to it.
+
 ### Limits that are not numbers
 
 A comparison with NaN is always false, so a timeout of NaN turned its check off
@@ -222,9 +258,10 @@ same single bicycle-model angle (`/lhr/vehicle/steering_measured`,
 `sensor_msgs/JointState`, one joint named `steering`). The command is
 clamped to `autonomy.yml`'s steering lock and rate-limited at its
 `max_rate_rad_s` before the comparison, so a saturated actuator or a step it
-is still following is not a fault. 0.035 rad (about 2°)
-for 0.2 s is ten 50 Hz samples' worth of a stuck actuator, not transport
-delay. A measured angle that stops arriving, or never arrives, trips too, since
+is still following is not a fault. A
+[delay](#a-steering-motor-that-is-late) of up to `steer_lag_s` is not a fault
+either. 0.035 rad (about 2°) for 0.2 s is ten 50 Hz samples' worth of a stuck
+actuator. A measured angle that stops arriving, or never arrives, trips too, since
 the steering can no longer be checked. `require_steer_measurement` (on by
 default) makes a missing measurement stale from startup like every other
 stream, so a wrong topic name or an encoder that is dead at boot keeps the
@@ -471,7 +508,7 @@ This package's own tests:
 - The gtests `test_monitors`, `test_latch` and `test_safety_core` have the
   same cases in C++, so they also run under ASan, UBSan and TSan
   (`scripts/sanitize.sh`). `test_safety_shell` checks the shell: the node's
-  30 parameters by name, type and default and no others, that each
+  31 parameters by name, type and default and no others, that each
   threshold and flag reaches its own field of the config, the vehicle
   numbers, which topics each check subscribes to, that a sensor message which
   the EKF drops is not fresh, the count of the LiDAR returns, cone-map and covariance decoding, the status text, and handlers through to a tick. It also steps the
