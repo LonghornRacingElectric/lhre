@@ -4,7 +4,10 @@ question: >-
 decision: >-
   The direction and the range of the 2027 front Ackermann. A law outside the robust region is
   rejected. A failed lock gate changes the rack travel or the steering arm before the Ackermann value.
-bundle: orion-baseline-1
+rule: >-
+  A law stays good when its worst grip shortfall over every design condition is within 0.5 points of
+  the smallest worst shortfall (robust_tol_pct). The answer is pro when every constant law that stays
+  good is pro, anti when every one is anti, and "No clear direction" otherwise.
 
 front_geometry:
   name: Front V34
