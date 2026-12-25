@@ -48,20 +48,26 @@ def _unsourced(node, path=""):
 
 def _inputs(study):
     data = yaml.safe_load((study / "study.yml").read_text(encoding="utf-8"))
+    if not isinstance(data, Mapping):
+        yield "study.yml is not a mapping of keys to values."
+        return
     for key in ("question", "decision", "rule"):
         if not data.get(key):
             yield f"study.yml has no {key}."
     shown = dict(readme.markers((study / "README.md").read_text(encoding="utf-8"))).get("readme.json#question")
     if shown and _words(shown) != _words(data.get("question", "")):
         yield "study.yml asks another question than the one that README.md answers. Run make study."
+    for name, entry in (data.get("assumptions") or {}).items():
+        if not (isinstance(entry, Mapping) and "value" in entry):
+            yield f"study.yml: assumptions/{name} is not {{value, status, source}}."
     for path in _unsourced(data):
         yield f"study.yml: {path} has no status or no source."
 
 
 def _digits(number):
-    if re.match(r"0[xob]", number.lower()):
+    if not re.fullmatch(r"[\d_]*\.[\d_]*(e[-+]?\d+)?|[\d_]+e[-+]?\d+", number.lower()):
         return 0
-    mantissa = re.split(r"[ej]", number.lower())[0].replace("_", "").replace(".", "")
+    mantissa = number.lower().split("e")[0].replace("_", "").replace(".", "")
     return len(mantissa.strip("0"))
 
 
@@ -91,4 +97,10 @@ def problems(study: Path) -> list[str]:
     missing = [name for name in ("README.md", "study.yml", "run.py", "provenance.json") if not (study / name).is_file()]
     if missing:
         return [f"{', '.join(missing)} is missing. Run make study S={study.name}, then commit the study folder."]
-    return [*_record(study), *_inputs(study), *_code(study), *_todo(study)]
+    found = []
+    for rule in (_record, _inputs, _code, _todo):
+        try:
+            found += rule(study)
+        except (ValueError, SyntaxError, yaml.YAMLError, tokenize.TokenError) as error:
+            found.append(f"The study gate cannot read {study.name}: {error}")
+    return found

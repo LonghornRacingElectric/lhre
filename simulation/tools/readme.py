@@ -41,9 +41,11 @@ def value(out_dir, ref):
             raise MissingValue(f"out:{ref}: {path.name} has no value at {keys}.") from None
     if empty := _empty(data):
         raise MissingValue(f"out:{ref}: {path.name} has {empty} at {keys}. Fix run.py or remove the marker.")
-    if isinstance(data, str):
-        return format(data, spec)
-    return format(data, spec).replace("-", "−") if isinstance(data, (int, float)) and spec else str(data)
+    try:
+        shown = format(data, spec)
+    except (TypeError, ValueError) as error:
+        raise MissingValue(f"out:{ref}: {error}.") from None
+    return shown.replace("-", "−") if spec and isinstance(data, (int, float)) else shown
 
 
 def markers(text):

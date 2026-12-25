@@ -486,7 +486,8 @@ the BobLib names that lhre used. BobLib `MIGRATION.md` has the full map.
 FourPost still sends its bar rates to the rig bars `pFrStabar.barRate` and
 `pRrStabar.barRate`.
 
-`make test` fails if lhre code or docs use a name from the left column.
+`make test` fails if lhre code or docs outside `studies/` use a name from
+the left column.
 
 ### What changed in BobSim from `4da577a` to `fe03bab`
 

@@ -74,7 +74,8 @@ reads the result before it merges.
 
 - Add keys when the study needs them, such as the limits that the rule uses.
 - When the vehicle file gains a number that a study assumes, delete the
-  assumption and read the vehicle file.
+  assumption and read the vehicle file. A study with no assumption needs no
+  `assumptions` key.
 - `status` says how good the number is, for example `measured`, `estimate`
   or `assumed`. `run.py` reads `value`.
 
@@ -202,7 +203,8 @@ The schema is `lhre.provenance.v2`. The file records:
 - The invalidation keys (`invalidation`).
 
 A value that the run cannot read is `null`, with the reason. The tool never
-guesses it. In a git worktree, git in the container cannot read the
+guesses it. A run with no lhre, BobSim or BobLib commit stops before
+`run.py` starts, because its record could not name its versions. In a git worktree, git in the container cannot read the
 repositories. Then the commits come from the host, the dirty state is
 `null`, and the BobSim and BobLib keys are `null`. With
 `LHRE_REQUIRE_GIT=1`, as in CI, a `null` from git stops the run.
@@ -233,7 +235,7 @@ These changes do not change a key:
 - Comments, layout, key order and number format (`280.0` or `280.00`) in
   YAML files.
 - The `status` and `source` of a `{value, status, source}` value in a YAML
-  file, for example in a study `inputs.yml`.
+  file, for example in `study.yml`.
 - BobSim `docs/`, `tests/`, `visualization/`, and `app/` modules that the
   study does not import.
 - `__pycache__/` folders, and files that git ignores in BobSim and

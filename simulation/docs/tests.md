@@ -91,10 +91,10 @@ vehicle change cannot make it fail. Each rule protects one part of
 | Rule | It protects | It cannot see |
 | ---- | ----------- | ------------- |
 | The record shows the question, the answer, the checks, the date and the versions. | A reader knows what the answer holds for. | If the answer is right. |
-| The record agrees with `provenance.json`, and asks the question in `study.yml`. | Nobody types a version, or changes a question and keeps the old answer. | A number typed outside a marker. |
+| The record agrees with `provenance.json`, and asks the question in `study.yml`. | Nobody types a version, or changes a question and keeps the old answer. | A number that is typed by hand, or an answer that is edited after the run. |
 | `study.yml` has a `decision` and a `rule`. | A rerun can say if the answer flipped. | If the rule is fair, or came before the run. |
-| Each `value` in `study.yml` has a `status` and a `source`. | No assumption without a source. | A car number under `parameters` or `sweep`. |
-| No number with more than 3 significant digits in a `.py` file. | Car numbers stay in the vehicle file. | A short number, such as `1.27`. |
+| Each entry under `assumptions`, and each other `value` in `study.yml`, has a `status` and a `source`. | No assumption without a source. | A car number under `parameters` or `sweep`. |
+| No decimal number with more than 3 significant digits in a `.py` file. | Car numbers stay in the vehicle file. | A short number, such as `1.27`, or a whole number. |
 | No study imports another study. | Shared code goes to `tools/`. | Code that was copied. |
 | The record has at most 700 words. | The answer is easy to find. | If the words are clear. |
 | No `TODO` stays. | A template does not merge. | |

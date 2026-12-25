@@ -12,7 +12,7 @@ from tools import readme
 
 SIM = Path(__file__).resolve().parents[1]
 TEMPLATE = SIM / "tools" / "study_template"
-STUDIES = sorted(path for path in (SIM / "studies").iterdir() if path.is_dir() and any(path.iterdir()))
+STUDIES = sorted(path for path in (SIM / "studies").iterdir() if path.is_dir() and {p.name for p in path.iterdir()} - {"__pycache__"})
 
 
 @pytest.mark.parametrize("study", STUDIES, ids=lambda p: p.name)
@@ -60,6 +60,7 @@ BAD = {
     "no rule": (_edit("study.yml", "rule: >-", "note: >-"), "study.yml has no rule"),
     "new question, old answer": (_edit("study.yml", "question: ", "question: Another "), "asks another question"),
     "assumption with no source": (_edit("study.yml", "source: ", "note: "), "assumptions/ballast_kg has no status or no source"),
+    "assumption with a bare number": (lambda s: _edit("study.yml", "assumptions:", "assumptions:\n  grip: 0.6")(s), "assumptions/grip is not {value, status, source}"),
     "car number in code": (_edit("run.py", "* car_mass_kg(vehicle)", "* 263.1"), "263.1 is data"),
     "import of a study": (_edit("run.py", "import argparse", "import argparse\nimport studies.other.run"), "must not import a study"),
     "template text": (_edit("study.yml", "decision: Text", "decision: TODO"), "study.yml has a TODO"),
@@ -78,10 +79,19 @@ def test_the_gate_names_each_problem(study, edit, expected):
     assert expected in found[0]
 
 
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [("study.yml", "a: [1"), ("study.yml", "- a"), ("provenance.json", "{"), ("run.py", "def main(:\n"), ("run.py", "x = (")],
+)
+def test_a_file_that_does_not_parse_is_a_message_and_not_a_traceback(study, name, text):
+    (study / name).write_text(text, encoding="utf-8")
+    assert study_gate.problems(study)
+
+
 def test_an_unfilled_template_does_not_pass():
     assert "provenance.json is missing" in study_gate.problems(TEMPLATE)[0]
 
 
-@pytest.mark.parametrize(("number", "digits"), [("0.0254", 3), ("280.0", 2), ("1e-6", 1), ("1_000", 1), ("1.5494", 5), ("0x1c5cab", 0)])
+@pytest.mark.parametrize(("number", "digits"), [("0.0254", 3), ("280.0", 2), ("1e-6", 1), ("1_000.5", 5), ("1.5494", 5), ("263.1e-3", 4), ("0x1c5cab", 0), ("12345", 0), ("2.5j", 0)])
 def test_digits_that_count(number, digits):
     assert study_gate._digits(number) == digits
