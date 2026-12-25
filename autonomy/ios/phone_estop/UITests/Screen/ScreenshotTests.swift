@@ -113,6 +113,9 @@ final class ScreenshotTests: AppTestCase {
         bevo.change { $0.stopCar(.linkLost, by: "ana"); $0.stateByYou = true }
         expect(line, "The link was lost. It is back now.")
         try shot("16_link-lost")
+        bevo.change { $0.stopCar(.released, by: "a-long-name-1234") }
+        expect(line, "a-long-name-1234's phone gave up control.")
+        try shot("16_another-phone-gave-up-control")
         bevo.change { $0.hold(.armed, by: "sam"); $0.canArm = false; $0.mission = .ready }
         expectState("Armed")
         try shot("17_another-phone-armed")

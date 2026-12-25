@@ -138,6 +138,33 @@ struct EndToEndTests {
         #expect(noLink < .ms(Self.maxAgeMs + 60))
     }
 
+    /// The link stays good, so BEVO must not wait for its age limit.
+    @Test(arguments: [false, true])
+    func aPhoneThatGivesUpControlStopsTheCarAtOnce(afterGo: Bool) throws {
+        try arm()
+        if afterGo {
+            try bench.control("mission READY")
+            try waitForGo()
+            link.pressGo(shownEpoch: link.logic.status!.epoch)
+            try wait("GO") { link.screen().title == "Go" }
+        }
+        let start = link.now
+        link.setBlock(.notInFront)
+        try wait("the latch", 1) { link.logic.status?.state == .stopped }
+        let latch = link.now - start
+        #expect(latch < .ms(Self.maxAgeMs / 2))
+        #expect(link.logic.status?.reason == .released && link.logic.mode == .idle)
+        #expect(link.screen().line == "Your phone gave up control.")
+        #expect(link.screen().banner?.title == "Your control ended.")
+        pass(1)
+        #expect(link.logic.mode == .idle)
+        // The link was steady all the time, so the next Arm does not wait for it.
+        link.setBlock(nil)
+        #expect(link.logic.canArm(at: link.now))
+        try arm()
+        report("BEVO stopped the car \(latch / .ms(1)) ms after the app gave up control")
+    }
+
     @Test func aRestartOfTheCheckerLatchesStop() throws {
         try arm()
         try bench.control("restart")

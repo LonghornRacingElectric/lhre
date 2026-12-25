@@ -58,6 +58,10 @@ class Traced(PhoneApp):
         self._add(now_ns, 'go', ok=ok)
         return ok
 
+    def give_up(self, now_ns):
+        super().give_up(now_ns)
+        self._add(now_ns, 'give_up')
+
     def next_packet(self, now_ns):
         data = super().next_packet(now_ns)
         self._add(now_ns, 'packet', data[:SIGNED_BYTES].hex())

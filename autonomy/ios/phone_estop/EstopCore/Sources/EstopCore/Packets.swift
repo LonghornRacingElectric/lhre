@@ -29,9 +29,10 @@ public enum CarState: UInt8, CaseIterable, Sendable {
 
 /// Why the car last stopped. `noGo`: it started to drive, and no phone gave Go for that
 /// drive. `relayOpened`: the relay opened while a phone held the car. `goUnused`: a phone
-/// gave Go, and the car did not start in time.
+/// gave Go, and the car did not start in time. `released`: the active phone sent HELLO, so
+/// it does not hold the car any more.
 public enum StopReason: UInt8, CaseIterable, Sendable {
-    case boot = 1, stop, linkLost, clock, noGo, relayOpened, goUnused
+    case boot = 1, stop, linkLost, clock, noGo, relayOpened, goUnused, released
 }
 
 /// Why BEVO refused an ARM or a GO. `driving` and `relayClosed`: the car did not obey the

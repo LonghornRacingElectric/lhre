@@ -30,6 +30,8 @@ public final class FakeBevo {
     public private(set) var receivedAt: [Nanoseconds] = []
 
     private var challenge: UInt64 = 0
+    /// The session of the ARM, and the newest press that holds the car.
+    private var held: (session: UInt32, action: UInt32)?
     /// The relay closed after the ARM, or there is a GO.
     private var mustStayClosed = false
     /// The time of a GO that did not start a drive yet.
@@ -49,6 +51,7 @@ public final class FakeBevo {
         state = .stopped
         self.reason = reason
         active = false
+        held = nil
         mustStayClosed = false
         goSince = nil
         stateBy = name
@@ -61,6 +64,7 @@ public final class FakeBevo {
     public func hold(_ state: CarState, by name: String) {
         self.state = state
         active = false
+        held = nil
         mustStayClosed = false
         goSince = nil
         stateBy = name
@@ -101,6 +105,14 @@ public final class FakeBevo {
     }
 
     private func act(on packet: PhonePacket, at now: Nanoseconds) -> Refusal {
+        if active, let held, held.session == packet.session {
+            if packet.kind != .hello {
+                self.held!.action = max(held.action, packet.action)
+            } else if packet.action >= held.action {
+                stopCar(.released, by: "ana")
+                stateByYou = true
+            }
+        }
         switch packet.kind {
         case .stop where stops[packet.session].map { packet.action > $0 } ?? true:
             stops[packet.session] = packet.action
@@ -113,6 +125,7 @@ public final class FakeBevo {
             if relay == .closed { return .relayClosed }
             state = .armed
             active = true
+            held = (packet.session, packet.action)
             stateBy = "ana"
             stateByYou = true
             stopCount = 0

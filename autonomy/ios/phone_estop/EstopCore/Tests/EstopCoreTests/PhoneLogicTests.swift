@@ -423,6 +423,23 @@ struct PhoneLogicTests {
         #expect(pair.phone.notice == .holdEnded(block))
     }
 
+    /// The link stays good, so only this HELLO tells BEVO that nobody holds the car. BEVO
+    /// ignores one with a lower number, because that can be an old one.
+    @Test func bevoStopsTheCarAtTheFirstPacketAfterABlock() {
+        for hold in [pair.arm, pair.go] {
+            pair.bevo.mission = .off
+            hold()
+            let heartbeat = pair.exchange()
+            pair.phone.setBlock(.notInFront, at: pair.now)
+            let hello = pair.exchange()
+            #expect(heartbeat.kind == .heartbeat && hello.kind == .hello)
+            #expect(hello.action == heartbeat.action && hello.seq == heartbeat.seq + 1)
+            #expect(pair.phone.status?.state == .stopped && pair.phone.status?.reason == .released)
+            #expect(pair.phone.notice == .holdEnded(.notInFront))
+            pair.phone.setBlock(nil, at: pair.now)
+        }
+    }
+
     @Test func aBlockEndsAnArmOnItsWay() {
         pair.run(200)
         pair.slideArm()

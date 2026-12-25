@@ -151,6 +151,9 @@ public struct PhoneLogic {
 
     /// Block or unblock this phone. A block ends the hold at once, and the end of
     /// the block does not bring it back. A Stop goes on.
+    ///
+    /// The next packet is a HELLO with the number of the last press. BEVO stops the car
+    /// when it gets it.
     public mutating func setBlock(_ block: Block?, at now: Nanoseconds) {
         self.block = block
         guard let block, [.arming, .holding, .going].contains(mode) else { return }

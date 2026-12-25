@@ -310,9 +310,10 @@ final class OperatorTests: AppTestCase {
         let count = bevo.change { $0.received.count }
         sleep(2)
         XCTAssertEqual(bevo.change { $0.received.count }, count, "the app sends in the background")
-        // BEVO still shows the hold. The phone must not take it back on its own.
+        // BEVO stopped the car. The phone must not take it back on its own.
         app.activate()
-        expect(line, "This phone gave up control.")
+        expect(line, "Your phone gave up control.")
+        expect(banner, "Your control ended.")
         sleep(1)
         let after = bevo.change { $0.received.dropFirst(count) }
         XCTAssertGreaterThan(after.count, 10)

@@ -197,6 +197,9 @@ public struct Screen: Equatable, Sendable {
         case .stop: return "\(name)\(more)\(phones) pressed STOP."
         // This phone reads a new status, so its own link is back.
         case .linkLost: return isYou ? "The link was lost. It is back now." : "\(name) lost the link."
+        // The banner says why, but only on the phone that did it.
+        case .released:
+            return isYou ? "Your phone gave up control." : "\(name)'s phone gave up control."
         case .noGo: return "Orion drove without a Go from a phone."
         case .relayOpened: return "The relay opened."
         case .goUnused:

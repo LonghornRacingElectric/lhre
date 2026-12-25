@@ -53,6 +53,8 @@ symbol.
 | `Stop the car another way.` | A Stop shows no effect after 1 s, it did not leave the phone, or the link broke while the car could move |
 | `Press STOP too.` | The link broke while the car was armed or in Go. The app repeats a Stop until BEVO answers, so it can still arrive |
 | `Orion should stop by itself, but this phone cannot see it.` | This phone had control, and BEVO cannot have a new proof from it. It does not say that the car stopped |
+| `Your phone gave up control.` | The app was not in front, a phone call connected, or an Arm got no answer in 2 s. The app told BEVO, and BEVO stopped the car at once. On the other phones, the line has the name, for example `sam's phone gave up control.` |
+| `This phone gave up control.` | BEVO still names this phone, but the app does not hold the car, for example after a restart of the app. BEVO stops the car at its age limit |
 | `Orion drove without a Go from a phone.` | The car started to drive, and no phone gave a Go for that drive. BEVO stopped it |
 | `The relay opened.` | The relay opened while a phone had control. BEVO stops the car, so that it cannot move when the relay closes again |
 | `Orion did not start in time.` | The car did not report Driving in the 5 s after a Go. BEVO stopped it. If the car is silent, the app says `Orion reported no start in time.` |
@@ -75,7 +77,10 @@ The line below STOP says whether STOP can arrive, or what BEVO said about it:
 ## Behavior of the phone
 
 - The phone sends heartbeats only while it has control and the app is in front.
-  The control ends when the app leaves the front or a phone call connects. The
+  The control ends when the app leaves the front or a phone call connects. The app
+  tells BEVO with its next packet, and BEVO stops the car
+  [at once](../../docs/plans/phone-estop-protocol.md#a-phone-that-gives-up-control). If
+  iOS stops the app before that packet leaves, BEVO stops the car at its age limit. The
   operator must arm again.
 - A timer on the main thread sends the packets. The main thread also handles
   STOP. If the screen freezes, no packet leaves, and BEVO stops the feed.

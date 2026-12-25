@@ -83,6 +83,9 @@ struct ReferenceTests {
                 case "go":
                     let ok = phone.pressGo(shownEpoch: shown, at: call.t)
                     try #require(ok == call.ok, "\(at)")
+                case "give_up":
+                    phone.setBlock(.notInFront, at: call.t)
+                    phone.setBlock(nil, at: call.t)
                 case "packet":
                     let packet = try phone.nextPacket(at: call.t)
                     try #require(packet.prefix(48).hex == call.data, "\(at)")
@@ -99,12 +102,13 @@ struct ReferenceTests {
                     if let wait = shown.goWait { count[wait == 0 ? "Go now" : "Go later", default: 0] += 1 }
                 }
                 count[call.mode!, default: 0] += 1
+                if case .holdEnded = phone.notice { count["hold ended", default: 0] += 1 }
                 calls += 1
             }
         }
         for what in ["IDLE", "ARMING", "HOLDING", "GOING", "STOPPING", "ARMED", "GO", "NO LINK",
                      "STOP SENT, NOT CONFIRMED", "STOPPED", "STOP IS ON", "warning", "Go now",
-                     "Go later"] {
+                     "Go later", "hold ended"] {
             #expect(count[what, default: 0] > 100, "\(what): \(count)")
         }
         print("compared \(calls) calls of \(traces.count) phones: \(count)")
@@ -116,7 +120,8 @@ struct ReferenceTests {
         case .refused(let kind, let refusal): "\(kind.wireName) refused: \(refusal.wireName)"
         case .noAnswer(let kind): "\(kind.wireName) refused: no answer"
         case .stopConfirmed: "STOP CONFIRMED"
-        case .screenChanged, .holdEnded: "\(notice)"  // phone.py has no gestures and no calls
+        case .holdEnded: "control ended"
+        case .screenChanged: "\(notice)"  // phone.py has no gestures
         }
     }
 

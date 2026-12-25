@@ -203,6 +203,8 @@ struct ScreenTests {
         (.stop, "ana", true, 3, "You and 2 more phones pressed STOP."),
         (.linkLost, "ana", true, 0, "The link was lost. It is back now."),
         (.linkLost, "sam", false, 0, "sam lost the link."),
+        (.released, "ana", true, 0, "Your phone gave up control."),
+        (.released, "sam", false, 0, "sam's phone gave up control."),
         (.boot, "", false, 0, "The computer on Orion restarted."),
         (.boot, "sam", false, 1, "The computer on Orion restarted. sam also pressed STOP."),
         (.boot, "a-long-name-1234", false, 3, "Orion restarted. a-long-name-1234 and 2 more also pressed STOP."),
@@ -255,6 +257,16 @@ struct ScreenTests {
         pair.bevo.mission = .ready
         pair.run(50)
         #expect(pair.screen().title == "Stopped" && pair.screen().line == "Orion did not start in time.")
+    }
+
+    /// The line says what BEVO did, and the banner says why. No link was lost.
+    @Test func aBlockShowsWhoGaveUpControlAndWhy() {
+        pair.arm()
+        pair.bevo.mission = .off
+        pair.phone.setBlock(.notInFront, at: pair.now)
+        pair.run(50)
+        #expect(pair.screen().title == "Stopped" && pair.screen().line == "Your phone gave up control.")
+        #expect(pair.screen().banner == Screen.Message("Your control ended.", "The app was not in front."))
     }
 
     // MARK: - The headline after a Stop
@@ -332,6 +344,7 @@ struct ScreenTests {
             (StopReason.boot, 0, "The computer on Orion restarted. Look at the car."),
             (.stop, 1, "a-long-name-1234 pressed STOP. Look at the car."),
             (.stop, 3, "a-long-name-1234 and 2 more phones pressed STOP. Look at the car."),
+            (.released, 0, "a-long-name-1234's phone gave up control. Look at the car."),
         ] {
             pair.bevo.stopCar(reason, by: "a-long-name-1234")
             pair.bevo.stopCount = UInt8(count)
