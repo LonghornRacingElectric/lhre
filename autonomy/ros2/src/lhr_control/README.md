@@ -56,7 +56,8 @@ is still Driving (Finished means stopped). Steering keeps following the
 path so the car stops in its lane, and with no path or target it still
 commands the stop rather than going quiet.
 
-The car only moves while the mission status is Driving. With no status at
+The car only moves while the mission status is Driving, after the
+[first 3 s](#the-first-3-s-of-driving). With no status at
 all the node runs freely, for tests and standalone use, unless
 `wait_for_mission` is set. Both demo launches set it, since they always
 start a mission manager: otherwise a path that arrives before the
@@ -69,6 +70,35 @@ drive with no mission manager, add `-p wait_for_mission:=false` to the script.
 | `closed_path` | `true` | Wrap lookahead and curvature for a complete circuit |
 | `path_timeout_sec` | `1.0` | Stop if an open path is not updated within this time. The age is on a [steady clock](../../README.md#clocks-on-the-car), and a negative age also stops the car |
 | `wait_for_mission` | `false` | Stay stopped until a mission manager says Driving (the demo launches set it) |
+
+## The first 3 s of Driving
+
+The car must stand still for the first 3 s of Driving (DD.3.2.3 in the
+[rules](../../../docs/rules/fsae-track-and-events.md#driving-dd32),
+[#608](https://github.com/LonghornRacingElectric/lhre/issues/608)). In this
+time the node sends a stop, as in Ready. Then the speed starts from 0.
+
+- **The start.** The 3 s start at the first control tick in Driving. If that
+  tick is late, the car stands still for longer, not for less.
+- **Each Driving has its own 3 s**, also after an emergency and a reset. The
+  mission manager repeats its state, and a repeat starts no new hold.
+- **No mission manager.** The node runs freely, and there is no hold.
+- **No path or a NaN.** The stop needs no path and no pose, so it goes out.
+  `safety_node` thus sees a command from the first tick in Driving.
+- **The clock.** The time is on the
+  [steady clock](../../README.md#clocks-on-the-car), which never jumps on the
+  car. In a simulation, `/clock` can go back. In the hold, the 3 s then start
+  again. After the hold, the car drives on. If `/clock` jumps forward in the
+  hold, the hold is too short.
+- **It is a constant** and not a parameter, because it comes from the rules.
+
+Some other times also count from the start of Driving:
+
+| Time | What the hold changes |
+| --- | --- |
+| The 30 s to start ([`lhr_mission_manager`](../lhr_mission_manager/README.md#standstill-in-driving)) | The hold uses 3 s of them |
+| The lap time ([`lhr_metrics`](../lhr_metrics/README.md)) | Nothing. A lap starts at the first motion of the car. Only the run is 3 s longer |
+| `fault_after_s` of the [fault injector](../../../testing/tools/fault_injection/README.md#what-each-tier-tests) | The car drives for 3 s less before the fault |
 
 Other steering and speed parameters are listed in the
 [workspace reference](../../README.md#lhr_control-pursuit_node).
@@ -293,7 +323,8 @@ the car leaves the corner. The limit at speed keeps the 19 degrees.
 
 Each stop command has speed 0 and the last steering angle that the node
 commanded ([#606](https://github.com/LonghornRacingElectric/lhre/issues/606)).
-A stop comes from a mission status that is not Driving, an empty path, an
+A stop comes from a mission status that is not Driving, the
+[first 3 s](#the-first-3-s-of-driving) of Driving, an empty path, an
 old open path, or a path with no point ahead. The car still rolls after the
 command. If a stop in a corner set the angle to 0, the car would leave the
 corner in a straight line and could hit the outside cones.
@@ -304,7 +335,8 @@ corner in a straight line and could hit the outside cones.
 | Braking past the finish, with a path | Follows the path |
 | Finished or Emergency | Holds the last angle |
 | Off and Ready after a reset | Holds the angle of the last run |
-| Driving again, or a path that comes back | Follows the path from the first tick. The speed starts from 0 |
+| The first 3 s of Driving | Holds the angle of the last run |
+| After these 3 s, or a path that comes back | Follows the path from the first tick. The speed starts from 0 |
 | A NaN or an infinite input | The node sends no command. The held angle does not change |
 
 After a reset the wheels stay where the last run left them, until the next
@@ -328,7 +360,8 @@ The node sends nothing, not a stop. With no command, `safety_node`
 reports `CMD_STALE` after `cmd_timeout_s` (0.25 s) and stops the car
 ([lhr_safety](../lhr_safety/README.md)). So a bad value that lasts less
 than 0.25 s does not stop the car. The stops that read none of these
-values still go out: the mission gate and an expired open path. The
+values still go out: the mission gate, the first 3 s of Driving and an
+expired open path. The
 check covers the quaternion as well as the yaw, because an infinite
 component can give a finite yaw. The core's `non_finite_input` names
 the input: `odom`, `centerline` or `previous_speed`. A bad measured speed is
@@ -481,10 +514,11 @@ The gtests also have these cases, which are not in the Python files:
 | `test_path_end.cpp` | The cases of `test_path_end.py` as gtests. Labeled `core` |
 | `test_speed_plan.cpp` | The [speed in corners](#speed-in-corners), most of it with a kinematic car: turns of 4.5 m and 6 m radius from entry to exit, two corners in one braking distance, the wrap point of a closed path, noisy straights, and short, repeated, crossing and very long paths. One test has a car that follows its commands late. The car must not lose more time than 1% and 0.3 s in each corner. Labeled `core` |
 | `test_measured_speed.cpp` | The [measured speed](#measured-speed) and the [steering limit](#steering-limit-at-speed): cars with a lag and with a delay of up to 0.6 s at the end of a path and in tight turns, a start from rest, wrong and noisy speeds, and both sides of each limit. Labeled `core` |
+| `test_start_hold.cpp` | The [first 3 s of Driving](#the-first-3-s-of-driving): the limit to the nanosecond, a late tick, a second Driving, a clock that goes back, no mission manager, the finish, and missing or NaN inputs. Labeled `core` |
 | `test_pursuit_core.cpp` | The cases as gtests, with the modulo, hypot and index edges. Labeled `core`, so CI also runs it under ThreadSanitizer |
 | `test_pursuit_shell.cpp` | The node's parameters, overrides, refused types and rates, message decoding and encoding, reliable subscriptions, the node on its topics with a simulated clock, and steps of the system clock |
 | `test_binding.py` | `python_hypot` against `math.hypot`, the config fields, the [parameter checks](#parameter-checks) and the binding's argument checks |
-| `test_parity.py` | The core on a closed-loop sim-time bag and on 400 random runs, and `remaining_distance` on 20,000 random paths, against `parity_golden.json`, recorded from the Python core before its removal, or from this core where the [speed in corners](#speed-in-corners), the end of an open path or the steering limit changed the command ([golden files](../lhr_cpp/README.md#golden-files)) |
+| `test_parity.py` | The core on a closed-loop sim-time bag and on 400 random runs, and `remaining_distance` on 20,000 random paths, against `parity_golden.json`, recorded from the Python core before its removal, or from this core where the [speed in corners](#speed-in-corners), the end of an open path, the steering limit or the [first 3 s of Driving](#the-first-3-s-of-driving) changed the command ([golden files](../lhr_cpp/README.md#golden-files)) |
 | `test_executable.py` | The installed `pursuit_node_cpp` with a refused `control_hz`. The test fails if the executable does not find the node in its library, which the build does not check |
 
 The topic tests in `test_pursuit_shell.cpp` use intra-process messages. They

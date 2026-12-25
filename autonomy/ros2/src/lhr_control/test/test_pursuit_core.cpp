@@ -47,6 +47,14 @@ void set_pose(PursuitCore & core, double x = 0.0, double y = 0.0, double yaw = 0
   core.odom(x, y, 0.0, 0.0, std::sin(yaw / 2.0), std::cos(yaw / 2.0));
 }
 
+// DRIVING, with the first tick 3 s before time 0. So the hold at the start of
+// DRIVING is over at 0, the time of the other ticks (test_start_hold.cpp).
+void start_driving(PursuitCore & core)
+{
+  core.mission_status("DRIVING");
+  EXPECT_EQ(core.tick(-3'000'000'000).value().speed, 0.0);
+}
+
 std::vector<Point> circle_points(
   double radius, int direction = 1, Point origin = {0.0, 0.0}, double angle = 0.0)
 {
@@ -337,7 +345,7 @@ protected:
 
 TEST_F(MissionGate, DrivesWhileDriving)
 {
-  core.mission_status("DRIVING");
+  start_driving(core);
   EXPECT_GT(command(core).speed, 0.0);
 }
 
@@ -348,7 +356,8 @@ TEST_F(MissionGate, BrakesOnceTheMissionIsCompleteAndKeepsSteering)
     arc.push_back({20.0 * std::sin(a / 20.0), 20.0 * (1.0 - std::cos(a / 20.0))});
   }
   core.centerline(arc, 0);
-  core.mission_status("DRIVING");
+  start_driving(core);
+  core.set_previous_speed(5.0);
   core.mission_complete(true);
   const auto cmd = command(core);
   EXPECT_EQ(cmd.speed, 0.0);
@@ -360,7 +369,7 @@ TEST_F(MissionGate, BrakesOnceTheMissionIsCompleteAndKeepsSteering)
 TEST_F(MissionGate, BrakingWithoutAPathStillCommandsAStop)
 {
   core.centerline({}, 0);
-  core.mission_status("DRIVING");
+  start_driving(core);
   core.mission_complete(true);
   const auto cmd = command(core);
   EXPECT_EQ(cmd.speed, 0.0);
@@ -397,7 +406,7 @@ TEST(PursuitCore, WaitsForTheMissionManagerBeforeMoving)
   core.centerline(straight(40), 0);
   set_pose(core);
   EXPECT_EQ(command(core).speed, 0.0);
-  core.mission_status("DRIVING");
+  start_driving(core);
   EXPECT_GT(command(core).speed, 0.0);
 }
 
@@ -412,7 +421,7 @@ TEST(PursuitCore, EachRunDrivesAndThenStops)
     core.mission_status("READY");
     core.mission_complete(false);
     EXPECT_EQ(command(core).speed, 0.0) << end;
-    core.mission_status("DRIVING");
+    start_driving(core);
     EXPECT_GT(command(core).speed, 0.0) << end;
     core.mission_complete(complete);
     core.mission_status(end);
@@ -741,7 +750,7 @@ TEST(Speed, NonDrivingStopResetsTheRateLimitHistory)
   core.set_previous_speed(8.0);
   core.mission_status("READY");
   EXPECT_EQ(command(core).speed, 0.0);
-  core.mission_status("DRIVING");
+  start_driving(core);
   EXPECT_NEAR(command(core).speed, c.max_accel / c.control_hz, 1e-12);
 }
 
@@ -954,7 +963,7 @@ TEST(NonFinite, StopsThatReadNoPoseStillGoOut)
   EXPECT_EQ(stop.steering_angle, 0.0);
   EXPECT_FALSE(stop.target);
   EXPECT_EQ(gated.non_finite_input(), "");
-  gated.mission_status("DRIVING");
+  start_driving(gated);
   EXPECT_FALSE(gated.tick(0).has_value());
   EXPECT_EQ(gated.non_finite_input(), "odom");
 
@@ -980,7 +989,7 @@ std::vector<Point> corner(int side)
 PursuitCore in_corner(int side, const PursuitConfig & c = open_config())
 {
   PursuitCore core(c);
-  core.mission_status("DRIVING");
+  start_driving(core);
   core.centerline(corner(side), 0);
   set_pose(core);
   return core;
@@ -1067,7 +1076,7 @@ TEST(StopSteering, AResetHoldsTheAngleUntilTheNextDriveCommand)
     EXPECT_EQ(command(core).steering_angle, drive.steering_angle) << status;
   }
   // The next run starts in a right corner, with nothing left of the last one.
-  core.mission_status("DRIVING");
+  start_driving(core);
   core.centerline(corner(-1), 0);
   auto fresh = in_corner(-1);
   const auto want = command(fresh);

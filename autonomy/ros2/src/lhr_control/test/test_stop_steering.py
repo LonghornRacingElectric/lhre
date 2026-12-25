@@ -22,13 +22,19 @@ def corner(side):
             for a in range(13)]
 
 
+def start_driving(core):
+    """Send DRIVING, and stand still for the first 3 s of it. They end at time 0."""
+    core.mission_status('DRIVING')
+    core.tick(-3_000_000_000)
+
+
 def in_corner(side, **overrides):
     """Return a core that is DRIVING at the start of a corner, on an open path."""
     vehicle = load_vehicle()
     core = PursuitCore(PursuitConfig(**{
         'max_steer': vehicle.max_steer_rad, 'wheelbase': vehicle.wheelbase_m,
         'closed_path': False, 'control_hz': CONTROL_HZ, 'max_accel': MAX_ACCEL, **overrides}))
-    core.mission_status('DRIVING')
+    start_driving(core)
     core.centerline(corner(side), 0)
     core.odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
     return core
@@ -99,7 +105,7 @@ def test_a_reset_holds_the_angle_until_the_next_drive_command():
         core.mission_status(status)
         assert core.tick(0).steering_angle == drive.steering_angle, status
     # The next run starts in a right corner, with nothing left of the last one.
-    core.mission_status('DRIVING')
+    start_driving(core)
     core.centerline(corner(-1), 0)
     got = core.tick(0)
     assert got.steering_angle < -0.1

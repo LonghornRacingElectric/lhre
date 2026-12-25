@@ -112,6 +112,11 @@ FAIL, since Sim v2 keeps the 0.3 s timeout with no exception.
 
 ## What each tier tests
 
+The car stands still for the
+[first 3 s of `DRIVING`](../../../ros2/src/lhr_control/README.md#the-first-3-s-of-driving),
+and `AFTER` includes them. In campaigns from before this rule, the car drove
+for 3 s more before the fault.
+
 A fault fires `AFTER` sim seconds into `DRIVING` and once the car is doing
 `AT_SPEED` times its tier's `v_max`, read from the plant's own odometry
 (`fault_min_speed_mps` on the Gazebo launch). A time alone does not test a
