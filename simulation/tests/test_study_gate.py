@@ -30,7 +30,7 @@ def study(tmp_path):
     vehicle = tmp_path / "vehicle.yml"
     vehicle.write_text("sprung_mass: {mass_kg: 250.0}\ndriver_mass: {mass_kg: 70.0}\n", encoding="utf-8")
     record = {
-        "utc": "2026-12-25T10:00:00+00:00", "bundle": {"bundle_id": "demo-1"}, "vehicle": {"sha256": "a" * 64},
+        "study": "demo", "utc": "2026-12-25T10:00:00+00:00", "bundle": {"bundle_id": "demo-1"}, "vehicle": {"sha256": "a" * 64},
         "bobsim": {"sha": "b" * 40}, "boblib": {"sha": "c" * 40},
     }
     (out / "provenance.json").write_text(json.dumps(record), encoding="utf-8")
@@ -56,6 +56,7 @@ BAD = {
     "no checks": (_edit("README.md", "readme.json#checks", "readme.json#max_mass_kg"), "does not show readme.json#checks"),
     "typed version": (_edit("README.md", "bbbbbbbbbbbb", "dddddddddddd"), "do not agree on provenance.json#bobsim/sha"),
     "record of another run": (_edit("provenance.json", "2026-12-25", "2026-12-26"), "do not agree on provenance.json#utc"),
+    "copy of another study": (_edit("provenance.json", '"study": "demo"', '"study": "other"'), "is the record of another study"),
     "long record": (lambda s: _edit("README.md", "## Why", "## Why\n" + "word " * 700)(s), "more than the 700"),
     "no rule": (_edit("study.yml", "rule: >-", "note: >-"), "study.yml has no rule"),
     "new question, old answer": (_edit("study.yml", "question: ", "question: Another "), "asks another question"),

@@ -24,6 +24,8 @@ def _words(text):
 def _record(study):
     text = (study / "README.md").read_text(encoding="utf-8")
     markers = readme.markers(text)
+    if readme.value(study, "provenance.json#study") != study.name:
+        yield f"provenance.json is the record of another study. Run make study S={study.name}."
     for start in (*FROM_RUN, *FROM_PROVENANCE):
         if not any(ref.startswith(start) and body for ref, body in markers):
             yield f"README.md does not show {start}. Copy the marker from tools/study_template/README.md."
