@@ -56,6 +56,35 @@ what a reviewer would have
 - Fill in "How it's tested" in the PR template with the test that pins
   the change.
 
+## Design
+
+These are defaults, not gates. If one does not fit, do the better thing and
+say why in the PR.
+
+- **Look for existing code first.** With two copies, each later fix must land
+  twice.
+- **Make the smallest change that solves the task.** Delete what it replaces
+  in the same PR.
+- **Add an option or an abstraction for its second user.** One user does not
+  show you the right shape.
+- **Handle an error where the code can act on it.** An error that you catch
+  and drop hides the fault from the next person.
+- **Write a doc for a reader who has a question.** Say why, how to use it and
+  what the limits are. Do not repeat the code, another page or the story of
+  your change. If you cannot name the reader, do not write it.
+
+Start from a good example, because people and agents copy what is near:
+
+| To write | Read first |
+| -------- | ---------- |
+| A test | [`rate_gate_test.cpp`](https://github.com/LonghornRacingElectric/lhre/blob/main/drivers/longhorn/test/rate_gate_test.cpp): one behavior in each test, and the edges |
+| A C++ autonomy node | [lhr_cpp_example](autonomy/ros2/src/lhr_cpp_example/README.md) |
+| A study | [study_template](https://github.com/LonghornRacingElectric/lhre/blob/main/simulation/tools/study_template/run.py) |
+| A README | [drivers/lhal/README.md](drivers/lhal/README.md) |
+
+When reviews find the same problem again, improve the example first. Add a
+gate only when a machine can judge the problem without an argument.
+
 ## Docs are part of every change
 
 Docs live next to the code. The docs build publishes the tree as a site
