@@ -8,6 +8,7 @@
 #include <diagnostic_msgs/msg/diagnostic_status.hpp>
 #include <memory>
 #include <nav_msgs/msg/odometry.hpp>
+#include <nav_msgs/msg/path.hpp>
 #include <optional>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/imu.hpp>
@@ -32,6 +33,11 @@ namespace lhr_safety
 // cone, so it doesn't count.
 std::optional<double> newest_cone_stamp(const visualization_msgs::msg::MarkerArray & map);
 
+// Whether a cloud has kMinLidarReturns returns from kLidarNearM to kLidarFarM.
+// The Mid-360 puts a beam without a return at the origin. A cloud that the
+// detector cannot read, for example one without x, y and z, sees nothing.
+bool lidar_sees(const sensor_msgs::msg::PointCloud2 & cloud);
+
 // The status message for one tick.
 diagnostic_msgs::msg::DiagnosticStatus status_message(const Tick & tick);
 
@@ -54,6 +60,7 @@ public:
   void on_imu(const sensor_msgs::msg::Imu & imu);
   void on_wheels(const sensor_msgs::msg::JointState::ConstSharedPtr & wheels);
   void on_command(const ackermann_msgs::msg::AckermannDriveStamped & cmd);
+  void on_path(const nav_msgs::msg::Path::ConstSharedPtr & path);
   void on_steering(const sensor_msgs::msg::JointState & steering);
   void on_odom(const nav_msgs::msg::Odometry & odom);
   void on_status(const std_msgs::msg::String & status);

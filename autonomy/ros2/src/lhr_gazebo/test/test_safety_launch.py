@@ -20,6 +20,7 @@ ARGS = {
     'safety_wheel_timeout_s': 'wheel_timeout_s',
     'safety_mission_timeout_s': 'mission_timeout_s',
     'safety_cmd_timeout_s': 'cmd_timeout_s',
+    'safety_path_timeout_s': 'path_timeout_s',
     'safety_max_position_std_m': 'max_position_std_m',
     'safety_max_speed_factor': 'max_speed_factor',
     'safety_geofence_radius_m': 'geofence_radius_m',

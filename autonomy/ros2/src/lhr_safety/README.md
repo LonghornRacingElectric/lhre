@@ -27,9 +27,11 @@ gap over 0.25 s ends READY (back to OFF) and DRIVING (to EMERGENCY)
 | `MISSION_STALE` | No mission status for `mission_timeout_s` while the last one was `READY` or `DRIVING`: `mission_manager` (10 Hz) died with the car armed, so nothing would act on an emergency | `/lhr/mission/status` |
 | `CMD_STALE` | No `/lhr/vehicle/cmd` for `cmd_timeout_s`. Once it has a mission status, `pure_pursuit` publishes at 20 Hz, so silence means the controller died while the actuators hold its last command | `/lhr/vehicle/cmd` |
 | `CMD_INVALID` | A non-finite steering command, which the Gazebo adapter would clamp to full lock | `/lhr/vehicle/cmd` |
-| `LIDAR_STALE` | No cloud for `lidar_timeout_s` (only with `monitor_lidar`) | `/lhr/lidar/points` |
+| `LIDAR_STALE` | No fresh cloud for `lidar_timeout_s` (only with `monitor_lidar`). A cloud is fresh when its stamp is at most 0.5 s from the clock ([below](#an-old-cloud)) | `/lhr/lidar/points` |
+| `LIDAR_BLIND` | For `lidar_timeout_s`, each fresh cloud had fewer than 1000 returns from 0.8 m to 20 m (only with `monitor_lidar`): the window is covered, or the driver sends pieces of a frame ([below](#a-lidar-that-sees-nothing)) | `/lhr/lidar/points` |
 | `PERCEPTION_STALE` | While `DRIVING`, the planner's cone map has not advanced for `perception_timeout_s` (1.0 s) of arriving clouds (only with `monitor_perception`). The path is built from that map, so the car would drive a stale path to its end | the planner's `cone_topic`, `/lhr/lidar/points` |
-| `GEOFENCE` | Further than `geofence_radius_m` from where the car armed (entered `READY`). The fence only exists while armed: a status other than `READY` or `DRIVING` drops it, and the next arming centres a new one where the car is ([#395](https://github.com/LonghornRacingElectric/lhre/issues/395)) | `/lhr/vehicle/odom` |
+| `PATH_STALE` | No path for `path_timeout_s` (0.6 s): the planner died or hung, and the controller still drives its last path ([below](#a-dead-planner)) | `/lhr/track/centerline` |
+| `GEOFENCE` | Further than `geofence_radius_m` from where the car armed (entered `READY`). The fence only exists while armed: a status other than `READY` or `DRIVING` drops it, and the next arming centres a new one where the car is ([#395](https://github.com/LonghornRacingElectric/lhre/issues/395)). If no pose came before the car armed, the first pose is the centre | `/lhr/vehicle/odom` |
 | `STEER_TRACKING` | The measured steering angle differs from the command by more than `steer_angle_tol_rad` for `steer_angle_window_s`, after allowing the actuator `autonomy.yml`'s rate limit to get there; or the measured angle stops arriving, or never arrives, for `steer_angle_timeout_s`. The yaw-rate fallback below runs only with `require_steer_measurement` off | `/lhr/vehicle/cmd`, `/lhr/vehicle/steering_measured` (for the fallback, the gyro on `/lhr/imu/data` with `monitor_imu`, else `/lhr/vehicle/odom`, and the forward speed from `/lhr/vehicle/odom`) |
 
 For `IMU_STALE` and `WHEEL_STALE`, a message that the EKF drops does not count
@@ -67,6 +69,96 @@ Driving without ever having had a map trips at once.
 Odometry arrives faster than the 20 Hz checks run, so a bad sample (a NaN, a
 speed spike, a step outside the fence) is held until the next check reads
 it rather than being overwritten by the good sample after it.
+
+### A dead planner
+
+`track_builder` sends its path at 5 Hz and `skidpad_planner` at 20 Hz, also
+when the path is empty. Silence thus means that the planner died or hung. The
+controller keeps the last path and stops only when that path is 1.0 s old. No
+check found this before
+([#614](https://github.com/LonghornRacingElectric/lhre/issues/614)): the car drove
+8.5 m to 8.8 m after the kill at 4.8 m/s, the mission stayed in `DRIVING`, and
+the car could start again without a person when the path came back.
+
+- `path_timeout_s` is 0.6 s. One lost path at 5 Hz leaves a gap of 0.4 s, which
+  does not trip. The limit is less than the 1.0 s of the controller.
+- In 237 recorded gate and fault runs, the longest gap was 0.20 s with
+  `track_builder` and 0.06 s with `skidpad_planner`.
+- The check runs in all mission states, thus the car cannot arm without a
+  planner.
+- An empty path is not a fault. The planner sends one before it sees the first
+  cones, and the controller stops for it.
+
+### A LiDAR that sees nothing
+
+A covered window does not stop the clouds. The Mid-360 still sends its 20,000
+points at 10 Hz, and puts each beam without a return at the origin. The detector
+finds nothing in such a cloud. It then sends its last map again with a new
+stamp, so `LIDAR_STALE` and `PERCEPTION_STALE` stay quiet
+([#614](https://github.com/LonghornRacingElectric/lhre/issues/614)).
+
+A road without cones is normal, so the check does not count cones. It counts
+the returns from 0.8 m to 20 m, the range that the detector uses:
+
+| Cloud | Returns in range |
+|---|---|
+| Mid-360 outdoors, the frame with the fewest (10/4 recordings) | 5868 |
+| Mid-360 indoors, the frame with the fewest (10/4 recordings) | 10,913 |
+| Simulated Mid-360, the frame with the fewest | 10,871 |
+| One packet of the Livox driver | 96 at most |
+| Covered window | 0 |
+
+- The limit is 1000 returns, about one sixth of the lowest frame of the real
+  sensor. The ground gives returns too, so a part of a course with few cones
+  does not come near the limit: the lowest frame on acceleration had 10,873.
+- The Livox driver sends clouds of one packet for some time after a step
+  forward of the system clock. Those clouds also count as blind.
+- A cloud that the detector cannot read, for example one without `x`, also
+  counts as blind.
+- `LIDAR_BLIND` has its own code because the crew must clean the window, not
+  look for a loose cable.
+- The check does not find a window that is covered in part. A LiDAR that looks
+  at the ground on one side only still has 1000 returns. That needs data of a
+  dirty window on the car.
+- The limits are constants in `monitors.hpp`, not parameters.
+
+### An old cloud
+
+The detector accepts a cloud with a stamp up to 10 s old, because its transform
+buffer goes that far back. A driver or a computer that is late then gives a map
+of the past, and the car drives on it. A cloud thus counts as fresh only when
+its stamp is at most 0.5 s from the clock of this computer, in either direction.
+0.5 s is also how long the detector waits for the pose of a cloud. The delay in
+the simulator is at most 0.05 s. The stamp of the real sensor is the time of the
+first point, so a frame arrives about 0.1 s after its stamp.
+
+When the LiDAR stamps with its own clock, which starts at zero, no cloud is
+fresh and the car cannot arm. The detector could not find the pose of those
+clouds.
+
+### A car that does not slow down
+
+No check compares the commanded speed with the measured speed, so a brake that
+does not work shows only as a car that drives on
+([#614](https://github.com/LonghornRacingElectric/lhre/issues/614)). This is a known gap, not
+a decision that the check is not necessary. The check needs the deceleration
+that the car must reach, and nobody has measured it on Orion. The design:
+
+- While the command asks for less speed than the measured one, integrate the
+  deceleration that the controller asks for. Allow a measured share of it.
+- Trip when the measured speed is above that ramp for a window, as
+  `STEER_TRACKING` does for the angle.
+- Use the wheel speeds, not the EKF, so that a wrong pose cannot hide it.
+
+### Limits that are not numbers
+
+A comparison with NaN is always false, so a timeout of NaN turned its check off
+without a message
+([#614](https://github.com/LonghornRacingElectric/lhre/issues/614)). The node now
+refuses each limit that is NaN, infinite or negative, and a timeout of 0. It
+stops at startup with the name of the parameter. Without the node there is no
+heartbeat, so the car cannot arm. `max_position_std_m` may still be 0, which
+turns that bound off.
 
 ### A step of the system clock
 
@@ -243,7 +335,7 @@ Gate and fault-matrix bags hold the node's inputs only if recorded with
 them:
 
 ```bash
-RECORD_TOPICS="/lhr/lidar/points /lhr/imu/data /lhr/sensor/wheel_speeds /lhr/vehicle/cmd /lhr/vehicle/steering_measured /lhr/mission/status" \
+RECORD_TOPICS="/lhr/lidar/points /lhr/imu/data /lhr/sensor/wheel_speeds /lhr/vehicle/cmd /lhr/vehicle/steering_measured /lhr/mission/status /lhr/track/centerline" \
   ../testing/tools/gate/run_gate.sh
 ros2 run lhr_cpp parity --adapter lhr_safety.parity:SafetyAdapter --sim-time \
   --params safety_params.yaml --bag <run>/bag --record before.json
@@ -371,10 +463,10 @@ This package's own tests:
 - The gtests `test_monitors`, `test_latch` and `test_safety_core` have the
   same cases in C++, so they also run under ASan, UBSan and TSan
   (`scripts/sanitize.sh`). `test_safety_shell` checks the shell: the node's
-  29 parameters by name, type and default and no others, that each
+  30 parameters by name, type and default and no others, that each
   threshold and flag reaches its own field of the config, the vehicle
   numbers, which topics each check subscribes to, that a sensor message which
-  the EKF drops is not fresh, cone-map and covariance decoding, the status text, and handlers through to a tick. It also steps the
+  the EKF drops is not fresh, the count of the LiDAR returns, cone-map and covariance decoding, the status text, and handlers through to a tick. It also steps the
   system clock in each direction.
 - `test_safety_shell_io` runs the node itself. A peer node sends messages on
   its topics in sim time and reads what the node publishes. Each input stops
