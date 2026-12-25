@@ -909,8 +909,7 @@ def robust_region(rows, tols):
 
 def answer(laws, inputs):
     signs = {math.copysign(1.0, p) if p else 0.0 for p in (0, *inputs.map_pcts) if f"{p:+d}%" in laws}
-    direction = {(1.0,): "Pro-Ackermann", (-1.0,): "Anti-Ackermann"}.get(tuple(signs), "No clear direction")
-    return f"{direction}. These laws stay good: {', '.join(laws)}"
+    return {(1.0,): "Pro-Ackermann", (-1.0,): "Anti-Ackermann"}.get(tuple(signs), "No clear direction")
 
 
 def hairpin_time_s(rows, curve, radius):
