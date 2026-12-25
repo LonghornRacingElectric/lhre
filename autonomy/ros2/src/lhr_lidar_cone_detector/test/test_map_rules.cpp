@@ -375,20 +375,24 @@ TEST(OldCone, IsOneThatTheCarDidNotSeeFor30Metres)
   EXPECT_TRUE(drive.core.cone_map.empty());
 }
 
-TEST(OldCone, LeavesWhenTheCarComesNearAndDoesNotSeeIt)
+TEST(OldCone, LeavesWhenItIsInRangeAndTheScanDoesNotSeeIt)
 {
-  Drive drive;
-  drive.scan({kCone}, 2);
-  // The far part of the map stays, so the path of a known track can be a closed loop.
-  for (const double y : {100.0, 50.0, 15.1}) {
-    drive.put(8.0, y);
-    drive.scan({}, 20);
-    EXPECT_EQ(drive.core.cone_map.size(), 1U) << y;
+  for (const double range : {12.0, 20.0}) {
+    auto config = single_scans();
+    config.max_range = range;
+    Drive drive(config);
+    drive.scan({kCone}, 2);
+    // The far part of the map stays, so the path of a known track can be a closed loop.
+    for (const double away : {100.0, 50.0, range + 0.1}) {
+      drive.put(8.0, away);
+      drive.scan({}, 20);
+      EXPECT_EQ(drive.core.cone_map.size(), 1U) << away;
+    }
+    drive.put(8.0, range - 0.1);
+    drive.scan({});
+    EXPECT_TRUE(drive.core.cone_map.empty()) << range;
+    EXPECT_TRUE(drive.core.cone_ids.empty());
   }
-  drive.put(8.0, 14.9);
-  drive.scan({});
-  EXPECT_TRUE(drive.core.cone_map.empty());
-  EXPECT_TRUE(drive.core.cone_ids.empty());
 }
 
 TEST(OldCone, NeverIsOneInFrontOfACarThatWaits)

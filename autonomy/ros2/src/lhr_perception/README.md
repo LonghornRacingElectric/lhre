@@ -169,8 +169,8 @@ is *old* when the car drove more than 30 m since its last sighting:
 - An old cone that a scan sees again, less than `dedup_radius` from its
   place, goes to its new place. Its average starts again. It gets a new ID and
   no side, because the drift can put another cone at the old place.
-- An old cone leaves the map when the car is less than 15 m from it and the
-  scan does not see it.
+- An old cone leaves the map when it is less than `max_range` from the car
+  and the scan does not see it.
 - All other old cones stay. So the map keeps the far part of the track, and
   the path of a known track can be a closed loop.
 

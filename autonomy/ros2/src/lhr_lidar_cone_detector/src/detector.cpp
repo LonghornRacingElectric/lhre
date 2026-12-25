@@ -32,8 +32,6 @@ constexpr double kBeamMaxRange = 15.0;
 // A cone is old when the car drove this far since its last sighting. The pose drifts with the
 // driven distance, so the car can then see the cone at another place of the map.
 constexpr double kOldAfter = 30.0;
-// An old cone that the car comes this near to without a sighting leaves the map.
-constexpr double kOldNear = 15.0;
 // The noise of the pose is smaller than this step, so a car that stands drives no distance.
 constexpr double kDriveStep = 1.0;
 
@@ -366,8 +364,7 @@ int DetectorCore::update_map(
   }
   for (std::size_t index = 0; index < detections.size(); ++index) {
     if (!matches[index]) {
-      place_candidate(
-        {{detections[index][0], detections[index][1], 1.0}, stamp_ns, {0, driven_}});
+      place_candidate({{detections[index][0], detections[index][1], 1.0}, stamp_ns, {0, driven_}});
     }
   }
   candidates_ = std::move(waiting);
@@ -427,7 +424,8 @@ bool DetectorCore::is_gone(
     evidence = {0, driven_};
     return false;
   }
-  if (is_old(evidence) && std::hypot(place[0] - car_[0], place[1] - car_[1]) < kOldNear) {
+  // In range, a scan would show an old cone that is still at its place.
+  if (is_old(evidence) && std::hypot(place[0] - car_[0], place[1] - car_[1]) < config_.max_range) {
     return true;
   }
   auto & empty_scans = evidence.empty_scans;
