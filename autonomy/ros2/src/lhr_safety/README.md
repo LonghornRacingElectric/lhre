@@ -88,6 +88,12 @@ the car could start again without a person when the path came back.
   planner.
 - An empty path is not a fault. The planner sends one before it sees the first
   cones, and the controller stops for it.
+- `track_builder` is also silent while the pose is not finite. `EKF_DIVERGED`
+  finds that first, and it has the higher priority.
+- The planner can also be late because the computer has no CPU time for it. One
+  simulation on a computer with too much load (before this check) had a gap of
+  0.76 s in the path, while all nodes were frozen. The check trips there. The
+  path was then almost as old as the controller accepts.
 
 ### A LiDAR that sees nothing
 
@@ -164,7 +170,8 @@ turns that bound off.
 
 Every age here is on a steady clock, so a step of the system clock changes
 none of them and stops no tick
-([clocks on the car](../../README.md#clocks-on-the-car)). The nodes also keep
+([clocks on the car](../../README.md#clocks-on-the-car)). Only the freshness of
+a cloud also uses its stamp ([above](#an-old-cloud)). The nodes also keep
 their timers. But a step still separates the header stamps from before it and
 after it, and this computer from every other one. After a step back, the LiDAR
 detector starts its cone map again and the fusion withdraws its map. No other
