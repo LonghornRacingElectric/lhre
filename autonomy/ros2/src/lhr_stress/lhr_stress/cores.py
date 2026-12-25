@@ -77,6 +77,8 @@ class Stack:
         self._pursuit_extra = arguments(PursuitCore.odom) - 6
         self.mission = MissionCore(MissionConfig(
             mission=mission, require_safety_heartbeat=True, **MISSION))
+        # The cones at the start correct the finish. Versions before that do not read them.
+        self._mission_cones = getattr(self.mission, 'on_cones', lambda cones: None)
         self.safety = SafetyCore(SafetyConfig(
             wheelbase_m=vehicle.wheelbase_m, max_speed_mps=vehicle.max_speed_mps,
             max_steer_rate_rad_s=vehicle.max_steer_rate_rad_s,
@@ -98,6 +100,11 @@ class Stack:
         self.mission.on_odom(x, y, *q, speed, 0.0)
         self.safety.monitor.on_odom(
             now_ns / NS, x, y, speed, 0.0, yaw_rate, variance[0], variance[1])
+
+    def cones(self, cones):
+        """Give one cone map to every core that reads it."""
+        self.planner.cones(cones)
+        self._mission_cones([(x, y) for _, _, x, y in cones])
 
     def plan(self, now_ns):
         """Let the planner run once and give its path to every core that reads it."""

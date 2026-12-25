@@ -14,7 +14,8 @@ repeat the case in a simulator with ROS before you change the stack.
 
 The cores of the car are the real ones, with the values of the Gazebo launch:
 the EKF, the LiDAR cone detector, the color evidence of the fusion, the
-planner, pure pursuit, the mission manager and the safety node.
+planner, pure pursuit, the mission manager and the safety node. The planner
+and the mission manager get the same cone map.
 `test_launch_values.py` fails when a value here is not the value of the
 launch. The rest is simple and has a place in this package:
 

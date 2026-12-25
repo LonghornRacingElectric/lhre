@@ -252,7 +252,7 @@ def run_case(case, trace=False, vehicle=None):
                 maps.append((step + map_steps, now, stack.color_map(now_ns, seen)))
         while maps and maps[0][0] <= step:
             _, stamp, cones = maps.popleft()
-            stack.planner.cones(cones)
+            stack.cones(cones)
             monitor.on_cone_map(now, stamp if cones else None)
 
         # The planner at 5 Hz.
