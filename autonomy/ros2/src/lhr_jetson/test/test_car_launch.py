@@ -239,10 +239,23 @@ class Watch:
         self.motor = self.motor or self.node.create_timer(0.02, lambda: self.measured.publish(
             JointState(name=['steering'], position=[self.steering])))
 
-    def select(self, mission):
+    def turn_selector(self, mission):
         """Turn the selector away and to this mission."""
         for position in ('', mission):
             self.selector.publish(String(data=position))
+
+    def select(self, mission):
+        """
+        Turn the selector away and to this mission, and see that the manager has it.
+
+        A node that just started can need 3 s to find this one, and it gets no message from
+        before. So send each position until the manager shows it. Only a change counts there.
+        """
+        for position in ('', mission):
+            def send_and_look(position=position):
+                self.selector.publish(String(data=position))
+                return self.selections and self.selections[-1][1] == position
+            self.wait(send_and_look, 10)
 
     def operate(self):
         """Start the page of the operator. It sends 20 commands each second."""
@@ -352,8 +365,8 @@ def test_two_missions_one_after_the_other_with_one_launch(watch):
 
     def run(mission, seconds):
         """Drive the mission to its end. Return the time of the go and of the end."""
-        selected = time.monotonic()
         watch.select(mission)
+        selected = time.monotonic()
         watch.wait(lambda: watch.state() == 'READY', 30)
         assert time.monotonic() - selected < 10
         watch.spin(5.5)
@@ -381,7 +394,7 @@ def test_two_missions_one_after_the_other_with_one_launch(watch):
     assert 'Autocross: crossed the finish' in log.read_text()
 
     # A selection and a go do nothing in FINISHED. The brake stays on.
-    watch.select('skidpad')
+    watch.turn_selector('skidpad')
     watch.go.publish(Bool(data=True))
     watch.spin(2)
     assert watch.state() == 'FINISHED'
