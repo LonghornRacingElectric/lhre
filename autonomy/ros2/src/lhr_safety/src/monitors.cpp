@@ -2,11 +2,61 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
+#include <string>
 
 namespace lhr_safety
 {
 
-SafetyMonitor::SafetyMonitor(const SafetyConfig & config, double now) : config_(config), start_(now)
+namespace
+{
+
+// Every comparison with NaN is false, so a check with a limit of NaN never
+// trips. Refuse such a limit, and one that makes no sense, before the car can
+// arm.
+SafetyConfig checked(const SafetyConfig & config)
+{
+  const auto require = [](std::string_view name, bool ok, std::string_view rule) {
+    if (!ok) {
+      throw std::invalid_argument(std::string(name) + " must be " + std::string(rule));
+    }
+  };
+  const auto positive = [&require](std::string_view name, double value) {
+    require(name, std::isfinite(value) && value > 0.0, "finite and more than 0");
+  };
+  const auto not_negative = [&require](std::string_view name, double value) {
+    require(name, std::isfinite(value) && value >= 0.0, "finite and 0 or more");
+  };
+  positive("wheelbase_m", config.wheelbase_m);
+  positive("max_speed_mps", config.max_speed_mps);
+  positive("lidar_timeout_s", config.lidar_timeout_s);
+  positive("perception_timeout_s", config.perception_timeout_s);
+  positive("odom_timeout_s", config.odom_timeout_s);
+  positive("imu_timeout_s", config.imu_timeout_s);
+  positive("wheel_timeout_s", config.wheel_timeout_s);
+  positive("mission_timeout_s", config.mission_timeout_s);
+  positive("cmd_timeout_s", config.cmd_timeout_s);
+  positive("path_timeout_s", config.path_timeout_s);
+  not_negative("max_position_std_m", config.max_position_std_m);
+  positive("max_speed_factor", config.max_speed_factor);
+  positive("geofence_radius_m", config.geofence_radius_m);
+  // Infinity is an actuator without a limit.
+  require("max_steer_rate_rad_s", config.max_steer_rate_rad_s > 0.0, "more than 0");
+  require("max_steer_rad", config.max_steer_rad > 0.0, "more than 0");
+  not_negative("steer_angle_tol_rad", config.steer_angle_tol_rad);
+  not_negative("steer_angle_window_s", config.steer_angle_window_s);
+  positive("steer_angle_timeout_s", config.steer_angle_timeout_s);
+  not_negative("steer_min_speed_mps", config.steer_min_speed_mps);
+  not_negative("steer_yaw_rate_tol", config.steer_yaw_rate_tol);
+  not_negative("steer_rel_tol", config.steer_rel_tol);
+  not_negative("steer_window_s", config.steer_window_s);
+  return config;
+}
+
+}  // namespace
+
+SafetyMonitor::SafetyMonitor(const SafetyConfig & config, double now)
+: config_(checked(config)), start_(now)
 {
 }
 
@@ -25,7 +75,16 @@ void SafetyMonitor::on_clock(double now, double stamp)
   last_check_ = now;
 }
 
-void SafetyMonitor::on_lidar(double now) { last_lidar_ = now; }
+void SafetyMonitor::on_lidar(double now, double delay, bool sees)
+{
+  if (!(std::abs(delay) <= kMaxCloudDelayS)) {
+    return;
+  }
+  last_lidar_ = now;
+  if (sees) {
+    last_seen_ = now;
+  }
+}
 
 void SafetyMonitor::on_imu(double now, double yaw_rate)
 {
@@ -56,6 +115,8 @@ void SafetyMonitor::on_mission(double now, bool armed, bool driving)
     origin_.reset();
     outside_ = false;
     outside_seen_ = false;
+  } else if (!origin_) {
+    origin_ = pose_;
   }
 }
 
@@ -82,11 +143,7 @@ void SafetyMonitor::on_command(double now, double steering_angle)
   }
 }
 
-void SafetyMonitor::anchor_geofence()
-{
-  origin_ = pose_;
-  outside_ = false;
-}
+void SafetyMonitor::on_path(double now) { last_path_ = now; }
 
 void SafetyMonitor::on_odom(
   double now, double x, double y, double vx, double vy, double yaw_rate, double var_x, double var_y)
@@ -108,6 +165,9 @@ void SafetyMonitor::on_odom(
   // The fence is centred where the car arms, the way a surveyed fence is
   // anchored to the start box, not wherever the stack booted.
   pose_ = Pose{x, y};
+  if (mission_armed_ && !origin_) {
+    origin_ = pose_;  // armed before the first pose
+  }
   if (origin_) {
     const double dist = std::hypot(x - origin_->x, y - origin_->y);
     outside_ = dist > config_.geofence_radius_m;
@@ -243,11 +303,19 @@ Fault SafetyMonitor::check(double now)
   if (config_.monitor_lidar && age(last_lidar_, now) > config_.lidar_timeout_s) {
     return Fault::LIDAR_STALE;
   }
+  // The detector sends its old map again for a cloud without returns, so
+  // PERCEPTION_STALE does not see this.
+  if (config_.monitor_lidar && age(last_seen_, now) > config_.lidar_timeout_s) {
+    return Fault::LIDAR_BLIND;
+  }
   // Only while DRIVING: a map that never came or stopped before the car
   // moves would otherwise withhold the heartbeat READY waits for.
   if (
     config_.monitor_perception && driving_ && perception_lag(now) > config_.perception_timeout_s) {
     return Fault::PERCEPTION_STALE;
+  }
+  if (age(last_path_, now) > config_.path_timeout_s) {
+    return Fault::PATH_STALE;
   }
   if (outside) {
     return Fault::GEOFENCE;

@@ -39,11 +39,14 @@ The faults themselves come from `lhr_gazebo`'s `fault_injector`
 | `odom_nan` | NaN in the estimated pose from then on | `EKF_DIVERGED` |
 | `odom_spike` | One estimated-odometry sample at 410 m/s | `EKF_DIVERGED` |
 | `lidar_drop` | Stop forwarding the point cloud | `LIDAR_STALE` |
+| `lidar_blind` | Forward each cloud with all points at the origin, as a covered window gives ([#614](https://github.com/LonghornRacingElectric/lhre/issues/614)) | `LIDAR_BLIND` |
+| `lidar_old` | Forward each cloud with a stamp 2 s in the past | `LIDAR_STALE` |
 | `cmd_nan` | NaN steering in every command | `CMD_INVALID` |
 | `steer_freeze` | The actuators keep the steering angle from the fault on; `safety_node` still sees the real command, and the measured angle stops following it | `STEER_TRACKING` |
 | `imu_drop` | Stop forwarding the IMU; the EKF keeps publishing fresh odometry ([#126](https://github.com/LonghornRacingElectric/lhre/issues/126)) | `IMU_STALE` |
 | `wheel_drop` | Stop forwarding the wheel speeds, likewise | `WHEEL_STALE` |
 | `mission_kill` | Kill `mission_manager` | `MISSION_STALE` |
+| `planner_kill` | Kill `track_builder` | `PATH_STALE` |
 | `geofence` | No injection: the fence shrinks to `FENCE` m (20) | `GEOFENCE` |
 | `clean` | None, on `CLEAN_TRACK` seeds, `rules_autocross` by default (a seed with no committed world gets one generated into `$OUT/worlds`) | Nothing |
 
@@ -68,9 +71,9 @@ container:
 ../testing/tools/fault_injection/run_faults.sh
 ```
 
-With no variables set this is the Sim v2 fault matrix: the 12 cases at 3, 5
+With no variables set this is the Sim v2 fault matrix: the 15 cases at 3, 5
 and 8 m/s twice each on the oval, plus clean laps on `rules_autocross` seeds 1
-to 5, 77 runs on the stack in `stack.args`, `plant:=fmu` included. A test
+to 5, 95 runs on the stack in `stack.args`, `plant:=fmu` included. A test
 pins that plan (`test_default_fault_plan_is_the_sim_v2_matrix` in
 `lhr_gazebo`), and `test_gate_stack_is_the_sim_v2_stack` pins the stack.
 Every run loads Orion's FMU, so it needs the artifact, BobSim at its pin and
@@ -96,7 +99,7 @@ long ends as `hung` (the gate's
 [`watch_run.py`](../gate/README.md#sim-time-not-wall-time) does this for
 both tools, and writes `bags/<id>.end.txt`). `RECORD_TOPICS` adds topics to
 every bag, each once, as the [gate runner](../gate/README.md#running) does;
-it changes no run, so the campaign still counts. The full matrix is 77 runs. The
+it changes no run, so the campaign still counts. The full matrix is 95 runs. The
 59 it had on 11/1 took 71 minutes in the Mac container. A quick check:
 
 ```bash
@@ -211,6 +214,8 @@ SharePoint ([testing/README.md](../../README.md)).
   no case either: with simulated time `/clock` is the only clock, so
   `safety_node` cannot see a step in a simulation. Its tests step the clocks
   ([lhr_safety](../../../ros2/src/lhr_safety/README.md#a-step-of-the-system-clock)).
+  Clouds of one packet and a missing geofence have no case: the unit tests of
+  `lhr_safety` make them.
 - `at_speed`: `v_at_fault` was at least 90% of `v_max`, so the run tested
   its tier (blank when either is unknown, and for `geofence`).
 - `trip_latency_s`: fault to latched trip, in sim time. Every time in the

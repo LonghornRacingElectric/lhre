@@ -111,15 +111,17 @@ milestone and is repeated after the fix, never dropped.
 
 ## Fault matrix
 
-Gating in Sim v2, and separate from the 35 gate runs: each of the 12 fault
-cases at `v_max` 3, 5 and 8 m/s, twice each (72 runs), plus 5 clean laps on
-`rules_autocross` seeds 1 to 5, so 77 runs, on the FMU plant with the stack
-above. Run with the [fault tools](../../testing/tools/fault_injection/README.md).
+Gating in Sim v2, and separate from the 35 gate runs: each of the 15 fault
+cases at `v_max` 3, 5 and 8 m/s, twice each (90 runs), plus 5 clean laps on
+`rules_autocross` seeds 1 to 5, so 95 runs, on the FMU plant with the stack
+above. `planner_kill`, `lidar_blind` and `lidar_old` joined on 12/24 with
+their checks ([#614](https://github.com/LonghornRacingElectric/lhre/issues/614)).
+Before that the matrix had 12 cases and 77 runs. Run with the [fault tools](../../testing/tools/fault_injection/README.md).
 
 | Check | Threshold |
 | --- | --- |
 | Caught | Every fault trips its expected check, never a different one |
-| Trip time, stale streams (`ODOM_STALE`, `CMD_STALE`, `LIDAR_STALE`, `IMU_STALE`, `WHEEL_STALE`, `MISSION_STALE`) | At most the check's timeout plus 0.2 s |
+| Trip time, stale streams (`ODOM_STALE`, `CMD_STALE`, `LIDAR_STALE`, `LIDAR_BLIND`, `IMU_STALE`, `WHEEL_STALE`, `MISSION_STALE`, `PATH_STALE`) | At most the check's timeout plus 0.2 s |
 | Trip time, invalid or diverged values (`EKF_DIVERGED`, `CMD_INVALID`, `GEOFENCE`) | At most 0.2 s |
 | Trip time, `STEER_TRACKING` | At most 1.0 s from when the command moves 0.035 rad off the frozen angle: a stuck actuator is invisible until then ([#208](https://github.com/LonghornRacingElectric/lhre/issues/208)) |
 | Trip time, `CLOCK_STEP` | Not in the matrix: a simulation has only one clock ([#611](https://github.com/LonghornRacingElectric/lhre/issues/611)). The unit tests require a trip in the first tick after the step |

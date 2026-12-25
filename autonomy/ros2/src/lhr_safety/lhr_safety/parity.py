@@ -11,9 +11,18 @@ run's parameters with ``--params`` (the README says how for gate bags).
 the harness refuses a bag without an input topic; the unit tests cover reset.
 """
 
-from lhr_safety_core import SafetyConfig, SafetyCore, status_fields
+from lhr_safety_core import (
+    LIDAR_FAR_M,
+    LIDAR_NEAR_M,
+    MIN_LIDAR_RETURNS,
+    SafetyConfig,
+    SafetyCore,
+    status_fields,
+)
 from lhr_state_estimation_core import imu_sample, rear_wheel_rates
 from lhr_vehicle import load_vehicle
+import numpy as np
+from sensor_msgs.msg import PointField
 from visualization_msgs.msg import Marker
 
 # SafetyConfig's fields that come from the vehicle files; every other one is
@@ -56,6 +65,27 @@ def newest_cone_stamp(msg):
     return max(stamps, default=None)
 
 
+def lidar_sees(cloud):
+    """Return whether a cloud has enough returns in range, by the same rule as the node."""
+    fields = {field.name: field for field in cloud.fields}
+    offsets = []
+    for name in ('x', 'y', 'z'):
+        field = fields.get(name)
+        if (field is None or field.datatype != PointField.FLOAT32
+                or field.offset + 4 > cloud.point_step):
+            return False
+        offsets.append(field.offset)
+    if (cloud.is_bigendian or cloud.width * cloud.point_step > cloud.row_step
+            or cloud.row_step * cloud.height != len(cloud.data)):
+        return False
+    points = np.ndarray((cloud.height, cloud.width), buffer=memoryview(cloud.data), dtype={
+        'names': ['x', 'y', 'z'], 'formats': ['<f4'] * 3, 'offsets': offsets,
+        'itemsize': cloud.point_step}, strides=(cloud.row_step, cloud.point_step))
+    range_sq = sum(points[name].astype(np.float64) ** 2 for name in ('x', 'y', 'z'))
+    seen = (LIDAR_NEAR_M ** 2 <= range_sq) & (range_sq <= LIDAR_FAR_M ** 2)
+    return np.count_nonzero(seen) >= MIN_LIDAR_RETURNS
+
+
 class _Node:
     """A SafetyCore fed the way safety_node feeds it."""
 
@@ -67,11 +97,13 @@ class _Node:
         # monitor on every message).
         monitor = self.core.monitor
         self._handlers = {
-            'lidar': lambda now, _: monitor.on_lidar(now),
+            # The age of the cloud by its stamp, and whether it sees.
+            'lidar': lambda now, data: monitor.on_lidar(now, now - data[0], data[1]),
             'cones': monitor.on_cone_map,
             'imu': monitor.on_imu,
             'wheels': lambda now, _: monitor.on_wheels(now),
             'cmd': monitor.on_command,
+            'path': lambda now, _: monitor.on_path(now),
             'steering': monitor.on_steering,
             'odom': lambda now, data: monitor.on_odom(now, *data),
             'status': self.core.on_mission_status,
@@ -111,6 +143,7 @@ class SafetyAdapter:
         self.inputs = {
             'odom': '/lhr/vehicle/odom',
             'cmd': '/lhr/vehicle/cmd',
+            'path': '/lhr/track/centerline',
             'steering': topics['steering_measured_topic'],
             'status': '/lhr/mission/status',
         }
@@ -128,8 +161,11 @@ class SafetyAdapter:
     def decode(self, name, msg):
         # The node feeds nothing for a message that raises here, so the core
         # does not see it.
-        if name == 'lidar':
+        if name == 'path':
             return None  # only arrival matters
+        if name == 'lidar':
+            stamp = msg.header.stamp
+            return stamp.sec + stamp.nanosec * 1e-9, lidar_sees(msg)
         if name == 'wheels':
             if rear_wheel_rates(msg.name, msg.velocity, self._rear_names) is None:
                 raise ValueError('wheel message that the EKF drops')

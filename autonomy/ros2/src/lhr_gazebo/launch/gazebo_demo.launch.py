@@ -148,8 +148,8 @@ def _fault_remaps(fault: str, use_ekf: bool, configs: dict) -> dict:
     return {
         'odom_nan': {odom_owner: odom_raw},
         'odom_spike': {odom_owner: odom_raw},
-        'lidar_drop': {cloud_owner: [
-            ('/lhr/lidar/points', '/lhr/lidar/points_raw')]},
+        **dict.fromkeys(('lidar_drop', 'lidar_blind', 'lidar_old'), {cloud_owner: [
+            ('/lhr/lidar/points', '/lhr/lidar/points_raw')]}),
         # Gazebo's physics IMU comes over the bridge; inertial_sim makes the
         # wheel speeds from truth.
         'imu_drop': {'ros_gz_bridge': [('/lhr/imu/data', '/lhr/imu/data_raw')]},
@@ -832,6 +832,7 @@ def _launch_setup(context: LaunchContext):
                 'wheel_timeout_s': _float('safety_wheel_timeout_s'),
                 'mission_timeout_s': _float('safety_mission_timeout_s'),
                 'cmd_timeout_s': _float('safety_cmd_timeout_s'),
+                'path_timeout_s': _float('safety_path_timeout_s'),
                 'max_position_std_m': _float('safety_max_position_std_m'),
                 'max_speed_factor': _float('safety_max_speed_factor'),
                 'geofence_radius_m': _float('safety_geofence_radius_m'),
@@ -1203,6 +1204,7 @@ def generate_launch_description():
         DeclareLaunchArgument('safety_wheel_timeout_s', default_value='0.25'),
         DeclareLaunchArgument('safety_mission_timeout_s', default_value='0.5'),
         DeclareLaunchArgument('safety_cmd_timeout_s', default_value='0.25'),
+        DeclareLaunchArgument('safety_path_timeout_s', default_value='0.6'),
         DeclareLaunchArgument('safety_max_position_std_m', default_value='0.0'),
         DeclareLaunchArgument('safety_max_speed_factor', default_value='1.5'),
         DeclareLaunchArgument('safety_geofence_radius_m', default_value='300.0'),
