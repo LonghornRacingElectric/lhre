@@ -129,6 +129,7 @@ Before that the matrix had 12 cases and 77 runs. Run with the [fault tools](../.
 | Trip time, `STEER_TRACKING` | At most 1.0 s from when the command moves 0.035 rad off the frozen angle: a stuck actuator is invisible until then ([#208](https://github.com/LonghornRacingElectric/lhre/issues/208)) |
 | Trip time, `CLOCK_STEP` | Not in the matrix: a simulation has only one clock ([#611](https://github.com/LonghornRacingElectric/lhre/issues/611)). The unit tests require a trip in the first tick after the step |
 | Stop distance | Within d = v(T + 0.2 s) + v²/2a, with T the check's trip-time limit above (not the measured trip time) and a the spring brake's 6 m/s² floor |
+| Reaction of the stack | At most 0.3 s after the trip, `mission_manager` is in `EMERGENCY` and stays there (not after `mission_kill`), and the controller commands speed 0 or is dead. The plant brakes on the trip alone, so the stop does not show this ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)) |
 | Top tier speed | The 8 m/s tier is at 7.5 m/s or more when the fault fires ([#207](https://github.com/LonghornRacingElectric/lhre/issues/207)) |
 | Clean laps | 0 false trips |
 

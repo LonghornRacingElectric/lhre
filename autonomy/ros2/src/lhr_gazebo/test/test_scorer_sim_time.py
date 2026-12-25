@@ -129,7 +129,8 @@ def gate_row(topics):
 FAULT_1X = {
     'case': 'imu_drop', 'result': 'caught', 'expected': 'IMU_STALE', 'tripped': 'IMU_STALE',
     'drove_m': '11.9', 'match': 'True', 'false_trip': 'False', 'v_at_fault': '3.00',
-    'trip_latency_s': '0.280', 'emergency_latency_s': '0.100', 'within_trip_limit': 'True',
+    'trip_latency_s': '0.280', 'emergency_latency_s': '0.100', 'mission_stops': 'True',
+    'last_drive_cmd_s': '0.000', 'commands_stop': 'False', 'within_trip_limit': 'True',
     'within_pdr': 'True', 'trip_limit_s': '0.450', 'pdr_dist_m': '2.70', 'stop_time_s': '0.90',
     'stop_dist_m': '1.92', 'max_v_after_stop': '0.17',
 }

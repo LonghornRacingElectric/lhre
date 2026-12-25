@@ -77,6 +77,10 @@ def _odom(x, v):
               twist=NS(twist=NS(linear=NS(x=v, y=0.0))))
 
 
+def _cmd(speed, steering_angle=0.):
+    return NS(drive=NS(speed=speed, steering_angle=steering_angle))
+
+
 @pytest.mark.parametrize(('latency', 'distance', 'within_time', 'within_pdr'), [
     (.05, 4., 'True', 'True'),
     (.46, 4., 'False', 'True'),
@@ -143,12 +147,12 @@ def test_the_silent_failures_have_a_deadline_from_their_timeout(check, argument,
     assert analyze.trip_limits([f'{argument}:=1.0'])[check] == pytest.approx(1.2)
 
 
-def _lidar_drop_run(tmp_path, monkeypatch, args, extra):
-    """Score a LiDAR dropout that meets every check, with these launch settings."""
-    launch_args = tmp_path / 'launch-args.txt'
-    launch_args.write_text(''.join(f'{arg}\n' for arg in args))
-    data = {
-        '/lhr/mission/status': [(1., NS(data='DRIVING'))],
+def _lidar_drop():
+    """Return a LiDAR dropout at 5 s that trips at 5.4 s and meets every check."""
+    return {
+        '/lhr/mission/status': [(1., NS(data='DRIVING')), (5.3, NS(data='DRIVING')),
+                                (5.5, NS(data='EMERGENCY')), (7., NS(data='EMERGENCY'))],
+        '/lhr/vehicle/cmd': [(5.3, _cmd(5.)), (5.5, _cmd(5.)), (5.55, _cmd(0.)), (7., _cmd(0.))],
         '/lhr/vehicle/odom_truth': [
             (1., _odom(0., 5.)), (5., _odom(20., 5.)),
             (6., _odom(24., 0.)), (7., _odom(24., 0.))],
@@ -156,8 +160,14 @@ def _lidar_drop_run(tmp_path, monkeypatch, args, extra):
         '/lhr/safety/status': [(5.4, NS(
             message='LIDAR_STALE', values=[NS(key='latched', value='True')]))],
     }
+
+
+def _lidar_drop_run(tmp_path, monkeypatch, args, extra):
+    """Score that run with these launch settings."""
+    launch_args = tmp_path / 'launch-args.txt'
+    launch_args.write_text(''.join(f'{arg}\n' for arg in args))
     out = tmp_path / 'results.csv'
-    monkeypatch.setattr(analyze, 'read', lambda bag: data)
+    monkeypatch.setattr(analyze, 'read', lambda bag: _lidar_drop())
     monkeypatch.setattr(sys, 'argv', [
         'analyze_run.py', str(tmp_path / 'bag'), '--id', 'lidar_drop_v5_r1',
         '--case', 'lidar_drop', '--v-max', '5', '--csv', str(out),
@@ -187,6 +197,80 @@ def test_only_default_settings_can_pass(tmp_path, monkeypatch, args, extra, over
     assert row['result'] == 'caught' and row['within_pdr'] == 'True'
     assert row['overrides'] == overrides
     assert row['passed'] == str(not overrides)
+
+
+DRIVING, EMERGENCY, FINISHED = (NS(data=s) for s in ('DRIVING', 'EMERGENCY', 'FINISHED'))
+
+
+@pytest.mark.parametrize(('status', 'mission_stops', 'latency'), [
+    ([(5.5, EMERGENCY)], 'True', '0.100'),
+    ([(5.7, EMERGENCY)], 'True', '0.300'),
+    ([(5.71, EMERGENCY)], 'False', '0.310'),
+    ([], 'False', ''),
+    # An emergency ends only with a reset, and nobody sends one here.
+    ([(5.5, EMERGENCY), (6., DRIVING), (7., EMERGENCY)], 'False', '0.100'),
+    ([(5.5, FINISHED)], 'False', ''),
+])
+def test_the_mission_must_go_to_emergency_and_stay_there(status, mission_stops, latency):
+    """The simulator brakes on the trip alone, so the stop does not show this (#619)."""
+    data = _lidar_drop()
+    data['/lhr/mission/status'] = [(1., DRIVING), (5.3, DRIVING), *status]
+    row = analyze.score(data, 'lidar_drop', 20.)
+    assert (row['within_pdr'], row['commands_stop']) == ('True', 'True')
+    assert (row['mission_stops'], row['emergency_latency_s']) == (mission_stops, latency)
+    row.update(at_speed='True', v_max='5')
+    assert analyze.passed(row) is (mission_stops == 'True')
+
+
+@pytest.mark.parametrize(('commands', 'commands_stop', 'last'), [
+    ([(5.7, 5.), (5.75, 0.), (7., 0.)], 'True', '0.300'),
+    ([(5.71, 5.), (5.75, 0.), (7., 0.)], 'False', '0.310'),
+    ([(5.45, 0.), (7., 0.)], 'True', '0.000'),
+    ([(5.45, 0.), (7., 0.1)], 'False', '1.600'),
+    ([(5.45, 0.), (7., float('nan'))], 'False', '1.600'),
+    # Silence is not a stop command: the recording or the controller is gone.
+    ([], 'False', '0.000'),
+    ([(5.45, 5.)], 'False', '0.050'),
+])
+def test_the_controller_must_command_speed_0_and_keep_it(commands, commands_stop, last):
+    data = _lidar_drop()
+    data['/lhr/vehicle/cmd'] = [(5.3, _cmd(5.))] + [(t, _cmd(v)) for t, v in commands]
+    row = analyze.score(data, 'lidar_drop', 20.)
+    assert (row['within_pdr'], row['mission_stops']) == ('True', 'True')
+    assert (row['commands_stop'], row['last_drive_cmd_s']) == (commands_stop, last)
+    row.update(at_speed='True', v_max='5')
+    assert analyze.passed(row) is (commands_stop == 'True')
+
+
+@pytest.mark.parametrize(('commands', 'commands_stop'), [
+    ([], 'True'), ([(5.45, _cmd(5.))], 'True'), ([(6., _cmd(5.))], 'False')])
+def test_a_killed_controller_sends_nothing(commands, commands_stop):
+    data = _lidar_drop()
+    data['/lhr/vehicle/cmd'] = [(4.9, _cmd(5.)), *commands]
+    data['/lhr/sim/fault'] = [(5., NS(data='start controller_kill CMD_STALE'))]
+    data['/lhr/safety/status'][0][1].message = 'CMD_STALE'
+    assert analyze.score(data, 'controller_kill', 20.)['commands_stop'] == commands_stop
+
+
+def test_summary_names_the_runs_without_a_reaction(tmp_path, monkeypatch, capsys):
+    common = {'case': 'imu_drop', 'v_max': '5', 'result': 'caught', 'expected': 'IMU_STALE',
+              'tripped': 'IMU_STALE', 'within_pdr': 'True', 'within_trip_limit': 'True'}
+    good = {'mission_stops': 'True', 'commands_stop': 'True'}
+    rows = [{**common, **good, 'id': 'imu_drop_v5_r1', 'passed': 'True'},
+            {**common, **good, 'id': 'imu_drop_v5_r2', 'mission_stops': 'False'},
+            {**common, 'id': 'imu_drop_v5_r3', 'mission_stops': 'False', 'commands_stop': 'False'},
+            {**common, **good, 'id': 'mission_kill_v5_r1', 'case': 'mission_kill',
+             'mission_stops': 'n/a', 'passed': 'True'},
+            {**common, 'id': 'ekf_kill_v5_r1', 'case': 'ekf_kill'}]
+    code, out = _summary(tmp_path, monkeypatch, capsys, rows)
+    assert code == 1
+    ends = {line.split('`')[1]: line.split('|')[-2].strip()
+            for line in out.splitlines() if line.startswith('| `')}
+    # The last campaign is from before the scorer had these columns.
+    assert ends == {'imu_drop': '1/3', 'mission_kill': '1/1', 'ekf_kill': '-'}
+    assert out.split('did not react to the trip: ')[1].splitlines()[0] == (
+        'imu_drop_v5_r2 (no lasting EMERGENCY), '
+        'imu_drop_v5_r3 (no lasting EMERGENCY and speed command not 0)')
 
 
 def test_every_safety_timer_is_checked_for_overrides():
@@ -221,7 +305,8 @@ def _mission_kill(brake_at):
     """
     Return an 8 m/s mission_kill run from t=30 that lasts to RUN_S, 60 s after the fault.
 
-    The status stops with the killed node, so no EMERGENCY ever comes. The
+    The status stops with the killed node, so no EMERGENCY ever comes, and
+    the controller stops on its own 0.6 s after the last status. The
     heartbeat stop ramps the car down at 6 m/s^2 from brake_at, or never.
     """
     def speed(t):
@@ -237,6 +322,7 @@ def _mission_kill(brake_at):
     times = [round(1. + .05 * i, 2) for i in range(round(89. / .05) + 1)]
     return {
         '/lhr/mission/status': [(t, NS(data='DRIVING')) for t in times if t < 30.],
+        '/lhr/vehicle/cmd': [(t, _cmd(8. if t <= 30.6 else 0.)) for t in times],
         '/lhr/vehicle/odom_truth': [(t, _odom(position(t), speed(t))) for t in times],
         '/lhr/sim/fault': [(30., NS(data='start mission_kill MISSION_STALE'))],
         '/lhr/safety/status': [(30.52, NS(
@@ -249,7 +335,8 @@ def test_a_killed_mission_manager_is_scored_like_the_other_stale_streams(brake_a
     """No EMERGENCY and a run that goes on to RUN_S still score; only the stop decides."""
     row = analyze.score(_mission_kill(brake_at), 'mission_kill', 20.)
     assert row['result'] == 'caught'
-    assert row['emergency_latency_s'] == ''
+    assert (row['emergency_latency_s'], row['mission_stops']) == ('', 'n/a')
+    assert (row['commands_stop'], row['last_drive_cmd_s']) == ('True', '0.080')
     assert row['trip_latency_s'] == '0.520'
     assert row['within_trip_limit'] == 'True'
     # T is the trip-time limit: v(0.7 s + 0.2 s) + v^2/2a at 8 m/s.
@@ -265,6 +352,16 @@ def test_a_killed_mission_manager_is_scored_like_the_other_stale_streams(brake_a
     assert analyze.passed(row) is (within_pdr == 'True')
 
 
+def test_a_controller_that_drives_on_without_a_mission_manager_fails():
+    """All six mission_kill runs of 12/24 did this and passed, because the plant brakes (#678)."""
+    data = _mission_kill(30.8)
+    data['/lhr/vehicle/cmd'] = [(t, _cmd(8.)) for t, _ in data['/lhr/vehicle/cmd']]
+    row = analyze.score(data, 'mission_kill', 20.)
+    assert (row['within_pdr'], row['commands_stop']) == ('True', 'False')
+    row.update(at_speed='True', v_max='8')
+    assert analyze.passed(row) is False
+
+
 def _steer_freeze(visible, trip):
     """Return a 5 m/s steer_freeze from t=5 that stops 0.75 s and 1.25 m after the trip."""
     # Truth every 0.25 s from t=1 up to the trip, as the 50 Hz odometry would.
@@ -272,10 +369,10 @@ def _steer_freeze(visible, trip):
     at_trip = 5. * (trip - 1.)
     steer = [(5., .1), (6., .1)] + ([(visible, .2)] if visible else []) + [(10., .1)]
     return {
-        '/lhr/mission/status': [(1., NS(data='DRIVING'))],
+        '/lhr/mission/status': [(1., NS(data='DRIVING')), (trip + .1, NS(data='EMERGENCY'))],
         '/lhr/vehicle/odom_truth': [(t, _odom(5. * (t - 1.), 5.)) for t in times] + [
             (trip + .75, _odom(at_trip + 1.25, 0.)), (trip + 1.75, _odom(at_trip + 1.25, 0.))],
-        '/lhr/vehicle/cmd': [(t, NS(drive=NS(steering_angle=a))) for t, a in sorted(steer)],
+        '/lhr/vehicle/cmd': [(t, _cmd(5. if t < trip else 0., a)) for t, a in sorted(steer)],
         '/lhr/sim/fault': [(5., NS(data='start steer_freeze STEER_TRACKING'))],
         '/lhr/safety/status': [(trip, NS(
             message='STEER_TRACKING', values=[NS(key='latched', value='True')]))],
@@ -406,11 +503,15 @@ def test_incomplete_clean_lap_is_a_failure_not_a_rerun(tmp_path, monkeypatch, ca
     ({'within_trip_limit': 'False'}, False),
     ({'within_pdr': 'False'}, False),
     ({'result': 'wrong_check'}, False),
+    ({'mission_stops': 'False'}, False),
+    ({'commands_stop': 'False'}, False),
+    # A row from before #619 does not show the reaction.
+    ({'mission_stops': '', 'commands_stop': ''}, False),
 ])
 def test_fault_acceptance_requires_speed_deadline_stop_and_expected_check(overrides, expected):
     row = {'case': 'lidar_drop', 'result': 'caught', 'at_speed': 'True',
            'v_max': '8', 'v_at_fault': '7.50', 'within_trip_limit': 'True',
-           'within_pdr': 'True'}
+           'within_pdr': 'True', 'mission_stops': 'True', 'commands_stop': 'True'}
     row.update(overrides)
     assert analyze.passed(row) is expected
 
