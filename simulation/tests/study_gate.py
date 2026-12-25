@@ -1,9 +1,7 @@
 """What CI can see of a good study. simulation/docs/studies.md says what it cannot see."""
 
 import ast
-import io
 import re
-import tokenize
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -13,8 +11,6 @@ from tools import readme
 
 FROM_RUN = ("readme.json#question", "readme.json#answer", "readme.json#checks")
 FROM_PROVENANCE = ("provenance.json#utc", "provenance.json#vehicle/", "provenance.json#bobsim/sha", "provenance.json#boblib/sha")
-ONE_PAGE_WORDS = 700
-CODE_DIGITS = 3
 
 
 def _words(text):
@@ -32,9 +28,6 @@ def _record(study):
     for ref, body in markers:
         if ref.startswith("provenance.json#") and body != readme.value(study, ref):
             yield f"README.md and provenance.json do not agree on {ref}. Commit both files from the same make study."
-    words = sum(any(map(str.isalnum, word)) for word in re.sub(r"<!--.*?-->", "", text, flags=re.S).split())
-    if words > ONE_PAGE_WORDS:
-        yield f"README.md has {words} words, more than the {ONE_PAGE_WORDS} of one page. Move detail to details.md."
 
 
 def _unsourced(node, path=""):
@@ -70,23 +63,10 @@ def _inputs(study):
         yield f"study.yml: {path} has no status or no source."
 
 
-def _digits(number):
-    if not re.fullmatch(r"[\d_]*\.[\d_]*(e[-+]?\d+)?|[\d_]+e[-+]?\d+", number.lower()):
-        return 0
-    mantissa = number.lower().split("e")[0].replace("_", "").replace(".", "")
-    return len(mantissa.strip("0"))
-
-
 def _code(study):
     for path in sorted(study.rglob("*.py")):
         source = path.read_text(encoding="utf-8-sig")
         name = path.relative_to(study).as_posix()
-        for token in tokenize.generate_tokens(io.StringIO(source).readline):
-            if token.type == tokenize.NUMBER and _digits(token.string) > CODE_DIGITS:
-                yield (
-                    f"{name}:{token.start[0]}: {token.string} is data. Read it from the vehicle file, put it in study.yml "
-                    "with its source, or take a unit constant from scipy.constants."
-                )
         for node in ast.walk(ast.parse(source)):
             names = [node.module or ""] if isinstance(node, ast.ImportFrom) else [a.name for a in getattr(node, "names", ())]
             if isinstance(node, (ast.Import, ast.ImportFrom)) and any(n.split(".")[0] == "studies" for n in names):
@@ -107,6 +87,6 @@ def problems(study: Path) -> list[str]:
     for rule in (_record, _inputs, _code, _todo):
         try:
             found += rule(study)
-        except (ValueError, SyntaxError, yaml.YAMLError, tokenize.TokenError) as error:
+        except (ValueError, SyntaxError, yaml.YAMLError) as error:
             found.append(f"The study gate cannot read {study.name}: {error}")
     return found

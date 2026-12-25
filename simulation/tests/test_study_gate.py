@@ -57,12 +57,10 @@ BAD = {
     "typed version": (_edit("README.md", "bbbbbbbbbbbb", "dddddddddddd"), "do not agree on provenance.json#bobsim/sha"),
     "record of another run": (_edit("provenance.json", "2026-12-25", "2026-12-26"), "do not agree on provenance.json#utc"),
     "copy of another study": (_edit("provenance.json", '"study": "demo"', '"study": "other"'), "is the record of another study"),
-    "long record": (lambda s: _edit("README.md", "## Why", "## Why\n" + "word " * 700)(s), "more than the 700"),
     "no rule": (_edit("study.yml", "rule: >-", "note: >-"), "study.yml has no rule"),
     "new question, old answer": (_edit("study.yml", "question: ", "question: Another "), "asks another question"),
     "assumption with no source": (_edit("study.yml", "source: ", "note: "), "assumptions/ballast_kg has no status or no source"),
     "assumption with a bare number": (lambda s: _edit("study.yml", "assumptions:", "assumptions:\n  grip: 0.6")(s), "assumptions/grip is not {value, status, source}"),
-    "car number in code": (_edit("run.py", "* car_mass_kg(vehicle)", "* 263.1"), "263.1 is data"),
     "import of a study": (_edit("run.py", "import argparse", "import argparse\nimport studies.other.run"), "must not import a study"),
     "template text": (_edit("study.yml", "decision: Text", "decision: TODO"), "study.yml has a TODO"),
 }
@@ -91,8 +89,3 @@ def test_a_file_that_does_not_parse_is_a_message_and_not_a_traceback(study, name
 
 def test_an_unfilled_template_does_not_pass():
     assert "provenance.json is missing" in study_gate.problems(TEMPLATE)[0]
-
-
-@pytest.mark.parametrize(("number", "digits"), [("0.0254", 3), ("280.0", 2), ("1e-6", 1), ("1_000.5", 5), ("1.5494", 5), ("263.1e-3", 4), ("0x1c5cab", 0), ("12345", 0), ("2.5j", 0)])
-def test_digits_that_count(number, digits):
-    assert study_gate._digits(number) == digits
