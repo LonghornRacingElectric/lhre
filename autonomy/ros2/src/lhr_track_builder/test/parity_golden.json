@@ -1,6 +1,6 @@
 {
  "bad_odom_boundary": {
-  "recorded": "C++ at 24c8e7ce",
+  "recorded": "C++ on 2026-12-24",
   "fields": {
    "centerline.header.frame_id": {"count": 6, "exact": "30f5c992c8ac080d"},
    "centerline.header.keys": {"count": 6, "exact": "4d1dfa915cb68e5e"},
@@ -96,7 +96,7 @@
   }
  },
  "default": {
-  "recorded": "C++ at 24c8e7ce",
+  "recorded": "C++ on 2026-12-24",
   "fields": {
    "centerline.header.frame_id": {"count": 9, "exact": "e6ac2ace88076fb8"},
    "centerline.header.keys": {"count": 9, "exact": "50ddb544cad22541"},
@@ -112,7 +112,7 @@
   }
  },
  "geometry_only": {
-  "recorded": "C++ at 24c8e7ce",
+  "recorded": "C++ on 2026-12-24",
   "fields": {
    "centerline.header.frame_id": {"count": 9, "exact": "e6ac2ace88076fb8"},
    "centerline.header.keys": {"count": 9, "exact": "50ddb544cad22541"},
@@ -144,7 +144,7 @@
   }
  },
  "random_maps_boundary_constrained_greedy": {
-  "recorded": "C++ at 24c8e7ce",
+  "recorded": "C++ on 2026-12-24",
   "fields": {
    "finite": {"count": 200, "exact": "4eaa64d4578bc133"},
    "keys": {"count": 200, "exact": "16c61b3a5ec641b8"},
@@ -154,7 +154,7 @@
   }
  },
  "random_maps_boundary_fixed_width_beam_search": {
-  "recorded": "C++ at 24c8e7ce",
+  "recorded": "C++ on 2026-12-24",
   "fields": {
    "finite": {"count": 200, "exact": "4eaa64d4578bc133"},
    "keys": {"count": 200, "exact": "16c61b3a5ec641b8"},
@@ -194,7 +194,7 @@
   }
  },
  "random_maps_boundary_greedy": {
-  "recorded": "C++ at 32bf53b1",
+  "recorded": "C++ on 2026-12-24",
   "fields": {
    "finite": {"count": 200, "exact": "4eaa64d4578bc133"},
    "keys": {"count": 200, "exact": "16c61b3a5ec641b8"},
