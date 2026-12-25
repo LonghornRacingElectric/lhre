@@ -597,6 +597,18 @@ check validates topic and frame names, not mesh orientation or rendering.
 Verify those in the app. After changing the mesh up-axis, reload the
 Foxglove tab if the latched car marker disappears.
 
+**Start recorders, Foxglove and ROS tools before you arm. Start none during a drive.** When a
+new process subscribes to a topic, each node that publishes it first checks the new reader. The
+node cannot publish during this check. On the Orin with the default settings, 18 of 45 starts of
+`ros2 bag record` during a drive failed a safety check, 2.3 s to 4.2 s after the command. The
+first one ended the drive.
+
+The [DDS profile](src/lhr_vehicle/README.md#dds-profile) of the workspace makes this check short
+(50 ms). With it, 305 starts of a recorder or a bridge in 2 h of driving failed no safety check.
+Keep the rule, because the profile helps only when the new process uses it too. When the tools did
+not have it, the 17th start ended the drive. Start each tool from a shell that sourced
+`install/setup.bash`, or `scripts/car_env.sh` on the car computer.
+
 Which topics get recorded, why the list is explicit rather than `--all`,
 and the YAML trap in `run_id` are all in
 [lhr_demo/README.md](src/lhr_demo/README.md).

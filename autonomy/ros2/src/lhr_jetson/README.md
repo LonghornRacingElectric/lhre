@@ -126,6 +126,10 @@ source scripts/car_env.sh   # from ros2/, once in each shell
 ros2 topic pub --once /lhr/mission/go std_msgs/msg/Bool "{data: true}"
 ```
 
+The shell also gets the [DDS profile](../lhr_vehicle/README.md#dds-profile). A tool without it can
+stop the car. Open the shell and start your tools before you arm
+([recording](../../README.md#recording-and-viewing-runs)).
+
 Do not start a simulation in that shell, because the simulation joins the car's
 graph. `safety_node` and `mission_manager` only
 [give a warning](../lhr_cpp/README.md#second-publisher-warning) for it.
