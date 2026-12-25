@@ -42,9 +42,11 @@ STALE_TIMERS = {
     'ODOM_STALE': 'odom_timeout_s',
     'CMD_STALE': 'cmd_timeout_s',
     'LIDAR_STALE': 'lidar_timeout_s',
+    'LIDAR_BLIND': 'lidar_timeout_s',
     'IMU_STALE': 'imu_timeout_s',
     'WHEEL_STALE': 'wheel_timeout_s',
     'MISSION_STALE': 'mission_timeout_s',
+    'PATH_STALE': 'path_timeout_s',
     # No case injects it: any PERCEPTION_STALE trip is an early_trip,
     # false_trip or wrong_check. The deadline is here for a case that will.
     'PERCEPTION_STALE': 'perception_timeout_s',
