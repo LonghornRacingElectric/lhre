@@ -137,6 +137,26 @@ opt-standard:
 \tmkdir -p $(BOBSIM_OUT)/optimization/results
 \tprintf 'variant,metric\\n0,1.0\\n' > $(BOBSIM_OUT)/optimization/results/standard_sensitivity_results.csv
 
+standard-eval-four-post:
+\t$(write_run)
+\tprintf 'four post\\n' >> $(BOBSIM_OUT)/goals.log
+
+lap-eval-qss:
+\ttest -f $(RESULTS)/{METRICS}
+\tprintf 'lap\\n' >> $(BOBSIM_OUT)/goals.log
+
+opt-solve:
+\t$(write_run)
+\tmkdir -p $(BOBSIM_OUT)/optimization/Build/StandardSens/solve/variants
+\tprintf '{{}}\\n' > $(BOBSIM_OUT)/optimization/Build/StandardSens/solve/last_result.json
+\tprintf 'variant\\n' > $(BOBSIM_OUT)/optimization/Build/StandardSens/solve/variants/v0.csv
+
+envelope-ymd:
+\tmkdir -p $(BOBSIM_OUT)/simulations/envelope/Build/YMD/cache
+\tprintf 'trim\\n' > $(BOBSIM_OUT)/simulations/envelope/Build/YMD/ymd_trim_curve.csv
+\tprintf 'limit\\n' > $(BOBSIM_OUT)/simulations/envelope/Build/YMD/ymd_limit_surface.csv
+\tprintf 'npz\\n' > $(BOBSIM_OUT)/simulations/envelope/Build/YMD/cache/sweep.npz
+
 odd-name:
 \t$(write_run)
 \tmkdir -p simulations/mbd/generated_results
@@ -934,6 +954,50 @@ def test_make_car_copies_the_lap_results_out_of_the_bobsim_output_folder(lhre):
     assert not (_out(lhre, "lap-results") / "simulations" / "lap" / "results" / "big.csv").exists()
     assert not (_out(lhre, "lap-results") / "simulations" / "lap" / "results" / "car.tir").exists()
     assert (_out(lhre, "lap-results") / "simulations" / "envelope" / "Build" / "GGV" / "ggv.csv").is_file()
+
+
+def test_make_car_runs_four_post_before_a_target_that_reads_its_metrics(lhre):
+    # BobSim's lap and envelope targets fall back to its own roll stiffness
+    # when the FourPost metrics are missing, and they still pass.
+    result = _make_car(lhre, "lap-eval-qss")
+    assert result.returncode == 0, result.stdout + result.stderr
+    goals = _out(lhre, "lap-eval-qss") / ".bobsim" / "goals.log"
+    assert goals.read_text(encoding="utf-8") == "four post\nlap\n"
+    assert "make -C bobsim standard-eval-four-post lap-eval-qss" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("target", "goals"),
+    [
+        ("lap-eval", ["standard-eval-four-post", "lap-eval"]),
+        ("lap-eval-all-dof", ["standard-eval-four-post", "lap-eval-all-dof"]),
+        ("envelope-ggv", ["standard-eval-four-post", "envelope-ggv"]),
+        ("envelope-ymd", ["standard-eval-four-post", "envelope-ymd"]),
+        ("opt-envelope", ["standard-eval-four-post", "opt-envelope"]),
+        ("reduced-suspension-correlation", ["standard-eval-four-post", "reduced-suspension-correlation"]),
+        ("standard-eval-four-post", ["standard-eval-four-post"]),
+        ("opt-solve", ["opt-solve"]),
+        ("lap-evaluation", ["lap-evaluation"]),
+        ("envelope-ggv-extra", ["envelope-ggv-extra"]),
+    ],
+)
+def test_make_goals_puts_four_post_first_only_for_targets_that_read_its_metrics(target, goals):
+    from tools import car
+
+    assert car.make_goals(target) == goals
+
+
+def test_make_car_copies_the_solve_result_and_ymd_csvs_but_not_their_build_trees(lhre):
+    solve = _make_car(lhre, "opt-solve")
+    assert solve.returncode == 0, solve.stdout + solve.stderr
+    solve_dir = _out(lhre, "opt-solve") / "optimization" / "Build" / "StandardSens" / "solve"
+    assert (solve_dir / "last_result.json").read_text(encoding="utf-8") == "{}\n"
+    assert not (solve_dir / "variants").exists()
+
+    ymd = _make_car(lhre, "envelope-ymd")
+    assert ymd.returncode == 0, ymd.stdout + ymd.stderr
+    ymd_dir = _out(lhre, "envelope-ymd") / "simulations" / "envelope" / "Build" / "YMD"
+    assert sorted(p.name for p in ymd_dir.iterdir()) == ["ymd_limit_surface.csv", "ymd_trim_curve.csv"]
 
 
 def test_make_car_fails_a_write_to_a_file_name_that_git_quotes(lhre):

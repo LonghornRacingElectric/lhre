@@ -48,6 +48,11 @@ RESULT_CSV_LIMIT = 1024 * 1024
 RESULT_DIRS = (
     "simulations/envelope/Build/GGV", "simulations/envelope/results", "simulations/lap/results", "optimization/results",
 )
+# Results that BobSim keeps only beside its build trees, copied by name so that
+# the variant trees and the YMD cache stay behind.
+RESULT_FILES = (
+    "optimization/Build/StandardSens/solve/last_result.json", "simulations/envelope/Build/YMD/ymd_*.csv",
+)
 # Seconds that an interrupted target gets to stop before SIGKILL. GitHub Actions
 # sends SIGTERM 7.5 s after a cancel's SIGINT, and docker stop sends SIGKILL
 # after 10 s, so the identity.json write must come before both.
@@ -244,10 +249,25 @@ def _remove(path):
         path.unlink()
 
 
+# These targets read roll stiffness and motion ratios from the FourPost
+# metrics in BOBSIM_OUT, but BobSim's makefile does not build the metrics for
+# them. Without the metrics, BobSim uses constants of its own car and the run
+# still passes. make car empties BOBSIM_OUT, so it runs FourPost first.
+FOUR_POST_GOAL = "standard-eval-four-post"
+NEEDS_FOUR_POST = ("lap-eval", "envelope-ggv", "envelope-ymd", "opt-envelope", "reduced-suspension-correlation")
+
+
+def make_goals(target):
+    """Return the make goals that run target on our car, FourPost first when the target reads its metrics."""
+    if target == FOUR_POST_GOAL or not (target in NEEDS_FOUR_POST or target.startswith("lap-eval-")):
+        return [target]
+    return [FOUR_POST_GOAL, target]
+
+
 def run_target(target, vehicle, out):
     """Run make -C bobsim <target> with our car and output folder. Return its exit status."""
     command = [
-        "make", "-C", str(BOBSIM), target, "RUN=",
+        "make", "-C", str(BOBSIM), *make_goals(target), "RUN=",
         f"BOBSIM_VEHICLE={vehicle.resolve()}", f"BOBSIM_OUT={(out / CACHE).resolve()}",
     ]
     env = {
@@ -310,15 +330,16 @@ def copy_outputs(out):
             (out / "generated_results").mkdir(exist_ok=True)
         for path in files:
             shutil.copy(path, out / "generated_results" / path.name)
-    for folder in RESULT_DIRS:
-        for path in sorted((cache / folder).rglob("*")):
-            if not path.is_file() or path.name == ".gitkeep" or path.suffix == ".tir":
-                continue
-            if path.suffix == ".csv" and path.stat().st_size >= RESULT_CSV_LIMIT:
-                continue
-            destination = out / path.relative_to(cache)
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(path, destination)
+    found = [path for folder in RESULT_DIRS for path in sorted((cache / folder).rglob("*"))]
+    found += [path for pattern in RESULT_FILES for path in sorted(cache.glob(pattern))]
+    for path in found:
+        if not path.is_file() or path.name == ".gitkeep" or path.suffix == ".tir":
+            continue
+        if path.suffix == ".csv" and path.stat().st_size >= RESULT_CSV_LIMIT:
+            continue
+        destination = out / path.relative_to(cache)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(path, destination)
     for run in sorted((cache / KEEP_IN_CACHE).glob("*/results/run_*")):
         if not run.is_dir():
             continue
@@ -428,7 +449,7 @@ def main(argv):
         (out / CACHE).mkdir(exist_ok=True)
         (out / CACHE / UNFINISHED).touch()
         shutil.copy(vehicle, out / "vehicle.yml")
-        print(f"\n== make car: Run make -C bobsim {target} on {vehicle}")
+        print(f"\n== make car: Run make -C bobsim {' '.join(make_goals(target))} on {vehicle}")
         facts["target_status"] = run_target(target, out / "vehicle.yml", out)
         if facts["target_status"] != 0:
             failures.append(f"make -C bobsim {target} failed with exit status {facts['target_status']}.")

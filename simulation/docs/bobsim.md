@@ -72,6 +72,13 @@ inputs, such as the FourPost metrics CSV, from `BOBSIM_OUT`:
 - `opt-envelope`. It uses no BobLib and no sweep config. It sweeps the
   envelope model of our car.
 
+The lap and envelope targets, `opt-envelope` and
+`reduced-suspension-correlation` read roll stiffness and motion ratios from
+the FourPost metrics. BobSim's makefile does not make the metrics for them.
+Without the metrics, BobSim uses constants of its own car, and the run still
+passes. So `make car` runs `standard-eval-four-post` first for these
+targets, in the same `BOBSIM_OUT`.
+
 So a run of one of them cannot mix two cars, and files that `make bobsim`
 left in the checkout do not change it. CI runs only the FourPost targets,
 so the others have no end-to-end run with our car yet. Other targets have
@@ -80,8 +87,7 @@ these gaps:
 - `shark-overlay`, `knc-catalog` and the `visual-*` targets write into the
   checkout. `shark-overlay` also swaps BobSim's `vehicle.yml` in place.
   `make car` fails them (see below).
-- `opt-search`, `opt-refined` and `reduced-suspension-correlation` read
-  results of an earlier run. `make car` empties `BOBSIM_OUT` before each
+- `opt-search` and `opt-refined` read results of an earlier run. `make car` empties `BOBSIM_OUT` before each
   run, so they do not find them.
 
 The fix for each gap is in BobSim.
@@ -125,7 +131,8 @@ in the container. It does these steps:
    the metrics CSV of the previous run (`four_post_eval_sim.py`,
    `_metrics_csv_value`). A CSV from another car would change this run.
 3. It copies the car to `out/car/<target>/vehicle.yml` and runs
-   `make -C bobsim <target>` with `BOBSIM_VEHICLE` set to that copy and
+   `make -C bobsim <target>`, after `standard-eval-four-post` for a target
+   that reads the FourPost metrics, with `BOBSIM_VEHICLE` set to that copy and
    `BOBSIM_OUT` set to `out/car/<target>/.bobsim/`,
    `BOBSIM_MODEL_CACHE` set to `out/car/<target>/.bobsim/model-cache/` and
    `BOBSIM_SEED_CONFIGS=1`. BobSim stages our
@@ -134,7 +141,11 @@ in the container. It does these steps:
    overrides, `run.log` and result CSV (under 1 MiB) of each Modelica run,
    and the files in `simulations/envelope/Build/GGV/`,
    `simulations/envelope/results/`, `simulations/lap/results/` and
-   `optimization/results/` (a CSV only under 1 MiB). These keep their path, for example
+   `optimization/results/` (a CSV only under 1 MiB). It also copies
+   `optimization/Build/StandardSens/solve/last_result.json` from
+   `opt-solve` and the `ymd_*.csv` files in
+   `simulations/envelope/Build/YMD/` from `envelope-ymd`, but not the
+   variant trees or the YMD cache beside them. These keep their path, for example
    `out/car/<target>/simulations/lap/results/`. It never copies a `.tir`
    file, from the metrics folder or from these folders. Those stay under
    `.bobsim/`.
