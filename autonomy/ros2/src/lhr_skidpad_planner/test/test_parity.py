@@ -184,7 +184,9 @@ def _move_one_point(paths):
 
 
 def _swap_two_ticks(paths):
-    paths[400], paths[401] = paths[401], paths[400]
+    # The paths have the same number of points, so that only the sums can show the swap.
+    tick = next(i for i in range(400, len(paths)) if len(paths[i]) == len(paths[i + 1]))
+    paths[tick], paths[tick + 1] = paths[tick + 1], paths[tick]
 
 
 @pytest.mark.parametrize('change', [
