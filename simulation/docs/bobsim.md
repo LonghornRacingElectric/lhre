@@ -62,7 +62,7 @@ inputs, such as the FourPost metrics CSV, from `BOBSIM_OUT`:
 
 - `standard-build`, `standard-build-four-post` and `standard-eval-*`
 - `lap-eval`, `lap-eval-qss`, `lap-eval-transient` and `lap-eval-all-dof`
-- `envelope-ggv` and `envelope-ymd`
+- `envelope-ggv`, `envelope-ymd` and `envelope-all`, which runs both
 - `opt-standard`, `opt-standard-setup`, `opt-standard-architecture`,
   `opt-solve` and `opt-trade`. They sample and compile our car from a
   staged BobLib copy under `BOBSIM_OUT`. `opt-standard*` write the sweep

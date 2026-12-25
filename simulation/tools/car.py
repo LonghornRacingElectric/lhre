@@ -254,7 +254,7 @@ def _remove(path):
 # them. Without the metrics, BobSim uses constants of its own car and the run
 # still passes. make car empties BOBSIM_OUT, so it runs FourPost first.
 FOUR_POST_GOAL = "standard-eval-four-post"
-NEEDS_FOUR_POST = ("lap-eval", "envelope-ggv", "envelope-ymd", "opt-envelope", "reduced-suspension-correlation")
+NEEDS_FOUR_POST = ("lap-eval", "envelope-ggv", "envelope-ymd", "envelope-all", "opt-envelope", "reduced-suspension-correlation")
 
 
 def make_goals(target):

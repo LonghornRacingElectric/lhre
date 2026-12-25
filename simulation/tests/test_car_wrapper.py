@@ -973,6 +973,7 @@ def test_make_car_runs_four_post_before_a_target_that_reads_its_metrics(lhre):
         ("lap-eval-all-dof", ["standard-eval-four-post", "lap-eval-all-dof"]),
         ("envelope-ggv", ["standard-eval-four-post", "envelope-ggv"]),
         ("envelope-ymd", ["standard-eval-four-post", "envelope-ymd"]),
+        ("envelope-all", ["standard-eval-four-post", "envelope-all"]),
         ("opt-envelope", ["standard-eval-four-post", "opt-envelope"]),
         ("reduced-suspension-correlation", ["standard-eval-four-post", "reduced-suspension-correlation"]),
         ("standard-eval-four-post", ["standard-eval-four-post"]),
