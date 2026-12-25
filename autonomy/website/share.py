@@ -39,11 +39,13 @@ def card(folder):
     words = json.loads((folder / 'page.json').read_text(encoding='utf-8'))['share']
     art = (folder / 'share.html').read_text(encoding='utf-8')
     style = ';'.join(f'--{k}:{words[k]}px' for k in ('col', 'size', 'lane') if k in words)
+    # The home page says the same in its line.
+    team = '' if folder.name == 'home' else '<div class="team">Longhorn Racing Electric, UT Austin</div>'
     return f'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><base href="{HERE.as_uri()}/">
 <link rel="stylesheet" href="{html.escape(FONTS)}"><link rel="stylesheet" href="src/share.css"></head>
 <body style="{style}"><div class="art">{art}</div>
 <img class="logo" src="media/logo-white.png" alt="">
-<div class="words"><h1>{words["title"]}</h1><p>{words["line"]}</p></div><div class="lane"></div></body></html>'''
+{team}<div class="words"><h1>{words["title"]}</h1><p>{words["line"]}</p></div><div class="lane"></div></body></html>'''
 
 
 def main():

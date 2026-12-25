@@ -3,6 +3,7 @@
 html,body{width:1200px;height:630px;overflow:hidden}
 body{position:relative;background:#00324a;color:#fff;font:600 27px/1.32 "Urbanist",sans-serif}
 .logo{position:absolute;left:56px;top:50px;width:232px;z-index:2}
+.team{position:absolute;left:58px;top:150px;z-index:2;color:#cfe3ec;font-size:23px}
 .words{position:absolute;left:56px;bottom:92px;width:var(--col,500px);z-index:2}
 h1{font:600 var(--size,58px)/1.06 "Montserrat",sans-serif;letter-spacing:-.04em;text-wrap:balance}
 p{margin-top:20px;color:#cfe3ec;text-wrap:balance}
