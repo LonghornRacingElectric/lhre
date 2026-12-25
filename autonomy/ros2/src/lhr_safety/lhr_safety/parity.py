@@ -23,7 +23,6 @@ from lhr_state_estimation_core import imu_sample, rear_wheel_rates
 from lhr_vehicle import load_vehicle
 import numpy as np
 from sensor_msgs.msg import PointField
-from visualization_msgs.msg import Marker
 
 # SafetyConfig's fields that come from the vehicle files; every other one is
 # a node parameter of the same name, here in the order that the core has them.
@@ -34,7 +33,6 @@ PARAMETERS = tuple(name for name in vars(SafetyConfig)
 # The node's topic parameters and their defaults (safety_shell.cpp).
 TOPIC_DEFAULTS = {
     'lidar_topic': '/lhr/lidar/points',
-    'cone_topic': '/lhr/sensor/cones_detected',
     'imu_topic': '/lhr/imu/data',
     'wheel_topic': '/lhr/sensor/wheel_speeds',
     'steering_measured_topic': '/lhr/vehicle/steering_measured',
@@ -56,13 +54,6 @@ def config_from_params(params, vehicle):
         value = params.get(name, default)
         values[name] = bool(value) if isinstance(default, bool) else float(value)
     return SafetyConfig(**numbers, **values)
-
-
-def newest_cone_stamp(msg):
-    """Return the newest ADD marker's stamp in seconds, or None, as the node reads it."""
-    stamps = [m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
-              for m in msg.markers if m.action == Marker.ADD]
-    return max(stamps, default=None)
 
 
 def lidar_sees(cloud):
@@ -99,7 +90,7 @@ class _Node:
         self._handlers = {
             # The age of the cloud by its stamp, and whether it sees.
             'lidar': lambda now, data: monitor.on_lidar(now, now - data[0], data[1]),
-            'cones': monitor.on_cone_map,
+            'cone_map': monitor.on_cone_map,
             'imu': monitor.on_imu,
             'wheels': lambda now, _: monitor.on_wheels(now),
             'cmd': monitor.on_command,
@@ -150,7 +141,7 @@ class SafetyAdapter:
         if self.config.monitor_lidar:
             self.inputs['lidar'] = topics['lidar_topic']
         if self.config.monitor_perception:
-            self.inputs['cones'] = topics['cone_topic']
+            self.inputs['cone_map'] = '/lhr/track/centerline/cone_map'
         if self.config.monitor_imu:
             self.inputs['imu'] = topics['imu_topic']
         if self.config.monitor_wheels:
@@ -170,8 +161,8 @@ class SafetyAdapter:
             if rear_wheel_rates(msg.name, msg.velocity, self._rear_names) is None:
                 raise ValueError('wheel message that the EKF drops')
             return None
-        if name == 'cones':
-            return newest_cone_stamp(msg)
+        if name == 'cone_map':
+            return msg.stamp.sec + msg.stamp.nanosec * 1e-9
         if name == 'imu':
             accel, gyro = msg.linear_acceleration, msg.angular_velocity
             sample = imu_sample(msg.header.frame_id, (accel.x, accel.y, accel.z),

@@ -83,8 +83,8 @@ struct SafetyConfig
   bool monitor_wheels = true;
   // Three missed frames at 10 Hz. One late frame is normal jitter.
   double lidar_timeout_s = 0.3;
-  // The planner's cone map (the detector's, or fusion's when it runs) must
-  // keep advancing while the LiDAR feeds it. Sim v2's odom_nan_v8_r2 drove
+  // The cone map that the planner has must keep advancing while the LiDAR feeds
+  // the detector. Sim v2's odom_nan_v8_r2 drove
   // 5 s on a frozen map, then stopped where its stale path ended. Off for a
   // stack whose planner does not read the LiDAR map.
   bool monitor_perception = true;
@@ -178,10 +178,10 @@ public:
   // armed centres the geofence on the latest pose, or on the next pose if there
   // is none. One that is not armed drops the fence.
   void on_mission(double now, bool armed, bool driving = false);
-  // One planner cone map: its newest marker stamp, nullopt without cones. The
-  // stamp is when the detector built the map, which fusion keeps when it
-  // relays it, so only a new map advances it: fusion's timer republishing the
-  // same map does not.
+  // The stamp of the newest cone map that the planner has, nullopt if it has no
+  // map with a cone. The stamp is when the detector built the map, which fusion
+  // keeps when it relays it, so only a new map advances it: fusion's timer
+  // republishing the same map does not.
   void on_cone_map(double now, std::optional<double> stamp);
   void on_command(double now, double steering_angle);
   // One path of the planner, also an empty one.

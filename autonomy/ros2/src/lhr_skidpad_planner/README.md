@@ -100,6 +100,8 @@ the emergency. Then push the car back and send a reset.
   - The car drives the figure eight again in a map that drifts by 2.6 m. The
     cones arrive in each tick. The refits must keep the path and the published
     layout on the cones.
+  - The planner must publish the stamp of each cone map that it receives, also
+    of a map without a usable refit.
   - Wrong camera colors and old odometry must empty the path without an
     emergency. A car off the route must cause an emergency in each tick, also
     after it comes back. The step of `/lhr/mission/status` to OFF must clear it.
@@ -249,6 +251,14 @@ layout less than `refit_max_step_m` and `refit_max_step_deg`, at `refit_gain`.
 The detector's map averages each cone over the run, so the layout follows the
 map, not the latest scan. It shows drift and corrects it slowly. It does not find
 the car again from each scan, because that needs detections for each scan.
+
+The planner can thus drive without new cones, but it then drives on odometry
+alone, and nothing corrects the drift. `safety_node` stops the car in that case.
+For each cone map that it receives, the planner publishes the newest cone stamp
+on `/lhr/track/centerline/cone_map`, and `safety_node` trips on
+[`PERCEPTION_STALE`](../lhr_safety/README.md#checks) when the stamps stop for
+1 s. A map without a usable refit also counts. In a part of each lap too few
+cones are in range for a refit, and that is not a fault.
 
 ### Faults
 

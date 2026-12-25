@@ -29,7 +29,7 @@ gap over 0.25 s ends READY (back to OFF) and DRIVING (to EMERGENCY)
 | `CMD_INVALID` | A non-finite steering command, which the Gazebo adapter would clamp to full lock | `/lhr/vehicle/cmd` |
 | `LIDAR_STALE` | No fresh cloud for `lidar_timeout_s` (only with `monitor_lidar`). A cloud is fresh when its stamp is at most 0.5 s from the clock ([below](#an-old-cloud)) | `/lhr/lidar/points` |
 | `LIDAR_BLIND` | For `lidar_timeout_s`, each fresh cloud had fewer than 1000 returns from 0.8 m to 20 m (only with `monitor_lidar`): the window is covered, or the driver sends pieces of a frame ([below](#a-lidar-that-sees-nothing)) | `/lhr/lidar/points` |
-| `PERCEPTION_STALE` | While `DRIVING`, the planner's cone map has not advanced for `perception_timeout_s` (1.0 s) of arriving clouds (only with `monitor_perception`). The path is built from that map, so the car would drive a stale path to its end | the planner's `cone_topic`, `/lhr/lidar/points` |
+| `PERCEPTION_STALE` | While `DRIVING`, the cone map that the planner has did not advance for `perception_timeout_s` (1.0 s) of arriving clouds (only with `monitor_perception`). The path is built from that map, so the car would drive a stale path to its end | `/lhr/track/centerline/cone_map` from the planner, `/lhr/lidar/points` |
 | `PATH_STALE` | No path for `path_timeout_s` (0.6 s): the planner died or hung, and the controller still drives its last path ([below](#a-dead-planner)) | `/lhr/track/centerline` |
 | `GEOFENCE` | Further than `geofence_radius_m` from where the car armed (entered `READY`). The fence only exists while armed: a status other than `READY` or `DRIVING` drops it, and the next arming centres a new one where the car is ([#395](https://github.com/LonghornRacingElectric/lhre/issues/395)). If no pose came before the car armed, the first pose is the centre | `/lhr/vehicle/odom` |
 | `STEER_TRACKING` | The measured steering angle differs from the command by more than `steer_angle_tol_rad` for `steer_angle_window_s`, after allowing the actuator `autonomy.yml`'s rate limit and `steer_lag_s` to get there ([below](#a-steering-motor-that-is-late)); or the measured angle stops arriving, or never arrives, for `steer_angle_timeout_s`. The yaw-rate fallback below runs only with `require_steer_measurement` off | `/lhr/vehicle/cmd`, `/lhr/vehicle/steering_measured` (for the fallback, the gyro on `/lhr/imu/data` with `monitor_imu`, else `/lhr/vehicle/odom`, and the forward speed from `/lhr/vehicle/odom`) |
@@ -65,6 +65,27 @@ waits up to 0.5 s for TF adds less than that, so 1.0 s leaves margin. The
 check only runs while `DRIVING`: before that a missing map must not withhold
 the heartbeat `READY` waits for, and after the finish the car is stopped.
 Driving without ever having had a map trips at once.
+
+The planner tells this node which map it has
+([#353](https://github.com/LonghornRacingElectric/lhre/issues/353)). Before,
+this node read the cone topic itself, so it saw no fault when only the
+planner's own connection to that topic stopped. That can be the cause of
+`odom_nan_v8_r2`. Its recording cannot show whether this connection or the
+output of the fusion stopped. Now `track_builder` and `skidpad_planner` publish the newest
+stamp of each cone map that they receive on `/lhr/track/centerline/cone_map`
+([`cone_map_stamp.hpp`](../lhr_cpp/README.md#cone-map-stamp)). A stop anywhere
+from the detector to the planner thus trips here.
+
+- A planner that does not publish this topic counts as a planner without a
+  map: the car trips when it starts to drive. A new planner must thus publish
+  the topic, or its launch file must set `monitor_perception` to `false`.
+- The planner sends the stamp when it receives the map. If its timer then
+  stops, the stamps go on, and `PATH_STALE` trips.
+- A car that stands still or sees no new cone does not trip, because the
+  detector stamps a new map for each scan.
+- `READY` does not prove that perception works. A detector sends nothing before
+  it finds its first cone, so here a dead detector and an empty course look the
+  same. With a dead detector, the car trips when it starts to drive.
 
 Odometry arrives faster than the 20 Hz checks run, so a bad sample (a NaN, a
 speed spike, a step outside the fence) is held until the next check reads
@@ -385,7 +406,7 @@ Gate and fault-matrix bags hold the node's inputs only if recorded with
 them:
 
 ```bash
-RECORD_TOPICS="/lhr/lidar/points /lhr/imu/data /lhr/sensor/wheel_speeds /lhr/vehicle/cmd /lhr/vehicle/steering_measured /lhr/mission/status /lhr/track/centerline" \
+RECORD_TOPICS="/lhr/lidar/points /lhr/imu/data /lhr/sensor/wheel_speeds /lhr/vehicle/cmd /lhr/vehicle/steering_measured /lhr/mission/status /lhr/track/centerline /lhr/track/centerline/cone_map" \
   ../testing/tools/gate/run_gate.sh
 ros2 run lhr_cpp parity --adapter lhr_safety.parity:SafetyAdapter --sim-time \
   --params safety_params.yaml --bag <run>/bag --record before.json
@@ -395,11 +416,11 @@ ros2 run lhr_cpp parity --adapter lhr_safety.parity:SafetyAdapter --sim-time \
 ```
 
 `--params` holds the node's parameters for that run, from its `args.txt`:
-`cone_topic: /lhr/perception/cones_classified` for the gate stack (camera
-fusion on; skidpad keeps the default) and any `safety_*` threshold the run
-set, such as the fault matrix's `geofence` case. `/lhr/mission/reset` isn't
-an input: gated runs never publish it, and the harness refuses a bag
-without an input topic. The unit tests cover reset.
+any `safety_*` threshold the run set, such as the fault matrix's `geofence`
+case. `/lhr/mission/reset` isn't an input: gated runs never publish it, and
+the harness refuses a bag without an input topic. The unit tests cover reset.
+A bag from before #353 has no `/lhr/track/centerline/cone_map`. Set
+`monitor_perception: false` for it.
 [The 12/4 port campaign](../../../testing/2026-12-04-safety-cpp-port/README.md)
 compared this core with the Python node that it replaced, over every gate and
 fault-matrix bag.
@@ -433,9 +454,6 @@ arguments:
 - `monitor_perception` follows `perception` too: only the LiDAR detector
   stamps a fresh map each scan. Under `perception:=sim`, `sensor_sim`
   sends the cones only when it sees a new one, with their fixed stamps.
-- `cone_topic` follows the planner: `/lhr/perception/cones_classified` with
-  camera fusion, `/lhr/sensor/cones_detected` without, and
-  `skidpad_cone_topic` for the skidpad planner.
 - `monitor_imu` and `monitor_wheels` follow `estimator`: only the EKF reads
   the IMU and the wheel speeds, and the wheel speeds only exist under it.
 - `rate_hz` (20) is the check and heartbeat rate, not a threshold; the
@@ -513,10 +531,10 @@ This package's own tests:
 - The gtests `test_monitors`, `test_latch` and `test_safety_core` have the
   same cases in C++, so they also run under ASan, UBSan and TSan
   (`scripts/sanitize.sh`). `test_safety_shell` checks the shell: the node's
-  31 parameters by name, type and default and no others, that each
+  30 parameters by name, type and default and no others, that each
   threshold and flag reaches its own field of the config, the vehicle
   numbers, which topics each check subscribes to, that a sensor message which
-  the EKF drops is not fresh, the count of the LiDAR returns, cone-map and covariance decoding, the status text, and handlers through to a tick. It also steps the
+  the EKF drops is not fresh, the count of the LiDAR returns, covariance decoding, the status text, and handlers through to a tick. It also steps the
   system clock in each direction.
 - `test_safety_shell_io` runs the node itself. A peer node sends messages on
   its topics in sim time and reads what the node publishes. Each input stops
@@ -529,12 +547,16 @@ This package's own tests:
   an input or an output to the node, add it here.
 - `test_parity.py` replays three synthetic runs and compares them with
   `parity_golden.json`, recorded from the Python core before its removal
-  ([golden files](../lhr_cpp/README.md#golden-files)).
+  ([golden files](../lhr_cpp/README.md#golden-files)). A fourth run stops the
+  planner's cone map and must trip.
 
 `lhr_gazebo`'s `test_safety_launch.py` checks the launch defaults, overrides
-and types against the node, and that it watches the planner's cone topic in
-each branch (`test_skidpad_launch.py` for the
-skidpad planner's), and `lhr_mission_manager`'s
+and types against the node, and that the planner of each branch publishes its
+cone map stamp (`test_skidpad_launch.py` for the skidpad planner).
+`lhr_gazebo`'s `test_planner_map_age.py` runs each planner with this node on
+real topics. It stops the cone map for the planner only, then for all nodes,
+and the car must trip on `PERCEPTION_STALE` each time. When the map comes back,
+one reset must let the car drive again. `lhr_mission_manager`'s
 `test_state_machine.py` covers the emergency and reset transitions.
 `lhr_mission_manager`'s `test_safety_settle.py` and `lhr_gazebo`'s
 `test_safety_prearm.py` cover the heartbeat wait before READY, and

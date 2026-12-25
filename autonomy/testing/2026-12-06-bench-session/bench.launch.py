@@ -254,7 +254,6 @@ def _setup(context):
                 'monitor_imu': False,
                 'monitor_wheels': False,
                 'monitor_perception': True,
-                'cone_topic': '/lhr/sensor/cones_detected',
                 'odom_timeout_s': out_of_reach,
                 'path_timeout_s': out_of_reach,
                 'cmd_timeout_s': out_of_reach,

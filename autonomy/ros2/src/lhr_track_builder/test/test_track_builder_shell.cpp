@@ -572,6 +572,9 @@ public:
     marker_sub_ = peer_->create_subscription<MarkerArray>(
       topic("/lhr/track/centerline_markers"), 10,
       [this](const MarkerArray & msg) { markers.push_back(msg); });
+    map_sub_ = peer_->create_subscription<std_msgs::msg::Header>(
+      topic("/lhr/track/centerline/cone_map"), rclcpp::QoS(1).reliable().transient_local(),
+      [this](const std_msgs::msg::Header & msg) { maps.push_back(msg.stamp.sec); });
     executor_.add_node(peer_);
     send(latched_cones);
     shell_ = std::make_shared<TrackBuilderShell>(options());
@@ -597,6 +600,8 @@ public:
 
   std::vector<Path> paths;
   std::vector<MarkerArray> markers;
+  // The stamps (s) of the cone maps that the node says it has.
+  std::vector<std::int32_t> maps;
 
 private:
   static rclcpp::NodeOptions options()
@@ -606,7 +611,7 @@ private:
     std::vector<std::string> args{"--ros-args"};
     for (const char * name :
          {"/clock", "/lhr/sensor/cones_detected", "/lhr/vehicle/odom", "/lhr/track/centerline",
-          "/lhr/track/centerline_markers"}) {
+          "/lhr/track/centerline_markers", "/lhr/track/centerline/cone_map"}) {
       args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
     }
     result.arguments(args);
@@ -624,6 +629,7 @@ private:
   rclcpp::Publisher<Clock>::SharedPtr clock_;
   rclcpp::Subscription<Path>::SharedPtr path_sub_;
   rclcpp::Subscription<MarkerArray>::SharedPtr marker_sub_;
+  rclcpp::Subscription<std_msgs::msg::Header>::SharedPtr map_sub_;
   rclcpp::executors::SingleThreadedExecutor executor_;
 };
 
@@ -680,6 +686,39 @@ TEST_F(TrackBuilderShellTest, PublishesTheCenterlineFromTopicsOnTheTimer)
   ASSERT_EQ(io.paths.size(), 3U);
   EXPECT_EQ(io.paths[2], make_path({}, at_ms(10'510), "test_map"));
   EXPECT_EQ(io.markers.size(), 2U);
+}
+
+TEST_F(TrackBuilderShellTest, SaysWhichConeMapItHas)
+{
+  // #353: safety_node reads this, because it cannot see that the planner gets no new map.
+  const auto map_at = [](std::int32_t sec) {
+    MarkerArray map;
+    for (int i = 0; i < 3; ++i) {
+      map.markers.push_back(cone("left_cones", i, 2.0 * i, 1.75));
+      map.markers.push_back(cone("right_cones", i, 2.0 * i, -1.75));
+    }
+    for (auto & marker : map.markers) {
+      marker.header.stamp.sec = sec;
+    }
+    return map;
+  };
+  // The map from before the start counts too.
+  TrackBuilderShellIo io(map_at(5));
+  EXPECT_EQ(io.maps, (std::vector<std::int32_t>{5}));
+  Odometry car;
+  car.pose.pose.orientation.w = 1.0;
+  io.send(car);
+  // More paths from the same map are no new map.
+  for (int i = 0; i < 4; ++i) {
+    io.tick(rclcpp::Time(10, 0) + rclcpp::Duration::from_seconds(0.25 * i));
+  }
+  EXPECT_EQ(io.paths.size(), 4U);
+  EXPECT_EQ(io.maps.size(), 1U);
+  io.send(map_at(6));
+  EXPECT_EQ(io.maps, (std::vector<std::int32_t>{5, 6}));
+  // A map without cones has no stamp.
+  io.send(MarkerArray{});
+  EXPECT_EQ(io.maps.size(), 2U);
 }
 
 TEST(ConeDecoding, KeepsAddedConesInTheirNamespaces)

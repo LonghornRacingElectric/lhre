@@ -115,7 +115,7 @@ def _stack(context):
               closed_path=False, wait_for_mission=True),
         _node('lhr_mission_manager', 'mission_manager_cpp', 'mission_manager', mission=mission,
               auto_go=False, require_safety_heartbeat=True),
-        _node('lhr_safety', 'safety_node_cpp', 'safety_node', cone_topic=cone_topic,
+        _node('lhr_safety', 'safety_node_cpp', 'safety_node',
               monitor_lidar=True, monitor_imu=True, monitor_wheels=True, monitor_perception=True),
     ]
 

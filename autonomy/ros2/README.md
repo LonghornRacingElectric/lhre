@@ -700,6 +700,7 @@ The stack needs this from it:
 | `/lhr/sensor/cones_viz` | `visualization_msgs/MarkerArray` | All cones: detected = bright, unseen = dim/transparent |
 | `/lhr/sensor/fov_viz` | `visualization_msgs/MarkerArray` | Sensor FOV frustum visualization |
 | `/lhr/track/centerline` | `nav_msgs/Path` | Ordered centerline path through midpoints |
+| `/lhr/track/centerline/cone_map` | `std_msgs/Header` | Latched: the newest cone stamp of the map that the planner has. `safety_node` trips on `PERCEPTION_STALE` when it stops |
 | `/lhr/track/centerline_markers` | `visualization_msgs/MarkerArray` | Debug: green spheres + line strip |
 | `/lhr/vehicle/cmd` | `ackermann_msgs/AckermannDriveStamped` | Steering + speed command |
 | `/lhr/vehicle/odom` | `nav_msgs/Odometry` | Vehicle pose and twist — ground truth, or the EKF estimate under `estimator:=ekf` |
@@ -1277,9 +1278,8 @@ The executable is `safety_node_cpp`, and its node name is `safety_node`.
 | `rate_hz` | `20.0` | Check, heartbeat and status rate |
 | `lidar_topic` | `"/lhr/lidar/points"` | Cloud whose age and returns are checked |
 | `monitor_lidar` | `true` | Check the age and the returns of the clouds (the Gazebo launch sets it from `perception`) |
-| `cone_topic` | `"/lhr/sensor/cones_detected"` | The planner's cone map, whose newest stamp must keep advancing while driving (the Gazebo launch sets it to the planner's input) |
-| `monitor_perception` | `true` | Check the cone map advances (the Gazebo launch sets it from `perception`) |
-| `perception_timeout_s` | `1.0` | Time (s) of arriving clouds with no newer cone map that counts as stale perception |
+| `monitor_perception` | `true` | Check that the cone map of the planner advances while driving (the Gazebo launch sets it from `perception`) |
+| `perception_timeout_s` | `1.0` | Time (s) of arriving clouds with no newer cone map in the planner that counts as stale perception |
 | `imu_topic` | `"/lhr/imu/data"` | IMU whose age is checked, and whose gyro the yaw-rate fallback reads |
 | `wheel_topic` | `"/lhr/sensor/wheel_speeds"` | Wheel speeds whose age is checked |
 | `rear_wheel_names` | `["rl", "rr"]` | The names that a wheel message must have to count as fresh. Give the same names as to `ekf_node` |

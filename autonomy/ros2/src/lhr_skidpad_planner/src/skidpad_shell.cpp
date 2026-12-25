@@ -178,6 +178,8 @@ void SkidpadShell::on_mission(const std_msgs::msg::String::ConstSharedPtr & stat
 void SkidpadShell::on_cones(const visualization_msgs::msg::MarkerArray::ConstSharedPtr & message)
 {
   const auto cones = decode_cones(*message, false);
+  // Also for a map that gives no new layout. The planner then drives on the last one.
+  cone_map_stamp_.publish(*message);
   if (const auto layout = core_->cones(cones.points)) {
     if (trace_replay_lineage_ && !message->markers.empty()) {
       const auto & stamp = message->markers.front().header.stamp;

@@ -11,7 +11,6 @@ find_package(diagnostic_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
-find_package(visualization_msgs REQUIRED)
 
 # The checks, the latch and the glue between them: plain C++.
 lhr_add_core(safety_core
@@ -28,7 +27,7 @@ lhr_add_shell(safety_shell
   SOURCES src/safety_shell.cpp
   LINK lhr_cpp::publisher_watch lhr_state_estimation::ekf_inputs lhr_vehicle::vehicle
     ${ackermann_msgs_TARGETS} ${diagnostic_msgs_TARGETS} ${nav_msgs_TARGETS}
-    ${sensor_msgs_TARGETS} ${std_msgs_TARGETS} ${visualization_msgs_TARGETS})
+    ${sensor_msgs_TARGETS} ${std_msgs_TARGETS})
 
 # The same core for the Python tests and the parity harness.
 lhr_add_binding(lhr_safety_core

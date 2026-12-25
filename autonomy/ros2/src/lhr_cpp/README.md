@@ -312,6 +312,28 @@ It cannot see one wrong publisher alone. If no node on the car publishes
 `/lhr/mission/go`, a go from another computer gives no warning. The
 [car network](../lhr_jetson/README.md#the-car-network) keeps that computer out.
 
+## Cone map stamp
+
+`lhr_cpp::ConeMapStamp` (`cone_map_stamp.hpp`) tells `safety_node` which cone map
+a planner has
+([#353](https://github.com/LonghornRacingElectric/lhre/issues/353)). Each planner
+uses it:
+
+```cpp
+// A member of the shell. Link the targets of std_msgs and visualization_msgs.
+lhr_cpp::ConeMapStamp cone_map_stamp_{*this};
+
+// In the callback of the cone map, for each map.
+cone_map_stamp_.publish(*msg);
+```
+
+It publishes a `std_msgs/Header` on `/lhr/track/centerline/cone_map` with the newest
+stamp of the cones in the map. A map without cones has no stamp, so it sends nothing.
+The topic is latched, so a `safety_node` that starts late gets the last stamp.
+
+The stamp has its own topic because the header of the path is the time at which the
+planner made the path, and the run scorers read it as that.
+
 ## Component starter
 
 `lhr_cpp.component` starts a package's component in the test process, so a
@@ -534,7 +556,8 @@ colcon build --symlink-install --packages-select lhr_cpp
 colcon test --packages-select lhr_cpp && colcon test-result --verbose
 ```
 
-`test_publisher_watch.cpp` covers the second publisher warning. pytest covers the
+`test_publisher_watch.cpp` covers the second publisher warning, and
+`test_cone_map_stamp.cpp` the stamp of a planner's cone map. pytest covers the
 parity harness (on fake adapters and
 bags it writes, including timer ticks on record and sim time), the timing
 harness (on a fake clock and fake `/proc` files, so every number is exact),

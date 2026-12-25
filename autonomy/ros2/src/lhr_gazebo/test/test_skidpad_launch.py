@@ -114,15 +114,20 @@ def test_the_skidpad_track_runs_the_skidpad_mission(monkeypatch, branch, configs
 
 
 @pytest.mark.parametrize('override', [False, True])
-def test_safety_watches_the_skidpad_planner_cone_topic(monkeypatch, override):
-    # The gate stack runs safety_node; its map check reads the planner's input.
+def test_the_skidpad_planner_tells_safety_which_cone_map_it_has(monkeypatch, override):
+    # The gate stack runs safety_node.
     configs = dict(BRANCHES['gate'], track_style='skidpad')
     if override:
         configs.update(skidpad_cone_topic='/test/cones')
     context, nodes = _launch(monkeypatch, **configs)
-    planner = _params(context, nodes, 'skidpad_planner_cpp')['cone_topic']
-    assert planner == ('/test/cones' if override else TOPIC_DEFAULTS['cone_topic'])
-    assert _params(context, nodes, 'safety_node_cpp')['cone_topic'] == planner
+    planner = component.start(
+        'lhr_skidpad_planner', _params(context, nodes, 'skidpad_planner_cpp'))
+    cone_topic = '/test/cones' if override else TOPIC_DEFAULTS['cone_topic']
+    assert cone_topic in planner.subscriptions
+    safety = component.start('lhr_safety', _params(context, nodes, 'safety_node_cpp'))
+    assert cone_topic not in safety.subscriptions
+    for topics in (planner.publishers, safety.subscriptions):
+        assert '/lhr/track/centerline/cone_map' in topics
 
 
 def test_skidpad_mission_needs_the_skidpad_track(monkeypatch):
