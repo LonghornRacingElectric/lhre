@@ -1,0 +1,41 @@
+name: Cloudflare deploys
+
+# Cloudflare builds and publishes the autonomous website when a merge changes
+# it. Cloudflare reports the result to GitHub only as a check, and the GitHub
+# app in Slack does not post checks. The `environment` below makes GitHub
+# record a deployment, which the app posts in #software-review, as it does
+# for the docs site.
+#
+# GitHub starts no run for the checks of its own Actions, so CI does not
+# trigger this.
+
+on:
+  check_run:
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  autonomous-website:
+    # A commit from the merge queue keeps the name of its queue branch in the
+    # check, also after it is on main.
+    if: >-
+      github.event.check_run.app.slug == 'cloudflare-workers-and-pages' &&
+      github.event.check_run.name == 'Workers Builds: lhr-autonomous' &&
+      contains(fromJSON('["success", "failure"]'), github.event.check_run.conclusion) &&
+      (github.event.check_run.check_suite.head_branch == 'main' ||
+       startsWith(github.event.check_run.check_suite.head_branch, 'gh-readonly-queue/main/'))
+    runs-on: ubuntu-latest
+    environment:
+      name: autonomous-website
+      url: https://autonomous.lhre.org
+    steps:
+      - name: Repeat the result of the Cloudflare build
+        env:
+          CONCLUSION: ${{ github.event.check_run.conclusion }}
+          COMMIT: ${{ github.event.check_run.head_sha }}
+          BUILD_LOG: ${{ github.event.check_run.details_url }}
+        run: |
+          echo "Cloudflare build of $COMMIT: $CONCLUSION"
+          echo "Build log: $BUILD_LOG"
+          test "$CONCLUSION" = success
