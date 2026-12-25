@@ -280,7 +280,7 @@ def run_case(case, trace=False, vehicle=None):
         if step % 10 == phase[3] % 10:
             tick = stack.mission.tick(now_ns)
             mission_state = tick.state
-            stack.pursuit.mission_status(mission_state)
+            stack.pursuit.mission_status(mission_state, now_ns)
             stack.pursuit.mission_complete(tick.complete)
             stack.safety.on_mission_status(now, mission_state)
             if mission_state == 'DRIVING' and drive_start is None:

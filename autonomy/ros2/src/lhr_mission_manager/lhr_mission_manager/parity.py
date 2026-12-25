@@ -4,10 +4,10 @@ mission_manager's parity adapter: the MissionCore on the node's recorded inputs.
 ``ros2 run lhr_cpp parity --adapter lhr_mission_manager.parity:MissionAdapter
 --sim-time`` replays gate and fault-matrix bags through the MissionCore and
 compares every tick with a recording of an earlier build: the state,
-completion, the plot number, the log lines, the acceleration distance, the
-skidpad laps and, under autocross, the distance and the angle that the car
-drove, plus the notes each odometry message logs (lhr_cpp's README,
-"Parity harness"). The node subscribes to what its parameters say, so the
+completion, the brake request, the plot number, the log lines, the
+acceleration distance, the skidpad laps and, under autocross, the distance and
+the angle that the car drove, plus the notes each odometry message logs
+(lhr_cpp's README, "Parity harness"). The node subscribes to what its parameters say, so the
 adapter does too: give the run's parameters with ``--params``.
 
 /lhr/mission/go and /lhr/mission/reset are not inputs: gated runs never
@@ -77,6 +77,7 @@ class _Node:
         out = {
             'state': tick.state,
             'complete': tick.complete,
+            'hold_brake': tick.hold_brake,
             'state_num': tick.state_num,
             'notes': [(n.level, n.text) for n in tick.notes],
             # Not published, but what acceleration and skidpad complete on.

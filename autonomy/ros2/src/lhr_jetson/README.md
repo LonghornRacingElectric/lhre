@@ -169,7 +169,7 @@ skidpad for `skidpad_planner`), and each node got a `SIGKILL`. The times are fro
 | `track_builder` | `PATH_STALE` | 0.39 s to 0.45 s | 0.50 s to 0.60 s |
 | `skidpad_planner` | `PATH_STALE` | 0.51 s to 0.55 s | 0.60 s to 0.70 s |
 | `pure_pursuit` | `CMD_STALE` | 0.21 s to 0.25 s | None. The commands end at the kill |
-| `mission_manager` | `MISSION_STALE` | 0.41 s to 0.46 s | **Never. It goes up to 5 m/s** |
+| `mission_manager` | `MISSION_STALE` | 0.41 s to 0.46 s | 0.55 s |
 | `safety_node` | None. `mission_manager` misses the heartbeat | 0 s | 0.25 s to 0.35 s |
 
 In each row but `mission_manager`, the mission goes to `EMERGENCY`.
@@ -177,8 +177,9 @@ In each row but `mission_manager`, the mission goes to `EMERGENCY`.
 - **On the car, the last heartbeat is what counts.** `vehicle_interface` must brake 0.25 s after
   it, as the [simulated plant](../lhr_sim_fmu/README.md#brakes) does. At 5 m/s, the car goes
   6 m before it brakes for a dead `lidar_cone_detector`.
-- **A dead `mission_manager` is the worst case.** `pure_pursuit` does not see it. It drives on in
-  the last state that it read, and still asks for more speed. Only the heartbeat stops the car.
+- **After the death of `mission_manager`, the state stays `DRIVING`**, because nobody sends another
+  one. `pure_pursuit` stops when the last state is
+  [more than 0.6 s old](../lhr_control/README.md#a-mission-status-that-is-too-old).
 - **The launch goes on without the dead node.** `pure_pursuit` still steers while the car brakes,
   and `/lhr/safety/status` still gives the reason. A dead viewer does not stop the car.
 - **`READY` does not prove that perception runs.** `safety_node` checks the cone map only in

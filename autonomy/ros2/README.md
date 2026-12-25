@@ -710,7 +710,8 @@ The stack needs this from it:
 | `/lhr/mission/status` | `std_msgs/String` | Driverless system status (`OFF`, `READY`, `DRIVING`, `FINISHED`, `EMERGENCY`) |
 | `/lhr/mission/go` | `std_msgs/Bool` | Go signal: triggers Ready → Driving after `ready_hold_sec` in Ready. Ignored at every other time |
 | `/lhr/mission/complete` | `std_msgs/Bool` | Every tick: the mission is complete. The car brakes in Driving until it stops, then goes Finished |
-| `/lhr/mission/emergency` | `std_msgs/Bool` | Emergency stop: triggers Ready/Driving → Emergency. `safety_node` publishes it every tick while tripped. `phone_estop` does the same while the phone does not hold the car |
+| `/lhr/mission/hold_brake` | `std_msgs/Bool` | Every tick: open the shutdown circuit, so that the emergency brake holds the finished car. From the standstill after the finish until a reset ([the finish](src/lhr_mission_manager/README.md#the-finish)) |
+| `/lhr/mission/emergency` | `std_msgs/Bool` | Emergency stop: triggers Ready/Driving/Finished → Emergency. `safety_node` publishes it every tick while tripped. `phone_estop` does the same while the phone does not hold the car |
 | `/lhr/safety/heartbeat` | `std_msgs/UInt32` | Counter that advances only while every safety check passes and no trip is latched |
 | `/lhr/safety/heartbeat_raw` | `std_msgs/UInt32` | `safety_node`'s own heartbeat under `phone_estop:=true` (Gazebo). The `phone_estop` node passes it on to `/lhr/safety/heartbeat` while the phone holds the car |
 | `/lhr/safety/status` | `diagnostic_msgs/DiagnosticStatus` | Safety state: `OK` or the fault name, with code, latch and heartbeat |
@@ -938,12 +939,12 @@ stateDiagram-v2
     [*] --> OFF
     OFF --> READY: centerline path available (and safety settled)
     READY --> DRIVING: go signal or auto_go, after ready_hold_sec
-    DRIVING --> FINISHED: mission complete + vehicle stopped
+    DRIVING --> FINISHED: mission complete + emergency brake holds the stopped car
     READY --> OFF: safety heartbeat lost
     READY --> EMERGENCY: emergency signal
     DRIVING --> EMERGENCY: emergency signal, safety heartbeat lost, or 30 s standing still
     EMERGENCY --> OFF: reset signal
-    FINISHED --> [*]
+    FINISHED --> EMERGENCY: emergency signal
 ```
 
 | Transition | Trigger |
@@ -951,9 +952,10 @@ stateDiagram-v2
 | Off → Ready | Centerline path becomes available, for a mission that drives (`inspection`, `manual` and `ebs_test` stay in Off). With `require_safety_heartbeat`, the safety heartbeat must also have been steady for `safety_settle_s`, so a sensor that never comes up holds the car in Off rather than tripping it from Ready |
 | Ready → Driving | `ready_hold_sec` in Ready are over, and a go signal arrives or `auto_go` is set. A go before that is ignored |
 | Ready → Off | With `require_safety_heartbeat`: no safety heartbeat for more than 0.25 s, or the clock went back. A go on the same tick is lost |
-| Driving → Finished | Mission complete + vehicle speed < 0.5 m/s. In between, `/lhr/mission/complete` is true and the controller brakes |
+| Driving → Finished | Mission complete. The controller brakes while `/lhr/mission/complete` is true. After 3 s below 0.5 m/s, `/lhr/mission/hold_brake` asks for the emergency brake. Finished follows after 0.5 s below 0.1 m/s ([the limits](src/lhr_mission_manager/README.md#why-these-limits)) |
 | Ready → Emergency | Emergency signal received (straight there, without a tick of Driving) |
 | Driving → Emergency | Emergency signal received. With `require_safety_heartbeat`, also a safety heartbeat lost as above, so a dead `safety_node` ends the drive ([why](src/lhr_mission_manager/README.md#lost-safety-heartbeat)). Also 30 s with no motion, so a path that comes back late does not start the car ([why](src/lhr_mission_manager/README.md#standstill-in-driving)) |
+| Finished → Emergency | Emergency signal received. The emergency brake stays on. A lost safety heartbeat changes nothing here |
 | Emergency → Off | Reset signal received |
 
 An emergency that arrives while Off is dropped, and a reset only counts in
@@ -967,7 +969,9 @@ Mission completion triggers:
 - **acceleration**: odometry says the car has gone 75.30 m along the heading it had when it first began Driving in this launch (the course is fixed, so re-arming after an emergency mid-course keeps the same finish). The staged nose is 0.30 m behind the start line and the finish is 75 m past it, so that's the moment the nose crosses the finish, whatever the overhang
 - **inspection, ebs_test, manual**: none, because they never start ([why](src/lhr_mission_manager/README.md#missions-that-do-not-drive))
 
-The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/mission/complete`. It sends drive commands only while status is `DRIVING` and the mission is not complete; otherwise it commands speed 0. It also commands speed 0 for the [first 3 s of `DRIVING`](src/lhr_control/README.md#the-first-3-s-of-driving), because the rules want a car that stands still then. A stop [holds the last steering angle](src/lhr_control/README.md#steering-while-the-car-stops). Finished means stopped, so the braking after the finish happens in Driving. With no mission manager it drives freely, but only while `wait_for_mission` is false (the node default); both demo launches and `run_control.sh` set it true, so there the car stays stopped until the manager says `DRIVING`.
+The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/mission/complete`. It sends drive commands only while status is `DRIVING` and the mission is not complete; otherwise it commands speed 0. It also commands speed 0 for the [first 3 s of `DRIVING`](src/lhr_control/README.md#the-first-3-s-of-driving), because the rules want a car that stands still then. A stop [holds the last steering angle](src/lhr_control/README.md#steering-while-the-car-stops). Finished means that the emergency brake holds the car, so the braking after the finish happens in Driving. With no mission manager it drives freely, but only while `wait_for_mission` is false (the node default); both demo launches and `run_control.sh` set it true, so there the car stays stopped until the manager says `DRIVING`.
+
+The control node also commands speed 0 when the last status is [more than 0.6 s old](src/lhr_control/README.md#a-mission-status-that-is-too-old), because the mission manager is then dead or cut off.
 
 #### Sending commands (manual go/emergency/reset)
 
@@ -1292,6 +1296,7 @@ The executable is `safety_node_cpp`, and its node name is `safety_node`.
 | `max_speed_factor` | `1.5` | Speed above this multiple of `autonomy.yml`'s top speed counts as diverged |
 | `geofence_radius_m` | `300.0` | Distance (m) from where the car armed (entered Ready) that trips the geofence. The fence only exists while armed, so a disarm drops it. Holds every legal sim course (see [lhr_safety](src/lhr_safety/README.md)) |
 | `steering_measured_topic` | `"/lhr/vehicle/steering_measured"` | Measured steering angle (`sensor_msgs/JointState`, one joint) |
+| `steer_lag_s` | `0.1` | How late (s) the steering motor may follow the command. 0 allows no delay ([why](src/lhr_safety/README.md#a-steering-motor-that-is-late)) |
 | `steer_angle_tol_rad` | `0.035` | Measured-vs-commanded steering error (rad) that counts, after the actuator's rate limit |
 | `steer_angle_window_s` | `0.2` | How long (s) that error must last before it trips |
 | `steer_angle_timeout_s` | `0.25` | Measured-angle age (s) that trips, counted from startup until the first one |

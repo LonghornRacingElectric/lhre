@@ -40,6 +40,8 @@ if(BUILD_TESTING)
   lhr_add_gtest(test_measured_speed SOURCES test/test_measured_speed.cpp LINK pursuit_core)
   lhr_add_gtest(test_start_hold SOURCES test/test_start_hold.cpp LINK pursuit_core)
   lhr_add_gtest(test_path_gap SOURCES test/test_path_gap.cpp LINK pursuit_core)
+  lhr_add_gtest(
+    test_mission_timeout SOURCES test/test_mission_timeout.cpp LINK pursuit_core)
   lhr_add_gtest(test_pursuit_shell SOURCES test/test_pursuit_shell.cpp
     LINK pursuit_shell ${rosgraph_msgs_TARGETS})
   find_package(ament_cmake_pytest REQUIRED)

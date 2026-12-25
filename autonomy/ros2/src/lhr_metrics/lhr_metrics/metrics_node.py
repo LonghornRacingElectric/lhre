@@ -271,8 +271,8 @@ class MetricsNode(Node):
         self._mission_state = msg.data
         if self.finished:
             return
-        # FINISHED is terminal in the mission manager, so it ends the
-        # run even on a mission with no lap, such as acceleration.
+        # The run is over at FINISHED, also on a mission with no lap, such
+        # as acceleration. An EMERGENCY after it does not change the outcome.
         if msg.data == 'FINISHED':
             if self._run_params['mission'] == 'autocross' and not self._lap_completed:
                 self.finish('invalid_completion')

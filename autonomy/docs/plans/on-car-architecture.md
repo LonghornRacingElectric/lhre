@@ -76,6 +76,7 @@ flowchart LR
     mm -- "/lhr/mission/status" --> pp
     lon -- "/lhr/vehicle/cmd<br>steer · signed torque" --> vif
     safe -- "heartbeat, mode" --> vif
+    mm -- "/lhr/mission/hold_brake" --> vif
     ops -- "status frames" --> vif
     vif <--> dcan
     dcan <--> steer
@@ -149,6 +150,17 @@ and a car that stands still in DRIVING for 30 s goes to EMERGENCY
 
 Power loss or a de-energized chain removes torque enable and opens the front
 line valve, so the spring-preloaded pedal applies the front brakes.
+
+The stack also opens the chain at the end of a good run. The rules want a car in
+FINISHED that its emergency brake holds (DO.1.1.1). `mission_manager` sends
+`true` on `/lhr/mission/hold_brake` when the finished car stands still, and goes
+to FINISHED after that. `vehicle_interface` must then open the chain, keep it
+open until the state is OFF, and not report it as an emergency
+([the finish](../../ros2/src/lhr_mission_manager/README.md#the-finish)). Which
+output opens the chain is open
+([#446](https://github.com/LonghornRacingElectric/lhre/issues/446),
+[#660](https://github.com/LonghornRacingElectric/lhre/issues/660)). It must not
+be the BEVO relay: that one is the remote stop, and it would read as an emergency.
 
 ## Open decisions this picture depends on
 

@@ -24,8 +24,9 @@ health. watch_run.py ends a run soon after metrics invalidates its lap, so
 such a run has no stop to score: stops is n/a, and the run fails on the
 invalidation. FMU pose lag comes from fmu_pose's per-frame records on
 /lhr/sim/fmu_pose_lag in the bag, or from its once-a-second log lines when
-an older bag lacks them; a run on another plant has none to score. Events
-listed in <out>/waived.txt are named in the summary, not scored.
+an older bag lacks them; a run on another plant has none to score. sim_fmu's
+spring brake has to come on once, at the end of the run, and hold the car.
+Events listed in <out>/waived.txt are named in the summary, not scored.
 """
 
 import csv
@@ -40,6 +41,7 @@ from lhr_metrics.bag_time import on_sim_time
 from lhr_metrics.reference import imported_reference, paired_centerline, world_geometry
 from lhr_metrics.reference_lap import reference_lap
 from lhr_metrics.skidpad import SkidpadTruthLaps
+from lhr_sim_fmu.brakes import FINISH_REASON
 from lhr_sim_fmu.stuck_tilt import StuckTilt
 from lhr_trackgen.extreme_autocross import SCENARIOS
 from lhr_trackgen.publish_cones import ACCEL_LENGTH_M, ACCEL_STAGING_M
@@ -56,6 +58,8 @@ MAX_POSE_LAG_S = 0.1  # rendered sensor pose behind the FMU state
 POSE_LAG_TOPIC = '/lhr/sim/fmu_pose_lag'
 # sim_fmu's latched count of body tilts held at standstill (lhr_sim_fmu README).
 STUCK_TILT_TOPIC = '/lhr/sim/stuck_tilt'
+# sim_fmu's record of each time its spring brake comes on or is released.
+EBS_TOPIC = '/lhr/sim/ebs'
 JOINTS_TOPIC = '/lhr/vehicle/joint_states'
 POSE_LAG_LINE = re.compile(
     r'FMU pose lag sensor=(\S+) samples=(\d+) .*max_s=([\d.]+) .*unmatched=(\d+)')
@@ -70,14 +74,14 @@ MOVED = 0.5  # m/s: rolling again after the stop fails the run
 # staged 0.30 m behind (DD.4.2.2); base_link travels the same distance.
 ACCEL_FINISH_M = ACCEL_LENGTH_M + ACCEL_STAGING_M
 
-CHECKS = ['completes', 'stops', 'off_course', 'cones', 'cte', 'ekf', 'lap_time', 'health',
+CHECKS = ['completes', 'stops', 'brake', 'off_course', 'cones', 'cte', 'ekf', 'lap_time', 'health',
           'pose_lag', 'stuck_tilt']
 FIELDS = (['id', 'kind', 'event', 'track_style', 'seed', 'outcome', 'lap_time_s',
            'reference_lap_s', 'baseline_lap_s', 'lap_reference', 'lap_ratio', 'max_cte',
            'off_track_count', 'cones_hit', 'max_pos_error',
            'stop_dist_m', 'stop_time_s', 'max_v_after_stop', 'truth_finish_s',
            'mission_finish_s', 'finish_gap_m', 'finished', 'finished_after_s', 'emergency',
-           'tripped',
+           'tripped', 'ebs', 'ebs_at_finish',
            'early_exits', 'end', 'sim_s', 'wall_s', 'max_pose_lag_s', 'pose_lag_frames',
            'pose_lag_unmatched', 'pose_lag_source', 'stuck_tilt_episodes', 'stuck_tilt_max_deg',
            'stuck_tilt_source', 'invalid_reason'] + CHECKS + ['passed'])
@@ -335,6 +339,24 @@ def stuck_tilt(topics, plant):
     return {'stuck_tilt_source': 'n/a'}
 
 
+def finish_brake(topics, plant):
+    """Return the spring brake's records, and whether the only one is the hold at the finish."""
+    if plant not in (None, 'fmu'):
+        return {'ebs': 'n/a'}
+    names = ('/clock', EBS_TOPIC, '/lhr/mission/complete', '/lhr/mission/status')
+    topics = on_sim_time({name: topics[name] for name in names if name in topics})
+    records = [(t, json.loads(m.data)) for t, m in topics.get(EBS_TOPIC, [])]
+    complete = first_true(topics.get('/lhr/mission/complete', []))
+    finished = next((t for t, m in topics.get('/lhr/mission/status', [])
+                     if m.data == 'FINISHED'), None)
+    at_finish = False
+    if len(records) == 1 and complete is not None and finished is not None:
+        t, record = records[0]
+        at_finish = record['reason'] == FINISH_REASON and complete <= t <= finished
+    return {'ebs': '; '.join(f'{r["reason"] or "released"} at {t:.2f} s' for t, r in records),
+            'ebs_at_finish': at_finish}
+
+
 def number(value):
     try:
         return float(value)
@@ -388,6 +410,7 @@ def score(run_dir, run_id):
     plant = launch_plant(run_dir)
     row.update(pose_lag(topics.get(POSE_LAG_TOPIC), os.path.join(run_dir, 'launch.log'), plant))
     row.update(stuck_tilt(topics, plant))
+    row.update(finish_brake(topics, plant))
     row['early_exits'] = ';'.join(early_exits(os.path.join(run_dir, 'launch.log')))
     row.update(run_end(os.path.join(run_dir, 'end.txt')))
     return row
@@ -409,6 +432,11 @@ def judge(row, baselines):
         'stops': None if row['outcome'] == 'invalid_lap' else (
             stop is not None and stop <= STOP_LIMIT_M[event] and bool(row.get('finished'))
             and v_after is not None and v_after <= MOVED),
+        # The brake holds a finished car before the mission says FINISHED
+        # (DO.1.1.1). A record before that is a trip. An invalid lap ends
+        # before the finish, so it has no brake to score either.
+        'brake': row.get('ebs', 'n/a') == 'n/a' or (
+            None if row['outcome'] == 'invalid_lap' else bool(row.get('ebs_at_finish'))),
         'off_course': row.get('off_track_count') == '0',
         'cones': row.get('cones_hit') == '0',
         'cte': cte is not None and cte <= MAX_CTE_M,
@@ -479,9 +507,9 @@ def main(out):
              f'{passed} of {len(gate)} runs pass'
              + (f', {", ".join(w.split(":")[0] for w in waived)} waived' if waived else ''),
              '',
-             '| Run | Outcome | Stop after finish | Off course | Cones | Max CTE | '
+             '| Run | Outcome | Stop after finish | Brake | Off course | Cones | Max CTE | '
              'Max EKF error | Lap / reference | Health | Max pose lag | Stuck tilt | Pass |',
-             '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
+             '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
     for r in gate:
         stop = ('n/a' if r['stops'] == 'n/a' else f'{r["stop_dist_m"]} m'
                 if r.get('stop_dist_m') else 'never stopped')
@@ -495,6 +523,7 @@ def main(out):
                     if r.get('stuck_tilt_episodes') else '0'))
         lines.append(
             f'| {r["id"]} | {r["outcome"]} | {stop} ({r["stops"]}) | '
+            f'{r.get("ebs", "n/a") or "never on"} ({r["brake"]}) | '
             f'{r.get("off_track_count", "")} ({r["off_course"]}) | '
             f'{r.get("cones_hit", "")} ({r["cones"]}) | {r.get("max_cte", "")} ({r["cte"]}) | '
             f'{r.get("max_pos_error", "")} ({r["ekf"]}) | {ratio} ({r["lap_time"]}) | '
@@ -563,6 +592,7 @@ def main(out):
                 r.get('end') == 'hung' and f'sim clock stopped at {r["sim_s"]} s',
                 number(r.get('pose_lag_unmatched'))
                 and f'{r["pose_lag_unmatched"]} sensor frames matched no FMU pose',
+                r['brake'] == 'FAIL' and f'spring brake: {r["ebs"] or "never on"}',
                 r['pose_lag'] == 'FAIL' and r.get('pose_lag_source') == ''
                 and 'no FMU pose-lag records or log lines',
                 r.get('stuck_tilt_episodes') and (
