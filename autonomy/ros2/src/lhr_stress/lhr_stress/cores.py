@@ -73,7 +73,7 @@ class Stack:
         self.pursuit = PursuitCore(PursuitConfig(**{
             **PURSUIT, 'max_steer': vehicle.max_steer_rad, 'wheelbase': vehicle.wheelbase_m,
             'closed_path': False, 'wait_for_mission': True}))
-        # x, y and the four numbers of the quaternion. #617 may add the speed.
+        # x, y and the four numbers of the quaternion. Versions before #663 take no speed.
         self._pursuit_extra = arguments(PursuitCore.odom) - 6
         self.mission = MissionCore(MissionConfig(
             mission=mission, require_safety_heartbeat=True, **MISSION))
@@ -81,7 +81,7 @@ class Stack:
             wheelbase_m=vehicle.wheelbase_m, max_speed_mps=vehicle.max_speed_mps,
             max_steer_rate_rad_s=vehicle.max_steer_rate_rad_s,
             max_steer_rad=vehicle.max_steer_rad), 0.0)
-        # #614 gives the safety node the path, to see that the planner still runs.
+        # The safety node sees from the path that the planner runs. Versions before #664 do not.
         self._safety_path = getattr(self.safety.monitor, 'on_path', lambda now: None)
         ekf = EkfConfig()
         ekf.wheel_radius = vehicle.wheel_radius_m
