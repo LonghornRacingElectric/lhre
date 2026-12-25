@@ -234,7 +234,7 @@ xcodebuild test -project PhoneEstop.xcodeproj -scheme PhoneEstop \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
 ```
 
-`<python>` is a Python with `cryptography`. The logic tests compare the bytes
+`<python>` is a Python with `cryptography` and `pytest`. The logic tests compare the bytes
 with the fixed vectors, play random events against a second set of rules, and
 run the same events through `phone.py`. The UI tests play the operator in the
 simulator, and check on each screen that nothing overlaps or leaves the screen.

@@ -26,7 +26,7 @@ final class IntentTests: AppTestCase {
         let isConfirmed = try await runStop("in the background")
         XCTAssert(isConfirmed)
         XCTAssertNotEqual(app.state, .runningForeground, "the intent opened the app")
-        XCTAssertEqual(kinds.last, .stop)
+        expectOnlyStop()
     }
 
     func testWithTheAppNotRunning() async throws {
@@ -34,7 +34,7 @@ final class IntentTests: AppTestCase {
         let isConfirmed = try await runStop("not running")
         XCTAssert(isConfirmed)
         XCTAssertNotEqual(app.state, .runningForeground, "the intent opened the app")
-        XCTAssertEqual(kinds.last, .stop)
+        expectOnlyStop()
     }
 
     /// The intent tells the operator, and the app goes on with the Stop.
@@ -47,6 +47,13 @@ final class IntentTests: AppTestCase {
         let state = bevo.change { $0.stopCar(.linkLost); return $0.epoch }
         sleep(1)
         XCTAssertGreaterThan(bevo.change { $0.epoch }, state, "no STOP after the intent")
+    }
+
+    /// The intent sends a STOP. After BEVO confirms it, the app can ask for the state
+    /// until iOS suspends it.
+    private func expectOnlyStop(line: UInt = #line) {
+        let sent = kinds.drop { $0 != .stop }
+        XCTAssert(sent == [.stop] || sent == [.stop, .hello], "\(kinds)", line: line)
     }
 
     private func runStop(_ name: String) async throws -> Bool {
