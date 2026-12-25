@@ -10,7 +10,7 @@ from ament_index_python.packages import get_package_prefix
 from diagnostic_msgs.msg import DiagnosticStatus, KeyValue
 import domain_coordinator
 from geometry_msgs.msg import PoseStamped
-from lhr_mission_manager.mission_command import decide, EARLY_GO, PERIOD_S
+from lhr_mission_manager.mission_command import decide, EARLY_GO, main, PERIOD_S
 import nav_msgs.msg
 import pytest
 import rclpy
@@ -32,7 +32,8 @@ class Listeners:
         for node in self.nodes:
             for command, got in self.got.items():
                 node.create_subscription(
-                    Bool, f'/lhr/mission/{command}', lambda msg, got=got: got.append(msg.data), 10)
+                    String if command == 'select' else Bool, f'/lhr/mission/{command}',
+                    lambda msg, got=got: got.append(msg.data), 10)
         first = self.nodes[0]
         first.create_subscription(
             String, '/lhr/mission/status', lambda msg: setattr(self, 'state', msg.data), 10)
@@ -89,10 +90,11 @@ def start_manager():
         manager.wait()
 
 
-def command(name, timeout=30):
+def command(name, timeout=30, mission='skidpad'):
     """Start a command. On a busy computer, the nodes can need seconds to find each other."""
     return subprocess.Popen(
-        [PROGRAMS / 'mission_command', name, '--timeout', str(timeout)],
+        [PROGRAMS / 'mission_command', name, *([mission] if name == 'select' else []),
+         '--timeout', str(timeout)],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
 
@@ -117,10 +119,19 @@ def test_a_run_with_each_command(listeners, start_manager):
     assert finish(command('emergency'))[0] == 0
     code, out, err = finish(command('reset'))
     assert code == 0, err
-    assert re.fullmatch(
-        'reset: the mission is in (OFF|READY), safety_node: no status\n', out), out
-    # A reset must not start the car, and a go counts only in READY.
-    listeners.wait(lambda: listeners.state == 'READY')
+    assert out == 'reset: the mission is in OFF, safety_node: no status\n'
+    # A reset ends the selection. The same mission can run again.
+    for mission in ('autocross', 'skidpad'):
+        code, out, err = finish(command('select', mission=mission))
+        assert code == 0, err
+        assert re.fullmatch(
+            f'select: {mission} is selected, the mission is in (OFF|READY)\n', out), out
+        # A selection must not start the car, and a go counts only in READY.
+        listeners.wait(lambda: listeners.state == 'READY')
+        assert finish(command('select')) == (
+            1, '', 'select: no effect, because the mission is in READY and not OFF\n')
+        assert finish(command('emergency'))[0] == 0
+        assert finish(command('reset'))[0] == 0
 
 
 def test_a_go_in_the_ready_hold_is_not_repeated(listeners, start_manager):
@@ -160,6 +171,12 @@ def test_go_is_not_sent_outside_ready(listeners, state):
     assert listeners.got['go'] == []
 
 
+@pytest.mark.parametrize('arguments', [['select'], ['go', 'skidpad'], ['select', 'endurance']])
+def test_only_a_selection_has_a_mission(arguments):
+    with pytest.raises(SystemExit):
+        main(arguments)
+
+
 @pytest.mark.parametrize('name', sorted(PERIOD_S))
 def test_no_manager_is_a_failure(listeners, name):
     code, out, err = finish(command(name, timeout=1))
@@ -194,7 +211,10 @@ def test_what_each_command_does_in_each_state():
     assert [decide('emergency', state) for state in (None, *STATES)] == ['send'] * 5 + ['done']
     assert [decide('go', state) for state in STATES] == [
         'refused', 'send', 'done', 'refused', 'refused']
-    assert [decide('reset', state) for state in STATES] == ['done'] * 4 + ['send']
+    assert [decide('reset', state) for state in STATES] == ['done'] * 3 + ['send'] * 2
+    assert [decide('select', state) for state in STATES] == ['send'] + ['refused'] * 4
+    # The path can come back before this tool reads the answer.
+    assert [decide('select', state, selected=True) for state in STATES] == ['done'] * 5
     assert [decide('reset', state, latched=True) for state in STATES] == ['send'] * 5
 
 
@@ -203,5 +223,6 @@ def test_the_docs_give_no_command_that_can_miss_the_manager():
     for page in AUTONOMY.rglob('*.md'):
         text = page.read_text(encoding='utf-8')
         commands += re.findall(r'mission_command (\w+)', text)
-        assert not re.search(r'ros2 topic pub .*/lhr/mission/(go|emergency|reset)', text), page
+        assert not re.search(
+            r'ros2 topic pub .*/lhr/mission/(go|emergency|reset|select)', text), page
     assert set(commands) == set(PERIOD_S)

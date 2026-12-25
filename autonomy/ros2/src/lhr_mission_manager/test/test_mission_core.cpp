@@ -28,6 +28,7 @@ constexpr std::int64_t kTick = kS / 10;
 const std::int64_t kStill = std::llround(kFinishStillS * kS);
 const std::int64_t kHeld = std::llround(kHeldS * kS);
 const std::int64_t kStand = std::llround(kStandstillS * kS);
+const std::int64_t kPlannerChange = std::llround(kPlannerChangeS * kS);
 
 MissionCore make(std::string mission = "autocross", double ready_hold_sec = 0.0)
 {
@@ -78,6 +79,15 @@ std::int64_t wait_for_the_end(MissionCore & core, std::int64_t now_ns = 0)
   return now_ns;
 }
 
+// A person turns the selector away and back, as each new run needs. It is long enough before
+// now_ns that a path counts at once.
+void select_again(
+  MissionCore & core, const std::string & mission = "autocross", std::int64_t now_ns = 0)
+{
+  core.on_select("", now_ns - kPlannerChange);
+  core.on_select(mission, now_ns - kPlannerChange);
+}
+
 using Texts = std::vector<std::pair<Note::Level, std::string>>;
 
 Texts texts(const std::vector<Note> & notes)
@@ -113,6 +123,7 @@ TEST(StateMachine, RunAfterResetIsNotStoppedByTheOldEmergency)
   mm.tick(0);
   EXPECT_EQ(mm.state(), State::OFF);
   mm.on_emergency(true);
+  select_again(mm);
   drive(mm);
   mm.tick(0);
   EXPECT_EQ(mm.state(), State::DRIVING);
@@ -137,6 +148,7 @@ TEST(StateMachine, SupervisorStillTrippedAfterResetTripsReadyAgain)
   mm.tick(0);
   mm.on_reset(true);
   mm.tick(0);
+  select_again(mm);
   mm.on_centerline(1);
   mm.tick(0);
   ASSERT_EQ(mm.state(), State::READY);
@@ -145,7 +157,7 @@ TEST(StateMachine, SupervisorStillTrippedAfterResetTripsReadyAgain)
   EXPECT_EQ(mm.state(), State::EMERGENCY);
 }
 
-TEST(StateMachine, ResetOutsideEmergencyIsIgnored)
+TEST(StateMachine, AResetInDrivingIsIgnored)
 {
   MissionCore mm = make();
   drive(mm);
@@ -244,6 +256,7 @@ TEST(StateMachine, ASecondGoDoesNotStartTheCarAfterAReset)
   mm.on_reset(true);
   mm.tick(0);
   ASSERT_EQ(mm.state(), State::OFF);
+  select_again(mm);
   wait_for_go(mm);
 }
 
@@ -258,6 +271,7 @@ TEST(StateMachine, AGoThatMeetsAnEmergencyDoesNotStartTheCarAfterAReset)
   mm.on_reset(true);
   mm.tick(0);
   ASSERT_EQ(mm.state(), State::OFF);
+  select_again(mm);
   wait_for_go(mm);
 }
 
@@ -364,6 +378,7 @@ TEST(StateMachine, ARestartNeedsItsOwnHoldAndReset)
   mm.tick(10 * kS);
   mm.on_reset(true);
   ASSERT_EQ(mm.tick(11 * kS).state, State::OFF);
+  select_again(mm, "autocross", 12 * kS);
   // The first start used its go. The new hold starts at 12 s.
   mm.on_centerline(1);
   mm.tick(12 * kS);
@@ -534,7 +549,7 @@ TEST(MissionComplete, AutocrossLapBrakesBeforeFinished)
   EXPECT_EQ(mm.state(), State::FINISHED);
 }
 
-TEST(MissionComplete, AccelerationFinishStaysPutAfterAnEmergencyRestart)
+TEST(MissionComplete, AccelerationAfterATripHasItsFinishFromTheNewStart)
 {
   MissionCore mm = make("acceleration");
   odom(mm, -2.0, 0.0);
@@ -545,13 +560,16 @@ TEST(MissionComplete, AccelerationFinishStaysPutAfterAnEmergencyRestart)
   mm.on_reset(true);
   mm.tick(0);
   ASSERT_EQ(mm.state(), State::OFF);
-  drive(mm);  // re-armed with the car stopped mid-course
-  odom(mm, -2.0 + kAccelFinishM - 0.1, 0.0, 0.0, 10.0);
+  // The crew takes the car back to the start. The odometry drifts on the way.
+  odom(mm, 1.0, 0.5);
+  select_again(mm, "acceleration");
+  drive(mm);
+  odom(mm, 1.0 + kAccelFinishM - 0.1, 0.5, 0.0, 10.0);
   mm.tick(0);
   EXPECT_FALSE(mm.complete());
-  odom(mm, -2.0 + kAccelFinishM + 0.1, 0.0, 0.0, 10.0);
+  odom(mm, 1.0 + kAccelFinishM + 0.1, 0.5, 0.0, 10.0);
   mm.tick(0);
-  EXPECT_TRUE(mm.complete());  // the physical finish, not 75 m past x = 40
+  EXPECT_TRUE(mm.complete());
 }
 
 TEST(MissionComplete, ResetClearsCompletion)
@@ -585,7 +603,7 @@ TEST(MissionComplete, EbsTestManualAndInspectionNeverDriveOrComplete)
   }
 }
 
-TEST(MissionComplete, OnlyAnEmergencyLeavesFinished)
+TEST(MissionComplete, FinishedWaitsForAnEmergencyOrAReset)
 {
   MissionCore mm = make("autocross");
   drive(mm);
@@ -596,8 +614,9 @@ TEST(MissionComplete, OnlyAnEmergencyLeavesFinished)
   // presses the wrong buttons.
   for (std::int64_t t = end; t <= end + 600 * kS; t += kTick) {
     mm.on_emergency(false);
-    mm.on_reset(true);
+    mm.on_reset(false);
     mm.on_go(true);
+    mm.on_select(t / kTick % 2 == 0 ? "skidpad" : "autocross", t);
     mm.on_centerline(t / kTick % 2 == 0 ? 0 : 1);
     odom(mm, 14.0, 9.0, 1.2, t / kTick % 3 == 0 ? std::nan("") : 1.0);
     const Tick tick = mm.tick(t);
@@ -709,6 +728,259 @@ TEST(MissionComplete, AccelerationStartsFromTheFirstFinitePose)
   odom(mm, 3.0 + kAccelFinishM, 0.0, 0.0, 20.0);
   mm.tick(0);
   EXPECT_TRUE(mm.complete());
+}
+
+// ----- The selection of the mission (#653) -----
+
+constexpr auto kInfo = Note::Level::INFO;
+
+// An autocross run in FINISHED at the returned time.
+std::int64_t finish_autocross(MissionCore & mm)
+{
+  odom(mm, 0.0, 0.0);
+  drive(mm);
+  autocross(mm);
+  odom(mm, 14.0, 9.0, 1.2, 0.0);
+  const std::int64_t end = wait_for_the_end(mm);
+  EXPECT_EQ(mm.state(), State::FINISHED);
+  return end;
+}
+
+TEST(Selection, NoMissionStaysInOffAndSaysSoOnce)
+{
+  MissionCore mm = make("");
+  EXPECT_EQ(mm.mission(), "");
+  mm.on_centerline(1);
+  EXPECT_EQ(texts(mm.tick(0).notes), (Texts{{kInfo, "No mission is selected: staying in OFF"}}));
+  for (std::int64_t t = kTick; t < 100 * kS; t += kTick) {
+    mm.on_go(true);
+    const Tick tick = mm.tick(t);
+    ASSERT_EQ(tick.state, State::OFF);
+    ASSERT_TRUE(tick.notes.empty());
+  }
+}
+
+TEST(Selection, InOffItCountsAndTheCarStillNeedsAGo)
+{
+  MissionConfig config;
+  config.mission = "";
+  config.ready_hold_sec = 5.0;
+  MissionCore mm(config);
+  EXPECT_EQ(texts(mm.on_select("skidpad", kS)), (Texts{{kInfo, "Selected \"skidpad\""}}));
+  EXPECT_EQ(mm.mission(), "skidpad");
+  // The selection alone does not leave OFF. The planner has to send a path.
+  EXPECT_EQ(mm.tick(10 * kS).state, State::OFF);
+  mm.on_centerline(1);
+  EXPECT_EQ(mm.tick(10 * kS).state, State::READY);
+  EXPECT_EQ(mm.tick(1000 * kS).state, State::READY);
+  mm.on_go(true);
+  EXPECT_EQ(mm.tick(1000 * kS).state, State::DRIVING);
+}
+
+TEST(Selection, OutsideOffItDoesNothingAndTheLogSaysSo)
+{
+  const auto refused = [](MissionCore & mm, const std::string & state) {
+    const State before = mm.state();
+    EXPECT_EQ(
+      texts(mm.on_select("skidpad", 0)),
+      (Texts{
+        {kInfo, "Ignored the selection of \"skidpad\" in " + state + ": it counts only in OFF"}}));
+    EXPECT_EQ(mm.state(), before);
+    EXPECT_EQ(mm.mission(), "autocross") << state;
+  };
+  MissionCore ready = make("autocross", 5.0);
+  ready.on_centerline(1);
+  ready.tick(0);
+  refused(ready, "READY");
+  MissionCore driving = make();
+  drive(driving);
+  refused(driving, "DRIVING");
+  // It must not count later either.
+  driving.on_emergency(true);
+  driving.tick(0);
+  driving.on_reset(true);
+  EXPECT_EQ(driving.tick(0).state, State::OFF);
+  EXPECT_EQ(driving.mission(), "");
+  EXPECT_TRUE(driving.on_select("skidpad", 0).empty());
+  EXPECT_EQ(driving.mission(), "");
+  MissionCore finished = make();
+  finish_autocross(finished);
+  refused(finished, "FINISHED");
+  EXPECT_TRUE(finished.hold_brake());
+  finished.on_emergency(true);
+  finished.tick(0);
+  finished.on_select("autocross", 0);
+  refused(finished, "EMERGENCY");
+  EXPECT_TRUE(finished.hold_brake());
+}
+
+TEST(Selection, ASelectorThatRepeatsItsPositionSelectsOnce)
+{
+  MissionCore mm = make("");
+  EXPECT_EQ(mm.on_select("autocross", 0).size(), 1U);
+  for (std::int64_t t = kTick; t <= kPlannerChange; t += kTick) {
+    EXPECT_TRUE(mm.on_select("autocross", t).empty());
+    mm.on_centerline(1);
+    mm.tick(t);
+  }
+  // The repeats did not start the wait again.
+  EXPECT_EQ(mm.state(), State::READY);
+}
+
+TEST(Selection, AnUnknownNameSelectsNoMission)
+{
+  MissionCore mm = make("autocross");
+  EXPECT_EQ(
+    texts(mm.on_select("Skidpad", 0)),
+    (Texts{{Note::Level::ERROR, "Unknown mission \"Skidpad\": no mission is selected"}}));
+  EXPECT_EQ(mm.mission(), "");
+  mm.on_centerline(1);
+  EXPECT_EQ(mm.tick(10 * kS).state, State::OFF);
+}
+
+TEST(Selection, APathOfTheOldPlannerDoesNotCount)
+{
+  MissionCore mm = make("");
+  mm.on_centerline(1);
+  mm.on_select("skidpad", 10 * kS);
+  EXPECT_FALSE(mm.path_available());
+  // The old planner sends until it hears the selection.
+  mm.on_centerline(1);
+  EXPECT_EQ(mm.tick(10 * kS + kPlannerChange - 1).state, State::OFF);
+  EXPECT_EQ(mm.tick(10 * kS + kPlannerChange).state, State::OFF);
+  mm.on_centerline(1);
+  EXPECT_EQ(mm.tick(10 * kS + kPlannerChange).state, State::READY);
+}
+
+TEST(Selection, AMissionFromTheStartNeedsNoWait)
+{
+  MissionCore mm = make("autocross");
+  mm.on_centerline(1);
+  EXPECT_EQ(mm.tick(0).state, State::READY);
+}
+
+TEST(Selection, OnlyAResetInFinishedReleasesTheBrakeAndOnlyASelectionStartsTheNextRun)
+{
+  MissionCore mm = make("autocross");
+  const std::int64_t end = finish_autocross(mm);
+  mm.on_select("skidpad", end);
+  mm.on_go(true);
+  Tick tick = mm.tick(end + kTick);
+  ASSERT_EQ(tick.state, State::FINISHED);
+  ASSERT_TRUE(tick.hold_brake);
+  mm.on_reset(true);
+  tick = mm.tick(end + kS);
+  EXPECT_EQ(tick.state, State::OFF);
+  EXPECT_FALSE(tick.hold_brake);
+  EXPECT_FALSE(tick.complete);
+  EXPECT_EQ(texts(tick.notes), (Texts{{kInfo, "State: FINISHED -> OFF"}}));
+  // With the path and the go of the old run, and with a second press.
+  for (std::int64_t t = end + kS; t < end + 60 * kS; t += kTick) {
+    mm.on_centerline(5);
+    mm.on_go(true);
+    mm.on_reset(true);
+    ASSERT_EQ(mm.tick(t).state, State::OFF);
+  }
+  EXPECT_EQ(mm.mission(), "");
+  mm.on_select("autocross", end + 60 * kS);
+  EXPECT_EQ(mm.tick(end + 62 * kS).state, State::OFF);
+  mm.on_centerline(5);
+  EXPECT_EQ(mm.tick(end + 62 * kS).state, State::READY);
+}
+
+TEST(Selection, NothingOfTheOldRunCountsForTheNextOne)
+{
+  // Autocross ends, then skidpad runs, then autocross again.
+  MissionCore mm = make("autocross");
+  std::int64_t t = finish_autocross(mm);
+  const auto next = [&mm, &t](const std::string & mission) {
+    mm.on_reset(true);
+    ASSERT_EQ(mm.tick(t).state, State::OFF);
+    // Nobody sent these for the new run.
+    mm.on_reset(true);
+    mm.on_go(true);
+    mm.on_emergency(true);
+    t += 100 * kS;
+    select_again(mm, mission, t);
+    EXPECT_FALSE(mm.start_pose());
+    EXPECT_FALSE(mm.autocross_lap().started());
+    EXPECT_FALSE(mm.skidpad_laps().started());
+    EXPECT_FALSE(mm.skidpad_layout());
+    EXPECT_FALSE(mm.complete());
+    odom(mm, 100.0, 50.0, 1.0);
+    mm.on_centerline(1);
+    ASSERT_EQ(mm.tick(t).state, State::READY);
+    ASSERT_EQ(mm.tick(t).state, State::DRIVING);
+    EXPECT_FALSE(mm.tick(t).complete);
+    ASSERT_TRUE(mm.start_pose());
+    EXPECT_EQ(mm.start_pose()->x, 100.0);
+  };
+  next("skidpad");
+  mm.on_layout(100.0, 50.0, 0.0, 0.0, 0.0, 1.0);
+  odom(mm, 100.0, 49.0, kPi / 2.0, 5.0);
+  odom(mm, 100.0, 51.0, kPi / 2.0, 5.0);
+  EXPECT_TRUE(mm.skidpad_laps().started());
+  EXPECT_FALSE(mm.autocross_lap().started());
+  // The rest of the skidpad is a trip, and its reset ends this run too.
+  mm.on_emergency(true);
+  ASSERT_EQ(mm.tick(t).state, State::EMERGENCY);
+  next("autocross");
+  odom(mm, 101.0, 50.0, 1.0, 5.0);
+  EXPECT_TRUE(mm.autocross_lap().started());
+  EXPECT_FALSE(mm.skidpad_laps().started());
+  EXPECT_LT(mm.autocross_lap().travel(), 5.0);
+}
+
+TEST(Selection, TheSelectedMissionDecidesWhereTheRunEndsNotTheFirstOne)
+{
+  for (const std::string first : {"", "manual", "skidpad", "acceleration"}) {
+    SCOPED_TRACE(first);
+    MissionCore mm = make(first);
+    select_again(mm, "autocross");
+    drive(mm);
+    odom(mm, kAccelFinishM + 1.0, 0.0);
+    EXPECT_FALSE(mm.tick(0).complete);
+    MissionCore lap = make(first);
+    select_again(lap, "autocross");
+    drive(lap);
+    autocross(lap);
+    EXPECT_TRUE(lap.tick(0).complete);
+  }
+  MissionCore mm = make("autocross");
+  select_again(mm, "acceleration");
+  odom(mm, 0.0, 0.0);
+  drive(mm);
+  autocross(mm);
+  EXPECT_FALSE(mm.tick(0).complete);
+  odom(mm, kAccelFinishM + 1.0, 0.0);
+  EXPECT_TRUE(mm.tick(0).complete);
+}
+
+TEST(Selection, KeepsTheLayoutOfAPlannerThatWasFaster)
+{
+  // The planner sends a layout only when it changes. Without it, no lap counts.
+  MissionCore mm = make("autocross");
+  mm.on_layout(1.0, 2.0, 0.0, 0.0, 0.0, 1.0);
+  mm.on_select("skidpad", 0);
+  EXPECT_TRUE(mm.skidpad_layout());
+}
+
+TEST(Selection, AWrongMissionCanBeCorrectedWithoutADrive)
+{
+  // READY comes by itself. A stop and a reset lead back to OFF, and the car
+  // must stay there until somebody selects the right mission.
+  MissionCore mm = make("autocross", 5.0);
+  mm.on_centerline(1);
+  ASSERT_EQ(mm.tick(0).state, State::READY);
+  mm.on_emergency(true);
+  mm.tick(kTick);
+  mm.on_reset(true);
+  for (std::int64_t t = 2 * kTick; t < 60 * kS; t += kTick) {
+    mm.on_centerline(1);
+    ASSERT_EQ(mm.tick(t).state, State::OFF);
+  }
+  mm.on_select("skidpad", 60 * kS);
+  EXPECT_EQ(mm.mission(), "skidpad");
 }
 
 // ----- The emergency brake at the end of a run -----
@@ -885,16 +1157,17 @@ TEST(FinishBrake, AnEmergencyInFinishedKeepsTheBrakeOnUntilTheReset)
   EXPECT_FALSE(tick.complete);
 }
 
-TEST(FinishBrake, AResetFromFinishedDoesNotShortenTheNextEmergency)
+TEST(FinishBrake, AnEmergencyWinsOverAResetInFinishedAndNeedsItsOwn)
 {
-  // A reset in FINISHED means nothing, and it must not wait for an emergency.
   MissionCore mm = braking();
   odom(mm, 14.0, 9.0, 1.2, 0.0);
   const std::int64_t end = wait_for_the_end(mm);
   mm.on_reset(true);
   mm.on_emergency(true);
   EXPECT_EQ(mm.tick(end + kTick).state, State::EMERGENCY);
-  EXPECT_EQ(mm.tick(end + 2 * kTick).state, State::EMERGENCY);
+  const Tick tick = mm.tick(end + 2 * kTick);
+  EXPECT_EQ(tick.state, State::EMERGENCY);
+  EXPECT_TRUE(tick.hold_brake);
 }
 
 TEST(FinishBrake, TheNextRunHasItsOwnWait)
@@ -911,6 +1184,7 @@ TEST(FinishBrake, TheNextRunHasItsOwnWait)
   ASSERT_EQ(mm.tick(t).state, State::OFF);
   // The crew takes the car back to its start.
   odom(mm, 0.0, 0.0);
+  select_again(mm, "acceleration", t);
   mm.on_centerline(1);
   mm.tick(t);
   ASSERT_EQ(mm.tick(t).state, State::DRIVING);
@@ -968,10 +1242,8 @@ TEST(Autocross, NothingCountsBeforeDriving)
   EXPECT_FALSE(mm.complete());
 }
 
-TEST(Autocross, ATripAndResetMidLapEndsTheSameLap)
+TEST(Autocross, ATripMidLapCountsTheRollOnAndTheNextRunIsAWholeLap)
 {
-  // As acceleration keeps its start pose: the finish stays where it is, and
-  // the car does not drive a whole lap from where it stopped.
   MissionCore mm = make("autocross");
   drive(mm);
   autocross(mm, 5.0, 0.0, kPi);
@@ -983,17 +1255,20 @@ TEST(Autocross, ATripAndResetMidLapEndsTheSameLap)
   mm.on_reset(true);
   mm.tick(0);
   ASSERT_EQ(mm.state(), State::OFF);
+  EXPECT_FALSE(mm.autocross_lap().started());
+  // The crew pushes the car round the rest of the lap, to its start.
+  autocross(mm, 1.0, kPi + 0.5, 2.0 * kPi);
+  select_again(mm);
   drive(mm);
-  autocross(mm, 5.0, kPi + 0.5, kLapEnd - 0.1);
-  mm.tick(0);
-  EXPECT_FALSE(mm.complete());
+  autocross(mm, 5.0, 0.0, kLapEnd - 0.1);
+  EXPECT_FALSE(mm.tick(0).complete);
   autocross(mm, 5.0, kLapEnd - 0.1, kLapEnd);
-  mm.tick(0);
-  EXPECT_TRUE(mm.complete());
+  EXPECT_TRUE(mm.tick(0).complete);
 }
 
-TEST(Autocross, ATripAfterTheFinishDoesNotStartAnotherLap)
+TEST(Autocross, ATripAfterTheFinishEndsTheRun)
 {
+  // The complete lap must not end the next run at its first tick.
   MissionCore mm = make("autocross");
   drive(mm);
   autocross(mm);
@@ -1003,13 +1278,11 @@ TEST(Autocross, ATripAfterTheFinishDoesNotStartAnotherLap)
   odom(mm, 14.0, 9.0, 1.2, 0.0);
   mm.on_reset(true);
   EXPECT_FALSE(mm.tick(0).complete);
-  mm.on_centerline(1);
-  mm.tick(0);
-  EXPECT_EQ(mm.tick(0).state, State::DRIVING);
-  const Tick tick = mm.tick(0);
-  EXPECT_TRUE(tick.complete);
-  wait_for_the_end(mm);
-  EXPECT_EQ(mm.state(), State::FINISHED);
+  odom(mm, 0.0, 0.0);
+  select_again(mm);
+  drive(mm);
+  EXPECT_FALSE(mm.tick(0).complete);
+  EXPECT_EQ(mm.state(), State::DRIVING);
 }
 
 TEST(Autocross, APoseThatIsNotFiniteDoesNotSpoilTheLap)
@@ -1256,8 +1529,9 @@ TEST_F(SafetySettle, WaitingIsLoggedAgainAfterAReset)
   mm.tick(clock_);
   ASSERT_EQ(mm.state(), State::OFF);
   // Silent since: the next wait is logged again.
-  mm.on_centerline(1);
   clock_ += kS;
+  select_again(mm, "autocross", clock_);
+  mm.on_centerline(1);
   EXPECT_EQ(
     texts(mm.tick(clock_).notes),
     (std::vector<std::pair<Note::Level, std::string>>{
@@ -1472,7 +1746,9 @@ TEST_F(Skidpad, ANewRunAfterAResetNeedsAllFourLaps)
   mission_.on_reset(true);
   mission_.tick(0);
   ASSERT_EQ(mission_.state(), State::OFF);
-  // The planner's route starts again with the count. Stand one in.
+  select_again(mission_, "skidpad");
+  // The planner fits a new layout and starts its route with the count. Stand one in.
+  layout();
   route_.emplace();
   pose(0.0, -17.5, kPi / 2, 0.0);
   drive_now();

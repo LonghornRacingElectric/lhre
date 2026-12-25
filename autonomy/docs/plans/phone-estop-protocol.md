@@ -339,9 +339,11 @@ BEVO starts in `STOPPED`. `STOPPED` is the latch.
   gives `EMERGENCY`. If the car starts to drive again in that
   time, BEVO latches with `NO_GO`.
 - **Arm does not reset the mission.** After a Stop, `mission_manager` stays in
-  `EMERGENCY` until it gets a reset. Version 1 has no command for that. In the
-  simulation, a person sends the reset. How the car gets it is still a
-  question for the CAN message.
+  `EMERGENCY` until it gets a reset. The next run also needs
+  [a selection of the mission](../../ros2/src/lhr_mission_manager/README.md#select-a-mission-and-run-again)
+  at the car. The phone has no command for them, and must not get one: the rules do not
+  permit an external device for the selection (DO.1.2.2). In the simulation, a person
+  sends both. How the car gets the reset is still a question for the CAN message.
 - **A Stop in `STOPPED` also counts.** It changes the epoch, so an Arm that is
   on its way is refused. The operator sees the new Stop first.
 - **A late packet cannot repair a lost link.** The checker first tests the age
@@ -419,7 +421,7 @@ These cases look similar:
 | `DRIVING` is still on its way after a Stop | It delays the next Arm until the car reports `EMERGENCY`. It cannot stop the car again after that Arm, because the reports of one sender stay in order |
 | The car still reports `READY` for a moment after the Go | Correct. BEVO accepts a Go only if the newest report is `READY`. The reports stay in order, so no older `DRIVING` can follow |
 | The reports stop during a drive, and then the car reports `DRIVING` | It is the same drive, and nothing changes. **If the car ended the drive and started again in the silence, BEVO cannot see it** |
-| An emergency stops the car in `GO`, and a person resets the mission | The mission becomes `READY`, but the app offers no Go in `GO`. If the car drives, `NO_GO`. Press Stop before the reset, then arm and press Go |
+| An emergency stops the car in `GO`, and a person resets the mission and selects it again | The mission becomes `READY`, but the app offers no Go in `GO`. If the car drives, `NO_GO`. Press Stop before the reset, then arm and press Go |
 | `mission_manager` restarts during a drive | It reports `OFF`, so the Go is used up. If the car drives again, `NO_GO` |
 | An emergency, a lost safety heartbeat or a restart of `mission_manager` comes after the Go and before the drive | The Orin lost the Go, and it is used up. If the car drives later, `NO_GO`. If it does not, `GO_UNUSED` |
 | The Orin never gets the Go, and the mission stays `READY` | `GO_UNUSED` after `go_ms`. A drive that starts before that for another reason looks correct |
@@ -729,15 +731,16 @@ states in capitals, and in some places with other words.
   control. That occurs after a restart of the app.
 - If the car reports `EMERGENCY` in `ARMED` or `GO`, the headline is `Emergency`, not
   `Armed` or `Go`. Show `Press STOP. Orion needs a reset before the next run.` The
-  mission stays `EMERGENCY` after a Stop, so the right order is Stop, reset, Arm, Go.
+  mission stays `EMERGENCY` after a Stop, so the right order is Stop, reset, select the
+  mission at the car, Arm, Go.
   An Arm before the reset shows this headline.
 - BEVO accepts an Arm in `EMERGENCY`, so in `STOPPED` show `Reset Orion before you
   arm.` next to the control. If the mission and the relay are both unknown, show
   `Look at Orion before you arm.`
 - Do not offer an Arm in `STOPPED` while the car reports `FINISHED`. BEVO accepts it, but
-  `mission_manager` leaves `FINISHED` only for `EMERGENCY`, when the Stop reaches it. After
-  a reset, autocross and acceleration are still complete. Say that the mission
-  software needs a restart first.
+  `mission_manager` leaves `FINISHED` only for `EMERGENCY`, when the Stop reaches it, or for
+  `OFF` after a reset. Say that Orion needs a reset and a mission first. The mission software
+  needs no restart.
 - If BEVO does not accept an Arm from this phone (`flags`, bit 1), say why. The link
   must be steady for `settle_ms`, or the car reported `DRIVING` and then became
   silent. Give only the reason that applies. A car that drives or a closed relay has

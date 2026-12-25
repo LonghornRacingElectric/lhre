@@ -688,8 +688,8 @@ The stack needs this from it:
   `camera_lidar_fusion` warns when the camera is more than 0.1 s ahead. No
   other node compares the clocks of two computers.
 - If the clock must step after the start, do it with the car in `OFF`. In
-  `READY` or `DRIVING` the step trips the car. Then do a reset as after any
-  other trip.
+  `READY` or `DRIVING` the step trips the car. Then do a reset and select the
+  mission, as after any other trip.
 
 ## Topics
 
@@ -709,6 +709,8 @@ The stack needs this from it:
 | `/lhr/sensor/wheel_speeds` | `sensor_msgs/JointState` | Per-wheel speeds (rad/s), names `fl`/`fr`/`rl`/`rr`. From `inertial_sim` or the Gazebo FMU in EKF mode. |
 | `/lhr/control/lookahead` | `visualization_msgs/Marker` | Debug: lookahead target point |
 | `/lhr/mission/status` | `std_msgs/String` | Driverless system status (`OFF`, `READY`, `DRIVING`, `FINISHED`, `EMERGENCY`) |
+| `/lhr/mission/select` | `std_msgs/String` | Position of the mission selector. It selects the mission of the next run, only in Off ([how](src/lhr_mission_manager/README.md#select-a-mission-and-run-again)) |
+| `/lhr/mission/selected` | `std_msgs/String` | Every tick: the selected mission, for a display on the car (DO.1.4). Empty with none. |
 | `/lhr/mission/go` | `std_msgs/Bool` | Go signal: triggers Ready → Driving after `ready_hold_sec` in Ready. Ignored at every other time |
 | `/lhr/mission/complete` | `std_msgs/Bool` | Every tick: the mission is complete. The car brakes in Driving until it stops, then goes Finished |
 | `/lhr/mission/hold_brake` | `std_msgs/Bool` | Every tick: open the shutdown circuit, so that the emergency brake holds the finished car. From the standstill after the finish until a reset ([the finish](src/lhr_mission_manager/README.md#the-finish)) |
@@ -716,7 +718,7 @@ The stack needs this from it:
 | `/lhr/safety/heartbeat` | `std_msgs/UInt32` | Counter that advances only while every safety check passes and no trip is latched |
 | `/lhr/safety/heartbeat_raw` | `std_msgs/UInt32` | `safety_node`'s own heartbeat under `phone_estop:=true` (Gazebo). The `phone_estop` node passes it on to `/lhr/safety/heartbeat` while the phone holds the car |
 | `/lhr/safety/status` | `diagnostic_msgs/DiagnosticStatus` | Safety state: `OK` or the fault name, with code, latch and heartbeat |
-| `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency → Off, and clears `safety_node`'s latch. The step to Off clears the LiDAR cone map and starts the skidpad planner again |
+| `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency or Finished → Off, ends the selection of the mission, and clears `safety_node`'s latch. The step to Off clears the LiDAR cone map and starts the skidpad planner again |
 | `/lhr/metrics/lap_complete` | `std_msgs/Bool` | Published by the metrics node when it accepts a lap on truth. The gate scores with it. No node that drives the car reads it |
 | `/lhr/metrics/outcome` | `std_msgs/String` | Latched: the metrics run's `outcome`, published once when the run ends. The gate and fault runners read it to end a run after an invalid lap. See [run outcome](src/lhr_metrics/README.md#run-outcome) |
 | `/lhr/skidpad/layout` | `geometry_msgs/PoseStamped` | Latched skidpad layout pose in `map` (origin on the timing line, yaw along the circle centers), from `skidpad_planner` once its fit is steady; the mission manager counts laps in it |
@@ -938,7 +940,7 @@ Both demo launches run it as `mission_manager_cpp`.
 ```mermaid
 stateDiagram-v2
     [*] --> OFF
-    OFF --> READY: centerline path available (and safety settled)
+    OFF --> READY: mission selected and centerline path available (and safety settled)
     READY --> DRIVING: go signal or auto_go, after ready_hold_sec
     DRIVING --> FINISHED: mission complete + emergency brake holds the stopped car
     READY --> OFF: safety heartbeat lost
@@ -946,28 +948,29 @@ stateDiagram-v2
     DRIVING --> EMERGENCY: emergency signal, safety heartbeat lost, or 30 s standing still
     EMERGENCY --> OFF: reset signal
     FINISHED --> EMERGENCY: emergency signal
+    FINISHED --> OFF: reset signal
 ```
 
 | Transition | Trigger |
 |------------|---------|
-| Off → Ready | Centerline path becomes available, for a mission that drives (`inspection`, `manual` and `ebs_test` stay in Off). With `require_safety_heartbeat`, the safety heartbeat must also have been steady for `safety_settle_s`, so a sensor that never comes up holds the car in Off rather than tripping it from Ready |
+| Off → Ready | A mission is selected and a centerline path becomes available, for a mission that drives (`inspection`, `manual` and `ebs_test` stay in Off). With `require_safety_heartbeat`, the safety heartbeat must also have been steady for `safety_settle_s`, so a sensor that never comes up holds the car in Off rather than tripping it from Ready |
 | Ready → Driving | `ready_hold_sec` in Ready are over, and a go signal arrives or `auto_go` is set. A go before that is ignored |
 | Ready → Off | With `require_safety_heartbeat`: no safety heartbeat for more than 0.25 s, or the clock went back. A go on the same tick is lost |
 | Driving → Finished | Mission complete. The controller brakes while `/lhr/mission/complete` is true. After 3 s below 0.5 m/s, `/lhr/mission/hold_brake` asks for the emergency brake. Finished follows after 0.5 s below 0.1 m/s ([the limits](src/lhr_mission_manager/README.md#why-these-limits)) |
 | Ready → Emergency | Emergency signal received (straight there, without a tick of Driving) |
 | Driving → Emergency | Emergency signal received. With `require_safety_heartbeat`, also a safety heartbeat lost as above, so a dead `safety_node` ends the drive ([why](src/lhr_mission_manager/README.md#lost-safety-heartbeat)). Also 30 s with no motion, so a path that comes back late does not start the car ([why](src/lhr_mission_manager/README.md#standstill-in-driving)) |
 | Finished → Emergency | Emergency signal received. The emergency brake stays on. A lost safety heartbeat changes nothing here |
-| Emergency → Off | Reset signal received |
+| Emergency → Off, Finished → Off | Reset signal received. The run is over. The car stays in Off until a person [selects a mission](src/lhr_mission_manager/README.md#select-a-mission-and-run-again) again |
 
 An emergency that arrives while Off is dropped, and a reset only counts in
-Emergency. That keeps the tail of a cleared trip from stopping the next run;
+Emergency and Finished. That keeps the tail of a cleared trip from stopping the next run;
 a supervisor that is still tripped, like `safety_node`, keeps sending the
 emergency and trips Ready again.
 
 Mission completion triggers:
 - **autocross**: one lap, found from odometry alone: the car is back at the start pose, 10 m past it, after a full turn and at least 50 m ([how, and what makes it fail](src/lhr_mission_manager/README.md#autocross))
-- **skidpad**: the manager's own count of laps, from odometry in the layout the skidpad planner fitted, reaches 2 right then 2 left; the crossing that ends the fourth lap is the finish line. A reset clears the count and the planner's route together, so the car then starts again from the staging spot ([lhr_mission_manager](src/lhr_mission_manager/README.md#skidpad))
-- **acceleration**: odometry says the car has gone 75.30 m along the heading it had when it first began Driving in this launch (the course is fixed, so re-arming after an emergency mid-course keeps the same finish). The staged nose is 0.30 m behind the start line and the finish is 75 m past it, so that's the moment the nose crosses the finish, whatever the overhang
+- **skidpad**: the manager's own count of laps, from odometry in the layout the skidpad planner fitted, reaches 2 right then 2 left; the crossing that ends the fourth lap is the finish line. A reset clears the count and the planner's route together, so the next run starts from the staging spot ([lhr_mission_manager](src/lhr_mission_manager/README.md#skidpad))
+- **acceleration**: odometry says the car has gone 75.30 m along the heading it had when it began Driving. The staged nose is 0.30 m behind the start line and the finish is 75 m past it, so that's the moment the nose crosses the finish, whatever the overhang
 - **inspection, ebs_test, manual**: none, because they never start ([why](src/lhr_mission_manager/README.md#missions-that-do-not-drive))
 
 The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/mission/complete`. It sends drive commands only while status is `DRIVING` and the mission is not complete; otherwise it commands speed 0. It also commands speed 0 for the [first 3 s of `DRIVING`](src/lhr_control/README.md#the-first-3-s-of-driving), because the rules want a car that stands still then. A stop [holds the last steering angle](src/lhr_control/README.md#steering-while-the-car-stops). Finished means that the emergency brake holds the car, so the braking after the finish happens in Driving. With no mission manager it drives freely, but only while `wait_for_mission` is false (the node default); both demo launches and `run_control.sh` set it true, so there the car stays stopped until the manager says `DRIVING`.
@@ -986,8 +989,12 @@ ros2 run lhr_mission_manager mission_command go
 # Emergency:
 ros2 run lhr_mission_manager mission_command emergency
 
-# Reset after an emergency:
+# Reset after an emergency or after the finish:
 ros2 run lhr_mission_manager mission_command reset
+
+# Select the mission of the next run, after a reset. In a simulation, only the planner of the
+# launched mission runs:
+ros2 run lhr_mission_manager mission_command select autocross
 
 # Monitor status:
 ros2 topic echo /lhr/mission/status

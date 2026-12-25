@@ -3,7 +3,8 @@
 import math
 
 from lhr_mission_manager_core import (
-    MissionConfig, MissionCore, STATE_DRIVING, STATE_EMERGENCY, STATE_FINISHED, STATE_OFF)
+    MissionConfig, MissionCore, PLANNER_CHANGE_S, STATE_DRIVING, STATE_EMERGENCY, STATE_FINISHED,
+    STATE_OFF)
 from lhr_trackgen.skidpad_geometry import (
     CENTER_SEPARATION, from_layout, MID_RADIUS, SkidpadLaps, to_layout)
 import pytest
@@ -168,7 +169,9 @@ def test_a_new_run_after_a_reset_needs_all_four_laps():
         _lap(mission, side)
     _lap(mission, 'left', last=50)
     _trip_and_reset(mission)
-    # The planner's route starts again with the count. Stand one in for it.
+    mission.on_select('skidpad', -int(PLANNER_CHANGE_S * 1e9))
+    # The planner fits a new layout and starts its route with the count. Stand one in for it.
+    _layout(mission)
     route = SkidpadLaps()
     _odom(mission, 0.0, -17.5, math.pi / 2, speed=0.0, route=route)
     _drive(mission)

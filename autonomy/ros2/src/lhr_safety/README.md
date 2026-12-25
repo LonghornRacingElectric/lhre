@@ -369,7 +369,8 @@ messages and publishes the result.
   restarted.
 - Both nodes subscribe to the reset. This command sends it until the mission has left
   `EMERGENCY` and `safety_node` holds no trip
-  ([how](../lhr_mission_manager/README.md#commands-from-a-shell)):
+  ([how](../lhr_mission_manager/README.md#commands-from-a-shell)). The next run then needs
+  [a selection](../lhr_mission_manager/README.md#select-a-mission-and-run-again):
 
 ```bash
 ros2 run lhr_mission_manager mission_command reset

@@ -36,6 +36,8 @@ NO_SOURCE = {
     '/lhr/imu/data': 'IMU of the Mid-360, in m/s2 and not in g (#358)',
     '/lhr/sensor/wheel_speeds': 'vehicle_interface (#429)',
     '/lhr/vehicle/steering_measured': 'vehicle_interface (#429)',
+    # Without it, the car keeps the mission of the launch argument for one run.
+    '/lhr/mission/select': 'vehicle_interface (#429), from the mission selector on the car (#653)',
     # Without these three, the sides of the cones come from the LiDAR.
     '/lhr/sensor/zed2i/left/image_rect': 'driver of the ZED 2i (#359)',
     '/lhr/sensor/zed2i/left/camera_info': 'driver of the ZED 2i (#359)',

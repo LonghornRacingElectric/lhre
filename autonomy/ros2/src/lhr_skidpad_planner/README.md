@@ -44,7 +44,9 @@ The kinematic demo has no skidpad mission.
 
 ## Start checklist
 
-Do these steps before each skidpad run, and again after each reset:
+Do these steps before each skidpad run, and again after each reset. After a reset,
+[select the mission](../lhr_mission_manager/README.md#select-a-mission-and-run-again)
+again too:
 
 1. Push the car to the entry lane. Put its foremost point 15 m before the
    timing line. The software can already run.
@@ -112,7 +114,7 @@ the emergency. Then push the car back and send a reset.
   run the core through the binding. They cover the fit from what staging sees,
   outliers, the prior gate, the route order, faults and their escalation.
 - `test_mission_reset.py` runs this core and the core of the mission manager
-  together. After a reset at eight places on the route, the car must stay still,
+  together, with a second run after the finish. After a reset at eight places on the route, the car must stay still,
   also after an early go. From the staging spot it must then drive all four laps.
 - `test_defaults.py` pins the defaults that the Gazebo launch file declares.
 - `test_parity.py` replays synthetic runs. See [Parity](#parity).
@@ -283,7 +285,7 @@ Odometry older than `odom_timeout_s` only withholds the path, because
 ### Reset
 
 The planner starts from the beginning when the mission state changes to OFF. That
-is the step that `/lhr/mission/reset` causes after an emergency, and the first
+is the step that `/lhr/mission/reset` causes after an emergency or the finish, and the first
 state of a mission manager that starts again. The mission manager clears its lap
 count on the same step, so the two always agree
 ([lhr_mission_manager](../lhr_mission_manager/README.md#skidpad)). The planner
@@ -291,8 +293,8 @@ does not listen to `/lhr/mission/reset`, because the mission manager can refuse 
 reset.
 
 A reset never moves the car. The path stays empty until the car stands at the
-staging spot, and the mission manager then waits for a new go. A run that stopped
-in the laps thus starts again from the line.
+staging spot, and the mission manager then waits for a new selection and a new go. A run
+that stopped in the laps thus starts again from the line.
 
 ### Parameters
 

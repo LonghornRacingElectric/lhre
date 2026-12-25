@@ -359,8 +359,8 @@ car. If an emergency then ends `FINISHED`, the EBS stays on and the reason stays
 [gate](../../../testing/tools/gate/README.md) fails a clean run without this
 record, and a run with any other record.
 
-The loop stays open until `mission_manager` goes to `OFF`: from `EMERGENCY`
-on a reset, or from `READY` when the heartbeat stops there. A lost heartbeat
+The loop stays open until `mission_manager` goes to `OFF`: from `EMERGENCY` or
+`FINISHED` on a reset, or from `READY` when the heartbeat stops there. A lost heartbeat
 in `DRIVING` also sends `mission_manager` to `EMERGENCY`, at the same 0.25 s
 limit, so the reason can be `heartbeat_lost` or `mission_emergency`. A
 heartbeat that comes back does not close the loop. Each change goes
