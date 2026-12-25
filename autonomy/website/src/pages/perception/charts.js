@@ -1,3 +1,4 @@
+document.head.append(h('style', {}, '.f-mute{background:var(--mute)}')); // the light grey as a series colour: 'mute'
 const clip = (id, x, y, width, height) => { const c = s('clipPath', { id }); c.append(s('rect', { x, y, width, height })); return c; };
 const halo = { style: 'paint-order:stroke', stroke: '#04121a', 'stroke-width': 5, 'stroke-linejoin': 'round' };
 const inCone = (dx, z, h = .325, w = .228) => z > 0 && z < h && Math.abs(dx) < w / 2 * (1 - z / h);
@@ -95,6 +96,28 @@ chart('deskew', (el, data) => {
     });
   });
 });
+
+/* A standing car before a rise of 5%: five scans from the side, and the cone map after 2 s with each ground. */
+chart('rise', (el, data) => {
+  const d = data.rise, returns = (name, color, k) => ({ name, color, points: d.points.filter(p => p[2] === k), line: false, dots: true, r: k ? 2.2 : 1.7 });
+  xy(el, { x: { label: 'Distance ahead of the rear axle (m)', min: 1, max: 20 }, y: { label: 'Height (m)', min: -.1, max: 1, ticks: [0, .2, .4, .6, .8, 1] },
+    series: [returns('Road', 'mute', 0), returns('Road that passes the height cut', 'a', 1), returns('Cone', 'b', 2),
+      { name: 'Plane', color: 'c', points: d.plane, dots: false, dash: true }, { name: 'Plane and height grid', color: 'm', points: d.ground, dots: false }] });
+});
+const riseMap = (key, title) => (el, data) => {
+  const d = data.rise, real = p => d.cones.some(c => Math.hypot(c[0] - p[0], c[1] - p[1]) < .5), W = 21.5;
+  el.append(h('p', { class: 'ct' }, `${title}: ${d[key].filter(real).length} cones, ${d[key].filter(p => !real(p)).length} false`));
+  plot(el, w => Math.round(w * 14.5 / W), (v, w) => {
+    const k = w / W, x = m => (m + 1.5) * k, y = m => (7.25 - m) * k;
+    v.style.overflow = 'hidden';
+    v.append(s('line', { x1: x(6.55), x2: x(6.55), y1: 0, y2: 14.5 * k, stroke: css('--ink-2'), 'stroke-dasharray': '5 4' }), s('text', { x: x(6.55) + 7, y: y(3.6) }, 'climb starts'));
+    for (const c of d.cones) if (c[0] > -1.2) v.append(s('circle', { cx: x(c[0]), cy: y(c[1]), r: Math.max(5, .42 * k), fill: 'none', stroke: ink('b'), 'stroke-width': 1.6 }));
+    for (const p of d[key]) v.append(s('circle', { cx: x(p[0]), cy: y(p[1]), r: Math.max(2.2, .15 * k), fill: ink(real(p) ? 'b' : 'a') }));
+    v.append(s('path', { d: `M${x(2.4)} ${y(0)}L${x(-.6)} ${y(.65)}V${y(-.65)}Z`, fill: css('--ink') }));
+  });
+};
+chart('risebefore', riseMap('before', 'Plane alone'));
+chart('riseafter', riseMap('after', 'With the height grid'));
 
 chart('sides', el => {
   plot(el, w => w < 520 ? 300 : 320, (v, w, H) => {

@@ -45,6 +45,21 @@ const fsg = (key, title) => (el, data) => {
 chart('fsgold', fsg('old', 'Cost and sector alone'));
 chart('fsgnew', fsg('new', 'With the pair rules'));
 
+/* One course that stopped or threw off the car: both paths from the same place. */
+const failed = (name, title) => (el, data) => {
+  const d = data.cases.find(c => c.name === name);
+  plan(el, { title, box: d.box, bar: 5, foot: 28, max: 440 }, (v, x, y) => {
+    d.cones.forEach(([a, b, c]) => cone(v, x(a), y(b), c, c === 'o' ? 5.5 : 4));
+    v.append(path(d.new.map(p => [x(p[0]), y(p[1])]), ink('a'), 3), path(d.old.map(p => [x(p[0]), y(p[1])]), ink('b'), 3, '6 4'));
+    const [a, b] = d.old.at(-1), q = 6;
+    v.append(s('path', { d: `M${x(a) - q} ${y(b) - q}l${2 * q} ${2 * q}m0 ${-2 * q}l${-2 * q} ${2 * q}`, stroke: ink('b'), 'stroke-width': 2.5, fill: 'none' }));
+    car(v, x(d.car[0]), y(d.car[1]), d.car[2], 13);
+  });
+};
+chart('casegate', failed('gate', 'Start gate'));
+chart('casestagger', failed('stagger', 'Cones not side by side'));
+chart('casehairpin', failed('hairpin', 'Hairpin'));
+
 chart('geom', (el, data) => {
   const d = data.geom, [cx, cy, th] = d.car, dx = d.goal[0] - cx, dy = d.goal[1] - cy, yl = -dx * Math.sin(th) + dy * Math.cos(th), L = Math.hypot(dx, dy), R = L * L / (2 * yl);
   const ox = cx - R * Math.sin(th), oy = cy + R * Math.cos(th), wb = 1.5494;

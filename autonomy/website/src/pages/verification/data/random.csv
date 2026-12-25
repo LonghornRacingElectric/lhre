@@ -1,0 +1,5 @@
+set,version,runs,ok,left_course,cone_hit,stopped,safe_stop,other
+clean,before,10000,9674,47,29,240,10,0
+clean,now,10000,9956,10,18,10,6,0
+faults,before,10000,7568,432,573,544,705,178
+faults,now,10000,8030,211,534,312,704,209
