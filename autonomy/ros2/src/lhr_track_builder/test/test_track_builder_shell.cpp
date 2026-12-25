@@ -329,6 +329,15 @@ TEST_F(TrackBuilderShellTest, SendsAPathOnlyWhileItsMissionIsSelected)
   auto odom = std::make_shared<Odometry>();
   odom->pose.pose.orientation.w = 1.0;
 
+  {
+    // Without the parameter, it does not wait for a mission. This node ends before the next one
+    // starts, because rcl leaks a log publisher when two nodes have the same name.
+    TrackBuilderShell always(rclcpp::NodeOptions{});
+    always.on_cones(cones);
+    always.on_odom(odom);
+    EXPECT_TRUE(always.publish_centerline());
+  }
+
   rclcpp::NodeOptions options;
   options.parameter_overrides({{"mission", "autocross"}});
   TrackBuilderShell shell(options);
@@ -347,12 +356,6 @@ TEST_F(TrackBuilderShellTest, SendsAPathOnlyWhileItsMissionIsSelected)
   EXPECT_FALSE(path->poses.empty());
   shell.on_selected(select(""));
   EXPECT_FALSE(shell.publish_centerline());
-
-  // Without the parameter, it does not wait for a mission.
-  TrackBuilderShell always(rclcpp::NodeOptions{});
-  always.on_cones(cones);
-  always.on_odom(odom);
-  EXPECT_TRUE(always.publish_centerline());
 }
 
 TEST_F(TrackBuilderShellTest, NoParameterChangesWhileTheNodeRuns)
