@@ -60,7 +60,7 @@ assumption in `study.yml` one of these words as its `status`:
 
 | Status | Meaning |
 | ------ | ------- |
-| `frozen` | Measured, or fixed by a design that no longer changes. |
+| `frozen` | Measured on this car, or fixed by a design that no longer changes. |
 | `provisional` | The best value today. It can still move. |
 | `placeholder` | Not a value for this car, such as a guess or a part from an old car. |
 
