@@ -23,8 +23,9 @@ component shell
 | Binding | `src/binding.cpp` (`lhr_control_core`) | The core for the Python tests and the parity adapter |
 
 The core takes these events: `centerline(points, stamp_ns)`,
-`odom(x, y, qx, qy, qz, qw)`, `mission_status(status)` and
-`mission_complete(complete)`. `tick(stamp_ns)` returns the command for one
+`odom(x, y, qx, qy, qz, qw, speed)`, `mission_status(status)` and
+`mission_complete(complete)`. `speed` is the
+[measured forward speed](#measured-speed), `twist.linear.x` of the odometry. `tick(stamp_ns)` returns the command for one
 control period, or nothing. A command without a target is a stop, and the
 node then publishes only `/lhr/vehicle/cmd`. The core never reads files.
 The shell fills `wheelbase` and `max_steer` from `load_vehicle()`, and the
@@ -71,8 +72,8 @@ drive with no mission manager, add `-p wait_for_mission:=false` to the script.
 
 Other steering and speed parameters are listed in the
 [workspace reference](../../README.md#lhr_control-pursuit_node).
-The controller still assumes ideal vehicle state and actuation; closed-loop
-simulation does not validate hardware behavior.
+The controller uses the vehicle state as it comes and has no model of the
+actuators. Closed-loop simulation does not validate hardware behavior.
 
 ## Speed in corners
 
@@ -129,10 +130,9 @@ With `v_max` 5 m/s, the preview gave no such limit on any of the 13 laps.
 
 These limits stay:
 
-- The 0.3 s comes from Gazebo. The delay of Orion is not known. The controller
-  does not read the measured speed, so a car with a longer delay goes above
-  `a_lat_max` at the start of a corner. In Gazebo with `v_max` 8 m/s, the
-  peak was up to 3.3 m/s^2.
+- The 0.3 s comes from Gazebo. The delay of Orion is not known. A car with a
+  longer delay goes above `a_lat_max` at the start of a corner. The
+  [measured speed](#measured-speed) makes this smaller, but not zero.
 - A new path can move the steering faster than `max_decel` can slow the car.
   The car then brakes at `max_decel` until the speed is right.
 - A tick costs more than before. On recorded laps with `v_max` 5 m/s, the
@@ -145,11 +145,12 @@ These limits stay:
 
 ## Stop at the end of an open path
 
-On an open path, the speed is not more than
-`sqrt(2 * max_decel * remaining)`. `remaining` is the distance along the path
-from the car to the last point. So the car brakes for the last point if the
-path does not become longer
-([#617](https://github.com/LonghornRacingElectric/lhre/issues/617)).
+On an open path, the speed `v` must obey
+`v^2 / (2 * max_decel) + v * (1 / control_hz + 0.3 s) <= remaining`.
+`remaining` is the distance along the path from the car to the last point. So
+the car brakes for the last point if the path does not become longer
+([#617](https://github.com/LonghornRacingElectric/lhre/issues/617)). The 0.3 s
+is the same delay as for a [corner](#speed-in-corners).
 
 `remaining_distance()` in the core calculates `remaining`. It finds the
 place on the path that is nearest to the car, on the step to the closest
@@ -170,17 +171,110 @@ The first form added the distance to the closest point in each case. With
 the closest point behind the car, `remaining` was too long by up to one step
 between the points, and the car braked too late.
 
-The car still stops past the last point, for three reasons:
+A car with a delay of 0.3 s or less stops from 0.1 m before the last point to
+0.2 m after it. A slower car stops later. The table in the
+[next section](#measured-speed) has the numbers.
 
-- Each command is for the start of its tick. On a straight path this gives
-  `v_max / (2 * control_hz)`: 0.125 m with the values of the Gazebo launch,
-  for each distance between the points.
-- In a tight corner the car drives inside the path, so the path ends sooner.
-- The speed of the car follows the command with a delay, and the controller
-  does not read the measured speed. In Gazebo with the FMU plant, the car
-  was about 0.7 m/s faster than the command while it braked from 4.8 m/s. It
-  stopped 1.27 m to 1.33 m past the last point in three runs. With the first
-  form it stopped 1.54 m to 1.79 m past it. Nobody measured this on Orion.
+## Measured speed
+
+The car does not have the speed of the command. The FMU car has pedals in
+proportion to the speed error
+([lhr_sim_fmu](../lhr_sim_fmu/README.md)), so it needs an error to brake at
+all. In Gazebo it followed a falling command 0.3 s late and a rising command
+0.9 s late. While it braked with 2 m/s^2, it was 0.65 m/s faster than the
+command. Before, the controller did not know this
+([#617](https://github.com/LonghornRacingElectric/lhre/issues/617)).
+
+The plan brakes 0.3 s early for each corner and for the end of the path. This
+is the main correction, and it needs no measurement. The measured speed
+corrects the rest with two rules in `next_speed()`:
+
+1. **Too fast for this place.** The limits for the corner and for the end of the
+   path, without the 0.3 s, give the highest speed that the car can have here. If
+   the measured speed is more than 0.2 m/s above that, the command goes below the
+   plan by the rest of the difference. It can then fall with
+   `1.5 * max_decel`.
+2. **Too far behind the command.** The command is not more than
+   `1.5 s * max_accel` above the measured speed. So the command does not go up to
+   `v_max` when the wheels get no torque, and the car does not get the full step
+   when the torque comes back.
+
+Both rules can only make the command slower. So a wrong speed cannot make the
+car faster than the plan, and the correction cannot make the speed swing around
+the plan at constant speed. The rate limits stay: one wrong sample costs one
+step of at most `1.5 * max_decel / control_hz`.
+
+The numbers are constants in `pursuit.cpp` and not parameters, because each one
+comes from a measurement of the plant or from the sweep below. Change
+`kSpeedDelayS` when somebody measures the delay of Orion.
+
+We drove the core with simple models of the car. The table gives the distance
+past the end of a straight path from 5 m/s, and the peak lateral acceleration
+in a half turn of 4.5 m radius with `v_max` 8 m/s:
+
+| Car | End before | End now | Peak before | Peak now |
+| --- | --- | --- | --- | --- |
+| No delay | -0.06 m | -0.09 m | 3.0 m/s^2 | 3.0 m/s^2 |
+| Lag of 0.3 s, as the FMU car | 0.99 m | 0.15 m | 2.9 m/s^2 | 2.9 m/s^2 |
+| Lag of 0.6 s | 2.07 m | 0.74 m | 3.7 m/s^2 | 3.5 m/s^2 |
+| Delay of 0.3 s | 1.51 m | 0.12 m | 3.1 m/s^2 | 3.1 m/s^2 |
+| Delay of 0.6 s | 2.90 m | 0.38 m | 4.7 m/s^2 | 3.4 m/s^2 |
+
+With no correction from the measured speed, the two slowest cars pass the end by
+1.14 m and 1.57 m. A correction with two times the gain changes the distance by
+less than 0.1 m. With `v_max` 5 m/s, the peaks do not change by more than
+0.03 m/s^2, and the car with a delay of 0.6 s still gets 3.9 m/s^2.
+
+What a wrong measured speed does, on `extreme_hairpin` with these models:
+
+| Measured speed | Effect |
+| --- | --- |
+| Too low by 10 to 20%, up to 0.2 s late, or noise of 0.1 m/s | Less than 0.1 s for a lap |
+| Always 0, or too low by 50% | The car drives with 1.5 m/s or 2.8 m/s at most |
+| Too high by 10%, 20% or 50% | The lap takes 0.4 s, 2.3 s or 8 s more |
+| Frozen | The car drives at most `1.5 s * max_accel` faster than that. Frozen above the speed for a corner, it slows more |
+| 15 m/s for 0.1 s | 0.01 s for the lap |
+| Always 15 m/s | The car stops on the path |
+| Always less than `-1.5 s * max_accel` | The car does not start |
+| NaN or infinite | [No command](#nan-and-infinite-inputs) |
+
+The car stayed on the course in each case. But at the end of a path the
+correction needs a good speed. With a speed that is too low, only the 0.3 s of
+the plan is left.
+
+These limits stay:
+
+- A car that is always slower than its command by more than
+  `1.5 s * max_accel` drives slower than before. With 40% less speed than the
+  command, it reached 2.3 m/s and not 3.0 m/s. A car that needs a larger error
+  than that to start to roll does not start. A car with a lag of 3 s starts.
+- With a short path ahead, the 0.3 s costs time. With `v_max` 8 m/s and a path of
+  19 m, a lap takes 0.2 to 0.9 s more. With `v_max` 5 m/s it takes the same time.
+- Nobody measured the delay of Orion.
+
+## Steering limit at speed
+
+The lateral acceleration of the steering command is not more than
+`1.5 * a_lat_max`. The speed for this is the measured speed, but at least the
+command and at most 1.2 times the command. After a stop the command is 0 and the
+car still rolls. So the upper limit falls with `max_decel` from the last command
+and not at once.
+
+Before, a path that ended near the car gave full steering lock. At 4.8 m/s, a
+path that ends 1 m ahead and 0.3 m to the side asked for 9.1 m/s^2. Now it asks
+for 4.5 m/s^2
+([#617](https://github.com/LonghornRacingElectric/lhre/issues/617)).
+
+The plan keeps a normal corner at `a_lat_max`, so the limit does not touch it.
+With the values of the Gazebo launch and `max_steer` 0.55 rad, all angles are
+free below 3.4 m/s. A turn of 4.5 m radius is free up to 4.5 m/s, and the plan
+is 3.7 m/s there. Because of the factor 1.2, a wrong measured speed cannot take
+away the steering for a corner.
+
+We also tried a minimum lookahead distance of `lookahead_min` in the steering
+formula. It gives 3.5 m/s^2 for that path. But when a path is cut to 1.5 m in a
+hairpin of 4.5 m radius, the angle falls from 19 to 11 degrees at each speed, and
+the car leaves the corner. The limit at speed keeps the 19 degrees.
 
 ## Steering while the car stops
 
@@ -210,8 +304,8 @@ emergency. Without power, the motor cannot hold the angle.
 
 ## NaN and infinite inputs
 
-A NaN or an infinity in the odometry pose, in a path point or in the
-speed that the rate limits start from makes the tick send no command
+A NaN or an infinity in the odometry pose, in the measured speed, in a path
+point or in the speed that the rate limits start from makes the tick send no command
 ([#554](https://github.com/LonghornRacingElectric/lhre/issues/554)). The
 node then logs which input it was, at most once in 5 s. Before this
 check, the steering clamp turned the NaN steering angle of a NaN pose
@@ -224,7 +318,8 @@ than 0.25 s does not stop the car. The stops that read none of these
 values still go out: the mission gate and an expired open path. The
 check covers the quaternion as well as the yaw, because an infinite
 component can give a finite yaw. The core's `non_finite_input` names
-the input: `odom`, `centerline` or `previous_speed`.
+the input: `odom`, `centerline` or `previous_speed`. A bad measured speed is
+`odom` too. `safety_node` also stops the car for a NaN in the odometry speed.
 
 ## Parameter checks
 
@@ -372,10 +467,11 @@ The gtests also have these cases, which are not in the Python files:
 | `test_path_end.py` | The distance to the end of an open path, and the stop of a kinematic car at the end of a straight and of a curve |
 | `test_path_end.cpp` | The cases of `test_path_end.py` as gtests. Labeled `core` |
 | `test_speed_plan.cpp` | The [speed in corners](#speed-in-corners), most of it with a kinematic car: turns of 4.5 m and 6 m radius from entry to exit, two corners in one braking distance, the wrap point of a closed path, noisy straights, and short, repeated, crossing and very long paths. One test has a car that follows its commands late. The car must not lose more time than 1% and 0.3 s in each corner. Labeled `core` |
+| `test_measured_speed.cpp` | The [measured speed](#measured-speed) and the [steering limit](#steering-limit-at-speed): cars with a lag and with a delay of up to 0.6 s at the end of a path and in tight turns, a start from rest, wrong and noisy speeds, and both sides of each limit. Labeled `core` |
 | `test_pursuit_core.cpp` | The cases as gtests, with the modulo, hypot and index edges. Labeled `core`, so CI also runs it under ThreadSanitizer |
 | `test_pursuit_shell.cpp` | The node's parameters, overrides, refused types and rates, message decoding and encoding, reliable subscriptions, the node on its topics with a simulated clock, and steps of the system clock |
 | `test_binding.py` | `python_hypot` against `math.hypot`, the config fields, the [parameter checks](#parameter-checks) and the binding's argument checks |
-| `test_parity.py` | The core on a closed-loop sim-time bag and on 400 random runs, and `remaining_distance` on 20,000 random paths, against `parity_golden.json`, recorded from the Python core before its removal, or from this core where the [speed in corners](#speed-in-corners) changed the speed ([golden files](../lhr_cpp/README.md#golden-files)) |
+| `test_parity.py` | The core on a closed-loop sim-time bag and on 400 random runs, and `remaining_distance` on 20,000 random paths, against `parity_golden.json`, recorded from the Python core before its removal, or from this core where the [speed in corners](#speed-in-corners), the end of an open path or the steering limit changed the command ([golden files](../lhr_cpp/README.md#golden-files)) |
 | `test_executable.py` | The installed `pursuit_node_cpp` with a refused `control_hz`. The test fails if the executable does not find the node in its library, which the build does not check |
 
 The topic tests in `test_pursuit_shell.cpp` use intra-process messages. They

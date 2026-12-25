@@ -48,6 +48,14 @@ void set_pose(PursuitCore & core, double x, double y, double yaw)
   core.odom(x, y, 0.0, 0.0, std::sin(yaw / 2.0), std::cos(yaw / 2.0));
 }
 
+// The highest speed with which a car stops in this distance, if it starts to
+// brake with max_decel one tick and 0.3 s late.
+double stop_speed(const PursuitConfig & c, double left)
+{
+  const double lost = c.max_decel * (1.0 / c.control_hz + 0.3);
+  return std::sqrt(lost * lost + 2.0 * c.max_decel * left) - lost;
+}
+
 double distance(const Path & path, Point car)
 {
   return remaining_distance(path, closest_index(path, car.x, car.y), car.x, car.y);
@@ -174,7 +182,6 @@ TEST(PathEnd, TheSpeedCanStopTheCarAtTheEnd)
   auto c = launch_config();
   c.max_accel = 1000.0;
   c.max_decel = 1.0;
-  c.control_hz = 0.1;
   for (const auto & [x, left] : {Point{2.6, 2.4}, Point{3.0, 2.0}, Point{3.4, 1.6}}) {
     for (const double y : {0.0, 0.4, -0.4}) {
       PursuitCore core(c);
@@ -182,7 +189,7 @@ TEST(PathEnd, TheSpeedCanStopTheCarAtTheEnd)
       set_pose(core, x, y, 0.0);
       const auto command = core.tick(0);
       ASSERT_TRUE(command);
-      EXPECT_NEAR(command->speed, std::sqrt(2.0 * 1.0 * left), 1e-12) << x << " " << y;
+      EXPECT_NEAR(command->speed, stop_speed(c, left), 1e-12) << x << " " << y;
     }
   }
 }
@@ -194,7 +201,6 @@ TEST(PathEnd, TheSpeedCountsTheDistanceAroundACorner)
   auto c = launch_config();
   c.max_accel = 1000.0;
   c.max_decel = 1.0;
-  c.control_hz = 0.1;
   c.a_lat_max = 1e6;
   PursuitCore core(c);
   core.centerline(Path{{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}, {3.0, 0.0}, {3.0, 1.0}, {3.0, 2.0}}, 0);
@@ -203,7 +209,7 @@ TEST(PathEnd, TheSpeedCountsTheDistanceAroundACorner)
   ASSERT_TRUE(command && command->target);
   EXPECT_EQ(command->target->x, 3.0);
   EXPECT_EQ(command->target->y, 2.0);
-  EXPECT_NEAR(command->speed, std::sqrt(2.0 * 1.0 * 3.6), 1e-12);
+  EXPECT_NEAR(command->speed, stop_speed(c, 3.6), 1e-12);
 }
 
 TEST(PathEnd, AClosedPathHasNoEnd)
@@ -251,10 +257,11 @@ double drive_to_the_end(const Path & path, double start)
   return ((x - b.x) * (b.x - a.x) + (y - b.y) * (b.y - a.y)) / length;
 }
 
-// Each command is for the start of its tick, so the car is late by
-// max_decel * dt^2 / 2 for each tick. A stop from v_max takes v_max /
-// (max_decel * dt) ticks, so the car stops v_max * dt / 2 = 0.125 m late.
-constexpr double kLate = 0.125;
+// This car has no delay, but the plan allows for one of 0.3 s. So the car does
+// not pass the end. The command becomes 0 when the car is 0.1 m from the last
+// point, so the car stops less than that before the end.
+// test_measured_speed.cpp has the cars that follow the command late.
+constexpr double kBefore = 0.1;
 
 TEST(PathEnd, TheCarStopsAtTheEndOfAStraight)
 {
@@ -264,15 +271,15 @@ TEST(PathEnd, TheCarStopsAtTheEndOfAStraight)
       path.push_back({k * spacing, 0.0});
     }
     for (int part = 0; part < 10; ++part) {
-      EXPECT_NEAR(drive_to_the_end(path, part / 10.0 * spacing), kLate, 0.005)
-        << spacing << " " << part;
+      const double past = drive_to_the_end(path, part / 10.0 * spacing);
+      EXPECT_LE(past, 0.0) << spacing << " " << part;
+      EXPECT_GE(past, -kBefore) << spacing << " " << part;
     }
   }
 }
 
 // A straight of 24 m, then a quarter turn of 9 m radius, which the car can
-// drive at v_max. The car does not follow the turn exactly, so allow two
-// times the distance of the straight.
+// drive at v_max.
 TEST(PathEnd, TheCarStopsAtTheEndOfACurve)
 {
   constexpr double kRadius = 9.0;
@@ -290,8 +297,8 @@ TEST(PathEnd, TheCarStopsAtTheEndOfACurve)
       }
       for (int part = 0; part < 10; ++part) {
         const double past = drive_to_the_end(path, part / 10.0 * spacing);
-        EXPECT_GT(past, 0.0) << side << " " << spacing << " " << part;
-        EXPECT_LT(past, 2.0 * kLate) << side << " " << spacing << " " << part;
+        EXPECT_LE(past, 0.0) << side << " " << spacing << " " << part;
+        EXPECT_GE(past, -kBefore) << side << " " << spacing << " " << part;
       }
     }
   }

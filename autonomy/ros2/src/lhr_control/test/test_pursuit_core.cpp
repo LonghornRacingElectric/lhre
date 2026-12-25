@@ -518,13 +518,21 @@ TEST(OpenPath, AcceleratesWithoutJumpingToMinimumSpeed)
   EXPECT_NEAR(command(core).speed, 0.1, 1e-12);
 }
 
+// The highest speed with which a car stops in this distance, if it starts to
+// brake with max_decel one tick and 0.3 s late.
+double stop_speed(const PursuitConfig & c, double left)
+{
+  const double lost = c.max_decel * (1.0 / c.control_hz + 0.3);
+  return std::sqrt(lost * lost + 2.0 * c.max_decel * left) - lost;
+}
+
 TEST(OpenPath, EndpointSpeedCanFallBelowMinimumToStop)
 {
   PursuitCore core(open_config());
   set_pose(core);
   core.centerline(std::vector<Point>{{0.0, 0.0}, {0.2, 0.0}}, 0);
-  core.set_previous_speed(1.0);
-  EXPECT_NEAR(command(core).speed, std::sqrt(2.0 * 3.0 * 0.2), 1e-12);
+  core.set_previous_speed(0.5);
+  EXPECT_NEAR(command(core).speed, stop_speed(core.config(), 0.2), 1e-12);
 }
 
 TEST(OpenPath, StraightSpeedIsCappedAndEpsilonAvoidsDivisionByZero)
@@ -601,8 +609,8 @@ TEST(OpenPath, EndpointSpeedCountsTheDistanceFromTheCar)
   // Between two points, 1.1 m before the end.
   set_pose(core, 2.9);
   core.centerline(straight(5), 0);
-  core.set_previous_speed(2.6);
-  EXPECT_NEAR(command(core).speed, std::sqrt(2.0 * core.config().max_decel * 1.1), 1e-12);
+  core.set_previous_speed(1.8);
+  EXPECT_NEAR(command(core).speed, stop_speed(core.config(), 1.1), 1e-12);
 }
 
 // A noisy path is a zigzag. A window of 2 reads each second point, and these are on a line. The car

@@ -37,6 +37,12 @@ def set_pose(core, x, y, yaw):
     core.odom(x, y, 0.0, 0.0, math.sin(yaw / 2.0), math.cos(yaw / 2.0))
 
 
+def stop_speed(config, left):
+    """Return the speed that stops the car in this distance, if it brakes a tick and 0.3 s late."""
+    lost = config.max_decel * (1.0 / config.control_hz + 0.3)
+    return math.sqrt(lost * lost + 2.0 * config.max_decel * left) - lost
+
+
 def distance(path, x, y):
     return remaining_distance(path, closest_index(path, x, y), x, y)
 
@@ -113,22 +119,22 @@ def test_every_distance_is_finite_and_not_negative():
 @pytest.mark.parametrize('y', [0.0, 0.4, -0.4])
 def test_the_speed_can_stop_the_car_at_the_end(x, left, y):
     # Remove the rate limits, to read the speed limit in one tick.
-    core = make(max_accel=1000.0, max_decel=1.0, control_hz=0.1)
+    core = make(max_accel=1000.0, max_decel=1.0)
     core.centerline([(float(k), 0.0) for k in range(6)], 0)
     set_pose(core, x, y, 0.0)
-    assert core.tick(0).speed == pytest.approx(math.sqrt(2.0 * 1.0 * left), abs=1e-12)
+    assert core.tick(0).speed == pytest.approx(stop_speed(core.config, left), abs=1e-12)
 
 
 def test_the_speed_counts_the_distance_around_a_corner():
     # The car has 1.6 m to the corner and 2 m after it. The goal is the last
     # point, so a distance from the goal and not from the closest point is 2 m.
-    core = make(max_accel=1000.0, max_decel=1.0, control_hz=0.1, a_lat_max=1e6)
+    core = make(max_accel=1000.0, max_decel=1.0, a_lat_max=1e6)
     path = [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (3.0, 1.0), (3.0, 2.0)]
     core.centerline(path, 0)
     set_pose(core, 1.4, 0.0, 0.0)
     command = core.tick(0)
     assert (command.target.x, command.target.y) == path[-1]
-    assert command.speed == pytest.approx(math.sqrt(2.0 * 1.0 * 3.6), abs=1e-12)
+    assert command.speed == pytest.approx(stop_speed(core.config, 3.6), abs=1e-12)
 
 
 def test_a_closed_path_has_no_end():
@@ -167,10 +173,10 @@ def drive_to_the_end(path, start):
     return ((x - bx) * (bx - ax) + (y - by) * (by - ay)) / length
 
 
-# Each command is for the start of its tick, so the car is late by
-# max_decel * dt^2 / 2 for each tick. A stop from v_max takes v_max /
-# (max_decel * dt) ticks, so the car stops v_max * dt / 2 = 0.125 m late.
-LATE_M = 0.125
+# This car has no delay, but the plan allows for one of 0.3 s. So the car does
+# not pass the end. The command becomes 0 when the car is 0.1 m from the last
+# point, so the car stops less than that before the end.
+BEFORE_M = 0.1
 
 
 @pytest.mark.parametrize('spacing', [0.5, 1.0, 1.5, 3.0])
@@ -178,15 +184,14 @@ def test_the_car_stops_at_the_end_of_a_straight(spacing):
     path = [(k * spacing, 0.0) for k in range(round(39.0 / spacing) + 1)]
     for part in range(10):
         past = drive_to_the_end(path, start=part / 10.0 * spacing)
-        assert past == pytest.approx(LATE_M, abs=0.005), part
+        assert -BEFORE_M <= past <= 0.0, part
 
 
 @pytest.mark.parametrize('spacing', [0.5, 1.0, 1.5])
 @pytest.mark.parametrize('side', [1, -1], ids=['left', 'right'])
 def test_the_car_stops_at_the_end_of_a_curve(side, spacing):
     # A straight of 24 m, then a quarter turn of 9 m radius, which the car
-    # can drive at v_max. The car does not follow the turn exactly, so allow
-    # two times the distance of the straight.
+    # can drive at v_max.
     radius = 9.0
     path = [(k * spacing, 0.0) for k in range(round(24.0 / spacing))]
     count = round(radius * math.pi / 2.0 / spacing)
@@ -194,4 +199,4 @@ def test_the_car_stops_at_the_end_of_a_curve(side, spacing):
              for a in (math.pi / 2.0 * k / count for k in range(count + 1))]
     for part in range(10):
         past = drive_to_the_end(path, start=part / 10.0 * spacing)
-        assert 0.0 < past < 2.0 * LATE_M, part
+        assert -BEFORE_M <= past <= 0.0, part
