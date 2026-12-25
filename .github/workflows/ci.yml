@@ -60,6 +60,7 @@ jobs:
       sim: ${{ steps.check.outputs.sim }}
       car: ${{ steps.check.outputs.car }}
       autonomy: ${{ steps.check.outputs.autonomy }}
+      ios: ${{ steps.check.outputs.ios }}
       bevo: ${{ steps.check.outputs.bevo }}
       docs: ${{ steps.check.outputs.docs }}
       telemetry: ${{ steps.check.outputs.telemetry }}
@@ -890,6 +891,69 @@ jobs:
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         run: colcon test-result --verbose
 
+  # The phone e-stop app, on a Mac: Linux cannot build an iOS app. The screen
+  # tests run in the simulator, which has no Secure Enclave, no cellular and
+  # no Action Button. Those need a real iPhone
+  # (autonomy/ios/phone_estop/README.md#not-tested).
+  #
+  # xcode-27 is GitHub's standard Mac runner with Xcode 27. It is free for a
+  # public repo. The Xcode version is pinned, because the default one moves
+  # with the image, and a simulator goes with its Xcode.
+  phone-estop-app:
+    name: Phone e-stop app (iOS)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ios != 'false' }}
+    runs-on: xcode-27
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: autonomy/ios/phone_estop
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      SIMULATOR: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v9.0.0
+
+      # The Swift tests also run against the Python reference checker. Without
+      # ESTOP_PYTHON they skip that part and still pass. The versions are the
+      # ones of Ubuntu 24.04, which the car's computer has.
+      - name: Get Python for the reference checker
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/estop"
+          uv pip install --python "$RUNNER_TEMP/estop/bin/python" cryptography==41.0.7
+          echo "ESTOP_PYTHON=$RUNNER_TEMP/estop/bin/python" >> "$GITHUB_ENV"
+
+      - name: Test the logic
+        run: swift test --package-path EstopCore
+
+      # The build for a phone has other code than the simulator build, for
+      # example for the key. It needs no signing here.
+      - name: Build for a phone
+        if: ${{ !cancelled() }}
+        run: |
+          xcodebuild build -quiet -project PhoneEstop.xcodeproj -scheme PhoneEstop \
+            -configuration Release -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Test the app in the simulator
+        id: app
+        if: ${{ !cancelled() }}
+        run: |
+          xcodebuild test -project PhoneEstop.xcodeproj -scheme PhoneEstop \
+            -destination "$SIMULATOR" -resultBundlePath "$RUNNER_TEMP/PhoneEstop.xcresult"
+
+      # Has a picture of the screen at each failure. Open it in Xcode.
+      - name: Upload the results of a failed test
+        if: ${{ failure() && steps.app.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: phone-estop-app-results
+          path: ${{ runner.temp }}/PhoneEstop.xcresult
+          retention-days: 7
+
   bevo:
     name: BEVO Pi binaries
     needs: changes
@@ -1221,7 +1285,7 @@ jobs:
   # run never publishes or moves the deployment channel.
   publish:
     name: Publish telemetry releases to GHCR
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'workflow_dispatch' && inputs.publish
@@ -1299,7 +1363,7 @@ jobs:
   # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner, publish]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner, publish]
     if: always()
     runs-on: ubuntu-latest
     steps:

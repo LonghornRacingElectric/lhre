@@ -16,7 +16,7 @@ except ImportError:  # python3 -m unittest from the repo root, without Bazel
     Runfiles = None
 
 VIEWER = "apps/telemetry/analysis/database/viewer_tool/"
-ALL_AREAS = {"bazel", "sim", "runner", "car", "autonomy", "bevo", "docs", "telemetry", "viewer"}
+ALL_AREAS = {"bazel", "sim", "runner", "car", "autonomy", "ios", "bevo", "docs", "telemetry", "viewer"}
 # Triggers whose Changes run passes --everything, so they skip no job.
 EVERYTHING_EVENTS = {"schedule", "workflow_dispatch"}
 
@@ -103,6 +103,23 @@ class AreasTest(unittest.TestCase):
 
     def test_autonomy_only_skips_bazel(self):
         self.assertEqual(on(["autonomy/ros2/src/x.py"]), {"autonomy"})
+
+    def test_phone_app_runs_only_the_mac_job(self):
+        # colcon never reads the app, and no other job can build it.
+        app = "autonomy/ios/phone_estop/"
+        for path in ("App/MainView.swift", "PhoneEstop.xcodeproj/project.pbxproj", "tools/bench_checker.py"):
+            with self.subTest(path=path):
+                self.assertEqual(on([app + path]), {"ios"})
+        self.assertEqual(on([app + "README.md"]), {"docs"})
+
+    def test_reference_checker_also_runs_the_phone_app(self):
+        # The app's tests compare the app with this package.
+        package = "autonomy/ros2/src/lhr_phone_estop/"
+        for path in ("vectors/v1.json", "lhr_phone_estop/checker.py", "test/test_random_streams.py"):
+            with self.subTest(path=path):
+                self.assertEqual(on([package + path]), {"autonomy", "ios"})
+        self.assertEqual(on([package + "README.md"]), {"autonomy", "docs"})
+        self.assertEqual(on(["autonomy/ros2/src/lhr_phone_estop_old/x.py"]), {"autonomy"})
 
     def test_image_install_script_runs_the_autonomy_jobs(self):
         # Every autonomy job runs it. The image's other files change no job
@@ -324,6 +341,14 @@ class JobsTest(unittest.TestCase):
                 self.assertEqual(needs(split), {"changes"})
                 self.assertEqual(gate.search(split).group(1), gate.search(autonomy).group(1))
                 self.assertIn("needs.changes.outputs.autonomy != 'false'", gate.search(split).group(1))
+
+    def test_phone_app_job_runs_the_reference_tests(self):
+        # Without ESTOP_PYTHON, swift test skips the comparison with the
+        # reference checker and still passes.
+        app = self.jobs["phone-estop-app"]
+        self.assertIn("needs.changes.outputs.ios != 'false'", app)
+        self.assertRegex(app, r"(?m)^    timeout-minutes: \d+$")
+        self.assertLess(app.index("ESTOP_PYTHON="), app.index("swift test"))
 
     def test_telemetry_stack_tests_run_exactly_when_telemetry_runs(self):
         # The Docker tests moved out of the Telemetry job so the two run side

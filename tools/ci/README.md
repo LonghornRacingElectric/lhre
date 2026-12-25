@@ -87,6 +87,28 @@ clang-tidy runs those tests:
 The runbook says why the four jobs other than Autonomy (colcon) never use
 hil.
 
+## The phone e-stop app job
+
+Phone e-stop app (iOS) builds and tests the
+[iPhone app](../../autonomy/ios/phone_estop/README.md) on `xcode-27`,
+GitHub's Mac runner with Xcode 27. It is a standard runner, so it is free
+for this public repo. The job does these steps:
+
+1. It runs the logic tests (`swift test`), also against the Python
+   reference checker in `lhr_phone_estop`. A change to that package runs
+   this job too.
+2. It builds the app for a phone, with no signing.
+3. It runs the screen tests in the simulator. If one fails, the run keeps
+   the result bundle for 7 days. It has a picture of each failure.
+
+`ci.yml` pins the Xcode version and the simulator. The runner image
+removes old Xcode versions. If the job says that Xcode or the simulator is
+missing, read the [image's list](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
+and move both pins together.
+
+The job does not install the app on a phone, sign it or send it to
+TestFlight.
+
 ## `init_bobsim.sh`: fetch BobSim in CI
 
 Simulation fast checks, FourPost and the autonomy jobs other than
@@ -149,7 +171,8 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 | `viewer` | Telemetry viewer | `apps/telemetry/`, `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, including viewer files |
 | `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules`, `tools/ci/init_bobsim.sh`. The BeamNG generator tests read `vehicle/autonomy.yml` through `vehicle/loader/`, so a change to either runs this job |
 | `car` | FourPost | `vehicle/` except `vehicle/autonomy.yml` and `vehicle/loader/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`, `tools/ci/init_bobsim.sh`; never on the weekly run |
-| `autonomy` | Autonomy (colcon), Autonomy BobSim tests, Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/`, the BobSim pin, `vehicle/`, `tools/ci/autonomy_image/install_deps.sh`, `tools/ci/init_bobsim.sh` |
+| `autonomy` | Autonomy (colcon), Autonomy BobSim tests, Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/` except `autonomy/ios/`, the BobSim pin, `vehicle/`, `tools/ci/autonomy_image/install_deps.sh`, `tools/ci/init_bobsim.sh` |
+| `ios` | Phone e-stop app (iOS) | `autonomy/ios/` and `autonomy/ros2/src/lhr_phone_estop/`, except their `.md` files |
 | `bevo` | BEVO Pi binaries, BEVO dash frontend | `apps/BEVO/`, `apps/telemetry/schema_registry/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, `platforms/`, `toolchains/`, `MODULE.bazel(.lock)` |
 | `docs` | Docs | any `.md`, `docs/`, `tools/docs/`, `mkdocs.yml`, `pyproject.toml`, `uv.lock` |
 | `runner` | HIL dashboard | `apps/job_runner/` |

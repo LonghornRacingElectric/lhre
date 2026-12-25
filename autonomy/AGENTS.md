@@ -21,6 +21,10 @@ nothing here. Do not add `BUILD.bazel` files.
   Fork PRs, and every run while hil is offline, use GitHub's runner
   ([runbook](../tools/ci/hil/README.md)). [ros2/README.md](ros2/README.md#tests-and-ci) lists the lint
   rules that the job enforces. Run them locally before you push, if you can.
+- The iPhone app in `ios/` is not part of the ROS 2 workspace. The CI job
+  `Phone e-stop app (iOS)` tests it on a Mac. It also runs when you change
+  `lhr_phone_estop`, because the app's tests run that package
+  ([app README](ios/phone_estop/README.md#test-it)).
 - From the repo root, `tools/check/check.sh autonomy` runs the docs
   checks and the switched-off test scan. The repo's ruff and shellcheck
   skip `autonomy/`, and it does not run colcon, so `colcon test` (with
