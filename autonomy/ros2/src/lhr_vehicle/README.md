@@ -330,7 +330,7 @@ after updating the YAML.
 
 The Orion demo rig sits above the main hoop at (0.625, 0, 1.150) m in
 `base_link`, 5° nose down. The housing top is 52 mm above the hoop, making
-this mount non-compliant with DT.2.3.a. Select a mount inside the primary
+this mount non-compliant with DT.2.4.2.a. Select a mount inside the primary
 structure for the 2028 competition car. A seated driver's helmet may block
 the near track. [Camera mount study](../../../testing/2026-11-08-camera-mount-study/README.md).
 
