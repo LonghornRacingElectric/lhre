@@ -22,8 +22,8 @@ gap over 0.25 s ends READY (back to OFF) and DRIVING (to EMERGENCY)
 | `CLOCK_STEP` | The system clock moved more than 0.05 s against the steady clock between two ticks ([below](#a-step-of-the-system-clock)) | the clocks of the computer |
 | `ODOM_STALE` | No odometry for `odom_timeout_s` (the EKF or bridge died or hung), or no tick for that time ([below](#a-freeze-of-the-computer)) | `/lhr/vehicle/odom` |
 | `EKF_DIVERGED` | Any non-finite field, speed over `max_speed_factor` x the car's top speed from `autonomy.yml`, or (once enabled) position standard deviation over `max_position_std_m` | `/lhr/vehicle/odom` |
-| `IMU_STALE` | No IMU sample for `imu_timeout_s` (only with `monitor_imu`). The EKF predicts on its own timer, so after the IMU dies its odometry stays fresh and finite and `ODOM_STALE` never fires; the pose drifts on the last yaw rate and acceleration instead | `/lhr/imu/data` |
-| `WHEEL_STALE` | No wheel speeds for `wheel_timeout_s` (only with `monitor_wheels`), for the same reason | `/lhr/sensor/wheel_speeds` |
+| `IMU_STALE` | No IMU sample that the EKF uses for `imu_timeout_s` (only with `monitor_imu`). The EKF predicts on its own timer, so after the IMU dies its odometry stays fresh and finite and `ODOM_STALE` never fires; the pose drifts on the last yaw rate and acceleration instead | `/lhr/imu/data` |
+| `WHEEL_STALE` | No wheel message that the EKF uses for `wheel_timeout_s` (only with `monitor_wheels`), for the same reason | `/lhr/sensor/wheel_speeds` |
 | `MISSION_STALE` | No mission status for `mission_timeout_s` while the last one was `READY` or `DRIVING`: `mission_manager` (10 Hz) died with the car armed, so nothing would act on an emergency | `/lhr/mission/status` |
 | `CMD_STALE` | No `/lhr/vehicle/cmd` for `cmd_timeout_s`. Once it has a mission status, `pure_pursuit` publishes at 20 Hz, so silence means the controller died while the actuators hold its last command | `/lhr/vehicle/cmd` |
 | `CMD_INVALID` | A non-finite steering command, which the Gazebo adapter would clamp to full lock | `/lhr/vehicle/cmd` |
@@ -31,6 +31,13 @@ gap over 0.25 s ends READY (back to OFF) and DRIVING (to EMERGENCY)
 | `PERCEPTION_STALE` | While `DRIVING`, the planner's cone map has not advanced for `perception_timeout_s` (1.0 s) of arriving clouds (only with `monitor_perception`). The path is built from that map, so the car would drive a stale path to its end | the planner's `cone_topic`, `/lhr/lidar/points` |
 | `GEOFENCE` | Further than `geofence_radius_m` from where the car armed (entered `READY`). The fence only exists while armed: a status other than `READY` or `DRIVING` drops it, and the next arming centres a new one where the car is ([#395](https://github.com/LonghornRacingElectric/lhre/issues/395)) | `/lhr/vehicle/odom` |
 | `STEER_TRACKING` | The measured steering angle differs from the command by more than `steer_angle_tol_rad` for `steer_angle_window_s`, after allowing the actuator `autonomy.yml`'s rate limit to get there; or the measured angle stops arriving, or never arrives, for `steer_angle_timeout_s`. The yaw-rate fallback below runs only with `require_steer_measurement` off | `/lhr/vehicle/cmd`, `/lhr/vehicle/steering_measured` (for the fallback, the gyro on `/lhr/imu/data` with `monitor_imu`, else `/lhr/vehicle/odom`, and the forward speed from `/lhr/vehicle/odom`) |
+
+For `IMU_STALE` and `WHEEL_STALE`, a message that the EKF drops does not count
+as fresh: one with a value that is not finite, with an unknown IMU frame or
+without the names of the rear wheels
+([messages that the node drops](../lhr_state_estimation/README.md#messages-that-the-node-drops)).
+Both nodes use the same functions for that. The gyro of the yaw-rate fallback is
+in the axes of the car, also with the IMU in the mounted LiDAR.
 
 The order above is the priority when several fire at once. A step of the
 clock can cause any of the others, so it is first. A dead or
@@ -364,10 +371,10 @@ This package's own tests:
 - The gtests `test_monitors`, `test_latch` and `test_safety_core` have the
   same cases in C++, so they also run under ASan, UBSan and TSan
   (`scripts/sanitize.sh`). `test_safety_shell` checks the shell: the node's
-  28 parameters by name, type and default and no others, that each
+  29 parameters by name, type and default and no others, that each
   threshold and flag reaches its own field of the config, the vehicle
-  numbers, which topics each check subscribes to, cone-map and covariance
-  decoding, the status text, and handlers through to a tick. It also steps the
+  numbers, which topics each check subscribes to, that a sensor message which
+  the EKF drops is not fresh, cone-map and covariance decoding, the status text, and handlers through to a tick. It also steps the
   system clock in each direction.
 - `test_safety_shell_io` runs the node itself. A peer node sends messages on
   its topics in sim time and reads what the node publishes. Each input stops

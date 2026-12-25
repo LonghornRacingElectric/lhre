@@ -561,8 +561,8 @@ def test_without_an_imu_the_yaw_rate_rule_reads_the_odometry(turning, expected):
 
 
 def test_non_finite_gyro_is_not_read_as_a_steering_fault():
-    # A NaN gyro reaches the EKF too, which then trips EKF_DIVERGED; the
-    # yaw-rate rule must not blame the steering for it.
+    # The node drops a NaN gyro and trips IMU_STALE. If one comes here all the
+    # same, the yaw-rate rule must not blame the steering for it.
     m = SafetyMonitor(YAW_CFG, now=0.0)
     turning = 5.0 * math.tan(0.3) / WHEELBASE
     t = 0.0

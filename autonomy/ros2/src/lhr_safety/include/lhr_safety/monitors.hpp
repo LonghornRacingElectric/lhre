@@ -146,7 +146,7 @@ public:
   // stamps the messages, which can step on the car. now is on the caller's.
   void on_clock(double now, double stamp);
   void on_lidar(double now);
-  // One IMU sample: the gyro's yaw rate (rad/s).
+  // One IMU sample: the yaw rate (rad/s) in the car's axes.
   void on_imu(double now, double yaw_rate);
   void on_wheels(double now);
   // One mission status; armed means READY or DRIVING. A status that is not

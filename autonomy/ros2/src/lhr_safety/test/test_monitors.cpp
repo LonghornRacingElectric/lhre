@@ -782,8 +782,8 @@ TEST(SafetyMonitor, WithoutAnImuTheYawRateRuleReadsTheOdometry)
 
 TEST(SafetyMonitor, NonFiniteGyroIsNotReadAsASteeringFault)
 {
-  // A NaN gyro reaches the EKF too, which then trips EKF_DIVERGED; the
-  // yaw-rate rule must not blame the steering for it.
+  // The node drops a NaN gyro and trips IMU_STALE. If one comes here all the
+  // same, the yaw-rate rule must not blame the steering for it.
   SafetyMonitor m(kYawCfg, 0.0);
   const double turning = 5.0 * std::tan(0.3) / kWheelbase;
   double t = 0.0;

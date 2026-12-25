@@ -2,6 +2,7 @@
 #include <pybind11/stl.h>
 
 #include "lhr_state_estimation/ekf.hpp"
+#include "lhr_state_estimation/inputs.hpp"
 
 namespace py = pybind11;
 namespace lhr_state_estimation
@@ -45,6 +46,16 @@ PYBIND11_MODULE(lhr_state_estimation_core, m)
   m.def(
     "body_speed", &body_speed, py::arg("rear_left_rad_s"), py::arg("rear_right_rad_s"),
     py::arg("wheel_radius_m"));
+
+  py::class_<ImuSample>(m, "ImuSample")
+    .def_readonly("accel_x", &ImuSample::accel_x)
+    .def_readonly("yaw_rate", &ImuSample::yaw_rate);
+  m.def(
+    "imu_sample", &imu_sample, py::arg("frame_id"), py::arg("acceleration"),
+    py::arg("angular_velocity"), py::arg("lidar_rpy_rad"));
+  m.def(
+    "rear_wheel_rates", &rear_wheel_rates, py::arg("names"), py::arg("velocities"),
+    py::arg("rear_names"));
 
   py::class_<VehicleEkf>(m, "VehicleEkf")
     .def(py::init<double, double>(), py::arg("sigma_accel") = 1.0, py::arg("sigma_yaw_accel") = 1.0)
