@@ -434,6 +434,27 @@ The error names the parameter
 
 The ignored `target_speed` parameter is not checked.
 
+## The goal point
+
+The goal is the first place where the path is one lookahead away from the car.
+Most of the time, this place is between two path points, and the core
+calculates it. So the goal moves with the car.
+
+Before, the goal was the first path point that was at least one lookahead away
+([#617](https://github.com/LonghornRacingElectric/lhre/issues/617)). The points
+are about 1.4 m apart in a tight turn, so the goal jumped by that distance and
+the steering jumped with it. In a hairpin of 4 m radius, the angle changed
+between two values from tick to tick. The car also cut the corner, because the
+goal was up to 1.4 m too far away.
+
+- If the closest path point is already farther away than the lookahead, that
+  point is the goal.
+- On an open path, the goal must be more than 0.1 m ahead of the car. If the
+  circle crosses the path beside the car, the next path point is the goal. If
+  no point is far enough away, the last point ahead is the goal.
+- The path between two points is straight. In a turn the goal is then a little
+  inside the curve: 5 cm for points 1.4 m apart on a radius of 4.5 m.
+
 ## Lookahead on the tightest turns
 
 The lookahead shortens with path curvature,
@@ -544,6 +565,8 @@ The gtests also have these cases, which are not in the Python files:
 - An open path around an arc, to the left and to the right, in three map
   headings. The goal, the curvature and the steering angle must have their
   analytic values.
+- A car that moves in steps of 1 mm along a path with points 5 m apart. The
+  [goal point](#the-goal-point) must stay one lookahead away and must not jump.
 - A corner ahead of the car near the end of an open path. The curvature at the
   goal comes from the corner, and the lookahead comes from the straight.
 - An open path with no odometry yet. The car must not start.
@@ -569,7 +592,7 @@ The gtests also have these cases, which are not in the Python files:
 | `test_pursuit_core.cpp` | The cases as gtests, with the modulo, hypot and index edges. Labeled `core`, so CI also runs it under ThreadSanitizer |
 | `test_pursuit_shell.cpp` | The node's parameters, overrides, refused types and rates, message decoding and encoding, reliable subscriptions, the node on its topics with a simulated clock, and steps of the system clock |
 | `test_binding.py` | `python_hypot` against `math.hypot`, the config fields, the [parameter checks](#parameter-checks) and the binding's argument checks |
-| `test_parity.py` | The core on a closed-loop sim-time bag and on 400 random runs, and `remaining_distance` on 20,000 random paths, against `parity_golden.json`, recorded from the Python core before its removal, or from this core where the [speed in corners](#speed-in-corners), the end of an open path, the steering limit or the [first 3 s of Driving](#the-first-3-s-of-driving) changed the command ([golden files](../lhr_cpp/README.md#golden-files)) |
+| `test_parity.py` | The core on a closed-loop sim-time bag and on 400 random runs, and `remaining_distance` on 20,000 random paths, against `parity_golden.json`, recorded from the Python core before its removal, or from this core where the [speed in corners](#speed-in-corners), the end of an open path, the steering limit, the [first 3 s of Driving](#the-first-3-s-of-driving) or the [goal point](#the-goal-point) changed the command ([golden files](../lhr_cpp/README.md#golden-files)) |
 | `test_executable.py` | The installed `pursuit_node_cpp` with a refused `control_hz`. The test fails if the executable does not find the node in its library, which the build does not check |
 
 The topic tests in `test_pursuit_shell.cpp` use intra-process messages. They

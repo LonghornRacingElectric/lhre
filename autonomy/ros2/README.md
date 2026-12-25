@@ -1006,7 +1006,8 @@ lookahead becomes 3 m ([why](src/lhr_control/README.md#lookahead-on-the-tightest
 
 ![Pure pursuit geometry: lookahead circle, goal point, and the resulting steering angle](docs/pure-pursuit.svg)
 
-The goal point is where the centerline crosses the lookahead circle. Its
+The goal point is where the centerline crosses the lookahead circle
+([between two path points](src/lhr_control/README.md#the-goal-point) if needed). Its
 lateral offset in the car frame sets the steering:
 `kappa = 2 * y_local / ld^2`, `steer = atan(kappa * L)`, clamped to `max_steer`.
 
