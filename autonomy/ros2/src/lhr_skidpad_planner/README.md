@@ -107,6 +107,8 @@ the emergency. Then push the car back and send a reset.
   - Wrong camera colors and old odometry must empty the path without an
     emergency. A car off the route must cause an emergency in each tick, also
     after it comes back. The step of `/lhr/mission/status` to OFF must clear it.
+  - With another mission selected, the node must publish nothing. A new selection
+    must start the fit from the beginning.
 - `test_executable.py` runs the installed `skidpad_planner_cpp` with a refused
   `refit_gain`. It fails if the executable does not find the node in its
   library, which the build does not check.
@@ -300,6 +302,7 @@ that stopped in the laps thus starts again from the line.
 
 | Parameter | Default | Purpose |
 | --- | --- | --- |
+| `mission` | empty | The mission of this planner. With a name, the planner publishes nothing while `/lhr/mission/selected` has another one ([why](#more-than-one-planner)). Empty means always |
 | `cone_topic` | `/lhr/sensor/cones_detected` | Cone positions, any namespace, `map` frame |
 | `color_topic` | empty | Camera colors for the check; empty skips it |
 | `fit_inlier_distance` | 0.3 | Ring residual (m) that keeps a cone |
@@ -319,8 +322,16 @@ that stopped in the laps thus starts again from the line.
 | `max_cte_m` | 1.0 | Distance off the route that faults, also the limit to the side at the staging spot |
 | `odom_timeout_s` | 0.5 | Odometry age that withholds the path. The age is on a [steady clock](../../README.md#clocks-on-the-car), and a negative age also withholds the path |
 
-The Gazebo launch exposes each as `skidpad_<name>` in both perception
+The Gazebo launch exposes each but `mission` as `skidpad_<name>` in both perception
 branches ([lhr_gazebo](../lhr_gazebo/README.md#skidpad)).
+
+### More than one planner
+
+On the car, the planners of all missions run
+([car stack](../lhr_jetson/README.md#one-planner-for-each-mission)). With `mission`
+set, this planner is quiet while another mission is selected: it sends no path, status,
+layout or emergency. It then ignores the cones. When its mission is selected, it starts
+from the beginning, because the crew can move the car before that.
 
 ## Parity
 

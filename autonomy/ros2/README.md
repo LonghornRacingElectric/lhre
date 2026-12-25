@@ -710,7 +710,7 @@ The stack needs this from it:
 | `/lhr/control/lookahead` | `visualization_msgs/Marker` | Debug: lookahead target point |
 | `/lhr/mission/status` | `std_msgs/String` | Driverless system status (`OFF`, `READY`, `DRIVING`, `FINISHED`, `EMERGENCY`) |
 | `/lhr/mission/select` | `std_msgs/String` | Position of the mission selector. It selects the mission of the next run, only in Off ([how](src/lhr_mission_manager/README.md#select-a-mission-and-run-again)) |
-| `/lhr/mission/selected` | `std_msgs/String` | Every tick: the selected mission, for a display on the car (DO.1.4). Empty with none. |
+| `/lhr/mission/selected` | `std_msgs/String` | Every tick: the selected mission, for a display on the car (DO.1.4). Empty with none. On the car, only [the planner of this mission](src/lhr_jetson/README.md#one-planner-for-each-mission) sends a path |
 | `/lhr/mission/go` | `std_msgs/Bool` | Go signal: triggers Ready → Driving after `ready_hold_sec` in Ready. Ignored at every other time |
 | `/lhr/mission/complete` | `std_msgs/Bool` | Every tick: the mission is complete. The car brakes in Driving until it stops, then goes Finished |
 | `/lhr/mission/hold_brake` | `std_msgs/Bool` | Every tick: open the shutdown circuit, so that the emergency brake holds the finished car. From the standstill after the finish until a reset ([the finish](src/lhr_mission_manager/README.md#the-finish)) |
@@ -718,7 +718,7 @@ The stack needs this from it:
 | `/lhr/safety/heartbeat` | `std_msgs/UInt32` | Counter that advances only while every safety check passes and no trip is latched |
 | `/lhr/safety/heartbeat_raw` | `std_msgs/UInt32` | `safety_node`'s own heartbeat under `phone_estop:=true` (Gazebo). The `phone_estop` node passes it on to `/lhr/safety/heartbeat` while the phone holds the car |
 | `/lhr/safety/status` | `diagnostic_msgs/DiagnosticStatus` | Safety state: `OK` or the fault name, with code, latch and heartbeat |
-| `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency or Finished → Off, ends the selection of the mission, and clears `safety_node`'s latch. The step to Off clears the LiDAR cone map and starts the skidpad planner again |
+| `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency or Finished → Off, ends the selection of the mission, and clears `safety_node`'s latch. The step to Off clears the LiDAR cone map and starts the skidpad planner again. When the car stands still in Off, the steering command is 0 |
 | `/lhr/metrics/lap_complete` | `std_msgs/Bool` | Published by the metrics node when it accepts a lap on truth. The gate scores with it. No node that drives the car reads it |
 | `/lhr/metrics/outcome` | `std_msgs/String` | Latched: the metrics run's `outcome`, published once when the run ends. The gate and fault runners read it to end a run after an invalid lap. See [run outcome](src/lhr_metrics/README.md#run-outcome) |
 | `/lhr/skidpad/layout` | `geometry_msgs/PoseStamped` | Latched skidpad layout pose in `map` (origin on the timing line, yaw along the circle centers), from `skidpad_planner` once its fit is steady; the mission manager counts laps in it |
@@ -973,7 +973,7 @@ Mission completion triggers:
 - **acceleration**: odometry says the car has gone 75.30 m along the heading it had when it began Driving. The staged nose is 0.30 m behind the start line and the finish is 75 m past it, so that's the moment the nose crosses the finish, whatever the overhang
 - **inspection, ebs_test, manual**: none, because they never start ([why](src/lhr_mission_manager/README.md#missions-that-do-not-drive))
 
-The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/mission/complete`. It sends drive commands only while status is `DRIVING` and the mission is not complete; otherwise it commands speed 0. It also commands speed 0 for the [first 3 s of `DRIVING`](src/lhr_control/README.md#the-first-3-s-of-driving), because the rules want a car that stands still then. A stop [holds the last steering angle](src/lhr_control/README.md#steering-while-the-car-stops). Finished means that the emergency brake holds the car, so the braking after the finish happens in Driving. With no mission manager it drives freely, but only while `wait_for_mission` is false (the node default); both demo launches and `run_control.sh` set it true, so there the car stays stopped until the manager says `DRIVING`.
+The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/mission/complete`. It sends drive commands only while status is `DRIVING` and the mission is not complete; otherwise it commands speed 0. It also commands speed 0 for the [first 3 s of `DRIVING`](src/lhr_control/README.md#the-first-3-s-of-driving), because the rules want a car that stands still then. A stop [holds the last steering angle](src/lhr_control/README.md#steering-while-the-car-stops) until the car stands still in Off. Finished means that the emergency brake holds the car, so the braking after the finish happens in Driving. With no mission manager it drives freely, but only while `wait_for_mission` is false (the node default); both demo launches and `run_control.sh` set it true, so there the car stays stopped until the manager says `DRIVING`.
 
 The control node also commands speed 0 when the last status is [more than 0.6 s old](src/lhr_control/README.md#a-mission-status-that-is-too-old), because the mission manager is then dead or cut off.
 
@@ -1107,7 +1107,7 @@ Sim-only, started by `fault:=<kind>` on the Gazebo launch to test `lhr_safety` (
 Processes clouds using full scan-time transforms, with height and vehicle
 filters in `base_link`. See [perception](src/lhr_perception/README.md). Pipeline: ground removal → range filter → scan-time map registration → bounded cloud stacking → connected-component clustering → cone validation → spatial dedup → [cone map](src/lhr_perception/README.md#cone-map).
 
-A cone enters the map with its second sighting. It leaves the map when beams pass through its place in 10 scans. The map starts again on a mission reset and on a jump of the odometry.
+A cone enters the map with its second sighting. It leaves the map when beams pass through its place in 10 scans. The map starts again on a mission reset, when another mission is selected and on a jump of the odometry.
 
 Side inference remains opt-in through `lidar_classify_sides:=true`. It uses geometry, not measured cone colour.
 

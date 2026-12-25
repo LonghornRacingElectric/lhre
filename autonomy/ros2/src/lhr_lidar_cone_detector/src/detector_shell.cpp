@@ -302,6 +302,9 @@ DetectorShell::DetectorShell(
   mission_sub_ = create_subscription<std_msgs::msg::String>(
     "/lhr/mission/status", 10,
     [this](const std_msgs::msg::String::ConstSharedPtr & status) { on_mission(*status); });
+  selected_sub_ = create_subscription<std_msgs::msg::String>(
+    "/lhr/mission/selected", 10,
+    [this](const std_msgs::msg::String::ConstSharedPtr & mission) { on_selected(*mission); });
   // The core checked the rate, so the period fits.
   const auto period =
     std::chrono::nanoseconds(static_cast<std::int64_t>(1.0 / core_.config().publish_hz * 1e9));
@@ -323,6 +326,13 @@ void DetectorShell::on_mission(const std_msgs::msg::String & status)
 {
   if (core_.observe_mission(status.data)) {
     announce_clear("Mission reset");
+  }
+}
+
+void DetectorShell::on_selected(const std_msgs::msg::String & mission)
+{
+  if (core_.observe_selection(mission.data)) {
+    announce_clear("Mission selected");
   }
 }
 

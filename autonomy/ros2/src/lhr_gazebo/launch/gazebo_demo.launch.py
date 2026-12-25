@@ -594,6 +594,9 @@ def _launch_setup(context: LaunchContext):
                 'cone_topic': ParameterValue(
                     LaunchConfiguration('skidpad_cone_topic'), value_type=str),
                 'color_topic': ParameterValue(color_topic, value_type=str),
+                # As on the car, where the planners of all missions run, and only the one of the
+                # selected mission sends a path. Not an argument: it follows the mission.
+                'mission': mission,
                 **replay_trace_params,
             }],
             output='screen',
@@ -629,6 +632,7 @@ def _launch_setup(context: LaunchContext):
                     LaunchConfiguration('beam_depth'), value_type=int),
                 'track_width': track_width,
                 **replay_trace_params,
+                'mission': mission,
                 'track_width_tolerance': 1.0,
             }],
             output='screen',
@@ -658,6 +662,7 @@ def _launch_setup(context: LaunchContext):
                 'beam_depth': ParameterValue(
                     LaunchConfiguration('beam_depth'), value_type=int),
                 'track_width': track_width,
+                'mission': mission,
                 **replay_trace_params,
             }],
             output='screen',

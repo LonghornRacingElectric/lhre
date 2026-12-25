@@ -1,7 +1,10 @@
 """
 Start the driverless stack of the car. The README has the steps, and what a dead node does.
 
-    ros2 launch lhr_jetson car.launch.py mission:=autocross
+    ros2 launch lhr_jetson car.launch.py
+
+One start is enough for each run of the day. In OFF, /lhr/mission/select selects the mission. The
+planners of all missions run, and only the one of the selected mission sends a path.
 
 The nodes get the values of a gate run, which are gazebo_demo.launch.py with the gate's
 stack.args. A parameter that is not here keeps the default of its node. test_car_launch.py
@@ -87,22 +90,14 @@ def _stack(context):
         log(f'NOTHING READS {topic}: {who}')
     log(f'Mission {mission}. ' + (
         'The car drives only after a go in READY.' if mission in DRIVE
-        else 'The car stays in OFF. To drive, start with mission:=<name>.'))
+        else 'The car stays in OFF. To drive, select a mission on /lhr/mission/select.'))
 
-    if mission == 'skidpad':
-        # Its planner fits the plain positions. The measured colors only check the fit.
-        cone_topic = '/lhr/sensor/cones_detected'
-        planner = _node('lhr_skidpad_planner', 'skidpad_planner_cpp', 'skidpad_planner',
-                        cone_topic=cone_topic, color_topic='/lhr/perception/cones_fused')
-    else:
-        cone_topic = '/lhr/perception/cones_classified'
-        planner = _node('lhr_track_builder', 'track_builder_cpp', 'track_builder',
-                        cone_topic=cone_topic, pairing_strategy='boundary',
-                        boundary_use_color=True, chaining_alg='constrained_greedy',
-                        # From cone centre to cone centre. The rules give 4.9 m between the
-                        # bases for acceleration, and a base is 0.228 m wide.
-                        track_width=5.128 if mission == 'acceleration' else 3.5,
-                        track_width_tolerance=1.0)
+    def track_builder(name, mission, track_width):
+        return _node('lhr_track_builder', 'track_builder_cpp', name, mission=mission,
+                     cone_topic='/lhr/perception/cones_classified', pairing_strategy='boundary',
+                     boundary_use_color=True, chaining_alg='constrained_greedy',
+                     track_width=track_width, track_width_tolerance=1.0)
+
     # No node starts again after it dies, and the launch goes on without it. The README says why.
     return [
         _node('lhr_state_estimation', 'ekf_node_cpp', 'ekf_node'),
@@ -111,7 +106,14 @@ def _stack(context):
               ground_z_max=1.05, stack_window_sec=0.0, cluster_radius=0.5, min_cluster_points=1,
               max_cluster_points=50, dedup_radius=1.5, classify_sides=True),
         _node('lhr_camera_lidar_fusion', 'camera_lidar_fusion_cpp', 'camera_lidar_fusion'),
-        planner,
+        # One planner for each mission in DRIVE. A second path for one mission must not exist.
+        track_builder('track_builder', 'autocross', 3.5),
+        # From cone centre to cone centre. The rules give 4.9 m between the bases for
+        # acceleration, and a base is 0.228 m wide.
+        track_builder('track_builder_acceleration', 'acceleration', 5.128),
+        # It fits the plain positions. The measured colors only check the fit.
+        _node('lhr_skidpad_planner', 'skidpad_planner_cpp', 'skidpad_planner', mission='skidpad',
+              cone_topic='/lhr/sensor/cones_detected', color_topic='/lhr/perception/cones_fused'),
         _node('lhr_control', 'pursuit_node_cpp', 'pure_pursuit', lookahead_dist=5.0,
               a_lat_max=3.0, v_min=1.0, v_max=5.0, max_accel=1.0, max_decel=2.0,
               closed_path=False, wait_for_mission=True),
@@ -126,8 +128,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument(
             'mission', default_value='manual', choices=STAY_OFF + DRIVE,
-            description='What the car drives after a go. In manual, inspection and ebs_test it '
-                        'stays in OFF'),
+            description='The mission that is selected at the start. In manual, inspection and '
+                        'ebs_test the car stays in OFF until another one is selected'),
         OpaqueFunction(function=_only_one_stack),
         # Before the first node, because a node that starts earlier is not in the car's network.
         IncludeLaunchDescription(

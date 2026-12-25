@@ -87,7 +87,8 @@ TEST_F(SkidpadShellTest, DeclaresItsParametersWithTheirTypesAndDefaults)
   EXPECT_EQ(shell.get_parameter("cone_topic").as_string(), "/lhr/sensor/cones_detected");
   EXPECT_TRUE(shell.get_parameter("color_topic").as_string().empty());
   EXPECT_FALSE(shell.get_parameter("trace_replay_lineage").as_bool());
-  EXPECT_EQ(own_parameters(shell), expected.size() + 5);
+  EXPECT_EQ(shell.get_parameter("mission").as_string(), "");
+  EXPECT_EQ(own_parameters(shell), expected.size() + 6);
   EXPECT_EQ(
     shell.subscribed_topics(),
     (std::vector<std::string>{
@@ -100,6 +101,7 @@ TEST_F(SkidpadShellTest, UsesTopicAndLimitOverrides)
   options.parameter_overrides(
     {{"cone_topic", "/cones"},
      {"color_topic", "/colors"},
+     {"mission", "skidpad"},
      {"fit_stable_frames", std::int64_t{3}},
      {"route_ahead_m", 7.0}});
   SkidpadShell shell(options);
@@ -107,7 +109,8 @@ TEST_F(SkidpadShellTest, UsesTopicAndLimitOverrides)
   EXPECT_DOUBLE_EQ(shell.get_parameter("route_ahead_m").as_double(), 7.0);
   EXPECT_EQ(
     shell.subscribed_topics(),
-    (std::vector<std::string>{"/lhr/vehicle/odom", "/lhr/mission/status", "/cones", "/colors"}));
+    (std::vector<std::string>{
+      "/lhr/vehicle/odom", "/lhr/mission/status", "/lhr/mission/selected", "/cones", "/colors"}));
 }
 
 TEST_F(SkidpadShellTest, RejectsInvalidLimitOverrides)
@@ -717,7 +720,7 @@ public:
   static constexpr double kAhead = 8.0;
 
   // The camera colors are on their latched topic before the node starts.
-  explicit SkidpadShellIo(const MarkerArray & camera_colors)
+  explicit SkidpadShellIo(const MarkerArray & camera_colors, const std::string & its_mission = "")
   : peer_(std::make_shared<rclcpp::Node>(
       "skidpad_shell_test_peer",
       rclcpp::NodeOptions{}.use_global_arguments(false).use_intra_process_comms(true)))
@@ -729,6 +732,7 @@ public:
     cones = peer_->create_publisher<MarkerArray>(topic("/lhr/sensor/cones_detected"), latched);
     colors = peer_->create_publisher<MarkerArray>(topic("/lhr/perception/cones_fused"), latched);
     mission = peer_->create_publisher<std_msgs::msg::String>(topic("/lhr/mission/status"), 10);
+    selected = peer_->create_publisher<std_msgs::msg::String>(topic("/lhr/mission/selected"), 10);
     clock_ = peer_->create_publisher<Clock>(topic("/clock"), rclcpp::ClockQoS());
     path_sub_ = peer_->create_subscription<nav_msgs::msg::Path>(
       topic("/lhr/track/centerline"), 10,
@@ -749,7 +753,7 @@ public:
       topic("/lhr/track/centerline/cone_map"), latched,
       [this](const std_msgs::msg::Header & msg) { maps.push_back(msg.stamp.sec); });
     colors->publish(camera_colors);
-    shell_ = std::make_shared<SkidpadShell>(options());
+    shell_ = std::make_shared<SkidpadShell>(options(its_mission));
     executor_.add_node(shell_);
     executor_.add_node(peer_);
   }
@@ -789,11 +793,29 @@ public:
     return paths_[0];
   }
 
-  static rclcpp::NodeOptions options()
+  // Moves the clock like tick(), for a node that must publish nothing.
+  void expect_quiet_tick()
+  {
+    now += rclcpp::Duration(std::chrono::milliseconds(50));
+    paths_.clear();
+    status_.clear();
+    const auto layouts_before = layouts.size();
+    const auto emergencies_before = emergencies.size();
+    send(*clock_, rosgraph_msgs::msg::Clock().set__clock(now));
+    EXPECT_TRUE(paths_.empty());
+    EXPECT_TRUE(status_.empty());
+    EXPECT_EQ(layouts.size(), layouts_before);
+    EXPECT_EQ(emergencies.size(), emergencies_before);
+  }
+
+  void select(const char * name) { send(*selected, std_msgs::msg::String().set__data(name)); }
+
+  static rclcpp::NodeOptions options(const std::string & its_mission = "")
   {
     rclcpp::NodeOptions result;
     result.parameter_overrides(
       {{"use_sim_time", true},
+       {"mission", its_mission},
        {"color_topic", "/lhr/perception/cones_fused"},
        {"fit_stable_frames", 3},
        {"route_ahead_m", kAhead},
@@ -807,7 +829,7 @@ public:
          {"/clock", "/lhr/vehicle/odom", "/lhr/sensor/cones_detected",
           "/lhr/perception/cones_fused", "/lhr/track/centerline", "/lhr/skidpad/status",
           "/lhr/skidpad/layout", "/lhr/skidpad/layout_markers", "/lhr/mission/emergency",
-          "/lhr/mission/status"}) {
+          "/lhr/mission/status", "/lhr/mission/selected"}) {
       args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
     }
     result.arguments(args);
@@ -818,6 +840,7 @@ public:
   rclcpp::Publisher<MarkerArray>::SharedPtr cones;
   rclcpp::Publisher<MarkerArray>::SharedPtr colors;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr mission;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr selected;
   std::vector<geometry_msgs::msg::PoseStamped> layouts;
   std::vector<MarkerArray> layout_markers;
   std::vector<bool> emergencies;
@@ -870,6 +893,77 @@ void expect_route_ahead(
   }
   EXPECT_LT(error, tolerance);
   EXPECT_NEAR(at, std::min(s + SkidpadShellIo::kAhead, kRouteEnd), 0.25);
+}
+
+TEST_F(SkidpadShellTest, IsQuietWhileAnotherMissionIsSelected)
+{
+  SkidpadShellIo io(figure_eight(), "skidpad");
+  MarkerArray map = figure_eight();
+  for (auto & marker : map.markers) {
+    marker.header.stamp.sec = 7;
+  }
+  io.expect_quiet_tick();  // Nobody said yet which mission is selected.
+  io.send(*io.odom, odometry(to_map(route_at(0.0))));
+  // Another course can look like a figure eight for a moment. Nobody may hear of it.
+  for (const char * other : {"", "autocross", "acceleration"}) {
+    io.select(other);
+    for (int i = 0; i < 5; ++i) {
+      io.send(*io.cones, map);
+      io.expect_quiet_tick();
+    }
+  }
+  EXPECT_TRUE(io.layouts.empty());
+  // safety_node watches the map of the planner that sends the path, and of no other one.
+  EXPECT_TRUE(io.maps.empty());
+
+  // The fit starts at the selection. The map from before it says whether the detector still runs.
+  io.select("skidpad");
+  EXPECT_EQ(io.maps, (std::vector<std::int32_t>{7}));
+  io.send(*io.odom, odometry(to_map(route_at(0.0))));
+  for (int i = 0; i < 3; ++i) {
+    io.select("skidpad");  // mission_manager repeats it on each tick, and the fit goes on.
+    EXPECT_TRUE(io.layouts.empty());
+    EXPECT_TRUE(io.tick().poses.empty());
+    io.send(*io.cones, map);
+  }
+  EXPECT_EQ(io.layouts.size(), 1U);
+  io.select("skidpad");
+  EXPECT_FALSE(io.tick().poses.empty());
+
+  io.select("autocross");
+  io.expect_quiet_tick();
+  EXPECT_EQ(io.maps, (std::vector<std::int32_t>{7, 7, 7, 7, 0}));
+  // The crew took the car away and back. An old fit says nothing about its new place.
+  io.select("skidpad");
+  io.send(*io.odom, odometry(to_map(route_at(0.0))));
+  EXPECT_TRUE(io.tick().poses.empty());
+  for (int i = 0; i < 3; ++i) {
+    io.send(*io.cones, map);
+  }
+  EXPECT_EQ(io.layouts.size(), 2U);
+  EXPECT_FALSE(io.tick().poses.empty());
+}
+
+TEST_F(SkidpadShellTest, AFaultOfTheLastRunSendsNoEmergencyToAnotherMission)
+{
+  SkidpadShellIo io(figure_eight(), "skidpad");
+  io.select("skidpad");
+  io.tick();  // Before the first tick there is no clock, and the odometry would be old.
+  io.send(*io.odom, odometry(to_map(route_at(0.0))));
+  for (int i = 0; i < 3; ++i) {
+    io.send(*io.cones, figure_eight());
+  }
+  io.send(*io.mission, std_msgs::msg::String().set__data("DRIVING"));
+  EXPECT_FALSE(io.tick().poses.empty());
+  Pose beside = route_at(0.0);
+  beside.x += 5.0;
+  io.send(*io.odom, odometry(to_map(beside)));
+  io.tick();
+  ASSERT_FALSE(io.emergencies.empty());
+  io.select("");
+  io.expect_quiet_tick();
+  io.select("autocross");
+  io.expect_quiet_tick();
 }
 
 TEST_F(SkidpadShellTest, DrivesTheFigureEightFromTopicsOnTheSimClock)

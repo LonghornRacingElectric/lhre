@@ -242,6 +242,10 @@ TEST_F(DetectorShellTest, PreservesTopicNamesAndQos)
   EXPECT_EQ(std::string(status.get_topic_name()), "/lhr/mission/status");
   EXPECT_EQ(status.get_actual_qos().reliability(), rclcpp::ReliabilityPolicy::Reliable);
   EXPECT_EQ(status.get_actual_qos().depth(), 10U);
+  const auto & selected = shell.selected_subscription();
+  EXPECT_EQ(std::string(selected.get_topic_name()), "/lhr/mission/selected");
+  EXPECT_EQ(selected.get_actual_qos().reliability(), rclcpp::ReliabilityPolicy::Reliable);
+  EXPECT_EQ(selected.get_actual_qos().depth(), 10U);
   ASSERT_NE(shell.ground_publisher(), nullptr);
   EXPECT_EQ(
     std::string(shell.ground_publisher()->get_topic_name()), "/lhr/perception/ground_plane");
@@ -1718,6 +1722,18 @@ TEST_F(ClearedMapTest, AMissionResetPublishesOneEmptyMap)
   ASSERT_EQ(received().size(), 3U);
   ASSERT_EQ(maps[2].markers.size(), 1U);
   EXPECT_EQ(maps[2].markers[0].id, 1);
+}
+
+TEST_F(ClearedMapTest, ASelectionPublishesOneEmptyMap)
+{
+  // Fusion forgets its cones and their colors when it gets this map.
+  for (const auto * name : {"", "skidpad", "skidpad"}) {
+    shell->on_selected(mission(name));
+  }
+  EXPECT_TRUE(shell->core().cone_map.empty());
+  ASSERT_EQ(received().size(), 2U);
+  ASSERT_EQ(maps[1].markers.size(), 1U);
+  EXPECT_EQ(maps[1].markers[0].action, visualization_msgs::msg::Marker::DELETEALL);
 }
 
 TEST_F(ClearedMapTest, AResetOfAnEmptyMapPublishesNothing)

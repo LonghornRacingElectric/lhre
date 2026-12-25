@@ -259,11 +259,14 @@ def test_the_planner_node_receives_the_map_of_the_fusion_node(
     import rclpy
     from rclpy.qos import DurabilityPolicy, QoSProfile
     from rosgraph_msgs.msg import Clock
+    from std_msgs.msg import String
     from visualization_msgs.msg import Marker, MarkerArray
 
     module, context = launch_context
     context.launch_configurations.update(
         perception='lidar', enable_stereo_camera='true', enable_camera_lidar_fusion='true')
+    # The planner works only in its mission. mission_manager says it on each tick.
+    mission = String(data=context.launch_configurations['mission'])
     nodes = {n.node_executable: n for n in module._launch_setup(context) if isinstance(n, Node)}
     cones = MarkerArray()
     for cone_id, x, y, namespace in (
@@ -292,6 +295,7 @@ def test_the_planner_node_receives_the_map_of_the_fusion_node(
             latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
             source = node.create_publisher(MarkerArray, '/lhr/sensor/cones_detected', latched)
             clock = node.create_publisher(Clock, '/clock', 10)
+            selected = node.create_publisher(String, '/lhr/mission/selected', 10)
             node.create_subscription(Centerline, '/lhr/track/centerline', paths.append, 10)
             source.publish(cones)
             now = Clock()
@@ -304,6 +308,7 @@ def test_the_planner_node_receives_the_map_of_the_fusion_node(
                     if now.clock.nanosec == 1_000_000_000:
                         now.clock.sec, now.clock.nanosec = now.clock.sec + 1, 0
                     clock.publish(now)
+                    selected.publish(mission)
                     rclpy.spin_once(node, timeout_sec=.01)
                 assert fusion.poll() is None and planner.poll() is None
                 assert arrived(), f'{len(paths)} paths, the last not on the center of the gates'

@@ -184,6 +184,9 @@ not make the cones in front of a car that waits old.
 
 - when the mission resets, which is the step of `/lhr/mission/status` from
   another state to `OFF`. The crew can move cones or the car before a reset.
+- when `/lhr/mission/selected` changes to another mission. The crew can move the
+  car between the reset and the selection, also with wheels that do not turn. The
+  odometry does not see that. A first message clears nothing.
 - when the odometry jumps. That is a step of more than 0.3 m or 0.1 rad on top
   of what its own speed and yaw rate explain. A restart of the EKF alone
   gives such a step.

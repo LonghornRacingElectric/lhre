@@ -1,0 +1,29 @@
+"""The kinematic simulator on the wall clock. For fake_car.launch.py only."""
+
+from lhr_sim_kinematic.sim_node import SimKinematic
+import rclpy
+
+
+class WallClockPlant(SimKinematic):
+    """
+    Move the car for the time that went by, and not for a fixed step.
+
+    On a busy computer, a step can come late. With a fixed step, the wheel speeds of
+    inertial_sim are then up to 20 times too high, and safety_node trips on EKF_DIVERGED.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self._last = self.get_clock().now()
+
+    def _step(self):
+        now = self.get_clock().now()
+        self._dt = (now - self._last).nanoseconds * 1e-9
+        self._last = now
+        self._advance()
+        self._publish_state(now.to_msg())
+
+
+if __name__ == '__main__':
+    rclpy.init()
+    rclpy.spin(WallClockPlant())

@@ -202,6 +202,7 @@ private:
   // No status at all means no mission manager: run freely.
   bool have_status_ = false;
   bool driving_ = false;
+  bool off_ = false;
   // When the last state arrived. Empty if it does not expire.
   std::optional<std::int64_t> status_stamp_ns_;
   // The first tick in DRIVING. The hold counts from it.

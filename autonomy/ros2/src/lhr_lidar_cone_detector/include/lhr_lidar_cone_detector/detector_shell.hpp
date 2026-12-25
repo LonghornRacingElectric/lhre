@@ -50,6 +50,7 @@ public:
   void on_cloud(sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud);
   void on_odom(const nav_msgs::msg::Odometry & odom);
   void on_mission(const std_msgs::msg::String & status);
+  void on_selected(const std_msgs::msg::String & mission);
   void process();
   const DetectorCore & core() const { return core_; }
   tf2_ros::Buffer & tf_buffer() { return *tf_buffer_; }
@@ -62,6 +63,7 @@ public:
   const rclcpp::SubscriptionBase & cloud_subscription() const { return *cloud_sub_; }
   const rclcpp::SubscriptionBase & odom_subscription() const { return *odom_sub_; }
   const rclcpp::SubscriptionBase & mission_subscription() const { return *mission_sub_; }
+  const rclcpp::SubscriptionBase & selected_subscription() const { return *selected_sub_; }
   rclcpp::TimerBase & timer() { return *timer_; }
 
 private:
@@ -97,6 +99,7 @@ private:
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr mission_sub_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr selected_sub_;
   rclcpp::TimerBase::SharedPtr timer_;
 };
 

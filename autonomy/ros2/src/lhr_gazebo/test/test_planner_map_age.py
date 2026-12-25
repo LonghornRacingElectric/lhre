@@ -82,10 +82,11 @@ def launched(monkeypatch, **configs):
 class Car:
     """All that the two nodes read from a car that drives, on a clock that the test moves."""
 
-    def __init__(self, cone_topic, cones, pose):
+    def __init__(self, cone_topic, cones, pose, mission):
         self.node = rclpy.create_node('map_age_test')
         self.cones = cones
         self.pose = pose
+        self.mission = mission
         self.ms = 10_000
         self.state = 'OFF'
         self.sources = {PLANNER_INPUT, cone_topic}
@@ -98,7 +99,7 @@ class Car:
             ('/clock', Clock), ('/lhr/vehicle/odom', Odometry),
             ('/lhr/lidar/points', PointCloud2), ('/lhr/vehicle/cmd', AckermannDriveStamped),
             ('/lhr/vehicle/steering_measured', JointState), ('/lhr/mission/status', String),
-            ('/lhr/mission/reset', Bool))}
+            ('/lhr/mission/selected', String), ('/lhr/mission/reset', Bool))}
         self.node.create_subscription(
             DiagnosticStatus, '/lhr/safety/status', lambda m: self.faults.append(m.message), 10)
         self.node.create_subscription(Centerline, '/lhr/track/centerline', self.paths.append, 10)
@@ -138,6 +139,8 @@ class Car:
         self.pubs['/lhr/vehicle/cmd'].publish(AckermannDriveStamped())
         self.pubs['/lhr/vehicle/steering_measured'].publish(JointState(position=[0.0]))
         self.pubs['/lhr/mission/status'].publish(String(data=self.state))
+        # The planner is quiet until its mission is selected.
+        self.pubs['/lhr/mission/selected'].publish(String(data=self.mission))
         # The sensor messages arrive before the tick that must judge them.
         rclpy.spin_once(self.node, timeout_sec=0.005)
         clock = Clock()
@@ -205,7 +208,7 @@ def test_a_planner_without_a_new_cone_map_trips(monkeypatch, tmp_path, planner, 
         monkeypatch.setenv('ROS_DOMAIN_ID', str(domain))
         monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST')
         rclpy.init()
-        car = Car(cone_topic, cones, pose)
+        car = Car(cone_topic, cones, pose, parameters['mission'])
         try:
             with running(context, nodes[executable], tmp_path,
                          '-r', f'{cone_topic}:={PLANNER_INPUT}') as planner_node, \

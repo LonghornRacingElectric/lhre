@@ -276,7 +276,7 @@ car (DD.3.1.3). So one launch must be enough for all the runs of a day
 | Topic | Type | Who sends it |
 | --- | --- | --- |
 | `/lhr/mission/select` | `std_msgs/String` | The position of the mission selector on the car. An empty string means no mission. `vehicle_interface` will send it ([#429](https://github.com/LonghornRacingElectric/lhre/issues/429)). In simulation and on the bench, `mission_command select` does |
-| `/lhr/mission/selected` | `std_msgs/String` | This node, on each tick. It is empty with no mission. The display on the car shows it (DO.1.4) |
+| `/lhr/mission/selected` | `std_msgs/String` | This node, on each tick. It is empty with no mission. The display on the car shows it (DO.1.4), and [the planners](../lhr_jetson/README.md#one-planner-for-each-mission) read it |
 
 No message over the air selects a mission. The phone sends only stop, arm and
 go ([protocol](../../../docs/plans/phone-estop-protocol.md)).

@@ -113,6 +113,25 @@ def test_a_reset_holds_the_angle_until_the_next_drive_command():
     assert got.speed == pytest.approx(MAX_ACCEL / CONTROL_HZ)
 
 
+@pytest.mark.parametrize('end', ['EMERGENCY', 'FINISHED'])
+def test_a_car_that_stands_still_in_off_gets_straight_wheels_for_its_next_run(end):
+    core = in_corner(1)
+    held = core.tick(0).steering_angle
+
+    def angle(status, speed):
+        core.mission_status(status)
+        core.odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, speed)
+        return core.tick(0).steering_angle
+
+    assert angle(end, 0.0) == held
+    # A mission manager that starts again in a drive also says OFF, and then the car still rolls.
+    for speed in (3.0, 0.1, -0.1, None):
+        assert angle('OFF', speed) == held, speed
+    assert angle('OFF', -0.099) == 0.0
+    # It stays straight, also when the crew pushes the car.
+    assert angle('OFF', 1.0) == angle('READY', 0.0) == 0.0
+
+
 def test_a_path_that_comes_back_steers_again():
     core = in_corner(1)
     drive = core.tick(0)

@@ -237,7 +237,8 @@ TEST_F(TrackBuilderShellTest, DeclaresItsParametersWithTheirTypesAndDefaults)
   EXPECT_DOUBLE_EQ(shell.get_parameter("heading_weight").as_double(), 1.0);
   EXPECT_EQ(shell.get_parameter("beam_width").as_int(), 3);
   EXPECT_EQ(shell.get_parameter("beam_depth").as_int(), 10);
-  EXPECT_EQ(own_parameters(shell), 20u);
+  EXPECT_EQ(shell.get_parameter("mission").as_string(), "");
+  EXPECT_EQ(own_parameters(shell), 21u);
 }
 
 TEST_F(TrackBuilderShellTest, AcceptsTypedOverridesAndSubscribesToTheConeTopic)
@@ -311,6 +312,47 @@ TEST_F(TrackBuilderShellTest, BuildsTheCenterlineFromCallbacks)
   ASSERT_EQ(path->poses.size(), 2u);
   EXPECT_DOUBLE_EQ(path->poses[0].pose.position.x, 2.0);
   EXPECT_DOUBLE_EQ(path->poses[1].pose.position.x, 4.0);
+}
+
+TEST_F(TrackBuilderShellTest, SendsAPathOnlyWhileItsMissionIsSelected)
+{
+  const auto select = [](const char * mission) {
+    auto selected = std::make_shared<std_msgs::msg::String>();
+    selected->data = mission;
+    return selected;
+  };
+  auto cones = std::make_shared<MarkerArray>();
+  for (int i = 0; i < 3; ++i) {
+    cones->markers.push_back(cone("left_cones", i, 2.0 * i, 1.75));
+    cones->markers.push_back(cone("right_cones", i, 2.0 * i, -1.75));
+  }
+  auto odom = std::make_shared<Odometry>();
+  odom->pose.pose.orientation.w = 1.0;
+
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"mission", "autocross"}});
+  TrackBuilderShell shell(options);
+  EXPECT_EQ(own_subscriptions(shell, "/lhr/mission/selected"), 1u);
+  shell.on_cones(cones);
+  shell.on_odom(odom);
+  EXPECT_FALSE(shell.publish_centerline());
+  for (const auto * other : {"", "skidpad", "acceleration", "Autocross"}) {
+    shell.on_selected(select(other));
+    EXPECT_FALSE(shell.publish_centerline()) << other;
+  }
+  // A source that sends its latched cones once sent them before the selection.
+  shell.on_selected(select("autocross"));
+  const auto path = shell.publish_centerline();
+  ASSERT_TRUE(path);
+  EXPECT_FALSE(path->poses.empty());
+  shell.on_selected(select(""));
+  EXPECT_FALSE(shell.publish_centerline());
+
+  // Without the parameter, it does not wait for a mission.
+  TrackBuilderShell always(rclcpp::NodeOptions{});
+  always.on_cones(cones);
+  always.on_odom(odom);
+  EXPECT_TRUE(always.publish_centerline());
 }
 
 TEST_F(TrackBuilderShellTest, NoParameterChangesWhileTheNodeRuns)
@@ -558,7 +600,8 @@ class TrackBuilderShellIo
 {
 public:
   // The cone map is out before the node starts, as when only the track builder restarts.
-  explicit TrackBuilderShellIo(const MarkerArray & latched_cones)
+  explicit TrackBuilderShellIo(
+    const MarkerArray & latched_cones, const std::string & its_mission = "")
   : peer_(std::make_shared<rclcpp::Node>(
       "track_builder_shell_test_peer",
       rclcpp::NodeOptions{}.use_global_arguments(false).use_intra_process_comms(true)))
@@ -567,6 +610,7 @@ public:
       topic("/lhr/sensor/cones_detected"), rclcpp::QoS(1).reliable().transient_local());
     odom_ = peer_->create_publisher<Odometry>(topic("/lhr/vehicle/odom"), 10);
     clock_ = peer_->create_publisher<Clock>(topic("/clock"), rclcpp::ClockQoS());
+    selected_ = peer_->create_publisher<std_msgs::msg::String>(topic("/lhr/mission/selected"), 10);
     path_sub_ = peer_->create_subscription<Path>(
       topic("/lhr/track/centerline"), 10, [this](const Path & msg) { paths.push_back(msg); });
     marker_sub_ = peer_->create_subscription<MarkerArray>(
@@ -577,7 +621,7 @@ public:
       [this](const std_msgs::msg::Header & msg) { maps.push_back(msg.stamp.sec); });
     executor_.add_node(peer_);
     send(latched_cones);
-    shell_ = std::make_shared<TrackBuilderShell>(options());
+    shell_ = std::make_shared<TrackBuilderShell>(options(its_mission));
     executor_.add_node(shell_);
     spin();
   }
@@ -597,6 +641,11 @@ public:
     clock_->publish(Clock().set__clock(now));
     spin();
   }
+  void select(const char * name)
+  {
+    selected_->publish(std_msgs::msg::String().set__data(name));
+    spin();
+  }
 
   std::vector<Path> paths;
   std::vector<MarkerArray> markers;
@@ -604,19 +653,23 @@ public:
   std::vector<std::int32_t> maps;
 
 private:
-  static rclcpp::NodeOptions options()
+  static rclcpp::NodeOptions options(const std::string & its_mission)
   {
     rclcpp::NodeOptions result;
     result.use_global_arguments(false).use_intra_process_comms(true).use_clock_thread(false);
     std::vector<std::string> args{"--ros-args"};
     for (const char * name :
          {"/clock", "/lhr/sensor/cones_detected", "/lhr/vehicle/odom", "/lhr/track/centerline",
-          "/lhr/track/centerline_markers", "/lhr/track/centerline/cone_map"}) {
+          "/lhr/track/centerline_markers", "/lhr/track/centerline/cone_map",
+          "/lhr/mission/selected"}) {
       args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
     }
     result.arguments(args);
     result.parameter_overrides(
-      {{"use_sim_time", true}, {"publish_hz", 4.0}, {"frame_id", "test_map"}});
+      {{"use_sim_time", true},
+       {"publish_hz", 4.0},
+       {"frame_id", "test_map"},
+       {"mission", its_mission}});
     return result;
   }
 
@@ -627,6 +680,7 @@ private:
   rclcpp::Publisher<MarkerArray>::SharedPtr cones_;
   rclcpp::Publisher<Odometry>::SharedPtr odom_;
   rclcpp::Publisher<Clock>::SharedPtr clock_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr selected_;
   rclcpp::Subscription<Path>::SharedPtr path_sub_;
   rclcpp::Subscription<MarkerArray>::SharedPtr marker_sub_;
   rclcpp::Subscription<std_msgs::msg::Header>::SharedPtr map_sub_;
@@ -688,20 +742,22 @@ TEST_F(TrackBuilderShellTest, PublishesTheCenterlineFromTopicsOnTheTimer)
   EXPECT_EQ(io.markers.size(), 2U);
 }
 
+MarkerArray map_at(std::int32_t sec)
+{
+  MarkerArray map;
+  for (int i = 0; i < 3; ++i) {
+    map.markers.push_back(cone("left_cones", i, 2.0 * i, 1.75));
+    map.markers.push_back(cone("right_cones", i, 2.0 * i, -1.75));
+  }
+  for (auto & marker : map.markers) {
+    marker.header.stamp.sec = sec;
+  }
+  return map;
+}
+
 TEST_F(TrackBuilderShellTest, SaysWhichConeMapItHas)
 {
   // #353: safety_node reads this, because it cannot see that the planner gets no new map.
-  const auto map_at = [](std::int32_t sec) {
-    MarkerArray map;
-    for (int i = 0; i < 3; ++i) {
-      map.markers.push_back(cone("left_cones", i, 2.0 * i, 1.75));
-      map.markers.push_back(cone("right_cones", i, 2.0 * i, -1.75));
-    }
-    for (auto & marker : map.markers) {
-      marker.header.stamp.sec = sec;
-    }
-    return map;
-  };
   // The map from before the start counts too.
   TrackBuilderShellIo io(map_at(5));
   EXPECT_EQ(io.maps, (std::vector<std::int32_t>{5}));
@@ -719,6 +775,25 @@ TEST_F(TrackBuilderShellTest, SaysWhichConeMapItHas)
   // A map without cones has the stamp 0, so it is not a map that stopped.
   io.send(MarkerArray{});
   EXPECT_EQ(io.maps, (std::vector<std::int32_t>{5, 6, 0}));
+}
+
+TEST_F(TrackBuilderShellTest, SaysWhichConeMapItHasOnlyWhileItsMissionIsSelected)
+{
+  // safety_node watches the map of the planner that sends the path, and of no other one.
+  TrackBuilderShellIo io(map_at(5), "autocross");
+  for (const char * other : {"", "skidpad"}) {
+    io.select(other);
+    io.send(map_at(6));
+  }
+  EXPECT_TRUE(io.maps.empty());
+  // A detector that died before the selection sends no new map, and that must show.
+  io.select("autocross");
+  io.select("autocross");
+  EXPECT_EQ(io.maps, (std::vector<std::int32_t>{6}));
+  io.send(map_at(7));
+  io.select("");
+  io.send(map_at(8));
+  EXPECT_EQ(io.maps, (std::vector<std::int32_t>{6, 7, 0}));
 }
 
 TEST(ConeDecoding, KeepsAddedConesInTheirNamespaces)

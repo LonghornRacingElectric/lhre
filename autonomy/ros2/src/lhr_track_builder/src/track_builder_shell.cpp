@@ -192,7 +192,9 @@ TrackBuilderShell::TrackBuilderShell(
   config_(declare_config(*this)),
   core_(config_),
   uncolored_handling_(uncolored_handling(config_.pairing_strategy)),
-  trace_replay_lineage_(declare_parameter("trace_replay_lineage", false))
+  trace_replay_lineage_(declare_parameter("trace_replay_lineage", false)),
+  mission_(declare_parameter("mission", std::string{})),
+  active_(mission_.empty())
 {
   const double period_ns = 1.0 / config_.publish_hz * 1e9;
   constexpr double kPeriodLimitNs = 0x1p63;
@@ -211,6 +213,11 @@ TrackBuilderShell::TrackBuilderShell(
     [this](const MarkerArray::ConstSharedPtr & msg) { on_cones(msg); });
   odom_sub_ = create_subscription<Odometry>(
     "/lhr/vehicle/odom", 10, [this](const Odometry::ConstSharedPtr & msg) { on_odom(msg); });
+  if (!mission_.empty()) {
+    selected_sub_ = create_subscription<std_msgs::msg::String>(
+      "/lhr/mission/selected", 10,
+      [this](const std_msgs::msg::String::ConstSharedPtr & msg) { on_selected(msg); });
+  }
   path_pub_ = create_publisher<Path>("/lhr/track/centerline", output_qos);
   marker_pub_ = create_publisher<MarkerArray>("/lhr/track/centerline_markers", output_qos);
   timer_ = clock_.create_timer(
@@ -247,8 +254,17 @@ void TrackBuilderShell::on_odom(const Odometry::ConstSharedPtr & msg)
   core_.odom(x, y, yaw);
 }
 
+void TrackBuilderShell::on_selected(const std_msgs::msg::String::ConstSharedPtr & msg)
+{
+  active_ = msg->data == mission_;
+  cone_map_stamp_.set_active(active_);
+}
+
 std::optional<Path> TrackBuilderShell::publish_centerline()
 {
+  if (!active_) {
+    return std::nullopt;
+  }
   const auto points = core_.tick();
   if (!core_.odom_finite()) {
     RCLCPP_WARN_THROTTLE(
