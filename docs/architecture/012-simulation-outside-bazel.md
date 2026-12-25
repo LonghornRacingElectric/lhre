@@ -1,6 +1,6 @@
 # ADR-012: Simulation runs BobSim in Docker, outside Bazel
 
-- **Status:** Accepted; [ADR-045](045-study-records.md) replaces its study layout line
+- **Status:** Accepted; [ADR-048](048-study-records.md) replaces its study layout line
 - **Date:** 2026-09
 
 ## Context

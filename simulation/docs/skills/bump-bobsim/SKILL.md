@@ -71,7 +71,7 @@ description: Move the simulation/bobsim submodule to a newer BobSim commit and f
 7. Do not touch the studies. Each result names the BobSim and BobLib
    commits that it ran on, so it stays true after the bump. The person who
    next needs an answer updates that study
-   ([ADR-045](../../../../docs/architecture/045-study-records.md)).
+   ([ADR-048](../../../../docs/architecture/048-study-records.md)).
 8. If `simulation/bobsim/vehicle.yml` gained new keys, add them to
    `vehicle/vehicle.yml` with values for our car. Each value needs a named
    source. If there is no source, ask.
