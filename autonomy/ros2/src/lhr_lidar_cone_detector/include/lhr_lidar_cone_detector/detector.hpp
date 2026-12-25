@@ -131,7 +131,7 @@ public:
   // The newest scan's ground fit, and counts over every fitted scan. Plane model only.
   std::optional<GroundPlane> last_ground;
   // Where the newest scan's ground is farthest from that plane or, after a rejected fit, from
-  // base_link z = 0. None without a ground return.
+  // base_link z = 0. None with too few ground returns.
   std::optional<ReliefPeak> last_relief;
   std::int64_t ground_frames = 0;
   std::int64_t ground_fallbacks = 0;

@@ -499,7 +499,9 @@ heights from `base_link` z = 0 for such a scan. When the car braked or
 cornered, the few ground returns that were left became false cones.
 
 Now the relief runs for these scans too, from z = 0. It needs fewer returns
-than the plane, because a bend has a cost.
+than the plane, because a bend has a cost. It needs returns in 12 cells of its
+grid. With fewer cells, the returns are probably from cones, and the ground
+stays flat at z = 0.
 
 Results of the C++ core with the launch settings, on synthetic Mid-360 scans of
 a drive. The car stands 5 s on ground with all its returns, and then the
@@ -513,21 +515,22 @@ returns go down to this share:
 | Corner | Only a strip along the car | 20 | 0 | 70 % | 74 % |
 | 2 % grade | 1 % | 44 | 0 | 100 % | 88 % |
 | Standing, body tilted by 4.5° | 1 % | 80 | 0 | Each cone almost twice | 95 % |
-| Braking | None | 0 | 0 | 92 % | 70 % |
+| Braking | None | 0 | 0 | 92 % | 82 % |
 
 The 100 % is what the same scans give on the true ground. We ran 55 different
-cases, from all the returns to none. None of them gives a false cone now. With
-10 % of the returns or more, the fit works and nothing changes.
+cases, from all the returns to none. Before, 32 of them put false cones in the
+map. Now one does, with one false cone: 0.1 % of the returns, while the car
+stands with its body tilted. With 10 % of the returns or more, the fit works
+and nothing changes.
 
-With no ground return at all, the relief takes the feet of the cones for
-ground. So a scan finds fewer cones than before. The map misses at most 5 of
-46 cones, and gets them up to 4 m later. A scan with a rejected fit
-takes 1.1 ms on `hil`, before 0.4 ms. A scan of the whole ground takes 2.1 ms
-there.
+With almost no ground, the relief takes the feet of some cones for ground. So a
+scan can find fewer cones than before. The map misses at most 4 of 46 cones,
+and gets them up to 4 m later. A scan with a rejected fit takes at most 1.3 ms
+on `hil`, and a scan of the whole ground takes 2.1 ms there.
 
-A plane from the IMU was the first plan for #551. We built it, and it gave the
-same results as the relief alone. The relief alone needs no IMU, no mount of
-the IMU and no time to learn an offset, so the detector uses only the LiDAR.
+A plane from the IMU was the first plan for #551. We built it, and it was not
+better than the relief alone. The relief alone needs no IMU, no mount of the
+IMU and no time to learn an offset, so the detector uses only the LiDAR.
 
 ### The record of each scan
 
@@ -540,7 +543,7 @@ With `plane`, the detector publishes one JSON object per scan on
 | `reason` | `ok`, or why the detector rejected the plane: `too_few_points`, `too_few_inliers`, `degenerate`, `tilt` or `offset` |
 | `roll_rad`, `pitch_rad` | Body roll and pitch over the fitted ground, ROS convention: positive roll lifts the left side, positive pitch puts the nose down |
 | `offset_m` | Signed distance from the `base_link` origin up to the plane |
-| `relief_m` | The ground's largest distance from the plane, positive above it. After a rejected fit, the distance from `base_link` z = 0. `null` without a ground return |
+| `relief_m` | The ground's largest distance from the plane, positive above it. After a rejected fit, the distance from `base_link` z = 0. `null` with too few ground returns |
 | `relief_x_m`, `relief_y_m` | The place of that ground in `base_link` |
 | `candidates`, `inliers` | Counts of the points the fit uses |
 | `frames`, `fallbacks` | Scans fitted, and scans with a rejected plane, since startup |

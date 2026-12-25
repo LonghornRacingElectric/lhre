@@ -1,6 +1,7 @@
 #include "lhr_lidar_cone_detector/ground_relief.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <initializer_list>
 #include <utility>
@@ -35,9 +36,6 @@ constexpr double kNearest = 1.0;
 // rest is a wall, a person or a tree.
 constexpr double kNearHeight = 0.1;
 constexpr double kSteepest = 0.1;
-// With fewer samples, most of them are probably the feet of cones, so the ground stays flat. In
-// scans with no ground return, 30 also keeps the last cones, but gives false cones on thin ground.
-constexpr std::size_t kFewest = 20;
 
 // The cost of a bend of the ground, against the cost of a sample that is not on it. A stiffer
 // ground goes on straight where there are few ground returns, and does not go up to a lone cone.
@@ -197,13 +195,20 @@ void GroundRelief::take_samples(
 
 void GroundRelief::fit(
   std::span<const Point> points, std::span<const double> heights, double sensor_x, double sensor_y,
-  const CarBox & car_box)
+  const CarBox & car_box, std::size_t fewest_cells)
 {
   clear();
   origin_x_ = sensor_x - kReach;
   origin_y_ = sensor_y - kReach;
   take_samples(points, heights, sensor_x, sensor_y, car_box);
-  if (samples_.size() < kFewest) {
+  // A cell is the space between four knots. A cone can have samples in some squares, but they
+  // are in one or two cells.
+  std::array<bool, kKnots> cells{};
+  for (const auto & [point, place] : samples_) {
+    cells[static_cast<std::size_t>(place.knot)] = true;
+  }
+  const auto seen = static_cast<std::size_t>(std::count(cells.begin(), cells.end(), true));
+  if (samples_.empty() || seen < fewest_cells) {
     return;
   }
   // Least squares again and again. Each pass trusts a sample less if it is far from the ground

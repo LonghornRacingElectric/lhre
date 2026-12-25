@@ -9,6 +9,7 @@
 #include <limits>
 #include <numbers>
 #include <random>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -273,6 +274,27 @@ TEST(GroundRelief, IsFlatWithoutGround)
   EXPECT_FALSE(fit({{kNan, 1.0, 0.0}, {1.0, kNan, 0.0}, {2.0, 2.0, kNan}}).peak().has_value());
 }
 
+TEST(GroundRelief, IsFlatWithReturnsInTooFewCells)
+{
+  // One return in each cell of 2.5 m, on ground that is 0.1 m high.
+  std::vector<Point> points;
+  for (int i = 0; i < 11; ++i) {
+    points.push_back({3.7 + 2.5 * (i % 4), 2.5 * (i / 4) - 1.3, 0.1});
+  }
+  // More returns in one of these cells do not count, also when they are in other squares.
+  points.push_back({3.0, -2.0, 0.1});
+  points.push_back({4.5, -0.5, 0.1});
+  const std::vector<double> heights(points.size() + 1, 0.1);
+  GroundRelief relief;
+  relief.fit(points, std::span(heights).first(points.size()), 0.0, 0.0, kNoCar, 12);
+  EXPECT_FALSE(relief.peak().has_value());
+  EXPECT_EQ(relief.at(5.0, 0.0), 0.0);
+  points.push_back({11.2, 3.7, 0.1});
+  relief.fit(points, heights, 0.0, 0.0, kNoCar, 12);
+  ASSERT_TRUE(relief.peak().has_value());
+  EXPECT_NEAR(relief.at(5.0, 0.0), 0.1, 0.005);
+}
+
 TEST(GroundRelief, ForgetsTheLastScan)
 {
   const auto height = [](double x, double) { return rise(x, 5.0, 0.05); };
@@ -385,7 +407,7 @@ TEST(DetectorRelief, RejectedFitForgetsTheRelief)
   DetectorCore core(one_return_cones());
   scan(core, ground([](double x, double) { return rise(x, 5.0, 0.05); }), 1);
   ASSERT_TRUE(core.last_relief.has_value());
-  // Too few returns for a plane. The band then has its ground at 0 m, not on the last rise.
+  // Too few returns for a plane and for a relief. The ground is then at 0 m, not on the last rise.
   std::vector<Point> points;
   add_cone(points, 15.0, 1.75, 0.0);
   scan(core, points, 1);

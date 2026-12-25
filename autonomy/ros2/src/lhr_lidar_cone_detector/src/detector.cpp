@@ -38,6 +38,11 @@ constexpr double kSamePlace = 0.3;
 // An old cone that the car comes this near to without a sighting leaves the map. Farther away,
 // too many cones stand behind others.
 constexpr double kOldNear = 15.0;
+
+// Without a plane, ground returns in fewer cells of 2.5 m than this are probably from cones, and
+// the ground stays flat. With 10, more scans without a ground return lose cones. With 14, a tilted
+// car with few ground returns gets false cones.
+constexpr std::size_t kFewestCells = 12;
 // The noise of the pose is smaller than this step, so a car that stands drives no distance.
 constexpr double kDriveStep = 1.0;
 
@@ -249,7 +254,8 @@ int DetectorCore::process(
     // sees the few ground returns that are left as cones (#551).
     relief_.fit(
       base_, heights_, sensor[0], sensor[1],
-      {config_.car_x_min, config_.car_x_max, config_.car_half_width});
+      {config_.car_x_min, config_.car_x_max, config_.car_half_width},
+      ground.valid() ? 1 : kFewestCells);
     last_relief = relief_.peak();
   }
   map_to_base_ = base_to_map.inverse();
