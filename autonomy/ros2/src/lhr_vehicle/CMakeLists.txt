@@ -80,7 +80,13 @@ ament_python_install_package(vehicle_loader
   PACKAGE_DIR "${LHR_VEHICLE_LOADER}/python/vehicle_loader")
 ament_python_install_package(${PROJECT_NAME})
 install(DIRECTORY config DESTINATION share/${PROJECT_NAME}
-  FILES_MATCHING PATTERN "*.yaml")
+  FILES_MATCHING PATTERN "*.yaml" PATTERN "*.xml")
+# install/setup.bash runs this hook, so each program that starts from a shell of this
+# workspace gets the DDS profile: the nodes, ros2 bag record and foxglove_bridge. colcon
+# reads the description, and a shell that sources only this package runs the .sh file.
+set(AMENT_CMAKE_ENVIRONMENT_HOOKS_DESC_fastdds_profile
+  "set-if-unset;FASTRTPS_DEFAULT_PROFILES_FILE;share/${PROJECT_NAME}/config/fastdds_profile.xml")
+ament_environment_hooks(env-hooks/fastdds_profile.sh)
 # The car's numbers live once, in the repo's vehicle/ folder (vehicle/README.md):
 # vehicle.yml, which BobSim and the FMU also read, and autonomy.yml beside it.
 # Both files go next to record_qos.yaml, since the loaders read vehicle.yml
