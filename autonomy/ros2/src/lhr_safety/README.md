@@ -69,8 +69,9 @@ Driving without ever having had a map trips at once.
 The planner tells this node which map it has
 ([#353](https://github.com/LonghornRacingElectric/lhre/issues/353)). Before,
 this node read the cone topic itself, so it saw no fault when only the
-planner's own connection to that topic stopped. That is what stopped in
-`odom_nan_v8_r2`. Now `track_builder` and `skidpad_planner` publish the newest
+planner's own connection to that topic stopped. That can be the cause of
+`odom_nan_v8_r2`. Its recording cannot show whether this connection or the
+output of the fusion stopped. Now `track_builder` and `skidpad_planner` publish the newest
 stamp of each cone map that they receive on `/lhr/track/centerline/cone_map`
 ([`cone_map_stamp.hpp`](../lhr_cpp/README.md#cone-map-stamp)). A stop anywhere
 from the detector to the planner thus trips here.
