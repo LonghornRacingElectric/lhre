@@ -257,14 +257,22 @@ SharePoint ([testing/README.md](../../README.md)).
   limit and v the speed where `stop_dist_m` starts, and whether the stop fit
   it with the car staying stopped (`max_v_after_stop` at most 0.5 m/s). A
   run that never stops is false.
+- `mission_stops` and `commands_stop`: whether the stack itself reacted
+  ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)). The
+  simulator brakes on the trip alone, so a good stop does not show this.
+  `mission_stops`: `mission_manager` goes to `EMERGENCY` at most 0.3 s after
+  the trip (`emergency_latency_s`) and stays there. It is `n/a` after
+  `mission_kill`. `commands_stop`: the last speed command that is not 0 comes
+  at most 0.3 s after the trip (`last_drive_cmd_s`), and at least one command
+  with speed 0 follows. After `controller_kill`, no command is correct.
 - `drove_m`: distance covered in `DRIVING` before the fault or trip.
 - `overrides`: settings outside the gate stack and launch defaults, which
   the criteria do not allow: the runner's `EXTRA`, then any safety timer
   (every `SafetyConfig` field ending in `_s`) launched at another value,
   stricter ones included. Empty for an acceptance run.
 - `passed`: a completed clean lap or a fault caught by the expected check,
-  within both the trip-time and stopping budgets, at the tested tier's
-  speed, with no `overrides`. The 8 m/s injected tier must reach at least
+  within both the trip-time and stopping budgets, with a reaction of the
+  stack, at the tested tier's speed, with no `overrides`. The 8 m/s injected tier must reach at least
   7.5 m/s. Geofence retains its crossing-based speed exception.
 
 The runner exits nonzero when any planned row is missing, duplicated, or

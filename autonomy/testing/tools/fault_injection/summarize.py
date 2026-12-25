@@ -52,8 +52,8 @@ def main():
     print('| Fault | v_max (m/s) | Speed at fault, median (m/s) | Runs | '
           'Caught by expected check | Tripped before the fault | '
           'Trip latency, median (s) | Stop distance, max (m) | '
-          'PDR formula, max (m) | Within formula | Within trip limit |')
-    print('|---|---|---|---|---|---|---|---|---|---|---|')
+          'PDR formula, max (m) | Within formula | Within trip limit | Stack reacts |')
+    print('|---|---|---|---|---|---|---|---|---|---|---|---|')
     groups = {}
     for r in faulted:
         groups.setdefault((r['case'], r['v_max']), []).append(r)
@@ -63,12 +63,16 @@ def main():
         within = sum(r['within_pdr'] == 'True' for r in rs)
         timely = sum(r.get('within_trip_limit') == 'True' for r in rs)
         timing = f'{timely}/{len(rs)}' if any(r.get('within_trip_limit') for r in rs) else '-'
+        reacts = sum(r.get('mission_stops') in ('True', 'n/a') and r.get('commands_stop') == 'True'
+                     for r in rs)
+        # A campaign from before #619 has no such columns.
+        reaction = f'{reacts}/{len(rs)}' if any(r.get('commands_stop') for r in rs) else '-'
         print(f"| `{case}` | {v} | {fmt([r['v_at_fault'] for r in rs], median)} | "
               f'{len(rs)} | {caught}/{len(rs)} | {early} | '
               f"{fmt([r['trip_latency_s'] for r in rs], median)} | "
               f"{fmt([r['stop_dist_m'] for r in rs], max)} | "
               f"{fmt([r['pdr_dist_m'] for r in rs], max)} | "
-              f'{within}/{len(rs)} | {timing} |')
+              f'{within}/{len(rs)} | {timing} | {reaction} |')
 
     freezes = [r for r in faulted
                if r['case'] == 'steer_freeze' and r.get('latency_from_visible_s')]
@@ -89,6 +93,18 @@ def main():
             f"{r['id']} {r['tripped'] or '?'} "
             f"({'before' if r['result'] == 'early_trip' else 'after'} the fault)"
             for r in others))
+
+    ignored = [r for r in faulted
+               if 'False' in (r.get('mission_stops'), r.get('commands_stop'))]
+    if ignored:
+        # The simulator brakes on the trip alone, so these cars stopped all the same.
+        print()
+        print('The stack did not react to the trip: ' + ', '.join(
+            r['id'] + ' (' + ' and '.join(
+                what for key, what in (('mission_stops', 'no lasting EMERGENCY'),
+                                       ('commands_stop', 'speed command not 0'))
+                if r.get(key) == 'False') + ')'
+            for r in ignored))
 
     slow = [r for r in faulted if r.get('at_speed') == 'False']
     if slow:
