@@ -131,7 +131,7 @@ node's clock. The bench scorer uses it to measure scan-to-map latency.
 
 The planner plans from every cone in the map, so one false cone can end the
 path or move it
-([#609](https://github.com/LonghornRacingElectric/lhre/issues/609)). Three
+([#609](https://github.com/LonghornRacingElectric/lhre/issues/609)). Four
 rules keep the map true.
 
 **In: a second sighting.** A cone enters the map when `min_cone_sightings`
@@ -158,6 +158,27 @@ against the cone. So a cone stays in the map when another cone or the car
 hides it, when it is below the field of view or out of range, and when its
 return or the whole scan is lost. A cone that left by mistake comes back
 with its next two sightings.
+
+**Out: the car comes back and does not see it.** The pose drifts while the car
+drives. At the end of a long lap, the car sees the start cones at another
+place of the map. With both sets in the map, the planner joins them into one
+path that leaves the course
+([#630](https://github.com/LonghornRacingElectric/lhre/issues/630)). So a cone
+is *old* when the car drove more than 30 m since its last sighting:
+
+- An old cone that a scan sees again less than 0.3 m from its place did not
+  move. It keeps its ID, its side and its average, because the colors belong
+  to the ID.
+- An old cone that a scan sees again farther away, but less than
+  `dedup_radius`, goes to its new place. Its average starts again. It gets a
+  new ID and no side, because the drift can put another cone at the old place.
+- An old cone leaves the map when the car is less than 15 m from it and the
+  scan does not see it.
+- All other old cones stay. So the map keeps the far part of the track, and
+  the path of a known track can be a closed loop.
+
+The car drives a distance only in steps of 1 m. So the noise of the pose does
+not make the cones in front of a car that waits old.
 
 **Clear: the places are no longer valid.** The map starts again:
 
@@ -225,6 +246,53 @@ in all scans at 4 m, in 65 % at 8 m, 36 % at 10 m and 8 % at 15 m. Farther
 away the scans show little. An error of 0.2 degrees also moves the beam 5 cm
 there. So a false cone at more than 15 m stays until the car comes nearer.
 
+**The 30 m of an old cone.** On the generated courses, the car drove up to
+16.5 m between two sightings of a cone that was less than 15 m away. On six
+courses with 1168 cones, 15 cones stood behind others for more than 30 m. The
+limit must also be shorter than the part of a lap in which the car does not see
+the start. On a lap of 158 m, that is about 120 m. Laps with a pose error of 2 m
+had the same errors with limits of 20 m, 30 m and 50 m.
+
+The next table has closed-loop laps with colors and a pose error that grows
+with the driven distance. The error is sideways or along the direction of the
+start. The laps are on two generated courses of 158 m, and with 3 m also on
+the FSG and FSI courses:
+
+| Pose error at the end of the lap | Laps that pass without this rule | Laps that pass with it |
+| ---: | ---: | ---: |
+| 0.5 m | 8 of 8 | 8 of 8 |
+| 1 m | 6 of 8 | 8 of 8 |
+| 2 m | 8 of 8 | 8 of 8 |
+| 3 m | 3 of 12 | 12 of 12 |
+| 4 m | 4 of 8 | 5 of 8 |
+| 8 m | 5 of 8 | 8 of 8 |
+
+With 1 m, the old and the new place are one cone, and the average keeps the
+old place. From 2 m, the map has both.
+
+The limits of the rule:
+
+- With 4 m sideways, 3 of 4 laps fail. Without the rule, all 4 fail. The likely
+  cause is the width of the lane, which is 3.5 m. With an error of 3.5 m, 7 to
+  9 of 60 start cones are less than 0.3 m from an old cone of the other side.
+  They then get the ID and the color of that cone.
+- With 12 m, 4 of 4 laps pass. With 16 m, one of 4 laps hits a cone before the
+  end of the lap. There the pose moves 1 m in each 10 m, and the average of the
+  cones in view cannot follow it.
+
+**The 0.3 m of an old cone.** A lap with no fault has pose errors of up to
+0.15 m. The first form of this rule gave each old cone a new ID, so the start
+cones lost their colors at the end of each lap. The planner then took a cone
+with no color and an orange cone of the start gate on the same side as a pair,
+and the path left the lane. Of 6000 random laps with no fault, 18
+that passed before failed, 16 of them just after the line. With the limit of
+0.3 m, all 18 pass.
+
+**The 15 m of an old cone.** Farther away, more cones stand behind others, so
+a scan without a sighting says less. On a clean second lap of a round course of
+157 m, a limit of 20 m gave a closed path in only 85 % of the scans. With 15 m,
+the path was closed in all of them, and one of 104 cones left and came back.
+
 **The odometry limits.** In 314,309 odometry messages of 108 recorded
 simulator runs, the largest step that the speed did not explain was 0.0043 m
 and 0.0026 rad.
@@ -246,7 +314,7 @@ and 0.0026 rad.
 | `max_cluster_extent` | `0.5` | Maximum extent along either map-frame XY axis |
 | `dedup_radius` | `0.6` | Merge radius in map, metres |
 | `min_cone_sightings` | `2` | Scans that must see a cone before it enters the [map](#cone-map) |
-| `max_empty_scans` | `10` | Scans that show the place of a cone empty before it leaves the [map](#cone-map); zero keeps every cone |
+| `max_empty_scans` | `10` | Scans that show the place of a cone empty before it leaves the [map](#cone-map); zero turns this rule off |
 | `publish_hz` | `10.0` | Processing timer frequency |
 | `stack_window_sec` | `0.5` | Scan-time history window; zero uses only the current scan |
 | `stack_max_frames` | `10` | Bound retained scans even at high input rates |

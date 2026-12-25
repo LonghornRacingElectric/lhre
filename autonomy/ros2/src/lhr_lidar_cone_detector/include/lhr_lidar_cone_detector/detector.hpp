@@ -37,7 +37,7 @@ struct DetectorConfig
   // A cone enters the map with its sighting in this many scans. 1 maps it at once.
   std::int64_t min_cone_sightings = 2;
   // A cone leaves the map after this many scans that show its place empty, with no sighting and
-  // no return from the place between them. 0 keeps every cone.
+  // no return from the place between them. 0 turns this rule off.
   std::int64_t max_empty_scans = 10;
   double publish_hz = 10.0;
   bool classify_sides = true;
@@ -130,12 +130,20 @@ public:
   std::int64_t ground_fallbacks = 0;
 
 private:
+  // What speaks against a place since its last sighting.
+  struct Evidence
+  {
+    // Scans that showed the place empty since the last sighting or return.
+    std::int64_t empty_scans;
+    // driven_ at the last sighting.
+    double seen_at;
+  };
   // A cone with too few sightings for the map.
   struct Candidate
   {
     lhr_perception_common::Cone cone;
     std::int64_t first_ns;
-    std::int64_t empty_scans;
+    Evidence evidence;
   };
   // A beam in map, seen from above. It shows each place empty that it passes between the two
   // distances from the sensor.
@@ -156,8 +164,10 @@ private:
   // Whether a beam of the last scan passes through the place.
   bool shows_empty(const lhr_perception_common::Cone & place) const;
   // Counts one scan of a place. Returns whether its cone must go.
-  bool is_gone(
-    const lhr_perception_common::Cone & place, bool seen, std::int64_t & empty_scans) const;
+  bool is_gone(const lhr_perception_common::Cone & place, bool seen, Evidence & evidence) const;
+  void drive_to(const lhr_perception_common::Point2 & car);
+  // Whether the pose can have drifted away from the place since its last sighting.
+  bool is_old(const Evidence & evidence) const;
   bool is_confirmed(const Candidate & candidate) const;
   void add_cone(const lhr_perception_common::Cone & cone);
   void erase_cone(std::size_t index);
@@ -169,8 +179,12 @@ private:
   std::vector<Point> base_;
   std::vector<double> base_times_ns_;
   std::vector<Beam> beams_;
-  // Scans that showed each cone's place empty since the last sighting or return.
-  std::vector<std::int64_t> empty_scans_;
+  // One entry for each cone of the map.
+  std::vector<Evidence> evidence_;
+  // The car in map, the distance it drove and the place up to which that distance counts.
+  lhr_perception_common::Point2 car_{};
+  double driven_ = 0.0;
+  lhr_perception_common::Point2 driven_to_{};
   std::vector<Candidate> candidates_;
   std::int32_t next_id_ = 0;
   std::optional<OdometrySample> last_odometry_;
