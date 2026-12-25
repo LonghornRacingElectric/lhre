@@ -7,7 +7,6 @@ All other runs start by themselves with auto_go, and the car never does that.
 import importlib.util
 from itertools import islice
 import os
-from pathlib import Path
 import subprocess
 
 import pytest
@@ -119,7 +118,7 @@ def test_the_phone_holds_the_car_until_the_recording_ends(tmp_path):
 
 def test_a_run_that_starts_by_itself_has_no_phone(tmp_path):
     subprocess.run(
-        ['bash', '-c', runner_prefix() + STUBS + 'touch "$OUT/phone.txt"; echo x > "$OUT/phone.txt"\n'
+        ['bash', '-c', runner_prefix() + STUBS + 'echo x > "$OUT/phone.txt"\n'
          'one_run autocross_s1_r1 seed:=1'],
         env=runner_env(tmp_path), text=True, capture_output=True, check=True, timeout=60)
     assert (tmp_path / 'phone.txt').read_text() == 'x\n'
