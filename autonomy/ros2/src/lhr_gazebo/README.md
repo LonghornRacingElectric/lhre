@@ -909,15 +909,18 @@ never opens shows in the launch log. It exists to test `lhr_safety`
 | `controller_pause` | `SIGSTOP` the controller, `SIGCONT` after `fault_duration_s` (with the default 0 it stays frozen) |
 | `odom_nan`, `odom_spike` | The odometry producer (the EKF, or the bridge under `estimator:=truth`) publishes `/lhr/vehicle/odom_raw`; the injector relays it, corrupted |
 | `lidar_drop` | The selected source publishes `/lhr/lidar/points_raw`; the injector stops relaying |
+| `lidar_blind` | As `lidar_drop`, but the injector relays each cloud with all points at the origin. A Mid-360 with a covered window sends such clouds. |
+| `lidar_old` | As `lidar_drop`, but the injector relays each cloud with its stamp and its point times 2 s earlier. |
 | `cmd_nan` | `pure_pursuit` publishes `/lhr/vehicle/cmd_raw`; the injector relays it with NaN steering |
 | `steer_freeze` | `joint_cmd_adapter` reads `/lhr/vehicle/cmd_actuated`, which the injector holds at the fault's steering angle |
 | `imu_drop` | The bridge or FMU publishes `/lhr/imu/data_raw`. The injector stops relaying it. |
 | `wheel_drop` | `inertial_sim` or the FMU publishes `/lhr/sensor/wheel_speeds_raw`. The injector stops relaying it. |
 | `mission_kill` | `pkill -9` `mission_manager`. It trips `MISSION_STALE`, and no `EMERGENCY` follows. The FMU plant's spring brake fires on the latch. On the Gazebo plant the [heartbeat stop](#heartbeat-stop) brakes the car (see [lhr_safety](../lhr_safety/README.md#not-done-here)) |
+| `planner_kill` | `pkill -9` the planner of the course: `track_builder` or `skidpad_planner` |
 
 `ekf_kill`, `imu_drop` and `wheel_drop` need `estimator:=ekf` (there is no
 `ekf_node` otherwise, and `safety_node` only watches its inputs under it) and
-`lidar_drop` needs `perception:=lidar` (`safety_node` only watches the LiDAR
+`lidar_drop`, `lidar_blind` and `lidar_old` need `perception:=lidar` (`safety_node` only watches the LiDAR
 there); the launch refuses any of these combinations rather than run a fault
 that cannot trip. The `/lhr/sim/fault` event goes out before the signal, and the
 injector logs an error if `pkill` finds no process.
@@ -928,8 +931,8 @@ The matrix runner and scoring are in
 ## Safety monitor
 
 `safety:=true` adds `lhr_safety`'s `safety_node`, which trips the mission
-on stale odometry, commands or LiDAR, a diverged EKF, a planner cone map
-that stops advancing, leaving the geofence, or a measured steering angle
+on stale odometry, commands or LiDAR, a LiDAR that sees nothing, a dead
+planner, a diverged EKF, a planner cone map that stops advancing, leaving the geofence, or a measured steering angle
 that does not follow the command. It is off by default while the thresholds
 are tuned; each one is a `safety_*` launch argument. See
 [lhr_safety](../lhr_safety/README.md).

@@ -8,7 +8,10 @@
 
 #include <ackermann_msgs/msg/ackermann_drive_stamped.hpp>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <functional>
 #include <lhr_vehicle/vehicle.hpp>
 #include <limits>
 #include <map>
@@ -21,6 +24,7 @@
 #include <vector>
 #include <visualization_msgs/msg/marker.hpp>
 
+#include "cloud.hpp"
 #include "lhr_cpp/test_clock.hpp"
 #include "lhr_safety/safety_shell.hpp"
 
@@ -58,6 +62,7 @@ TEST_F(SafetyShellTest, DeclaresItsParametersAndNoOthers)
     {"wheel_timeout_s", defaults.wheel_timeout_s},
     {"mission_timeout_s", defaults.mission_timeout_s},
     {"cmd_timeout_s", defaults.cmd_timeout_s},
+    {"path_timeout_s", defaults.path_timeout_s},
     {"max_position_std_m", defaults.max_position_std_m},
     {"max_speed_factor", defaults.max_speed_factor},
     {"geofence_radius_m", defaults.geofence_radius_m},
@@ -101,7 +106,7 @@ TEST_F(SafetyShellTest, DeclaresItsParametersAndNoOthers)
     shell.get_parameter("rear_wheel_names").as_string_array(),
     (std::vector<std::string>{"rl", "rr"}));
   expected.insert("rear_wheel_names");
-  EXPECT_EQ(expected.size(), 29U);
+  EXPECT_EQ(expected.size(), 30U);
   std::set<std::string> declared;
   for (const auto & name : shell.list_parameters({}, 0).names) {
     // Every rclcpp and rclpy node declares these two, and every rclcpp node
@@ -137,6 +142,7 @@ TEST_F(SafetyShellTest, TakesParameterOverrides)
     {"wheel_timeout_s", &SafetyConfig::wheel_timeout_s},
     {"mission_timeout_s", &SafetyConfig::mission_timeout_s},
     {"cmd_timeout_s", &SafetyConfig::cmd_timeout_s},
+    {"path_timeout_s", &SafetyConfig::path_timeout_s},
     {"max_position_std_m", &SafetyConfig::max_position_std_m},
     {"max_speed_factor", &SafetyConfig::max_speed_factor},
     {"geofence_radius_m", &SafetyConfig::geofence_radius_m},
@@ -227,8 +233,8 @@ std::set<std::string> topics(const SafetyShell & shell)
 TEST_F(SafetyShellTest, SubscribesToWhatEachCheckReads)
 {
   const std::set<std::string> always = {
-    "/lhr/vehicle/odom", "/lhr/vehicle/cmd", "/lhr/vehicle/steering_measured",
-    "/lhr/mission/status", "/lhr/mission/reset"};
+    "/lhr/vehicle/odom",   "/lhr/vehicle/cmd",   "/lhr/vehicle/steering_measured",
+    "/lhr/mission/status", "/lhr/mission/reset", "/lhr/track/centerline"};
   std::set<std::string> all = always;
   all.insert(
     {"/lhr/lidar/points", "/lhr/sensor/cones_detected", "/lhr/imu/data",
@@ -343,7 +349,8 @@ sensor_msgs::msg::JointState wheel_speeds()
 void feed_healthy(SafetyShell & shell, float steering)
 {
   using visualization_msgs::msg::Marker;
-  shell.on_lidar(std::make_shared<const sensor_msgs::msg::PointCloud2>());
+  shell.on_lidar(std::make_shared<const sensor_msgs::msg::PointCloud2>(make_cloud(0)));
+  shell.on_path(std::make_shared<const nav_msgs::msg::Path>());
   visualization_msgs::msg::MarkerArray map;
   map.markers.push_back(marker(Marker::ADD, 1, 0));
   shell.on_cones(map);
@@ -431,6 +438,8 @@ void set_time(SafetyShell & shell, double seconds)
   ASSERT_EQ(rcl_set_ros_time_override(shell.get_clock()->get_clock_handle(), now_ns), RCL_RET_OK);
 }
 
+std::int64_t to_ns(double seconds) { return std::llround(seconds * 1e9); }
+
 // Every stream of a car that drives straight at 5 m/s, except the silent one.
 void feed_driving(
   SafetyShell & shell, double seconds, const std::string & silent,
@@ -438,7 +447,12 @@ void feed_driving(
 {
   using visualization_msgs::msg::Marker;
   if (silent != "lidar") {
-    shell.on_lidar(std::make_shared<const sensor_msgs::msg::PointCloud2>());
+    shell.on_lidar(
+      std::make_shared<const sensor_msgs::msg::PointCloud2>(make_cloud(to_ns(seconds))));
+  }
+  if (silent != "path") {
+    // Also an empty path shows that the planner runs.
+    shell.on_path(std::make_shared<const nav_msgs::msg::Path>());
   }
   if (silent != "cones") {
     visualization_msgs::msg::MarkerArray map;
@@ -474,15 +488,11 @@ TEST_F(SafetyShellTest, AStreamThatStopsTripsItsOwnCheck)
 {
   // Each handler is the only path from its topic to a check (#126, #127).
   const std::vector<std::pair<std::string, Fault>> cases = {
-    {"none", Fault::NONE},
-    {"lidar", Fault::LIDAR_STALE},
-    {"cones", Fault::PERCEPTION_STALE},
-    {"imu", Fault::IMU_STALE},
-    {"wheels", Fault::WHEEL_STALE},
-    {"command", Fault::CMD_STALE},
-    {"steering", Fault::STEER_TRACKING},
-    {"odom", Fault::ODOM_STALE},
-    {"status", Fault::MISSION_STALE}};
+    {"none", Fault::NONE},         {"lidar", Fault::LIDAR_STALE},
+    {"path", Fault::PATH_STALE},   {"cones", Fault::PERCEPTION_STALE},
+    {"imu", Fault::IMU_STALE},     {"wheels", Fault::WHEEL_STALE},
+    {"command", Fault::CMD_STALE}, {"steering", Fault::STEER_TRACKING},
+    {"odom", Fault::ODOM_STALE},   {"status", Fault::MISSION_STALE}};
   for (const auto & [silent, fault] : cases) {
     SafetyShell shell(sim_time());
     feed_driving(shell, 0.0, "none");
@@ -494,6 +504,147 @@ TEST_F(SafetyShellTest, AStreamThatStopsTripsItsOwnCheck)
       first = shell.tick().live;
     }
     EXPECT_EQ(first, fault) << silent;
+  }
+}
+
+TEST(LidarSees, CountsTheReturnsInTheRangeOfTheDetector)
+{
+  struct Case
+  {
+    std::string name;
+    std::uint32_t returns;
+    float range;
+    std::uint32_t no_returns;
+    bool sees;
+  };
+  // A Mid-360 frame has 20,000 points, also with a covered window. One packet
+  // has 96.
+  const std::vector<Case> cases = {
+    {"enough", 1000, 10.0F, 19000, true},
+    {"one too few", 999, 10.0F, 19001, false},
+    {"a covered window", 0, 0.0F, 20000, false},
+    {"one packet", 96, 10.0F, 0, false},
+    {"empty", 0, 0.0F, 0, false},
+    {"on the window", 20000, 0.1F, 0, false},
+    {"just too near", 20000, 0.79F, 0, false},
+    {"near", 20000, 0.81F, 0, true},
+    {"far", 20000, 19.9F, 0, true},
+    {"just too far", 20000, 20.1F, 0, false},
+    {"not a number", 20000, std::numeric_limits<float>::quiet_NaN(), 0, false}};
+  for (const Case & c : cases) {
+    EXPECT_EQ(lidar_sees(make_cloud(0, c.returns, c.range, c.no_returns)), c.sees) << c.name;
+  }
+}
+
+TEST(LidarSees, MeasuresTheRangeInEachDirection)
+{
+  for (const std::size_t axis : {0U, 1U, 2U}) {
+    for (const float range : {-10.0F, 10.0F}) {
+      auto cloud = make_cloud(0, 1000, 0.0F);
+      for (std::size_t point = 0; point < cloud.width; ++point) {
+        std::memcpy(&cloud.data[point * cloud.point_step + 4 * axis], &range, sizeof(range));
+      }
+      EXPECT_TRUE(lidar_sees(cloud)) << axis << ": " << range;
+    }
+  }
+}
+
+TEST(LidarSees, ReadsRowsWithPadding)
+{
+  // The last of the 1000 returns is in the second row.
+  auto cloud = make_cloud(0, 1000);
+  cloud.height = 2;
+  cloud.width = 500;
+  cloud.row_step = 500 * cloud.point_step + 7;
+  cloud.data.insert(cloud.data.begin() + 500 * cloud.point_step, 7, 0);
+  cloud.data.resize(2 * cloud.row_step);
+  EXPECT_TRUE(lidar_sees(cloud));
+}
+
+TEST(LidarSees, AnUnreadableCloudSeesNothing)
+{
+  const std::map<std::string, std::function<void(sensor_msgs::msg::PointCloud2 &)>> cases = {
+    {"no fields", [](auto & cloud) { cloud.fields.clear(); }},
+    {"no z", [](auto & cloud) { cloud.fields.pop_back(); }},
+    {"float64", [](auto & cloud) { cloud.fields[1].datatype = 8; }},
+    {"offset past the point", [](auto & cloud) { cloud.fields[2].offset = 23; }},
+    {"offset that overflows", [](auto & cloud) { cloud.fields[2].offset = 0xFFFFFFFEU; }},
+    {"too little data", [](auto & cloud) { cloud.data.pop_back(); }},
+    {"a width past the row", [](auto & cloud) { ++cloud.width; }},
+    {"the other byte order", [](auto & cloud) { cloud.is_bigendian = !cloud.is_bigendian; }}};
+  for (const auto & [name, damage] : cases) {
+    auto cloud = make_cloud(0, 20000);
+    ASSERT_TRUE(lidar_sees(cloud));
+    damage(cloud);
+    EXPECT_FALSE(lidar_sees(cloud)) << name;
+  }
+}
+
+// The first fault of a car that drives, whose clouds are these from 0.1 s on.
+// cloud makes each one from the time (s).
+Fault first_lidar_fault(const std::function<sensor_msgs::msg::PointCloud2(double)> & cloud)
+{
+  SafetyShell shell(rclcpp::NodeOptions().parameter_overrides({{"use_sim_time", true}}));
+  set_time(shell, 20.0);
+  feed_driving(shell, 20.0, "none");
+  shell.tick();
+  Fault first = Fault::NONE;
+  for (int step = 1; step <= 40 && first == Fault::NONE; ++step) {
+    const double seconds = 20.0 + 0.05 * step;
+    set_time(shell, seconds);
+    feed_driving(shell, seconds, "lidar");
+    shell.on_lidar(std::make_shared<const sensor_msgs::msg::PointCloud2>(cloud(seconds)));
+    first = shell.tick().live;
+  }
+  return first;
+}
+
+TEST_F(SafetyShellTest, CloudsThatShowNoCourseTripAlthoughTheyArrive)
+{
+  const auto from = [](double age_s, std::uint32_t returns = 1000) {
+    return first_lidar_fault([age_s, returns](double seconds) {
+      return make_cloud(to_ns(seconds - age_s), returns, 10.0F, 20000 - returns);
+    });
+  };
+  EXPECT_EQ(from(0.0), Fault::NONE);
+  EXPECT_EQ(from(0.0, 0), Fault::LIDAR_BLIND);
+  EXPECT_EQ(from(0.0, 999), Fault::LIDAR_BLIND);
+  // The detector accepts a cloud that is up to 10 s old.
+  EXPECT_EQ(from(0.45), Fault::NONE);
+  EXPECT_EQ(from(0.55), Fault::LIDAR_STALE);
+  EXPECT_EQ(from(9.0), Fault::LIDAR_STALE);
+  EXPECT_EQ(from(-0.45), Fault::NONE);
+  EXPECT_EQ(from(-0.55), Fault::LIDAR_STALE);
+}
+
+TEST_F(SafetyShellTest, ACloudWithANegativeStampDoesNotStopTheNode)
+{
+  EXPECT_EQ(
+    first_lidar_fault([](double) {
+      auto cloud = make_cloud(0);
+      cloud.header.stamp.sec = -1;
+      return cloud;
+    }),
+    Fault::LIDAR_STALE);
+}
+
+TEST_F(SafetyShellTest, RefusesALimitThatIsNotANumber)
+{
+  // With such a limit the check would never trip, and nothing would show it.
+  for (const std::string name :
+       {"lidar_timeout_s", "perception_timeout_s", "odom_timeout_s", "imu_timeout_s",
+        "wheel_timeout_s", "mission_timeout_s", "cmd_timeout_s", "path_timeout_s",
+        "max_position_std_m", "max_speed_factor", "geofence_radius_m", "steer_angle_tol_rad",
+        "steer_angle_window_s", "steer_angle_timeout_s", "steer_min_speed_mps",
+        "steer_yaw_rate_tol", "steer_rel_tol", "steer_window_s"}) {
+    std::vector<rclcpp::Parameter> overrides;
+    overrides.emplace_back(name, std::numeric_limits<double>::quiet_NaN());
+    try {
+      SafetyShell shell(sim_time(overrides));
+      ADD_FAILURE() << "accepted " << name;
+    } catch (const std::invalid_argument & error) {
+      EXPECT_EQ(std::string(error.what()).rfind(name + " must be", 0), 0U) << error.what();
+    }
   }
 }
 

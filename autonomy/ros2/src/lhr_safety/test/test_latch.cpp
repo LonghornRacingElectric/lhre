@@ -138,6 +138,7 @@ Fault tick(SafetyMonitor & monitor, double t, std::optional<std::string_view> st
 {
   monitor.on_lidar(t);
   monitor.on_command(t, 0.0);
+  monitor.on_path(t);
   monitor.on_steering(t, 0.0);
   monitor.on_odom(t, 5.0 * t, 0.0, 5.0, 0.0, 0.0, 0.01, 0.01);
   monitor.on_imu(t, 0.0);

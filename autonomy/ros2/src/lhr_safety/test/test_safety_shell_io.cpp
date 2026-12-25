@@ -23,6 +23,7 @@
 #include <vector>
 #include <visualization_msgs/msg/marker.hpp>
 
+#include "cloud.hpp"
 #include "lhr_cpp/test_clock.hpp"
 #include "lhr_safety/safety_shell.hpp"
 
@@ -34,6 +35,7 @@ namespace
 using ackermann_msgs::msg::AckermannDriveStamped;
 using diagnostic_msgs::msg::DiagnosticStatus;
 using nav_msgs::msg::Odometry;
+using nav_msgs::msg::Path;
 using sensor_msgs::msg::Imu;
 using sensor_msgs::msg::JointState;
 using sensor_msgs::msg::PointCloud2;
@@ -64,8 +66,9 @@ struct Feed
   bool imu_in_lidar = false;
   double odom_yaw_rate = 0.0;
   // The stream that brings nothing new: "odom", "imu", "wheels", "mission",
-  // "command" and "lidar" go silent. "steering" sends messages without an
-  // angle, and "cones" sends the last map again.
+  // "command", "path" and "lidar" go silent. "steering" sends messages without
+  // an angle, and "cones" sends the last map again. "view" sends clouds in
+  // which no beam came back.
   std::string stopped;
 };
 
@@ -167,6 +170,7 @@ public:
     imu_ = peer_->create_publisher<Imu>(topic("/imu"), 10);
     wheels_ = peer_->create_publisher<JointState>(topic("/wheels"), 10);
     steering_ = peer_->create_publisher<JointState>(topic("/steering"), 10);
+    path_ = peer_->create_publisher<Path>(topic("/lhr/track/centerline"), 10);
     if (latched_scan_ns > 0) {
       cones_->publish(cone_map(latched_scan_ns, latched_scan_ns));
     }
@@ -194,7 +198,7 @@ public:
     for (const char * name :
          {"/clock", "/lhr/vehicle/odom", "/lhr/vehicle/cmd", "/lhr/mission/status",
           "/lhr/mission/reset", "/lhr/mission/emergency", "/lhr/safety/heartbeat",
-          "/lhr/safety/status"}) {
+          "/lhr/safety/status", "/lhr/track/centerline"}) {
       args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
     }
     shell_ = std::make_shared<SafetyShell>(
@@ -232,7 +236,10 @@ public:
       publish(*status_, std_msgs::msg::String().set__data(feed.state));
     }
     if (feed.stopped != "lidar") {
-      publish(*lidar_, PointCloud2{});
+      publish(*lidar_, make_cloud(now_ns_, feed.stopped == "view" ? 0 : 1000, 10.0F, 1000));
+    }
+    if (feed.stopped != "path") {
+      publish(*path_, Path{});
     }
     if (feed.stopped != "cones") {
       scan_ns_ = now_ns_;
@@ -314,6 +321,7 @@ private:
   rclcpp::Publisher<Imu>::SharedPtr imu_;
   rclcpp::Publisher<JointState>::SharedPtr wheels_;
   rclcpp::Publisher<JointState>::SharedPtr steering_;
+  rclcpp::Publisher<Path>::SharedPtr path_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr emergency_sub_;
   rclcpp::Subscription<std_msgs::msg::UInt32>::SharedPtr heartbeat_sub_;
   rclcpp::Subscription<DiagnosticStatus>::SharedPtr diagnostic_sub_;
@@ -354,9 +362,9 @@ TEST_F(SafetyShellIoTest, EachStreamThatStopsTripsItsOwnCheckAfterItsOwnTimeout)
   // The timeouts are all different and lie between two ticks of 0.05 s, so the
   // tick of the trip shows which timeout the check used.
   const std::vector<rclcpp::Parameter> timeouts{
-    {"odom_timeout_s", 0.22},        {"imu_timeout_s", 0.32},       {"wheel_timeout_s", 0.42},
-    {"mission_timeout_s", 0.52},     {"cmd_timeout_s", 0.62},       {"lidar_timeout_s", 0.72},
-    {"steer_angle_timeout_s", 0.82}, {"perception_timeout_s", 0.92}};
+    {"odom_timeout_s", 0.22},        {"imu_timeout_s", 0.32},        {"wheel_timeout_s", 0.42},
+    {"mission_timeout_s", 0.52},     {"cmd_timeout_s", 0.62},        {"lidar_timeout_s", 0.72},
+    {"steer_angle_timeout_s", 0.82}, {"perception_timeout_s", 0.92}, {"path_timeout_s", 1.02}};
   struct Case
   {
     std::string stream;
@@ -368,7 +376,8 @@ TEST_F(SafetyShellIoTest, EachStreamThatStopsTripsItsOwnCheckAfterItsOwnTimeout)
     {"odom", "ODOM_STALE", 5},          {"imu", "IMU_STALE", 7},
     {"wheels", "WHEEL_STALE", 9},       {"mission", "MISSION_STALE", 11},
     {"command", "CMD_STALE", 13},       {"lidar", "LIDAR_STALE", 15},
-    {"steering", "STEER_TRACKING", 17}, {"cones", "PERCEPTION_STALE", 20}};
+    {"steering", "STEER_TRACKING", 17}, {"cones", "PERCEPTION_STALE", 20},
+    {"path", "PATH_STALE", 21},         {"view", "LIDAR_BLIND", 15}};
   for (const Case & c : cases) {
     SCOPED_TRACE(c.stream);
     SafetyShellIo io(timeouts);
