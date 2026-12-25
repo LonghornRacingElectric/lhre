@@ -6,8 +6,9 @@ the [phone e-stop messages](../../docs/plans/phone-estop-protocol.md), version 1
 That page decides the bytes, the states and what the screen may say.
 
 **It is for tests and demos of Orion only. It is not the competition stop
-system.** Nobody has tested it on a real phone or on the car yet. Do not use it
-as the only way to stop a car. See [what is not tested](#not-tested).
+system.** It ran on one real iPhone against a simulated car, never on Orion. Do
+not use it as the only way to stop a car. See
+[the results](#results-on-a-real-iphone) and [what is not tested](#not-tested).
 
 ## What the operator sees
 
@@ -217,7 +218,8 @@ Two environment variables of `xcodebuild` add more:
   Look at them after a change of a view.
 
 The Debug screen measures the time of a signature and how late the packets
-leave. Send us these numbers from a real phone.
+leave. [The results](#results-on-a-real-iphone) have the numbers of one phone. Add
+yours if you use another model.
 
 ## Logs
 
@@ -252,12 +254,42 @@ The fonts are Montserrat and Urbanist, as on longhornracing.org. Their licenses 
 Open Font License) are in `App/Fonts`. The picture of the car is a Blender
 render of the team's 3D model of Orion.
 
+## Results on a real iPhone
+
+One evening (12/24/2026) with one iPhone 15 Pro. `bench_checker.py` played BEVO on
+a laptop with `--max-age-ms 500`, and a script played the car. The phone reached
+the laptop through Tailscale, first on home Wi-Fi and then on 5G.
+
+| What we measured | Result |
+| --- | --- |
+| Signature in the Secure Enclave, 200 of them | Median 4.6 ms, largest 5.7 ms. The app needs one each 50 ms |
+| How late the packets leave | At most 0.32 ms |
+| From STOP to the answer of the checker | 0.25 s to 0.44 s |
+| From Arm or Go to the answer | 0.02 s to 0.2 s |
+| Control Center opens, or the phone locks, during a drive | The app gives up control and the car stops. It does not start again by itself |
+| Round trip, Wi-Fi and 5G | About 20 ms and 78 ms |
+
+- **5G is not good enough as the only link.** Each of the three drives on 5G (283 s
+  in total) ended in a false stop. The longest gap was 5.9 s.
+  [#200](https://github.com/LonghornRacingElectric/lhre/issues/200) has the numbers.
+- **Other traffic on the phone breaks the link.** While Xcode copied files from the
+  phone, the round trip was about 400 ms. Close Xcode before you drive.
+- **A swipe up to go home can press STOP**, because STOP is at the bottom of the
+  screen. We keep this: an app that is not in front stops the car too.
+
+This version is newer than the one that we tested. Two parts have run only in the
+simulator: the immediate stop when the app gives up control, and the wait of 1 s
+before a live link shows again. In the test, the car stopped about 0.4 s after the
+app gave up control.
+
 ## Not tested
 
-- A real iPhone: signing time in the Secure Enclave, heat, battery, brightness
-  and gloves.
-- Cellular, Tailscale on a phone, and a change between Wi-Fi and cellular.
-- A phone call, Guided Access and the Action Button.
+- Battery use, sunlight and gloves. The phone was only a little warm after about
+  30 minutes.
+- A modem on the car side, a phone that moves with a person at a track, and more
+  than 13 minutes on one link.
+- A phone call, Guided Access and the Action Button, also on a locked phone.
+- A second real phone that stops the car.
 - BEVO. The tests use the Python reference. The simulator also controlled the
   car in Gazebo on another computer
   ([results](../../docs/plans/phone-estop-protocol.md#not-proven-yet)).

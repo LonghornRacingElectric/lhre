@@ -276,9 +276,9 @@ This page does not suggest a value.
 | Stop | 10 packets, 20 ms apart, then 20 Hz | One lost packet must not delay a Stop |
 | Feeds to the timer | ELC sets it with H | Run the checker immediately before each feed |
 
-The phone sends at 20 Hz in every mode. Only `kind` changes. We did not
-measure how fast the Secure Enclave signs, and Apple gives no number. Measure
-20 signatures per second on the real phone before the app design is final.
+The phone sends at 20 Hz in every mode. Only `kind` changes. The Secure Enclave of
+an iPhone 15 Pro signs in 4.6 ms (median of 200, largest 5.7 ms), so 20 signatures
+per second are possible. Measure an older model before you use it.
 
 ## States
 
@@ -883,7 +883,12 @@ The port on BEVO must also obey these rules:
 
 ## Not proven yet
 
-The checks so far are the
+On 12/24 the app also ran on a real iPhone, against the reference checker and a
+simulated car. The [README of the app](../../ios/phone_estop/README.md#results-on-a-real-iphone)
+has the results. The main one: 5G through Tailscale stopped each of three drives,
+so it must not be the only link.
+
+The other checks so far are the
 [tests of the reference checker](../../ros2/src/lhr_phone_estop/README.md#tests)
 and Gazebo runs with the
 [simulated hookup](../../ros2/src/lhr_gazebo/README.md#phone-e-stop). On 12/24
@@ -909,10 +914,9 @@ has no speed, so the app cannot show when the car stands still.
 
 The runs do not prove these parts:
 
-- **No real phone.** The simulator signs with a software key, so no Secure
-  Enclave took part.
-- **No cellular.** The runs show nothing about cellular delay, loss or a change
-  of address.
+- **No real phone in Gazebo.** The real iPhone controlled only a simple simulated car.
+- **No modem on the car side.** The laptop with the checker had a good connection. A
+  modem on the car can make the link worse.
 - **No BEVO and no relay.** A ROS node stood in for the checker on the CM5, the
   hardware timer, the relay and the CAN message.
 - **No stop distance for Orion.** Gazebo has its own brake model. It also ran at
