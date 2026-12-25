@@ -153,7 +153,7 @@ PYBIND11_MODULE(lhr_control_core, m)
       py::arg("points"), py::arg("stamp_ns"))
     .def(
       "odom", &PursuitCore::odom, py::arg("x"), py::arg("y"), py::arg("qx"), py::arg("qy"),
-      py::arg("qz"), py::arg("qw"))
+      py::arg("qz"), py::arg("qw"), py::arg("speed") = py::none())
     .def("mission_status", &PursuitCore::mission_status, py::arg("status"))
     .def("mission_complete", &PursuitCore::mission_complete, py::arg("complete"))
     .def("tick", &PursuitCore::tick, py::arg("stamp_ns"));

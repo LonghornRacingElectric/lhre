@@ -1005,8 +1005,12 @@ previews its own steering along the path and limits the speed for each place
 `s` metres ahead: `v^2 <= a_lat_max / |kappa| + 2 * max_decel * s`
 ([details](src/lhr_control/README.md#speed-in-corners)). `v` stays between
 `v_min` and `v_max`, with acceleration limiting.
-On an open path, `v` is also not more than `sqrt(2 * max_decel * remaining)`,
-so that the car can [stop at the end of the path](src/lhr_control/README.md#stop-at-the-end-of-an-open-path).
+On an open path, `v` is also low enough that the car can
+[stop at the end of the path](src/lhr_control/README.md#stop-at-the-end-of-an-open-path).
+The [measured speed](src/lhr_control/README.md#measured-speed) lowers the command
+of a car that follows it late, and a
+[steering limit](src/lhr_control/README.md#steering-limit-at-speed) keeps the
+lateral acceleration under `1.5 * a_lat_max`.
 
 | Param | Default | Description |
 |-------|---------|-------------|

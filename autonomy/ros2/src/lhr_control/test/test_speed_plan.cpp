@@ -384,7 +384,9 @@ TEST(SpeedPlan, AnOffsetAtTheEndOfThePathDoesNotSlowTheCarMore)
       PursuitCore core(c);
       core.centerline(straight(20), 0);
       set_pose(core, 19.0 - left, y, 0.0);
-      const double expected = std::sqrt(2.0 * c.max_decel * left);
+      // The car starts to brake one tick and 0.3 s late.
+      const double lost = c.max_decel * (1.0 / c.control_hz + 0.3);
+      const double expected = std::sqrt(lost * lost + 2.0 * c.max_decel * left) - lost;
       core.set_previous_speed(expected);
       const auto command = core.tick(0);
       ASSERT_TRUE(command);

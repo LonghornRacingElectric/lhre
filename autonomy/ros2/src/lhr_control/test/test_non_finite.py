@@ -24,6 +24,10 @@ BAD_POSES = {
     'nan_quaternion': (2.0, 0.0, 0.0, 0.0, NAN, 1.0),
     # atan2(inf, -inf) is finite, so a check of the yaw alone misses this one.
     'inf_quaternion': (2.0, 0.0, 0.0, 0.0, INF, 1.0),
+    # The measured speed.
+    'nan_speed': (*GOOD_POSE, NAN),
+    'inf_speed': (*GOOD_POSE, INF),
+    'minus_inf_speed': (*GOOD_POSE, -INF),
 }
 BAD_POINTS = {
     'nan': (NAN, NAN),
