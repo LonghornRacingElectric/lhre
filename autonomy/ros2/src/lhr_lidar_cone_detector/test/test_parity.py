@@ -23,7 +23,8 @@ from tf2_msgs.msg import TFMessage
 
 TOLERANCES = parity.Tolerances.from_yaml(
     Path(__file__).parents[1] / 'parity_tolerances.yaml')
-# What the Python core gave on these bags before its removal (#382).
+# What the detector gave on these bags. Each entry names the code that wrote it: the Python core
+# before its removal (#382), or the C++ core of the last change that moved the outputs.
 GOLDEN = Path(__file__).with_name('parity_golden.json')
 # The numbers of vehicle/ on 2026-12-23. They are fixed here, so an edit of
 # the vehicle does not change the golden.
