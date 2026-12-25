@@ -8,6 +8,8 @@
 /node_modules
 /.node_modules.prev/
 /.node_modules.trash/
+/.prisma.prev/
+/.prisma.trash/
 /.pnp
 .pnp.*
 .yarn/*

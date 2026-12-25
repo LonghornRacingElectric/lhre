@@ -309,17 +309,20 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
     # not enough: the build then keeps an old Next.js with no warning.
     full_build=$'npm run lint\nnpm exec -- tsc --noEmit --incremental false -p tsconfig.deploy-check.json\nnpm run build\npm2 startOrReload\npm2 save'
     packages() { cat "$viewer_dir/node_modules/packages"; }
-    no_leftovers() { [[ ! -e "$viewer_dir/.node_modules.prev" && ! -e "$viewer_dir/.node_modules.trash" ]]; }
+    # Postinstall generates the Prisma clients, so they belong to an install.
+    clients() { cat "$viewer_dir/.prisma/clients"; }
+    no_leftovers() { ! ls -d "$viewer_dir"/.*.prev "$viewer_dir"/.*.trash >/dev/null 2>&1; }
     npm() {
         echo "npm $*" >> "$calls"
-        if [[ "$*" == ci || "$*" == install ]]; then
+        if [[ "$*" == ci ]]; then
             rm -rf node_modules && mkdir node_modules && cp package-lock.json node_modules/packages
+            mkdir -p .prisma && cp package-lock.json .prisma/clients
             if [[ -n "${install_signal:-}" ]]; then
                 local install_shell=$BASHPID
                 kill -s "$install_signal" "$(ps -o ppid= -p "$install_shell" | tr -d ' ')"
             fi
         fi
-        case "${fail_step:-none} $*" in "install ci" | "install install" | "lint run lint") return 1 ;; esac
+        case "${fail_step:-none} $*" in "install ci" | "lint run lint") return 1 ;; esac
     }
     fail_step=none
     for state in "a changed lock file" "packages of unknown age" "no packages"; do
@@ -331,15 +334,16 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
             "no packages") rm -rf "$viewer_dir/node_modules" ;;
         esac
         up_pm2_component viewer "$viewer_dir" 1
-        [[ "$(cat "$calls")" == $'npm ci\n'"$full_build" && "$(packages)" == 'next 2' ]]
+        [[ "$(cat "$calls")" == $'npm ci\n'"$full_build" && "$(packages)" == 'next 2' && "$(clients)" == 'next 2' ]]
         no_leftovers
         rm "$calls"
         up_pm2_component viewer "$viewer_dir" 1
         [[ "$(cat "$calls")" == "$full_build" ]]
     done
 
-    # A failed install or check puts the old packages back. The next build
-    # installs again.
+    # A failed install or check puts the old packages and Prisma clients back.
+    # It never tries `npm install`, which can change the lock file. The next
+    # build installs again.
     for fail_step in install lint; do
         rm -f "$calls"
         echo "next for $fail_step" > "$viewer_dir/package-lock.json"
@@ -347,10 +351,10 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
             echo "a failed $fail_step after a lock change must stop the viewer build" >&2
             exit 1
         fi
-        [[ "$output" == *"Restored the previous packages"* && "$(packages)" == 'next 2' ]]
+        [[ "$output" == *"Restored the previous packages"* && "$(packages)" == 'next 2' && "$(clients)" == 'next 2' ]]
         no_leftovers
-        if grep -q -e "run build" -e "pm2" "$calls"; then
-            echo "a failed $fail_step must not build or reload" >&2
+        if grep -q -e "npm install" -e "run build" -e "pm2" "$calls"; then
+            echo "a failed $fail_step must not run npm install, build or reload" >&2
             exit 1
         fi
     done
@@ -363,7 +367,7 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
             echo "a $install_signal during the install must fail the viewer deploy" >&2
             exit 1
         fi
-        [[ "$output" == *"Restored the previous packages"* && "$(packages)" == 'next 2' ]]
+        [[ "$output" == *"Restored the previous packages"* && "$(packages)" == 'next 2' && "$(clients)" == 'next 2' ]]
         no_leftovers
         if grep -q -e "run build" -e "pm2" "$calls"; then
             echo "a $install_signal during the install must not build or reload" >&2
@@ -375,9 +379,10 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
     # A `kill -9` leaves the old packages aside. The next build starts from them.
     mv "$viewer_dir/node_modules" "$viewer_dir/.node_modules.prev"
     mkdir "$viewer_dir/node_modules" && echo partial > "$viewer_dir/node_modules/packages"
+    mv "$viewer_dir/.prisma" "$viewer_dir/.prisma.prev"
     fail_step=lint
     if up_pm2_component viewer "$viewer_dir" 1 >/dev/null 2>&1; then exit 1; fi
-    [[ "$(packages)" == 'next 2' ]]
+    [[ "$(packages)" == 'next 2' && "$(clients)" == 'next 2' ]]
     no_leftovers
     fail_step=none
     up_pm2_component viewer "$viewer_dir" 1

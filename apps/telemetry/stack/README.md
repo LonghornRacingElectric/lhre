@@ -41,9 +41,11 @@ existing non-Bazel workflows.
 install. If they differ, it prints `Installing viewer dependencies` and runs
 `npm ci`. So a pull that changes a package needs no extra step. The running
 viewer loads its packages from the same folder, so it can fail until the build
-ends. The old packages stay in `.node_modules.prev` during the build. If the
-install, a check or the build fails, or if a signal stops it, the devtool puts
-them back.
+ends. The old packages and Prisma clients stay in `.node_modules.prev` and
+`.prisma.prev` during the build. If the install, a check or the build fails, or
+if a signal stops it, the devtool puts them back. After a `kill -9`, the next
+`build viewer` does that first. The install also runs the viewer's `postinstall`,
+which sets the password of the `VIEWER_USERNAME` login from `.env` again.
 
 Then `build viewer` runs `npm run lint` and `tsc --noEmit` before
 `npm run build`, because `next build` deletes the live build before its own
