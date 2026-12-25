@@ -232,7 +232,7 @@ In Gazebo, on a straight open path at 5 m/s, the car stopped here:
 
 | Plant | Before | Now |
 | --- | --- | --- |
-| `plant:=fmu` | 1.24 to 1.27 m past the end | 0.21 to 0.22 m past the end |
+| `plant:=fmu` | 1.24 to 1.27 m past the end | 0.21 to 0.23 m past the end |
 | `plant:=fmu` with `fmu_pedal_gain:=0.05`, a slower car | 2.45 m past the end | 1.04 m past the end |
 | `plant:=gazebo`, almost no delay | 0.03 m past the end | 0.11 m before the end |
 
