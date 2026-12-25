@@ -21,6 +21,8 @@ DETECTORS = {
                'max_cluster_points': 50, 'cluster_radius': .5, 'dedup_radius': 1.5,
                'stack_window_sec': 0., 'min_range': .8},
 }
+# 1 % of the ground returns, as from wet asphalt. This is too few for a fit.
+THIN = 150
 
 
 def start(**params):
@@ -136,9 +138,33 @@ def test_plane_records_the_fit_for_each_scan():
     assert (record['frames'], record['fallbacks']) == (1, 0)
 
 
-def test_plane_falls_back_to_the_band_and_reports_why():
+@pytest.mark.parametrize('name', sorted(SCENES))
+def test_thin_ground_maps_every_cone_and_no_ground(name):
+    detector = start(**DETECTORS['launch'])
+    ground, cones, centres = scan(SCENES[name], THIN)
+    assert score(detect(detector, np.concatenate([ground, cones])), centres) == (0, 0)
+    assert detector.ground_record['reason'] == 'too_few_inliers'
+    assert detector.ground_record['fallbacks'] == 1
+
+
+@pytest.mark.parametrize('name', TILTED)
+def test_band_maps_thin_tilted_ground_as_cones(name):
+    # So the cases above test something.
+    detector = start(ground_model='band', **DETECTORS['launch'])
+    ground, cones, centres = scan(SCENES[name], THIN)
+    _, false_cones = score(detect(detector, np.concatenate([ground, cones])), centres)
+    assert false_cones > 0
+
+
+def test_a_scan_with_no_ground_keeps_the_cones():
+    detector = start(**DETECTORS['launch'])
+    _, cones, centres = scan(SCENES['level'], 0)
+    assert score(detect(detector, cones), centres) == (0, 0)
+
+
+def test_rejected_plane_reports_why():
     detector = start(ground_model='plane', min_cluster_points=1)
-    # Two returns are too few to fit. The band still keeps the cone return.
+    # Two returns are too few to fit. The cone return stays.
     found = detect(detector, [[7.0, 2.0, 0.25], [7.0, 1.0, 0.0]])
     assert found == pytest.approx(np.array([[7.0, 2.0]]), abs=1e-5)
     record = detector.ground_record
@@ -148,17 +174,18 @@ def test_plane_falls_back_to_the_band_and_reports_why():
     assert (record['frames'], record['fallbacks']) == (1, 1)
 
 
-def test_rejected_plane_falls_back_to_the_band():
+def test_detector_follows_the_ground_of_a_rejected_plane():
     # Ground 0.2 m below base_link fits well, but its offset is implausible.
-    # The plane would keep both returns, 0.1 m and 0.45 m above it. The band
-    # keeps only the one between 0.05 m and 0.55 m in base_link.
+    # Both returns are on a cone, 0.1 m and 0.45 m above that ground.
     detector = start(ground_model='plane', min_cluster_points=1)
     ground, _, _ = scan(SCENES['level'])
     ground[:, 2] -= 0.2
     returns = [[7.0, 2.0, -0.1], [9.0, -3.0, 0.25]]
     found = detect(detector, np.concatenate([ground, returns]))
     assert detector.ground_record['reason'] == 'offset'
-    assert found == pytest.approx(np.array([[9.0, -3.0]]), abs=1e-5)
+    assert detector.ground_record['relief_m'] == pytest.approx(-0.2, abs=0.03)
+    assert found[np.argsort(found[:, 0])] == pytest.approx(
+        np.array([[7.0, 2.0], [9.0, -3.0]]), abs=1e-5)
 
 
 def test_plane_needs_base_link_heights():

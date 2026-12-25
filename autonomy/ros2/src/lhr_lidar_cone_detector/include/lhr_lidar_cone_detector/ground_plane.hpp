@@ -40,7 +40,7 @@ struct GroundFitConfig
   void validate() const;
 };
 
-// Why a fit was used or rejected. With any reason but ok, the scan uses the fixed band.
+// Why a fit was used or rejected. With any reason but ok, the relief starts from base_link z = 0.
 // degenerate: the inliers lie on a line, or spread less than min_spread across it, and
 // cannot fix the tilt.
 enum class GroundFitReason : std::uint8_t

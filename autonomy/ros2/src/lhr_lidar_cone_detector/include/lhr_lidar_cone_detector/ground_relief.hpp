@@ -26,18 +26,18 @@ public:
   using Point = std::array<double, 3>;
 
   GroundRelief();
-  // Finds the relief of one scan. heights has the height of each point above the plane. The
-  // plane can come from the scan or from another source. The same scan always gives the same
-  // relief.
+  // Finds the relief of one scan. heights has the height of each point above the plane. After a
+  // rejected fit, that is the height above base_link z = 0. The same scan always gives the same
+  // relief. It is flat if the ground returns are in fewer than fewest_cells cells of the grid.
   void fit(
     std::span<const Point> points, std::span<const double> heights, double sensor_x,
-    double sensor_y, const CarBox & car_box);
-  // Makes the ground flat, for a scan with no plane.
+    double sensor_y, const CarBox & car_box, std::size_t fewest_cells = 1);
+  // Makes the ground flat.
   void clear();
   // The ground's height above the plane at a place. Beyond the grid it is that of the nearest
   // edge.
   double at(double x, double y) const { return value(locate(x, y)); }
-  // None without a return from the ground.
+  // None without a return from the ground, or with too few of them.
   const std::optional<ReliefPeak> & peak() const { return peak_; }
 
 private:

@@ -95,8 +95,9 @@ finds how far the ground is above or below that plane at each place. The core
 cuts the `ground_z_min`..`ground_z_max` band above that ground. So body roll
 and pitch cannot lift the ground into the band, and neither can a slope ahead
 ([uneven ground](../lhr_perception/README.md#uneven-ground)). If the fit is
-rejected, the core uses the fixed base_link band for that scan.
-`ground_model` `band` always uses the fixed band. The plane needs
+rejected, `GroundRelief` starts from base_link z = 0 for that scan
+([too little ground](../lhr_perception/README.md#too-little-ground)).
+`ground_model` `band` always uses a fixed band above base_link z = 0. The plane needs
 `height_filter_frame` `base_link`. The node refuses `sensor` with the plane at
 startup.
 
@@ -114,7 +115,7 @@ has these keys: `stamp_ns`, `reason`, `roll_rad`, `pitch_rad`,
 `frames` and `fallbacks`. A value that is not finite is `null`. Band mode has
 no such publisher. The shell logs one line every 5 s for each kind of fit
 (used or rejected), on the steady clock. It logs a warning, also at most every
-5 s, when the ground is more than 0.1 m from the plane at some place.
+5 s, when the ground is more than 0.1 m from an accepted plane at some place.
 
 The car's own box comes from the core's `car_box()` of
 `lhr_vehicle::load_vehicle()`'s dimensions. Its front is
@@ -211,8 +212,8 @@ the node's cost.
   candidates and inliers, points on a line or a narrow strip, tilt and offset
   at their limits), the trim passes, the candidate ring, window and car box,
   subsampling, heights normal to the plane, each refused threshold and the
-  JSON record. It also covers the core with each ground model, the band
-  fallback counts and `last_scan`.
+  JSON record. It also covers the core with each ground model, the counts of
+  rejected fits and `last_scan`.
 - `test_ground_relief` (gtest) covers the ground on rises, falls, a crest, a
   dip, a side slope and a crown. It checks that cones, noise, the car and
   objects far from the plane do not move the ground. With the core, each shape
