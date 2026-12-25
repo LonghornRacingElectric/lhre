@@ -1,5 +1,5 @@
 """
-FSAE skidpad layout (D.10.1, DD.4.3) and its timed-lap count (D.10.1.8).
+FSAE skidpad layout (D.10.1, DD.4.3) and its timed-lap count (D.10.1.3.c).
 
 Everything here is in the layout frame: the origin is on the timing line,
 midway between the two circle centers, +x points at the right circle's
@@ -161,7 +161,7 @@ def _wrap(angle):
 
 class SkidpadLaps:
     """
-    Count timed laps from layout-frame poses, as D.10.1.8 defines them.
+    Count timed laps from layout-frame poses, as D.10.1.3.c defines them.
 
     A lap is one forward crossing of the timing line to the next. Which
     circle it went round comes from the heading the car turned through in

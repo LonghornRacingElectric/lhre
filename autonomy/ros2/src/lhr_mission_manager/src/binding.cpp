@@ -89,8 +89,8 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
   }
   m.attr("DRIVEN_MISSIONS") = driven_missions;
   m.attr("ACCEL_FINISH_M") = lhr_mission_manager::kAccelFinishM;
-  m.attr("INSPECTION_S") = lhr_mission_manager::kInspectionS;
   m.attr("STOPPED_MPS") = lhr_mission_manager::kStoppedMps;
+  m.attr("STANDSTILL_S") = lhr_mission_manager::kStandstillS;
   m.attr("HEARTBEAT_GAP_S") = lhr_mission_manager::kHeartbeatGapS;
 
   py::class_<MissionConfig>(m, "MissionConfig")

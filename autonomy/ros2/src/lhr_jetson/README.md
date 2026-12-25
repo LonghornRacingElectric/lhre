@@ -119,12 +119,18 @@ IncludeLaunchDescription(os.path.join(
     get_package_share_directory('lhr_jetson'), 'launch', 'car_base.launch.py')),
 ```
 
-To send a go or to look at a topic, open a shell on the car computer:
+To send a go or to look at a topic, open a shell on the car computer. Send the go
+when the car has been READY for 5 s, because the
+[mission manager](../lhr_mission_manager/README.md#go) ignores an earlier go:
 
 ```bash
 source scripts/car_env.sh   # from ros2/, once in each shell
 ros2 topic pub --once /lhr/mission/go std_msgs/msg/Bool "{data: true}"
 ```
+
+The shell also gets the [DDS profile](../lhr_vehicle/README.md#dds-profile). A tool without it can
+stop the car. Open the shell and start your tools before you arm
+([recording](../../README.md#recording-and-viewing-runs)).
 
 Do not start a simulation in that shell, because the simulation joins the car's
 graph. `safety_node` and `mission_manager` only

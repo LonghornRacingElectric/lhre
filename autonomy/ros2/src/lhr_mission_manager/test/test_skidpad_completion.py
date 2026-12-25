@@ -12,7 +12,7 @@ LAYOUT = (12.0, -40.0, 2.2)
 
 
 def _mission():
-    return MissionCore(MissionConfig(mission='skidpad', ready_hold_sec=0.0))
+    return MissionCore(MissionConfig(mission='skidpad', auto_go=True, ready_hold_sec=0.0))
 
 
 def _layout(core, layout=LAYOUT):
@@ -202,7 +202,7 @@ def test_skidpad_notes_name_the_start_each_lap_and_a_failure():
 
 def test_only_skidpad_counts():
     # The same crossing under autocross leaves the counter untouched.
-    mm = MissionCore(MissionConfig(mission='autocross', ready_hold_sec=0.0))
+    mm = MissionCore(MissionConfig(mission='autocross', auto_go=True, ready_hold_sec=0.0))
     mm.on_layout(0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
     _drive(mm)
     q = (0.0, 0.0, math.sin(math.pi / 4), math.cos(math.pi / 4))

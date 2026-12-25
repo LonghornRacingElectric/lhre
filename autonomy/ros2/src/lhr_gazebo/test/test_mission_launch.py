@@ -61,6 +61,15 @@ def test_overrides_reach_the_node_typed(monkeypatch):
 
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
+def test_the_launch_starts_with_no_go_and_the_node_alone_does_not(monkeypatch, perception):
+    # A car launch file that forgets auto_go must wait for a person's go.
+    context, node = _mission(monkeypatch, perception=perception)
+    (params,) = evaluate_parameters(context, node._Node__parameters)
+    assert component.start('lhr_mission_manager', params).parameters['auto_go'] is True
+    assert component.start('lhr_mission_manager', {}).parameters['auto_go'] is False
+
+
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
 def test_a_run_ends_after_one_lap_by_default(monkeypatch, perception):
     context, node = _mission(monkeypatch, perception=perception)
     (params,) = evaluate_parameters(context, node._Node__parameters)
