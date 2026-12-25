@@ -79,6 +79,14 @@ UNRECORDED_ARGS = frozenset({
 })
 
 
+def _is_number(text: str) -> bool:
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
+
+
 def _git_sha() -> str:
     """
     Short commit id of the tree this launch file came from, or 'unknown'.
@@ -92,6 +100,10 @@ def _git_sha() -> str:
 
     A '-dirty' suffix marks uncommitted changes anywhere in the repo,
     since a clean-looking id on a modified tree is worse than no id.
+
+    An id that is also a number gets more characters. Launch writes 3250e76
+    into the parameter file without quotes, ROS reads 3.25e79 there, and
+    metrics_node dies.
     """
     candidates = (Path(__file__).resolve().parent,
                   Path(os.environ.get('LHRE_ROOT', '/opt/lhr')))
@@ -105,10 +117,12 @@ def _git_sha() -> str:
                 stderr=subprocess.DEVNULL, text=True).strip()
 
         try:
-            sha = git('rev-parse', '--short', 'HEAD')
+            sha, full = git('rev-parse', '--short', 'HEAD'), git('rev-parse', 'HEAD')
             dirty = bool(git('status', '--porcelain'))
         except (OSError, subprocess.CalledProcessError):
             continue
+        ids = (full[:length] for length in range(len(sha), len(full) + 1))
+        sha = next((text for text in ids if not _is_number(text)), full)
         return f'{sha}-dirty' if dirty else sha
     return 'unknown'
 

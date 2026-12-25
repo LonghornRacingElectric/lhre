@@ -14,7 +14,10 @@ started from anywhere but the checkout would otherwise record `unknown`
 or, worse, an unrelated repository's commit. `build.sh` passes
 `--symlink-install`, so the installed copy resolves back into the
 checkout. A `-dirty` suffix marks uncommitted changes, because a
-clean-looking id on a modified tree is worse than no id at all.
+clean-looking id on a modified tree is worse than no id at all. An id that
+is also a number, for example `3250e76`, gets more characters until it is
+not. ROS reads such an id as 3.25e79, and `metrics_node` then dies at its
+start. About 1 of 50 commits has one.
 
 Every argument that changes an outcome is also passed to `lhr_metrics` for
 the CSV row. **A new argument that affects a result belongs in both

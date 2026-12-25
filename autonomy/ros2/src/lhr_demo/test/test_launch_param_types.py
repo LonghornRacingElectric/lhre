@@ -4,6 +4,7 @@ from collections import Counter
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
 
 from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument
@@ -147,6 +148,31 @@ def _start(node_class, params, names):
     finally:
         if node is not None:
             node.destroy_node()
+        rclpy.shutdown()
+
+
+@pytest.mark.parametrize('full, expected', [
+    ('3250e76' + '12b' + 30 * '0', '3250e7612b'),  # 3.25e79 for ROS
+    ('0123489' + 'c' + 32 * '0', '0123489c'),  # 123489.0 for ROS
+    ('1234567' + 'e' + 32 * '0', '1234567e'),
+    ('e123456' + 33 * '0', 'e123456'),
+])
+def test_ros_reads_the_commit_id_as_text(full, expected, monkeypatch, tmp_path):
+    """Send the id through a parameter file, as launch does. A type in launch has no effect."""
+    def git(command, **_):
+        return '' if 'status' in command else full[:7] if '--short' in command else full
+
+    monkeypatch.setattr(subprocess, 'check_output', git)
+    context, nodes = _launch()
+    params = _evaluate(context, nodes, 'metrics_node')[0]
+    path = tmp_path / 'params.yaml'
+    path.write_text(yaml.dump({'/**': {'ros__parameters': {'git_sha': params['git_sha']}}}))
+    rclpy.init(args=['--ros-args', '--params-file', str(path)])
+    try:
+        node = rclpy.create_node('reader', automatically_declare_parameters_from_overrides=True)
+        assert node.get_parameter('git_sha').value == expected
+        node.destroy_node()
+    finally:
         rclpy.shutdown()
 
 
