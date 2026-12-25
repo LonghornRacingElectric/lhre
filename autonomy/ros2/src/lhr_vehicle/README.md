@@ -361,6 +361,25 @@ What to know:
   more than 150 ms, Fast DDS deletes the port of the reader, and the reader makes a new one. The
   messages of the stop are lost. In a test with 26 stops of 300 ms while processes joined, this
   occurred 1 time and lost 33 messages at 100 Hz. It did not occur with the default (1000 ms).
+- **A node that did not run for 1 s or more can stay deaf.** It runs and it publishes, but it gets
+  no message until it starts again. This is a fault in Fast DDS 2.14
+  ([eProsima/Fast-DDS#6569](https://github.com/eProsima/Fast-DDS/issues/6569)), and no release has
+  a fix ([#715](https://github.com/LonghornRacingElectric/lhre/issues/715)). `SIGSTOP` for a time
+  gave this result:
+
+  | Stop | Deaf with 150 ms (this profile) | Deaf with 1000 ms (default) |
+  | --- | --- | --- |
+  | 0.2 s to 0.5 s | 0 of 2640 | 0 of 2640 |
+  | 1 s | 31 of 1695 | 0 of 1915 |
+  | 2 s | 0 of 600 | 5 of 564 |
+  | 3 s | 40 of 300 | 23 of 300 |
+
+  The profile keeps 150 ms, because a blocked publisher also stops the car. With 1000 ms, a new
+  subscriber blocked the nodes that publish to it for 333 ms. A reader that stopped for 1 s
+  blocked them for about 1.0 s in 2 of 300 stops, and in 0 of 300 with 150 ms.
+  A deaf node is safe: each node of the stack stops the car when its inputs are old. But a mission
+  reset does not repair it. After a node did not run for 1 s, stop the car stack and start all of
+  it again. In 5 of 15 cases, a node that started alone was deaf again.
 - **A killed process leaves its files**, now 34 MB for each process.
   [`shm_clean`](../lhr_jetson/README.md#after-a-crash) deletes them, and the car stack runs it at
   each start. `fastdds shm clean` is not safe while a node starts.

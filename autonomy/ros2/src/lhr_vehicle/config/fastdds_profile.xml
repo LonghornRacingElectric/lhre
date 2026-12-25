@@ -20,8 +20,8 @@
            250 ms without a message. 18 of 45 starts of "ros2 bag record" in a drive failed a
            safety check. With 150 ms, the sleep is 50 ms, and 250 new subscribers caused none.
            Do not go much lower: when a process joins, a reader that does not run for this time
-           counts as dead and loses messages. The process that reads sets the time of its port,
-           so the tools that join later need this file too. -->
+           counts as dead and loses messages. After 1 s it can stay deaf (README.md). The process
+           that reads sets the time of its port, so the tools that join later need this file too. -->
       <healthy_check_timeout_ms>150</healthy_check_timeout_ms>
     </transport_descriptor>
     <!-- userTransports replaces the default transports, and other computers need UDP. -->
