@@ -38,7 +38,6 @@ constexpr double kSamePlace = 0.3;
 // An old cone that the car comes this near to without a sighting leaves the map. Farther away,
 // too many cones stand behind others.
 constexpr double kOldNear = 15.0;
-
 // Without a plane, ground returns in fewer cells of 2.5 m than this are probably from cones, and
 // the ground stays flat. With 10, more scans without a ground return lose cones. With 14, a tilted
 // car with few ground returns gets false cones.
