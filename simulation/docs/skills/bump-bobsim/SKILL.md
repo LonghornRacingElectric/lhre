@@ -56,8 +56,9 @@ description: Move the simulation/bobsim submodule to a newer BobSim commit and f
    make test
    ```
 
-   `make test` fails when lhre uses an old BobSim name or an import that
-   does not resolve.
+   `make test` fails when lhre uses an old BobSim name, or when an import in
+   `tools/` or `tests/` does not resolve. It does not look for either in the
+   studies (step 7).
 6. Check that our car still builds in the Modelica tier:
 
    ```bash

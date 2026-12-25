@@ -43,6 +43,14 @@ def _absolute_imports():
                     yield path, alias.name, ()
 
 
+def test_a_study_may_keep_old_bobsim_names(tmp_path):
+    for name in ("studies/demo/run.py", "tools/run.py"):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True)
+        path.write_text("import old_bobsim_name\n")
+    assert list(_lhre_files(tmp_path)) == [tmp_path / "tools" / "run.py"]
+
+
 def test_no_old_bobsim_layout_names():
     found = []
     for root in (SIM, REPO / "vehicle"):
