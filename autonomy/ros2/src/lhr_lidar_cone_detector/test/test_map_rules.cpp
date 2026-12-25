@@ -375,24 +375,20 @@ TEST(OldCone, IsOneThatTheCarDidNotSeeFor30Metres)
   EXPECT_TRUE(drive.core.cone_map.empty());
 }
 
-TEST(OldCone, LeavesWhenItIsInRangeAndTheScanDoesNotSeeIt)
+TEST(OldCone, LeavesWhenTheCarComesNearAndDoesNotSeeIt)
 {
-  for (const double range : {12.0, 20.0}) {
-    auto config = single_scans();
-    config.max_range = range;
-    Drive drive(config);
-    drive.scan({kCone}, 2);
-    // The far part of the map stays, so the path of a known track can be a closed loop.
-    for (const double away : {100.0, 50.0, range + 0.1}) {
-      drive.put(8.0, away);
-      drive.scan({}, 20);
-      EXPECT_EQ(drive.core.cone_map.size(), 1U) << away;
-    }
-    drive.put(8.0, range - 0.1);
-    drive.scan({});
-    EXPECT_TRUE(drive.core.cone_map.empty()) << range;
-    EXPECT_TRUE(drive.core.cone_ids.empty());
+  Drive drive;
+  drive.scan({kCone}, 2);
+  // The far part of the map stays, so the path of a known track can be a closed loop.
+  for (const double y : {100.0, 50.0, 15.1}) {
+    drive.put(8.0, y);
+    drive.scan({}, 20);
+    EXPECT_EQ(drive.core.cone_map.size(), 1U) << y;
   }
+  drive.put(8.0, 14.9);
+  drive.scan({});
+  EXPECT_TRUE(drive.core.cone_map.empty());
+  EXPECT_TRUE(drive.core.cone_ids.empty());
 }
 
 TEST(OldCone, NeverIsOneInFrontOfACarThatWaits)
@@ -440,16 +436,22 @@ TEST(OldCone, GoesToItsNewPlaceWithItsNextSighting)
   EXPECT_EQ(core.cone_ids, std::vector<std::int32_t>{1});
 }
 
-TEST(OldCone, IsNoCandidate)
+TEST(OldCone, KeepsItsIdWhenItIsStillAtItsPlace)
 {
-  // One stray return from before the drive does not confirm another one.
-  Drive drive;
-  drive.scan({kCone});
-  drive.put(0.0, 100.0);
-  drive.scan({});
-  drive.put(0.0, 0.0);
-  EXPECT_EQ(drive.scan({kCone}), 0);
-  EXPECT_EQ(drive.scan({kCone}), 1);
+  // The colors and the sides belong to the id. So a lap with no drift must not change it.
+  for (const double error : {0.0, 0.29, 0.31}) {
+    Drive drive;
+    drive.scan({kCone}, 9);
+    drive.put(100.0, 0.0);
+    drive.scan({});
+    drive.put(0.0, 0.0);
+    drive.scan({{kCone[0], kCone[1] + error, kCone[2]}});
+    ASSERT_EQ(drive.core.cone_map.size(), 1U);
+    const bool same = error < 0.3;
+    EXPECT_EQ(drive.core.cone_ids, std::vector<std::int32_t>{same ? 0 : 1}) << error;
+    const double mean = same ? error / 10.0 : error;
+    EXPECT_NEAR(drive.core.cone_map[0][1], kCone[1] + mean, 1e-6);
+  }
 }
 
 TEST(MapClears, OnAMissionResetOnly)

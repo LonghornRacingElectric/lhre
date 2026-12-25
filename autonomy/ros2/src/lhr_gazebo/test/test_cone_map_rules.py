@@ -123,7 +123,7 @@ def test_a_drive_past_every_cone_loses_none():
     assert np.linalg.norm(found[:, None] - GATES, axis=2).min(axis=0).max() < .2
 
 
-@pytest.mark.parametrize('error', [(0., 1.), (0., -2.), (-2., 0.), (4., 0.)])
+@pytest.mark.parametrize('error', [(0., 1.), (0., -2.), (-4., 0.), (4., 0.)])
 def test_the_path_follows_the_new_start_cones_after_a_drifted_lap(error):
     """At the end of the lap the map has the start cones twice, a few metres apart (#630)."""
     course = Course(RING)
@@ -138,7 +138,12 @@ def test_the_path_follows_the_new_start_cones_after_a_drifted_lap(error):
 
 def test_a_clean_second_lap_keeps_the_map_and_the_closed_path():
     course = Course(RING)
-    course.drive_ring(1.5)
+    course.drive_ring(1.)
+    ids = list(course.core.cone_ids)
+    course.drive_ring(.5)
+    # The colors belong to the ids. One cone stands behind others for more than 30 m, so it
+    # leaves and comes back.
+    assert len(set(ids) - set(course.core.cone_ids)) <= 1
     assert len(course.core.cone_map) == len(RING)
     assert not len(course.false_cones())
     path = course.path()

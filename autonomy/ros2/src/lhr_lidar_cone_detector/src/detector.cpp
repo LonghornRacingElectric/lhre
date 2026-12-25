@@ -32,6 +32,12 @@ constexpr double kBeamMaxRange = 15.0;
 // A cone is old when the car drove this far since its last sighting. The pose drifts with the
 // driven distance, so the car can then see the cone at another place of the map.
 constexpr double kOldAfter = 30.0;
+// An old cone that is seen again this near to its place did not move. The pose of a clean lap has
+// errors of up to 0.15 m.
+constexpr double kSamePlace = 0.3;
+// An old cone that the car comes this near to without a sighting leaves the map. Farther away,
+// too many cones stand behind others.
+constexpr double kOldNear = 15.0;
 // The noise of the pose is smaller than this step, so a car that stands drives no distance.
 constexpr double kDriveStep = 1.0;
 
@@ -306,7 +312,6 @@ int DetectorCore::update_map(
   }
   cone_ids.resize(cone_map.size());
   evidence_.resize(cone_map.size(), {0, driven_});
-  std::erase_if(candidates_, [this](const auto & candidate) { return is_old(candidate.evidence); });
   // The cones and the candidates share one association, so that each detection goes to the
   // nearest place of either kind.
   const std::size_t mapped = cone_map.size();
@@ -314,23 +319,28 @@ int DetectorCore::update_map(
   for (const auto & candidate : candidates_) {
     places.push_back(candidate.cone);
   }
-  // Without its old sightings, an old cone goes to the place where this scan sees it.
-  for (std::size_t index = 0; index < mapped; ++index) {
-    if (is_old(evidence_[index])) {
-      places[index][2] = 0.0;
-    }
-  }
   const auto matches =
     lhr_perception_common::match_detections(detections, places, config_.dedup_radius);
   std::vector<bool> seen(places.size());
-  for (const auto & match : matches) {
-    if (match) {
-      seen[*match] = true;
+  std::vector<bool> moved(mapped);
+  for (std::size_t detection = 0; detection < detections.size(); ++detection) {
+    if (!matches[detection]) {
+      continue;
+    }
+    const std::size_t index = *matches[detection];
+    seen[index] = true;
+    const auto & [x, y] = detections[detection];
+    if (
+      index < mapped && is_old(evidence_[index]) &&
+      std::hypot(x - cone_map[index][0], y - cone_map[index][1]) > kSamePlace) {
+      // The pose drifted, so the old sightings say nothing about the new place.
+      moved[index] = true;
+      places[index] = {x, y, 1.0};
     }
   }
   std::copy_n(places.begin(), mapped, cone_map.begin());
   for (std::size_t index = mapped; index-- > 0;) {
-    if (seen[index] && is_old(evidence_[index])) {
+    if (moved[index]) {
       // The drift can put another cone of the track at this place. So the cone starts again,
       // with a new id and no side.
       const auto again = cone_map[index];
@@ -424,8 +434,7 @@ bool DetectorCore::is_gone(
     evidence = {0, driven_};
     return false;
   }
-  // In range, a scan would show an old cone that is still at its place.
-  if (is_old(evidence) && std::hypot(place[0] - car_[0], place[1] - car_[1]) < config_.max_range) {
+  if (is_old(evidence) && std::hypot(place[0] - car_[0], place[1] - car_[1]) < kOldNear) {
     return true;
   }
   auto & empty_scans = evidence.empty_scans;
