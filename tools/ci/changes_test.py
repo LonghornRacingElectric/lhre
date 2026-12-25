@@ -196,6 +196,50 @@ class AreasTest(unittest.TestCase):
         self.assertEqual(on([".github/workflows/docs.yml"]), {"bazel"})
 
 
+class AutonomyImageTest(unittest.TestCase):
+    """A PR that only moves the autonomy image's digest does not build the FMUs."""
+
+    CI = ".github/workflows/ci.yml"
+    OLD = "-      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:" + "a" * 64
+    NEW = "+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:" + "b" * 64
+    HUNK = "@@ -594,7 +594,7 @@ jobs:\n     container:\n"
+
+    def areas(self, patch, paths=(CI,), event="pull_request"):
+        return {a for a, v in changes.classify(list(paths), event, ci_patch=patch).items() if v}
+
+    def test_only_the_digest_skips_the_fmus_and_nothing_else(self):
+        patch = "\n".join([self.HUNK + self.OLD, self.NEW, "     steps:", self.HUNK + self.OLD, self.NEW])
+        for event in ("pull_request", "merge_group", "push"):
+            with self.subTest(event=event):
+                self.assertEqual(self.areas(patch, event=event), ALL_AREAS - {"fmu"})
+
+    def test_any_other_line_runs_the_fmus(self):
+        for line in ("+        run: make fmu-lite", "-    timeout-minutes: 60", "+", "+      image: ghcr.io/other/image@sha256:" + "b" * 64, self.NEW + " # note"):
+            with self.subTest(line=line):
+                self.assertEqual(self.areas("\n".join([self.OLD, self.NEW, line])), ALL_AREAS)
+
+    def test_no_patch_runs_the_fmus(self):
+        for patch in ("", self.HUNK):
+            with self.subTest(patch=patch):
+                self.assertEqual(self.areas(patch), ALL_AREAS)
+
+    def test_another_fmu_input_in_the_same_change_runs_the_fmus(self):
+        patch = "\n".join([self.OLD, self.NEW])
+        for path in ("vehicle/vehicle.yml", "tools/ci/changes.py", "simulation/tools/build_fmu.py"):
+            with self.subTest(path=path):
+                self.assertIn("fmu", self.areas(patch, [self.CI, path]))
+
+    def test_the_image_in_ci_yml_has_the_form_that_the_classifier_knows(self):
+        images = re.findall(r"^( +image: .*autonomy-ci@.*)$", ci_yml(), re.MULTILINE)
+        self.assertTrue(images)
+        self.assertTrue(changes.moves_only_the_autonomy_image("\n".join("+" + image for image in images)))
+
+    def test_changes_passes_the_patch_of_ci_yml(self):
+        step = jobs(ci_yml())["changes"]
+        self.assertIn('select(.filename == ".github/workflows/ci.yml") | .patch // empty', step)
+        self.assertIn("export CI_PATCH", step)
+
+
 class EventTest(unittest.TestCase):
     def test_everything_runs_every_area(self):
         self.assertEqual(on([], event="workflow_dispatch", everything=True), ALL_AREAS)

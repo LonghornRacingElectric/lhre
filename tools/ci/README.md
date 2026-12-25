@@ -160,7 +160,10 @@ Every job that fetches BobSim runs `init_bobsim.sh`, so a change to it
 runs the sim, car, fmu and autonomy areas. `simulation-next.yml` also runs on
 a PR that changes it.
 The image's other files change no job until a PR moves the pin in
-`ci.yml`, and that PR runs every area.
+`ci.yml`. That PR runs every area except `fmu`, because only the autonomy
+jobs use the image. The `Changes` job passes GitHub's patch of `ci.yml` to
+`changes.py` in `CI_PATCH`. If any other line of `ci.yml` changes, or GitHub
+gives no patch, `fmu` runs too.
 
 VCU changes also select the Telemetry jobs. The native integration test in
 Telemetry stack tests runs actual VCU firmware output through BEVO and the

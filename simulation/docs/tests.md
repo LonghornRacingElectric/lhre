@@ -187,7 +187,8 @@ in `tools/compare_fmu.py`. See [fmu.md](fmu.md#lite-fmu).
 It runs when a change touches `vehicle/`, the BobSim pin, `build_fmu.py`,
 `compare_fmu.py`, `fmu_model.py`, `invalidation.py`, `simulation/Makefile`,
 `simulation/docker-compose.yml`, `tools/ci/init_bobsim.sh`, `ci.yml` or
-`tools/ci/changes.py`. The weekly run and a manual run of `ci.yml` also run it.
+`tools/ci/changes.py`. A change to only the autonomy image digest in `ci.yml` does not
+run it. The weekly run and a manual run of `ci.yml` also run it.
 
 ### full-regeneration
 

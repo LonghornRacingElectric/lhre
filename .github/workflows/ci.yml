@@ -158,18 +158,21 @@ jobs:
           everything=()
           case "$EVENT" in
             pull_request)
-              files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
-                --jq '.[] | .filename, (.previous_filename // empty)') ;;
+              changed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[]') ;;
             push|merge_group)
               range="$BEFORE...$GITHUB_SHA"
               [ "$EVENT" = push ] || range="$QUEUE_BASE...$QUEUE_HEAD"
               compare=$(gh api "repos/$GITHUB_REPOSITORY/compare/$range")
-              files=$(jq -r '.files[] | .filename, (.previous_filename // empty)' <<< "$compare")
+              changed=$(jq '.files[]' <<< "$compare")
               [ "$(jq '.files | length' <<< "$compare")" -lt 300 ] || everything=(--everything) ;;
             *)
-              files=""
+              changed=""
               everything=(--everything) ;;
           esac
+          files=$(jq -r '.filename, (.previous_filename // empty)' <<< "$changed")
+          # changes.py reads this to see a PR that only moves the autonomy image.
+          CI_PATCH=$(jq -r 'select(.filename == ".github/workflows/ci.yml") | .patch // empty' <<< "$changed")
+          export CI_PATCH
           [ "$ALREADY_TESTED" != true ] || everything=(--already-tested)
           python3 tools/ci/changes.py --event "$EVENT" "${everything[@]}" <<< "$files" | tee -a "$GITHUB_OUTPUT"
 

@@ -6,12 +6,18 @@ GitHub's $GITHUB_OUTPUT takes. See README.md for what each area gates.
 """
 
 import argparse
+import os
 import re
 import sys
 
 # The workflow and this classifier decide what runs, so a change to either
 # runs every path-gated job and shows the whole effect on its own PR.
 _SELF = r"\.github/workflows/ci\.yml$|tools/ci/changes\.py$"
+
+# The image that only the autonomy jobs run in. A PR moves its digest in
+# ci.yml, and that alone cannot change the FMUs. Their job takes 9 minutes.
+_AUTONOMY_IMAGE = re.compile(r"[+-] +image: ghcr\.io/longhornracingelectric/autonomy-ci@sha256:[0-9a-f]{64}")
+_CI_YML = ".github/workflows/ci.yml"
 
 # Events whose file list can skip a job. Any other event runs every area,
 # even with a list, so a new trigger in ci.yml must be added here with a
@@ -69,8 +75,19 @@ def docs_only(path):
     return path.startswith(_DOCS) and not _BAZEL_FILE.match(path)
 
 
-def classify(paths, event, everything=False, already_tested=False):
+def moves_only_the_autonomy_image(patch):
+    """True if every changed line in ci.yml's patch is the autonomy image's digest.
+
+    GitHub leaves the patch out when it is too large. An empty patch is False.
+    """
+    changed = [line for line in patch.splitlines() if line[:1] in ("+", "-")]
+    return bool(changed) and all(_AUTONOMY_IMAGE.fullmatch(line) for line in changed)
+
+
+def classify(paths, event, everything=False, already_tested=False, ci_patch=""):
     """Returns {area: bool}. `event` is the GitHub event name.
+
+    `ci_patch` is GitHub's patch of ci.yml, if the change has one.
 
     `already_tested` is for a queue run whose exact tree passed a PR run
     (tested_tree.py). That run checked every area that this one would, on
@@ -86,6 +103,8 @@ def classify(paths, event, everything=False, already_tested=False):
     for area, pattern in AREAS.items():
         regex = re.compile(f"(?:{pattern}|{_SELF})")
         candidates = bazel_paths if area in _BAZEL_AREAS else paths
+        if area == "fmu" and moves_only_the_autonomy_image(ci_patch):
+            candidates = [p for p in candidates if p != _CI_YML]
         out[area] = everything or any(regex.match(p) for p in candidates)
     # The weekly run leaves FourPost to simulation.yml's full regeneration.
     if event == "schedule":
@@ -108,7 +127,8 @@ def main(argv=None):
     if args.already_tested and args.event != "merge_group":
         parser.error("--already-tested is only for --event merge_group")
     paths = sys.stdin.read().splitlines()
-    for area, on in classify(paths, args.event, args.everything, args.already_tested).items():
+    areas = classify(paths, args.event, args.everything, args.already_tested, os.environ.get("CI_PATCH", ""))
+    for area, on in areas.items():
         print(f"{area}={'true' if on else 'false'}")
 
 
