@@ -123,7 +123,8 @@ for the stationary run and remaining live-interruption evidence.
   path can take a normal step, and steps past a lone cone only where no
   retained path can take a fallback step. If none can advance, the best
   current prefix is returned. Otherwise, after `beam_depth` expansions, the
-  lowest-cost surviving path is returned without reversing it. Constraints also apply to two-point inputs.
+  lowest-cost surviving path is returned without reversing it. Constraints
+  also apply to two-point inputs.
 
 Shared constrained-greedy and beam-search parameters are read at startup:
 
@@ -271,7 +272,24 @@ parameter:
   step passes it. The path can still end, and the car then stops, where one
   missing cone leaves gates more than 10 m apart or in a tight corner, and
   where two cones in a row are missing. With a limit of 12 m, one uncolored
-  FSG run with ten missing cones left the course.
+  FSG run with 10% of the cones missing left the course.
+
+  We drove a kinematic car with `pure_pursuit` around FSG and FSI, with one
+  fault in each run and a run for each of the 344 cones. "Hits" counts the
+  runs that hit a cone or leave the course:
+
+  | Fault | Colors | Stops before | Stops after | Hits before | Hits after |
+  | --- | --- | ---: | ---: | ---: | ---: |
+  | One cone missing | none | 44 | 8 | 3 | 2 |
+  | One cone missing | correct | 44 | 8 | 15 | 1 |
+  | One wrong color | others correct | 35 | 5 | 202 | 0 |
+
+  The price is a limit on tight hairpins with correct colors. Before, the
+  chain also used the diagonal pairs of a blue and a yellow cone there, which
+  gave the path more points. On a clean hairpin with a 4 m center radius and
+  a gate each 3 m to 4 m, the same car lapped 14 of 18 runs before and laps 1
+  of 18 now. Without colors it lapped none, before and now. With a 4.5 m
+  radius or more and a gate each 3.5 m or less, it laps all runs.
 - **Long steps are split.** `pure_pursuit` aims at path vertices and
   estimates curvature from the vertices `curvature_window` (5) indices either
   side, as tuned on generated courses with midpoints about 1 m apart. On FSG,
@@ -444,9 +462,10 @@ in the last bit. That can change only a threshold decision, never a midpoint.
   and the triangles with SciPy.
 - `test_parity.py` replays a synthetic bag with five settings. It also gives
   the core bad odometry, and 100 random cone maps for each strategy and
-  chaining algorithm. It compares the centerlines with `parity_golden.json`,
-  recorded from the Python core before its removal
-  ([golden files](../lhr_cpp/README.md#golden-files)).
+  chaining algorithm. It compares the centerlines with `parity_golden.json`
+  ([golden files](../lhr_cpp/README.md#golden-files)). The Python core
+  recorded it before its removal. The five entries of `boundary` pairing with
+  colors are from the C++ core, because the chain rules changed after that.
 
 No test covers the durability of the two outputs. The controller and the
 mission manager read the path with volatile subscriptions, so a latched output
