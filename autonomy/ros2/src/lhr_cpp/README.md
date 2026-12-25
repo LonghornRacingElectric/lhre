@@ -258,6 +258,34 @@ its bug and pass a clean run, so the flags can't silently stop working.
   `Autonomy BobSim tests` and `Autonomy clang-tidy` run no sanitizer, so
   they keep the default profile.
 
+## Second publisher warning
+
+`lhr_cpp::PublisherWatch` (`publisher_watch.hpp`) gives a warning when a topic that
+commands the car has more than one publisher
+([#612](https://github.com/LonghornRacingElectric/lhre/issues/612)). The node that
+reads the topic uses it:
+
+```cpp
+// A member of the shell, before the subscriptions. Link lhr_cpp::publisher_watch.
+lhr_cpp::PublisherWatch publisher_watch_{*this};
+
+create_subscription<Bool>(
+  "/lhr/mission/go", 10, callback, publisher_watch_.watch("/lhr/mission/go"));
+```
+
+The warning has the topic, the number of publishers and the names of their nodes. It
+comes as soon as the second publisher connects, and at most once each 10 s for each
+topic while it stays. In the first warning, the name of a new node can be
+`_NODE_NAME_UNKNOWN_`, because DDS sends the name later.
+
+It is a warning and not a fault. DDS keeps a killed node for up to 20 s, so a node
+that restarts looks like two publishers for that time. A false emergency stop is worse
+than a warning.
+
+It cannot see one wrong publisher alone. If no node on the car publishes
+`/lhr/mission/go`, a go from another computer gives no warning. The
+[car network](../lhr_jetson/README.md#the-car-network) keeps that computer out.
+
 ## Component starter
 
 `lhr_cpp.component` starts a package's component in the test process, so a
@@ -480,7 +508,8 @@ colcon build --symlink-install --packages-select lhr_cpp
 colcon test --packages-select lhr_cpp && colcon test-result --verbose
 ```
 
-pytest covers the parity harness (on fake adapters and
+`test_publisher_watch.cpp` covers the second publisher warning. pytest covers the
+parity harness (on fake adapters and
 bags it writes, including timer ticks on record and sim time), the timing
 harness (on a fake clock and fake `/proc` files, so every number is exact),
 the component starter (on a small component that the tests build),

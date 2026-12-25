@@ -30,7 +30,8 @@ lhr_add_shell(mission_shell
   EXECUTABLE mission_manager_cpp
   CORE mission_core
   SOURCES src/mission_shell.cpp
-  LINK ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS} ${std_msgs_TARGETS})
+  LINK lhr_cpp::publisher_watch
+    ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS} ${std_msgs_TARGETS})
 
 # The same core for the Python tests and the parity harness.
 lhr_add_binding(lhr_mission_manager_core

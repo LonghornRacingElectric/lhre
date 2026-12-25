@@ -1,7 +1,10 @@
 # lhr_jetson
 
-Tools for the Jetson car computer. For now that is `jetperf`, which pins the
-clocks only while a run or a mission needs them.
+Tools for the Jetson car computer:
+
+- `jetperf` pins the clocks only while a run or a mission needs them.
+- `car_base.launch.py` keeps other computers out of the car's ROS graph and
+  serves the graph to Foxglove read-only ([the car network](#the-car-network)).
 
 ## Why
 
@@ -93,7 +96,56 @@ that is ever narrowed, keep `/usr/local/bin/jetperf` on the list.
 - **Power modes still need a reboot.** `jetperf` changes clocks inside the
   current mode; it cannot stand in for `nvpmodel`.
 
+## The car network
+
+By default, each ROS computer on one network is in one graph. A go, a reset, a
+heartbeat or a full demo from a laptop then works on the car
+([#612](https://github.com/LonghornRacingElectric/lhre/issues/612)).
+
+`config/car_network.env` is the one place that sets the ROS domain ID of the car, 227.
+Laptops use domain 0, and no test or documented command uses 227. So a laptop, or a
+second shell on the car computer, is not in the car's graph by accident.
+
+The file does not set `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, which would also keep
+out a computer that sets 227. On a test laptop with the kinematic simulator, 25 `ros2`
+commands then gave message gaps of up to 0.7 s. `safety_node` tripped `ODOM_STALE` in 4 of
+4 runs with it, and in 0 of 20 runs without it.
+
+The car has no launch file yet. The first one must include `car_base.launch.py`
+before it starts a node, because a node that starts earlier stays in domain 0:
+
+```python
+IncludeLaunchDescription(os.path.join(
+    get_package_share_directory('lhr_jetson'), 'launch', 'car_base.launch.py')),
+```
+
+To send a go or to look at a topic, open a shell on the car computer:
+
+```bash
+source scripts/car_env.sh   # from ros2/, once in each shell
+ros2 topic pub --once /lhr/mission/go std_msgs/msg/Bool "{data: true}"
+```
+
+Do not start a simulation in that shell, because the simulation joins the car's
+graph. `safety_node` and `mission_manager` only
+[give a warning](../lhr_cpp/README.md#second-publisher-warning) for it.
+
+`car_base.launch.py` also starts `foxglove_bridge` on port 8765. A viewer sees all
+topics, but it cannot publish, change a parameter or call a service. The launch file
+gives the bridge only the capabilities `connectionGraph` and `assets`.
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `foxglove` | `true` | Start `foxglove_bridge` |
+| `foxglove_port` | `8765` | Its port |
+
+The domain is not a password. A computer on the car's Ethernet that sets domain 227 can
+still command the car.
+
 ## Tests
 
-`colcon test --packages-select lhr_jetson`. They run against fake sysfs files
-and a fake `jetson_clocks`, so they need neither a Jetson nor root.
+`colcon test --packages-select lhr_jetson`. The `jetperf` tests run against fake
+sysfs files and a fake `jetson_clocks`, so they need neither a Jetson nor root.
+`test_car_base.py` checks the domain of a node after `car_base.launch.py` and of
+a shell with `car_env.sh`. It also connects to the bridge as a viewer and reads the
+capabilities.

@@ -28,6 +28,8 @@
   <test_depend>ament_cmake_pytest</test_depend>
   <!-- test_parity.py replays a sim-time bag with lhr_cpp.parity. -->
   <test_depend>lhr_cpp</test_depend>
+  <!-- test_run_control.py takes a free ROS domain. -->
+  <test_depend>domain_coordinator</test_depend>
   <test_depend>geometry_msgs</test_depend>
   <test_depend>rosbag2_py</test_depend>
   <test_depend>rosgraph_msgs</test_depend>

@@ -24,13 +24,17 @@ install(PROGRAMS scripts/timing.py DESTINATION lib/${PROJECT_NAME} RENAME timing
 
 # The clock of every shell's timers and ages. lhr_add_shell links it.
 add_library(node_clock STATIC src/node_clock.cpp)
-target_include_directories(node_clock PUBLIC
-  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
-target_link_libraries(node_clock PUBLIC rclcpp::rclcpp)
-_lhr_apply_flags(node_clock)
+# The warning about a second publisher, for the shells that read a command topic.
+add_library(publisher_watch STATIC src/publisher_watch.cpp)
+foreach(_library node_clock publisher_watch)
+  target_include_directories(${_library} PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
+  target_link_libraries(${_library} PUBLIC rclcpp::rclcpp)
+  _lhr_apply_flags(${_library})
+endforeach()
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
-install(TARGETS node_clock EXPORT ${PROJECT_NAME}Targets
+install(TARGETS node_clock publisher_watch EXPORT ${PROJECT_NAME}Targets
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin)
@@ -67,6 +71,8 @@ if(BUILD_TESTING)
     ENV LHR_CPP_COMPONENT_FIXTURE=$<TARGET_FILE:component_fixture>)
 
   lhr_add_gtest(test_node_clock SOURCES test/test_node_clock.cpp LINK node_clock)
+  lhr_add_gtest(test_publisher_watch SOURCES test/test_publisher_watch.cpp
+    LINK publisher_watch ${std_msgs_TARGETS})
 
   # The core rule is only worth having if it rejects violations, so each case
   # configures a small project and must fail with the rule's message.

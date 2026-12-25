@@ -25,7 +25,7 @@ lhr_add_shell(safety_shell
   EXECUTABLE safety_node_cpp
   CORE safety_core
   SOURCES src/safety_shell.cpp
-  LINK lhr_vehicle::vehicle
+  LINK lhr_cpp::publisher_watch lhr_vehicle::vehicle
     ${ackermann_msgs_TARGETS} ${diagnostic_msgs_TARGETS} ${nav_msgs_TARGETS}
     ${sensor_msgs_TARGETS} ${std_msgs_TARGETS} ${visualization_msgs_TARGETS})
 

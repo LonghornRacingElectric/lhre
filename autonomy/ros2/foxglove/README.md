@@ -34,7 +34,9 @@ Then, for each run:
    `ws://localhost:8765` (or the port you gave `foxglove_port:=`) and click
    **Open**. From another computer, use the host's address instead of
    `localhost`: a team machine's tailnet name, or the Orin's address on the
-   car's Ethernet.
+   car's Ethernet. The car's bridge is
+   [read-only](../src/lhr_jetson/README.md#the-car-network): a viewer cannot
+   publish or change a parameter there.
 3. Select the master layout. A live connection updates on its own; there is
    no play button to press.
 
