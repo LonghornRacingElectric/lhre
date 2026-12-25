@@ -121,7 +121,8 @@ public:
   // The mission manager's state name. The car then moves only on "DRIVING",
   // after a hold of 3 s. An empty name means that there is no manager, and then
   // there is no hold. stamp_ns is when the name arrived. The car stops when it is
-  // older than 0.6 s. Without stamp_ns, the name does not expire.
+  // older than 0.6 s, and for 0.3 s after more than 0.6 s with no tick. Without
+  // stamp_ns, the name does not expire.
   void mission_status(
     std::string_view status, std::optional<std::int64_t> stamp_ns = std::nullopt) noexcept;
   // True once the mission is past its finish.
@@ -204,6 +205,9 @@ private:
   bool driving_ = false;
   // When the last state arrived. Empty if it does not expire.
   std::optional<std::int64_t> status_stamp_ns_;
+  std::optional<std::int64_t> last_tick_ns_;
+  // The first tick after a pause of the process, until the stop after it is over.
+  std::optional<std::int64_t> resumed_ns_;
   // The first tick in DRIVING. The hold counts from it.
   std::optional<std::int64_t> driving_since_ns_;
   bool hold_over_ = false;

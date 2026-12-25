@@ -54,6 +54,9 @@ constexpr std::int64_t kStartHoldNs = 3'000'000'000;
 // state comes at 10 Hz, and safety_node stops the car after 0.5 s without one. This
 // is a little longer, so safety_node is first.
 constexpr std::int64_t kMissionTimeoutNs = 600'000'000;
+// When the process stood still for longer than kMissionTimeoutNs, the first messages
+// that it reads are old, but they arrive now. The car waits for this time after it.
+constexpr std::int64_t kResumeStopNs = 300'000'000;
 
 // The modulo for a positive divisor that is never negative, as Python's %.
 std::int64_t python_mod(std::int64_t value, std::int64_t divisor)
@@ -652,6 +655,10 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
 {
   const auto & c = config_;
   non_finite_input_ = {};
+  if (last_tick_ns_ && stamp_ns - *last_tick_ns_ > kMissionTimeoutNs) {
+    resumed_ns_ = stamp_ns;
+  }
+  last_tick_ns_ = stamp_ns;
   if ((have_status_ || c.wait_for_mission) && !driving_) {
     return stop();
   }
@@ -663,6 +670,13 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
     status_stamp_ns_ = std::min(*status_stamp_ns_, stamp_ns);
     if (stamp_ns - *status_stamp_ns_ > kMissionTimeoutNs) {
       return stop_in_gap();
+    }
+    if (resumed_ns_) {
+      resumed_ns_ = std::min(*resumed_ns_, stamp_ns);
+      if (stamp_ns - *resumed_ns_ < kResumeStopNs) {
+        return stop_in_gap();
+      }
+      resumed_ns_.reset();
     }
   }
   // The mission stays DRIVING past the finish, so completion is what brakes.
