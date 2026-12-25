@@ -43,6 +43,7 @@
 <tr><td>Sensor pose lag</td><td>100&nbsp;ms</td><td class="n">38&nbsp;ms</td><td>sensors that trail the simulated car</td></tr>
 <tr><td>Body tilt at rest</td><td>none above 0.25° for 2 s</td><td class="n">0</td><td>a vehicle model that gets stuck in a lean</td></tr>
 </tbody></table></div></figure>
+<p>Since December 25 there is an eleventh check. The emergency brake must come on exactly once, between the end of the mission and Finished ({{pr:687}}). Until then no check looked at the brake, so one that fired in the middle of a lap could still pass.</p>
 <p>The lap criterion needs a reference that no change to the stack can move. The scorer samples the centerline every 0.5&nbsp;m, caps the speed by the curvature \(\kappa_i\), and limits it with one forward and one backward pass ({{ref:eq-ref}}).</p>
 <div class="eq" id="eq-ref">\[ v_i^2 \le \min\!\left( v_\text{max}^2,\ \frac{a_\text{lat}}{|\kappa_i|},\ v_{i-1}^2 + 2 a_\text{acc} \Delta s,\ v_{i+1}^2 + 2 a_\text{dec} \Delta s \right) \]</div>
 <p>All 107 autocross laps took 1.03 to 1.05 times this bound at 5&nbsp;m/s.</p>

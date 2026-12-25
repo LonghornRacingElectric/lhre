@@ -81,8 +81,8 @@ chart('geom', (el, data) => {
 
 chart('reach', (el, data) => xy(el, {
   title: 'Reach of the outermost corner', height: 330, x: { label: 'Gain of the lookahead law (m²)', min: 0, max: 14.5, ticks: [0, 3, 6, 9, 12] }, y: { label: 'Distance from the centerline (m)', min: 1.2, max: 1.85, ticks: [1.2, 1.4, 1.6, 1.8] },
-  refs: [{ y: 1.5, text: 'lane edge, 1.5 m' }], series: [{ color: 'a', points: data.look.sweep.map(r => ({ x: r.gain, y: r.out, tip: `${r.out.toFixed(2)} m\ngain ${r.gain}, lookahead ${r.ld.toFixed(2)} m in the turn` })), dots: true }],
-  notes: [{ x: 3, y: data.look.sweep[3].out, dx: 9, dy: -7, text: 'before, 1.66 m' }, { x: 9, y: data.look.sweep[9].out, dx: 9, dy: -7, text: 'now, 1.43 m' }], table: null,
+  refs: [{ y: 1.5, text: 'lane edge, 1.5 m' }], series: [['Goal on the next vertex', 'b', 'old'], ['Exact goal', 'a', 'out']].map(([name, color, key]) => ({ name, color, points: data.look.sweep.map(r => ({ x: r.gain, y: r[key], tip: `${r[key].toFixed(2)} m\ngain ${r.gain}, lookahead ${r.ld.toFixed(2)} m in the turn` })), dots: true })),
+  notes: [{ x: 3, y: data.look.sweep[3].old, dx: 9, dy: -7, text: 'first version, 1.66 m' }, { x: 9, y: data.look.sweep[9].out, dx: -16, dy: 34, text: 'now, 1.35 m' }], table: null,
 }));
 chart('exit', (el, data) => {
   const d = data.look;
