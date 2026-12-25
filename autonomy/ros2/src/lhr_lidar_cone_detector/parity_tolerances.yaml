@@ -11,3 +11,6 @@ fields:
   ground.roll_rad: {abs: 1.0e-12}
   ground.pitch_rad: {abs: 1.0e-12}
   ground.offset_m: {abs: 1.0e-12}
+  ground.relief_m: {abs: 1.0e-12}
+  ground.relief_x_m: {abs: 1.0e-12}
+  ground.relief_y_m: {abs: 1.0e-12}

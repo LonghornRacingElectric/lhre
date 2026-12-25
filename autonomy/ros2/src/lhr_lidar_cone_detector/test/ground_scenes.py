@@ -3,14 +3,15 @@ Build seeded synthetic LiDAR scans of cones on tilted ground, in base_link.
 
 The body rolls and pitches over the ground, or the ground has a grade. The
 detector moves the scan into base_link through the fixed sensor mount, so
-the scan tilts with the body and the ground in it is a tilted plane. Ground
-returns thin out with range like a real scan, and each return has
-along-beam range noise, as lhr_lidar_sim models it. Each cone gets a fixed
-number of returns on the side that faces the sensor, so a far cone is never
-lost for lack of points: these scenes test the ground model, not detection
-range.
+the scan tilts with the body and the ground in it is a tilted plane. Other
+scenes have ground that is not one plane. Ground returns thin out with range
+like a real scan, and each return has along-beam range noise, as
+lhr_lidar_sim models it. Each cone gets a fixed number of returns on the side
+that faces the sensor, so a far cone is never lost for lack of points: these
+scenes test the ground model, not detection range.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import math
 
@@ -46,6 +47,8 @@ class Scene:
     # World ground: z = grade_x * x + grade_y * y.
     grade_x: float = 0.0
     grade_y: float = 0.0
+    # A height over (x, y) on top of the grade, for ground that is not one plane.
+    relief: Callable | None = None
     seed: int = 1
 
     def rotation(self) -> np.ndarray:
@@ -59,7 +62,8 @@ class Scene:
 
     def ground_z(self, x, y):
         """Return the world ground height at (x, y)."""
-        return self.grade_x * x + self.grade_y * y
+        height = self.grade_x * x + self.grade_y * y
+        return height if self.relief is None else height + self.relief(x, y)
 
     def to_base(self, world: np.ndarray) -> np.ndarray:
         """Move world points into base_link, which rolls and pitches with the body."""
@@ -86,6 +90,33 @@ SCENES = {
     'grade': Scene(grade_x=0.02, grade_y=-0.01),
 }
 TILTED = [name for name in SCENES if name != 'level']
+
+
+def rise(grade, start):
+    """Return ground that is level up to start metres ahead of the front axle, then a grade."""
+    first = load_vehicle().wheelbase_m + start
+    return lambda x, y: grade * np.maximum(x - first, 0.0)
+
+
+# Ground that one plane does not fit. The plane alone maps false cones on the rises, and loses
+# real ones behind the crest and the fall (#610).
+UNEVEN = {
+    **{f'rise_{100 * grade:.0f}_from_{start}': Scene(relief=rise(grade, start))
+       for grade in (0.02, 0.03, 0.05) for start in (5, 10)},
+    'fall_5_from_5': Scene(relief=rise(-0.05, 5)),
+    # 5 % at 15 m ahead of the base_link origin.
+    'crest': Scene(relief=lambda x, y: -0.05 / 30.0 * np.maximum(x, 0.0) ** 2),
+    'dip': Scene(relief=lambda x, y: rise(-0.05, 4)(x, y) + 2.0 * rise(0.05, 9)(x, y)),
+    'side_slope': Scene(relief=lambda x, y: 0.05 * np.maximum(y - 3.0, 0.0)),
+    'crown': Scene(relief=lambda x, y: -0.02 * np.abs(y)),
+    'rise_and_tilt': Scene(roll_deg=1.0, pitch_deg=1.5, relief=rise(0.03, 5)),
+}
+# A step in the ground, 8 m ahead of the front axle.
+STEPS = {
+    f'step_{100 * height:.0f}cm': Scene(relief=lambda x, y, height=height: np.where(
+        x > load_vehicle().wheelbase_m + 8.0, height, 0.0))
+    for height in (0.09, 0.15)
+}
 
 
 def _with_range_noise(world, sensor, rng):

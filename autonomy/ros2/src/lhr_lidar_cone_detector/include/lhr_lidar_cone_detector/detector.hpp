@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "lhr_lidar_cone_detector/ground_plane.hpp"
+#include "lhr_lidar_cone_detector/ground_relief.hpp"
 #include "lhr_perception_common/perception.hpp"
 
 namespace lhr_lidar_cone_detector
@@ -126,6 +127,8 @@ public:
   std::optional<ScanDetections> last_scan;
   // The newest scan's ground fit, and counts over every fitted scan. Plane model only.
   std::optional<GroundPlane> last_ground;
+  // Where the newest scan's ground is farthest from that plane. None without a valid plane.
+  std::optional<ReliefPeak> last_relief;
   std::int64_t ground_frames = 0;
   std::int64_t ground_fallbacks = 0;
 
@@ -145,16 +148,17 @@ private:
     std::int64_t first_ns;
     Evidence evidence;
   };
-  // A beam in map, seen from above. It shows each place empty that it passes between the two
-  // distances from the sensor.
+  // A beam in map, seen from above, from the sensor to end metres away. Its height above the
+  // ground plane starts at height and changes by climb for each metre.
   struct Beam
   {
     double x;
     double y;
     double direction_x;
     double direction_y;
-    double first;
-    double last;
+    double height;
+    double climb;
+    double end;
   };
 
   int update_map(
@@ -178,7 +182,12 @@ private:
   // Reused by each scan, so a scan allocates only when it is larger than all before it.
   std::vector<Point> base_;
   std::vector<double> base_times_ns_;
+  std::vector<double> heights_;
   std::vector<Beam> beams_;
+  // The ground of the last scan above its plane, and the way from map to it. Flat without a
+  // plane.
+  GroundRelief relief_;
+  Eigen::Isometry3d map_to_base_ = Eigen::Isometry3d::Identity();
   // One entry for each cone of the map.
   std::vector<Evidence> evidence_;
   // The car in map, the distance it drove and the place up to which that distance counts.
