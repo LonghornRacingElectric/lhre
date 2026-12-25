@@ -130,6 +130,7 @@ def _set_bundle(repo, change):
 
 
 def _run_main(repo, out, monkeypatch, capsys):
+    monkeypatch.delenv("LHRE_REQUIRE_GIT", raising=False)
     for name, value in {**_env(repo), "OUT_DIR": str(out)}.items():
         monkeypatch.setenv(name, value)
     code = provenance.main(ARGV, layout=Layout(repo))
