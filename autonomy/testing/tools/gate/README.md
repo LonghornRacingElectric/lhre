@@ -153,10 +153,10 @@ the phone's Go, the checker stops it with `NO_GO`, and the run fails health.
 
 The runner makes a new key for each run and deletes it after the run. The run
 folder has the phone's screen in `phone.log` and the log of the checker in
-`phone_estop.jsonl`. The age limit of the link is 1000 ms, because a loaded
-computer stops a process for longer than a car's computer may
-([#200](https://github.com/LonghornRacingElectric/lhre/issues/200) picks the
-limit of the car). The link uses real time, so a machine slower than about 0.1
+`phone_estop.jsonl`. The age limit of the link is 1000 ms, so that a busy machine
+does not end the run. The largest age in the first four laps was 162 ms.
+[#200](https://github.com/LonghornRacingElectric/lhre/issues/200) picks the limit
+of the car. The link uses real time, so a machine slower than about 0.1
 times real time never offers the Go
 ([why](../../../ros2/src/lhr_gazebo/README.md#phone-e-stop)). Set
 `PHONE_REPEATS=0` there.
