@@ -166,8 +166,8 @@ std::optional<Lookahead> lookahead_from(
   // A partial perception path ends. It cannot wrap to its start.
   const std::size_t count = closed ? n : n - closest;
   const auto ahead = [&](const Point & point) {
-      return closed || (point.x - x) * cos_yaw + (point.y - y) * sin_yaw > 0.1;
-    };
+    return closed || (point.x - x) * cos_yaw + (point.y - y) * sin_yaw > 0.1;
+  };
   std::optional<Lookahead> last_forward;
   std::optional<Point> inside;
   for (std::size_t j = 0; j < count; ++j) {
@@ -188,7 +188,7 @@ std::optional<Lookahead> lookahead_from(
     }
     inside = far ? std::nullopt : std::optional<Point>{point};
   }
-  if (!closed) {
+  if (!closed || n == 0) {
     return last_forward;
   }
   const std::size_t index = (closest + n / 2) % n;
@@ -575,8 +575,7 @@ PursuitCore::SpeedLimit PursuitCore::corner_speed(std::size_t closest) const
     // For a corner tighter than max_steer, take the speed of that corner. But
     // the last point of an open path can be very near, and there a small
     // offset is a large curvature, so take what the car can drive.
-    const bool at_end =
-      !c.closed_path && goal->x == path_.back().x && goal->y == path_.back().y;
+    const bool at_end = !c.closed_path && goal->x == path_.back().x && goal->y == path_.back().y;
     const double kappa = std::fabs(at_end ? driven : *curvature);
     const double corner_sq = c.a_lat_max / std::max(kappa, c.kappa_eps);
     plan_sq = std::min(plan_sq, corner_sq + braking_sq);

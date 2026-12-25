@@ -59,8 +59,11 @@ def test_straight_ahead_steering_is_zero_in_each_map_heading(yaw):
 @pytest.mark.parametrize('direction', [-1, 1])
 @pytest.mark.parametrize('origin,angle', [((0., 0.), 0.), ((13., -7.), 1.2)])
 def test_circle_steering_has_analytic_magnitude_and_correct_sign(direction, origin, angle):
-    controller = make(curvature_window=2)
     radius = 10.
+    # The goal is the fifth point after the car, so it is on the circle and not
+    # on a side of the polygon.
+    controller = make(curvature_window=2, lookahead_curvature_gain=0.,
+                      lookahead_dist=2. * radius * math.sin(5. * math.pi / 100.))
     set_circle(controller, radius, direction, origin, angle)
     assert command(controller).steering_angle == pytest.approx(
         direction * math.atan(controller.config.wheelbase / radius), abs=1e-10)
@@ -105,8 +108,10 @@ def test_circle_speed_obeys_lateral_acceleration_budget_in_both_directions(direc
     controller.previous_speed = 8.
     a_lat_max = controller.config.a_lat_max
     speed = command(controller).speed
-    assert speed == pytest.approx(math.sqrt(a_lat_max * radius))
-    assert speed * speed / radius == pytest.approx(a_lat_max)
+    # The goal can be on a side of the polygon, up to 5 mm inside the circle.
+    # The curvature is then up to 1.03% higher, and the speed up to 0.52% lower.
+    assert 0.9948 * math.sqrt(a_lat_max * radius) <= speed
+    assert speed <= math.sqrt(a_lat_max * radius) + 1e-9
 
 
 def test_straight_speed_is_capped_and_curvature_epsilon_avoids_division_by_zero():
