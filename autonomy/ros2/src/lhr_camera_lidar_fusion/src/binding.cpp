@@ -128,7 +128,7 @@ py::dict pixels_to(const fusion::Pixels & pixels)
 {
   py::dict result;
   for (const auto & [cone_id, pixel] : pixels) {
-    result[py::int_(cone_id)] = py::make_tuple(pixel.first, pixel.second);
+    result[py::int_(cone_id)] = py::make_tuple(pixel.u, pixel.v, pixel.max_width);
   }
   return result;
 }
@@ -137,7 +137,8 @@ fusion::Pixels pixels_from(const py::dict & pixels)
 {
   fusion::Pixels result;
   for (const auto & [cone_id, pixel] : pixels) {
-    result.emplace_back(cone_id.cast<fusion::ConeId>(), pixel.cast<std::pair<double, double>>());
+    const auto [u, v, max_width] = pixel.cast<std::array<double, 3>>();
+    result.emplace_back(cone_id.cast<fusion::ConeId>(), fusion::ConePixel{u, v, max_width});
   }
   return result;
 }

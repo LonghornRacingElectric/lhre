@@ -70,7 +70,8 @@ def test_project_cones_refuses_wrong_shapes_with_its_message(matrix):
 def test_project_cones_converts_nested_lists_and_float32_like_numpy():
     pixels = core.project_cones(
         {7: (1., -.5, 5.)}, np.eye(4, dtype=np.float32).tolist(), calibration(), 0., 20.)
-    assert pixels == {7: (70., 30.)}
+    # The image point of the cone and its largest width in pixels.
+    assert pixels == {7: (70., 30., pytest.approx(8.22, abs=.01))}
     assert core.project_cones(
         {7: [1., -.5, 5.]}, np.asfortranarray(np.eye(4)), calibration(), 0., 20.) == pixels
 

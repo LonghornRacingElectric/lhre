@@ -17,11 +17,16 @@ def calibration():
         roi=SimpleNamespace(x_offset=0, y_offset=0, width=0, height=0, do_rectify=False))
 
 
+def points_of(pixels):
+    """Return the image points alone. test_geometry.cpp tests the widths."""
+    return {cone_id: (u, v) for cone_id, (u, v, _) in pixels.items()}
+
+
 def test_projection_uses_optical_axes_and_preserves_input():
     """Optical x goes right and optical y goes down, with finite bounds."""
     points = {7: (1., -.5, 5.), 8: (0., 0., 2.)}
     pixels = fusion.project_cones(points, np.eye(4), calibration(), 0., 20.)
-    assert pixels == {7: (70., 30.), 8: (50., 40.)}
+    assert points_of(pixels) == {7: (70., 30.), 8: (50., 40.)}
     assert points == {7: (1., -.5, 5.), 8: (0., 0., 2.)}
 
 
@@ -31,8 +36,8 @@ def test_projection_applies_mount_rotation_translation_and_height_before_transfo
     transform = np.array([[0., -1., 0., 0.], [0., 0., -1., 1.],
                           [1., 0., 0., -2.], [0., 0., 0., 1.]])
     points = {42: (7., -1., 0.)}
-    assert fusion.project_cones(points, transform, calibration(), .5, 20.) == {
-        42: (70., 50.)}
+    pixels = fusion.project_cones(points, transform, calibration(), .5, 20.)
+    assert points_of(pixels) == {42: (70., 50.)}
 
 
 def test_projection_rejects_behind_outside_nonfinite_and_distant_cones():
@@ -40,8 +45,8 @@ def test_projection_rejects_behind_outside_nonfinite_and_distant_cones():
     points = {0: (0., 0., 0.), 1: (0., 0., -1.), 2: (1., 0., 2.),
               3: (0., .8, 2.), 4: (0., 0., 20.01), 5: (float('nan'), 0., 3.),
               6: (float('inf'), 0., 3.), 7: (-1., -.8, 2.), 8: (0., 0., 20.)}
-    assert fusion.project_cones(points, np.eye(4), calibration(), 0., 20.) == {
-        7: (0., 0.), 8: (50., 40.)}
+    pixels = fusion.project_cones(points, np.eye(4), calibration(), 0., 20.)
+    assert points_of(pixels) == {7: (0., 0.), 8: (50., 40.)}
 
 
 @pytest.mark.parametrize('field,value', [
@@ -68,22 +73,22 @@ def test_rejects_cropped_calibration_but_accepts_full_image_roi():
         fusion.validate_calibration(info)
 
 
-def test_region_matching_requires_unique_cone_and_unique_patch():
-    """A patch shared by two cones and a cone in two patches are both rejected."""
+def test_region_matching_requires_one_cone_and_one_color():
+    """A patch shared by two cones and a cone in patches of two colors are both rejected."""
     regions = [ColorRegion('blue', 10, 10, 10, 10, 100),
                ColorRegion('yellow', 30, 10, 10, 10, 100),
                ColorRegion('orange', 35, 10, 10, 10, 100)]
-    assert fusion.associate_regions({1: (12., 12.)}, regions, 0.) == {1: 'blue'}
+    assert fusion.associate_regions({1: (12., 12., 20.)}, regions, 0.) == {1: 'blue'}
     assert fusion.associate_regions(
-        {1: (12., 12.), 2: (15., 15.), 3: (36., 12.)}, regions, 0.) == {}
-    assert fusion.associate_regions({1: (9., 12.)}, regions, 1.) == {1: 'blue'}
-    assert fusion.associate_regions({1: (20., 12.)}, regions, 0.) == {}
+        {1: (12., 12., 20.), 2: (15., 15., 20.), 3: (36., 12., 20.)}, regions, 0.) == {}
+    assert fusion.associate_regions({1: (9., 12., 20.)}, regions, 1.) == {1: 'blue'}
+    assert fusion.associate_regions({1: (20., 12., 20.)}, regions, 0.) == {}
 
 
 def test_raw_image_regions_provide_colors_and_threshold_overrides():
     """Projection feeds the existing HSV segmentation, including user tuning."""
     image = np.zeros((80, 100, 3), dtype=np.uint8)
-    image[25:36, 65:76] = [0, 0, 255]
+    image[26:34, 66:74] = [0, 0, 255]
     pixels = fusion.project_cones({7: (1., -.5, 5.)}, np.eye(4), calibration(), 0., 20.)
     assert fusion.associate_regions(pixels, classify_regions(image), 0.) == {7: 'blue'}
     assert fusion.associate_regions(pixels, classify_regions(

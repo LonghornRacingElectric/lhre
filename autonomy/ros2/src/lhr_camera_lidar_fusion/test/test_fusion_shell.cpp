@@ -1015,9 +1015,10 @@ TEST_F(FusionShellTest, EachSettingChangesOnlyTheDecisionThatDependsOnIt)
   // The sample point of a cone at 5 m is in row 76.75. A patch over rows 55 to 85 shows the cone
   // also at the other sample height of this test, which is in row 64.
   const auto tall = [](std::size_t left) { return Patch{left, 55, 9, 31}; };
+  // The cone at 15 m can be 7.4 pixels wide with the smaller margin of this test.
   const std::map<int, Cone> cones{
     {1, {5., 20, {15, 74, 11, 6}, "bbbbb"}},    // sample_height_m: a low patch
-    {2, {15., 48, tall(44), "bbbbb"}},          // max_color_range_m: a cone at 17 m
+    {2, {15., 48, {45, 55, 7, 31}, "bbbbb"}},   // max_color_range_m: a cone at 17 m
     {3, {5., 76, tall(80), "bbbbb"}},           // pixel_margin: 4 pixels beside its patch
     {4, {5., 104, tall(100), "bbyyy"}},         // vote_window
     {5, {5., 132, tall(128), "---bb"}},         // min_color_votes
