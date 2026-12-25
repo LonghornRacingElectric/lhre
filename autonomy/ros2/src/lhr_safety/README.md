@@ -130,6 +130,9 @@ detector, and stopped 0.1 s after the go.
   [`OFF`](../lhr_mission_manager/README.md#no-path-in-ready).
 - The planner sends the stamp 0 for a map without cones, so this node can tell an
   empty course from a dead detector.
+- With no selected mission, no planner sends the path, and the stamp is 0. A detector
+  that died shows when a mission is selected. The planner then sends the stamp of its
+  old map, and the car stays in `OFF`.
 - Before the first map, this node cannot tell them apart. The car has no path then,
   and stays in `OFF`.
 
@@ -369,7 +372,8 @@ messages and publishes the result.
   restarted.
 - Both nodes subscribe to the reset. This command sends it until the mission has left
   `EMERGENCY` and `safety_node` holds no trip
-  ([how](../lhr_mission_manager/README.md#commands-from-a-shell)):
+  ([how](../lhr_mission_manager/README.md#commands-from-a-shell)). The next run then needs
+  [a selection](../lhr_mission_manager/README.md#select-a-mission-and-run-again):
 
 ```bash
 ros2 run lhr_mission_manager mission_command reset

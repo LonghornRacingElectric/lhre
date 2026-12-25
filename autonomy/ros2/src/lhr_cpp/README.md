@@ -321,15 +321,22 @@ uses it:
 
 ```cpp
 // A member of the shell. Link the targets of std_msgs and visualization_msgs.
-lhr_cpp::ConeMapStamp cone_map_stamp_{*this};
+lhr_cpp::ConeMapStamp cone_map_stamp_{*this, active_};
 
-// In the callback of the cone map, for each map.
+// In the callback of the cone map, for each map, also while another mission is selected.
 cone_map_stamp_.publish(*msg);
+
+// In the callback of the selected mission.
+cone_map_stamp_.set_active(active_);
 ```
 
 It publishes a `std_msgs/Header` on `/lhr/track/centerline/cone_map` with the newest
 stamp of the cones in the map. For a map without cones, it sends the stamp 0.
 The topic is latched, so a `safety_node` that starts late gets the last stamp.
+
+Only the planner of the selected mission sends stamps. At its selection, it sends the
+stamp of the map that it has. When another mission or none is selected, it sends the
+stamp 0, because an old map is no fault while the car waits for a mission.
 
 The stamp has its own topic because the header of the path is the time at which the
 planner made the path, and the run scorers read it as that.

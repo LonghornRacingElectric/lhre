@@ -25,6 +25,7 @@ const std::int64_t kGap = std::llround(kHeartbeatGapS * kS);
 const std::int64_t kNoPath = std::llround(kNoPathS * kS);
 constexpr std::int64_t kReadyAt = 2 * kS;
 const std::int64_t kStand = std::llround(kStandstillS * kS);
+const std::int64_t kPlannerChange = std::llround(kPlannerChangeS * kS);
 
 using Texts = std::vector<std::pair<Note::Level, std::string>>;
 
@@ -225,6 +226,7 @@ TEST(LostHeartbeat, AResetAfterALostHeartbeatWaitsForASteadyOne)
   mm.tick(lost);
   mm.on_reset(true);
   EXPECT_EQ(mm.tick(lost + kTick).state, State::OFF);
+  mm.on_select("autocross", lost + kTick - kPlannerChange);
   mm.on_centerline(1);
   // Still silent.
   const std::int64_t start = lost + 2 * kTick;
@@ -279,6 +281,7 @@ TEST(LostHeartbeat, AHeartbeatAfterTheClockWentBackDoesNotHideIt)
   // The settle time then runs on the new clock, not from the old one.
   mm.on_reset(true);
   EXPECT_EQ(mm.tick(kBeat).state, State::OFF);
+  mm.on_select("autocross", kBeat - kPlannerChange);
   mm.on_centerline(1);
   run(mm, kBeat, kBeat + 2 * kS - kTick);
   EXPECT_EQ(mm.state(), State::OFF);
@@ -626,6 +629,7 @@ TEST(Standstill, TheNextDriveHasItsOwn30Seconds)
   ASSERT_EQ(mm.tick(kStand).state, State::EMERGENCY);
   mm.on_reset(true);
   mm.tick(kStand);
+  mm.on_select("autocross", kStand - kPlannerChange);
   mm.on_centerline(1);
   mm.tick(kStand);
   mm.on_go(true);

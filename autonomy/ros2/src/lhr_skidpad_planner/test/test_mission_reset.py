@@ -1,4 +1,4 @@
-"""The planner and the mission manager start together, and again after a reset."""
+"""The planner and the mission manager start together, and again after a reset and a selection."""
 
 import itertools
 import math
@@ -55,6 +55,11 @@ class _Car:
     def go(self):
         self.mission.on_go(True)
 
+    def select(self):
+        """Turn the mission selector away and back."""
+        for mission in ('', 'skidpad'):
+            self.mission.on_select(mission, int(self.now * 1e9))
+
     def drive(self, meters=math.inf):
         """Follow the route from the staging spot for a distance, or to its end."""
         points, _ = route_points(STAGED[1], 15.0, spacing=0.5)
@@ -97,6 +102,8 @@ def test_a_reset_in_the_laps_never_starts_the_car_where_it_stopped():
         assert car.wait(stopped) == {STATE_EMERGENCY}
         # A go that the crew sends too early must not wait for a path either.
         car.mission.on_reset(True)
+        assert car.at(stopped) == STATE_OFF
+        car.select()
         car.go()
         assert car.wait(stopped) == {STATE_OFF}, meters
         assert car.path == [] and not car.mission.skidpad_laps.started
@@ -117,5 +124,24 @@ def test_a_planner_fault_clears_with_the_reset_and_the_counts_agree():
     assert car.wait((x + 5.0, y - 5.0, yaw)) >= {STATE_EMERGENCY}
     car.mission.on_reset(True)
     assert car.wait((x + 5.0, y - 5.0, yaw)) == {STATE_OFF}
+    # The planner sends its layout before the crew selects the mission again.
+    assert car.wait(STAGED) == {STATE_OFF} and car.path
+    car.select()
+    assert car.wait(STAGED) == {STATE_OFF, STATE_READY}
+    _complete_run(car)
+
+
+def test_the_next_run_starts_after_the_finish_with_a_reset_and_a_selection():
+    car = _Car()
+    car.wait(STAGED)
+    _complete_run(car)
+    end = (0.0, 15.0, math.pi / 2)
+    car.go()
+    assert car.wait(end) == {STATE_FINISHED}
+    car.mission.on_reset(True)
+    assert car.wait(end) == {STATE_OFF}
+    assert not car.mission.complete and not car.mission.hold_brake
+    assert car.wait(STAGED) == {STATE_OFF}
+    car.select()
     assert car.wait(STAGED) == {STATE_OFF, STATE_READY}
     _complete_run(car)

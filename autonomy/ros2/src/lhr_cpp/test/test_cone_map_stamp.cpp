@@ -46,7 +46,7 @@ TEST(NewestConeStamp, TakesTheNewestAddMarkerOnly)
   EXPECT_EQ(newest->nanosec, 250000000U);
 }
 
-TEST(ConeMapStamp, IsLatchedAndZeroForAMapWithoutCones)
+TEST(ConeMapStamp, IsLatchedAndZeroWithoutConesOrWithoutItsMission)
 {
   setenv("ROS_AUTOMATIC_DISCOVERY_RANGE", "OFF", 1);
   rclcpp::init(0, nullptr);
@@ -55,7 +55,7 @@ TEST(ConeMapStamp, IsLatchedAndZeroForAMapWithoutCones)
       rclcpp::NodeOptions{}.use_global_arguments(false).use_intra_process_comms(true);
     const auto planner = std::make_shared<rclcpp::Node>("planner", options);
     const auto safety = std::make_shared<rclcpp::Node>("safety", options);
-    const ConeMapStamp stamp(*planner);
+    ConeMapStamp stamp(*planner);
     MarkerArray map;
     map.markers = {marker(Marker::DELETEALL, 7), marker(Marker::ADD, 5, 6)};
     stamp.publish(map);
@@ -79,6 +79,29 @@ TEST(ConeMapStamp, IsLatchedAndZeroForAMapWithoutCones)
       ASSERT_EQ(got.size(), 1U);
       EXPECT_EQ(got[0].stamp, builtin_interfaces::msg::Time());
     }
+
+    // It has a map when another mission is selected, gets one more, and is selected again.
+    // The message about the selection comes again and again.
+    const auto after = [&](const auto & call) {
+      got.clear();
+      call();
+      executor.spin_all(std::chrono::nanoseconds{0});
+      std::vector<std::int32_t> seconds;
+      for (const Header & header : got) {
+        seconds.push_back(header.stamp.sec);
+      }
+      return seconds;
+    };
+    using Seconds = std::vector<std::int32_t>;
+    map.markers = {marker(Marker::ADD, 8)};
+    EXPECT_EQ(after([&] { stamp.publish(map); }), Seconds{8});
+    EXPECT_EQ(after([&] { stamp.set_active(true); }), Seconds{});
+    EXPECT_EQ(after([&] { stamp.set_active(false); }), Seconds{0});
+    EXPECT_EQ(after([&] { stamp.set_active(false); }), Seconds{});
+    map.markers = {marker(Marker::ADD, 9)};
+    EXPECT_EQ(after([&] { stamp.publish(map); }), Seconds{});
+    EXPECT_EQ(after([&] { stamp.set_active(true); }), Seconds{9});
+    EXPECT_EQ(after([&] { stamp.set_active(true); }), Seconds{});
   }
   rclcpp::shutdown();
 }

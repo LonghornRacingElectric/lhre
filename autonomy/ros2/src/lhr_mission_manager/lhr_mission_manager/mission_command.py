@@ -1,10 +1,13 @@
 """
-Send go, emergency or reset until the mission manager acts on it.
+Send go, emergency, reset or a selection until the mission manager acts on it.
 
 ``ros2 topic pub --once`` sends one message when it finds one subscriber. That
 can be a recorder or the Foxglove bridge. The mission manager then misses the
 message, and nothing says so. This tool reads the state back, so it succeeds
 only when the command had its effect.
+
+It is for the simulation and for the bench. At the event, no computer that is not
+part of the car may select the mission (FSAE Driverless Supplement 2027, DO.1.2).
 """
 
 import argparse
@@ -12,6 +15,7 @@ import sys
 import time
 
 from diagnostic_msgs.msg import DiagnosticStatus
+from lhr_mission_manager_core import MISSIONS
 from rcl_interfaces.msg import Log
 import rclpy
 from rclpy.executors import ExternalShutdownException
@@ -24,7 +28,7 @@ TIMEOUT_S = 10.0
 # waits for the answer first (the manager publishes its state every 0.1 s). So
 # it does not arrive again after its effect, when it could start the car again
 # or clear a new fault.
-PERIOD_S = {'emergency': 0.05, 'go': 0.4, 'reset': 0.4}
+PERIOD_S = {'emergency': 0.05, 'go': 0.4, 'reset': 0.4, 'select': 0.4}
 # How long after the first state a reset waits for the status of safety_node. It
 # is optional, and it too can need one more discovery message.
 SAFETY_WAIT_S = 4.0
@@ -33,25 +37,31 @@ SAFETY_WAIT_S = 4.0
 EARLY_GO = 'Ignored a go: the READY hold is not over'
 
 
-def decide(command, state, latched=False):
+def decide(command, state, latched=False, selected=False):
     """
     Return what to do in this mission state: 'send', 'done' or 'refused'.
 
     ``latched`` says that safety_node still holds a fault. Both nodes need the
     reset, and the car cannot leave OFF while one of them missed it.
+    ``selected`` says that the selection had its effect.
     """
     if command == 'emergency':
         return 'done' if state == 'EMERGENCY' else 'send'
     if command == 'reset':
-        return 'send' if state == 'EMERGENCY' or latched else 'done'
+        return 'send' if state in ('EMERGENCY', 'FINISHED') or latched else 'done'
+    if command == 'select':
+        return 'done' if selected else 'send' if state == 'OFF' else 'refused'
     return {'READY': 'send', 'DRIVING': 'done'}.get(state, 'refused')
 
 
-def run(command, timeout_s=TIMEOUT_S):
+def run(command, timeout_s=TIMEOUT_S, mission=''):
     """Send ``command`` until it has its effect; return the exit code and a text."""
     rclpy.init()
     node = rclpy.create_node('mission_command')
-    seen = {'state': None, 'safety': None, 'early': False}
+    seen = {'state': None, 'safety': None, 'early': False, 'selected': None}
+    # The manager acts only on a change of the selection. So this turns the selector to no mission
+    # first, and it waits for that. Then a mission that is already selected starts a new run too.
+    cleared = False
     node.create_subscription(
         String, '/lhr/mission/status', lambda msg: seen.update(state=msg.data), 10)
     if command == 'reset':
@@ -62,7 +72,11 @@ def run(command, timeout_s=TIMEOUT_S):
         node.create_subscription(
             Log, '/rosout',
             lambda msg: seen.update(early=seen['early'] or msg.msg == EARLY_GO), 100)
-    publisher = node.create_publisher(Bool, f'/lhr/mission/{command}', 10)
+    if command == 'select':
+        node.create_subscription(
+            String, '/lhr/mission/selected', lambda msg: seen.update(selected=msg.data), 10)
+    publisher = node.create_publisher(
+        String if command == 'select' else Bool, f'/lhr/mission/{command}', 10)
 
     start = time.monotonic()
     next_send = start
@@ -80,19 +94,32 @@ def run(command, timeout_s=TIMEOUT_S):
                 continue
             latched = safety is not None and any(
                 value.key == 'latched' and value.value == 'True' for value in safety.values)
-            action = decide(command, state, latched)
+            if command == 'select':
+                if seen['selected'] is None:
+                    continue
+                cleared = cleared or seen['selected'] == ''
+            action = decide(command, state, latched, cleared and seen['selected'] == mission)
             if action == 'done':
+                if command == 'select':
+                    return 0, f'select: {mission} is selected, the mission is in {state}'
                 if command == 'reset':
                     state += f', safety_node: {safety.message if safety else "no status"}'
                 return 0, f'{command}: the mission is in {state}'
             if action == 'refused':
-                return 1, f'{command}: no effect, because the mission is in {state} and not READY'
+                needed = 'OFF' if command == 'select' else 'READY'
+                return 1, (
+                    f'{command}: no effect, because the mission is in {state} and not {needed}')
             if seen['early']:
                 return 1, (
                     'go: no effect, because the READY hold is not over. Send a new go when the '
                     'car has been READY for 5 s')
             if now >= next_send:
-                publisher.publish(Bool(data=True))
+                if command != 'select':
+                    publisher.publish(Bool(data=True))
+                else:
+                    publisher.publish(String(data=''))
+                    if cleared:
+                        publisher.publish(String(data=mission))
                 next_send = now + PERIOD_S[command]
         if seen['state'] is None:
             return 1, (
@@ -108,11 +135,14 @@ def main(argv=None):
     """Send one command from the command line."""
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     parser.add_argument('command', choices=sorted(PERIOD_S))
+    parser.add_argument('mission', nargs='?', choices=MISSIONS, help='only for select')
     parser.add_argument('--timeout', type=float, default=TIMEOUT_S, metavar='SECONDS',
                         help='when to give up (default: %(default)s)')
     args = parser.parse_args(argv)
+    if (args.command == 'select') != (args.mission is not None):
+        parser.error('give a mission with select, and only with select')
     try:
-        code, text = run(args.command, args.timeout)
+        code, text = run(args.command, args.timeout, args.mission)
     except (KeyboardInterrupt, ExternalShutdownException):
         return 130
     print(text, file=sys.stderr if code else sys.stdout)

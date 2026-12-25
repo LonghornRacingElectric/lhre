@@ -487,6 +487,26 @@ TEST(MapClears, OnAMissionResetOnly)
   EXPECT_EQ(core.cone_ids, std::vector<std::int32_t>{2});
 }
 
+TEST(MapClears, OnANewSelectionOnly)
+{
+  Drive drive;
+  auto & core = drive.core;
+  drive.scan({kCone}, 2);
+  // What was selected before this node started is not new, and neither is a repeat.
+  for (const auto * mission : {"autocross", "autocross", ""}) {
+    EXPECT_FALSE(core.observe_selection(mission)) << mission;
+    EXPECT_EQ(core.cone_map.size(), 1U);
+  }
+  EXPECT_TRUE(core.observe_selection("autocross"));
+  EXPECT_TRUE(core.cone_map.empty());
+  EXPECT_EQ(core.history_size(), 0U);
+  EXPECT_EQ(drive.scan({kCone}, 2), 1);
+  EXPECT_FALSE(core.observe_selection("autocross"));
+  EXPECT_EQ(core.cone_map.size(), 1U);
+  EXPECT_TRUE(core.observe_selection("skidpad"));
+  EXPECT_TRUE(core.cone_map.empty());
+}
+
 TEST(MapClears, WithoutItsCandidates)
 {
   Drive drive;

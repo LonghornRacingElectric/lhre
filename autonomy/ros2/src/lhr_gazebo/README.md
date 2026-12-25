@@ -835,14 +835,17 @@ ros2 run lhr_phone_estop phone_estop_sender run ~/estop-keys ana --port 47396 \
 
 The first Arm needs no reset. The mission stays `OFF` until the phone holds the
 car, because `mission_manager` waits for the heartbeat. After a Stop or a lost
-link, the mission needs its own reset. Send this, then arm, and press Go when
-the car is ready:
+link, the mission needs its own reset and
+[a new selection](../lhr_mission_manager/README.md#select-a-mission-and-run-again).
+Send these, then arm, and press Go when the car is ready. Select the mission of the
+launch, because no other planner runs:
 
 ```bash
 ros2 run lhr_mission_manager mission_command reset
+ros2 run lhr_mission_manager mission_command select autocross
 ```
 
-It sends until `mission_manager` and `safety_node` both have the reset
+The first command sends until `mission_manager` and `safety_node` both have the reset
 ([how](../lhr_mission_manager/README.md#commands-from-a-shell)).
 Arm does not send the reset, because that would also clear a trip of
 `safety_node`.
@@ -853,7 +856,7 @@ when a person sends `/lhr/mission/go` from a terminal.
 
 One Go is for one drive. If the car stops without a Stop from the phone, for
 example after a trip of `safety_node`, the phone still shows `GO`. Press Stop, send
-the reset, then arm and press Go. If the car starts to drive again with the old Go,
+the reset and the selection, then arm and press Go. If the car starts to drive again with the old Go,
 the checker stops it with `NO_GO`.
 
 The step `give-up` in the script ends the hold, as the app does when it is not in front

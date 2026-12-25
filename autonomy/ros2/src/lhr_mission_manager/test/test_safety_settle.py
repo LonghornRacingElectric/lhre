@@ -1,6 +1,7 @@
 """READY waits for a steady safety heartbeat, so safety never arms on a late sensor."""
 
-from lhr_mission_manager_core import HEARTBEAT_GAP_S, MissionConfig, MissionCore
+from lhr_mission_manager_core import (
+    HEARTBEAT_GAP_S, MissionConfig, MissionCore, PLANNER_CHANGE_S)
 
 S = 1_000_000_000  # nanoseconds per second
 
@@ -107,8 +108,9 @@ def test_waiting_is_logged_again_after_a_reset():
     mm.tick(clock[0])
     assert mm.state == 'OFF'
     # Silent since: the next wait is logged again.
-    mm.on_centerline(1)
     clock[0] += S
+    mm.on_select('autocross', clock[0] - int(PLANNER_CHANGE_S * S))
+    mm.on_centerline(1)
     assert [(n.level, n.text) for n in mm.tick(clock[0]).notes] == [
         ('info', 'Waiting for a steady safety heartbeat before READY')]
 

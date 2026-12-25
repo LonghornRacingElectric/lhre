@@ -14,6 +14,9 @@
 // from the odometry alone (autocross_lap.hpp). The sim's scorer judges the
 // lap on its own and tells this node nothing.
 //
+// A selection starts one run. It counts only in OFF. The reset that ends the
+// run also ends the selection, so each run needs a new one (#653).
+//
 // Time comes in as the node clock's nanoseconds and becomes seconds in two
 // ways: the safety heartbeat in float seconds (ns * 1e-9), the READY hold
 // and the standstill limit as a duration (ns difference / 1e9). The two can
@@ -84,6 +87,10 @@ inline constexpr double kStandstillS = 30.0;
 // brake at the same limit and hold it until OFF, so a longer limit here
 // would leave the mission in DRIVING with the brake on.
 inline constexpr double kHeartbeatGapS = 0.25;
+// For this long after a selection, no path counts for READY. The planner of
+// the old mission stops when it hears the selection, at the next tick of
+// status_hz. A path from it must not take the car to READY.
+inline constexpr double kPlannerChangeS = 1.0;
 
 // How long the path may be empty in READY. The planner sends a path 5 times each
 // second, and one of them can be empty in a normal run (#617).
@@ -93,6 +100,7 @@ inline constexpr double kNoPathS = 0.5;
 // timer), with its defaults.
 struct MissionConfig
 {
+  // The mission that is selected at the start, or empty for none.
   std::string mission = "autocross";
   // Start with no go. Only for a simulation, whose launch files set it: on
   // the car, a restarted node would then drive without a person's go.
@@ -148,10 +156,16 @@ public:
   explicit MissionCore(MissionConfig config);
 
   const MissionConfig & config() const { return config_; }
+  // The selected mission, or empty for none.
+  const std::string & mission() const { return mission_; }
   // Whether the mission is one of kMissions (the shell refuses any other).
   bool known_mission() const;
   // Whether the mission is one of kDrivenMissions.
   bool driven_mission() const;
+
+  // One /lhr/mission/select: the position of the mission selector, received
+  // at now_ns. Empty is a position with no mission.
+  std::vector<Note> on_select(const std::string & mission, std::int64_t now_ns);
 
   // Inputs: update cached state only.
   void on_go(bool data);
@@ -206,10 +220,16 @@ private:
   void tick_driving(std::int64_t now_ns, std::vector<Note> & notes);
   void tick_finished(std::vector<Note> & notes);
   void tick_emergency(std::vector<Note> & notes);
+  // What a reset does: forgets the run, releases the brake and waits in OFF
+  // for a selection. So the next run starts as after a new launch.
+  void end_run(std::vector<Note> & notes);
   bool mission_complete() const;
   void transition(State new_state, std::vector<Note> & notes);
 
   MissionConfig config_;
+  std::string mission_;
+  std::optional<std::string> last_selection_;  // the last message, also if it did not count
+  std::optional<std::int64_t> selected_ns_;    // when a message selected mission_
   State state_ = State::OFF;
   std::int64_t ready_enter_ns_ = 0;
   std::optional<std::int64_t> no_path_since_ns_;  // in READY, the first tick without a path

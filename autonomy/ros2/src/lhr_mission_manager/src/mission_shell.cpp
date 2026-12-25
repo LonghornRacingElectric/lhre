@@ -88,7 +88,7 @@ MissionShell::MissionShell(
   tick_period_ = std::chrono::nanoseconds(static_cast<std::int64_t>(period_ns));
   core_ = std::make_unique<MissionCore>(config);
 
-  if (!core_->known_mission()) {
+  if (!config.mission.empty() && !core_->known_mission()) {
     std::string expected = "[";
     for (const auto mission : kMissions) {
       expected += (expected.size() > 1 ? ", '" : "'") + std::string(mission) + "'";
@@ -103,6 +103,11 @@ MissionShell::MissionShell(
   }
 
   using std_msgs::msg::Bool;
+  // Not latched: a node that starts again must not get an old selection.
+  subscriptions_.push_back(create_subscription<std_msgs::msg::String>(
+    "/lhr/mission/select", 10,
+    [this](const std_msgs::msg::String::ConstSharedPtr & msg) { on_select(msg); },
+    publisher_watch_.watch("/lhr/mission/select")));
   subscriptions_.push_back(create_subscription<Bool>(
     "/lhr/mission/go", 10, [this](const Bool::ConstSharedPtr & msg) { on_go(msg); },
     publisher_watch_.watch("/lhr/mission/go")));
@@ -124,16 +129,14 @@ MissionShell::MissionShell(
       [this](const std_msgs::msg::UInt32::ConstSharedPtr & beat) { on_heartbeat(beat); },
       publisher_watch_.watch("/lhr/safety/heartbeat")));
   }
-  if (config.mission == "skidpad") {
-    // Latched: the planner publishes the layout once it has a fit.
-    subscriptions_.push_back(create_subscription<geometry_msgs::msg::PoseStamped>(
-      "/lhr/skidpad/layout", rclcpp::QoS(1).reliable().transient_local(),
-      [this](const geometry_msgs::msg::PoseStamped::ConstSharedPtr & layout) {
-        on_layout(layout);
-      }));
-  }
+  // Latched: the planner publishes the layout once it has a fit. In each
+  // mission, because skidpad can be the next one.
+  subscriptions_.push_back(create_subscription<geometry_msgs::msg::PoseStamped>(
+    "/lhr/skidpad/layout", rclcpp::QoS(1).reliable().transient_local(),
+    [this](const geometry_msgs::msg::PoseStamped::ConstSharedPtr & layout) { on_layout(layout); }));
 
   status_pub_ = create_publisher<std_msgs::msg::String>("/lhr/mission/status", 10);
+  selected_pub_ = create_publisher<std_msgs::msg::String>("/lhr/mission/selected", 10);
   complete_pub_ = create_publisher<Bool>("/lhr/mission/complete", 10);
   hold_brake_pub_ = create_publisher<Bool>("/lhr/mission/hold_brake", 10);
   state_num_pub_ = create_publisher<std_msgs::msg::Float32>("/lhr/debug/mission_state", 10);
@@ -167,6 +170,11 @@ void MissionShell::log(const std::vector<Note> & notes)
       RCLCPP_INFO(get_logger(), "%s", note.text.c_str());
     }
   }
+}
+
+void MissionShell::on_select(const std_msgs::msg::String::ConstSharedPtr & msg)
+{
+  log(core_->on_select(msg->data, now_ns()));
 }
 
 void MissionShell::on_go(const std_msgs::msg::Bool::ConstSharedPtr & msg)
@@ -224,6 +232,9 @@ Tick MissionShell::tick()
   std_msgs::msg::String status;
   status.data = std::string(state_name(tick.state));
   status_pub_->publish(status);
+  std_msgs::msg::String selected;
+  selected.data = core_->mission();
+  selected_pub_->publish(selected);
   std_msgs::msg::Bool complete;
   complete.data = tick.complete;
   complete_pub_->publish(complete);

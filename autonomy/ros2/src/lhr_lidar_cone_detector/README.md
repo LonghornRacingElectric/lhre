@@ -38,8 +38,9 @@ map, when it leaves it and when the map starts again. In the core:
   cone. `drive_to` counts the distance. `Evidence` holds what speaks against
   each cone since its last sighting.
 - `cone_ids` has the ID of each cone. The shell uses it as the marker ID.
-- `observe_mission` and `observe_odometry` tell the core about a reset or a
-  jump. Each returns whether it cleared the map. `clear` does it directly.
+- `observe_mission`, `observe_selection` and `observe_odometry` tell the core about
+  a reset, a new mission or a jump. Each returns whether it cleared the map. `clear`
+  does it directly.
 
 After a clear, the shell drops the scans that wait for a transform and
 publishes the empty map. After a jump it also clears the TF buffer, because
@@ -202,7 +203,7 @@ the node's cost.
   time jump back, the map and the sides must start again.
 - `test_map_rules` (gtest) covers [the cone map](#cone-map): a stray return,
   a person who walks past, the beams that show a place empty and those that
-  do not, two cones in one cluster, a mission reset and a jump of the odometry.
+  do not, two cones in one cluster, a mission reset, a new selection and a jump of the odometry.
   It also covers the limits of an old cone and a car that waits.
   `test_cone_map_rules.py` in `lhr_gazebo` drives simulated laps with a pose
   that drifts, and checks the planned path at the end.

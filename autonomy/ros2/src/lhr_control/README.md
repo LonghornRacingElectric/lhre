@@ -405,16 +405,18 @@ corner in a straight line and could hit the outside cones.
 | Before the first drive command, also after a restart of the node | 0 |
 | Braking past the finish, with a path | Follows the path |
 | Finished or Emergency | Holds the last angle |
-| Off and Ready after a reset | Holds the angle of the last run |
-| The first 3 s of Driving | Holds the angle of the last run |
+| Off, while the car rolls or its speed is not known | Holds the last angle |
+| Off, when the car stands still (below 0.1 m/s) | 0 |
+| Ready and the first 3 s of Driving after that | 0 |
 | After these 3 s | Follows the path from the first tick. The speed starts from 0 |
 | A path that comes back | Follows the path from the first tick. The speed [goes on](#a-gap-in-the-path) |
 | A NaN or an infinite input | The node sends no command. The held angle does not change |
 
-After a reset the wheels stay where the last run left them, until the next
-drive command. `safety_node` compares the measured angle with this held
-angle. If a person turns the wheels by hand while the car is Off, it may
-report `STEER_TRACKING`.
+In Off, the crew puts the car at the next start with straight
+wheels (DD.3.1.2). `safety_node` compares the measured angle with the commanded
+one. With the angle of the last run, it would report `STEER_TRACKING` for the
+straight wheels, and the car could not go to Ready. If the wheels are not straight
+in Off, it may report `STEER_TRACKING`.
 
 It is still open whether the steering motor keeps its power in an
 emergency. Without power, the motor cannot hold the angle.

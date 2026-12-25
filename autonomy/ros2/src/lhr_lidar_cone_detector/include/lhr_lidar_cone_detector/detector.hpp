@@ -116,6 +116,9 @@ public:
   // Clears the map on a mission reset, the step from another state to OFF. Returns whether it
   // cleared.
   bool observe_mission(std::string_view state);
+  // Clears the map when another mission is selected, because the car then stands at the start of
+  // its next run. Returns whether it cleared.
+  bool observe_selection(std::string_view mission);
 
   // The confirmed cones. The next three have one entry for each of them.
   std::vector<lhr_perception_common::Cone> cone_map;
@@ -198,6 +201,7 @@ private:
   std::int32_t next_id_ = 0;
   std::optional<OdometrySample> last_odometry_;
   std::string mission_state_;
+  std::optional<std::string> selected_mission_;
   std::deque<std::pair<std::int64_t, std::vector<Point>>> history_;
   lhr_perception_common::StableSideLabels stable_sides_;
   std::optional<lhr_perception_common::Pose2D> last_side_pose_;

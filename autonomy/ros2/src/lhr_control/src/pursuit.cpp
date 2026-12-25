@@ -55,6 +55,10 @@ constexpr std::int64_t kStartHoldNs = 3'000'000'000;
 // is a little longer, so safety_node is first.
 constexpr std::int64_t kMissionTimeoutNs = 600'000'000;
 
+// Below this measured speed the car stands still. mission_manager has the same
+// limit for a car that the brake holds.
+constexpr double kStandingMps = 0.1;
+
 // The modulo for a positive divisor that is never negative, as Python's %.
 std::int64_t python_mod(std::int64_t value, std::int64_t divisor)
 {
@@ -466,6 +470,7 @@ void PursuitCore::mission_status(
   have_status_ = !status.empty();
   status_stamp_ns_ = have_status_ ? stamp_ns : std::nullopt;
   driving_ = status == "DRIVING";
+  off_ = status == "OFF";
   if (!driving_) {
     driving_since_ns_.reset();
     hold_over_ = false;
@@ -494,6 +499,12 @@ PursuitCommand PursuitCore::stop() noexcept
   set_command(0.0);
   // The car still rolls after a stop. In a corner, straight wheels would take
   // it over the outside cones (#606).
+  if (off_ && speed_ && std::abs(*speed_) < kStandingMps) {
+    // Here it stands, and the crew stages it with straight wheels (DD.3.1.2).
+    // With the angle of the last run, safety_node would report STEER_TRACKING,
+    // and the next run would start with that angle.
+    last_steering_ = 0.0;
+  }
   return {0.0, last_steering_, std::nullopt};
 }
 

@@ -537,6 +537,17 @@ bool DetectorCore::observe_mission(std::string_view state)
   return reset;
 }
 
+bool DetectorCore::observe_selection(std::string_view mission)
+{
+  // The first message only says what was selected before this node started.
+  const bool selected = selected_mission_ && *selected_mission_ != mission && !mission.empty();
+  selected_mission_ = mission;
+  if (selected) {
+    clear();
+  }
+  return selected;
+}
+
 std::vector<Point> DetectorCore::stack_scan(std::int64_t stamp_ns, std::vector<Point> points)
 {
   if (last_scan_ns && stamp_ns < *last_scan_ns) {

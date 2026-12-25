@@ -4,7 +4,7 @@ import math
 
 from lhr_mission_manager_core import (
     ACCEL_FINISH_M, FINISH_STILL_S, HEARTBEAT_GAP_S, HELD_S, MissionConfig, MissionCore,
-    STANDSTILL_S, STOPPED_MPS)
+    PLANNER_CHANGE_S, STANDSTILL_S, STOPPED_MPS)
 
 S = 1_000_000_000  # nanoseconds per second
 BEAT = S // 20
@@ -12,6 +12,7 @@ TICK = S // 10
 GAP = round(HEARTBEAT_GAP_S * S)
 READY_AT = 2 * S
 STAND = round(STANDSTILL_S * S)
+PLANNER_CHANGE = round(PLANNER_CHANGE_S * S)
 
 
 def _speed(core, speed, x=0.0):
@@ -163,6 +164,7 @@ def test_a_reset_after_a_lost_heartbeat_waits_for_a_steady_one():
     mm.tick(lost)
     mm.on_reset(True)
     assert mm.tick(lost + TICK).state == 'OFF'
+    mm.on_select('autocross', lost + TICK - PLANNER_CHANGE)
     mm.on_centerline(1)
     # Still silent.
     assert mm.tick(lost + 2 * TICK).state == 'OFF'
@@ -206,6 +208,7 @@ def test_a_heartbeat_after_the_clock_went_back_does_not_hide_it():
     mm.on_reset(True)
     mm.tick(BEAT)
     assert mm.state == 'OFF'
+    mm.on_select('autocross', BEAT - PLANNER_CHANGE)
     mm.on_centerline(1)
     _run(mm, BEAT, BEAT + 2 * S - TICK)
     assert mm.state == 'OFF'
@@ -393,6 +396,7 @@ def test_the_next_drive_has_its_own_30_s():
     assert mm.tick(STAND).state == 'EMERGENCY'
     mm.on_reset(True)
     mm.tick(STAND)
+    mm.on_select('autocross', STAND - PLANNER_CHANGE)
     mm.on_centerline(1)
     mm.tick(STAND)
     mm.on_go(True)

@@ -106,7 +106,7 @@ that is ever narrowed, keep `/usr/local/bin/jetperf` on the list.
 
 ## The car stack
 
-`car.launch.py` starts perception, the EKF, the planner of the mission, `pure_pursuit`,
+`car.launch.py` starts perception, the EKF, the planners of all missions, `pure_pursuit`,
 `mission_manager` and `safety_node`, all on the wall clock
 ([#652](https://github.com/LonghornRacingElectric/lhre/issues/652)). On the car computer,
 from `ros2/`:
@@ -114,22 +114,57 @@ from `ros2/`:
 ```bash
 sudo systemctl stop lhr-car          # only if it started after power on
 source scripts/car_env.sh
-ros2 launch lhr_jetson car.launch.py mission:=autocross
+ros2 launch lhr_jetson car.launch.py
 ```
 
-The car goes to `READY` alone, and stays there. It drives only after a person
-[sends a go](#the-car-network).
+The car stays in `OFF`. One launch is enough for all the runs of a day
+([#653](https://github.com/LonghornRacingElectric/lhre/issues/653)):
+
+1. Put the car at the start.
+2. Select the mission. Until the car has a selector, do it from a shell on the car
+   computer: `ros2 run lhr_mission_manager mission_command select autocross`. The car goes
+   to `READY` alone, and stays there.
+3. After 5 s, [send a go](#the-car-network). The car drives.
+4. In `FINISHED` or `EMERGENCY`, send a reset:
+   `ros2 run lhr_mission_manager mission_command reset`. This releases the brake request.
+   Then start again at step 1.
+
+[The mission manager](../lhr_mission_manager/README.md#select-a-mission-and-run-again)
+has the rules for the selection and says what a reset clears.
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
-| `mission` | `manual` | `acceleration`, `skidpad` or `autocross`. In `manual`, `inspection` and `ebs_test`, the car stays in `OFF`. Another name stops the launch |
+| `mission` | `manual` | The mission that is selected at the start: `acceleration`, `skidpad` or `autocross`. In `manual`, `inspection` and `ebs_test`, the car stays in `OFF` until a person selects another one. Another name stops the launch |
 | `foxglove`, `foxglove_port` | `true`, `8765` | [The car network](#the-car-network) |
 
 **Why the default mission does not drive.** A forgotten argument must not start a wrong
-mission. With `manual`, each node runs and you can look at the data, but a go has no effect.
+mission. With `manual`, you can look at the data of each node but the planners, and a go has no
+effect.
 
 **One stack on each computer.** With two, the heartbeat of one `safety_node` hides that the
 other one tripped. So a second `car.launch.py` stops before it starts a node.
+
+### One planner for each mission
+
+| Planner | Mission | Why it is not the same node as the others |
+| --- | --- | --- |
+| `track_builder` | `autocross` | The track is 3.5 m wide |
+| `track_builder_acceleration` | `acceleration` | The track is 5.128 m wide, and no parameter changes while a node runs |
+| `skidpad_planner` | `skidpad` | It follows the figure eight of the rules |
+
+All three run in each mission, on the same topic. Each one reads `/lhr/mission/selected` and
+publishes nothing while another mission is selected. So two planners never send a path for one
+run. The other nodes are the same for each mission.
+
+- **At a change.** `mission_manager` sends the selection at 10 Hz, so the old planner stops
+  after 0.1 s at most. A path counts for `READY` only 1 s after the selection.
+- **With no mission.** No planner works, so `safety_node` reports `PATH_STALE` and sends no
+  heartbeat. After the selection, `READY` needs a path and 2 s of heartbeats.
+- **What stays from run to run.** The EKF goes on, and its origin stays where the launch
+  started. No node needs the origin at the start line: the mission manager and the
+  planners measure from the start pose. The cone map starts again at the reset, and again at
+  the selection. `safety_node` drops its trip at the reset, and centers its geofence where the
+  car arms.
 
 ### What is missing
 
@@ -139,6 +174,7 @@ These sources do not exist yet. The launch prints each one at the start:
 | --- | --- | --- |
 | Driver of the Mid-360 ([#358](https://github.com/LonghornRacingElectric/lhre/issues/358)) | `/lhr/lidar/points`, `/lhr/imu/data` | `OFF` |
 | `vehicle_interface` ([#429](https://github.com/LonghornRacingElectric/lhre/issues/429)) | `/lhr/sensor/wheel_speeds`, `/lhr/vehicle/steering_measured` | `OFF` |
+| The same, from the mission selector ([#653](https://github.com/LonghornRacingElectric/lhre/issues/653)) | `/lhr/mission/select` | One run with the mission of the launch argument. For the next one, use a shell |
 | The same | Nothing reads `/lhr/vehicle/cmd` and `/lhr/safety/heartbeat` | No actuator moves |
 | Driver of the ZED 2i ([#359](https://github.com/LonghornRacingElectric/lhre/issues/359)) and its position on the car ([#435](https://github.com/LonghornRacingElectric/lhre/issues/435)) | `/lhr/sensor/zed2i/left/*`, `/tf_static` | The sides of the cones come from the LiDAR |
 
@@ -147,12 +183,18 @@ is in `/lhr/safety/status`. It names one fault at a time, for example `IMU_STALE
 sensor sends. When you add a source, start it in `car.launch.py` and delete its line in
 `NO_SOURCE`.
 
+**The driver of the Mid-360 must send 10 scans each second** (`publish_freq: 10.0`), as in the
+gate. The detector looks for cones in each scan alone. At 20 scans each second, a scan has half
+of the points. In a simulation with this rate, the detector missed most of the cones in some
+laps, and the car drove slowly or did not get to `READY`.
+
 ### The values
 
 The nodes get the values of a [gate run](../../../testing/tools/gate/README.md). A parameter
 that is not in `car.launch.py` keeps the default of its node. `DIFFERENCES` in that file is the
 one place for each other value, with its reason. `test_car_launch.py` compares each parameter
-of each node with the gate, and fails for a difference that is not in the list.
+of each node with the gate, and fails for a difference that is not in the list. For this, it
+leaves out the planners that are quiet in the mission.
 
 ### When a node dies
 
@@ -221,8 +263,8 @@ So a display must also look at the age of the state, or at the heartbeat.
 
 ### Start after power on
 
-`lhr-car.service` starts the stack without a mission, so the car stays in `OFF`. The service does
-not start again after it fails. The unit expects the user `car` and the repository in `~/lhre`.
+`lhr-car.service` starts the stack without a mission, so the car stays in `OFF` until a person
+selects one. The service does not start again after it fails. The unit expects the user `car` and the repository in `~/lhre`.
 
 1. Build the workspace: `./scripts/build.sh`.
 2. Install the units ([install on a Jetson](#install-on-a-jetson)).
@@ -258,7 +300,7 @@ start of the sensors. A go counts 5 s after `READY`.
 ### Not decided yet
 
 - Who gives the go, and on which computer.
-- How a person selects the mission without a laptop
+- Where the mission selector is on the car, and which signal it gives. The same for the reset
   ([#653](https://github.com/LonghornRacingElectric/lhre/issues/653)).
 - If the car may drive without the camera.
 - The top speed of the first drives. Now it is the 5 m/s of the gate.

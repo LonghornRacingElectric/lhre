@@ -95,6 +95,7 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
   m.attr("HELD_S") = lhr_mission_manager::kHeldS;
   m.attr("STANDSTILL_S") = lhr_mission_manager::kStandstillS;
   m.attr("HEARTBEAT_GAP_S") = lhr_mission_manager::kHeartbeatGapS;
+  m.attr("PLANNER_CHANGE_S") = lhr_mission_manager::kPlannerChangeS;
 
   py::class_<MissionConfig>(m, "MissionConfig")
     .def(py::init(&make_config))
@@ -192,6 +193,8 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def_property_readonly(
       "autocross_lap", &MissionCore::autocross_lap, py::return_value_policy::reference_internal)
     .def_property_readonly("last_heartbeat", &MissionCore::last_heartbeat)
+    .def_property_readonly("mission", &MissionCore::mission)
+    .def("on_select", &MissionCore::on_select, py::arg("mission"), py::arg("now_ns"))
     .def("on_go", &MissionCore::on_go, py::arg("data"))
     .def("on_emergency", &MissionCore::on_emergency, py::arg("data"))
     .def("on_reset", &MissionCore::on_reset, py::arg("data"))

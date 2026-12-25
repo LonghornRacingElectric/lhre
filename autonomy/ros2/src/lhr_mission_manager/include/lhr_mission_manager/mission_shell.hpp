@@ -45,6 +45,7 @@ public:
   // The message handlers and the timer's tick. Public so the gtests drive
   // them directly instead of spinning; the subscriptions and the timer call
   // nothing else.
+  void on_select(const std_msgs::msg::String::ConstSharedPtr & msg);
   void on_go(const std_msgs::msg::Bool::ConstSharedPtr & msg);
   void on_emergency(const std_msgs::msg::Bool::ConstSharedPtr & msg);
   void on_reset(const std_msgs::msg::Bool::ConstSharedPtr & msg);
@@ -66,6 +67,7 @@ private:
   // Throttles the warnings on the steady clock, not on sim time.
   rclcpp::Clock steady_clock_{RCL_STEADY_TIME};
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr selected_pub_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr complete_pub_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr hold_brake_pub_;
   rclcpp::Publisher<std_msgs::msg::Float32>::SharedPtr state_num_pub_;

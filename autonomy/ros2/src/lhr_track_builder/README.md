@@ -10,6 +10,12 @@ cones is 0. This does not depend on
 the pairing strategy. The skidpad event uses the
 [C++ skidpad planner](../lhr_skidpad_planner/README.md).
 
+The parameter `mission` is empty by default, and the node then always works. With a
+name, it publishes nothing while `/lhr/mission/selected` has another one. On the car,
+[the planners of all missions run](../lhr_jetson/README.md#one-planner-for-each-mission),
+so only one of them can send a path. The node still stores the cones and the pose,
+because some sources send a latched cone map only once.
+
 ## Pairing
 
 The `pairing_strategy` parameter selects one of four algorithms. The
@@ -570,7 +576,7 @@ in the last bit. That can change only a threshold decision, never a midpoint.
     route behind the car, a route onto a boundary and a dead end near the car
 - `test_track_builder_shell` (gtest) covers the parameters (names, defaults,
   overrides and rejections), the message decoding and encoding, NaN cones, a
-  step of the system clock and the replay trace. Two tests cover the wiring:
+  step of the system clock, a node whose mission is not selected and the replay trace. Two tests cover the wiring:
   - `GivesEachParameterToTheCore` changes one core parameter at a time. The
     path must change as the core's path does.
   - `PublishesTheCenterlineFromTopicsOnTheTimer` sends a latched cone map,

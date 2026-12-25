@@ -23,11 +23,13 @@ from launch.actions import DeclareLaunchArgument
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
 from lhr_cpp import component
+from nav_msgs.msg import Path as PathMessage
 import pytest
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool, String, UInt32
+from visualization_msgs.msg import MarkerArray
 
 PACKAGE = Path(__file__).resolve().parents[1]
 CAR_LAUNCH = PACKAGE / 'launch' / 'car.launch.py'
@@ -71,6 +73,16 @@ def car_nodes(mission):
     return evaluate(CAR, CAR._stack, mission=mission)
 
 
+def car_nodes_as_gate(mission):
+    """
+    Return the nodes of the car that work in this mission, with their names in the gate.
+
+    The planners of the other missions run too, but they are quiet.
+    """
+    return {name.removesuffix(f'_{mission}'): node for name, node in car_nodes(mission).items()
+            if node[2].get('mission', mission) == mission}
+
+
 def gate_nodes(mission, monkeypatch):
     """Evaluate gazebo_demo.launch.py as run_gate.sh starts it, without the FMU."""
     share = Path(get_package_share_directory('lhr_gazebo'))
@@ -87,7 +99,7 @@ def gate_nodes(mission, monkeypatch):
 @pytest.mark.parametrize('mission', CAR.DRIVE)
 def test_each_difference_from_the_gate_has_a_reason(mission, monkeypatch):
     """Compare what each node gets, with its own defaults, so a default that moves counts too."""
-    car, gate = car_nodes(mission), gate_nodes(mission, monkeypatch)
+    car, gate = car_nodes_as_gate(mission), gate_nodes(mission, monkeypatch)
     assert len(car) == 7 and set(car) <= set(gate)
     found = set()
     for name, (package, executable, parameters) in car.items():
@@ -100,6 +112,21 @@ def test_each_difference_from_the_gate_has_a_reason(mission, monkeypatch):
         found |= {(name, key) for key in ours.keys() | theirs.keys()
                   if ours.get(key) != theirs.get(key)}
     assert found | {('*', 'use_sim_time')} == set(CAR.DIFFERENCES)
+
+
+def test_the_launch_argument_changes_only_the_first_selection():
+    """So a person can select each mission later, and get the same nodes."""
+    stacks = {mission: car_nodes(mission) for mission in CAR.STAY_OFF + CAR.DRIVE}
+    for mission, stack in stacks.items():
+        assert stack['mission_manager'][2].pop('mission') == mission
+    assert all(stack == stacks['manual'] for stack in stacks.values())
+
+
+def test_each_mission_that_drives_has_one_planner():
+    planners = [
+        parameters.get('mission') for package, _, parameters in car_nodes('manual').values()
+        if '/lhr/track/centerline' in component.start(package, parameters).publishers]
+    assert sorted(planners) == sorted(CAR.DRIVE)
 
 
 @pytest.mark.parametrize('mission', CAR.STAY_OFF + CAR.DRIVE)
@@ -129,6 +156,9 @@ class Watch:
         self.folder = folder
         self.processes = []
         self.heartbeats, self.states, self.faults, self.commands = [], [], [], []
+        self.brakes, self.selections = [], []
+        # Only track_builder sends the markers, and only skidpad_planner sends the status.
+        self.paths, self.track_builder, self.skidpad_planner = [], [], []
         self.steering = 0.0
         self.context = rclpy.Context()
         rclpy.init(context=self.context, domain_id=int(DOMAIN))
@@ -140,12 +170,22 @@ class Watch:
                 (String, '/lhr/mission/status', lambda m: self.note(self.states, m.data)),
                 (DiagnosticStatus, '/lhr/safety/status',
                  lambda m: self.note(self.faults, m.message)),
+                (Bool, '/lhr/mission/hold_brake', lambda m: self.note(self.brakes, m.data)),
+                (String, '/lhr/mission/selected', lambda m: self.note(self.selections, m.data)),
+                (PathMessage, '/lhr/track/centerline',
+                 lambda m: self.note(self.paths, len(m.poses))),
+                (MarkerArray, '/lhr/track/centerline_markers',
+                 lambda m: self.note(self.track_builder, None)),
+                (String, '/lhr/skidpad/status',
+                 lambda m: self.note(self.skidpad_planner, None)),
                 (AckermannDriveStamped, '/lhr/vehicle/cmd', self.command)):
             self.node.create_subscription(kind, topic, seen, 100)
         self.go = self.node.create_publisher(Bool, '/lhr/mission/go', 10)
         self.reset = self.node.create_publisher(Bool, '/lhr/mission/reset', 10)
+        self.selector = self.node.create_publisher(String, '/lhr/mission/select', 10)
         self.measured = self.node.create_publisher(
             JointState, '/lhr/vehicle/steering_measured', 10)
+        self.motor = None
 
     @staticmethod
     def note(log, value):
@@ -166,11 +206,16 @@ class Watch:
     def car(self, *arguments):
         return self.start('ros2', 'launch', str(CAR_LAUNCH), 'foxglove:=false', *arguments)
 
-    def fake_car(self):
+    def fake_car(self, course='acceleration'):
         """Start the sensors. The steering motor is exact: it is where the command wants it."""
-        self.start('ros2', 'launch', str(FAKE_CAR), ROS_DOMAIN_ID=DOMAIN)
-        self.node.create_timer(0.02, lambda: self.measured.publish(
+        self.start('ros2', 'launch', str(FAKE_CAR), f'course:={course}', ROS_DOMAIN_ID=DOMAIN)
+        self.motor = self.motor or self.node.create_timer(0.02, lambda: self.measured.publish(
             JointState(name=['steering'], position=[self.steering])))
+
+    def select(self, mission):
+        """Turn the selector away and to this mission."""
+        for position in ('', mission):
+            self.selector.publish(String(data=position))
 
     def spin(self, seconds):
         end = time.monotonic() + seconds
@@ -189,19 +234,23 @@ class Watch:
     def state(self):
         return self.states[-1][1] if self.states else None
 
-    def close(self):
+    @staticmethod
+    def stop(processes):
         for sent in (signal.SIGINT, signal.SIGKILL):
-            for process in self.processes:
+            for process in processes:
                 try:
                     os.killpg(process.pid, sent)
                 except ProcessLookupError:
                     continue
-            for process in self.processes:
+            for process in processes:
                 try:
                     process.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     # ros2 launch can hang when the SIGINT comes while a node starts.
                     pass
+
+    def close(self):
+        self.stop(self.processes)
         self.executor.shutdown()
         self.node.destroy_node()
         rclpy.shutdown(context=self.context)
@@ -237,21 +286,97 @@ def test_without_sensors_the_car_stays_off_and_says_why(watch):
         assert re.search(rf'NOTHING (SENDS|READS) {topic}:', text)
 
 
-def test_the_service_keeps_the_car_off_with_good_sensors(watch):
+def test_the_service_keeps_the_car_off_until_a_person_selects_a_mission(watch):
     """Run the command of the systemd unit, which is also the launch without a mission."""
     unit = UNIT.read_text()
     assert '\nWorkingDirectory=~\n' in unit and '\nRestart=no\n' in unit
     (watch.folder / 'lhre').symlink_to(REPO)
     log = watch.start(*shlex.split(re.search('^ExecStart=(.*)$', unit, re.MULTILINE)[1]))
     watch.fake_car()
-    # 3 s of heartbeats. READY needs 2 s of them.
-    watch.wait(lambda: len(watch.heartbeats) > 60, 60)
+    # The sensors are good. The path is missing, because no planner is for this mission.
+    watch.wait(lambda: watch.faults and watch.faults[-1][1] == 'PATH_STALE', 60)
     for _ in range(5):
         watch.spin(1)
         watch.go.publish(Bool(data=True))
     assert {state for _, state in watch.states} == {'OFF'}
-    assert {speed for _, speed in watch.commands} == {0.0}
+    assert {name for _, name in watch.selections} == {'manual'}
+    assert not watch.paths
     assert 'The car stays in OFF' in log.read_text()
+    watch.select('acceleration')
+    watch.wait(lambda: watch.state() == 'READY', 20)
+    # The goes from before do not count.
+    watch.spin(6)
+    assert watch.state() == 'READY'
+    assert {speed for _, speed in watch.commands} == {0.0}
+
+
+def test_two_missions_one_after_the_other_with_one_launch(watch):
+    """Autocross and then skidpad: another planner, another map topic and another finish."""
+    log = watch.car()
+
+    def run(mission, seconds):
+        """Drive the mission to its end. Return the time of the go and of the end."""
+        selected = time.monotonic()
+        watch.select(mission)
+        watch.wait(lambda: watch.state() == 'READY', 30)
+        assert time.monotonic() - selected < 10
+        watch.spin(5.5)
+        # The rules want straight wheels at the start (DD.3.1.2).
+        assert watch.commands[-1][1] == watch.steering == 0.0
+        go = time.monotonic()
+        watch.go.publish(Bool(data=True))
+        watch.wait(lambda: watch.state() == 'DRIVING', 5)
+        watch.wait(lambda: watch.state() != 'DRIVING', seconds)
+        assert watch.state() == 'FINISHED', watch.faults[-1][1]
+        assert watch.brakes[-1][1] is True
+        assert watch.selections[-1][1] == mission
+        return go, time.monotonic()
+
+    def count(log, start, end):
+        return sum(start < at < end for at, _ in log)
+
+    watch.fake_car('oval')
+    # The sensors are good before the crew selects.
+    watch.wait(lambda: watch.faults and watch.faults[-1][1] == 'PATH_STALE', 60)
+    start, end = run('autocross', 90)
+    # 5 Hz of one track_builder. The other one and skidpad_planner send nothing.
+    assert 4 < count(watch.paths, start, end) / (end - start) < 6
+    assert not watch.skidpad_planner
+    assert 'Autocross: crossed the finish' in log.read_text()
+
+    # A selection and a go do nothing in FINISHED. The brake stays on.
+    watch.select('skidpad')
+    watch.go.publish(Bool(data=True))
+    watch.spin(2)
+    assert watch.state() == 'FINISHED'
+    assert watch.selections[-1][1] == 'autocross'
+    assert {on for at, on in watch.brakes if at > end} == {True}
+
+    # A person at the car releases the brake. The crew then moves the car to the other course.
+    # No wheel turns, so the car thinks that it still stands about where it stopped.
+    watch.reset.publish(Bool(data=True))
+    watch.wait(lambda: watch.state() == 'OFF', 5)
+    off = time.monotonic()
+    watch.stop(watch.processes[1:])
+    watch.wait(lambda: watch.faults[-1][1] != 'PATH_STALE', 10)
+    watch.fake_car('skidpad')
+    watch.wait(lambda: watch.faults[-1][1] == 'PATH_STALE', 60)
+    watch.go.publish(Bool(data=True))
+    watch.spin(3)
+    # Without a new selection, nothing happens.
+    assert {state for at, state in watch.states if at > off} == {'OFF'}
+    assert {name for at, name in watch.selections if at > off} == {''}
+    assert {on for at, on in watch.brakes if at > off} == {False}
+    assert {speed for at, speed in watch.commands if at > off} == {0.0}
+    assert count(watch.paths, off + 1, time.monotonic()) == 0
+
+    start, end = run('skidpad', 150)
+    assert count(watch.skidpad_planner, start, end) / (end - start) > 15
+    assert count(watch.track_builder, off + 1, end) == 0
+    assert 'Skidpad: lap 4 done, left' in log.read_text()
+    # The same nodes drove both missions.
+    text = log.read_text()
+    assert 'process has died' not in text and 'process has finished' not in text
 
 
 def test_a_second_car_stack_does_not_start(watch):
@@ -293,9 +418,11 @@ def test_a_car_in_ready_does_not_start_after_a_node_dies(watch, executable, faul
     # A reset does not make the car READY again, and a go does not start it.
     watch.reset.publish(Bool(data=True))
     watch.wait(lambda: watch.state() == 'OFF', 5)
+    watch.select('acceleration')
     for _ in range(8):
         watch.go.publish(Bool(data=True))
         watch.spin(1)
+    assert watch.selections[-1][1] == 'acceleration'
     after = [state for at, state in watch.states if at > killed]
     after = after[after.index('EMERGENCY'):]
     assert set(after) == {'EMERGENCY', 'OFF'} and after[-1] == 'OFF'

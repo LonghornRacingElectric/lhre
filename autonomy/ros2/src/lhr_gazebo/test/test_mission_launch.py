@@ -11,8 +11,8 @@ from lhr_cpp import component
 import pytest
 
 
-def _mission(monkeypatch, **overrides):
-    """Return the launch context and the one mission_manager node."""
+def _launch(monkeypatch, **overrides):
+    """Return the launch context and the nodes."""
     path = Path(__file__).parents[1] / 'launch/gazebo_demo.launch.py'
     spec = importlib.util.spec_from_file_location('gazebo_mission', path)
     module = importlib.util.module_from_spec(spec)
@@ -26,8 +26,13 @@ def _mission(monkeypatch, **overrides):
             action.execute(context)
     assert set(overrides) <= set(context.launch_configurations)
     context.launch_configurations.update(overrides)
-    (node,) = [a for a in module._launch_setup(context)
-               if isinstance(a, Node) and a.node_package == 'lhr_mission_manager']
+    return context, [a for a in module._launch_setup(context) if isinstance(a, Node)]
+
+
+def _mission(monkeypatch, **overrides):
+    """Return the launch context and the one mission_manager node."""
+    context, nodes = _launch(monkeypatch, **overrides)
+    (node,) = [node for node in nodes if node.node_package == 'lhr_mission_manager']
     return context, node
 
 
@@ -79,3 +84,18 @@ def test_a_run_ends_after_one_lap_by_default(monkeypatch, perception):
     assert started.parameters['autocross_finish_m'] == 10.0
     assert '/lhr/vehicle/odom' in started.subscriptions
     assert '/lhr/metrics/lap_complete' not in started.subscriptions
+
+
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+@pytest.mark.parametrize('mission', ['acceleration', 'autocross', 'skidpad'])
+def test_the_one_planner_works_only_in_the_mission_of_the_launch(monkeypatch, perception, mission):
+    course = 'oval' if mission == 'autocross' else mission
+    context, nodes = _launch(
+        monkeypatch, perception=perception, mission=mission, track_style=course)
+    (planner,) = [node for node in nodes
+                  if node.node_executable in ('track_builder_cpp', 'skidpad_planner_cpp')]
+    (params,) = evaluate_parameters(context, planner._Node__parameters)
+    started = component.start(planner.node_package, params)
+    assert started.parameters['mission'] == mission
+    assert '/lhr/mission/selected' in started.subscriptions
+    assert '/lhr/track/centerline' in started.publishers

@@ -39,7 +39,9 @@
   <test_depend>lhr_sim_kinematic</test_depend>
   <test_depend>lhr_trackgen</test_depend>
   <test_depend>lhr_vehicle</test_depend>
+  <test_depend>nav_msgs</test_depend>
   <test_depend>sensor_msgs</test_depend>
+  <test_depend>visualization_msgs</test_depend>
 
   <export>
     <build_type>ament_python</build_type>

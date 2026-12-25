@@ -3,7 +3,8 @@
 import math
 
 from lhr_mission_manager_core import (
-    ACCEL_FINISH_M, FINISH_STILL_S, HELD_MPS, HELD_S, MissionConfig, MissionCore)
+    ACCEL_FINISH_M, FINISH_STILL_S, HELD_MPS, HELD_S, MissionConfig, MissionCore,
+    PLANNER_CHANGE_S)
 import pytest
 
 S = 1_000_000_000
@@ -188,7 +189,7 @@ def test_acceleration_starts_from_the_first_finite_pose():
     assert mm.complete
 
 
-def test_acceleration_finish_stays_put_after_an_emergency_restart():
+def test_acceleration_after_a_trip_has_its_finish_from_the_new_start():
     mm = make('acceleration')
     _odom(mm, -2.0, 0.0)
     _drive(mm)
@@ -198,13 +199,16 @@ def test_acceleration_finish_stays_put_after_an_emergency_restart():
     mm.on_reset(True)
     mm.tick(0)
     assert mm.state == 'OFF'
-    _drive(mm)  # re-armed with the car stopped mid-course
-    _odom(mm, -2.0 + ACCEL_FINISH_M - 0.1, 0.0, speed=10.0)
+    # The crew takes the car back to the start. The odometry drifts on the way.
+    _odom(mm, 1.0, 0.5)
+    mm.on_select('acceleration', -int(PLANNER_CHANGE_S * S))
+    _drive(mm)
+    _odom(mm, 1.0 + ACCEL_FINISH_M - 0.1, 0.5, speed=10.0)
     mm.tick(0)
     assert not mm.complete
-    _odom(mm, -2.0 + ACCEL_FINISH_M + 0.1, 0.0, speed=10.0)
+    _odom(mm, 1.0 + ACCEL_FINISH_M + 0.1, 0.5, speed=10.0)
     mm.tick(0)
-    assert mm.complete  # the physical finish, not 75 m past x = 40
+    assert mm.complete
 
 
 def test_reset_clears_completion():
@@ -240,9 +244,9 @@ def _finished():
     return mm, end
 
 
-def test_only_an_emergency_leaves_finished():
+def test_finished_waits_for_an_emergency_or_a_reset():
     mm, end = _finished()
-    mm.on_reset(True)
+    mm.on_select('skidpad', end)
     mm.on_go(True)
     tick = mm.tick(end + 600 * S)
     assert (tick.state, tick.complete, tick.hold_brake) == ('FINISHED', True, True)
@@ -254,6 +258,11 @@ def test_only_an_emergency_leaves_finished():
     mm.on_reset(True)
     tick = mm.tick(end + 701 * S)
     assert (tick.state, tick.complete, tick.hold_brake) == ('OFF', False, False)
+    mm, end = _finished()
+    mm.on_reset(True)
+    tick = mm.tick(end + 600 * S)
+    assert (tick.state, tick.complete, tick.hold_brake) == ('OFF', False, False)
+    assert mm.mission == ''
 
 
 def test_the_brake_comes_on_before_finished():
