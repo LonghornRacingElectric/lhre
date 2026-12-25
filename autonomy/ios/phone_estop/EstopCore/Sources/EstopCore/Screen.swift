@@ -78,7 +78,8 @@ public struct Screen: Equatable, Sendable {
 
     init(_ logic: PhoneLogic, sendError: String?, sentSincePress: Bool,
          link numbers: LinkNumbers?, at now: Nanoseconds) {
-        let isLive = logic.isLive(at: now)
+        // Every part of the screen reads this one, so that the parts agree.
+        let isLive = logic.showsLink(at: now)
         let status = logic.status
         let error = sendError.map { $0 + "." }
         stopReady = isLive
@@ -111,7 +112,8 @@ public struct Screen: Equatable, Sendable {
         if let status, isLive, look != .emergency { fault = Self.fault(status.fault) }
         if let status, isLive { link = Self.link(status, numbers) }
         banner = logic.notice.flatMap(Self.banner)
-        action = Self.action(logic, look: look, sendError: sendError, sentSincePress: sentSincePress, now)
+        action = Self.action(logic, look: look, isLive: isLive, sendError: sendError,
+                             sentSincePress: sentSincePress, now)
         if case .arm = action { hint = status.flatMap(Self.hint) }
 
         // Whether a press now can arrive, or what BEVO said about the last one.
@@ -288,13 +290,15 @@ public struct Screen: Equatable, Sendable {
     static let warning = Message(title: "Stop the car another way.", detail: "The car may still move.",
                                  isLoud: true)
 
-    private static func action(_ logic: PhoneLogic, look: Look, sendError: String?,
+    private static func action(_ logic: PhoneLogic, look: Look, isLive: Bool, sendError: String?,
                                sentSincePress: Bool, _ now: Nanoseconds) -> Action {
         // BEVO cannot confirm a Stop that did not leave the phone, so do not wait for it.
-        if logic.stopFails(at: now) || (logic.mode == .stopping && !sentSincePress) {
+        // Without a link, the note for that warns too.
+        if (isLive || logic.mode == .stopping) && logic.stopFails(at: now)
+            || (logic.mode == .stopping && !sentSincePress) {
             return .note(warning)
         }
-        guard let status = logic.status, logic.isLive(at: now) else {
+        guard let status = logic.status, isLive else {
             return .note(noLinkNote(logic, sendError: sendError, now))
         }
         if logic.mode == .stopping { return .note(repeats) }
@@ -463,9 +467,9 @@ public struct Screen: Equatable, Sendable {
     }
 
     /// Whole seconds, then minutes, both rounded up. An old state must not look newer
-    /// than it is.
+    /// than it is. At least 1 s, so that the line stays the same while a link comes and goes.
     static func duration(_ time: Nanoseconds) -> String {
-        let seconds = wholeSeconds(time)
+        let seconds = max(1, wholeSeconds(time))
         // A line break inside the time would be hard to read.
         return seconds < 120 ? "\(seconds)\u{A0}s" : "\((seconds + 59) / 60)\u{A0}min"
     }

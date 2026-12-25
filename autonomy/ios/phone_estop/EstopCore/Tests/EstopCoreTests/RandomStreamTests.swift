@@ -21,7 +21,8 @@ struct RandomStreamTests {
                      "go confirmed", "refused", "no answer", "old status", "status not for it",
                      "arm on an old screen", "go on an old screen", "block while holding",
                      "block while stopping", "stop while holding", "hold ended by BEVO",
-                     "the car may move", "a Stop fails", "go too early", "READY starts again"] {
+                     "the car may move", "a Stop fails", "go too early", "READY starts again",
+                     "the link comes back", "the screen waits", "a Stop ends the wait"] {
             #expect(count[what, default: 0] >= 100, "\(what): \(count[what, default: 0])")
         }
     }
@@ -162,6 +163,10 @@ private struct Monitor {
     private var stopSeen: Nanoseconds?
     /// The arrival of each READY in a row, with no lost link between them.
     private var ready: [Nanoseconds] = []
+    /// When the last break ended, if the screen must still wait for it.
+    private var backAt: Nanoseconds?
+    /// An answer was on the screen since the start or the last answer to a Stop.
+    private var shown = false
     /// The press that waits for an answer.
     private var press: (kind: Kind, epoch: UInt32, seq: UInt32, at: Nanoseconds, packets: Int)?
     private var action: UInt32 = 0
@@ -208,6 +213,10 @@ private struct Monitor {
             count["old status", default: 0] += 1
             return
         }
+        if shown, !isLive(at: now) {
+            count["the link comes back", default: 0] += 1
+            backAt = now
+        }
         if status.mission != .ready || !isLive(at: now) {
             if !ready.isEmpty { count["READY starts again", default: 0] += 1 }
             ready = []
@@ -221,7 +230,12 @@ private struct Monitor {
             switch press.kind {
             case .stop where status.state == .stopped:
                 count["stop confirmed", default: 0] += 1
+                if backAt.map({ now - $0 < .ms(1000) }) ?? false {
+                    count["a Stop ends the wait", default: 0] += 1
+                }
                 self.press = nil
+                backAt = nil
+                shown = false
             case .arm where status.refusal != .none, .go where status.refusal != .none:
                 count["refused", default: 0] += 1
                 self.press = nil
@@ -241,6 +255,7 @@ private struct Monitor {
             holds = false
             press = nil
         }
+        if isLive(at: now) { shown = true }
     }
 
     mutating func sent(_ packet: PhonePacket, at now: Nanoseconds, due: Nanoseconds) {
@@ -269,6 +284,10 @@ private struct Monitor {
     mutating func check(_ phone: PhoneLogic, at now: Nanoseconds) {
         rule(phone.status == newest, "an old status replaced a newer one")
         rule(phone.isLive(at: now) == isLive(at: now), "the screen shows an old status as current")
+        let waits = press?.kind != .stop && backAt.map { now - $0 < .ms(1000) } ?? false
+        rule(phone.showsLink(at: now) == (isLive(at: now) && !waits),
+             "the screen must wait for 1 s after a break: \(waits)")
+        if waits, isLive(at: now) { count["the screen waits", default: 0] += 1 }
         rule(phone.due - now <= .ms(50), "silent for more than 50 ms")
         rule(phone.carMayMove == carMayMove, "a wrong STOPPED")
         var fails = isLive(at: now) && carMayMove && now - stopSeen! >= .ms(1000)

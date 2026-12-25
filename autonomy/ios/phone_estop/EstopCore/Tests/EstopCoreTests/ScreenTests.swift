@@ -79,6 +79,133 @@ struct ScreenTests {
         #expect(pair.screen().line == "Last seen armed, 100\u{A0}s ago.")
     }
 
+    // MARK: - A link that comes back
+
+    /// On a bad link, the screen would change several times in each second.
+    @Test func afterABreakTheStateWaitsForOneSecond() {
+        pair.arm()
+        #expect(pair.screen(after: 300).title == "Armed")
+        #expect(pair.screen(after: 301).title == "No link", "the bad news does not wait")
+        pair.breakLink()
+        #expect(pair.phone.isLive(at: pair.now) && pair.screen().title == "No link")
+        pair.run(950)
+        #expect(pair.screen(after: 49).title == "No link")
+        #expect(pair.screen(after: 50).title == "Armed")
+        pair.run(2000)
+        #expect(pair.screen(after: 300).title == "Armed" && pair.screen(after: 301).title == "No link")
+    }
+
+    @Test func aNewBreakStartsTheSecondAgain() {
+        pair.run(200)
+        pair.breakLink()
+        for _ in 0..<5 {
+            pair.run(400)
+            #expect(pair.screen().title == "No link")
+            pair.breakLink(350)
+        }
+        // A hole that is shorter than the age limit is no break.
+        pair.isLinked = false
+        pair.run(200)
+        pair.isLinked = true
+        pair.run(750)
+        #expect(pair.screen().title == "No link")
+        pair.run(50)
+        #expect(pair.screen().title == "Stop is on")
+    }
+
+    /// The first answer shows at once, also after a long wait and also if it is a slow one.
+    @Test(arguments: [false, true])
+    func theFirstLinkDoesNotWait(isSlow: Bool) throws {
+        pair.isLinked = false
+        pair.run(5000)
+        if isSlow {
+            let reply = pair.bevo.answer(try pair.phone.nextPacket(at: pair.now))!
+            pair.phone.receive(reply.bytes, at: pair.now + .ms(400))
+            pair.ms += 400
+            #expect(pair.screen().title == "No link")
+        }
+        pair.isLinked = true
+        pair.exchange()
+        #expect(pair.screen().title == "Stop is on" && pair.screen().stopReady)
+    }
+
+    /// In this second, no part of the screen says that there is a link, and the words are the
+    /// ones of the break. So nothing changes on the screen while the link comes and goes.
+    @Test(arguments: [CarState.stopped, .armed, .go], Mission.allCases)
+    func theWholeScreenWaitsTogether(state: CarState, mission: Mission) {
+        pair.run(200)
+        if state != .stopped { pair.bevo.hold(state, by: "sam") }
+        pair.bevo.mission = mission
+        pair.bevo.fault = 3
+        pair.run(200)
+        let live = pair.screen()
+        #expect(live.look != .noLink && live.stopReady && !live.link.isEmpty)
+        let inTheBreak = pair.screen(after: 350)
+        pair.breakLink()
+        for _ in 0..<20 {
+            #expect(pair.screen() == inTheBreak)
+            pair.run(50)
+        }
+        let screen = inTheBreak
+        #expect(screen.look == .noLink && !screen.stopReady && screen.stopNoteIsBad)
+        #expect(screen.stopNote == "May not reach Orion" && screen.line.hasPrefix("Last seen "))
+        #expect(screen.values.map(\.text) == ["Unknown", "Unknown"])
+        #expect(screen.fault == nil && screen.link.isEmpty && screen.hint == nil && !screen.isArmed)
+        #expect(screen.note != nil, "there is no slider and no Go")
+        // A car that can move is loud, so the wait hides no danger.
+        #expect(screen.note?.isLoud == (state != .stopped || mission == .driving))
+        #expect(pair.screen().title == live.title && pair.screen().action != screen.action)
+    }
+
+    /// The phone does its work in this second. Only the screen waits.
+    @Test func thePhoneHoldsTheCarWhileTheScreenWaits() {
+        pair.go()
+        pair.breakLink()
+        #expect(pair.run(500).allSatisfy { $0.kind == .heartbeat })
+        #expect(pair.screen().title == "No link" && pair.screen().holdsCar && pair.screen().isArmed)
+        pair.bevo.stopCar(.linkLost, by: "ana")
+        #expect(pair.run(50).allSatisfy { $0.kind == .heartbeat })
+        #expect(pair.exchange().kind == .hello)
+        #expect(pair.screen().title == "No link")
+        #expect(pair.screen().line == "Last seen with Stop on, 1\u{A0}s ago.")
+    }
+
+    /// A press of STOP shows at once, and so does its answer.
+    @Test func aStopDoesNotWait() {
+        pair.go()
+        pair.breakLink()
+        pair.run(300)
+        #expect(pair.screen().title == "No link")
+        pair.phone.pressStop(at: pair.now)
+        #expect(pair.screen().title == "Stop sent" && pair.screen().note == Screen.Message(
+            "Watch the car.", "This phone repeats STOP until Orion answers."))
+        #expect(pair.exchange().kind == .stop)
+        #expect(pair.screen().title == "Stopped" && pair.screen().stopNote == "Stop received")
+        #expect(pair.screen().action == .arm(epoch: pair.bevo.epoch) && pair.screen().stopReady)
+    }
+
+    /// The answer can end a break, and it can be too old for the screen.
+    @Test(arguments: [false, true])
+    func theAnswerToAStopEndsTheWait(isSlow: Bool) throws {
+        pair.go()
+        pair.isLinked = false
+        pair.run(1000)
+        pair.phone.pressStop(at: pair.now)
+        pair.run(500)
+        if isSlow {
+            let reply = pair.bevo.answer(try pair.phone.nextPacket(at: pair.now))!
+            pair.phone.receive(reply.bytes, at: pair.now + .ms(400))
+            pair.ms += 400
+            #expect(pair.phone.mode == .idle && pair.screen().title == "No link")
+        }
+        pair.isLinked = true
+        pair.exchange()
+        #expect(pair.screen().title == "Stopped" && pair.screen().stopNote == "Stop received")
+        // The next break is a new one.
+        pair.breakLink()
+        #expect(pair.screen().title == "No link")
+    }
+
     // MARK: - BEVO has stopped the feed
 
     static let feedIsOver = Screen.Message(

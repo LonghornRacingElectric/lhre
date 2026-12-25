@@ -54,6 +54,9 @@ public struct PhoneLogic {
     /// How long the car must be READY before the screen offers Go (DD.3.2). A status does
     /// not carry the time of BEVO. If BEVO uses a longer `ready_ms`, change this also.
     public static let readyTime = Nanoseconds.ms(5000)
+    /// How long the link must be live again before the screen shows it. On a bad link, the
+    /// screen would change several times in each second, and nobody could read it.
+    public static let backTime = Nanoseconds.ms(1000)
     /// The time that a Stop has to show its effect, before the screen warns.
     static let stopPatience = Nanoseconds.ms(1000)
     /// Send times that the phone remembers, about 50 s.
@@ -75,6 +78,7 @@ public struct PhoneLogic {
     private let phoneID: UInt64
     private let start: Nanoseconds
     private let readyTime: Nanoseconds
+    private let backTime: Nanoseconds
     private var seq: UInt32 = 0
     private var action: UInt32 = 0
     private var pressEpoch: UInt32 = 0
@@ -86,6 +90,10 @@ public struct PhoneLogic {
     /// When the newest status arrived, and when the packet that it answers left.
     private var statusArrival: Nanoseconds?
     private var statusAsked: Nanoseconds?
+    /// When the link was live again after a break. Only the screen reads this.
+    private var backSince: Nanoseconds?
+    /// The link was live before, so a new status after a break is a link that comes back.
+    private var hadLink = false
     /// The last mission that the car reported. BEVO refuses an ARM for a car that drove
     /// and then became silent. Only the screen reads this, to say why.
     private(set) var lastMission = Mission.unknown
@@ -96,14 +104,15 @@ public struct PhoneLogic {
     private var noticeEpoch: UInt32?
 
     /// `session` must be random and new at each start of the app. Only a test changes
-    /// `readyTime`.
+    /// `readyTime` and `backTime`.
     public init(signer: any PacketSigner, session: UInt32, now: Nanoseconds,
-                readyTime: Nanoseconds = Self.readyTime) {
+                readyTime: Nanoseconds = Self.readyTime, backTime: Nanoseconds = Self.backTime) {
         self.signer = signer
         self.session = session
         phoneID = signer.phoneID
         start = now
         self.readyTime = readyTime
+        self.backTime = backTime
         due = now
         pressTime = now
     }
@@ -226,10 +235,13 @@ public struct PhoneLogic {
             // Also after a lost link: the car can enter READY again in that time.
             readySince = now
         }
+        // Only a new status ends a break, so this is the one place that can see it.
+        if hadLink, !isLive(at: now) { backSince = now }
         status = new
         statusArrival = now
         statusAsked = asked
         follow(new, at: now)
+        if isLive(at: now) { hadLink = true }
         if let noticeEpoch, noticeEpoch != new.epoch { notice = nil }
     }
 
@@ -240,6 +252,7 @@ public struct PhoneLogic {
         switch mode {
         case .stopping where answersPress && status.state == .stopped:
             confirm(.idle, at: now)
+            (hadLink, backSince) = (false, nil)  // the operator waits for this answer
             show(.stopConfirmed(afterMs: (now - pressTime).inMs), only: status.epoch)
         case .arming where answersPress, .going where answersPress:
             if status.refusal != .none {
@@ -279,10 +292,21 @@ public struct PhoneLogic {
         statusAsked.map { now - $0 }
     }
 
-    /// Whether the screen may show the status as current.
+    /// Whether the status is new enough to be current.
     public func isLive(at now: Nanoseconds) -> Bool {
         guard let status, let statusAsked else { return false }
         return now - statusAsked <= .ms(status.maxAgeMs)
+    }
+
+    /// Whether the screen shows the status as current.
+    ///
+    /// The end of the link shows at once. After that, the link must be live for `backTime`
+    /// without a break. The first link does not wait, and a Stop and its answer also not.
+    /// This is a rule of the screen only. What the phone sends does not depend on it.
+    public func showsLink(at now: Nanoseconds) -> Bool {
+        guard isLive(at: now) else { return false }
+        guard mode != .stopping, let backSince else { return true }
+        return now - backSince >= backTime
     }
 
     /// Whether BEVO cannot feed for this phone any more, without a word from BEVO.

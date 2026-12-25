@@ -49,7 +49,7 @@ symbol.
 | `Stop is on` | BEVO stopped the car, but the car does not report its mission or its relay. Look at the car. Orion always shows this until BEVO can read these values |
 | `Stop sent` | The app repeats Stop. BEVO did not confirm it yet |
 | `Not sent` | No Stop left the phone. The next line says why, for example that the phone has no key |
-| `No link` | The last answer is too old. The next line says what the app last saw, and when. The mission and the relay are Unknown |
+| `No link` | The last answer is too old, or the link came back less than 1 s ago. The next line says what the app last saw, and when. The mission and the relay are Unknown |
 | `Stop the car another way.` | A Stop shows no effect after 1 s, it did not leave the phone, or the link broke while the car could move |
 | `Press STOP too.` | The link broke while the car was armed or in Go. The app repeats a Stop until BEVO answers, so it can still arrive |
 | `Orion should stop by itself, but this phone cannot see it.` | This phone had control, and BEVO cannot have a new proof from it. It does not say that the car stopped |
@@ -65,13 +65,24 @@ symbol.
 | `You cannot arm yet.` | The next line gives the reason. A new link must be steady for 2 s, also after a clock error of BEVO. Or the car drove at its last report and then became silent. Then BEVO refuses an Arm until the car reports another mission. Or the mission is Finished. BEVO accepts an Arm then, but the car cannot start again before a restart of the mission software |
 | `Orion did not answer.` | An Arm or a Go got no answer in 2 s. BEVO can have it, so look at the car |
 
+`No link` comes at once, and it goes only when BEVO answered for 1 s without a break.
+A break in that second starts it again. Without this rule, the screen changes several
+times in each second on a bad link, and nobody can read it. In a replay of the log of
+one bad link, it changed 764 times in 4 min 40 s without the rule and 51 times with it.
+
+- The whole screen waits together, also the line below STOP and the control.
+- Only the screen waits. The phone sends the same packets, and it keeps or ends its
+  control as before.
+- STOP does not wait. It works in that second, and the answer to it shows at once.
+- The first answer after the start of the app shows at once.
+
 The line below STOP says whether STOP can arrive, or what BEVO said about it:
 
 | The line below STOP | What it means |
 | --- | --- |
 | `Connected to Orion` | BEVO answers this phone now |
 | `Stop received` | BEVO answered this Stop. It does not say that the car stands still |
-| `Not confirmed`, `May not reach Orion` | BEVO did not answer this Stop, or it does not answer now |
+| `Not confirmed`, `May not reach Orion` | BEVO did not answer this Stop, or the screen says `No link` |
 | `This phone cannot send a STOP`, `STOP did not leave this phone` | The phone cannot send. The screen says why |
 
 ## Behavior of the phone

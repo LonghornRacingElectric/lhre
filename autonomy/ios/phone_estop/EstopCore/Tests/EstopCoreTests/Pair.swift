@@ -30,6 +30,15 @@ final class Pair {
         return packets
     }
 
+    /// Lose the answers for this time, then get the first one again.
+    func breakLink(_ duration: Int = 400) {
+        isLinked = false
+        run(duration)
+        precondition(!phone.isLive(at: now))
+        isLinked = true
+        exchange()
+    }
+
     @discardableResult
     func slideArm() -> Bool {
         phone.slideArm(shownEpoch: phone.status?.epoch ?? 0, at: now)

@@ -781,6 +781,10 @@ time since the phone sent that packet.
 If the car was in `ARMED` or `GO` at that time, also show `Stop the car another way.
 Press STOP too.` The phone repeats a Stop until BEVO answers, so it can still arrive.
 
+After a break, the app may show `No link` for 1 s longer, so that a person can read the
+screen on a bad link. It must never show `No link` later than the table says. An answer
+to a Stop must not wait.
+
 When the link returns, the status shows `STOPPED`, `LINK_LOST`. The operator
 must arm again **(a)**. For `RELEASED`, do not say that the link was lost. Say that
 the phone gave up control. On the other phones, show its name.

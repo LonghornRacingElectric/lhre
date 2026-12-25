@@ -70,7 +70,8 @@ struct ReferenceTests {
             let trace = try decoder.decode([Call].self, from: line)
             var phone = PhoneLogic(signer: ReferenceID(phoneID: UInt64(trace[0].data!, radix: 16)!),
                                    session: trace[0].session!, now: trace[0].t,
-                                   readyTime: .ms(trace[0].readyMs!))
+                                   readyTime: .ms(trace[0].readyMs!),
+                                   backTime: 0)  // phone.py has no screen that flickers
             #expect(PhoneLogic.readyTime == .ms(trace[0].defaultReadyMs!))
             for (index, call) in trace.enumerated().dropFirst() {
                 let at = "trace \(number), call \(index): \(call)"
