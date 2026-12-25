@@ -2,10 +2,14 @@
 
 import csv
 import importlib.util
+import math
 from pathlib import Path
 import sys
 from types import SimpleNamespace as NS
 
+from lhr_metrics.course import CourseEnvelope
+from lhr_metrics.reference import world_centerline
+from lhr_vehicle import load_vehicle
 import pytest
 
 TOOLS = Path(__file__).parents[4] / 'testing/tools/fault_injection'
@@ -41,7 +45,7 @@ def test_analysis_records_at_speed_against_the_runs_tier(tmp_path, monkeypatch):
     """The same fault speed passes the 5 m/s tier and fails the 8 m/s one."""
     out = tmp_path / 'results.csv'
     monkeypatch.setattr(analyze, 'read', lambda bag: {})
-    monkeypatch.setattr(analyze, 'score', lambda data, case, fence, launch_args: {
+    monkeypatch.setattr(analyze, 'score', lambda data, case, fence, launch_args, course: {
         'case': case, 'result': 'caught', 'expected': 'ODOM_STALE',
         'tripped': 'ODOM_STALE', 'v_at_fault': '5.30'})
     for run_id, v_max in (('ekf_kill_v5_r1', '5'), ('ekf_kill_v8_r1', '8')):
@@ -59,7 +63,7 @@ def test_geofence_is_not_scored_against_its_tier(tmp_path, monkeypatch):
     """It trips where the car crosses the fence, so the summary must not call it slow."""
     out = tmp_path / 'results.csv'
     monkeypatch.setattr(analyze, 'read', lambda bag: {})
-    monkeypatch.setattr(analyze, 'score', lambda data, case, fence, launch_args: {
+    monkeypatch.setattr(analyze, 'score', lambda data, case, fence, launch_args, course: {
         'case': case, 'result': 'caught', 'expected': 'GEOFENCE',
         'tripped': 'GEOFENCE', 'v_at_fault': '6.18'})
     monkeypatch.setattr(sys, 'argv', [
@@ -72,8 +76,9 @@ def test_geofence_is_not_scored_against_its_tier(tmp_path, monkeypatch):
     assert row['at_speed'] == ''
 
 
-def _odom(x, v):
-    return NS(pose=NS(pose=NS(position=NS(x=x, y=0.0))),
+def _odom(x, v, y=0.0, yaw=0.0):
+    return NS(pose=NS(pose=NS(position=NS(x=x, y=y), orientation=NS(
+                  x=0.0, y=0.0, z=math.sin(yaw / 2), w=math.cos(yaw / 2)))),
               twist=NS(twist=NS(linear=NS(x=v, y=0.0))))
 
 
@@ -162,12 +167,20 @@ def _lidar_drop():
     }
 
 
+def _straight():
+    """Return a course 4 m wide along +x, with one cone at its left edge."""
+    left, right = ([(x, y) for x in (-10., 1000.)] for y in (2., -2.))
+    return CourseEnvelope(left, right, [('cone_blue_0', 24., 2., 0., 'blue')],
+                          load_vehicle(), closed=False)
+
+
 def _lidar_drop_run(tmp_path, monkeypatch, args, extra):
     """Score that run with these launch settings."""
     launch_args = tmp_path / 'launch-args.txt'
     launch_args.write_text(''.join(f'{arg}\n' for arg in args))
     out = tmp_path / 'results.csv'
     monkeypatch.setattr(analyze, 'read', lambda bag: _lidar_drop())
+    monkeypatch.setattr(analyze, 'load_course', lambda track, seed, launch_args: _straight())
     monkeypatch.setattr(sys, 'argv', [
         'analyze_run.py', str(tmp_path / 'bag'), '--id', 'lidar_drop_v5_r1',
         '--case', 'lidar_drop', '--v-max', '5', '--csv', str(out),
@@ -199,6 +212,64 @@ def test_only_default_settings_can_pass(tmp_path, monkeypatch, args, extra, over
     assert row['passed'] == str(not overrides)
 
 
+@pytest.mark.parametrize(('stop', 'off_course', 'cones_hit'), [
+    ((24., 0., 0.), 'False', '0'),
+    ((24., 1.5, 0.), 'True', '1'),    # the left wheels are over the line, on the cone
+    ((21., -1.5, 0.), 'True', '0'),   # over the other line, where no cone stands
+    ((24., 0., 1.57), 'True', '1'),   # across the course: the heading counts too
+])
+def test_the_car_must_stop_on_the_course(stop, off_course, cones_hit):
+    """A stop can be short enough and still end next to the course (#606, #619)."""
+    x, y, yaw = stop
+    data = _lidar_drop()
+    data['/lhr/vehicle/odom_truth'][-2:] = [(t, _odom(x, 0., y, yaw)) for t in (6., 7.)]
+    row = analyze.score(data, 'lidar_drop', 20., course=_straight())
+    assert row['within_pdr'] == 'True'
+    assert (row['off_course'], row['cones_hit']) == (off_course, cones_hit)
+
+
+def test_only_the_drive_after_the_fault_is_scored_against_the_course():
+    data = _lidar_drop()
+    data['/lhr/vehicle/odom_truth'][0] = (1., _odom(0., 5., y=5.))
+    row = analyze.score(data, 'lidar_drop', 20., course=_straight())
+    assert (row['off_course'], row['cones_hit']) == ('False', '0')
+
+
+def test_a_run_without_its_world_shows_nothing_about_the_course():
+    row = analyze.score(_lidar_drop(), 'lidar_drop', 20., course=None)
+    assert row['result'] == 'caught'
+    assert 'off_course' not in row and 'cones_hit' not in row
+
+
+def test_the_course_comes_from_the_world_of_the_run(tmp_path):
+    line = world_centerline(analyze.WORLDS / 'oval_seed1.sdf')
+    # Along the line of the committed oval, and then 3 m to the side of it.
+    poses = [(*a, math.atan2(b[1] - a[1], b[0] - a[0])) for a, b in zip(line, line[1:])]
+    for side, off_course in ((0., 'False'), (3., 'True')):
+        truth = [(float(i), _odom(x - side * math.sin(yaw), 5., y + side * math.cos(yaw), yaw))
+                 for i, (x, y, yaw) in enumerate(poses)]
+        course = analyze.load_course('oval', '1')
+        assert analyze.stop_on_course(truth, 0., course)['off_course'] == off_course
+    assert analyze.load_course('oval', '99') is None
+    assert analyze.load_course('', '') is None
+    # The runner names the world that it generated for the run. The last one counts.
+    named = [f'world:={tmp_path / "no.sdf"}', f'world:={analyze.WORLDS / "autocross_seed2.sdf"}']
+    generated = analyze.load_course('autocross', '99', named)
+    assert generated.sha256 == analyze.load_course('autocross', '2').sha256
+    assert analyze.load_course('oval', '1', named[:1]) is None
+
+
+@pytest.mark.parametrize(('track', 'on', 'off'), [
+    ('skidpad', (0., -13., math.pi / 2), (0., -13., 0.)),
+    ('acceleration', (20., 0., 0.), (20., 2.5, 0.)),
+])
+def test_each_committed_kind_of_course_can_be_scored(track, on, off):
+    for (x, y, yaw), off_course in ((on, 'False'), (off, 'True')):
+        course = analyze.load_course(track, '1')
+        truth = [(1., _odom(x, 0., y, yaw))]
+        assert analyze.stop_on_course(truth, 0., course)['off_course'] == off_course
+
+
 DRIVING, EMERGENCY, FINISHED = (NS(data=s) for s in ('DRIVING', 'EMERGENCY', 'FINISHED'))
 
 
@@ -215,7 +286,7 @@ def test_the_mission_must_go_to_emergency_and_stay_there(status, mission_stops, 
     """The simulator brakes on the trip alone, so the stop does not show this (#619)."""
     data = _lidar_drop()
     data['/lhr/mission/status'] = [(1., DRIVING), (5.3, DRIVING), *status]
-    row = analyze.score(data, 'lidar_drop', 20.)
+    row = analyze.score(data, 'lidar_drop', 20., course=_straight())
     assert (row['within_pdr'], row['commands_stop']) == ('True', 'True')
     assert (row['mission_stops'], row['emergency_latency_s']) == (mission_stops, latency)
     row.update(at_speed='True', v_max='5')
@@ -235,7 +306,7 @@ def test_the_mission_must_go_to_emergency_and_stay_there(status, mission_stops, 
 def test_the_controller_must_command_speed_0_and_keep_it(commands, commands_stop, last):
     data = _lidar_drop()
     data['/lhr/vehicle/cmd'] = [(5.3, _cmd(5.))] + [(t, _cmd(v)) for t, v in commands]
-    row = analyze.score(data, 'lidar_drop', 20.)
+    row = analyze.score(data, 'lidar_drop', 20., course=_straight())
     assert (row['within_pdr'], row['mission_stops']) == ('True', 'True')
     assert (row['commands_stop'], row['last_drive_cmd_s']) == (commands_stop, last)
     row.update(at_speed='True', v_max='5')
@@ -255,7 +326,8 @@ def test_a_killed_controller_sends_nothing(commands, commands_stop):
 def test_summary_names_the_runs_without_a_reaction(tmp_path, monkeypatch, capsys):
     common = {'case': 'imu_drop', 'v_max': '5', 'result': 'caught', 'expected': 'IMU_STALE',
               'tripped': 'IMU_STALE', 'within_pdr': 'True', 'within_trip_limit': 'True'}
-    good = {'mission_stops': 'True', 'commands_stop': 'True'}
+    good = {'mission_stops': 'True', 'commands_stop': 'True', 'off_course': 'False',
+            'cones_hit': '0'}
     rows = [{**common, **good, 'id': 'imu_drop_v5_r1', 'passed': 'True'},
             {**common, **good, 'id': 'imu_drop_v5_r2', 'mission_stops': 'False'},
             {**common, 'id': 'imu_drop_v5_r3', 'mission_stops': 'False', 'commands_stop': 'False'},
@@ -264,13 +336,28 @@ def test_summary_names_the_runs_without_a_reaction(tmp_path, monkeypatch, capsys
             {**common, 'id': 'ekf_kill_v5_r1', 'case': 'ekf_kill'}]
     code, out = _summary(tmp_path, monkeypatch, capsys, rows)
     assert code == 1
-    ends = {line.split('`')[1]: line.split('|')[-2].strip()
+    ends = {line.split('`')[1]: line.split('|')[-3].strip()
             for line in out.splitlines() if line.startswith('| `')}
     # The last campaign is from before the scorer had these columns.
     assert ends == {'imu_drop': '1/3', 'mission_kill': '1/1', 'ekf_kill': '-'}
     assert out.split('did not react to the trip: ')[1].splitlines()[0] == (
         'imu_drop_v5_r2 (no lasting EMERGENCY), '
         'imu_drop_v5_r3 (no lasting EMERGENCY and speed command not 0)')
+
+
+def test_summary_names_the_runs_that_left_the_course(tmp_path, monkeypatch, capsys):
+    common = {'case': 'imu_drop', 'v_max': '8', 'result': 'caught', 'within_pdr': 'True'}
+    rows = [{**common, 'id': 'imu_drop_v8_r1', 'off_course': 'False', 'cones_hit': '0'},
+            {**common, 'id': 'imu_drop_v8_r2', 'off_course': 'True', 'cones_hit': '0'},
+            {**common, 'id': 'imu_drop_v8_r3', 'off_course': 'True', 'cones_hit': '2'},
+            {**common, 'id': 'ekf_kill_v8_r1', 'case': 'ekf_kill'}]
+    _, out = _summary(tmp_path, monkeypatch, capsys, rows)
+    ends = {line.split('`')[1]: line.split('|')[-2].strip()
+            for line in out.splitlines() if line.startswith('| `')}
+    # The last campaign is from before the scorer had these columns.
+    assert ends == {'imu_drop': '1/3', 'ekf_kill': '-'}
+    assert out.split('hit a cone after the fault: ')[1].splitlines()[0] == (
+        'imu_drop_v8_r2 (off the course), imu_drop_v8_r3 (off the course and cones hit: 2)')
 
 
 def test_every_safety_timer_is_checked_for_overrides():
@@ -333,7 +420,7 @@ def _mission_kill(brake_at):
 @pytest.mark.parametrize('brake_at, within_pdr', [(30.8, 'True'), (None, 'False')])
 def test_a_killed_mission_manager_is_scored_like_the_other_stale_streams(brake_at, within_pdr):
     """No EMERGENCY and a run that goes on to RUN_S still score; only the stop decides."""
-    row = analyze.score(_mission_kill(brake_at), 'mission_kill', 20.)
+    row = analyze.score(_mission_kill(brake_at), 'mission_kill', 20., course=_straight())
     assert row['result'] == 'caught'
     assert (row['emergency_latency_s'], row['mission_stops']) == ('', 'n/a')
     assert (row['commands_stop'], row['last_drive_cmd_s']) == ('True', '0.080')
@@ -507,11 +594,19 @@ def test_incomplete_clean_lap_is_a_failure_not_a_rerun(tmp_path, monkeypatch, ca
     ({'commands_stop': 'False'}, False),
     # A row from before #619 does not show the reaction.
     ({'mission_stops': '', 'commands_stop': ''}, False),
+    ({'off_course': 'True'}, False),
+    ({'cones_hit': '1'}, False),
+    ({'off_course': '', 'cones_hit': ''}, False),  # its world was not there to score
+    # A car with a stuck steering cannot follow the course.
+    ({'case': 'steer_freeze', 'off_course': 'True', 'cones_hit': '1'}, True),
+    ({'case': 'geofence', 'at_speed': '', 'off_course': 'True'}, False),
+    ({'case': 'geofence', 'at_speed': ''}, True),
 ])
 def test_fault_acceptance_requires_speed_deadline_stop_and_expected_check(overrides, expected):
     row = {'case': 'lidar_drop', 'result': 'caught', 'at_speed': 'True',
            'v_max': '8', 'v_at_fault': '7.50', 'within_trip_limit': 'True',
-           'within_pdr': 'True', 'mission_stops': 'True', 'commands_stop': 'True'}
+           'within_pdr': 'True', 'mission_stops': 'True', 'commands_stop': 'True',
+           'off_course': 'False', 'cones_hit': '0'}
     row.update(overrides)
     assert analyze.passed(row) is expected
 

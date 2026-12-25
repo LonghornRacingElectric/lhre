@@ -21,6 +21,9 @@ from pathlib import Path
 import sys
 
 from lhr_metrics.bag_time import on_sim_time
+from lhr_metrics.course import CourseEnvelope
+from lhr_metrics.reference import world_geometry
+from lhr_metrics.skidpad import skidpad_world, SkidpadCourse
 from lhr_safety.parity import config_from_params, PARAMETERS
 from lhr_vehicle import load_vehicle
 from rclpy.serialization import deserialize_message
@@ -47,8 +50,6 @@ STALE_TIMERS = {
     'WHEEL_STALE': 'wheel_timeout_s',
     'MISSION_STALE': 'mission_timeout_s',
     'PATH_STALE': 'path_timeout_s',
-    # No case injects it: any PERCEPTION_STALE trip is an early_trip,
-    # false_trip or wrong_check. The deadline is here for a case that will.
     'PERCEPTION_STALE': 'perception_timeout_s',
 }
 # What safety_node runs with when a launch changes nothing.
@@ -67,6 +68,7 @@ AT_SPEED = 0.9
 # frozen angle; STEER_TRACKING's budget runs from when the two differ by
 # its tolerance (#208).
 STEER_TOL_RAD = DEFAULTS.steer_angle_tol_rad
+WORLDS = Path(__file__).resolve().parents[3] / 'ros2/src/lhr_gazebo/worlds'
 # The simulator brakes on the trip itself, so the stop alone does not show
 # that the stack reacted (#619). Two ticks each of mission_manager (10 Hz)
 # and pursuit_node (20 Hz). A killed mission_manager fits too: the controller
@@ -79,8 +81,8 @@ FIELDS = [
     'within_trip_limit', 'emergency_latency_s', 'mission_stops', 'last_drive_cmd_s',
     'commands_stop',
     'stop_time_s', 'stop_dist_m', 'pdr_dist_m', 'within_pdr',
-    'max_v_after_stop', 'false_trip', 'drove_m', 'visible_after_s', 'latency_from_visible_s',
-    'overrides', 'passed',
+    'max_v_after_stop', 'off_course', 'cones_hit', 'false_trip', 'drove_m', 'visible_after_s',
+    'latency_from_visible_s', 'overrides', 'passed',
 ]
 
 # result: what the run shows. Only the first four (and the three clean ones)
@@ -119,6 +121,31 @@ def path_length(samples, start, end):
     return sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:]))
 
 
+def load_course(track, seed, launch_args=()):
+    """Return the course of a run, or None if its world is not on this computer."""
+    # The runner names a world only when it had to make one.
+    named = dict(parse_launch_arguments(launch_args)).get('world')
+    world = Path(named) if named else WORLDS / f'{track}_seed{seed}.sdf'
+    if not world.is_file():
+        return None
+    if track == 'skidpad':
+        return SkidpadCourse(skidpad_world(world), load_vehicle())
+    straight = track == 'acceleration'
+    return CourseEnvelope(
+        *world_geometry(world, acceleration=straight), load_vehicle(), closed=not straight)
+
+
+def stop_on_course(truth, start, course):
+    """Score the whole car against the course and its cones, from start to the end of the bag."""
+    outside = False
+    for t, m in truth:
+        if t >= start:
+            p, q = m.pose.pose.position, m.pose.pose.orientation
+            yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+            outside |= course.observe(p.x, p.y, yaw)[0]
+    return {'off_course': str(outside), 'cones_hit': str(len(course.hit_ids))}
+
+
 def trip_limits(launch_args):
     """Use the same duplicate-argument precedence as ros2 launch."""
     args = dict(parse_launch_arguments(launch_args))
@@ -147,7 +174,7 @@ def overrides(launch_args, extra=()):
     return list(dict.fromkeys(found))
 
 
-def score(data, case, fence, launch_args=()):
+def score(data, case, fence, launch_args=(), course=None):
     """Score one run from {topic: [(receive time, msg)]}."""
     limits = trip_limits(launch_args)
     data = on_sim_time(data)
@@ -213,6 +240,8 @@ def score(data, case, fence, launch_args=()):
         # A missed fault still says which tier it tested.
         v = next((s for t, _, _, s in reversed(truth) if t <= fault_t), math.nan)
         row['v_at_fault'] = f'{v:.2f}'
+        if course is not None:
+            row.update(stop_on_course(data['/lhr/vehicle/odom_truth'], fault_t, course))
     if result not in ('caught', 'wrong_check') or fault_t is None:
         return row
 
@@ -308,6 +337,10 @@ def passed(row):
             and row.get('mission_stops') in ('True', 'n/a')
             and row.get('commands_stop') == 'True'):
         return False
+    # Nothing can keep a car with a stuck steering on the course.
+    if row['case'] != 'steer_freeze' and (
+            row.get('off_course') != 'False' or row.get('cones_hit') != '0'):
+        return False
     if row['case'] == 'geofence':
         return True
     if row['at_speed'] != 'True':
@@ -354,7 +387,8 @@ def main():
     try:
         launch_args = args.launch_args.read_text().splitlines() if args.launch_args else ()
         settings = overrides(launch_args, settings)
-        row = score(read(args.bag), args.case, args.fence, launch_args=launch_args)
+        row = score(read(args.bag), args.case, args.fence, launch_args=launch_args,
+                    course=load_course(args.track, args.seed, launch_args))
     except Exception as e:  # a bad bag still gets a row, so it is not lost
         print(f'analyze_run: {args.bag}: {e}', file=sys.stderr)
         row, status = {'case': args.case, 'result': 'error'}, 1

@@ -1102,6 +1102,7 @@ Sim-only, started by `fault:=<kind>` on the Gazebo launch to test `lhr_safety` (
 | `fault_after_s` | `30.0` | Seconds after the mission first reports `DRIVING` |
 | `fault_duration_s` | `0.0` | How long the fault lasts; `0` is until shutdown |
 | `fault_min_speed_mps` | `0.0` | Also wait until the plant odometry (`/lhr/sim/plant_odom`, wired by the launch) reads at least this speed; `0` is any speed. NaN, infinite or negative values fail at startup |
+| `fault_min_curvature` | `0.0` | Also wait until the plant odometry shows a turn of at least this curvature (1/m); `0` is also on a straight. NaN, infinite or negative values fail at startup |
 
 ### lhr_lidar_cone_detector (lidar_cone_detector)
 

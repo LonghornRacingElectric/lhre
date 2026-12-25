@@ -114,22 +114,26 @@ milestone and is repeated after the fix, never dropped.
 
 ## Fault matrix
 
-Gating in Sim v2, and separate from the 35 gate runs: each of the 15 fault
-cases at `v_max` 3, 5 and 8 m/s, twice each (90 runs), plus 5 clean laps on
-`rules_autocross` seeds 1 to 5, so 95 runs, on the FMU plant with the stack
-above. `planner_kill`, `lidar_blind` and `lidar_old` joined on 12/24 with
+Gating in Sim v2, and separate from the 35 gate runs: each of the 17 fault
+cases at `v_max` 3, 5 and 8 m/s, twice each (102 runs), 3 corner cases at 3
+and 5 m/s, twice each (12 runs), plus 5 clean laps on
+`rules_autocross` seeds 1 to 5, so 119 runs, on the FMU plant with the stack
+above. The dead detector, the dead fusion node and the corner cases joined on
+12/25 ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)).
+`planner_kill`, `lidar_blind` and `lidar_old` joined on 12/24 with
 their checks ([#614](https://github.com/LonghornRacingElectric/lhre/issues/614)).
 Before that the matrix had 12 cases and 77 runs. Run with the [fault tools](../../testing/tools/fault_injection/README.md).
 
 | Check | Threshold |
 | --- | --- |
 | Caught | Every fault trips its expected check, never a different one |
-| Trip time, stale streams (`ODOM_STALE`, `CMD_STALE`, `LIDAR_STALE`, `LIDAR_BLIND`, `IMU_STALE`, `WHEEL_STALE`, `MISSION_STALE`, `PATH_STALE`) | At most the check's timeout plus 0.2 s |
+| Trip time, stale streams (`ODOM_STALE`, `CMD_STALE`, `LIDAR_STALE`, `LIDAR_BLIND`, `IMU_STALE`, `WHEEL_STALE`, `MISSION_STALE`, `PATH_STALE`, `PERCEPTION_STALE`) | At most the check's timeout plus 0.2 s |
 | Trip time, invalid or diverged values (`EKF_DIVERGED`, `CMD_INVALID`, `GEOFENCE`) | At most 0.2 s |
 | Trip time, `STEER_TRACKING` | At most 1.0 s from when the command moves 0.035 rad off the frozen angle: a stuck actuator is invisible until then ([#208](https://github.com/LonghornRacingElectric/lhre/issues/208)) |
 | Trip time, `CLOCK_STEP` | Not in the matrix: a simulation has only one clock ([#611](https://github.com/LonghornRacingElectric/lhre/issues/611)). The unit tests require a trip in the first tick after the step |
 | Stop distance | Within d = v(T + 0.2 s) + v²/2a, with T the check's trip-time limit above (not the measured trip time) and a the spring brake's 6 m/s² floor |
 | Reaction of the stack | At most 0.3 s after the trip, `mission_manager` is in `EMERGENCY` and stays there (not after `mission_kill`), and the controller commands speed 0 or is dead. The plant brakes on the trip alone, so the stop does not show this ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)) |
+| Course | From the fault to the end, the whole car stays between the cone lines and touches no cone. Not for `steer_freeze`: nothing can steer that car ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)) |
 | Top tier speed | The 8 m/s tier is at 7.5 m/s or more when the fault fires ([#207](https://github.com/LonghornRacingElectric/lhre/issues/207)) |
 | Clean laps | 0 false trips |
 

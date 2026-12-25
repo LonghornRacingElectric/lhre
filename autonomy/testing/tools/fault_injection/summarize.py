@@ -52,8 +52,9 @@ def main():
     print('| Fault | v_max (m/s) | Speed at fault, median (m/s) | Runs | '
           'Caught by expected check | Tripped before the fault | '
           'Trip latency, median (s) | Stop distance, max (m) | '
-          'PDR formula, max (m) | Within formula | Within trip limit | Stack reacts |')
-    print('|---|---|---|---|---|---|---|---|---|---|---|---|')
+          'PDR formula, max (m) | Within formula | Within trip limit | Stack reacts | '
+          'Stops on the course |')
+    print('|---|---|---|---|---|---|---|---|---|---|---|---|---|')
     groups = {}
     for r in faulted:
         groups.setdefault((r['case'], r['v_max']), []).append(r)
@@ -65,14 +66,16 @@ def main():
         timing = f'{timely}/{len(rs)}' if any(r.get('within_trip_limit') for r in rs) else '-'
         reacts = sum(r.get('mission_stops') in ('True', 'n/a') and r.get('commands_stop') == 'True'
                      for r in rs)
+        stays = sum(r.get('off_course') == 'False' and r.get('cones_hit') == '0' for r in rs)
         # A campaign from before #619 has no such columns.
         reaction = f'{reacts}/{len(rs)}' if any(r.get('commands_stop') for r in rs) else '-'
+        course = f'{stays}/{len(rs)}' if any(r.get('off_course') for r in rs) else '-'
         print(f"| `{case}` | {v} | {fmt([r['v_at_fault'] for r in rs], median)} | "
               f'{len(rs)} | {caught}/{len(rs)} | {early} | '
               f"{fmt([r['trip_latency_s'] for r in rs], median)} | "
               f"{fmt([r['stop_dist_m'] for r in rs], max)} | "
               f"{fmt([r['pdr_dist_m'] for r in rs], max)} | "
-              f'{within}/{len(rs)} | {timing} | {reaction} |')
+              f'{within}/{len(rs)} | {timing} | {reaction} | {course} |')
 
     freezes = [r for r in faulted
                if r['case'] == 'steer_freeze' and r.get('latency_from_visible_s')]
@@ -105,6 +108,16 @@ def main():
                                        ('commands_stop', 'speed command not 0'))
                 if r.get(key) == 'False') + ')'
             for r in ignored))
+
+    strayed = [r for r in faulted
+               if r.get('off_course') == 'True' or r.get('cones_hit') not in (None, '', '0')]
+    if strayed:
+        print()
+        print('Left the course or hit a cone after the fault: ' + ', '.join(
+            r['id'] + ' (' + ' and '.join(
+                (['off the course'] if r['off_course'] == 'True' else [])
+                + ([f"cones hit: {r['cones_hit']}"] if r['cones_hit'] != '0' else [])) + ')'
+            for r in strayed))
 
     slow = [r for r in faulted if r.get('at_speed') == 'False']
     if slow:

@@ -904,10 +904,17 @@ from the plant's own odometry, the same clean pose the Mid-360 caster reads,
 so an odometry fault cannot decide when it starts. A time alone is not
 enough to test a speed: on the oval the 8 m/s tier was always at a tight
 end, doing 5.3 m/s, when 25 s came round
-([#207](https://github.com/LonghornRacingElectric/lhre/issues/207)). When the
-delay is over but the car is still under the speed, the injector logs it once,
-with the plant's speed and whether any plant odometry arrived, so a gate that
-never opens shows in the launch log. It exists to test `lhr_safety`
+([#207](https://github.com/LonghornRacingElectric/lhre/issues/207)).
+
+With `fault_min_curvature` (1/m, 0 = also on a straight) the fault also waits
+for a turn. The curvature is the yaw rate of the same plant odometry divided by
+its speed. Below 0.5 m/s it counts as 0. A car that stops in a corner shows if
+it stays on the course. A car that stops on a straight does not show this.
+
+When the delay is over but the car is too slow or not in a turn, the injector
+logs it once. The log line has the speed and the curvature of the plant, and
+says if no plant odometry arrived. So a gate that never opens shows in the
+launch log. The injector exists to test `lhr_safety`
 ([#117](https://github.com/LonghornRacingElectric/lhre/issues/117)); without
 `fault:=` nothing is rewired.
 
@@ -925,11 +932,13 @@ never opens shows in the launch log. It exists to test `lhr_safety`
 | `wheel_drop` | `inertial_sim` or the FMU publishes `/lhr/sensor/wheel_speeds_raw`. The injector stops relaying it. |
 | `mission_kill` | `pkill -9` `mission_manager`. It trips `MISSION_STALE`, and no `EMERGENCY` follows. The FMU plant's spring brake fires on the latch. On the Gazebo plant the [heartbeat stop](#heartbeat-stop) brakes the car (see [lhr_safety](../lhr_safety/README.md#not-done-here)) |
 | `planner_kill` | `pkill -9` the planner of the course: `track_builder` or `skidpad_planner` |
+| `detector_kill` | `pkill -9` `lidar_cone_detector`. The planner still sends a path, from the last cone map that it got. |
+| `fusion_kill` | `pkill -9` `camera_lidar_fusion`, the last node of the cone chain |
 
 `ekf_kill`, `imu_drop` and `wheel_drop` need `estimator:=ekf` (there is no
 `ekf_node` otherwise, and `safety_node` only watches its inputs under it) and
-`lidar_drop`, `lidar_blind` and `lidar_old` need `perception:=lidar` (`safety_node` only watches the LiDAR
-there); the launch refuses any of these combinations rather than run a fault
+`lidar_drop`, `lidar_blind`, `lidar_old` and `detector_kill` need `perception:=lidar` (`safety_node` only watches the LiDAR
+there). `fusion_kill` also needs `enable_camera_lidar_fusion:=true`. The launch refuses any other combination rather than run a fault
 that cannot trip. The `/lhr/sim/fault` event goes out before the signal, and the
 injector logs an error if `pkill` finds no process.
 

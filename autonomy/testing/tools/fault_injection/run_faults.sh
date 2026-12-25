@@ -22,7 +22,7 @@ source "$HERE/../gate/stack.sh"
 STACK=$(gate_stack) || exit 2
 
 # Empty means none, like CLEAN_SEEDS: CASES= runs only the clean laps.
-CASES=${CASES-"ekf_kill controller_kill controller_pause odom_nan odom_spike lidar_drop cmd_nan steer_freeze imu_drop wheel_drop mission_kill planner_kill lidar_blind lidar_old geofence"}
+CASES=${CASES-"ekf_kill controller_kill controller_pause odom_nan odom_spike lidar_drop cmd_nan steer_freeze imu_drop wheel_drop mission_kill planner_kill lidar_blind lidar_old detector_kill fusion_kill detector_kill_corner fusion_kill_corner planner_kill_corner geofence"}
 SPEEDS=${SPEEDS:-"3 5 8"}
 REPEATS=${REPEATS:-2}
 CLEAN_SEEDS=${CLEAN_SEEDS-"1 2 3 4 5"}   # clean laps: false trips
@@ -30,6 +30,8 @@ TRACK=${TRACK:-oval}
 CLEAN_TRACK=${CLEAN_TRACK:-rules_autocross}  # the Sim v2 courses; autocross for the MVP's
 AFTER=${AFTER:-28}          # fault starts this many sim seconds after DRIVING; the car stands for the first 3
 AT_SPEED=${AT_SPEED:-0.92}  # ...and once the car is at this share of v_max
+CORNER=0.1                  # 1/m. A *_corner case also waits for the tight end of the oval (1/9 m)
+CORNER_V=5                  # m/s. a_lat_max caps the car near 5.2 m/s there, so no faster tier
 RUN_S=${RUN_S:-63}          # sim seconds per faulted run
 CLEAN_S=${CLEAN_S:-180}     # sim seconds per clean lap: the gate's cap on the same courses
 HANG_S=${HANG_S:-60}        # wall seconds of a stopped /clock: hung (#227)
@@ -148,19 +150,24 @@ one_run() {  # id kind track seed v_max seconds [launch args...]
 }
 
 plan() {  # one line per run: id kind track seed v_max seconds, then launch arguments
-    local kind v r s args gate
+    local kind fault v r s args gate
     for kind in $CASES; do
+        fault=${kind%_corner}
         for v in $SPEEDS; do
             # The fault also waits for the car to be at its tier's speed:
             # on the oval a time alone landed the 8 m/s tier in a corner (#207).
             gate="fault_min_speed_mps:=$(awk -v v="$v" -v f="$AT_SPEED" 'BEGIN { print v * f }')"
+            if [ "$fault" != "$kind" ]; then
+                awk -v v="$v" -v c="$CORNER_V" 'BEGIN { exit !(v <= c) }' || continue
+                gate="$gate fault_min_curvature:=$CORNER"
+            fi
             for r in $(seq 1 "$REPEATS"); do
                 case $kind in
                     # Not an injection: the car trips where it crosses the fence.
                     geofence) args="safety_geofence_radius_m:=$FENCE" ;;
                     controller_pause)
                         args="fault:=$kind fault_after_s:=$AFTER $gate fault_duration_s:=3" ;;
-                    *) args="fault:=$kind fault_after_s:=$AFTER $gate" ;;
+                    *) args="fault:=$fault fault_after_s:=$AFTER $gate" ;;
                 esac
                 echo "${kind}_v${v}_r${r} $kind $TRACK 1 $v $RUN_S $STACK $args"
             done
