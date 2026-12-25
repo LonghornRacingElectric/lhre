@@ -103,7 +103,7 @@ FIELDS = (['id', 'kind', 'event', 'track_style', 'seed', 'outcome', 'lap_time_s'
            'stuck_tilt_source', 'cones_mapped', 'cones_colored', 'camera_source',
            'invalid_reason'] + CHECKS + ['passed'])
 AUTOCROSS_STYLES = ('autocross', 'rules_autocross', *COURSES, *SCENARIOS)
-RUN_ID = re.compile(r'^(baseline_)?(' + '|'.join(map(re.escape, (
+RUN_ID = re.compile(r'^(baseline_|phone_)?(' + '|'.join(map(re.escape, (
     *AUTOCROSS_STYLES, 'acceleration', 'skidpad'))) + r')(?:_s(\d+))?(?:_r(\d+))?$')
 
 
@@ -466,9 +466,9 @@ def score(run_dir, run_id):
     match = RUN_ID.match(run_id)
     if not match:
         return None
-    baseline, style, seed, _ = match.groups()
+    prefix, style, seed, _ = match.groups()
     event = 'autocross' if style in AUTOCROSS_STYLES else style
-    row = {'id': run_id, 'kind': 'baseline' if baseline else 'gate', 'event': event,
+    row = {'id': run_id, 'kind': 'baseline' if prefix == 'baseline_' else 'gate', 'event': event,
            'seed': seed or '', 'track_style': style}
     if not os.path.isdir(run_dir):
         # Planned but never run: a campaign cut short must not read as a pass.

@@ -93,7 +93,8 @@ def test_gate_plan_and_scoring_keep_course_styles_separate(tmp_path):
             result = subprocess.run(['bash', '-c', script+'\nSKIDPAD_WORLD=/missing\nplan'],
                                     env=env, text=True, capture_output=True, check=True)
             expected = ([f'baseline_{style}_s1 track_style:={style}'] if baseline else []
-                        ) + [f'{style}_s1_r1 track_style:={style}']
+                        ) + [f'{style}_s1_r1 track_style:={style}',
+                             f'phone_{style}_s1_r1 track_style:={style}']
             lines = result.stdout.splitlines()
             assert len(lines) == len(expected)
             for line, start in zip(lines, expected):

@@ -186,7 +186,7 @@ def test_extreme_and_imported_rows_preserve_later_events(tmp_path):
     gated = [
         'autocross_s7_r1', 'autocross_s7_r2',
         *(f'{name}_s1_r{repeat}' for name in fixed for repeat in (1, 2)),
-        'acceleration_r1', 'skidpad_r1',
+        'acceleration_r1', 'skidpad_r1', 'phone_autocross_s7_r1',
     ]
     baselines = {'baseline_autocross_s7', *(f'baseline_{name}_s1' for name in fixed)}
     assert set(rows) == set(gated) | baselines
@@ -197,7 +197,7 @@ def test_extreme_and_imported_rows_preserve_later_events(tmp_path):
             assert 'imu_seed' not in args
         else:
             assert gate_stack().items() <= args.items()
-    assert [int(rows[name]['imu_seed']) for name in gated] == list(range(41, 51))
+    assert [int(rows[name]['imu_seed']) for name in gated] == list(range(41, 52))
     assert all(rows[f'{name}_s1_r{repeat}']['seed'] == '1'
                for name in fixed for repeat in (1, 2))
 

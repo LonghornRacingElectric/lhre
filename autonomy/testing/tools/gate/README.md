@@ -18,10 +18,11 @@ and how to split them across machines.
 
 | File | What it does |
 |---|---|
-| `run_gate.sh` | Runs the matrix: autocross seeds 1 to 5 three times each, acceleration three times and skidpad three times on the gate stack. One headless launch per run, recorded to a bag |
+| `run_gate.sh` | Runs the matrix: autocross seeds 1 to 5 three times each, acceleration three times, skidpad three times and one [lap that the phone starts](#the-lap-that-the-phone-starts), on the gate stack. One headless launch per run, recorded to a bag |
 | `stack.args` | The gate stack: the launch arguments every gated run of this runner and `run_faults.sh` adds, one per line |
 | `stack.sh` | Reads `stack.args` for both runners, and refuses a line that is not one `name:=value` argument. Its `checked_plan` makes both runners read their whole run plan before starting and refuse to run if planning fails part way, writes anything to stderr (an unset name inside a `$(...)` only kills that subshell) or plans nothing, so a stale variable after a merge cannot quietly drop runs from a campaign that still scores PASS |
 | `score_gate.py` | Reads every run folder and writes `results.csv` (one row per run) and `summary.md` (the pass/fail table). Rerunnable, it only reads |
+| `phone_go.py` | Plays the phone e-stop in the [lap that the phone starts](#the-lap-that-the-phone-starts) |
 | `watch_run.py` | Ends each run in sim time and writes how it ended to `end.txt`. The fault tools use it too |
 
 The gate stack is `plant:=fmu perception:=lidar estimator:=ekf safety:=true
@@ -95,6 +96,7 @@ container:
 
 Environment variables pick the matrix: `SEEDS` (`1 2 3 4 5`), `REPEATS` (3),
 `ACCEL_REPEATS` and `SKIDPAD_REPEATS` (3 each, empty or 0 for none),
+`PHONE_REPEATS` (1, empty or 0 for none; it drives the first of `SEEDS`),
 `BASELINE` (0; 1 adds one truth-stack run per seed, for comparison only),
 `RUN_S` (180 sim seconds), `SETTLE_S` (5 sim seconds), `HANG_S` (60 wall
 seconds), `OUT` and `EXTRA` (more launch arguments, split on whitespace).
@@ -121,7 +123,7 @@ standalone `imu_seed:=1` default unless overridden in `EXTRA`; its repeats
 are scheduling checks, not independent noise draws.
 The runner's per-run arguments, the gate stack among them, follow `EXTRA`,
 so the stack and baseline exclusions take precedence. The full matrix without skidpad is
-18 runs. Historical MVP timing predates the combined Mid-360/camera stack.
+19 runs, with the lap that the phone starts. Historical MVP timing predates the combined Mid-360/camera stack.
 A quick check:
 
 ```bash
@@ -132,6 +134,32 @@ On a CPU-rendered machine (the Mac container) Gazebo still drops LiDAR
 frames, with gaps up to about 0.7 s even with the cameras off (#160), so
 add `EXTRA="safety_lidar_timeout_s:=1.5"` or runs trip `LIDAR_STALE`.
 Say so next to the results, since it is not a launch default.
+
+### The lap that the phone starts
+
+All other runs start by themselves (`auto_go:=true`). On the car, a person gives
+the go. So the last run of the plan, `phone_<style>_s<seed>_r1`, launches with
+`auto_go:=false phone_estop:=true`, and `phone_go.py` plays the
+[phone e-stop](../../../ros2/src/lhr_gazebo/README.md#phone-e-stop):
+
+1. It arms the car. Before that, the mission stays `OFF`.
+2. It waits until the car was `READY` for 5 s of sim time, and presses Go.
+3. It holds the car until the recorder ends. The car stops if the phone's link is
+   lost, so this run also fails when the link does not hold for the full lap.
+
+`score_gate.py` scores the run like the other laps. The start check covers the
+5 s in `READY` and the 3 s without motion after the go. If the car drives without
+the phone's Go, the checker stops it with `NO_GO`, and the run fails health.
+
+The runner makes a new key for each run and deletes it after the run. The run
+folder has the phone's screen in `phone.log` and the log of the checker in
+`phone_estop.jsonl`. The age limit of the link is 1000 ms, so that a busy machine
+does not end the run. The largest age in the first four laps was 162 ms.
+[#200](https://github.com/LonghornRacingElectric/lhre/issues/200) picks the limit
+of the car. The link uses real time, so a machine slower than about 0.1
+times real time never offers the Go
+([why](../../../ros2/src/lhr_gazebo/README.md#phone-e-stop)). Set
+`PHONE_REPEATS=0` there.
 
 ### What a gated run needs
 
@@ -607,15 +635,18 @@ Neither existing pass thresholds nor the default MVP matrix changes.
 
 The runner takes one `TRACK_STYLE` per campaign, so the 35 runs of the
 [Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria.md#run-matrix) are
-two campaigns, both at the default `IMU_SEED=1`. From `autonomy/ros2`:
+two campaigns, both at the default `IMU_SEED=1`. The first one also has the
+[lap that the phone starts](#the-lap-that-the-phone-starts), which the criteria
+do not ask for. From `autonomy/ros2`:
 
 ```bash
-# 30 runs: rules_autocross seeds 1 to 5 three times, the seven extremes,
-# FSG and FSI, acceleration and skidpad three times each (imu_seed 1 to 30)
+# 31 runs: rules_autocross seeds 1 to 5 three times, the seven extremes,
+# FSG and FSI, acceleration and skidpad three times each (imu_seed 1 to 30),
+# and the lap that the phone starts (imu_seed 31)
 TRACK_STYLE=rules_autocross EXTREMES=all REAL_TRACKS="amz_fsg amz_fsi" \
   ALLOW_NONCOMPLIANT=1 OUT=$HOME/lhr-test-data/sim-v2-a ../testing/tools/gate/run_gate.sh
 # 5 runs: the MVP regression, autocross seeds 1 to 5 once (imu_seed 1 to 5)
-TRACK_STYLE=autocross REPEATS=1 ACCEL_REPEATS=0 SKIDPAD_REPEATS=0 \
+TRACK_STYLE=autocross REPEATS=1 ACCEL_REPEATS=0 SKIDPAD_REPEATS=0 PHONE_REPEATS=0 \
   OUT=$HOME/lhr-test-data/sim-v2-b ../testing/tools/gate/run_gate.sh
 ```
 
@@ -629,7 +660,7 @@ has in the unsharded campaign:
 
 - **Gate.** `imu_seed` follows plan order, so a shard narrows the matrix
   (`SEEDS`, `EXTREMES`, `REAL_TRACKS`, `ACCEL_REPEATS`, `SKIDPAD_REPEATS`,
-  each named, empty for none) and sets `IMU_SEED` to the draw its first run
+  `PHONE_REPEATS`, each named, empty for none) and sets `IMU_SEED` to the draw its first run
   has in the full plan. Repeats always start at `r1`, so a seed's repeats,
   acceleration and skidpad stay whole. Check with `PLAN_ONLY=1` that the
   shards' lines, sorted, equal the full plan's.
