@@ -24,7 +24,7 @@
 <path class="ln" d="M300 148V198" marker-end="url(#ah)"/><text class="t2" x="310" y="178">commands</text><path class="ln" d="M470 198V148" marker-end="url(#ah)"/><text class="t2" x="480" y="178">sensors</text>
 <path class="ln c" d="M412 264V294" marker-end="url(#ah)"/><text class="t2" x="424" y="285">truth</text>
 <path class="ln" d="M180 174H222" marker-end="url(#ah)"/>
-<rect class="box d" x="690" y="122" width="200" height="104" rx="4"/><text class="th" x="706" y="150">Scorer</text><text class="t2" x="706" y="174">bag, metrics, course</text><text class="t2" x="706" y="195">ten checks a run</text><text class="t2" x="706" y="216">reference lap</text>
+<rect class="box d" x="690" y="122" width="200" height="104" rx="4"/><text class="th" x="706" y="150">Scorer</text><text class="t2" x="706" y="174">bag, metrics, course</text><text class="t2" x="706" y="195">13 checks a run</text><text class="t2" x="706" y="216">reference lap</text>
 <path class="ln" d="M602 158H690" marker-end="url(#ah)"/><text class="t2" x="630" y="150">bag</text><path class="ln c" d="M582 316H646V200H690" marker-end="url(#ah)"/>
 <path class="ln dash" d="M95 122V22H790V122" marker-end="url(#ah)"/><text class="t2" x="106" y="42">list of runs</text>
 <rect class="box m" x="690" y="280" width="200" height="58" rx="4"/><text class="th" x="706" y="306">Verdict</text><text class="t2" x="706" y="327">pass only if all pass</text><path class="ln" d="M790 226V280" marker-end="url(#ah)"/>
@@ -43,7 +43,7 @@
 <tr><td>Sensor pose lag</td><td>100&nbsp;ms</td><td class="n">38&nbsp;ms</td><td>sensors that trail the simulated car</td></tr>
 <tr><td>Body tilt at rest</td><td>none above 0.25° for 2 s</td><td class="n">0</td><td>a vehicle model that gets stuck in a lean</td></tr>
 </tbody></table></div></figure>
-<p>Since December 25 there is an eleventh check. The emergency brake must come on exactly once, between the end of the mission and Finished ({{pr:687}}). Until then no check looked at the brake, so one that fired in the middle of a lap could still pass.</p>
+<p>Three checks are from December 25, when we asked what a broken car could do and still pass. The emergency brake must come on exactly once, between the end of the mission and Finished ({{pr:687}}). The car must not stand still on the way and drive on ({{pr:695}}). And the camera must give a color to 80% of the cones on the map ({{pr:696}}): with a blind camera, the car had passed every other check on four courses, because the LiDAR also sorts the cones into left and right. The cones and the lane now count until the car stands, and not only up to the finish line.</p>
 <p>The lap criterion needs a reference that no change to the stack can move. The scorer samples the centerline every 0.5&nbsp;m, caps the speed by the curvature \(\kappa_i\), and limits it with one forward and one backward pass ({{ref:eq-ref}}).</p>
 <div class="eq" id="eq-ref">\[ v_i^2 \le \min\!\left( v_\text{max}^2,\ \frac{a_\text{lat}}{|\kappa_i|},\ v_{i-1}^2 + 2 a_\text{acc} \Delta s,\ v_{i+1}^2 + 2 a_\text{dec} \Delta s \right) \]</div>
 <p>All 107 autocross laps took 1.03 to 1.05 times this bound at 5&nbsp;m/s.</p>
@@ -57,6 +57,7 @@
 <p>The second campaign breaks the running system. A tool kills or freezes a process, cuts a sensor stream, writes NaN into a topic, inserts one odometry sample at 410&nbsp;m/s or locks the steering while the car laps an oval at 3, 5 or 8&nbsp;m/s. A run passes only when the intended check trips first and in time, and when the car stops inside an allowed distance and stays at rest. The formula of that distance and the reasons behind each limit are on the page about <a href="{{to:safety#faults}}">fault response</a>. A wrong check that stops the car in time is a failure, because it means that the right one was blind.</p>
 <figure class="wide" id="fig-matrix"><div data-chart="matrix" data-alt="Twelve faults at three speeds, colored by the share of the allowed stop distance"></div><figcaption>The fault matrix of the C++ stack, 144 runs in two campaigns in Gazebo. Each cell is the worst of four runs: the stop distance as a share of the allowance at that speed. On the right, the slowest trip and its limit.</figcaption></figure>
 <p>All 144 faults tripped the intended check, and the ten clean laps of the two campaigns had no trip. {{ref:fig-matrix}} shows where the margin is thin. A dead mission manager uses 85% of its distance, because a 10&nbsp;Hz status takes up to 0.53&nbsp;s of an allowed 0.70&nbsp;s to count as stale. A locked actuator uses half, because the comparison with the measured angle finds it within 0.26&nbsp;s of an allowed 1.0&nbsp;s.</p>
+<p>Since December 25, the matrix also follows the trip through the stack: the mission has to go to Emergency, and the controller has to command zero speed ({{pr:698}}).</p>
 </section>
 
 <section id="machines" data-toc="Five computers">
