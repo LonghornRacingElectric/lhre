@@ -38,8 +38,10 @@ lhr_add_binding(lhr_mission_manager_core
   CORE mission_core
   SOURCES src/binding.cpp)
 
-# The parity adapter (lhr_mission_manager.parity).
+# The parity adapter (lhr_mission_manager.parity) and the mission_command tool.
 ament_python_install_package(${PROJECT_NAME})
+install(PROGRAMS scripts/mission_command.py
+  DESTINATION lib/${PROJECT_NAME} RENAME mission_command)
 
 if(BUILD_TESTING)
   lhr_add_lint_tests()

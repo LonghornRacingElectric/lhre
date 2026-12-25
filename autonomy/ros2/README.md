@@ -199,7 +199,7 @@ whole number like `v_max:=8` or `init_yaw:=0` still arrives as a double
 # Manual go signal (don't auto-start driving):
 ./scripts/run_demo.sh auto_go:=false
 # Then in another terminal, after 5 s in READY:
-ros2 topic pub --once /lhr/mission/go std_msgs/msg/Bool "{data: true}"
+ros2 run lhr_mission_manager mission_command go
 ```
 
 ## Tests and CI
@@ -970,18 +970,23 @@ These commands work for a simulation on your computer. For the car, use a shell 
 car computer and [source `car_env.sh`](src/lhr_jetson/README.md#the-car-network) first.
 
 ```bash
-# Go signal (when auto_go is false). Send it after 5 s in READY. An earlier go is ignored:
-ros2 topic pub --once /lhr/mission/go std_msgs/msg/Bool "{data: true}"
+# Go signal (when auto_go is false). Send it after 5 s in READY. An earlier go is refused:
+ros2 run lhr_mission_manager mission_command go
 
-# Emergency stop:
-ros2 topic pub --once /lhr/mission/emergency std_msgs/msg/Bool "{data: true}"
+# Emergency:
+ros2 run lhr_mission_manager mission_command emergency
 
-# Reset after emergency (-w 2: safety_node subscribes too, when running):
-ros2 topic pub --once -w 2 /lhr/mission/reset std_msgs/msg/Bool "{data: true}"
+# Reset after an emergency:
+ros2 run lhr_mission_manager mission_command reset
 
 # Monitor status:
 ros2 topic echo /lhr/mission/status
 ```
+
+The tool sends until the mission manager acts, and prints the new state. If the command had
+no effect in 10 s, it says so and ends with exit code 1. Do not use `ros2 topic pub --once`
+for these topics: a recorder or a viewer can get the message in place of the mission manager
+([measurements](src/lhr_mission_manager/README.md#commands-from-a-shell)).
 
 ### lhr_control (pursuit_node)
 

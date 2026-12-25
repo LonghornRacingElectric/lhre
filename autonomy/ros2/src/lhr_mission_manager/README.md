@@ -266,6 +266,44 @@ the brake. Only a reset, a new READY hold and a new go start the car again.
 
 On stands, the wheel speed must show the motion, or the run ends after 30 s.
 
+### Commands from a shell
+
+```bash
+ros2 run lhr_mission_manager mission_command go         # or emergency, or reset
+```
+
+| Command | It sends | It ends when |
+| --- | --- | --- |
+| `emergency` | Each 0.05 s, at once and in any state | The state is `EMERGENCY` |
+| `go` | Each 0.4 s, only in `READY` | The state is `DRIVING`. In any other state, and in the READY hold, it fails at once |
+| `reset` | Each 0.4 s, in `EMERGENCY` or while `safety_node` holds a trip | Neither is true any more |
+
+It prints the state, and the exit code is 0 only when the command had its effect. It stops after
+10 s (`--timeout`). In `OFF` and `FINISHED` the manager ignores an emergency, so there the tool
+sends until the time is over and then fails. A reset also prints the status of `safety_node`. If
+`no status` stands there, `safety_node` does not run or did not answer in 4 s.
+
+The tool must not repeat a go until the READY hold is over, because the car would then start some
+seconds after the command. It reads `/rosout`, and stops when the manager logs that it ignored the
+go. Send a new go after the hold. On the Orin, the car started after 0 of 30 commands in the hold,
+also 8 s later.
+
+`ros2 topic pub --once` sends one message when it finds one subscriber, and that can be a
+recorder or a viewer. On the Orin, with the simulator, a recorder and `foxglove_bridge` with a
+viewer:
+
+| Command | `ros2 topic pub --once` | `mission_command` |
+| --- | --- | --- |
+| Emergency | 44 of 50 had an effect | 50 of 50 |
+| Go (after 6 s in `READY`) | 47 of 50 | 50 of 50 |
+| Reset (with `-w 2`) | 48 of 50 | 50 of 50 |
+
+More messages help, but they do not tell you if they arrived. 20 messages in 2 s had no effect in
+2 of 152 tries, because two nodes can need more than 3 s to find each other.
+
+The state changed 1.1 s to 4.3 s after the start of `mission_command` (median 1.2 s). So the
+command does not replace the emergency stop buttons of the car.
+
 ### Lost safety heartbeat
 
 With `require_safety_heartbeat`, the heartbeat must also stay alive after
@@ -319,6 +357,7 @@ in a component shell
 | Skidpad lap count | `skidpad_laps.hpp`, `src/skidpad_laps.cpp` |
 | ROS | `mission_shell.hpp`, `src/mission_shell.cpp` |
 | Binding | `src/binding.cpp` (`lhr_mission_manager_core`) |
+| Commands from a shell | `lhr_mission_manager/mission_command.py` |
 
 The shell feeds `MissionCore` each message and the nanoseconds of that clock,
 publishes each tick's state, and logs the notes the core returns, so the
@@ -426,6 +465,10 @@ colcon test-result --verbose
   and four skidpad laps on a layout that the planner latched before the node
   started. At each tick, the node must publish the expected status, completion
   and plot number once.
+- `test_mission_command.py` runs `mission_command` while three other nodes listen. The mission
+  manager starts only after they have the emergency. It also checks a go outside `READY` and in
+  the READY hold, a missing manager, a reset that `safety_node` missed, and that no page documents
+  `ros2 topic pub` for these topics.
 - `test_executable.py` runs the installed `mission_manager_cpp` with a refused
   rate. It fails if the executable does not find the node in its library,
   which the build does not check.
