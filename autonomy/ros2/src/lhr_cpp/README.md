@@ -308,6 +308,15 @@ It is a warning and not a fault. DDS keeps a killed node for up to 20 s, so a no
 that restarts looks like two publishers for that time. A false emergency stop is worse
 than a warning.
 
+Some topics have more than one publisher by design. With
+[teleop](../lhr_teleop/README.md), both `pure_pursuit` and `teleop_bridge` can send
+`/lhr/vehicle/cmd`, each in its own missions. Give the expected number to `watch`, and the
+warning comes only above it:
+
+```cpp
+publisher_watch_.watch("/lhr/vehicle/cmd", expected);
+```
+
 It cannot see one wrong publisher alone. If no node on the car publishes
 `/lhr/mission/go`, a go from another computer gives no warning. The
 [car network](../lhr_jetson/README.md#the-car-network) keeps that computer out.

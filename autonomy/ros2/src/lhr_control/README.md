@@ -60,7 +60,10 @@ commands the stop rather than going quiet.
 
 The car only moves while the mission status is Driving, after the
 [first 3 s](#the-first-3-s-of-driving). It also stops when the
-[status is too old](#a-mission-status-that-is-too-old). With no status at
+[status is too old](#a-mission-status-that-is-too-old). In the
+[teleop](../lhr_teleop/README.md) mission, the node publishes nothing, because
+`teleop_bridge` commands the car. It reads the mission from
+`/lhr/mission/selected`. With no status at
 all the node runs freely, for tests and standalone use, unless
 `wait_for_mission` is set. Both demo launches set it, since they always
 start a mission manager: otherwise a path that arrives before the

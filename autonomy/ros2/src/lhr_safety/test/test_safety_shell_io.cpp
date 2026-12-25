@@ -53,6 +53,10 @@ std::string topic(const std::string & name) { return "/safety_shell_test" + name
 struct Feed
 {
   std::string state = "DRIVING";
+  // The selected mission. Without one, its topic is silent.
+  std::string mission;
+  // The command, and the odometry.
+  double speed = 5.0;
   double x = 0.0;
   double y = 0.0;
   double steering = 0.1;
@@ -75,7 +79,7 @@ Odometry odometry(const Feed & feed)
   Odometry msg;
   msg.pose.pose.position.x = feed.x;
   msg.pose.pose.position.y = feed.y;
-  msg.twist.twist.linear.x = 5.0;
+  msg.twist.twist.linear.x = feed.speed;
   msg.twist.twist.angular.z = feed.odom_yaw_rate;
   msg.pose.covariance[0] = 0.01;
   msg.pose.covariance[7] = 0.01;
@@ -100,7 +104,7 @@ Imu imu_message(const Feed & feed)
 AckermannDriveStamped command(const Feed & feed)
 {
   AckermannDriveStamped msg;
-  msg.drive.speed = 5.0F;
+  msg.drive.speed = static_cast<float>(feed.speed);
   msg.drive.steering_angle = static_cast<float>(feed.steering);
   return msg;
 }
@@ -145,6 +149,7 @@ public:
     odom_ = peer_->create_publisher<Odometry>(topic("/lhr/vehicle/odom"), 10);
     command_ = peer_->create_publisher<AckermannDriveStamped>(topic("/lhr/vehicle/cmd"), 10);
     status_ = peer_->create_publisher<std_msgs::msg::String>(topic("/lhr/mission/status"), 10);
+    selected_ = peer_->create_publisher<std_msgs::msg::String>(topic("/lhr/mission/selected"), 10);
     reset_ = peer_->create_publisher<std_msgs::msg::Bool>(topic("/lhr/mission/reset"), 10);
     lidar_ = peer_->create_publisher<PointCloud2>(topic("/lidar"), rclcpp::SensorDataQoS());
     cones_ = peer_->create_publisher<Header>(
@@ -178,8 +183,9 @@ public:
     std::vector<std::string> args{"--ros-args"};
     for (const char * name :
          {"/clock", "/lhr/vehicle/odom", "/lhr/vehicle/cmd", "/lhr/mission/status",
-          "/lhr/mission/reset", "/lhr/mission/emergency", "/lhr/safety/heartbeat",
-          "/lhr/safety/status", "/lhr/track/centerline", "/lhr/track/centerline/cone_map"}) {
+          "/lhr/mission/selected", "/lhr/mission/reset", "/lhr/mission/emergency",
+          "/lhr/safety/heartbeat", "/lhr/safety/status", "/lhr/track/centerline",
+          "/lhr/track/centerline/cone_map"}) {
       args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
     }
     shell_ = std::make_shared<SafetyShell>(
@@ -212,6 +218,9 @@ public:
     }
     if (feed.stopped != "command") {
       send(command(feed));
+    }
+    if (!feed.mission.empty()) {
+      publish(*selected_, std_msgs::msg::String().set__data(feed.mission));
     }
     if (feed.stopped != "mission") {
       publish(*status_, std_msgs::msg::String().set__data(feed.state));
@@ -296,6 +305,7 @@ private:
   rclcpp::Publisher<Odometry>::SharedPtr odom_;
   rclcpp::Publisher<AckermannDriveStamped>::SharedPtr command_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr selected_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr reset_;
   rclcpp::Publisher<PointCloud2>::SharedPtr lidar_;
   rclcpp::Publisher<Header>::SharedPtr cones_;
@@ -402,6 +412,70 @@ TEST_F(SafetyShellIoTest, ASecondPublisherOnACommandTopicGivesAWarningAndNoFault
   io.step();
   EXPECT_EQ(io.faults, std::vector<std::string>(5, "NONE"));
   EXPECT_EQ(io.heartbeats, count_to(5));
+}
+
+TEST_F(SafetyShellIoTest, ExpectsAsManyCommandPublishersAsTheParameterSays)
+{
+  // pure_pursuit and teleop_bridge.
+  SafetyShellIo io({{"command_publishers", 2}});
+  const auto other =
+    std::make_shared<rclcpp::Node>("other", rclcpp::NodeOptions{}.use_global_arguments(false));
+  const auto log = [&io] {
+    testing::internal::CaptureStderr();
+    io.step();
+    return testing::internal::GetCapturedStderr();
+  };
+  const auto second = other->create_publisher<AckermannDriveStamped>(topic("/lhr/vehicle/cmd"), 10);
+  EXPECT_EQ(log().find("publishers"), std::string::npos);
+  const auto third = other->create_publisher<AckermannDriveStamped>(topic("/lhr/vehicle/cmd"), 10);
+  const auto warning = log();
+  EXPECT_NE(warning.find(topic("/lhr/vehicle/cmd") + " has 3 publishers"), std::string::npos)
+    << warning;
+}
+
+TEST_F(SafetyShellIoTest, InTeleopTheOperatorReplacesTheLidarAndThePlanner)
+{
+  for (const char * stopped : {"lidar", "view", "path", "cones"}) {
+    for (const char * mission : {"autocross", "teleop"}) {
+      SafetyShellIo io;
+      Feed feed;
+      feed.mission = mission;
+      feed.speed = 1.0;
+      feed.state = "OFF";
+      io.step(feed);
+      feed.state = "DRIVING";
+      feed.stopped = stopped;
+      for (int i = 0; i < 40; ++i) {
+        io.step(feed);
+      }
+      EXPECT_EQ(io.faults.back() == "NONE", feed.mission == "teleop") << stopped;
+    }
+  }
+}
+
+TEST_F(SafetyShellIoTest, InTeleopACommandAboveTheCapTrips)
+{
+  SafetyShellIo io({{"teleop_max_speed_mps", 1.1}});
+  Feed feed;
+  feed.mission = "teleop";
+  feed.state = "OFF";
+  feed.speed = 0.0;
+  io.step(feed);
+  // The message has 32 bits for the speed, so 1.1 becomes a little more than 1.1.
+  feed.state = "DRIVING";
+  feed.speed = 1.1;
+  io.step(feed);
+  io.step(feed);
+  io.step(feed);
+  EXPECT_EQ(io.faults, std::vector<std::string>(4, "NONE"));
+  // The command of a step is in the tick of the next one. A mission from a wrong node does not
+  // end the check while the car is armed.
+  feed.mission = "autocross";
+  feed.speed = 1.11;
+  io.step(feed);
+  io.step(feed);
+  EXPECT_EQ(io.faults.back(), "TELEOP_SPEED");
+  EXPECT_EQ(io.emergencies, std::vector<bool>(1, true));
 }
 
 TEST_F(SafetyShellIoTest, ATripHoldsUntilAResetAndTheNextArmingCentersANewFence)

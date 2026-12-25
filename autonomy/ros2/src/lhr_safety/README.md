@@ -31,6 +31,7 @@ gap over 0.25 s ends READY (back to OFF) and DRIVING (to EMERGENCY)
 | `LIDAR_BLIND` | For `lidar_timeout_s`, each fresh cloud had fewer than 1000 returns from 0.8 m to 20 m (only with `monitor_lidar`): the window is covered, or the driver sends pieces of a frame ([below](#a-lidar-that-sees-nothing)) | `/lhr/lidar/points` |
 | `PATH_STALE` | No path for `path_timeout_s` (0.6 s): the planner died or hung, and the controller still drives its last path ([below](#a-dead-planner)) | `/lhr/track/centerline` |
 | `PERCEPTION_STALE` | The cone map that the planner has did not advance for `perception_timeout_s` (1.0 s) of arriving clouds (only with `monitor_perception`). The path is built from that map, so the car would drive a stale path to its end. A map without cones is a fault only while `DRIVING` ([below](#a-cone-map-that-stops-before-the-start)) | `/lhr/track/centerline/cone_map` from the planner, `/lhr/lidar/points` |
+| `TELEOP_SPEED` | Only in the teleop mission: a speed command above `teleop_max_speed_mps`, or a measured speed above `max_speed_factor` x that ([below](#teleop)) | `/lhr/mission/selected`, `/lhr/vehicle/cmd`, `/lhr/vehicle/odom` |
 | `GEOFENCE` | Further than `geofence_radius_m` from where the car armed (entered `READY`). The fence only exists while armed: a status other than `READY` or `DRIVING` drops it, and the next arming centres a new one where the car is ([#395](https://github.com/LonghornRacingElectric/lhre/issues/395)). If no pose came before the car armed, the first pose is the centre | `/lhr/vehicle/odom` |
 | `STEER_TRACKING` | The measured steering angle differs from the command by more than `steer_angle_tol_rad` for `steer_angle_window_s`, after allowing the actuator `autonomy.yml`'s rate limit and `steer_lag_s` to get there ([below](#a-steering-motor-that-is-late)); or the measured angle stops arriving, or never arrives, for `steer_angle_timeout_s`. The yaw-rate fallback below runs only with `require_steer_measurement` off | `/lhr/vehicle/cmd`, `/lhr/vehicle/steering_measured` (for the fallback, the gyro on `/lhr/imu/data` with `monitor_imu`, else `/lhr/vehicle/odom`, and the forward speed from `/lhr/vehicle/odom`) |
 
@@ -379,10 +380,33 @@ messages and publishes the result.
 ros2 run lhr_mission_manager mission_command reset
 ```
 
+## Teleop
+
+In the [teleop](../lhr_teleop/README.md) mission, a person drives, and no planner sends a
+path. So the node does not use these checks there: `LIDAR_STALE`, `LIDAR_BLIND`,
+`PATH_STALE` and `PERCEPTION_STALE`. **The car then does not stop for a dead LiDAR.** The
+operator must see the track. All the other checks stay.
+
+`TELEOP_SPEED` checks the cap of `teleop_bridge` a second time:
+
+| What | Limit | With the default |
+| --- | --- | --- |
+| The speed command | `teleop_max_speed_mps` | 1.4 m/s. A NaN is a fault too |
+| The measured speed | `max_speed_factor` x `teleop_max_speed_mps` | 2.1 m/s |
+
+- `teleop_bridge` keeps the command at the cap, so this trips only for an error in that
+  node, for another node that sends commands, or for a car that does not follow.
+- **The mission counts only while the car is not armed.** `mission_manager` changes it only in
+  `OFF`. So a wrong message on `/lhr/mission/selected` in `DRIVING` cannot turn a check off.
+- With no message on that topic, all checks run.
+- When `teleop_bridge` dies, the commands end, and `CMD_STALE` trips after 0.25 s.
+- When the operator goes silent, there is no fault. `teleop_bridge` sends a speed of 0.
+
 ## Second publisher
 
-The node gives a warning when `/lhr/vehicle/cmd` or `/lhr/mission/status` has more
-than one publisher, for example the demo of another computer. It is not a fault
+The node gives a warning when `/lhr/vehicle/cmd` has more publishers than
+`command_publishers` (1, and 2 when `teleop_bridge` runs), or when `/lhr/mission/status` has
+more than one, for example the demo of another computer. It is not a fault
 ([why](../lhr_cpp/README.md#second-publisher-warning)). `mission_manager` does the
 same for go, reset and the heartbeat.
 

@@ -14,7 +14,7 @@ lhr_add_shell(teleop_shell
   EXECUTABLE teleop_bridge_cpp
   CORE teleop_core
   SOURCES src/teleop_shell.cpp
-  LINK ${ackermann_msgs_TARGETS} ${std_msgs_TARGETS} lhr_vehicle::vehicle)
+  LINK ${ackermann_msgs_TARGETS} ${std_msgs_TARGETS} lhr_cpp::publisher_watch lhr_vehicle::vehicle)
 
 if(BUILD_TESTING)
   lhr_add_lint_tests()

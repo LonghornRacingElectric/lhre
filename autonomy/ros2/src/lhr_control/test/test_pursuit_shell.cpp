@@ -539,6 +539,19 @@ TEST_F(PursuitShellTest, EachInputTopicStartsAndStopsTheCarAtControlHz)
   send_status("DRIVING");
   stand_still();
   EXPECT_FLOAT_EQ(next_speed(), 0.04F);
+
+  // In teleop, teleop_bridge sends the commands, and this node sends none.
+  const auto select = [&io](const char * mission) {
+    io.selected->publish(String().set__data(mission));
+    io.spin();
+  };
+  select("teleop");
+  io.commands.clear();
+  now_ns += 20'000'000;
+  io.tick(now_ns);
+  EXPECT_TRUE(io.commands.empty());
+  select("autocross");
+  EXPECT_GE(next_speed(), 0.0F);
 }
 
 // The car does not follow the command, so the command waits at the speed of the car plus what
