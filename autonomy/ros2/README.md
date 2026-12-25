@@ -1182,7 +1182,9 @@ when launch itself raises, never because a node it managed failed, so the
 metrics exit code does not reach the shell. Use
 [`scripts/run_headless.sh`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/scripts/run_headless.sh), which reads
 `outcome` from the row and exits on that. Anything wiring this into CI
-must go through that script, not `ros2 launch` directly.
+must go through that script, not `ros2 launch` directly. The CI job
+`Autonomy (colcon)` drives one lap with it, with the default arguments
+([#231](https://github.com/LonghornRacingElectric/lhre/issues/231)).
 
 The CSV records run configuration and outcomes. The following is a subset;
 the full schema is in [metrics](src/lhr_metrics/README.md). Fixed reference

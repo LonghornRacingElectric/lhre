@@ -667,6 +667,13 @@ jobs:
           colcon test --packages-skip lhr_sim_bobsim --ctest-args -LE clang_tidy \
             --return-code-on-test-failure --event-handlers console_cohesion+
 
+      # The kinematic demo with its default arguments. No package's tests start it, and
+      # it once left the course in every run without a red job (#231). It takes about
+      # 30 s and ends by itself. It comes after the tests, because it needs the CPU in
+      # real time.
+      - name: Drive one lap of the demo
+        run: ./scripts/run_headless.sh
+
       - name: Test perception benchmark tools
         run: |
           python3 -m pytest -q ../testing/tools/perception_zero_copy/test_benchmark.py \
