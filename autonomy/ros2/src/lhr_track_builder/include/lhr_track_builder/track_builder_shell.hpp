@@ -14,6 +14,7 @@
 #include <visualization_msgs/msg/marker_array.hpp>
 
 #include "lhr_cpp/cone_map_stamp.hpp"
+#include "lhr_cpp/fixed_parameters.hpp"
 #include "lhr_cpp/node_clock.hpp"
 #include "lhr_track_builder/track_builder.hpp"
 
@@ -58,6 +59,7 @@ public:
 
 private:
   lhr_cpp::NodeClock clock_;
+  lhr_cpp::FixedParameters fixed_parameters_{*this};
   TrackBuilderConfig config_;
   TrackBuilderCore core_;
   std::string uncolored_handling_;

@@ -14,6 +14,7 @@
 #include <visualization_msgs/msg/marker.hpp>
 
 #include "lhr_control/pursuit.hpp"
+#include "lhr_cpp/fixed_parameters.hpp"
 #include "lhr_cpp/node_clock.hpp"
 
 namespace lhr_control
@@ -43,6 +44,7 @@ private:
   void on_timer();
 
   lhr_cpp::NodeClock clock_;
+  lhr_cpp::FixedParameters fixed_parameters_{*this};
   PursuitCore core_;
   const bool trace_replay_lineage_;
   std::int64_t path_header_ns_{0};

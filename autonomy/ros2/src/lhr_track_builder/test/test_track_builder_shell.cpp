@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "lhr_cpp/test_clock.hpp"
+#include "lhr_cpp/test_parameters.hpp"
 #include "lhr_track_builder/track_builder_shell.hpp"
 
 // The log throttles read the steady clock through a function of librcutils. The definition in the
@@ -310,6 +311,12 @@ TEST_F(TrackBuilderShellTest, BuildsTheCenterlineFromCallbacks)
   ASSERT_EQ(path->poses.size(), 2u);
   EXPECT_DOUBLE_EQ(path->poses[0].pose.position.x, 2.0);
   EXPECT_DOUBLE_EQ(path->poses[1].pose.position.x, 4.0);
+}
+
+TEST_F(TrackBuilderShellTest, NoParameterChangesWhileTheNodeRuns)
+{
+  TrackBuilderShell shell(rclcpp::NodeOptions{});
+  EXPECT_EQ(lhr_cpp::changeable_parameters(shell), std::vector<std::string>{});
 }
 
 TEST_F(TrackBuilderShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)

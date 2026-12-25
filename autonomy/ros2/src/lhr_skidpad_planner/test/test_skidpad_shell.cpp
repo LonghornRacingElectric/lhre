@@ -25,6 +25,7 @@
 #include <visualization_msgs/msg/marker.hpp>
 
 #include "lhr_cpp/test_clock.hpp"
+#include "lhr_cpp/test_parameters.hpp"
 #include "lhr_skidpad_planner/skidpad_shell.hpp"
 #include "lhr_vehicle/vehicle.hpp"
 
@@ -366,6 +367,12 @@ TEST_F(SkidpadShellTest, AStepOfTheSystemClockDoesNotAgeTheOdometry)
     EXPECT_TRUE(stale.path.empty());
     EXPECT_FALSE(stale.emergency);
   }
+}
+
+TEST_F(SkidpadShellTest, NoParameterChangesWhileTheNodeRuns)
+{
+  SkidpadShell shell(rclcpp::NodeOptions{});
+  EXPECT_EQ(lhr_cpp::changeable_parameters(shell), std::vector<std::string>{});
 }
 
 TEST_F(SkidpadShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)

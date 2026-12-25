@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "lhr_cpp/test_clock.hpp"
+#include "lhr_cpp/test_parameters.hpp"
 #include "lhr_lidar_cone_detector/detector_shell.hpp"
 #include "lhr_vehicle/vehicle.hpp"
 
@@ -899,6 +900,12 @@ TEST_F(DetectorShellTest, APoseFromBeforeAStepBackPlacesNoScanAfterIt)
   shell.process();
   ASSERT_EQ(shell.core().cone_map.size(), 1U);
   EXPECT_NEAR(shell.core().cone_map[0][0], 55.25 + 4.05, 1e-6);
+}
+
+TEST_F(DetectorShellTest, NoParameterChangesWhileTheNodeRuns)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  EXPECT_EQ(lhr_cpp::changeable_parameters(shell), std::vector<std::string>{});
 }
 
 TEST_F(DetectorShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)

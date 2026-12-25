@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "lhr_cpp/fixed_parameters.hpp"
 #include "lhr_cpp/node_clock.hpp"
 #include "lhr_cpp/publisher_watch.hpp"
 #include "lhr_safety/safety_core.hpp"
@@ -66,6 +67,7 @@ private:
   double now_s() const;
 
   lhr_cpp::NodeClock clock_;
+  lhr_cpp::FixedParameters fixed_parameters_{*this};
   SafetyConfig config_;
   std::vector<std::string> rear_wheel_names_;
   std::array<double, 3> lidar_rpy_rad_{};
