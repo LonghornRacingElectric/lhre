@@ -353,6 +353,7 @@ Each gate run gets a pass or fail per check:
 | Check | Pass when | Source |
 |---|---|---|
 | `completes` | metrics `outcome` is `lap` (autocross) or `mission_finished` (acceleration, skidpad), and for acceleration and skidpad the truth pose crossed the finish | metrics, bag |
+| `start` | the car was in `READY` for 5 s or more before `DRIVING`, and then stood still (below 0.1 m/s) for 3 s or more. `ready_s` and `still_s` are the two times, and a `still_s` below 0 is a car that moved in `READY`. Both can be 0.1 s short, one period of the mission status | bag |
 | `nonstop` | the car never stood still (below 0.1 m/s) on the way and then drove on. `stops_before_finish` is the count and `first_stop_s` is the time of the first one | bag |
 | `stops` | standstill within 30 m (autocross), 75 m (acceleration) or 25 m (skidpad) of where truth crossed the finish, mission `FINISHED`, and the car never rolls above 0.5 m/s again. `n/a` when metrics' `outcome` is `invalid_lap`: the [run ended](#how-a-run-ends) soon after, so there is no stop to score | bag, metrics |
 | `brake` | on the FMU plant, `/lhr/sim/ebs` holds one record: the spring brake came on with the reason `mission_finished`, after the mission's completion and before `FINISHED`. No record, an earlier one, another reason or a release fails. `n/a` on another plant and for an `invalid_lap` | bag; `args.txt` |
@@ -378,7 +379,7 @@ line to the end of the bag
 summary shows such an error as `0 + 3 after the finish`. If this machine does
 not have the world of the run, the counts are empty and both checks fail. The
 other two events need no second check, because metrics scores them until
-`FINISHED`. `test_gate_stop_scoring.py` in `lhr_gazebo` pins this and
+`FINISHED`. `test_gate_stop_scoring.py` in `lhr_gazebo` pins this, `start` and
 `nonstop`.
 
 The finish is judged on truth. For autocross it is the reference gate

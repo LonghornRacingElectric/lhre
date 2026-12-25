@@ -78,6 +78,9 @@ COMPLETE = {'autocross': 'lap', 'acceleration': 'mission_finished',
 SPEED_LIMITS = ('v_max', 'v_min', 'a_lat_max', 'max_accel', 'max_decel')
 WORLDS = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                       '../../../ros2/src/lhr_gazebo/worlds')
+READY_S = 5.0  # in READY before the go (DD.3.2.2)
+STILL_S = 3.0  # without motion after the go (DD.3.2.3)
+START_TOLERANCE_S = 0.1  # one period of /lhr/mission/status, which has no stamp
 STOPPED = 0.1  # m/s
 MOVED = 0.5  # m/s: rolling again after the stop fails the run
 OVERLAP_S = 0.5  # /lhr/metrics/lap_complete has no stamp, so its time is not exact
@@ -85,11 +88,12 @@ OVERLAP_S = 0.5  # /lhr/metrics/lap_complete has no stamp, so its time is not ex
 # staged 0.30 m behind (DD.4.2.2); base_link travels the same distance.
 ACCEL_FINISH_M = ACCEL_LENGTH_M + ACCEL_STAGING_M
 
-CHECKS = ['completes', 'nonstop', 'stops', 'brake', 'off_course', 'cones', 'cte', 'ekf',
+CHECKS = ['completes', 'start', 'nonstop', 'stops', 'brake', 'off_course', 'cones', 'cte', 'ekf',
           'lap_time', 'health', 'pose_lag', 'stuck_tilt', 'camera']
 FIELDS = (['id', 'kind', 'event', 'track_style', 'seed', 'outcome', 'lap_time_s',
            'reference_lap_s', 'baseline_lap_s', 'lap_reference', 'lap_ratio', 'max_cte',
            'off_track_count', 'cones_hit', 'max_pos_error',
+           'ready_s', 'still_s',
            'off_track_after_finish', 'cones_hit_after_finish', 'cone_ids_after_finish',
            'stop_dist_m', 'stop_time_s', 'max_v_after_stop', 'stops_before_finish',
            'first_stop_s', 'truth_finish_s', 'mission_finish_s', 'finish_gap_m', 'finished',
@@ -171,6 +175,25 @@ def stops_on_the_way(odom, finish):
         elif driving and stood is None and speed < STOPPED:
             stood = t
     return stops
+
+
+def start_timing(topics):
+    """Return the time in READY and the time from DRIVING to the first motion."""
+    topics = on_sim_time(topics)
+    status = [(t, m.data) for t, m in topics.get('/lhr/mission/status', [])]
+    driving = next((t for t, state in status if state == 'DRIVING'), None)
+    if driving is None:
+        return {}
+    ready = driving
+    for t, state in reversed([s for s in status if s[0] < driving]):
+        if state != 'READY':
+            break
+        ready = t
+    truth = topics.get('/lhr/vehicle/odom_truth') or topics.get('/lhr/vehicle/odom', [])
+    moved = next((t for t, m in truth if t >= ready and math.hypot(
+        m.twist.twist.linear.x, m.twist.twist.linear.y) >= STOPPED), None)
+    # Below 0, the car already moved in READY.
+    return {'ready_s': driving - ready} | ({} if moved is None else {'still_s': moved - driving})
 
 
 def finish_and_stop(topics, event):
@@ -480,6 +503,7 @@ def score(run_dir, run_id):
     if os.path.isdir(bag):
         try:
             topics = read(bag)
+            row.update(start_timing(topics))
             row.update(finish_and_stop(topics, event))
             if event == 'autocross' and 'truth_finish_s' in row:
                 # Empty, not 0: a stop on an unknown course does not pass.
@@ -517,6 +541,8 @@ def judge(row, baselines):
         # FINISHED comes from the EKF; the car has to have crossed the line on truth.
         'completes': row['outcome'] == COMPLETE[event] and (
             event == 'autocross' or number(row.get('truth_finish_s')) is not None),
+        'start': (row.get('ready_s', 0.0) >= READY_S - START_TOLERANCE_S
+                  and row.get('still_s', 0.0) >= STILL_S - START_TOLERANCE_S),
         'nonstop': not row.get('stops_before_finish'),
         # None is n/a: watch_run.py ends the run after an invalid lap, so
         # there is no stop to score. It fails completes, never passes here.
@@ -583,8 +609,9 @@ def main(out):
     for row in gate:
         judge(row, baselines)
     for row in rows:
-        for key in ('stop_dist_m', 'stop_time_s', 'max_v_after_stop', 'first_stop_s',
-                    'truth_finish_s', 'mission_finish_s', 'finish_gap_m', 'finished_after_s'):
+        for key in ('ready_s', 'still_s', 'stop_dist_m', 'stop_time_s', 'max_v_after_stop',
+                    'first_stop_s', 'truth_finish_s', 'mission_finish_s', 'finish_gap_m',
+                    'finished_after_s'):
             if isinstance(row.get(key), float):
                 row[key] = f'{row[key]:.2f}'
         if isinstance(row.get('max_pose_lag_s'), float):
@@ -690,6 +717,9 @@ def main(out):
                 and 'truth never crossed the finish line',
                 r['early_exits'] and f'early exits: {r["early_exits"]}',
                 r.get('tripped') and f'safety tripped {r["tripped"]}',
+                r['start'] == 'FAIL' and r.get('ready_s') and (
+                    f'{r["ready_s"]} s in READY, first motion '
+                    f'{r.get("still_s") or "never"} s after DRIVING'),
                 r.get('stops_before_finish') and (
                     f'stood still on the way {r["stops_before_finish"]} times, first at '
                     f'{r["first_stop_s"]} s'),

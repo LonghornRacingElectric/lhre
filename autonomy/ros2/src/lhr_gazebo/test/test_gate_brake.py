@@ -52,7 +52,8 @@ def topics(*records, complete=COMPLETE_S, finished=FINISHED_S):
 
 def judged(fields, outcome='mission_finished'):
     row = {'id': RUN, 'event': 'acceleration', 'track_style': 'acceleration', 'seed': '',
-           'outcome': outcome, 'truth_finish_s': 39.9, 'stop_dist_m': 1., 'finished': True,
+           'outcome': outcome, 'ready_s': 5., 'still_s': 3.,
+           'truth_finish_s': 39.9, 'stop_dist_m': 1., 'finished': True,
            'max_v_after_stop': 0., 'max_cte': '0.1', 'max_pos_error': '0.1',
            'off_track_count': '0', 'cones_hit': '0', 'early_exits': '',
            'pose_lag_source': 'n/a', **fields}
