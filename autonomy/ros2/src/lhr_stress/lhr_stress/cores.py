@@ -35,6 +35,8 @@ PURSUIT = {
     'lookahead_dist': 5.0, 'lookahead_min': 2.0, 'lookahead_curvature_gain': 9.0,
     'a_lat_max': 3.0, 'v_min': 1.0, 'v_max': 5.0, 'max_accel': 1.0, 'max_decel': 2.0,
     'path_timeout_sec': 1.0}
+MISSION = {
+    'auto_go': True, 'ready_hold_sec': 5.0, 'safety_settle_s': 2.0, 'autocross_finish_m': 10.0}
 PLANNER_HZ = 5.0
 
 
@@ -74,7 +76,7 @@ class Stack:
         # x, y and the four numbers of the quaternion. #617 may add the speed.
         self._pursuit_extra = arguments(PursuitCore.odom) - 6
         self.mission = MissionCore(MissionConfig(
-            mission=mission, require_safety_heartbeat=True))
+            mission=mission, require_safety_heartbeat=True, **MISSION))
         self.safety = SafetyCore(SafetyConfig(
             wheelbase_m=vehicle.wheelbase_m, max_speed_mps=vehicle.max_speed_mps,
             max_steer_rate_rad_s=vehicle.max_steer_rate_rad_s,
