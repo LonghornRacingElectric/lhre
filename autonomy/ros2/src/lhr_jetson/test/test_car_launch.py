@@ -257,15 +257,6 @@ class Watch:
                 return self.selections and self.selections[-1][1] == position
             self.wait(send_and_look, 10)
 
-    def operate(self):
-        """Start the page of the operator. It sends 20 commands each second."""
-        def send():
-            message = AckermannDriveStamped()
-            message.header.stamp = self.node.get_clock().now().to_msg()
-            message.drive.speed = self.pedal
-            self.operator.publish(message)
-        self.operator_timer = self.node.create_timer(0.05, send)
-
     def spin(self, seconds):
         end = time.monotonic() + seconds
         while time.monotonic() < end:
@@ -279,6 +270,15 @@ class Watch:
                 f'command {self.commands[-1:]}\n'
                 + '\n'.join(log.read_text() for log in self.folder.glob('*.log')))
             self.executor.spin_once(timeout_sec=0.05)
+
+    def operate(self):
+        """Start the page of the operator. It sends 20 commands each second."""
+        def send():
+            message = AckermannDriveStamped()
+            message.header.stamp = self.node.get_clock().now().to_msg()
+            message.drive.speed = self.pedal
+            self.operator.publish(message)
+        self.operator_timer = self.node.create_timer(0.05, send)
 
     def state(self):
         return self.states[-1][1] if self.states else None
