@@ -70,7 +70,8 @@ stop_launch() {  # pid of a setsid launch: stop it and every node it started
     # TERM to ros2 launch alone leaves its nodes running, still publishing
     # into the next run, so the whole process group gets it.
     kill -TERM -- -"$1" 2>/dev/null
-    ( sleep 15; kill -KILL -- -"$1" ) 2>/dev/null &
+    # The timer can outlive its shell. Close its copy of the ROS domain lock.
+    ( sleep 15; kill -KILL -- -"$1" ) 9<&- 2>/dev/null &
     local guard=$!
     wait "$1" 2>/dev/null
     kill "$guard" 2>/dev/null
@@ -174,10 +175,16 @@ plan() {  # one line per run: id kind track seed v_max seconds, then launch argu
 # The campaign. Tests load the functions above without running it.
 PLAN=$(checked_plan) || exit 2
 printf '%s\n' "$PLAN" | cut -d' ' -f1 > "$OUT/expected.txt"
-cleanup
+first_run=1
 while read -r id kind track seed v secs args <&3; do
+    reserve_run_domain || exit 2
+    if [ "$first_run" = 1 ]; then
+        cleanup
+        first_run=0
+    fi
     # $args is split on purpose: one launch argument per word.
     one_run "$id" "$kind" "$track" "$seed" "$v" "$secs" $args
+    release_run_domain
 done 3<<< "$PLAN"
 status=0
 python3 "$HERE/summarize.py" "$OUT/results.csv" --expected "$OUT/expected.txt" \
