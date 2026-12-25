@@ -43,20 +43,6 @@ def test_fills_values_tables_and_signs(study):
     assert "| 1 |" in text
 
 
-def test_fills_every_page_of_a_study_or_none(study):
-    path, out = study
-    details = path.with_name("details.md")
-    _readme(path, "readme.json#law")
-    _readme(details, "readme.json#absent")
-    before = path.read_text(encoding="utf-8")
-    with pytest.raises(readme.MissingValue):
-        readme.fill(path.parent, out)
-    assert path.read_text(encoding="utf-8") == before
-    _readme(details, "readme.json#law")
-    readme.fill(path.parent, out)
-    assert "+50%" in path.read_text(encoding="utf-8") and "+50%" in details.read_text(encoding="utf-8")
-
-
 def test_says_if_the_answer_is_the_first_the_same_or_changed(study):
     path, out = study
 

@@ -70,21 +70,19 @@ def compare_answers(old, new):
 
 
 def fill(study, out_dir):
-    old = {page: page.read_text(encoding="utf-8") for page in sorted(study.glob("*.md"))}
-    new = {page: _render(text, out_dir) for page, text in old.items()}
-    for page, text in new.items():
-        if text != old[page]:
-            page.write_text(text, encoding="utf-8", newline="\n")
-        for match in IMAGE.finditer(text):
-            figure = out_dir / match["name"]
-            if figure.exists():
-                shutil.copyfile(figure, study / match["name"])
+    record = study / "README.md"
+    old = record.read_text(encoding="utf-8")
+    new = _render(old, out_dir)
+    if new != old:
+        record.write_text(new, encoding="utf-8", newline="\n")
+    for match in IMAGE.finditer(new):
+        figure = out_dir / match["name"]
+        if figure.exists():
+            shutil.copyfile(figure, study / match["name"])
     if (out_dir / PROVENANCE).is_file():
         shutil.copyfile(out_dir / PROVENANCE, study / PROVENANCE)
-    record = study / "README.md"
-    if record in new and (answer := dict(markers(new[record])).get(ANSWER)):
-        return compare_answers(dict(markers(old[record])).get(ANSWER), answer)
-    return None
+    answer = dict(markers(new)).get(ANSWER)
+    return compare_answers(dict(markers(old)).get(ANSWER), answer) if answer else None
 
 
 if __name__ == "__main__":

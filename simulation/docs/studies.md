@@ -1,14 +1,14 @@
 # Studies
 
-A study answers one engineering question about the current car. It is a
-record, like an ADR: the question, the answer, the date, and the car, BobSim
-and BobLib versions that it ran on. The folder holds only the newest record.
-A rerun overwrites it, and git history holds the old ones
+A study is a record, like an ADR. It asks one engineering question about the
+current car and gives the answer, the date, and the car, BobSim and BobLib
+versions that it ran on. The folder holds only the newest record. A rerun
+overwrites it, and git history holds the old ones
 ([ADR-048](../../docs/architecture/048-study-records.md)).
 
 ```text
 studies/<name>/
-  README.md        # the record: one page, the answer first
+  README.md        # the record. The question is its title
   study.yml        # the question, the rule, the assumptions and the sweep
   run.py           # reads study.yml, checks itself and writes to OUT_DIR
   provenance.json  # what the record ran on, written by make study
@@ -29,25 +29,53 @@ The numbers in a study are easy to replace. The question and the way that
 you decide are worth your time. The test of a study is this: a new agent can
 rerun it from one prompt, with no questions, and reach the same answer.
 
-1. **One question, one decision.** "Which Ackermann for the 2027 car?", not
-   "explore steering".
-2. **A rule from before the run.** `rule` in `study.yml` says which result
+1. **One question.** "Which Ackermann is best for the 2027 car?", not "explore
+   steering". The question is the title. A second question is a second study.
+2. **A decision that waits for it.** `decision` in `study.yml` names the
+   choice, and what must be settled before that choice.
+3. **Settled inputs.** An answer is only as firm as its least settled input.
+   See [Can it decide?](#can-it-decide).
+4. **A rule from before the run.** `rule` in `study.yml` says which result
    gives each answer, and how big a difference counts. `run.py` applies it.
    Then a rerun can say "same answer" or "it flipped". Do not change the rule
    after you see a result.
-3. **No copied car numbers.** Each one comes from the vehicle file, or is an
+5. **No copied car numbers.** Each one comes from the vehicle file, or is an
    assumption in `study.yml` with its source.
-4. **Checks that stop the run.** At least a sign, a unit and one case with a
+6. **Checks that stop the run.** At least a sign, a unit and one case with a
    known result. An easy rerun also makes a wrong answer easy to publish.
-5. **A short script.** It calls BobSim. It does not build BobSim again. Code
+7. **A short script.** It calls BobSim. It does not build BobSim again. Code
    that a second study needs moves to `tools/`.
-6. **A one-page record.** The answer first, then why, then how sure you are
-   and what would change it. More tables go in a second page, such as
-   `details.md`.
+8. **One doc.** `README.md` is the whole record. It gives the answer first,
+   then why, then how sure you are. Keep what a reader needs to use or doubt
+   the answer. The rest stays in `out/`, and a rerun makes it again.
 
 CI checks the parts that a machine can see ([tests.md](tests.md)). It cannot
-see if the question matters, if the rule is fair, if the checks are strong or
-if the physics is right. A reviewer reads for those.
+see if the question matters, if the inputs are ready, if the rule is fair, if
+the checks are strong or if the physics is right. A reviewer reads for those.
+
+## Can it decide?
+
+Before the first run, list the inputs that can move the answer. Give each
+assumption in `study.yml` one of these words as its `status`:
+
+| Status | Meaning |
+| ------ | ------- |
+| `frozen` | Measured, or fixed by a design that no longer changes. |
+| `provisional` | The best value today. It can still move. |
+| `placeholder` | Not a value for this car, such as a guess or a part from an old car. |
+
+Values in the car file count too. The current design can still change them.
+
+Then change each input that is not frozen over the range that it can take.
+
+- If no such change flips the answer, the study can decide.
+- If one flips it, the study is a screening result. It can say what matters.
+  It cannot pick a part or a number.
+- If you know that before the run, stop. The useful answer is what to settle
+  first, and you do not need a study for it.
+
+**Can it decide?** in the record says which one it is, near the top, and
+names the inputs that are not settled.
 
 ## Versions
 
@@ -64,8 +92,8 @@ reads the result before it merges.
 
 | Key | Value |
 | --- | ----- |
-| `question` | The question in one sentence. The record shows it. |
-| `decision` | The choice that the answer informs. |
+| `question` | The question in one sentence. It is the title of the record. |
+| `decision` | The choice that the answer informs, and what must be settled before it. |
 | `rule` | Which result gives each answer, and the smallest difference that counts. |
 | `assumptions` | Each number that is not in the vehicle file, as `{value, status, source}`. |
 | `parameters` | The fixed study choices of each case. |
@@ -75,8 +103,8 @@ reads the result before it merges.
 - When the vehicle file gains a number that a study assumes, delete the
   assumption and read the vehicle file. A study with no assumption needs no
   `assumptions` key.
-- `status` says how good the number is, for example `measured`, `estimate`
-  or `assumed`. `run.py` reads `value`.
+- `status` says how settled the number is ([Can it decide?](#can-it-decide)).
+  `run.py` reads `value`.
 
 ## run.py
 
@@ -158,15 +186,15 @@ if __name__ == "__main__":
 
 ## README.md
 
-The template has the layout: the record lines, **Why** and **How sure**.
+The template has the layout: the question, the record lines, **Why** and
+**How sure**.
 Write for a team member who did not run the study, in
 [Simplified Technical English](../AGENTS.md#writing). Give each number its
 unit.
 
 ### Numbers from the run
 
-`make study` fills every `.md` file in the study folder from the run, so no
-number is typed by hand. Put a marker around each value. The markers are HTML
+`make study` fills `README.md` from the run, so no number is typed by hand. Put a marker around each value. The markers are HTML
 comments, so the published page shows only the value.
 
 | Marker | Fills in |
@@ -176,7 +204,7 @@ comments, so the published page shows only the value.
 
 - Put a block marker on its own line. Put a value marker inside a sentence.
   Do not put a marker that has `|` in a table.
-- `make study` also copies `provenance.json`, and each figure that a page
+- `make study` also copies `provenance.json`, and each figure that it
   links, from `out/<name>/` to the study folder. Commit at most two small
   figures.
 - A marker that names a missing file or key stops `make study`. A value

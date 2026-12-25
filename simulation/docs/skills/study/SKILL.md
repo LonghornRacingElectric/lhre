@@ -35,10 +35,12 @@ Look in `simulation/studies/` for the question. If a study asks it already,
    committed record.
 5. Read every sentence in the record against the new numbers. Change each
    one that is no longer true. Do not keep old numbers next to new ones.
-6. If the answer changed, find the input that moved it. `make stale` listed
+6. Read **Can it decide?** again. An input that is settled now, or that moved,
+   can change it.
+7. If the answer changed, find the input that moved it. `make stale` listed
    the changed inputs before the run. Say in the PR what moved it, or say
    that you did not find it.
-7. Commit the whole study folder. Do not commit `out/`. Put this in the PR:
+8. Commit the whole study folder. Do not commit `out/`. Put this in the PR:
    the old and the new answer, the old and the new versions, and `Same
    answer` or `The answer changed. A person must read this.` If it changed,
    say so in the PR title too.
@@ -48,12 +50,15 @@ not run.
 
 ## Add a study
 
-1. Write the question in one sentence, the choice that it informs, and the
-   rule. Get the user to confirm them. Do this before the first run.
+1. Write one question, the choice that it informs, and the rule. List the
+   inputs that can move the answer, and how settled each one is
+   ([Can it decide?](../../studies.md#can-it-decide)). Get the user to confirm
+   them before the first run. If an unsettled input can flip the answer, say
+   so first. Name what to settle, and ask if a screening result still helps.
 2. Pick the fastest tier that can answer the question. See
    [bobsim.md](../../bobsim.md#tiers).
-3. Run `make new-study S=<name>`. Use a kebab-case name that says the
-   question.
+3. Run `make new-study S=<name>`. Use a short kebab-case name. The question
+   is the title, so the name does not repeat it.
 4. Fill `study.yml` first, then `run.py`, then `README.md`. See
    [studies.md](../../studies.md#studyyml). Replace every `TODO` and the
    example checks. If the study solves many independent cases, use
@@ -66,4 +71,5 @@ not run.
 
 - `make test` passes.
 - `make study S=<name>` ran on the files that you commit.
-- The record does not say more than the result shows.
+- The record does not say more than the result shows, or more than its least
+  settled input allows.
