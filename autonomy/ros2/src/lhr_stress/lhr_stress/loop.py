@@ -320,7 +320,8 @@ def run_case(case, trace=False, vehicle=None):
             outcome = 'wrong_way'
         elif drive_start is None and now > START_S:
             outcome, why = 'no_start', mission_state
-        elif drive_start is not None and standing >= STOP_S:
+        # The car also stands before DRIVING. That time does not count.
+        elif drive_start is not None and min(standing, now - drive_start) >= STOP_S:
             outcome = 'stopped'
         elif now > START_S + course.length_m:
             outcome, why = 'stopped', 'time limit'
