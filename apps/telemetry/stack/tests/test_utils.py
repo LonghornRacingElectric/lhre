@@ -232,7 +232,7 @@ class TestDataGenerator:
         
         self.rng = default_rng(seed)
     
-    def generate_sensor_data(self, packet_id: int = 1) -> dict:
+    def generate_sensor_data(self, packet_id: int = 1) -> dict:  # unused-ok: pre-existing when the slop gate went on
         """Generate mock sensor data payload."""
         import time
         
@@ -437,7 +437,7 @@ class KafkaTestClient:
             self.consumer.close()
 
 
-def assert_eventually(
+def assert_eventually(  # unused-ok: pre-existing when the slop gate went on
     condition: Callable[[], bool],
     timeout: float = 10.0,
     interval: float = 0.5,

@@ -56,6 +56,25 @@ what a reviewer would have
 - Fill in "How it's tested" in the PR template with the test that pins
   the change.
 
+## Design
+
+[Lint](tools/lint/README.md#slop) catches copied functions, unused functions
+and functions with too many branches. It cannot see the rest, so check
+your own diff for it:
+
+- Look for code that does the job before you write it. Give each fact and
+  each function one home.
+- Make the smallest change that solves the task. Delete what it replaces in
+  the same PR.
+- Add an abstraction, an option or a config key when a second caller needs
+  it, not before.
+- Handle an error where something can act on it. Do not catch an error to
+  hide it, and do not check for a state that cannot occur.
+- Put new guidance in the doc or the skill that already covers the area.
+  Add a skill only for a task that no skill covers.
+- A gate protects a property, not today's layout. When one stops a good
+  change, change the gate ([docs/testing.md](docs/testing.md#change-a-gate)).
+
 ## Docs are part of every change
 
 Docs live next to the code. The docs build publishes the tree as a site

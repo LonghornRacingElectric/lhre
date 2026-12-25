@@ -609,7 +609,7 @@ def start_event_threads(port, interactive):
     return events
 
 
-def interact(port):
+def interact(port):  # noqa: C901 pre-existing when the slop gate went on
     is_tty = os.isatty(sys.stdin.fileno()) and sys.stdout.isatty()
 
     if not is_tty:

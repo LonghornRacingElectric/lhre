@@ -87,7 +87,7 @@ def test_fx_sign_reversal_flips_jacking_but_not_the_coefficient_or_anti(axle, re
     assert oracle.anti_pct(axle, drive, H, L, fx=1000.0) == pytest.approx(oracle.anti_pct(axle, brake, H, L, fx=-1000.0))
 
 
-def _variants():
+def _variants():  # unused-ok: pre-existing when the slop gate went on
     cambered, toed = copy.deepcopy(VEHICLE), copy.deepcopy(VEHICLE)
     for axle in ("front", "rear"):
         cambered[axle]["wheel"]["camber_deg"] = -1.5

@@ -31,7 +31,7 @@ def mu_lateral(tir, fz):
     return abs(tir["PDY1"] + tir["PDY2"] * dfz)
 
 
-def mu_longitudinal(tir, fz):
+def mu_longitudinal(tir, fz):  # unused-ok: pre-existing when the slop gate went on
     dfz = (fz - tir["FNOMIN"]) / tir["FNOMIN"]
     return tir["PDX1"] + tir["PDX2"] * dfz
 

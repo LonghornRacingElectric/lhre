@@ -240,6 +240,9 @@ if need ruff uv "Install uv: https://docs.astral.sh/uv/"; then
   else
     run "ruff (changed files)" ruff_quick
   fi
+  if [ "$mode" = all ] || changed_py | grep -q .; then
+    run "copied and unused functions" uv run --group lint python tools/lint/slop.py
+  fi
   run "shellcheck (changed scripts)" shellcheck_changed
   if [ "$mode" = all ] || printf '%s\n' "$changed" | grep -q '^\.github/workflows/'; then
     run "actionlint" uv run --group lint actionlint

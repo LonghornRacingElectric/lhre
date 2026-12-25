@@ -44,4 +44,8 @@ select = [
     "S506",     # yaml.load without SafeLoader
     "S602", "S604", "S605",  # shell=True and os.system
     "RUF100",   # a noqa that no longer suppresses anything
+    "C901",     # a function with too many branches to review or to test
 ]
+
+[lint.mccabe]
+max-complexity = 25

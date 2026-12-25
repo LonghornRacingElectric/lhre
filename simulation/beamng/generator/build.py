@@ -1089,7 +1089,7 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
     return Model(car, nodes, beams, derived, doc, files)
 
 
-def vehicle_json(model):
+def vehicle_json(model):  # unused-ok: pre-existing when the slop gate went on
     return json.loads(model.files[f"vehicles/{VEHICLE}/{VEHICLE}.jbeam"])
 
 

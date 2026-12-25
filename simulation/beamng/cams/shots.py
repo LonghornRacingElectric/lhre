@@ -324,7 +324,7 @@ def merged_shots(path, shots):
     return {**old, **shots}
 
 
-def run_shots(args, open_backend, say=print, setup=setup_take, clock=time.monotonic, sleep=time.sleep,
+def run_shots(args, open_backend, say=print, setup=setup_take, clock=time.monotonic, sleep=time.sleep,  # noqa: C901 pre-existing when the slop gate went on
               camera_cls=None):
     shots, ids = load_plan(args)
     check_plan(shots, ids)

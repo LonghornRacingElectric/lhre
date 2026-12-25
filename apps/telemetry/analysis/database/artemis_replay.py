@@ -101,7 +101,7 @@ def to_artemis(frame):
     return values, updated
 
 
-def present_fields(values):
+def present_fields(values):  # unused-ok: pre-existing when the slop gate went on
     """Every scalar field of every group set on `values`, as (group, field) numbers."""
     return [
         (group.number, field.number)

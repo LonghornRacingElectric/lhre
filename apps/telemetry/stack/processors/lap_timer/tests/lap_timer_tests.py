@@ -18,7 +18,7 @@ from analysis.database.paho_testing import DataTester
 
 
 class LapTimerDataTester(DataTester):
-    def add_data_for_gps(self, file: str, delay: float):
+    def add_data_for_gps(self, file: str, delay: float):  # copy-ok: pre-existing when the slop gate went on
         dict = pd.read_csv(file).to_dict(orient='index')
         
         print("DICT: ", dict)

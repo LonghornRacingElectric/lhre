@@ -111,7 +111,7 @@ class QueryBuilder:
         self._query = self.session.query(*entities)
         return self
 
-    def from_table(self, table: str, abbreviation: str = ''):
+    def from_table(self, table: str, abbreviation: str = ''):  # unused-ok: pre-existing when the slop gate went on
         model = self._models.get(table)
         if model:
             if abbreviation:
@@ -164,7 +164,7 @@ class QueryBuilder:
             self._query = self._query.limit(val)
         return self
 
-    def get_query(self):
+    def get_query(self):  # unused-ok: pre-existing when the slop gate went on
         return self._query
 
     def send_query(self, return_type: type = pd.DataFrame, **kwargs):

@@ -262,7 +262,7 @@ class DataTester:
         self._viewer_story_data = story
         return story
 
-    def _viewer_scalar_value(self, col: str, dtype: type, packet: int):
+    def _viewer_scalar_value(self, col: str, dtype: type, packet: int):  # noqa: C901 pre-existing when the slop gate went on
         """
         Generate coherent, plausible scalar telemetry values for live-viewer demos.
         """

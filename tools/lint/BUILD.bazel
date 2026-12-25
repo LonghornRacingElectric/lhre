@@ -1,0 +1,14 @@
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
+
+py_library(
+    name = "slop",
+    srcs = ["slop.py"],
+    visibility = ["//visibility:private"],
+)
+
+py_test(
+    name = "slop_test",
+    size = "small",
+    srcs = ["slop_test.py"],
+    deps = [":slop"],
+)

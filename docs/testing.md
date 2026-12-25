@@ -65,6 +65,7 @@ except coverage, which is reported, not enforced.
 | Autonomy clang-tidy | clang-tidy findings in the autonomy C++ packages. `Autonomy (colcon)` leaves these tests out. | from `autonomy/ros2/`, after `colcon build`: `colcon test --packages-select $(scripts/sanitize.sh --list) --ctest-args -L clang_tidy` (a plain `colcon test` runs them too, [how](../autonomy/ros2/src/lhr_cpp/README.md#lint)) |
 | Autonomy sanitizers (`address,undefined`, `thread`: one job each) | Memory errors and undefined behavior in autonomy C++ gtests, and data races in its core gtests | from `autonomy/ros2/`, after `colcon build` and `source install/setup.bash`: `scripts/sanitize.sh address,undefined`, then `thread` ([how](../autonomy/ros2/src/lhr_cpp/README.md#sanitizers)) |
 | Lint: Python (ruff) | Undefined names, unused imports, swallowed exceptions, unchecked subprocesses, unsafe calls. Stale `noqa` fails. | `uv run --group lint ruff check` |
+| Slop: Python | A function copied into another file, a function that nothing uses, and a function with more than 25 paths | see [tools/lint](../tools/lint/README.md#slop) |
 | Lint: shell (shellcheck) | Word splitting, unused variables, masked failures in scripts | see [tools/lint](../tools/lint/README.md) |
 | No switched-off tests | `flaky = True` or `enable_tests = False` in BUILD files, `DISABLED_` or `GTEST_SKIP` in C++, unconditional skips in Python | see [tools/lint](../tools/lint/README.md) |
 | Skill stubs | Agent skill stubs in `.claude/skills` and `.agents/skills` that differ from the skills they point to | `python3 tools/skills/sync.py --check` |
@@ -75,6 +76,18 @@ except coverage, which is reported, not enforced.
 | Telemetry viewer | A type-check of the app, the drive-day viewer's vitest suite (session conversion, timeline, laps, sectors) and the video helper | see the [viewer README](../apps/telemetry/analysis/database/viewer_tool/README.md#tests) |
 | HIL dashboard | API, SSH transport, browser state and resource bounds; Python worker/workload tests run in Linux Bazel | `node --test apps/job_runner/*.test.mjs`; `bazel test //apps/job_runner:runner_test` |
 | Docs | Broken links and nav entries to missing files. The [nav hook](../tools/docs/README.md) and its tests catch a shared ADR number, a broken ADR or campaign format, and a missing placeholder. A page in no nav entry is only logged. | `uv run --group docs mkdocs build --strict`; `uv run --group docs python -m unittest tools.docs.nav_hook_test` |
+
+## Change a gate
+
+A gate protects a property, such as "a fix lands once". It does not protect
+today's layout, names or versions. When a gate stops a good change, the gate
+is wrong. Change it or delete it in the same way as other code: one PR, with
+its bad example and its row above. Before you add a gate:
+
+- Name the property, and show a real example on `main` or in a past PR.
+- Show one bad example that fails, and that `main` passes.
+- Prefer a rule in a tool that we already run. Delete a gate that people
+  satisfy without fixing anything.
 
 ## No baselines
 

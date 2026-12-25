@@ -236,7 +236,7 @@ def _film(src, ctx):
     return {**{k: v for k, v in src.items() if k != "film"}, **film}
 
 
-def build_segment(s, i, ctx):
+def build_segment(s, i, ctx):  # noqa: C901 pre-existing when the slop gate went on
     fps = ctx.fps
     hin, hout = s["_hin"], s["_hout"]
     shot_f = s["_e1"] - s["_e0"]

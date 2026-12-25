@@ -3,6 +3,7 @@
 ```bash
 uv run --group lint ruff check          # Python (CI runs this)
 uv run --group lint ruff check --fix    # apply the safe fixes
+uv run --group lint python tools/lint/slop.py   # copied and unused functions (CI runs this)
 uv run --group lint actionlint          # GitHub workflows (CI runs this)
 git ls-files -z '*.sh' '*.bash' apps/BEVO/dashd/deploy/labwc-autostart apps/job_runner/deploy/bridge tools/githooks/pre-push ':!autonomy' ':!simulation/bobsim' \
   | xargs -0 uv run --group lint shellcheck --severity=warning   # shell (CI runs this)
@@ -39,6 +40,29 @@ imports, mutable default arguments, loop-variable closures, `except
 Exception` that swallows everything, `subprocess.run` without `check=`,
 requests without a timeout, `shell=True`, `eval`/`exec`, unsafe YAML and
 pickle, blocking calls in async code. Formatting is left alone.
+
+## Slop
+
+Slop is code that passes its tests and still costs every later reader. Agents
+write it fast, so three checks catch the kinds that a machine can see:
+
+| Check | It fails | It protects | It cannot see |
+| ----- | -------- | ----------- | ------------- |
+| [`slop.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/lint/slop.py), copies | A Python function of 8 or more statements that is the same as one in another file. New names for the arguments and local variables do not hide a copy. | One thing has one home, so a fix lands once. | A copy with one changed line, and copies in C++ or TypeScript. |
+| `slop.py`, unused | A Python function, class or method whose name is in no other place in the repo. | Nobody maintains code that nothing runs. | Code that only its own test uses, and a name that another thing shares. |
+| ruff `C901` over 25 | A function with more than 25 paths through it. | A person can review it and a test can cover it. | A long function with few branches. |
+
+They cover the Python files that ruff covers, so not `autonomy/`.
+
+We tried ruff `ERA001` (commented-out code) and left it out. In the newest
+PRs that it flagged, the comments were explanations and not old code.
+
+If two copies must stay, for example because two images cannot share a
+module, put the reason on the `def` line of the copy: `# copy-ok: <why>`. If
+something outside the repo calls a function, use `# unused-ok: <why>`. A mark
+that is not needed any more fails, as a stale `noqa` does. Code that was
+there when these checks went on says
+`pre-existing when the slop gate went on`. Fix one and delete its comment.
 
 ## Shell: shellcheck
 

@@ -114,7 +114,7 @@ class McpClient:
         self.notify("notifications/initialized")
         return result
 
-    def list_tools(self):
+    def list_tools(self):  # unused-ok: pre-existing when the slop gate went on
         return [tool["name"] for tool in self.request("tools/list").get("tools", [])]
 
     def call(self, tool, **arguments):

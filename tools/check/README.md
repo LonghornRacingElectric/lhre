@@ -44,7 +44,7 @@ failures. It exits 1 if a check failed. On Windows, run it from Git Bash.
 
 | Mode | Check | CI job |
 | ---- | ----- | ------ |
-| Every mode | ruff (the whole repo in the default mode and `--all`, the changed Python files in `--fast` and `--hook`), shellcheck on changed scripts, actionlint when a workflow changed | `Lint` |
+| Every mode | ruff (the whole repo in the default mode and `--all`, the changed Python files in `--fast` and `--hook`), [copied and unused functions](../lint/README.md#slop) when a Python file changed, shellcheck on changed scripts, actionlint when a workflow changed | `Lint` |
 | Every mode | [no switched-off tests](../lint/README.md), skill stubs, docs references | `Lint` |
 | Default, `--all` | `bazel run //tools/format:check` and `bazel test //...` | `Format`, `Bazel` |
 | Default, `--all` | `mkdocs build --strict` and the nav hook test | `Docs` |

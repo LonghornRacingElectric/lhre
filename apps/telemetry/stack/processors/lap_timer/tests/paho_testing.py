@@ -197,7 +197,7 @@ class DataTester:
 
         return 0
 
-    def send_base64_row(self, ver: int, high_freq=True):
+    def send_base64_row(self, ver: int, high_freq=True):  # unused-ok: pre-existing when the slop gate went on
         with open(os.getcwd().split('LHR')[0] + '/LHR/stack/ingest/car_configs/version01.json', 'r') as f:
             config = json.load(f)['high' if high_freq else 'low']
         str_to_np = {np_clas.__name__: np_clas for np_clas in sys.modules[__name__].np.ScalarType}

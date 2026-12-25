@@ -7,7 +7,7 @@ class PartitionManager:
     def __init__(self, gap_seconds: int = 300):
         self.partition_gap_ms = int(gap_seconds) * 1000
 
-    def record_packet_time(self, session, packet_time_ms: int) -> None:
+    def record_packet_time(self, session, packet_time_ms: int) -> None:  # unused-ok: pre-existing when the slop gate went on
         latest = session.query(Partitions).order_by(Partitions.end_time.desc()).first()
 
         if latest is None:
@@ -33,7 +33,7 @@ class PartitionManager:
         if packet_time_ms > int(latest.end_time):
             latest.end_time = packet_time_ms
 
-    def set_latest_end_time(self, session, packet_time_ms: int) -> None:
+    def set_latest_end_time(self, session, packet_time_ms: int) -> None:  # unused-ok: pre-existing when the slop gate went on
         latest = session.query(Partitions).order_by(Partitions.end_time.desc()).first()
         if latest is not None and packet_time_ms > int(latest.end_time):
             latest.end_time = packet_time_ms

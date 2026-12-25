@@ -35,7 +35,7 @@ def _normalize_car_name(raw_car: str | None) -> str | None:
     return CAR_NAME_MAP.get(raw_car.strip().lower())
 
 
-def _get_car_type_from_headers(headers: list[tuple[str, bytes]] | None) -> str | None:
+def _get_car_type_from_headers(headers: list[tuple[str, bytes]] | None) -> str | None:  # copy-ok: pre-existing when the slop gate went on
     if not headers:
         return None
 

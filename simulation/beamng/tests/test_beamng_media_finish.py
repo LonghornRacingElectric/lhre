@@ -11,7 +11,7 @@ NEUTRAL = dict(curve=[(0.0, 0.0), (1.0, 1.0)], tint=[(0.0, 0.0, 0.0), (1.0, 0.0,
                protect=[], protect_c=(0.04, 0.08))
 
 
-def links(graph):
+def links(graph):  # copy-ok: pre-existing when the slop gate went on
     made, used = [], []
     for seg in graph.replace("\n", "").split(";"):
         seg = seg.strip()

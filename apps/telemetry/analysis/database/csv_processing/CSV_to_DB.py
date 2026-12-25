@@ -253,7 +253,7 @@ class CSVToDB():
         return convert
 
     #Each iteration makes a new connection to the database and sends a singular row at a time
-    def insert_row_from_csv(self, df, table_desc, num_rows : int):
+    def insert_row_from_csv(self, df, table_desc, num_rows : int):  # unused-ok: pre-existing when the slop gate went on
         """
         Adds data into the database. First adds packet table, then subsequent table using DBHandler insert function. Each iteration
         only inputs a singular row to the database, making this program the least efficient
@@ -446,7 +446,7 @@ class CSVToDB():
                     setup_executor.shutdown(False)
                     publish_executor.shutdown(False)
                     
-    def handle_event_start(self):
+    def handle_event_start(self):  # unused-ok: pre-existing when the slop gate went on
         # ---- START EVENT ----
         try:
             result = self.db_session.query(Event.event_id).filter(Event.status == 1).order_by(Event.event_id.desc()).first()

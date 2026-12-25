@@ -114,7 +114,7 @@ def build_orion_sensor_data_proto(row_dict_list, idx):
     return msg
 
 
-def build_artemis_sensor_data_proto(row_dict_list, idx):
+def build_artemis_sensor_data_proto(row_dict_list, idx):  # unused-ok: pre-existing when the slop gate went on
     msg = artemis_pb2.ArtemisSensorData()
     payload = _build_payload(row_dict_list, idx, ["dynamics", "controls", "pack", "diagnostics_high", "diagnostics_low", "thermal", "board_status"])
     _assign_message(msg, payload)

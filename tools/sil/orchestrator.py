@@ -385,7 +385,7 @@ class SilHarness:
             out.append(frame)
         return out
 
-    def last_can(
+    def last_can(  # unused-ok: pre-existing when the slop gate went on
         self,
         *,
         bus: str | None = None,

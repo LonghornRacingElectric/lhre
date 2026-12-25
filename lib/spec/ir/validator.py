@@ -114,7 +114,7 @@ class _Report:
         self.warnings.append(f"{where}: {text} (rule {rule})")
 
 
-def _check_registries(spec, report):
+def _check_registries(spec, report):  # noqa: C901 pre-existing when the slop gate went on
     """Duplicate names in registries and messages (rule 5 groundwork)."""
     if any(file.car for file in spec.files.values()):
         try:
@@ -315,7 +315,7 @@ def _check_frames(spec, enums, bitfields, buses, report):
                 occupied[bit] = (signal.name, mux_key)
 
 
-def _check_ledgers(spec, report):
+def _check_ledgers(spec, report):  # noqa: C901 pre-existing when the slop gate went on
     """Rules 1, 2, 5 (group refs), 7."""
     groups = {g.name: (f, g) for f, g in spec.groups()}
     live = {name: {} for name in groups}  # group -> id -> (where, field)

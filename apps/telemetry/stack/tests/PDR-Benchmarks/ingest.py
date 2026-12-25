@@ -24,7 +24,7 @@ def kafka_offsets(service):
     return sum(int(line.rsplit(":", 1)[1]) for line in lines if line.startswith("sensor_data:"))
 
 
-def run_case(pipeline, pools, seconds, multiplier, legacy, timeout, checkpoint=None):
+def run_case(pipeline, pools, seconds, multiplier, legacy, timeout, checkpoint=None):  # noqa: C901 pre-existing when the slop gate went on
     c.compose("stop", "ingest", "kafka-bridge", "legacy_ingest", "legacy_bridge", "db_writer", "legacy_kafka")
     launched_at = datetime.now(timezone.utc).isoformat()
     if pipeline == "current":

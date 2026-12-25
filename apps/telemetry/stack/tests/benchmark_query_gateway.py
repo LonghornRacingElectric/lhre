@@ -149,7 +149,7 @@ def export_csv(report, first):
     report["csv_export"] = {"ms": round((time.perf_counter() - began) * 1000, 2), "rows": rows, "bytes": size, "pages": pages}
 
 
-def live(report, pools, engine, history, clients, seconds):
+def live(report, pools, engine, history, clients, seconds):  # noqa: C901 pre-existing when the slop gate went on
     producer = KafkaProducer(bootstrap_servers="localhost:39092", acks="all", linger_ms=5)
     start = time.time_ns()
     stop = threading.Event()

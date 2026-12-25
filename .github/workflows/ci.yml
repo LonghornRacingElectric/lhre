@@ -211,6 +211,10 @@ jobs:
       - name: Python (ruff)
         run: uv run --group lint ruff check --output-format=github
 
+      - name: Copied and unused functions
+        if: ${{ !cancelled() }}
+        run: uv run --group lint python tools/lint/slop.py
+
       # Scripts by extension, plus the shebang-only scripts.
       - name: Shell scripts (shellcheck)
         if: ${{ !cancelled() }}
