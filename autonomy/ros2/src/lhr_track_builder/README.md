@@ -489,8 +489,9 @@ in the last bit. That can change only a threshold decision, never a midpoint.
   the core bad odometry, and 100 random cone maps for each strategy and
   chaining algorithm. It compares the centerlines with `parity_golden.json`
   ([golden files](../lhr_cpp/README.md#golden-files)). The Python core
-  recorded it before its removal. The five entries of `boundary` pairing with
-  colors are from the C++ core, because the chain rules changed after that.
+  recorded it before its removal. Six entries of `boundary` pairing, five
+  with colors and one without, are from the C++ core, because the chain rules
+  changed after that.
 
 No test covers the durability of the two outputs. The controller and the
 mission manager read the path with volatile subscriptions, so a latched output
