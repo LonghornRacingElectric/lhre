@@ -472,10 +472,21 @@ to 15 m than before. But with the plane alone, a false cone beside a real one
 counts as that cone. The false cones that stay come from the edges of the
 steps.
 
-The relief costs about 1.2 ms for each scan on a desktop PC: 0.8 ms before
-and 2.0 ms now for a whole scan of 16,800 points on flat ground. On a rise of
-3 % with the node defaults, the scan takes 2.0 ms and not 3.1 ms, because
-there are no false clusters. We did not measure it on the Orin.
+The time of the C++ core on the Orin (MAXN, stock clocks, nothing else
+running), for synthetic scans of 16,800 points, one each 0.1 s:
+
+| Median (99th percentile) of a whole scan | Plane only | With the relief |
+| --- | --- | --- |
+| Flat, launch settings | 2.7 ms (2.8) | 5.9 ms (6.0) |
+| Flat, node defaults | 2.7 ms (2.8) | 5.8 ms (5.9) |
+| 3 % rise from 5 m, launch settings | 3.6 ms (3.9) | 6.1 ms (6.2) |
+| 3 % rise from 5 m, node defaults | 8.7 ms (9.0) | 5.8 ms (5.9) |
+
+With the relief, the plane fit takes 0.2 ms, the relief 2.5 ms and the rest
+3.0 ms to 3.2 ms. The node defaults are faster on the rise than before,
+because there are no false clusters. With no pause between the scans, flat
+ground takes 0.9 ms with the plane only and 1.9 ms with the relief. The
+probable reason is that the stock clocks stay low when the load is small.
 
 ### The record of each scan
 
