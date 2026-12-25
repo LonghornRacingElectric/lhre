@@ -96,19 +96,17 @@ PYBIND11_MODULE(lhr_track_builder_core, m)
   py::class_<ConePair>(m, "ConePair")
     .def(
       py::init([](
-                 const std::pair<double, double> & axis, bool wide, bool confirmed,
+                 const std::pair<double, double> & axis, double width,
                  const std::optional<std::pair<double, double>> & forward) {
-        ConePair pair{
-          .axis = {axis.first, axis.second}, .wide = wide, .confirmed = confirmed, .forward = {}};
+        ConePair pair{.axis = {axis.first, axis.second}, .width = width, .forward = {}};
         if (forward) {
           pair.forward = Point{forward->first, forward->second};
         }
         return pair;
       }),
-      py::arg("axis"), py::arg("wide"), py::arg("confirmed"), py::arg("forward") = py::none())
+      py::arg("axis"), py::arg("width"), py::arg("forward") = py::none())
     .def_property_readonly("axis", [](const ConePair & pair) { return to_tuple(pair.axis); })
-    .def_readonly("wide", &ConePair::wide)
-    .def_readonly("confirmed", &ConePair::confirmed)
+    .def_readonly("width", &ConePair::width)
     .def_property_readonly("forward", [](const ConePair & pair) -> py::object {
       if (!pair.forward) {
         return py::none();

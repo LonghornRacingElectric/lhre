@@ -21,9 +21,14 @@ namespace
 // The width filter also accepts consecutive cones on one boundary, which lean further than this.
 constexpr double kMaxPairLeanDeg = 30.0;
 // A boundary pair beside the current gate runs across it, so it turns further than this.
-constexpr double kMaxPairTurnDeg = 45.0;
+constexpr double kMaxPairTurnDeg = 50.0;
+// A bridge reaches further, so it has a smaller limit.
+constexpr double kMaxBridgeTurnDeg = 45.0;
 // Lets the chain bridge sparse or wide sections past the normal step and width limits.
 constexpr double kFallbackFactor = 2.0;
+// Limits of a step past a cone that has no partner (#617).
+constexpr double kLoneConeStepFactor = 2.5;
+constexpr double kMaxLoneConeTurnDeg = 60.0;
 // Keeps pure_pursuit's curvature window at the resolution it was tuned for.
 constexpr double kMaxPublishedSpacingM = 1.5;
 // Ends a whole-lap chain, because pure_pursuit takes an open path.
@@ -96,10 +101,14 @@ std::size_t python_stop(std::size_t size, std::int64_t stop)
   return static_cast<std::size_t>(end);
 }
 
-// Whether a cone pair crosses a path that runs along direction.
-bool pair_faces(const ConePair * pair, double direction, bool use_colors = true)
+// The angle from b to a, in (-pi, pi].
+double turn_between(double a, double b) { return std::atan2(std::sin(a - b), std::cos(a - b)); }
+
+// Whether a cone pair crosses a path that runs along direction. Colors do not replace this
+// test: one wrong color makes a pair of two cones on one boundary look like a gate (#616).
+bool pair_faces(const ConePair * pair, double direction)
 {
-  if (!pair || (use_colors && pair->confirmed)) {
+  if (!pair) {
     return true;
   }
   const double along =
@@ -107,15 +116,13 @@ bool pair_faces(const ConePair * pair, double direction, bool use_colors = true)
   return along <= std::sin(radians(kMaxPairLeanDeg));
 }
 
-// Whether a cone pair turns at most kMaxPairTurnDeg from the previous one.
-bool pair_follows(const ConePair * pair, const ConePair * previous, bool use_colors = true)
+// Whether a cone pair turns at most max_turn_deg from the previous one.
+bool pair_follows(const ConePair * pair, const ConePair * previous, double max_turn_deg)
 {
-  if (!pair || !previous || (use_colors && pair->confirmed)) {
+  if (!pair || !previous) {
     return true;
   }
-  const double across =
-    std::fabs(pair->axis.x * previous->axis.x + pair->axis.y * previous->axis.y);
-  return across >= std::cos(radians(kMaxPairTurnDeg));
+  return std::fabs(dot(pair->axis, previous->axis)) >= std::cos(radians(max_turn_deg));
 }
 
 const ConePair * pair_at(const std::optional<Pairs> & pairs, std::size_t index)
@@ -125,6 +132,36 @@ const ConePair * pair_at(const std::optional<Pairs> & pairs, std::size_t index)
   }
   const auto & pair = (*pairs)[index];
   return pair ? &*pair : nullptr;
+}
+
+// A cone pair as a gate that the path passes through.
+struct Gate
+{
+  Point middle;
+  // Unit vector along the pair, to the right of travel.
+  Point across;
+  double half_width = 0.0;
+
+  // side is -1 for the left cone and 1 for the right cone.
+  Point at(double side) const
+  {
+    return {middle.x + side * half_width * across.x, middle.y + side * half_width * across.y};
+  }
+};
+
+Gate gate_along(const Point & middle, const ConePair & pair, double direction)
+{
+  const Point right{std::sin(direction), -std::cos(direction)};
+  const double sign = dot(pair.axis, right) < 0.0 ? -1.0 : 1.0;
+  return {middle, {sign * pair.axis.x, sign * pair.axis.y}, pair.width / 2.0};
+}
+
+double segment_distance(const Point & from, const Point & to, const Point & point)
+{
+  const Point segment{to.x - from.x, to.y - from.y};
+  const Point offset{point.x - from.x, point.y - from.y};
+  const double along = std::clamp(dot(offset, segment) / dot(segment, segment), 0.0, 1.0);
+  return norm(offset.x - along * segment.x, offset.y - along * segment.y);
 }
 
 void check_start(std::span<const Point> points, std::size_t start)
@@ -530,7 +567,6 @@ BoundaryCandidates TrackBuilderCore::collect_boundary_candidates()
   };
 
   const double minimum_width = track_width_ - track_width_tolerance_;
-  const double maximum_width = track_width_ + track_width_tolerance_;
   // Wider pairs are only for the chain's fallback.
   const double fallback_width = track_width_ + kFallbackFactor * track_width_tolerance_;
   for (const auto & [first, second] : unique_edges()) {
@@ -553,11 +589,7 @@ BoundaryCandidates TrackBuilderCore::collect_boundary_candidates()
     const double length = std::hypot(dx, dy);
     const Point axis{dx / length, dy / length};
     candidates.midpoints.push_back({(a.x + b.x) / 2.0, (a.y + b.y) / 2.0});
-    ConePair pair{
-      .axis = axis,
-      .wide = length > maximum_width,
-      .confirmed = boundary_use_color_ && first_color != 0 && second_color != 0,
-      .forward = std::nullopt};
+    ConePair pair{.axis = axis, .width = length, .forward = std::nullopt};
     const int side = boundary_use_color_ ? first_color - second_color : 0;
     if (side != 0) {
       const double sign = side > 0 ? 1.0 : -1.0;
@@ -966,30 +998,131 @@ void TrackBuilderCore::sector_steps(
       continue;
     }
     const ConePair * pair = pair_at(pairs, j);
-    const bool fallback = distance > max_step_m_ || (pair && pair->wide);
-    if (fallback && (!pair || distance > kFallbackFactor * max_step_m_)) {
+    if (distance > max_step_m_ || (pair && pair->width > track_width_ + track_width_tolerance_)) {
+      if (pair) {
+        if (const auto step = bridge(points[current], previous, heading, points[j], *pair)) {
+          fallbacks_.push_back({step->score, j, step->heading, std::nullopt});
+        }
+      }
       continue;
     }
     const double candidate_heading = std::atan2(dy, dx);
-    const double heading_error =
-      std::atan2(std::sin(candidate_heading - heading), std::cos(candidate_heading - heading));
+    const double heading_error = turn_between(candidate_heading, heading);
     if (std::fabs(heading_error) > max_turn_rad_) {
       continue;
     }
-    // Colors exempt only a normal step: a fallback may reach another part of the course.
-    const bool use_colors = !fallback;
-    const bool squarely =
-      pair_faces(pair, candidate_heading, use_colors) && pair_follows(pair, previous, use_colors);
-    const bool faces = squarely || (!fallback && pair_faces(pair, heading + heading_error / 2.0));
-    if (!faces) {
+    const bool faces =
+      (pair_faces(pair, candidate_heading) && pair_follows(pair, previous, kMaxPairTurnDeg)) ||
+      pair_faces(pair, heading + heading_error / 2.0);
+    if (faces) {
+      steps_.push_back({step_score(distance, heading_error), j, candidate_heading, std::nullopt});
+    }
+  }
+}
+
+double TrackBuilderCore::step_score(double distance, double heading_error) const
+{
+  return distance_weight_ * distance / max_step_m_ +
+         heading_weight_ * python_square(heading_error / max_turn_rad_);
+}
+
+std::optional<TrackBuilderCore::Bridge> TrackBuilderCore::bridge(
+  const Point & from, const ConePair * previous, double heading, const Point & to,
+  const ConePair & pair) const
+{
+  const double dx = to.x - from.x;
+  const double dy = to.y - from.y;
+  const double distance = python_hypot(dx, dy);
+  const double direction = std::atan2(dy, dx);
+  const double heading_error = turn_between(direction, heading);
+  if (
+    distance < min_step_m_ || distance > kFallbackFactor * max_step_m_ ||
+    std::fabs(heading_error) > max_turn_rad_ || !pair_faces(&pair, direction) ||
+    !pair_follows(&pair, previous, kMaxBridgeTurnDeg) ||
+    (pair.forward && pair.forward->x * dx + pair.forward->y * dy <= 0.0)) {
+    return std::nullopt;
+  }
+  return Bridge{step_score(distance, heading_error), direction};
+}
+
+std::optional<TrackBuilderCore::Step> TrackBuilderCore::lone_cone_step(
+  const Point & start, const ConePair & previous, double heading, const Point & end,
+  const ConePair & pair)
+{
+  const Gate from = gate_along(start, previous, heading);
+  const Gate to = gate_along(end, pair, std::atan2(end.y - start.y, end.x - start.x));
+  if (dot(from.across, to.across) <= 0.0) {
+    return std::nullopt;
+  }
+  const Point sum{from.across.x + to.across.x, from.across.y + to.across.y};
+  const double sum_length = norm(sum.x, sum.y);
+  const Point across{sum.x / sum_length, sum.y / sum_length};
+  const double half_width = (from.half_width + to.half_width) / 2.0;
+  const ConePair beside{.axis = across, .width = 2.0 * half_width, .forward = std::nullopt};
+
+  std::optional<Step> best;
+  for (const Point & cone : cone_points()) {
+    for (const double side : {-1.0, 1.0}) {
+      // The line from the cone of one gate to the cone of the other gate on this side. When
+      // the gates share this cone, the values below are NaN and no cone passes a test.
+      const Point first = from.at(side);
+      const Point last = to.at(side);
+      const Point line{last.x - first.x, last.y - first.y};
+      const double length = norm(line.x, line.y);
+      const Point offset{cone.x - first.x, cone.y - first.y};
+      const double along = dot(offset, line) / length;
+      const double inward = side * (offset.y * line.x - offset.x * line.y) / length;
+      const bool between = min_step_m_ < along && along < length - min_step_m_;
+      // Straight ahead of each gate, the cone must also be on this side of the middle.
+      const auto on_side = [&](const Gate & gate) {
+        return side * dot({cone.x - gate.middle.x, cone.y - gate.middle.y}, gate.across) > 0.0;
+      };
+      if (
+        !between || !within(-half_width, inward, track_width_tolerance_) || !on_side(from) ||
+        !on_side(to)) {
+        continue;
+      }
+      const Point via{cone.x - side * half_width * across.x, cone.y - side * half_width * across.y};
+      const auto in = bridge(start, &previous, heading, via, beside);
+      if (!in) {
+        continue;
+      }
+      const auto out = bridge(via, &beside, in->heading, end, pair);
+      if (!out || (best && best->score <= in->score + out->score)) {
+        continue;
+      }
+      const bool open = std::ranges::none_of(cone_points(), [&](const Point & other) {
+        const double clearance =
+          std::min(segment_distance(start, via, other), segment_distance(via, end, other));
+        return clearance < (track_width_ - track_width_tolerance_) / 2.0;
+      });
+      if (open) {
+        best = Step{in->score + out->score, 0, out->heading, via};
+      }
+    }
+  }
+  return best;
+}
+
+void TrackBuilderCore::lone_cone_steps(
+  std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
+  std::size_t current, double heading)
+{
+  const ConePair * previous = pair_at(pairs, current);
+  if (!previous) {
+    return;
+  }
+  for (std::size_t j = 0; j < points.size(); ++j) {
+    const ConePair * pair = pair_at(pairs, j);
+    if (
+      !remaining[j] || !pair || !pair_follows(pair, previous, kMaxLoneConeTurnDeg) ||
+      python_dist(points[current], points[j]) > kLoneConeStepFactor * max_step_m_) {
       continue;
     }
-    if (fallback && pair->forward && pair->forward->x * dx + pair->forward->y * dy <= 0.0) {
-      continue;
+    if (auto step = lone_cone_step(points[current], *previous, heading, points[j], *pair)) {
+      step->index = j;
+      fallbacks_.push_back(*step);
     }
-    const double score = distance_weight_ * distance / max_step_m_ +
-                         heading_weight_ * python_square(heading_error / max_turn_rad_);
-    (fallback ? fallbacks_ : steps_).push_back({score, j, candidate_heading});
   }
 }
 
@@ -1017,6 +1150,9 @@ std::vector<Point> TrackBuilderCore::constrained_greedy(
       remaining[j] = 0;
     }
     remaining_count -= redundant_.size();
+    if (steps_.empty() && fallbacks_.empty()) {
+      lone_cone_steps(points, pairs, remaining, current, *heading);
+    }
     const auto & options = steps_.empty() ? fallbacks_ : steps_;
     if (options.empty()) {
       break;
@@ -1028,6 +1164,9 @@ std::vector<Point> TrackBuilderCore::constrained_greedy(
       });
     current = step.index;
     heading = step.heading;
+    if (step.via) {
+      ordered.push_back(*step.via);
+    }
     ordered.push_back(points[current]);
     remaining[current] = 0;
     --remaining_count;
@@ -1046,6 +1185,8 @@ std::vector<Point> TrackBuilderCore::fixed_width_beam_search(
   struct State
   {
     std::vector<std::size_t> path;
+    // For each point of the path, the point beside a lone cone that comes before it.
+    std::vector<std::optional<Point>> via;
     std::vector<char> remaining;
     double heading = 0.0;
     double cost = 0.0;
@@ -1054,7 +1195,8 @@ std::vector<Point> TrackBuilderCore::fixed_width_beam_search(
   if (!heading) {
     return {points[start]};
   }
-  std::vector<State> beam{{{start}, std::vector<char>(points.size(), 1), *heading, 0.0}};
+  std::vector<State> beam{
+    {{start}, {std::nullopt}, std::vector<char>(points.size(), 1), *heading, 0.0}};
   beam.front().remaining[start] = 0;
 
   // A child of beam[parent], built as a State only if it survives.
@@ -1064,12 +1206,13 @@ std::vector<Point> TrackBuilderCore::fixed_width_beam_search(
     std::size_t parent;
     std::size_t index;
     double heading;
+    std::optional<Point> via;
   };
   const auto extend = [](
                         std::vector<Extension> & extensions, const std::vector<Step> & options,
                         std::size_t parent, double cost) {
     for (const auto & step : options) {
-      extensions.push_back({cost + step.score, parent, step.index, step.heading});
+      extensions.push_back({cost + step.score, parent, step.index, step.heading, step.via});
     }
   };
   // Parent paths all have one length, so this is the order of the child paths.
@@ -1101,6 +1244,14 @@ std::vector<Point> TrackBuilderCore::fixed_width_beam_search(
       extend(normal, steps_, parent, state.cost);
       extend(bridged, fallbacks_, parent, state.cost);
     }
+    if (normal.empty() && bridged.empty()) {
+      for (std::size_t parent = 0; parent < beam.size(); ++parent) {
+        const auto & state = beam[parent];
+        fallbacks_.clear();
+        lone_cone_steps(points, pairs, state.remaining, state.path.back(), state.heading);
+        extend(bridged, fallbacks_, parent, state.cost);
+      }
+    }
     // A path that needs a fallback never beats one that does not. The beam bridges only at a
     // depth where no retained path takes a normal step, so every survivor has bridged the
     // same number of times.
@@ -1117,17 +1268,22 @@ std::vector<Point> TrackBuilderCore::fixed_width_beam_search(
     for (std::size_t k = 0; k < keep; ++k) {
       const auto & extension = extensions[k];
       const auto & parent = beam[extension.parent];
-      auto & child =
-        next.emplace_back(State{parent.path, parent.remaining, extension.heading, extension.cost});
+      auto & child = next.emplace_back(
+        State{parent.path, parent.via, parent.remaining, extension.heading, extension.cost});
       child.path.push_back(extension.index);
+      child.via.push_back(extension.via);
       child.remaining[extension.index] = 0;
     }
     std::swap(beam, next);
   }
   std::vector<Point> result;
   result.reserve(beam.front().path.size());
-  for (const std::size_t j : beam.front().path) {
-    result.push_back(points[j]);
+  const auto & path = beam.front().path;
+  for (std::size_t i = 0; i < path.size(); ++i) {
+    if (const auto & via = beam.front().via[i]) {
+      result.push_back(*via);
+    }
+    result.push_back(points[path[i]]);
   }
   return result;
 }

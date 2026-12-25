@@ -35,8 +35,8 @@ are available. The default `boundary_use_color:=true` retains color-aware
 filtering. Edges involving unknown-color cones are accepted by geometry in
 either mode. The chain rules in [Sparse and wide gates](#sparse-and-wide-gates)
 apply in both modes; with `boundary_use_color:=false` every pair is treated
-as uncolored, so none is exempt from them. The Gazebo launch uses this mode
-under `perception:=lidar` without fusion.
+as uncolored, so none has a travel direction. The Gazebo launch uses this
+mode under `perception:=lidar` without fusion.
 
 Classification comes from marker namespaces (`left_cones`, `right_cones`,
 and unclassified `cones`), not the displayed marker RGB color. Receiving
@@ -120,10 +120,10 @@ for the stationary run and remaining live-interruption evidence.
   survivors can come from the same parent. Exact cost ties use the sequence of
   input indices. Dead ends are discarded when other paths can advance. With
   `boundary` pairing, fallback steps compete only at a depth where no retained
-  path can take a normal step. If none
-  can advance, the best current prefix is returned. Otherwise, after
-  `beam_depth` expansions, the lowest-cost surviving path is returned without
-  reversing it. Constraints also apply to two-point inputs.
+  path can take a normal step, and steps past a lone cone only where no
+  retained path can take a fallback step. If none can advance, the best
+  current prefix is returned. Otherwise, after `beam_depth` expansions, the
+  lowest-cost surviving path is returned without reversing it. Constraints also apply to two-point inputs.
 
 Shared constrained-greedy and beam-search parameters are read at startup:
 
@@ -223,32 +223,55 @@ parameter:
   leans at most 30 degrees from the path direction halfway between the
   current heading and the step. Or it crosses the step squarely: its normal
   leans at most 30 degrees from the step itself, and its cone line turns at
-  most 45 degrees from the current pair's. The second form follows tight
+  most 50 degrees from the current pair's. The second form follows tight
   sparse corners, where each gate turns by a whole gate's angle but leans
   from the step, a chord, by only half of it: on a 5 m radius with gates
   40 degrees apart, the first form alone rejected every gate. The turn limit
   keeps a step that swings sideways onto the boundary pair beside the
   current gate from qualifying, as it did on FSG and FSI when the real next
-  gate was wide. Blue-yellow pairs are exempt on normal steps, because their
-  colors already confirm them, so generated courses with colored cones chain
-  the same points as `main`.
+  gate was wide. Colors do not replace these tests
+  ([#616](https://github.com/LonghornRacingElectric/lhre/issues/616)). With
+  one wrong color, two consecutive cones on one boundary are a blue-yellow
+  pair, and the chain then went to the boundary. The limit is 50 degrees
+  because a hairpin with a 4.5 m center radius and a gate each 3.5 m turns by
+  45 degrees at each gate.
 - **The first point is a pair the car faces.** The chain starts at the
   nearest candidate within `2 * max_step_m` whose normal leans at most
-  30 degrees from the vehicle yaw (or that is blue-yellow), so it never
-  starts on a boundary pair next to the car, or on a colored pair across the
-  map. If none qualifies, it starts at the nearest candidate.
+  30 degrees from the vehicle yaw, so it never starts on a boundary pair
+  next to the car, or on a pair across the map. If none qualifies, it starts
+  at the nearest candidate.
 - **Gaps are bridged only as a fallback.** When no candidate qualifies
   inside the normal limits, a step may go up to `2 * max_step_m` (8 m by
   default) and to a wide pair up to `track_width + 2 * track_width_tolerance`
   (5.5 m by default). A fallback keeps the sector and must cross the pair it
-  lands on squarely (the second form above), whatever its colors: colors
-  confirm that a pair spans a track, not this path, and a bridge can reach
-  the far leg of a hairpin. Nor may it cross a pair against its colors (blue
+  lands on squarely (the second form above, but with a turn of at most
+  45 degrees), because a bridge can reach the far leg of a hairpin. Nor may
+  it cross a pair against its colors (blue
   on the left of travel, yellow on the right). A normal step always wins:
   constrained greedy bridges only when no normal step qualifies, and beam
   search only at a depth where no retained path has a normal step. Courses
   with normal steps throughout do not change. Without pair geometry (raw
   points, `nearest`, `classified`), the chain never bridges.
+- **A step can pass a lone cone.** Where one cone of a gate is missing, no
+  pair is there, and the next gate can be too far for a fallback. On FSG, one
+  missing cone then ended the path and stopped the car in 34 of 186 cases
+  ([#617](https://github.com/LonghornRacingElectric/lhre/issues/617)). So
+  when no candidate and no fallback qualifies, the chain looks for a gate up
+  to `2.5 * max_step_m` (10 m by default) ahead that turns at most 60 degrees,
+  and for a cone between the two gates on the left or the right side of the
+  lane. The path goes half a lane beside that cone and then to the gate. Each
+  of the two halves must be a valid fallback step. The path does not cross
+  the gap in these cases:
+  - No cone is on either side of the lane, as when a full gate is missing.
+  - Straight ahead of one of the two gates, the cone is on the other side.
+  - A half of the step comes within half of the narrowest gate (1.25 m by
+    default) of a cone, for example a cone in the middle of the lane.
+
+  A cone with a wrong color removes its gate in the same way, and the same
+  step passes it. The path can still end, and the car then stops, where one
+  missing cone leaves gates more than 10 m apart or in a tight corner, and
+  where two cones in a row are missing. With a limit of 12 m, one uncolored
+  FSG run with ten missing cones left the course.
 - **Long steps are split.** `pure_pursuit` aims at path vertices and
   estimates curvature from the vertices `curvature_window` (5) indices either
   side, as tuned on generated courses with midpoints about 1 m apart. On FSG,
@@ -263,14 +286,16 @@ parameter:
   published path ends where it comes back within `max_step_m` of its first
   point after more than `4 * max_step_m` of travel.
 
-The constants are `kMaxPairLeanDeg`, `kMaxPairTurnDeg`, `kFallbackFactor`,
+The constants are `kMaxPairLeanDeg`, `kMaxPairTurnDeg`, `kMaxBridgeTurnDeg`,
+`kFallbackFactor`, `kLoneConeStepFactor`, `kMaxLoneConeTurnDeg`,
 `kMaxPublishedSpacingM` and `kLoopArcFactor` in
 [`track_builder.cpp`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_track_builder/src/track_builder.cpp).
 They are not parameters: a course that needs its own planner setting is a
 stack gap. Tests in `test_chaining.py` pin a sparse uncolored corridor, a
 colored one, a sparse arc under five labelings, a boundary pair next to the
 car or beside the current gate, the start bound, wide gates and their width
-bound, the fallback order in both chainers, the color exemption and travel
+bound, the fallback order in both chainers, one wrong color, one missing cone
+and one missing gate, each limit of the step past a lone cone, the travel
 direction, the far leg of a hairpin, the step split and the end before a
 lap, including its radius.
 
@@ -397,8 +422,8 @@ in the last bit. That can change only a threshold decision, never a midpoint.
     `greedy` path
   - the pair order of `nearest` and both width limits of `classified`
   - for `boundary`, the start of the path on a track that is not along the
-    map's x axis, which cone colors confirm a pair and the 45 degree limit of
-    the turn between two gates
+    map's x axis, the travel direction that cone colors give and the limits of
+    the turn between two gates (50 degrees, and 45 degrees for a fallback)
   - for `boundary_graph`, each limit that ends the route, the turn limit, a
     route behind the car, a route onto a boundary and a dead end near the car
 - `test_track_builder_shell` (gtest) covers the parameters (names, defaults,

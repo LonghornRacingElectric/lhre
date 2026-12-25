@@ -48,10 +48,8 @@ struct ConePair
 {
   // Unit vector from one cone to the other.
   Point axis;
-  // Wider than track_width + track_width_tolerance.
-  bool wide = false;
-  // Known blue and yellow colors make it a cross-track pair.
-  bool confirmed = false;
+  // The distance between the two cones.
+  double width = 0.0;
   // Travel direction that puts blue on the left, from any one known color.
   std::optional<Point> forward;
 };
@@ -174,8 +172,15 @@ private:
 
   struct Step
   {
+    double score = 0.0;
+    std::size_t index = 0;
+    double heading = 0.0;
+    // The middle of the lane beside a lone cone. The step goes through it.
+    std::optional<Point> via;
+  };
+  struct Bridge
+  {
     double score;
-    std::size_t index;
     double heading;
   };
 
@@ -198,6 +203,22 @@ private:
   void sector_steps(
     std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
     std::size_t current, double heading);
+  // Fills fallbacks_ with steps past a cone that has no partner (#617). The chain uses them
+  // only when sector_steps finds nothing.
+  void lone_cone_steps(
+    std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
+    std::size_t current, double heading);
+  // The step from the gate at start to the gate at end, half a lane beside the best cone
+  // between them. Its index is not set. It is empty when no cone is on either side of the
+  // lane, when a cone is near the path, or when one half of the step is not a bridge.
+  std::optional<Step> lone_cone_step(
+    const Point & start, const ConePair & previous, double heading, const Point & end,
+    const ConePair & pair);
+  // A long step or a step to a wide pair, if it meets the pair squarely.
+  std::optional<Bridge> bridge(
+    const Point & from, const ConePair * previous, double heading, const Point & to,
+    const ConePair & pair) const;
+  double step_score(double distance, double heading_error) const;
   static bool sectored(Chaining chaining);
   std::size_t loop_cut(std::span<const Point> points) const;
   const std::vector<Point> & cone_points();
