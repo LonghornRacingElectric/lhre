@@ -375,6 +375,17 @@ TEST(OldCone, IsOneThatTheCarDidNotSeeFor30Metres)
   EXPECT_TRUE(drive.core.cone_map.empty());
 }
 
+TEST(OldCone, IsNoNewConeAfterALongDrive)
+{
+  Drive drive;
+  drive.put(100.0, 0.0);
+  drive.scan({kCone});
+  drive.scan({});
+  EXPECT_EQ(drive.scan({kCone}), 1);
+  drive.scan({});
+  EXPECT_EQ(drive.core.cone_map.size(), 1U);
+}
+
 TEST(OldCone, LeavesWhenTheCarComesNearAndDoesNotSeeIt)
 {
   Drive drive;
