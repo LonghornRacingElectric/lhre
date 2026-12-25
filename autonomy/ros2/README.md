@@ -698,7 +698,7 @@ The stack needs this from it:
 | `/lhr/mission/emergency` | `std_msgs/Bool` | Emergency stop: triggers Ready/Driving → Emergency. `safety_node` publishes it every tick while tripped |
 | `/lhr/safety/heartbeat` | `std_msgs/UInt32` | Counter that advances only while every safety check passes and no trip is latched |
 | `/lhr/safety/status` | `diagnostic_msgs/DiagnosticStatus` | Safety state: `OK` or the fault name, with code, latch and heartbeat |
-| `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency → Off, and clears `safety_node`'s latch |
+| `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency → Off, and clears `safety_node`'s latch. The step to Off clears the LiDAR cone map |
 | `/lhr/metrics/lap_complete` | `std_msgs/Bool` | Published by the metrics node when it accepts a lap on truth. The gate scores with it. No node that drives the car reads it |
 | `/lhr/metrics/outcome` | `std_msgs/String` | Latched: the metrics run's `outcome`, published once when the run ends. The gate and fault runners read it to end a run after an invalid lap. See [run outcome](src/lhr_metrics/README.md#run-outcome) |
 | `/lhr/skidpad/layout` | `geometry_msgs/PoseStamped` | Latched skidpad layout pose in `map` (origin on the timing line, yaw along the circle centers), from `skidpad_planner` once its fit is steady; the mission manager counts laps in it |
@@ -1061,7 +1061,9 @@ Sim-only, started by `fault:=<kind>` on the Gazebo launch to test `lhr_safety` (
 ### lhr_lidar_cone_detector (lidar_cone_detector)
 
 Processes clouds using full scan-time transforms, with height and vehicle
-filters in `base_link`. See [perception](src/lhr_perception/README.md). Pipeline: ground removal → range filter → scan-time map registration → bounded cloud stacking → connected-component clustering → cone validation → spatial dedup.
+filters in `base_link`. See [perception](src/lhr_perception/README.md). Pipeline: ground removal → range filter → scan-time map registration → bounded cloud stacking → connected-component clustering → cone validation → spatial dedup → [cone map](src/lhr_perception/README.md#cone-map).
+
+A cone enters the map with its second sighting. It leaves the map when beams pass through its place in 10 scans. The map starts again on a mission reset and on a jump of the odometry.
 
 Side inference remains opt-in through `lidar_classify_sides:=true`. It uses geometry, not measured cone colour.
 
@@ -1079,6 +1081,8 @@ Side inference remains opt-in through `lidar_classify_sides:=true`. It uses geom
 | `max_cluster_extent` | `0.5` | Maximum cluster bounding box extent (m) |
 | `max_cluster_points` | `500` | Maximum points in a valid cone cluster |
 | `dedup_radius` | `0.6` | Merge radius: nearby detections update the existing running average (m) |
+| `min_cone_sightings` | `2` | Scans that must see a cone before it enters the map |
+| `max_empty_scans` | `10` | Scans that show the place of a cone empty before it leaves the map; 0 keeps every cone |
 | `stack_window_sec` | `0.5` | Scan history window (s); 0 disables stacking |
 | `stack_max_frames` | `10` | Maximum retained scans |
 | `publish_hz` | `10.0` | Output publish rate (Hz) |

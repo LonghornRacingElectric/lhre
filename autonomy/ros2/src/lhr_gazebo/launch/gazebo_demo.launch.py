@@ -524,6 +524,10 @@ def _launch_setup(context: LaunchContext):
                     LaunchConfiguration('lidar_min_cluster_points'), value_type=int),
                 'dedup_radius': ParameterValue(
                     LaunchConfiguration('lidar_dedup_radius'), value_type=float),
+                'min_cone_sightings': ParameterValue(
+                    LaunchConfiguration('lidar_min_cone_sightings'), value_type=int),
+                'max_empty_scans': ParameterValue(
+                    LaunchConfiguration('lidar_max_empty_scans'), value_type=int),
                 'max_cluster_points': ParameterValue(
                     LaunchConfiguration('lidar_max_cluster_points'), value_type=int),
                 'stack_window_sec': ParameterValue(
@@ -1048,6 +1052,8 @@ def generate_launch_description():
         DeclareLaunchArgument('lidar_ground_z_max', default_value='1.05'),
         DeclareLaunchArgument('lidar_min_cluster_points', default_value='1'),
         DeclareLaunchArgument('lidar_dedup_radius', default_value='1.5'),
+        DeclareLaunchArgument('lidar_min_cone_sightings', default_value='2'),
+        DeclareLaunchArgument('lidar_max_empty_scans', default_value='10'),
         DeclareLaunchArgument('lidar_max_cluster_points', default_value='50'),
         DeclareLaunchArgument('lidar_stack_window_sec', default_value='0.0'),
         DeclareLaunchArgument('lidar_stack_max_frames', default_value='10'),

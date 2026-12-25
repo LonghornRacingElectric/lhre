@@ -314,6 +314,8 @@ in `perception:=sim`.
 | `lidar_ground_z_max` | `1.05` |
 | `lidar_min_cluster_points` | `1` |
 | `lidar_dedup_radius` | `1.5` |
+| `lidar_min_cone_sightings` | `2` |
+| `lidar_max_empty_scans` | `10` |
 | `lidar_max_cluster_points` | `50` |
 | `lidar_stack_window_sec` | `0.0` |
 | `lidar_stack_max_frames` | `10` |

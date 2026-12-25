@@ -14,6 +14,8 @@ Side labels use `1` for left, `-1` for right and `0` for unknown.
 Association uses the nearest available pair inside a strict radius.
 Each detection and existing cone can match once per scan.
 New cones keep detection order. Equal distances use detection and map indices.
+`match_detections` does the same association and adds no cone.
+It returns the index of the matched cone for each detection, so its caller can choose what enters the map.
 
 `vehicle_relative_side_vote` weights observations inside the vehicle corridor.
 `classify_cone_sides` shares votes along connected boundaries.
@@ -21,6 +23,7 @@ Fresh votes restrict proposals to currently observed components.
 Degenerate triangulations retain direct votes.
 `StableSideLabels` requires repeated observations before acceptance.
 A reversal needs twice the initial confirmation count.
+`erase` forgets one cone, and the cones after it move up one index.
 
 Two boundary fragments with opposing votes of 0.1 or more never join.
 A cone 7 m away gives a vote of about 0.12, so weak noise can merge and real sides stay apart.

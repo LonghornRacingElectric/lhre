@@ -56,6 +56,9 @@ DetectorConfig declare_config(rclcpp::Node & node, Eigen::Isometry3d & configure
   config.max_cluster_points =
     node.declare_parameter("max_cluster_points", config.max_cluster_points);
   config.dedup_radius = node.declare_parameter("dedup_radius", config.dedup_radius);
+  config.min_cone_sightings =
+    node.declare_parameter("min_cone_sightings", config.min_cone_sightings);
+  config.max_empty_scans = node.declare_parameter("max_empty_scans", config.max_empty_scans);
   config.publish_hz = node.declare_parameter("publish_hz", config.publish_hz);
   config.classify_sides = node.declare_parameter("classify_sides", config.classify_sides);
   config.side_vote_max_range =
@@ -197,20 +200,23 @@ void cloud_to_xyz(
 }
 
 visualization_msgs::msg::MarkerArray make_markers(
-  const std::vector<std::array<double, 3>> & cones, const std::vector<int> & sides,
-  std::vector<std::string> & previous_namespaces, const builtin_interfaces::msg::Time & stamp,
-  bool debug)
+  const std::vector<std::array<double, 3>> & cones, const std::vector<std::int32_t> & ids,
+  const std::vector<int> & sides, std::map<std::int32_t, std::string> & published,
+  const builtin_interfaces::msg::Time & stamp, bool debug)
 {
   visualization_msgs::msg::MarkerArray result;
-  if (cones.empty()) {
-    return result;
+  if (cones.empty() || debug) {
+    auto & clear = result.markers.emplace_back();
+    clear.header.frame_id = "map";
+    clear.header.stamp = stamp;
+    clear.action = visualization_msgs::msg::Marker::DELETEALL;
   }
-  std::vector<std::string> namespaces;
-  for (std::size_t index = 0; index < std::min(cones.size(), sides.size()); ++index) {
+  std::map<std::int32_t, std::string> namespaces;
+  for (std::size_t index = 0; index < std::min({cones.size(), ids.size(), sides.size()}); ++index) {
     visualization_msgs::msg::Marker marker;
     marker.header.frame_id = "map";
     marker.header.stamp = stamp;
-    marker.id = static_cast<std::int32_t>(index);
+    marker.id = ids[index];
     std_msgs::msg::ColorRGBA color;
     switch (sides[index]) {
       case 1:
@@ -232,13 +238,7 @@ visualization_msgs::msg::MarkerArray make_markers(
         color.b = 0.0F;
         break;
     }
-    namespaces.push_back(marker.ns);
-    if (!debug && index < previous_namespaces.size() && previous_namespaces[index] != marker.ns) {
-      auto removed = marker;
-      removed.ns = previous_namespaces[index];
-      removed.action = visualization_msgs::msg::Marker::DELETE;
-      result.markers.push_back(removed);
-    }
+    namespaces.emplace(marker.id, marker.ns);
     marker.type = visualization_msgs::msg::Marker::SPHERE;
     marker.action = visualization_msgs::msg::Marker::ADD;
     marker.pose.position.x = cones[index][0];
@@ -255,7 +255,18 @@ visualization_msgs::msg::MarkerArray make_markers(
     result.markers.push_back(marker);
   }
   if (!debug) {
-    previous_namespaces = std::move(namespaces);
+    for (const auto & [id, ns] : published) {
+      const auto now = namespaces.find(id);
+      if (!cones.empty() && (now == namespaces.end() || now->second != ns)) {
+        auto & removed = result.markers.emplace_back();
+        removed.header.frame_id = "map";
+        removed.header.stamp = stamp;
+        removed.ns = ns;
+        removed.id = id;
+        removed.action = visualization_msgs::msg::Marker::DELETE;
+      }
+    }
+    published = std::move(namespaces);
   }
   return result;
 }
@@ -286,6 +297,9 @@ DetectorShell::DetectorShell(
   odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
     "/lhr/vehicle/odom", 10,
     [this](const nav_msgs::msg::Odometry::ConstSharedPtr & odom) { on_odom(*odom); });
+  mission_sub_ = create_subscription<std_msgs::msg::String>(
+    "/lhr/mission/status", 10,
+    [this](const std_msgs::msg::String::ConstSharedPtr & status) { on_mission(*status); });
   // The core checked the rate, so the period fits.
   const auto period =
     std::chrono::nanoseconds(static_cast<std::int64_t>(1.0 / core_.config().publish_hz * 1e9));
@@ -303,6 +317,37 @@ void DetectorShell::on_cloud(sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud
   }
 }
 
+void DetectorShell::on_mission(const std_msgs::msg::String & status)
+{
+  if (core_.observe_mission(status.data)) {
+    announce_clear("Mission reset");
+  }
+}
+
+void DetectorShell::announce_clear(const char * reason)
+{
+  RCLCPP_INFO(get_logger(), "%s: cleared the cone map", reason);
+  pending_.clear();
+  publish_map();
+}
+
+std::int64_t DetectorShell::publish_map()
+{
+  // An empty map goes out once, when the last cone leaves it.
+  if (core_.cone_map.empty() && published_.empty()) {
+    return 0;
+  }
+  const auto stamp = now();
+  detected_pub_->publish(
+    make_markers(core_.cone_map, core_.cone_ids, core_.cone_sides, published_, stamp, false));
+  // Nothing reads the volatile debug topic without a subscriber, so do not build it.
+  if (debug_pub_->get_subscription_count() > 0) {
+    debug_pub_->publish(
+      make_markers(core_.cone_map, core_.cone_ids, core_.cone_sides, published_, stamp, true));
+  }
+  return stamp.nanoseconds();
+}
+
 void DetectorShell::on_odom(const nav_msgs::msg::Odometry & odom)
 {
   // The clock went back. The poses from before are in the new clock's future, and a lookup
@@ -313,6 +358,17 @@ void DetectorShell::on_odom(const nav_msgs::msg::Odometry & odom)
     tf_buffer_->clear();
   }
   last_odom_ns_ = stamp_ns;
+  const auto & pose = odom.pose.pose;
+  const auto & q = pose.orientation;
+  const auto & twist = odom.twist.twist;
+  if (core_.observe_odometry(
+        {stamp_ns, pose.position.x, pose.position.y,
+         std::atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z)),
+         std::hypot(twist.linear.x, twist.linear.y), twist.angular.z})) {
+    // The buffered poses are from the old origin.
+    tf_buffer_->clear();
+    announce_clear("The odometry jumped");
+  }
   // Buffer the stamped full pose, with roll and pitch. Then Gazebo's odometry bridge need
   // not also publish a map to base_link transform.
   geometry_msgs::msg::TransformStamped transform;
@@ -407,28 +463,22 @@ void DetectorShell::process()
       }
     }
     pending_.erase(pending_.begin(), pending_.begin() + static_cast<std::ptrdiff_t>(remaining));
-    const int new_cones =
-      core_.process(xyz_, stamp.nanoseconds(), sensor_to_base, base_to_map, deskew);
+    const std::size_t old_cones = core_.cone_map.size();
+    const auto new_cones = static_cast<std::size_t>(
+      core_.process(xyz_, stamp.nanoseconds(), sensor_to_base, base_to_map, deskew));
     if (ground_pub_ && core_.last_ground) {
       publish_ground(*core_.last_ground, stamp.nanoseconds());
     }
-    if (new_cones > 0) {
-      RCLCPP_INFO(get_logger(), "+%d cones (total: %zu)", new_cones, core_.cone_map.size());
+    if (core_.cone_map.size() != old_cones || new_cones > 0) {
+      RCLCPP_INFO(
+        get_logger(), "+%zu -%zu cones (total: %zu)", new_cones,
+        old_cones + new_cones - core_.cone_map.size(), core_.cone_map.size());
     }
-    std::int64_t map_stamp_ns = 0;
-    if (!core_.cone_map.empty()) {
-      const auto map_stamp = now();
-      detected_pub_->publish(
-        make_markers(core_.cone_map, core_.cone_sides, published_namespaces_, map_stamp, false));
-      map_stamp_ns = map_stamp.nanoseconds();
+    const std::int64_t map_stamp_ns = publish_map();
+    if (map_stamp_ns != 0) {
       std_msgs::msg::Header scan;
       scan.stamp = received.stamp;
       scan_pub_->publish(scan);
-      // Nothing reads the volatile debug topic without a subscriber, so do not build it.
-      if (debug_pub_->get_subscription_count() > 0) {
-        debug_pub_->publish(
-          make_markers(core_.cone_map, core_.cone_sides, published_namespaces_, now(), true));
-      }
     }
     if (trace_replay_lineage_) {
       RCLCPP_INFO(

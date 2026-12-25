@@ -74,15 +74,37 @@ class DetectorReplay:
         """Queue one point cloud that arrived at ``received_ns``."""
         self.pending.append((cloud, received_ns))
 
+    def on_mission(self, status):
+        """Clear the map on a mission reset. Return whether it did."""
+        cleared = self.core.observe_mission(status.data)
+        if cleared:
+            self.pending.clear()
+        return cleared
+
     def on_odom(self, odom):
-        """Put one odometry pose in the transform buffer."""
-        pose = odom.pose.pose
+        """
+        Put one odometry pose in the transform buffer.
+
+        A jump of the odometry first clears the map, the queue and the buffer.
+        Return whether there was one.
+        """
+        pose, twist = odom.pose.pose, odom.twist.twist
+        q = pose.orientation
+        jumped = self.core.observe_odometry(
+            odom.header.stamp.sec * 10**9 + odom.header.stamp.nanosec,
+            pose.position.x, pose.position.y,
+            math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)),
+            math.hypot(twist.linear.x, twist.linear.y), twist.angular.z)
+        if jumped:
+            self.pending.clear()
+            self.tf_buffer.clear()
         transform = TransformStamped(header=odom.header, child_frame_id=odom.child_frame_id)
         translation = transform.transform.translation
         translation.x, translation.y, translation.z = (
             pose.position.x, pose.position.y, pose.position.z)
         transform.transform.rotation = pose.orientation
         self.tf_buffer.set_transform(transform, 'vehicle_odometry')
+        return jumped
 
     def process(self, now_ns=0):
         """

@@ -106,13 +106,28 @@ nav_msgs::msg::Odometry odom(int seconds)
   return result;
 }
 
-void mount(DetectorShell & shell)
+void mount(DetectorShell & shell, double height = 0.0)
 {
   geometry_msgs::msg::TransformStamped transform;
   transform.header.frame_id = "base_link";
   transform.child_frame_id = "lidar";
+  transform.transform.translation.z = height;
   transform.transform.rotation.w = 1.0;
   ASSERT_TRUE(shell.tf_buffer().setTransform(transform, "test", true));
+}
+
+// Options for a test whose subject is one scan: the map takes a cone with its first sighting.
+rclcpp::NodeOptions one_sighting(std::vector<rclcpp::Parameter> overrides = {})
+{
+  overrides.emplace_back("min_cone_sightings", 1);
+  return rclcpp::NodeOptions{}.parameter_overrides(overrides);
+}
+
+std_msgs::msg::String mission(const std::string & state)
+{
+  std_msgs::msg::String result;
+  result.data = state;
+  return result;
 }
 
 void set_time(DetectorShell & shell, std::int64_t nanoseconds)
@@ -158,6 +173,8 @@ TEST_F(DetectorShellTest, DeclaresItsParametersAndNoOthers)
     {"max_cluster_extent", 0.5},
     {"max_cluster_points", 500},
     {"dedup_radius", 0.6},
+    {"min_cone_sightings", 2},
+    {"max_empty_scans", 10},
     {"publish_hz", 10.0},
     {"classify_sides", true},
     {"side_vote_max_range", 7.0},
@@ -220,6 +237,10 @@ TEST_F(DetectorShellTest, PreservesTopicNamesAndQos)
   EXPECT_EQ(std::string(odometry.get_topic_name()), "/lhr/vehicle/odom");
   EXPECT_EQ(odometry.get_actual_qos().reliability(), rclcpp::ReliabilityPolicy::Reliable);
   EXPECT_EQ(odometry.get_actual_qos().depth(), 10U);
+  const auto & status = shell.mission_subscription();
+  EXPECT_EQ(std::string(status.get_topic_name()), "/lhr/mission/status");
+  EXPECT_EQ(status.get_actual_qos().reliability(), rclcpp::ReliabilityPolicy::Reliable);
+  EXPECT_EQ(status.get_actual_qos().depth(), 10U);
   ASSERT_NE(shell.ground_publisher(), nullptr);
   EXPECT_EQ(
     std::string(shell.ground_publisher()->get_topic_name()), "/lhr/perception/ground_plane");
@@ -252,7 +273,7 @@ TEST_F(DetectorShellTest, GroundSettingsReachTheCoreAndBandHasNoGroundTopic)
 
 TEST_F(DetectorShellTest, PlaneFitsEveryProcessedScan)
 {
-  DetectorShell shell(rclcpp::NodeOptions{});
+  DetectorShell shell(one_sighting());
   mount(shell);
   shell.on_odom(odom(1));
   shell.on_cloud(cloud(1));
@@ -318,6 +339,8 @@ TEST_F(DetectorShellTest, EveryParameterReachesTheCore)
      {"max_cluster_extent", 0.55},
      {"max_cluster_points", 400},
      {"dedup_radius", 0.7},
+     {"min_cone_sightings", 3},
+     {"max_empty_scans", 25},
      {"publish_hz", 12.5},
      {"classify_sides", false},
      {"side_vote_max_range", 8.5},
@@ -356,6 +379,8 @@ TEST_F(DetectorShellTest, EveryParameterReachesTheCore)
   EXPECT_EQ(config.max_cluster_extent, 0.55);
   EXPECT_EQ(config.max_cluster_points, 400);
   EXPECT_EQ(config.dedup_radius, 0.7);
+  EXPECT_EQ(config.min_cone_sightings, 3);
+  EXPECT_EQ(config.max_empty_scans, 25);
   EXPECT_EQ(config.publish_hz, 12.5);
   EXPECT_FALSE(config.classify_sides);
   EXPECT_EQ(config.side_vote_max_range, 8.5);
@@ -557,7 +582,7 @@ TEST_F(DetectorShellTest, DeskewsATimedCloudWithThePosesAtItsFirstAndLastPoint)
   // drives at 10 m/s toward a cone 4 m ahead, so its returns come 0.5 m nearer every 50 ms.
   for (const std::uint32_t stamp_nanosec : {0U, 100000000U}) {
     SCOPED_TRACE(stamp_nanosec);
-    DetectorShell shell(rclcpp::NodeOptions{});
+    DetectorShell shell(one_sighting());
     mount(shell);
     shell.on_odom(odom(1));
     auto input =
@@ -570,6 +595,7 @@ TEST_F(DetectorShellTest, DeskewsATimedCloudWithThePosesAtItsFirstAndLastPoint)
     auto pose = odom(1);
     pose.header.stamp.nanosec = 200000000;
     pose.pose.pose.position.x = 2.0;
+    pose.twist.twist.linear.x = 10.0;
     shell.on_odom(pose);
     shell.process();
     EXPECT_EQ(shell.pending_count(), 0U);
@@ -592,12 +618,13 @@ TEST_F(DetectorShellTest, DeskewsACloudWhosePointTimesAreNotInOrder)
   for (const auto & times : std::vector<std::vector<double>>{
          {kLast, kFirst, kLast}, {kFirst, kLast, kFirst}, {kLast, kLast, kFirst}}) {
     SCOPED_TRACE(testing::PrintToString(times));
-    DetectorShell shell(rclcpp::NodeOptions{});
+    DetectorShell shell(one_sighting());
     mount(shell);
     shell.on_odom(odom(1));
     auto pose = odom(1);
     pose.header.stamp.nanosec = 200000000;
     pose.pose.pose.position.x = 2.0;
+    pose.twist.twist.linear.x = 10.0;
     shell.on_odom(pose);
     shell.on_cloud(timed_cloud({seen(times[0]), seen(times[1]), seen(times[2])}, times));
     EXPECT_NO_THROW(shell.process());
@@ -731,7 +758,7 @@ TEST_F(DetectorShellTest, ProcessesEachScanOneTickLateWhenItsPoseComesAfterTheTi
 {
   // Every tick lands after its scan but before that scan's pose (#402). With one pending
   // slot, each new scan replaced the one whose pose had just arrived, and none was processed.
-  DetectorShell shell(rclcpp::NodeOptions{});
+  DetectorShell shell(one_sighting());
   mount(shell);
   shell.on_odom(odom(1));
   std::vector<std::optional<std::int64_t>> processed;
@@ -767,7 +794,7 @@ TEST_F(DetectorShellTest, RejectsMissingTimestampAndFrame)
 
 TEST_F(DetectorShellTest, ANegativeStampDropsOnlyItsOwnCloud)
 {
-  DetectorShell shell(rclcpp::NodeOptions{});
+  DetectorShell shell(one_sighting());
   mount(shell);
   shell.on_odom(odom(1));
   shell.on_cloud(cloud(1));
@@ -788,7 +815,7 @@ TEST_F(DetectorShellTest, ACloudWithoutAFrameOrAStampKeepsTheScansBeforeIt)
   no_frame->header.frame_id.clear();
   for (const auto & bad : {no_frame, cloud(0)}) {
     SCOPED_TRACE(bad->header.frame_id.empty() ? "no frame" : "no stamp");
-    DetectorShell shell(rclcpp::NodeOptions{});
+    DetectorShell shell(one_sighting());
     mount(shell);
     shell.on_odom(odom(1));
     shell.on_cloud(cloud(1));
@@ -851,9 +878,11 @@ TEST_F(DetectorShellTest, APoseFromBeforeAStepBackPlacesNoScanAfterIt)
     auto result = odom(seconds);
     result.header.stamp.nanosec = nanosec;
     result.pose.pose.position.x = x;
+    // The speed explains each move, so only the rule for the stamp can drop the old poses.
+    result.twist.twist.linear.x = 5.0;
     return result;
   };
-  DetectorShell shell(rclcpp::NodeOptions{});
+  DetectorShell shell(one_sighting());
   mount(shell);
   shell.on_odom(pose(10, 0, 50.0));
   shell.on_odom(pose(11, 0, 55.0));
@@ -881,9 +910,7 @@ TEST_F(DetectorShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)
 
 TEST_F(DetectorShellTest, PublishesTheReceiveTimeOfTheScanBehindEachMap)
 {
-  rclcpp::NodeOptions options;
-  options.parameter_overrides({{"use_sim_time", true}});
-  DetectorShell shell(options);
+  DetectorShell shell(one_sighting({{"use_sim_time", true}}));
   ASSERT_EQ(rcl_enable_ros_time_override(shell.get_clock()->get_clock_handle()), RCL_RET_OK);
   std::vector<std::int64_t> received;
   const auto subscription = shell.create_subscription<std_msgs::msg::Header>(
@@ -916,9 +943,7 @@ TEST_F(DetectorShellTest, PublishesTheReceiveTimeOfTheScanBehindEachMap)
 // Two scans whose poses arrive one at a time, then a tick with no scan. Returns the log.
 std::string replay_two_scans(bool trace, std::vector<visualization_msgs::msg::MarkerArray> & maps)
 {
-  rclcpp::NodeOptions options;
-  options.parameter_overrides({{"use_sim_time", true}, {"trace_replay_lineage", trace}});
-  DetectorShell shell(options);
+  DetectorShell shell(one_sighting({{"use_sim_time", true}, {"trace_replay_lineage", trace}}));
   EXPECT_EQ(rcl_enable_ros_time_override(shell.get_clock()->get_clock_handle()), RCL_RET_OK);
   const auto subscription = shell.create_subscription<visualization_msgs::msg::MarkerArray>(
     "/lhr/sensor/cones_detected", rclcpp::QoS(1).reliable().transient_local(),
@@ -999,7 +1024,7 @@ TEST_F(DetectorShellTest, TracesAScanThatPublishedNoMap)
 
 TEST_F(DetectorShellTest, UsesTheMountAtTheScanTime)
 {
-  DetectorShell shell(rclcpp::NodeOptions{});
+  DetectorShell shell(one_sighting());
   for (int second = 1; second <= 2; ++second) {
     geometry_msgs::msg::TransformStamped transform;
     transform.header.frame_id = "base_link";
@@ -1020,7 +1045,7 @@ TEST_F(DetectorShellTest, UsesTheMountAtTheScanTime)
 
 TEST_F(DetectorShellTest, UsesFullScanTimeOdometryPose)
 {
-  DetectorShell shell(rclcpp::NodeOptions{});
+  DetectorShell shell(one_sighting());
   mount(shell);
   auto pose = odom(1);
   pose.pose.pose.position.x = 10.0;
@@ -1034,6 +1059,9 @@ TEST_F(DetectorShellTest, UsesFullScanTimeOdometryPose)
   pose.pose.pose.orientation.x = rotation.x();
   pose.pose.pose.orientation.y = rotation.y();
   pose.pose.pose.orientation.z = rotation.z();
+  // The speed explains the way to the next pose, so this is no jump.
+  pose.twist.twist.linear.x = 50.0;
+  pose.twist.twist.angular.z = 2.0;
   shell.on_odom(pose);
   shell.on_odom(odom(2));
   shell.on_cloud(cloud(1));
@@ -1047,9 +1075,7 @@ TEST_F(DetectorShellTest, UsesFullScanTimeOdometryPose)
 
 TEST_F(DetectorShellTest, UsesConfiguredMountWithoutSensorTf)
 {
-  rclcpp::NodeOptions options;
-  options.parameter_overrides({{"sensor_transform_source", "vehicle_config"}});
-  DetectorShell shell(options);
+  DetectorShell shell(one_sighting({{"sensor_transform_source", "vehicle_config"}}));
   // The expected point below is for this mount: upside down and 7 deg nose down.
   const auto vehicle = lhr_vehicle::load_vehicle();
   ASSERT_EQ(vehicle.lidar_position_m, (std::array<double, 3>{0.609, 0.0, 1.06}));
@@ -1071,12 +1097,14 @@ TEST_F(DetectorShellTest, UsesConfiguredMountWithoutSensorTf)
 
 TEST_F(DetectorShellTest, PublishesDebugMarkersToASubscriber)
 {
-  DetectorShell shell(rclcpp::NodeOptions{});
+  DetectorShell shell(one_sighting());
   mount(shell);
   int received = 0;
   const auto subscription = shell.create_subscription<visualization_msgs::msg::MarkerArray>(
     "/lhr/perception/debug", 10, [&received](const visualization_msgs::msg::MarkerArray & markers) {
-      EXPECT_EQ(markers.markers.at(0).ns, "debug_cones");
+      // Each message replaces the last, so no old cone stays in the viewer.
+      EXPECT_EQ(markers.markers.at(0).action, visualization_msgs::msg::Marker::DELETEALL);
+      EXPECT_EQ(markers.markers.at(1).ns, "debug_cones");
       ++received;
     });
   // Discovery matches the subscription on its own thread.
@@ -1152,8 +1180,9 @@ private:
   static rclcpp::NodeOptions options()
   {
     rclcpp::NodeOptions result;
-    // Two timer ticks for each 100 ms scan.
-    result.parameter_overrides({{"use_sim_time", true}, {"publish_hz", 20.0}});
+    // Two timer ticks for each 100 ms scan. Each scan, the first one too, publishes a map.
+    result.parameter_overrides(
+      {{"use_sim_time", true}, {"publish_hz", 20.0}, {"min_cone_sightings", 1}});
     result.use_global_arguments(false).use_intra_process_comms(true).use_clock_thread(false);
     std::vector<std::string> args{"--ros-args"};
     for (const char * name :
@@ -1251,6 +1280,8 @@ TEST_F(DetectorShellTest, MapsConesWithTheirSidesFromTopicsTfAndTheTimer)
     pose.pose.pose.position.y = car(scan).translation().y();
     pose.pose.pose.orientation.w = std::cos(0.015 * scan);
     pose.pose.pose.orientation.z = std::sin(0.015 * scan);
+    pose.twist.twist.linear.x = 12.0;
+    pose.twist.twist.angular.z = 0.3;
     io.send(pose);
   };
 
@@ -1374,7 +1405,7 @@ TEST_F(DetectorShellTest, NonFinitePoseCannotStopTheNodeOrAddACone)
          {std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(),
           std::numeric_limits<double>::quiet_NaN()}) {
       SCOPED_TRACE((in_position ? "position " : "orientation ") + std::to_string(value));
-      DetectorShell shell(rclcpp::NodeOptions{});
+      DetectorShell shell(one_sighting());
       mount(shell);
       auto pose = odom(1);
       (in_position ? pose.pose.pose.position.x : pose.pose.pose.orientation.x) = value;
@@ -1435,13 +1466,16 @@ TEST_F(DetectorShellTest, PublishesOneGroundRecordForEachScan)
 TEST(Markers, MatchesStylesAndDeletesOldNamespaces)
 {
   const std::vector<std::array<double, 3>> cones{{4.0, 2.0, 1.0}, {5.0, -2.0, 1.0}};
-  std::vector<std::string> previous;
+  const std::vector<std::int32_t> ids{4, 9};
+  std::map<std::int32_t, std::string> previous;
   builtin_interfaces::msg::Time stamp;
   stamp.sec = 7;
-  auto output = make_markers(cones, {0, -1}, previous, stamp, false);
+  EXPECT_TRUE(previous.empty());
+  auto output = make_markers(cones, ids, {0, -1}, previous, stamp, false);
   ASSERT_EQ(output.markers.size(), 2U);
   const auto & unknown = output.markers[0];
   EXPECT_EQ(unknown.ns, "cones");
+  EXPECT_EQ(unknown.id, 4);
   EXPECT_EQ(unknown.header.frame_id, "map");
   EXPECT_EQ(unknown.header.stamp, stamp);
   EXPECT_EQ(unknown.type, visualization_msgs::msg::Marker::SPHERE);
@@ -1458,24 +1492,25 @@ TEST(Markers, MatchesStylesAndDeletesOldNamespaces)
   EXPECT_FLOAT_EQ(unknown.color.b, 0.0F);
   EXPECT_FLOAT_EQ(unknown.color.a, 1.0F);
   EXPECT_EQ(output.markers[1].ns, "right_cones");
+  EXPECT_EQ(output.markers[1].id, 9);
   EXPECT_FLOAT_EQ(output.markers[1].color.g, 1.0F);
-  output = make_markers(cones, {1, -1}, previous, stamp, false);
+  output = make_markers(cones, ids, {1, -1}, previous, stamp, false);
   ASSERT_EQ(output.markers.size(), 3U);
-  EXPECT_EQ(output.markers[0].ns, "cones");
-  EXPECT_EQ(output.markers[0].action, visualization_msgs::msg::Marker::DELETE);
-  EXPECT_EQ(output.markers[1].ns, "left_cones");
-  EXPECT_FLOAT_EQ(output.markers[1].color.r, 0.0F);
-  EXPECT_FLOAT_EQ(output.markers[1].color.g, 0.3F);
-  EXPECT_FLOAT_EQ(output.markers[1].color.b, 1.0F);
-  const auto namespaces = previous;
-  output = make_markers(cones, {1, -1}, previous, stamp, true);
-  ASSERT_EQ(output.markers.size(), 2U);
-  EXPECT_EQ(output.markers[0].ns, "debug_cones");
-  EXPECT_DOUBLE_EQ(output.markers[0].scale.x, 0.25);
-  EXPECT_FLOAT_EQ(output.markers[0].color.a, 0.5F);
-  EXPECT_EQ(previous, namespaces);
-  EXPECT_TRUE(make_markers({}, {}, previous, stamp, false).markers.empty());
-  EXPECT_EQ(previous, namespaces);
+  EXPECT_EQ(output.markers[0].ns, "left_cones");
+  EXPECT_FLOAT_EQ(output.markers[0].color.r, 0.0F);
+  EXPECT_FLOAT_EQ(output.markers[0].color.g, 0.3F);
+  EXPECT_FLOAT_EQ(output.markers[0].color.b, 1.0F);
+  EXPECT_EQ(output.markers[2].ns, "cones");
+  EXPECT_EQ(output.markers[2].id, 4);
+  EXPECT_EQ(output.markers[2].action, visualization_msgs::msg::Marker::DELETE);
+  const auto published = previous;
+  output = make_markers(cones, ids, {1, -1}, previous, stamp, true);
+  ASSERT_EQ(output.markers.size(), 3U);
+  EXPECT_EQ(output.markers[0].action, visualization_msgs::msg::Marker::DELETEALL);
+  EXPECT_EQ(output.markers[1].ns, "debug_cones");
+  EXPECT_DOUBLE_EQ(output.markers[1].scale.x, 0.25);
+  EXPECT_FLOAT_EQ(output.markers[1].color.a, 0.5F);
+  EXPECT_EQ(previous, published);
 }
 
 // The (namespace, id) pairs of one action in a marker message.
@@ -1491,6 +1526,26 @@ std::set<std::pair<std::string, int>> marked(
   return found;
 }
 
+TEST(Markers, AConeThatLeftTheMapLeavesNoMarker)
+{
+  std::map<std::int32_t, std::string> previous;
+  const builtin_interfaces::msg::Time stamp;
+  make_markers({{{4., 2., 1.}, {6., 2., 1.}}}, {0, 1}, {0, 1}, previous, stamp, false);
+  auto output = make_markers({{{6., 2., 1.}}}, {1}, {1}, previous, stamp, false);
+  using Marked = std::set<std::pair<std::string, int>>;
+  EXPECT_EQ(marked(output, visualization_msgs::msg::Marker::ADD), (Marked{{"left_cones", 1}}));
+  EXPECT_EQ(marked(output, visualization_msgs::msg::Marker::DELETE), (Marked{{"cones", 0}}));
+  // The next map does not delete it again.
+  output = make_markers({{{6., 2., 1.}}}, {1}, {1}, previous, stamp, false);
+  EXPECT_EQ(output.markers.size(), 1U);
+  // An empty map deletes everything. Fusion takes this marker as a new, empty map.
+  output = make_markers({}, {}, {}, previous, stamp, false);
+  ASSERT_EQ(output.markers.size(), 1U);
+  EXPECT_EQ(output.markers[0].action, visualization_msgs::msg::Marker::DELETEALL);
+  EXPECT_EQ(output.markers[0].header.frame_id, "map");
+  EXPECT_TRUE(previous.empty());
+}
+
 TEST(Markers, ACorrectedSideLeavesNoStaleMarker)
 {
   // Seen from outside the track, the left cones look like right ones. From inside it, the
@@ -1498,19 +1553,20 @@ TEST(Markers, ACorrectedSideLeavesNoStaleMarker)
   DetectorCore core(DetectorConfig{});
   core.cone_map = {{4., 1.5, 1.},  {6., 1.5, 1.},  {8., 1.5, 1.},
                    {4., -1.5, 1.}, {6., -1.5, 1.}, {8., -1.5, 1.}};
-  std::vector<std::string> previous;
+  const std::vector<std::int32_t> ids{0, 1, 2, 3, 4, 5};
+  std::map<std::int32_t, std::string> previous;
   const builtin_interfaces::msg::Time stamp;
   std::int64_t stamp_ns = 1;
   for (const double x : {0., 1., 2.}) {
     core.update_side_classification({stamp_ns++, x, 3., 0.});
   }
   ASSERT_EQ(core.cone_sides[0], -1);
-  make_markers(core.cone_map, core.cone_sides, previous, stamp, false);
+  make_markers(core.cone_map, ids, core.cone_sides, previous, stamp, false);
   for (const double x : {3., 4., 5., 6.}) {
     core.update_side_classification({stamp_ns++, x, 0., 0.});
   }
   EXPECT_EQ(core.cone_sides, (std::vector<int>{1, 1, 1, -1, -1, -1}));
-  const auto message = make_markers(core.cone_map, core.cone_sides, previous, stamp, false);
+  const auto message = make_markers(core.cone_map, ids, core.cone_sides, previous, stamp, false);
   using Marked = std::set<std::pair<std::string, int>>;
   EXPECT_EQ(
     marked(message, visualization_msgs::msg::Marker::DELETE),
@@ -1527,12 +1583,10 @@ TEST(Markers, ACorrectedSideLeavesNoStaleMarker)
 
 TEST_F(DetectorShellTest, UnclassifiedScansDeduplicateAndKeepTheirMarkers)
 {
-  rclcpp::NodeOptions options;
-  options.parameter_overrides(
-    {{"classify_sides", false}, {"min_cluster_points", 1}, {"stack_window_sec", 0.0}});
-  DetectorShell shell(options);
+  DetectorShell shell(one_sighting(
+    {{"classify_sides", false}, {"min_cluster_points", 1}, {"stack_window_sec", 0.0}}));
   mount(shell);
-  std::vector<std::string> previous;
+  std::map<std::int32_t, std::string> previous;
   const builtin_interfaces::msg::Time stamp;
   visualization_msgs::msg::MarkerArray message;
   for (int second = 1; second <= 2; ++second) {
@@ -1542,7 +1596,9 @@ TEST_F(DetectorShellTest, UnclassifiedScansDeduplicateAndKeepTheirMarkers)
     shell.process();
     ASSERT_EQ(shell.core().cone_map.size(), 2U);
     EXPECT_EQ(shell.core().cone_map[0][2], static_cast<double>(second));
-    message = make_markers(shell.core().cone_map, shell.core().cone_sides, previous, stamp, false);
+    message = make_markers(
+      shell.core().cone_map, shell.core().cone_ids, shell.core().cone_sides, previous, stamp,
+      false);
   }
   EXPECT_GT(shell.core().cone_map[0][0], 5.0);
   EXPECT_EQ(shell.core().cone_sides, (std::vector<int>{0, 0}));
@@ -1552,6 +1608,106 @@ TEST_F(DetectorShellTest, UnclassifiedScansDeduplicateAndKeepTheirMarkers)
     EXPECT_EQ(message.markers[static_cast<std::size_t>(id)].ns, "cones");
     EXPECT_EQ(message.markers[static_cast<std::size_t>(id)].id, id);
   }
+}
+
+// A shell with its sensor 1 m up that maps a cone at (5, 2) with the scan at 1 s, and the maps
+// that it publishes.
+class ClearedMapTest : public DetectorShellTest
+{
+protected:
+  void SetUp() override
+  {
+    // Within the process, delivery needs no discovery.
+    shell = std::make_shared<DetectorShell>(
+      one_sighting({{"min_cluster_points", 1}, {"stack_window_sec", 0.0}})
+        .use_intra_process_comms(true));
+    subscription = shell->create_subscription<visualization_msgs::msg::MarkerArray>(
+      "/lhr/sensor/cones_detected", rclcpp::QoS(10).reliable(),
+      [this](const visualization_msgs::msg::MarkerArray & map) { maps.push_back(map); });
+    mount(*shell, 1.0);
+    shell->on_odom(odom(1));
+    scan(1);
+  }
+
+  void scan(int second, const std::array<float, 3> & point = {5.F, 2.F, -.75F})
+  {
+    shell->on_cloud(cloud_of({point}, second));
+    shell->process();
+  }
+
+  std::vector<visualization_msgs::msg::MarkerArray> & received()
+  {
+    rclcpp::executors::SingleThreadedExecutor executor;
+    executor.add_node(shell->get_node_base_interface());
+    executor.spin_all(std::chrono::seconds(1));
+    return maps;
+  }
+
+  std::shared_ptr<DetectorShell> shell;
+  rclcpp::SubscriptionBase::SharedPtr subscription;
+  std::vector<visualization_msgs::msg::MarkerArray> maps;
+};
+
+TEST_F(ClearedMapTest, AMissionResetPublishesOneEmptyMap)
+{
+  for (const auto * state : {"OFF", "READY", "DRIVING", "EMERGENCY", "OFF", "OFF"}) {
+    shell->on_mission(mission(state));
+  }
+  EXPECT_TRUE(shell->core().cone_map.empty());
+  ASSERT_EQ(received().size(), 2U);
+  EXPECT_EQ(maps[0].markers.at(0).id, 0);
+  ASSERT_EQ(maps[1].markers.size(), 1U);
+  EXPECT_EQ(maps[1].markers[0].action, visualization_msgs::msg::Marker::DELETEALL);
+  // The odometry goes on, so the next scan starts a new map. Its cone has a new id.
+  shell->on_odom(odom(2));
+  scan(2);
+  ASSERT_EQ(received().size(), 3U);
+  ASSERT_EQ(maps[2].markers.size(), 1U);
+  EXPECT_EQ(maps[2].markers[0].id, 1);
+}
+
+TEST_F(ClearedMapTest, AResetOfAnEmptyMapPublishesNothing)
+{
+  shell->on_mission(mission("EMERGENCY"));
+  shell->on_mission(mission("OFF"));
+  shell->on_mission(mission("EMERGENCY"));
+  shell->on_mission(mission("OFF"));
+  EXPECT_EQ(received().size(), 2U);
+}
+
+TEST_F(ClearedMapTest, AJumpOfTheOdometryDropsTheScansAndPosesBeforeIt)
+{
+  // This scan waits for its pose. The filter starts again at another origin before it comes.
+  shell->on_cloud(cloud_of({{5.F, 2.F, -.75F}}, 2));
+  ASSERT_EQ(shell->pending_count(), 1U);
+  auto pose = odom(3);
+  pose.pose.pose.position.x = -40.0;
+  shell->on_odom(pose);
+  EXPECT_TRUE(shell->core().cone_map.empty());
+  EXPECT_EQ(shell->pending_count(), 0U);
+  // Without the clear, tf2 would find a pose at 2 s between the two origins.
+  EXPECT_FALSE(shell->tf_buffer().canTransform(
+    "map", "base_link", tf2::TimePoint(std::chrono::seconds(2)), tf2::Duration(0)));
+  ASSERT_EQ(received().size(), 2U);
+  EXPECT_EQ(maps[1].markers.at(0).action, visualization_msgs::msg::Marker::DELETEALL);
+  // The mount is static, so the next scan needs only its pose.
+  scan(3);
+  ASSERT_EQ(shell->core().cone_map.size(), 1U);
+  EXPECT_NEAR(shell->core().cone_map[0][0], -35.0, 1e-6);
+}
+
+TEST_F(ClearedMapTest, TheLastConeThatLeavesPublishesAnEmptyMap)
+{
+  // The floor behind the place shows it empty in ten scans.
+  for (int second = 2; second <= 11; ++second) {
+    EXPECT_EQ(shell->core().cone_map.size(), 1U);
+    shell->on_odom(odom(second));
+    scan(second, {6.F, 2.4F, -1.F});
+  }
+  EXPECT_TRUE(shell->core().cone_map.empty());
+  const auto last = received().back();
+  ASSERT_EQ(last.markers.size(), 1U);
+  EXPECT_EQ(last.markers[0].action, visualization_msgs::msg::Marker::DELETEALL);
 }
 
 }  // namespace

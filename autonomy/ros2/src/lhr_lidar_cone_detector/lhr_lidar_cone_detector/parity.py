@@ -21,6 +21,8 @@ class _Node(DetectorReplay):
             self.on_cloud(message, stamp_ns)
         elif name == 'odom':
             self.on_odom(message)
+        elif name == 'mission':
+            self.on_mission(message)
         elif name in ('tf', 'tf_static'):
             setter = (self.tf_buffer.set_transform_static if name == 'tf_static'
                       else self.tf_buffer.set_transform)
@@ -54,9 +56,10 @@ class DetectorAdapter:
 
     node_name = 'lidar_cone_detector'
     inputs = {'points': '/lhr/lidar/points', 'odom': '/lhr/vehicle/odom',
-              'tf': '/tf', 'tf_static': '/tf_static'}
+              'mission': '/lhr/mission/status', 'tf': '/tf', 'tf_static': '/tf_static'}
     # The 10/4 Mid-360 bags have no /tf: /tf_static has the mount, odometry the pose.
-    optional_inputs = ('tf',)
+    # They have no mission either.
+    optional_inputs = ('mission', 'tf')
 
     def __init__(self, params):
         self.params = dict(params)
