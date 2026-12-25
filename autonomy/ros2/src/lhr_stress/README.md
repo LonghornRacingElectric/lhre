@@ -143,6 +143,8 @@ a random number, so small faults are common.
 - The scans of the LiDAR never stop. `map_drop` and `map_gaps` only stop the
   cone map, because a stop of the scans is an emergency by design.
 - There is no message transport. The delays are constant numbers.
+- The mission starts by itself (`auto_go`), and a run ends after 10 s of
+  standstill. Nobody sends a go, a reset or an emergency.
 - The skidpad has its own planner and is not here.
 
 ## Tests
