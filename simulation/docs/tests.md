@@ -21,14 +21,16 @@ took about 7 s on the host. We did not time them in the container.
   container; see the [FMU guide](fmu.md).
 
 - `test_bobsim_layout.py`: lhre code and docs use the BobSim names at the
-  pin. Every import resolves. Our car stages into a copy of the pinned
+  pin. Every import in `tools/` and `tests/` resolves. `studies/` is not
+  checked, because a study only has to run when someone updates it. Our car stages into a copy of the pinned
   BobLib and leaves the pin clean.
 - `test_ci_contract.py`: the `make` targets and the CI jobs keep the
   shape on this page. `make init` and `make bump-bobsim` keep LF and long
   paths in the nested submodules.
-- `test_committed_results.py`: each committed study result is current, or
-  its README marks it historical or stale. See
-  [studies.md](studies.md#status).
+- `test_study_records.py`: each committed study result names what it ran on,
+  and `make stale` compares it with the current files. A result that is
+  stale does not fail
+  ([ADR-045](../../docs/architecture/045-study-records.md)).
 - `test_new_study.py`: `make new-study` copies the template, and the
   template `run.py` writes `summary.json` and `readme.json` that fill its
   README. The target refuses a bad name and a name that exists.

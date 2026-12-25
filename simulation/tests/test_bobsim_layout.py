@@ -19,7 +19,7 @@ OLD_LAYOUT = re.compile(
     r"|\bTemplates[/.](Vehicle|FourPost)\b|\bp(Fr|Rr)AxleDW\b|\bpVehicle\.p(Fr|Rr)Stabar\b|\bvcu\.[a-z]"
 )
 LAYOUT_MAP = SIM / "docs" / "bobsim.md"
-SKIP_DIRS = {"bobsim", "out", "__pycache__", ".pytest_cache"}
+SKIP_DIRS = {"bobsim", "out", "studies", "__pycache__", ".pytest_cache"}
 
 
 def _lhre_files(root):
@@ -29,7 +29,7 @@ def _lhre_files(root):
 
 
 def _python_files():
-    for folder in ("tools", "studies", "tests"):
+    for folder in ("tools", "tests"):
         yield from (p for p in _lhre_files(SIM / folder) if p.suffix == ".py")
 
 

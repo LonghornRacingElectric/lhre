@@ -43,8 +43,6 @@ TRIPLE = frozenset({"value", "status", "source"})
 TRIPLE_METADATA = frozenset({"status", "source"})
 YAML_SUFFIXES = frozenset({".yml", ".yaml"})
 NOT_RECORDED, CANNOT_READ = "not recorded", "cannot read now"
-MARKED = frozenset({"historical", "stale"})
-STATUS_LINE = re.compile(r"^(?:\*\*Status:[ \t]*|\|[ \t]*Status[ \t]*\|[ \t]*)(?P<status>[A-Za-z]+)", re.M)
 FENCE = re.compile(r"```[A-Za-z]*\n(?P<body>.*)\n```", re.S)
 # The container runs git as root on files that the host owns.
 SAFE_DIRECTORY = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*"}
@@ -468,11 +466,6 @@ def _vehicle(explicit: str | None, layout: Layout) -> Path:
     return Path(explicit or os.environ.get("BOBSIM_VEHICLE") or layout.repo / "vehicle" / "vehicle.yml")
 
 
-def readme_status(text: str) -> str | None:
-    match = STATUS_LINE.search(text)
-    return match["status"].lower() if match else None
-
-
 def record_from_readme(path: Path) -> dict:
     text = path.read_text(encoding="utf-8")
     blocks = [m["body"].strip() for m in BLOCK.finditer(text) if m["ref"] == "provenance.json"]
@@ -526,8 +519,6 @@ def _report(path: Path, vehicle: Path, layout: Layout) -> int:
         reasons.setdefault(detail, []).append(key)
     for detail, names in reasons.items():
         print(f"  {', '.join(names)}  unknown, {detail}")
-    if path.suffix.lower() == ".md" and (status := readme_status(path.read_text(encoding="utf-8"))):
-        print(f"  README status: {status}")
     if verdict.status == "stale":
         print("An input changed. Run the study again before you use this result.")
         return EXIT_STALE
