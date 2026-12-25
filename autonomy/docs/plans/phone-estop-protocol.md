@@ -427,9 +427,9 @@ These cases look similar:
 
 ## The time in `READY` before a Go
 
-The rules allow a Go only after at least 5 s in Ready (DD.3.2). `mission_manager` does
-not check that for a Go. So BEVO accepts a Go only if the car reported `READY`, and no
-other mission, for at least `ready_ms`. The default is 5,000 ms. Do not use a smaller
+The rules allow a Go only after at least 5 s in Ready (DD.3.2.2 in the 2027 rules).
+`mission_manager` drops an earlier Go and does not keep it. So BEVO also accepts a Go only
+if the car reported `READY`, and no other mission, for at least `ready_ms`. The default is 5,000 ms. Do not use a smaller
 value on the car. Before that time, BEVO refuses the Go with `NOT_READY`, and the state
 stays `ARMED`.
 
@@ -442,16 +442,16 @@ stays `ARMED`.
   car was `READY` for long enough, a Go can follow the Arm at once.
 - **After a restart, or when BEVO's clock goes back, the time starts again.**
 - **BEVO's 5 s end after the 5 s of the car.** BEVO gets `READY` later than
-  `mission_manager` enters it, and the Go needs more time to come to the Orin. So a later
-  check of the 5 s in `mission_manager` never holds a Go that BEVO accepted, and it cannot
-  use up [`go_ms`](#a-go-that-starts-no-drive). This is true only if BEVO gets
-  [each report](#who-builds-what). A break in `READY` that BEVO misses does not start its
-  time again.
+  `mission_manager` enters it, and the Go needs more time to come to the Orin. So
+  `mission_manager` never drops a Go that BEVO accepted, if both use 5 s. This is true
+  only if BEVO gets [each report](#who-builds-what). A break in `READY` that BEVO misses
+  does not start its time again. `mission_manager` then drops the Go, and BEVO latches
+  with [`GO_UNUSED`](#a-go-that-starts-no-drive).
 - **A slow simulation is different.** There, the checker counts real time, and
   `mission_manager` counts sim time. At 0.5 times real time, the car has only 2.5 s in
-  `READY` when the checker accepts the Go. A check in `mission_manager` would then hold
-  the Go for 5 s of real time, which is all of `go_ms`. Solve this before you add that
-  check.
+  `READY` when the checker accepts the Go, and `mission_manager` would drop it. So with
+  `phone_estop:=true`, the launch sets `ready_hold_sec` of `mission_manager` to 0, and only
+  the checker counts. Do not do this on the car.
 
 ## A Go that starts no drive
 
