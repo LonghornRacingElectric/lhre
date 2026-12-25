@@ -1,3 +1,4 @@
+document.head.append(h('style', {}, '.f-mute{background:var(--mute)}')); // the light grey as a series colour: 'mute'
 const KINDS = ['Acceleration', 'Skidpad', 'Autocross', 'Rules autocross', 'Extreme', 'FSG and FSI'];
 const KIND_LABEL = { Autocross: 'Autocross, random', 'Rules autocross': 'Autocross, rule limits', Extreme: 'Extreme courses', 'FSG and FSI': 'FSG and FSI layouts' };
 const gate = (el, data, key, title, max, limit) => {
@@ -86,3 +87,19 @@ chart('loops', (el, data) => {
 });
 chart('corner', (el, data) => xy(el, { title: 'Hairpin course in Gazebo', x: { label: 'Distance along the course (m)', min: 0, max: 202, ticks: [0, 50, 100, 150, 200] }, y: { label: 'Lateral acceleration (m/s²)', min: 0, max: 8 }, height: 352,
   series: [['before', 'Before', 'b'], ['after', 'After', 'a']].map(([k, name, color]) => ({ name, color, points: data.corner.filter(r => r.code === k).map(r => [r.s, r.a]) })), refs: [{ y: 3, text: '' }], notes: [{ x: 4, y: 3, text: 'limit 3 m/s²', dx: 0, dy: -8 }] }));
+
+const ENDS = [['left_course', 'Left the course', 'b'], ['cone_hit', 'Hit a cone', 'd'], ['stopped', 'Stood still', 'a'], ['safe_stop', 'Safe stop', 'm'], ['other', 'Other', 'mute']];
+const random = (set, title) => (el, data) => {
+  const rows = ['before', 'now'].map(v => ({ v, q: data.random.find(r => r.set === set && r.version === v) }));
+  const ends = ENDS.filter(([k]) => rows.some(r => r.q[k]));
+  const pc = (n, q) => fmt(100 * n / q.runs, 1) + '%';
+  hbars(el, { title, legend: ends.map(([, name, c]) => [c, name]),
+    rows: rows.map(({ v, q }) => {
+      const bad = ends.reduce((n, [k]) => n + q[k], 0);
+      return { label: v === 'now' ? 'After' : 'Before', bars: [{ t: pc(bad, q), parts: ends.filter(([k]) => q[k]).map(([k, , c]) => ({ v: q[k], c })),
+        tip: `${fmt(q.runs)} runs\n` + ends.map(([k, name]) => `${name}: ${fmt(q[k])}`).join('\n') }] };
+    }),
+    table: { head: ['Outcome', 'Before', 'After'], rows: [['Clean', ...rows.map(r => fmt(r.q.ok))], ...ends.map(([k, name]) => [name, ...rows.map(r => fmt(r.q[k]))])] } });
+};
+chart('randomclean', random('clean', 'No fault'));
+chart('randomfault', random('faults', 'Up to four random faults'));
