@@ -490,6 +490,49 @@ one_run() {
     assert (inner_out / 'cleanup.txt').exists()
 
 
+def test_fault_runner_reuses_explicit_domain_after_stopping_launch(tmp_path):
+    # Exercise both rows with the real shutdown function. Replace ROS commands
+    # and scoring so the test needs no simulator or bag.
+    stubs = r"""
+mkfifo "$OUT/guard-ready" || exit 1
+exec 8<>"$OUT/guard-ready"
+sleepers=()
+trap 'for pid in ${sleepers[@]}; do builtin kill "$pid" 2>/dev/null; done' EXIT
+ros2() { :; }
+setsid() { :; }
+pkill() { :; }
+sleep() {
+    if [ "$1" = 15 ]; then
+        bash -c 'printf "%s\n" "$$" >&8; exec sleep "$1"' bash "$1" </dev/null >/dev/null
+    fi
+}
+kill() {
+    if [ "$#" = 1 ]; then
+        # Wait until the guard's child has inherited its descriptors.
+        local pid
+        read -r -t 5 pid <&8 || exit 1
+        sleepers+=("$pid")
+        builtin kill "$1"
+    fi
+}
+python3() {
+    case "$1" in
+        */analyze_run.py) printf '%s %s\n' "$4" "$ROS_DOMAIN_ID" >> "$OUT/scored.txt" ;;
+        */summarize.py) cat "$OUT/scored.txt" ;;
+    esac
+    return 0
+}
+"""
+    path, marker, here = RUNNERS['faults']
+    script = path.read_text().replace(HERE_LINE, f'HERE="{here}"').replace(marker, stubs + marker, 1)
+    env = runner_env(tmp_path, CASES='', CLEAN_SEEDS='1 2', ROS_DOMAIN_ID='74')
+    result = subprocess.run(['bash', '-c', script], env=env, text=True, capture_output=True,
+                            timeout=20, check=False)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / 'summary.md').read_text().splitlines() == [
+        'clean_s1 74', 'clean_s2 74']
+
+
 def test_fault_runner_fails_when_a_run_cannot_be_analyzed(tmp_path):
     stubs = ('plan() { echo "lidar_drop_v5_r1 lidar_drop oval 1 5 60"; }\n'
              'one_run() { failed="$failed $1"; }\n')

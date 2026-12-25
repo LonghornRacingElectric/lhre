@@ -69,7 +69,8 @@ stop_launch() {  # pid of a setsid launch: stop it and every node it started
     # TERM to ros2 launch alone leaves its nodes running, still publishing
     # into the next run, so the whole process group gets it.
     kill -TERM -- -"$1" 2>/dev/null
-    ( sleep 15; kill -KILL -- -"$1" ) 2>/dev/null &
+    # The timer can outlive its shell. Close its copy of the ROS domain lock.
+    ( sleep 15; kill -KILL -- -"$1" ) 9<&- 2>/dev/null &
     local guard=$!
     wait "$1" 2>/dev/null
     kill "$guard" 2>/dev/null
