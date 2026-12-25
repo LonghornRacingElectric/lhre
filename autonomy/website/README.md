@@ -38,11 +38,12 @@ Cloudflare builds and publishes `main`. The settings of the
 | Root directory | `autonomy/website` |
 | Build command | `pip install -r requirements.txt && npm ci && python build.py` |
 | Deploy command | `npx wrangler deploy` |
-| Command for other branches | `npx wrangler versions upload` |
 | Build watch path | `autonomy/website/*` |
 
-A pull request that changes this folder gets its own preview address. Look
-at the preview in light mode, in dark mode and on a phone before you merge.
+Only merged changes in this folder start a build. Preview builds of other
+branches are off, because a build can use the deploy key of the team. So
+build the site on your computer, and look at it in light mode, in dark mode
+and on a phone before you merge.
 
 ## What is where
 
