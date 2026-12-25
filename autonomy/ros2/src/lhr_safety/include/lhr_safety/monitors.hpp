@@ -178,10 +178,10 @@ public:
   // armed centres the geofence on the latest pose, or on the next pose if there
   // is none. One that is not armed drops the fence.
   void on_mission(double now, bool armed, bool driving = false);
-  // The stamp of the newest cone map that the planner has, nullopt if it has no
-  // map with a cone. The stamp is when the detector built the map, which fusion
-  // keeps when it relays it, so only a new map advances it: fusion's timer
-  // republishing the same map does not.
+  // The stamp of the newest cone map that the planner has, nullopt or 0 for a
+  // map without cones, as the detector sends after a reset. The stamp is when
+  // the detector built the map, which fusion keeps when it relays it, so only a
+  // new map advances it: fusion's timer republishing the same map does not.
   void on_cone_map(double now, std::optional<double> stamp);
   void on_command(double now, double steering_angle);
   // One path of the planner, also an empty one.
@@ -233,7 +233,9 @@ private:
   std::optional<double> last_mission_;
   bool mission_armed_ = false;
   bool driving_ = false;
-  // When the planner's cone map last advanced, and its newest stamp.
+  // Whether the planner's last cone map had cones, when a map last advanced, and
+  // its newest stamp.
+  bool cone_map_seen_ = false;
   std::optional<double> last_cone_map_;
   std::optional<double> cone_map_stamp_;
   // Forward speed from the odometry, for the yaw-rate rule on the gyro.

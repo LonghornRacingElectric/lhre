@@ -5,7 +5,8 @@
 markers on `/lhr/track/centerline_markers`. For each cone map that it receives,
 it publishes the newest cone stamp on `/lhr/track/centerline/cone_map`, so that
 `safety_node` can stop the car when the maps stop
-([`PERCEPTION_STALE`](../lhr_safety/README.md#checks)). This does not depend on
+([`PERCEPTION_STALE`](../lhr_safety/README.md#checks)). The stamp of a map without
+cones is 0. This does not depend on
 the pairing strategy. The skidpad event uses the
 [C++ skidpad planner](../lhr_skidpad_planner/README.md).
 

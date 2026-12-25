@@ -124,7 +124,8 @@ void SafetyMonitor::on_mission(double now, bool armed, bool driving)
 void SafetyMonitor::on_cone_map(double now, std::optional<double> stamp)
 {
   // !(stamp > 0) also refuses NaN.
-  if (!stamp || !(*stamp > 0.0) || stamp == cone_map_stamp_) {
+  cone_map_seen_ = stamp && *stamp > 0.0;
+  if (!cone_map_seen_ || stamp == cone_map_stamp_) {
     return;
   }
   cone_map_stamp_ = stamp;
@@ -317,14 +318,17 @@ Fault SafetyMonitor::check(double now)
   if (config_.monitor_lidar && age(last_seen_, now) > config_.lidar_timeout_s) {
     return Fault::LIDAR_BLIND;
   }
-  // Only while DRIVING: a map that never came or stopped before the car
-  // moves would otherwise withhold the heartbeat READY waits for.
-  if (
-    config_.monitor_perception && driving_ && perception_lag(now) > config_.perception_timeout_s) {
-    return Fault::PERCEPTION_STALE;
-  }
+  // Before the map, because a dead planner sends no path and no stamp of its map.
   if (age(last_path_, now) > config_.path_timeout_s) {
     return Fault::PATH_STALE;
+  }
+  // DRIVING always needs a map. Before it, a course with no cones in view is no
+  // fault, and with no path the car does not get to READY. But a map that came and
+  // then stopped is a fault in each state: the planner still sends its old path (#684).
+  if (
+    config_.monitor_perception && (driving_ || cone_map_seen_) &&
+    perception_lag(now) > config_.perception_timeout_s) {
+    return Fault::PERCEPTION_STALE;
   }
   if (outside) {
     return Fault::GEOFENCE;

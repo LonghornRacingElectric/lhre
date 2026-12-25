@@ -967,12 +967,12 @@ TEST_F(SkidpadShellTest, SaysWhichConeMapItHas)
   io.send(*io.cones, map_at(4, 2.0));
   EXPECT_EQ(io.layouts.size(), 1U);
   EXPECT_EQ(io.maps, (std::vector<std::int32_t>{1, 2, 3, 4}));
-  // More paths from the same map are no new map, and a map without cones has no stamp.
+  // More paths from the same map are no new map. A map without cones has the stamp 0.
   for (int i = 0; i < 5; ++i) {
     EXPECT_FALSE(io.tick().poses.empty());
   }
   io.send(*io.cones, MarkerArray{});
-  EXPECT_EQ(io.maps.size(), 4U);
+  EXPECT_EQ(io.maps, (std::vector<std::int32_t>{1, 2, 3, 4, 0}));
 }
 
 TEST_F(SkidpadShellTest, WrongColorsOldOdometryAndAFaultEmptyThePath)

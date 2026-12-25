@@ -278,6 +278,7 @@ void MissionCore::tick_off(std::int64_t now_ns, std::vector<Note> & notes)
   heartbeat_broken_ = false;
   transition(State::READY, notes);
   ready_enter_ns_ = now_ns;
+  no_path_since_ns_.reset();
 }
 
 void MissionCore::tick_ready(std::int64_t now_ns, std::vector<Note> & notes)
@@ -296,12 +297,25 @@ void MissionCore::tick_ready(std::int64_t now_ns, std::vector<Note> & notes)
     transition(State::OFF, notes);
     return;
   }
+  if (path_available_) {
+    no_path_since_ns_.reset();
+  } else if (!no_path_since_ns_) {
+    no_path_since_ns_ = now_ns;
+  } else if (static_cast<double>(now_ns - *no_path_since_ns_) / 1e9 >= kNoPathS) {
+    // READY says that the car can drive after a go. Without a path it cannot.
+    notes.push_back({Note::Level::INFO, "No path in READY"});
+    transition(State::OFF, notes);
+    return;
+  }
   const double held = static_cast<double>(now_ns - ready_enter_ns_) / 1e9;
   const bool go = std::exchange(go_received_, false);
   if (held >= config_.ready_hold_sec) {
-    if (go || config_.auto_go) {
+    if (path_available_ && (go || config_.auto_go)) {
       start_driving(now_ns, notes);
     }
+    // One empty path must not lose the go. It waits for at most kNoPathS, because
+    // READY ends then, and the next READY drops it.
+    go_received_ = go && !path_available_;
   } else if (go) {
     // Dropped, not kept for the end of the hold: the car must not start
     // seconds after the operator pressed the button.

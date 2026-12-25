@@ -85,6 +85,10 @@ inline constexpr double kStandstillS = 30.0;
 // would leave the mission in DRIVING with the brake on.
 inline constexpr double kHeartbeatGapS = 0.25;
 
+// How long the path may be empty in READY. The planner sends a path 5 times each
+// second, and one of them can be empty in a normal run (#617).
+inline constexpr double kNoPathS = 0.5;
+
 // The node parameters the state machine runs on (status_hz is the shell's
 // timer), with its defaults.
 struct MissionConfig
@@ -208,8 +212,9 @@ private:
   MissionConfig config_;
   State state_ = State::OFF;
   std::int64_t ready_enter_ns_ = 0;
-  std::int64_t last_motion_ns_ = 0;  // in DRIVING, from its first tick
-  std::int64_t held_since_ns_ = 0;   // with hold_brake_, the start of the standstill
+  std::optional<std::int64_t> no_path_since_ns_;  // in READY, the first tick without a path
+  std::int64_t last_motion_ns_ = 0;               // in DRIVING, from its first tick
+  std::int64_t held_since_ns_ = 0;                // with hold_brake_, the start of the standstill
 
   // Cached inputs
   bool path_available_ = false;

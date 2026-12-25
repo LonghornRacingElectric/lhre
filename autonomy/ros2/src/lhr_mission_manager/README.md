@@ -313,6 +313,22 @@ has been READY for 5 s.
 **Why an early go is not kept.** The car would start some seconds after the
 operator pressed the button, when nobody expects it.
 
+### No path in READY
+
+READY says that a go starts the car, so READY needs a path. When the planner
+sends only empty paths for 0.5 s, the manager goes back to OFF. The log says
+`No path in READY`. The next path makes the car READY again, and the READY hold
+starts again. No reset is necessary, because the car stood still.
+
+A planner in a normal run can send one empty path between two good ones. Thus one empty
+path does not end READY, and a go on that tick waits for the next path. It
+waits at most 0.5 s, and it is lost when READY ends.
+
+A dead planner sends nothing, also no empty path. `safety_node` finds that
+([`PATH_STALE`](../lhr_safety/README.md#a-dead-planner)), and a dead cone
+detector too
+([`PERCEPTION_STALE`](../lhr_safety/README.md#a-cone-map-that-stops-before-the-start)).
+
 **Why `auto_go` is `false` here and `true` in the simulation launches.** The
 node keeps no memory of an EMERGENCY when it starts again. With `auto_go`, a
 restarted node would drive 5 s after READY, with no reset and no go. A car
@@ -527,7 +543,8 @@ colcon test-result --verbose
   `test_drive_guards.py` and `test_skidpad_completion.py` are the cases. They
   drive `MissionCore` directly through the binding.
 - `test_drive_guards.py` and the gtest `test_drive_guards` cover the lost
-  heartbeat, the standstill and the missions that do not drive. The heartbeat
+  heartbeat, the standstill and the missions that do not drive. The gtest also
+  has the path that goes away in READY. The heartbeat
   cases are a gap at the limit and 1 ns over it, a gap between two ticks, a go
   or an emergency on the same tick, a reset, a clock that goes back, and no
   change without the parameter. The standstill cases are 30 s and 1 ns less,

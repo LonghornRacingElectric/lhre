@@ -43,12 +43,12 @@ public:
   {
   }
 
-  // Call this for each map that the planner receives.
+  // Call this for each map that the planner receives. The stamp of a map without
+  // cones is 0, so that safety_node can tell an empty course from a dead detector.
   void publish(const visualization_msgs::msg::MarkerArray & map) const
   {
-    if (const auto stamp = newest_cone_stamp(map)) {
-      publisher_->publish(std_msgs::msg::Header().set__stamp(*stamp));
-    }
+    publisher_->publish(std_msgs::msg::Header().set__stamp(
+      newest_cone_stamp(map).value_or(builtin_interfaces::msg::Time())));
   }
 
 private:

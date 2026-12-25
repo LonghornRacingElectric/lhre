@@ -716,9 +716,9 @@ TEST_F(TrackBuilderShellTest, SaysWhichConeMapItHas)
   EXPECT_EQ(io.maps.size(), 1U);
   io.send(map_at(6));
   EXPECT_EQ(io.maps, (std::vector<std::int32_t>{5, 6}));
-  // A map without cones has no stamp.
+  // A map without cones has the stamp 0, so it is not a map that stopped.
   io.send(MarkerArray{});
-  EXPECT_EQ(io.maps.size(), 2U);
+  EXPECT_EQ(io.maps, (std::vector<std::int32_t>{5, 6, 0}));
 }
 
 TEST(ConeDecoding, KeepsAddedConesInTheirNamespaces)

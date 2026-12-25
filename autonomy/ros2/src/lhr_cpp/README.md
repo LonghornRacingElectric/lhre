@@ -328,7 +328,7 @@ cone_map_stamp_.publish(*msg);
 ```
 
 It publishes a `std_msgs/Header` on `/lhr/track/centerline/cone_map` with the newest
-stamp of the cones in the map. A map without cones has no stamp, so it sends nothing.
+stamp of the cones in the map. For a map without cones, it sends the stamp 0.
 The topic is latched, so a `safety_node` that starts late gets the last stamp.
 
 The stamp has its own topic because the header of the path is the time at which the

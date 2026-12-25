@@ -46,7 +46,7 @@ TEST(NewestConeStamp, TakesTheNewestAddMarkerOnly)
   EXPECT_EQ(newest->nanosec, 250000000U);
 }
 
-TEST(ConeMapStamp, IsLatchedAndSilentForAMapWithoutCones)
+TEST(ConeMapStamp, IsLatchedAndZeroForAMapWithoutCones)
 {
   setenv("ROS_AUTOMATIC_DISCOVERY_RANGE", "OFF", 1);
   rclcpp::init(0, nullptr);
@@ -72,10 +72,13 @@ TEST(ConeMapStamp, IsLatchedAndSilentForAMapWithoutCones)
     EXPECT_EQ(got[0].stamp, map.markers[1].header.stamp);
 
     map.markers.pop_back();
-    stamp.publish(map);
-    stamp.publish(MarkerArray{});
-    executor.spin_all(std::chrono::nanoseconds{0});
-    EXPECT_EQ(got.size(), 1U);
+    for (const MarkerArray & empty : {map, MarkerArray{}}) {
+      got.clear();
+      stamp.publish(empty);
+      executor.spin_all(std::chrono::nanoseconds{0});
+      ASSERT_EQ(got.size(), 1U);
+      EXPECT_EQ(got[0].stamp, builtin_interfaces::msg::Time());
+    }
   }
   rclcpp::shutdown();
 }

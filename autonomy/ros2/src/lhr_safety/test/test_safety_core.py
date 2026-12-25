@@ -96,7 +96,7 @@ def test_only_ready_and_driving_arm_the_checks(state, armed):
 
 
 @pytest.mark.parametrize('state, driving', [(s, d) for s, _, d in STATES])
-def test_only_driving_checks_the_cone_map(state, driving):
+def test_a_course_with_no_cones_is_a_fault_only_while_driving(state, driving):
     # No cone map ever and the status fresh: only DRIVING follows a path,
     # so only DRIVING needs a map.
     core = _core()

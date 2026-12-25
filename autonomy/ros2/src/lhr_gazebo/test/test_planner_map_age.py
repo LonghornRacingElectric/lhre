@@ -216,27 +216,29 @@ def test_a_planner_without_a_new_cone_map_trips(monkeypatch, tmp_path, planner, 
                     assert time.monotonic() < deadline, f'{len(car.paths)} paths, {car.faults}'
                     assert planner_node.poll() is None and safety_node.poll() is None
                     car.step(wait_s=0.05)
-                car.settle()
-                car.drive(READY=10, DRIVING=40)
-                assert set(car.faults[-50:]) == {'NONE'}
+                # In READY too: a go must not start a car whose map is old (#684).
+                for steps in {'READY': 10, 'DRIVING': 40}, {'OFF': 10, 'READY': 20}:
+                    car.settle()
+                    car.drive(**steps)
+                    assert set(car.faults[-sum(steps.values()):]) == {'NONE'}
 
-                car.settle()
-                car.sources -= {PLANNER_INPUT} if stalled == 'planner_input' else car.sources
-                last_map_ms = car.ms - car.ms % 100
-                paths = len(car.paths)
-                while car.faults[-1] == 'NONE' and car.ms - last_map_ms < 3000:
-                    car.step()
-                assert car.faults[-1] == 'PERCEPTION_STALE'
-                # The limit is 1 s from the last map to the newest cloud, and there is a cloud
-                # each 0.1 s. The rest is for a message that comes some ticks late.
-                assert 1000 <= car.ms - last_map_ms <= 1300
-                assert len(car.paths) > paths and car.paths[-1].poses
+                    car.settle()
+                    car.sources -= {PLANNER_INPUT} if stalled == 'planner_input' else car.sources
+                    last_map_ms = car.ms - car.ms % 100
+                    paths = len(car.paths)
+                    while car.faults[-1] == 'NONE' and car.ms - last_map_ms < 3000:
+                        car.step()
+                    assert car.faults[-1] == 'PERCEPTION_STALE'
+                    # The limit is 1 s from the last map to the newest cloud, and there is a
+                    # cloud each 0.1 s. The rest is for a message that comes some ticks late.
+                    assert 1000 <= car.ms - last_map_ms <= 1300
+                    assert len(car.paths) > paths and car.paths[-1].poses
 
-                # The map comes back, so one reset must let the car drive again.
-                car.sources = {PLANNER_INPUT, cone_topic}
-                car.drive(EMERGENCY=10)
-                assert set(car.faults[-10:]) == {'PERCEPTION_STALE'}
-                car.pubs['/lhr/mission/reset'].publish(Bool(data=True))
+                    # The map comes back, so one reset must let the car drive again.
+                    car.sources = {PLANNER_INPUT, cone_topic}
+                    car.drive(EMERGENCY=10)
+                    assert set(car.faults[-10:]) == {'PERCEPTION_STALE'}
+                    car.pubs['/lhr/mission/reset'].publish(Bool(data=True))
                 car.settle()
                 car.drive(OFF=10, READY=10, DRIVING=40)
                 assert set(car.faults[-60:]) == {'NONE'}
