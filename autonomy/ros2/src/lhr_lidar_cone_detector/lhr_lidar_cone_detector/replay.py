@@ -146,8 +146,8 @@ class DetectorReplay:
                               sensor_to_base, base_to_map, **deskew)
             if self._fits_ground:
                 self.ground_record = json.loads(core.ground_record_json(
-                    self.core.last_ground, stamp_ns, self.core.ground_frames,
-                    self.core.ground_fallbacks))
+                    self.core.last_ground, self.core.last_relief, stamp_ns,
+                    self.core.ground_frames, self.core.ground_fallbacks))
             if self.core.cone_map:
                 self.map_received_ns = received_ns
             return True

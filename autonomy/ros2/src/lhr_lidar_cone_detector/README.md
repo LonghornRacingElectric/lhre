@@ -29,10 +29,11 @@ map, when it leaves it and when the map starts again. In the core:
   with the candidates in one association. A candidate is a cone with too few
   sightings. The node publishes no candidates.
 - `shows_empty` holds the rule for an empty place. `process` keeps a `Beam`
-  for each return that can show a place empty. The beam holds only the part
-  of its path where it does so (`empty_part`). Each beam starts and ends in
-  `map` at its own time, as in [deskew](#deskew). `has_return` finds a return
-  from the place, which resets the count.
+  for each return that can show a place empty. The beam knows its height at
+  each distance, and `shows_empty` compares that with the
+  [ground](#ground-model) at the place. Each beam starts and ends in `map` at
+  its own time, as in [deskew](#deskew). `has_return` finds a return from the
+  place, which resets the count.
 - `is_old` says whether the car drove too far since the last sighting of a
   cone. `drive_to` counts the distance. `Evidence` holds what speaks against
   each cone since its last sighting.
@@ -87,22 +88,32 @@ back.
 
 The core fits the ground in each scan
 ([steps](../lhr_perception/README.md#ground-model)), in
-`ground_plane.hpp`. With `ground_model` `plane`, the default, the core
-fits a plane to each scan in base_link. It then cuts the
-`ground_z_min`..`ground_z_max` band above that plane, so body roll and
-pitch cannot lift the ground into the band. If the fit is rejected, the
-core uses the fixed base_link band for that scan. `ground_model` `band`
-always uses the fixed band. The plane needs `height_filter_frame`
-`base_link`. The node refuses `sensor` with the plane at startup.
+`ground_plane.hpp` and `ground_relief.hpp`. With `ground_model` `plane`, the
+default, the core fits a plane to each scan in base_link. `GroundRelief` then
+finds how far the ground is above or below that plane at each place. The core
+cuts the `ground_z_min`..`ground_z_max` band above that ground. So body roll
+and pitch cannot lift the ground into the band, and neither can a slope ahead
+([uneven ground](../lhr_perception/README.md#uneven-ground)). If the fit is
+rejected, the core uses the fixed base_link band for that scan.
+`ground_model` `band` always uses the fixed band. The plane needs
+`height_filter_frame` `base_link`. The node refuses `sensor` with the plane at
+startup.
+
+`GroundRelief::fit` solves for the 289 knots of its grid with a banded
+Cholesky factorization, four times for each scan. The constants are at the top
+of `ground_relief.cpp`, with the reason for each. They are not parameters,
+because they describe the ground and the noise of the sensor, not the car or
+the course.
 
 The shell declares `ground_model` and the ten `ground_fit_*` parameters.
 In plane mode it publishes one JSON record for each processed scan on
 `/lhr/perception/ground_plane` (`std_msgs/String`, depth 100). The record
 has these keys: `stamp_ns`, `reason`, `roll_rad`, `pitch_rad`,
-`offset_m`, `candidates`, `inliers`, `frames` and `fallbacks`. A value
-that is not finite is `null`. Band mode has no such publisher. The shell
-logs one line every 5 s for each kind of fit (used or rejected), on the
-steady clock.
+`offset_m`, `relief_m`, `relief_x_m`, `relief_y_m`, `candidates`, `inliers`,
+`frames` and `fallbacks`. A value that is not finite is `null`. Band mode has
+no such publisher. The shell logs one line every 5 s for each kind of fit
+(used or rejected), on the steady clock. It logs a warning, also at most every
+5 s, when the ground is more than 0.1 m from the plane at some place.
 
 The car's own box comes from the core's `car_box()` of
 `lhr_vehicle::load_vehicle()`'s dimensions. Its front is
@@ -131,7 +142,8 @@ products in another order moves both in their last bits. The core differed from
 the Python node that it replaced by up to `3.6e-15` m on the map of the rotated
 test bag, and by up to `2.2e-16` on votes. One scan's detections in `last_scan`
 differed by up to `1.1e-14` m. The ground record's `offset_m` differed by up to
-`1.3e-15` m, and `roll_rad` and `pitch_rad` by up to `1.6e-16` rad. Each has a
+`1.3e-15` m, and `roll_rad` and `pitch_rad` by up to `1.6e-16` rad. A build
+without vector instructions moves `relief_m` by up to `2.2e-16` m. Each has a
 `1e-12` limit. Counts, side labels, fit reasons and all other fields must match
 exactly.
 
@@ -200,11 +212,17 @@ the node's cost.
   subsampling, heights normal to the plane, each refused threshold and the
   JSON record. It also covers the core with each ground model, the band
   fallback counts and `last_scan`.
+- `test_ground_relief` (gtest) covers the ground on rises, falls, a crest, a
+  dip, a side slope and a crown. It checks that cones, noise, the car and
+  objects far from the plane do not move the ground. With the core, each shape
+  must map each cone and no ground, and a cone that is gone must leave the map
+  on a rise.
 - `test_detector_shell` (gtest) covers parameters, topic names and QoS, the
   ground topic and settings, cloud decoding, transforms, the bounded
   pending-scan queue, late and infinite poses, the configured mount, marker
   replacement and removal, the empty map after a reset or a jump, steps of the
-  system clock, the ground record and the debug markers for a subscriber. The
+  system clock, the ground record, the warning for uneven ground and the debug
+  markers for a subscriber. The
   points of a cloud can have their times in any order. A cloud with no frame, no
   stamp or a negative stamp must not remove the scans that wait before it. The
   test also runs the node on its topics, with intra-process messages and sim
@@ -227,7 +245,9 @@ the node's cost.
   ground that the body tilts over: level, 1.5° pitch, 1° roll, both together,
   and a 2 % grade with a 1 % cross slope. The plane maps every cone and no
   ground. On the same scans the fixed band maps false cones, which shows that
-  the cases bite.
+  the cases bite. The same test runs on [uneven
+  ground](../lhr_perception/README.md#uneven-ground) and on steps of 9 cm and
+  15 cm.
 - `test_binding.py` checks the buffer and transform checks of the binding.
   It also checks each side of the core's `car_box()`.
 - `test_parity.py` writes small bags and compares the core's outputs with a
