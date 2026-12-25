@@ -21,7 +21,7 @@ BobSim.
 
 | Job | Runner | Steps |
 | --- | ------ | ----- |
-| Autonomy (colcon) | hil or `ubuntu-latest`, from `autonomy_hil` | `colcon build`, then `colcon test` of every package but `lhr_sim_bobsim`, less the tests labeled `clang_tidy` |
+| Autonomy (colcon) | hil or `ubuntu-latest`, from `autonomy_hil` | `colcon build`, then `colcon test` of every package but `lhr_sim_bobsim`, less the tests labeled `clang_tidy`. Then one lap of the kinematic demo with `run_headless.sh` |
 | Autonomy BobSim tests | `ubuntu-latest` | `colcon build --packages-up-to lhr_sim_bobsim`, then `colcon test` of `lhr_sim_bobsim` only |
 | Autonomy sanitizers (address,undefined) | `ubuntu-latest` | builds what `sanitize.sh` needs, then runs `scripts/sanitize.sh address,undefined` |
 | Autonomy sanitizers (thread) | `ubuntu-latest` | the same, with `scripts/sanitize.sh thread` |
