@@ -72,3 +72,8 @@ def main(folder=SHM):
         return
     if freed:
         print(f'shm_clean: deleted {freed / 1e6:.0f} MB of killed nodes from {folder}')
+
+
+# The gate and the fault matrix start this file from the source tree.
+if __name__ == '__main__':
+    main()
