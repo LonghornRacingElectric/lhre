@@ -105,6 +105,8 @@ std::vector<Point> pair_classified_cones(
   double width_tolerance);
 
 class Delaunay;
+// A cone pair as a gate that the path passes through.
+struct Gate;
 
 class TrackBuilderCore
 {
@@ -181,8 +183,8 @@ private:
     double score = 0.0;
     std::size_t index = 0;
     double heading = 0.0;
-    // The middle of the lane beside a lone cone. The step goes through it.
-    std::optional<Point> via;
+    // The middle of the lane beside each cone without a partner. The step goes through them.
+    std::vector<Point> via;
   };
   struct Bridge
   {
@@ -198,6 +200,30 @@ private:
     double heading = 0.0;
     double length = 0.0;
     double sharpest_turn = 0.0;
+  };
+  // One side of the lane, seen along a heading.
+  struct Side
+  {
+    // -1 for the left side of the heading and 1 for the right side.
+    double of_heading;
+    // -1 when the heading is against the direction of travel, 1 along it.
+    double travel;
+  };
+  // The cones of one side. cone is the index of the last one, and turn is the last turn.
+  struct Line
+  {
+    std::vector<Point> cones;
+    std::size_t cone;
+    double heading;
+    double turn = 0.0;
+  };
+  // A path beside the cones of one side.
+  struct Way
+  {
+    std::vector<Point> path;
+    double heading = 0.0;
+    double length = 0.0;
+    double score = 0.0;
   };
   // A step that a chain did not take.
   struct Option
@@ -241,7 +267,51 @@ private:
   void adjacent_steps(
     std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
     std::size_t current, double heading);
-  // The steps of the first of the four functions above that finds some. A bridge longer than
+  // Fills fallbacks_ with steps past a hole in one side of the lane (#681): along the cones of the
+  // other side, half a lane beside them, to the next gate with a cone of that side. The chain
+  // uses them only when the four functions above find nothing.
+  void side_steps(
+    std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
+    std::size_t current, double heading);
+  // Continues a path that ends at a hole with no gate in sight behind it.
+  void extend_beside_a_side(
+    std::span<const Point> points, std::optional<Pairs> pairs, Chain & chain);
+  // The path of a car inside a hole, where no gate shows the lane. It starts beside the last cone
+  // that the car passed on one side. Empty when no gate proves that this side is a boundary.
+  std::vector<Point> path_beside_a_side(std::span<const Point> points, std::optional<Pairs> pairs);
+  // The step from a cone along its side to the first gate on that side. With no gate to start
+  // from, the step starts beside the cone.
+  std::optional<Step> follow_side(
+    std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
+    std::size_t cone, const Side & side, const Gate * from, double heading);
+  // The step along the cones in line to the gate at end, which has the last cone of the line.
+  // Its index is not set.
+  std::optional<Step> side_step(
+    const Line & side_line, const Side & side, const Gate * from, double heading, const Point & end,
+    const ConePair & pair);
+  // The points beside the cones of a side that leads to no gate. A gate behind the cone, on the
+  // same side, must prove that the side is a boundary. length is the path up to here.
+  std::vector<Point> open_side(
+    std::span<const Point> points, std::optional<Pairs> pairs, std::size_t cone, double side,
+    const Gate * from, double heading, double length);
+  // The best next cone of a side, without the cones of the other color.
+  std::optional<std::size_t> next_on_side(
+    std::size_t cone, double heading, const Side & side, double reach, double max_turn_deg);
+  // Adds the next cone of a side to the line. from is the gate at the start of the line.
+  bool follow(Line & line, const Side & side, const Gate * from, double reach, double max_turn_deg);
+  // Whether a gate stands on the outer side of the last cone, so that the cone can be a cone of
+  // the lane next to this one.
+  bool borders_other_lane(
+    std::span<const Point> points, std::optional<Pairs> pairs, const Line & line,
+    double side) const;
+  // Adds a point if the step to it does not turn too far or come near a cone.
+  bool add_point(Way & way, const Point & point);
+  // The width of the lane from the line through two cones of a side to the partner of one of
+  // them. Empty outside the width filter.
+  std::optional<double> side_width(
+    const Point & a, const Point & b, const Point & partner, double side) const;
+  std::optional<std::size_t> cone_at(const Point & point);
+  // The steps of the first of the five functions that finds some. A bridge longer than
   // max_bridge_m does not count.
   const std::vector<Step> & next_steps(
     std::span<const Point> points, std::optional<Pairs> pairs, Chain & chain, double max_bridge_m);
@@ -271,6 +341,8 @@ private:
   static bool sectored(Chaining chaining);
   std::size_t loop_cut(std::span<const Point> points) const;
   const std::vector<Point> & cone_points();
+  // Blue cones mark the left of travel (1) and yellow the right (-1). Unknown gives 0.
+  int cone_color(std::size_t index) const;
   bool triangulate();
   const std::vector<Edge> & unique_edges();
   BoundaryCandidates collect_boundary_candidates();

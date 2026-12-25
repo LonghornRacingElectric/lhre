@@ -14,6 +14,22 @@
 
 namespace lhr_track_builder
 {
+
+// A cone pair as a gate that the path passes through.
+struct Gate
+{
+  Point middle;
+  // Unit vector along the pair, to the right of travel.
+  Point across;
+  double half_width = 0.0;
+
+  // side is -1 for the left cone and 1 for the right cone.
+  Point at(double side) const
+  {
+    return {middle.x + side * half_width * across.x, middle.y + side * half_width * across.y};
+  }
+};
+
 namespace
 {
 
@@ -44,6 +60,17 @@ constexpr int kMaxRetries = 50;
 // Limits of a step past a cone that has no partner (#617).
 constexpr double kLoneConeStepFactor = 2.5;
 constexpr double kMaxLoneConeTurnDeg = 60.0;
+// Limits of a path beside the cones of one side, where the other side has a hole (#681). The turn
+// is between two steps along the cones, and also between two steps of the path.
+constexpr double kMaxSideTurnDeg = 45.0;
+// A line to the lane next to this one turns, and then it turns back.
+constexpr double kMaxTurnBackDeg = 20.0;
+constexpr std::size_t kMaxSideCones = 8;
+// While no gate closes the hole, a cone of the other side must not look like the next cone.
+constexpr double kMaxOpenTurnDeg = 30.0;
+constexpr double kMaxSpacingRatio = 1.5;
+// The positions of a cone and of the end of its pair differ only by rounding.
+constexpr double kSamePointM = 1e-6;
 // Keeps pure_pursuit's curvature window at the resolution it was tuned for.
 constexpr double kMaxPublishedSpacingM = 1.5;
 // Ends a whole-lap chain, because pure_pursuit takes an open path.
@@ -149,21 +176,6 @@ const ConePair * pair_at(const std::optional<Pairs> & pairs, std::size_t index)
   return pair ? &*pair : nullptr;
 }
 
-// A cone pair as a gate that the path passes through.
-struct Gate
-{
-  Point middle;
-  // Unit vector along the pair, to the right of travel.
-  Point across;
-  double half_width = 0.0;
-
-  // side is -1 for the left cone and 1 for the right cone.
-  Point at(double side) const
-  {
-    return {middle.x + side * half_width * across.x, middle.y + side * half_width * across.y};
-  }
-};
-
 Gate gate_along(const Point & middle, const ConePair & pair, double direction)
 {
   const Point right{std::sin(direction), -std::cos(direction)};
@@ -198,6 +210,39 @@ double lane_width(const SharedCone & cones)
   const Point line{cones.next.x - cones.replaced.x, cones.next.y - cones.replaced.y};
   const Point across{cones.kept.x - cones.replaced.x, cones.kept.y - cones.replaced.y};
   return std::fabs(line.x * across.y - line.y * across.x) / norm(line.x, line.y);
+}
+
+// The distance of a point from the line through a and b, positive on the lane's side of a
+// boundary. side is -1 for the left boundary and 1 for the right one.
+double inside(const Point & a, const Point & b, const Point & point, double side)
+{
+  const Point line{b.x - a.x, b.y - a.y};
+  const Point offset{point.x - a.x, point.y - a.y};
+  return side * (offset.y * line.x - offset.x * line.y) / norm(line.x, line.y);
+}
+
+bool turns_back(double turn, double next_turn)
+{
+  return turn * next_turn < 0.0 &&
+         std::min(std::fabs(turn), std::fabs(next_turn)) > radians(kMaxTurnBackDeg);
+}
+
+double direction_to(const Point & from, const Point & to)
+{
+  return std::atan2(to.y - from.y, to.x - from.x);
+}
+
+// The point at a distance from cone i of a side, square to the line of the cones. The line needs
+// one more cone after this one.
+Point beside(std::span<const Point> line, std::size_t i, double side, double distance)
+{
+  double direction = direction_to(line[i], line[i + 1]);
+  if (i > 0) {
+    direction += turn_between(direction_to(line[i - 1], line[i]), direction) / 2.0;
+  }
+  return {
+    line[i].x - side * distance * std::sin(direction),
+    line[i].y + side * distance * std::cos(direction)};
 }
 
 double segment_distance(const Point & from, const Point & to, const Point & point)
@@ -497,6 +542,14 @@ const std::vector<Point> & TrackBuilderCore::cone_points()
   return cone_points_;
 }
 
+int TrackBuilderCore::cone_color(std::size_t index) const
+{
+  if (index < sides_[0].size()) {
+    return 1;
+  }
+  return index < sides_[0].size() + sides_[1].size() ? -1 : 0;
+}
+
 bool TrackBuilderCore::triangulate()
 {
   if (!triangulated_) {
@@ -602,20 +655,12 @@ BoundaryCandidates TrackBuilderCore::collect_boundary_candidates()
   if (positions.size() < 3 || !triangulate()) {
     return candidates;
   }
-  // Blue cones mark the left of travel (1) and yellow the right (-1). Unknown gives 0.
-  const auto color = [this](std::size_t index) {
-    if (index < sides_[0].size()) {
-      return 1;
-    }
-    return index < sides_[0].size() + sides_[1].size() ? -1 : 0;
-  };
-
   const double minimum_width = track_width_ - track_width_tolerance_;
   // Wider pairs are only for the chain's fallback.
   const double fallback_width = track_width_ + kFallbackFactor * track_width_tolerance_;
   for (const auto & [first, second] : unique_edges()) {
-    const int first_color = color(first);
-    const int second_color = color(second);
+    const int first_color = cone_color(first);
+    const int second_color = cone_color(second);
     // Without the color filter, this is the original geometry-only pairing.
     if (boundary_use_color_ && first_color != 0 && first_color == second_color) {
       continue;
@@ -936,6 +981,8 @@ std::vector<Point> TrackBuilderCore::chain_path_from_vehicle(
   Nearest nearest;
   Nearest nearest_facing;
   Nearest last_passed;
+  // Whether a gate within one step holds the car between its cones.
+  bool at_gate = false;
   const Point forward{std::cos(vehicle_yaw_), std::sin(vehicle_yaw_)};
   for (std::size_t i = 0; i < points.size(); ++i) {
     const double distance =
@@ -943,6 +990,10 @@ std::vector<Point> TrackBuilderCore::chain_path_from_vehicle(
     nearest.offer(i, distance);
     if (pairs && faces_car(i)) {
       nearest_facing.offer(i, distance);
+      const ConePair & pair = *pair_at(pairs, i);
+      const double beside = dot(pair.axis, {vehicle.x - points[i].x, vehicle.y - points[i].y});
+      at_gate =
+        at_gate || (distance <= max_step_m_ * max_step_m_ && std::fabs(beside) <= pair.width / 2.0);
       const Point offset{points[i].x - vehicle.x, points[i].y - vehicle.y};
       if (dot(offset, forward) <= 0.0 && distance <= max_step_m_ * max_step_m_) {
         last_passed.offer(i, distance);
@@ -953,6 +1004,11 @@ std::vector<Point> TrackBuilderCore::chain_path_from_vehicle(
 
   // The sector algorithms choose the direction before they extend the path.
   if (sectored(chaining_)) {
+    if (pairs && !at_gate) {
+      if (auto path = path_beside_a_side(points, pairs); !path.empty()) {
+        return path;
+      }
+    }
     // The controller estimates the curvature from the path on both sides of the car. A path that
     // starts ahead of the car hides the bend that the car is in, so it starts at the last gate.
     if (last_passed.found && last_passed.index != start) {
@@ -1071,7 +1127,7 @@ void TrackBuilderCore::sector_steps(
         if (
           const auto step =
             bridge(points[current], previous, heading, points[j], *pair, kMaxBridgeTurnDeg)) {
-          fallbacks_.push_back({step->score, j, step->heading, std::nullopt});
+          fallbacks_.push_back({step->score, j, step->heading, {}});
         }
       }
       continue;
@@ -1085,7 +1141,7 @@ void TrackBuilderCore::sector_steps(
       (pair_faces(pair, candidate_heading) && pair_follows(pair, previous, kMaxPairTurnDeg)) ||
       pair_faces(pair, heading + heading_error / 2.0);
     if (faces) {
-      steps_.push_back({step_score(distance, heading_error), j, candidate_heading, std::nullopt});
+      steps_.push_back({step_score(distance, heading_error), j, candidate_heading, {}});
     }
   }
 }
@@ -1152,7 +1208,7 @@ void TrackBuilderCore::tight_turn_steps(
       return python_dist(from.at(side), to.at(side)) > min_step_m_;
     });
     if (other_cones && lane_is_open(points[current], points[j])) {
-      fallbacks_.push_back({step->score, j, step->heading, std::nullopt});
+      fallbacks_.push_back({step->score, j, step->heading, {}});
     }
   }
 }
@@ -1205,7 +1261,7 @@ std::optional<TrackBuilderCore::Step> TrackBuilderCore::lone_cone_step(
         continue;
       }
       if (lane_is_open(start, via) && lane_is_open(via, end)) {
-        best = Step{in->score + out->score, 0, out->heading, via};
+        best = Step{in->score + out->score, 0, out->heading, {via}};
       }
     }
   }
@@ -1265,9 +1321,336 @@ void TrackBuilderCore::adjacent_steps(
     // color can be wrong (#616).
     const auto cones = shared_cone(from, gate_along(points[j], *pair, direction), min_step_m_);
     if (cones && lane_width(*cones) >= track_width_ - track_width_tolerance_ / 2.0) {
-      adjacent_.push_back({step_score(distance, heading_error), j, direction, std::nullopt});
+      adjacent_.push_back({step_score(distance, heading_error), j, direction, {}});
     }
   }
+}
+
+std::optional<std::size_t> TrackBuilderCore::cone_at(const Point & point)
+{
+  const auto & cones = cone_points();
+  const auto cone = std::ranges::find_if(
+    cones, [&](const Point & other) { return python_dist(other, point) < kSamePointM; });
+  if (cone == cones.end()) {
+    return std::nullopt;
+  }
+  return static_cast<std::size_t>(cone - cones.begin());
+}
+
+std::optional<double> TrackBuilderCore::side_width(
+  const Point & a, const Point & b, const Point & partner, double side) const
+{
+  const double width = inside(a, b, partner, side);
+  if (!within(
+        track_width_ - track_width_tolerance_, width, track_width_ + track_width_tolerance_)) {
+    return std::nullopt;
+  }
+  return width;
+}
+
+std::optional<std::size_t> TrackBuilderCore::next_on_side(
+  std::size_t cone, double heading, const Side & side, double reach, double max_turn_deg)
+{
+  const auto & cones = cone_points();
+  std::optional<std::size_t> best;
+  double best_score = kInfinity;
+  for (std::size_t i = 0; i < cones.size(); ++i) {
+    // Blue is 1 and on the left, which is -1.
+    const bool other_color =
+      boundary_use_color_ && cone_color(i) * side.of_heading * side.travel > 0.0;
+    const double distance = python_dist(cones[cone], cones[i]);
+    if (i == cone || other_color || distance < min_step_m_ || distance > reach) {
+      continue;
+    }
+    const double turn = turn_between(direction_to(cones[cone], cones[i]), heading);
+    const double score = step_score(distance, turn);
+    if (std::fabs(turn) <= radians(max_turn_deg) && score < best_score) {
+      best_score = score;
+      best = i;
+    }
+  }
+  return best;
+}
+
+bool TrackBuilderCore::follow(
+  Line & line, const Side & side, const Gate * from, double reach, double max_turn_deg)
+{
+  const auto & cones = cone_points();
+  const auto next = next_on_side(line.cone, line.heading, side, reach, max_turn_deg);
+  if (!next) {
+    return false;
+  }
+  const double direction = direction_to(cones[line.cone], cones[*next]);
+  const double turn = turn_between(direction, line.heading);
+  if (turns_back(line.turn, turn)) {
+    return false;
+  }
+  if (from && line.cones.size() == 1 && (!boundary_use_color_ || cone_color(*next) == 0)) {
+    // With no color, a cone that is nearer to the other cone of the gate and straighter ahead of
+    // it is a cone of the other side.
+    const Point other = from->at(-side.of_heading);
+    const double other_turn = turn_between(direction_to(other, cones[*next]), line.heading);
+    if (
+      python_dist(other, cones[*next]) < python_dist(line.cones.back(), cones[*next]) &&
+      std::fabs(other_turn) < std::fabs(turn)) {
+      return false;
+    }
+  }
+  line.cone = *next;
+  line.cones.push_back(cones[*next]);
+  line.heading = direction;
+  line.turn = turn;
+  return true;
+}
+
+bool TrackBuilderCore::borders_other_lane(
+  std::span<const Point> points, std::optional<Pairs> pairs, const Line & line, double side) const
+{
+  for (std::size_t j = 0; j < points.size(); ++j) {
+    const ConePair * pair = pair_at(pairs, j);
+    if (
+      pair && pair->width <= track_width_ + track_width_tolerance_ &&
+      pair_faces(pair, line.heading) &&
+      python_dist(gate_along(points[j], *pair, line.heading).at(-side), line.cones.back()) <
+        kSamePointM) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool TrackBuilderCore::add_point(Way & way, const Point & point)
+{
+  if (way.path.empty()) {
+    way.path.push_back(point);
+    return true;
+  }
+  const Point last = way.path.back();
+  const double distance = python_dist(last, point);
+  if (distance < min_step_m_) {
+    return true;
+  }
+  const double direction = direction_to(last, point);
+  const double turn = turn_between(direction, way.heading);
+  if (std::fabs(turn) > radians(kMaxSideTurnDeg) || !lane_is_open(last, point)) {
+    return false;
+  }
+  way.path.push_back(point);
+  way.heading = direction;
+  way.length += distance;
+  way.score += step_score(distance, turn);
+  return true;
+}
+
+std::optional<TrackBuilderCore::Step> TrackBuilderCore::side_step(
+  const Line & side_line, const Side & side, const Gate * from, double heading, const Point & end,
+  const ConePair & pair)
+{
+  const std::span<const Point> line = side_line.cones;
+  const std::size_t last = line.size() - 1;
+  const Gate to = gate_along(end, pair, side_line.heading);
+  auto width = side_width(line[last - 1], line[last], to.at(-side.of_heading), side.of_heading);
+  const double normal = std::atan2(to.across.x, -to.across.y);
+  const Point travel{
+    side.travel * std::cos(side_line.heading), side.travel * std::sin(side_line.heading)};
+  if (
+    !width || !pair_faces(&pair, side_line.heading) ||
+    turns_back(side_line.turn, turn_between(normal, side_line.heading)) ||
+    (pair.forward && dot(*pair.forward, travel) <= 0.0)) {
+    return std::nullopt;
+  }
+  Way way{{}, heading};
+  if (from) {
+    way.path.push_back(from->middle);
+    const auto first = side_width(line[0], line[1], from->at(-side.of_heading), side.of_heading);
+    width = first ? (*first + *width) / 2.0 : *width;
+  }
+  for (std::size_t i = 0; i < last; ++i) {
+    const bool added = add_point(way, beside(line, i, side.of_heading, *width / 2.0));
+    // The path is already in the middle of the gate, which can lean, so its cone can be ahead.
+    if (!added && (!from || i > 0)) {
+      return std::nullopt;
+    }
+  }
+  if (!add_point(way, end)) {
+    return std::nullopt;
+  }
+  // The step goes through the points between the two gates.
+  const auto first = way.path.begin() + (from ? 1 : 0);
+  const auto stop = way.path.back() == end ? way.path.end() - 1 : way.path.end();
+  return Step{way.score, 0, way.heading, {first, stop}};
+}
+
+std::optional<TrackBuilderCore::Step> TrackBuilderCore::follow_side(
+  std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
+  std::size_t cone, const Side & side, const Gate * from, double heading)
+{
+  const auto & cones = cone_points();
+  Line line{{cones[cone]}, cone, heading};
+  while (line.cones.size() <= kMaxSideCones) {
+    if (!follow(line, side, from, kFallbackFactor * max_step_m_, kMaxSideTurnDeg)) {
+      return std::nullopt;
+    }
+    // The functions above pass a hole of one cone, inside their own limits.
+    if (from && line.cones.size() < 4) {
+      continue;
+    }
+    std::optional<Step> best;
+    double best_score = kInfinity;
+    for (std::size_t j = 0; j < points.size(); ++j) {
+      const ConePair * pair = pair_at(pairs, j);
+      if (!pair || (!remaining.empty() && !remaining[j])) {
+        continue;
+      }
+      const Point end = gate_along(points[j], *pair, line.heading).at(side.of_heading);
+      if (python_dist(end, cones[line.cone]) > kSamePointM) {
+        continue;
+      }
+      auto step = side_step(line, side, from, heading, points[j], *pair);
+      if (step && step->score < best_score) {
+        best_score = step->score;
+        step->index = j;
+        best = std::move(step);
+      }
+    }
+    if (best) {
+      return best;
+    }
+  }
+  return std::nullopt;
+}
+
+void TrackBuilderCore::side_steps(
+  std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
+  std::size_t current, double heading)
+{
+  const ConePair * previous = pair_at(pairs, current);
+  if (!previous) {
+    return;
+  }
+  const Gate from = gate_along(points[current], *previous, heading);
+  for (const double side : {-1.0, 1.0}) {
+    if (const auto cone = cone_at(from.at(side))) {
+      if (auto step = follow_side(points, pairs, remaining, *cone, {side, 1.0}, &from, heading)) {
+        fallbacks_.push_back(std::move(*step));
+      }
+    }
+  }
+}
+
+std::vector<Point> TrackBuilderCore::open_side(
+  std::span<const Point> points, std::optional<Pairs> pairs, std::size_t cone, double side,
+  const Gate * from, double heading, double length)
+{
+  const Side behind{-side, -1.0};
+  const double back = heading + std::numbers::pi;
+  const double reach = kFallbackFactor * max_step_m_;
+  const auto gate = follow_side(points, pairs, {}, cone, behind, nullptr, back);
+  const auto previous = next_on_side(cone, back, behind, reach, kMaxSideTurnDeg);
+  if (!gate || !previous) {
+    return {};
+  }
+  const auto & cones = cone_points();
+  const double max_spacing =
+    std::min(kMaxSpacingRatio * python_dist(cones[*previous], cones[cone]), reach);
+  Line side_line{{cones[cone]}, cone, direction_to(cones[*previous], cones[cone])};
+  while (side_line.cones.size() <= kMaxSideCones &&
+         follow(side_line, {side, 1.0}, from, max_spacing, kMaxOpenTurnDeg)) {
+    if (borders_other_lane(points, pairs, side_line, side)) {
+      side_line.cones.pop_back();
+      break;
+    }
+  }
+  const std::span<const Point> line = side_line.cones;
+  double distance = python_dist(gate->via.front(), line[0]);
+  Way way{{}, heading, length};
+  if (from && line.size() > 1) {
+    way.path.push_back(from->middle);
+    if (const auto width = side_width(line[0], line[1], from->at(-side), side)) {
+      distance = *width / 2.0;
+    }
+  }
+  const std::size_t first = way.path.size();
+  // The lane can end at the last cone, so the path ends at the cone before it.
+  for (std::size_t i = first; i + 1 < line.size() && way.length < kShortPathM; ++i) {
+    if (!add_point(way, beside(line, i, side, distance))) {
+      break;
+    }
+  }
+  return {way.path.begin() + static_cast<std::ptrdiff_t>(first), way.path.end()};
+}
+
+void TrackBuilderCore::extend_beside_a_side(
+  std::span<const Point> points, std::optional<Pairs> pairs, Chain & chain)
+{
+  const ConePair * pair = pair_at(pairs, chain.current);
+  if (!pair) {
+    return;
+  }
+  const Gate from = gate_along(points[chain.current], *pair, chain.heading);
+  std::vector<Point> longest;
+  for (const double side : {-1.0, 1.0}) {
+    if (const auto cone = cone_at(from.at(side))) {
+      auto open = open_side(points, pairs, *cone, side, &from, chain.heading, chain.length);
+      if (open.size() > longest.size()) {
+        longest = std::move(open);
+      }
+    }
+  }
+  chain.path.insert(chain.path.end(), longest.begin(), longest.end());
+}
+
+std::vector<Point> TrackBuilderCore::path_beside_a_side(
+  std::span<const Point> points, std::optional<Pairs> pairs)
+{
+  const auto & cones = cone_points();
+  const Point car{vehicle_x_, vehicle_y_};
+  const double reach = kFallbackFactor * max_step_m_;
+  struct Start
+  {
+    // The nearest cone behind the car wins, and without one the nearest cone ahead.
+    std::pair<bool, double> order;
+    std::vector<Point> path;
+    std::optional<Step> gate;
+  };
+  std::optional<Start> best;
+  for (const double side : {-1.0, 1.0}) {
+    for (std::size_t i = 0; i < cones.size(); ++i) {
+      if (
+        python_dist(cones[i], car) > reach || (boundary_use_color_ && cone_color(i) * side > 0.0)) {
+        continue;
+      }
+      const auto next = next_on_side(i, vehicle_yaw_, {side, 1.0}, reach, kMaxPairLeanDeg);
+      if (!next) {
+        continue;
+      }
+      const Point line{cones[*next].x - cones[i].x, cones[*next].y - cones[i].y};
+      const double length = norm(line.x, line.y);
+      const double along = dot(line, {car.x - cones[i].x, car.y - cones[i].y}) / length;
+      const std::pair order{along < 0.0, std::fabs(along)};
+      if (
+        along > length || !within(0.0, inside(cones[i], cones[*next], car, side), track_width_) ||
+        (best && best->order <= order)) {
+        continue;
+      }
+      const double heading = std::atan2(line.y, line.x);
+      if (auto step = follow_side(points, pairs, {}, i, {side, 1.0}, nullptr, heading)) {
+        best = Start{order, std::move(step->via), step};
+      } else if (auto open = open_side(points, pairs, i, side, nullptr, heading, 0.0);
+                 !open.empty()) {
+        best = Start{order, std::move(open), std::nullopt};
+      }
+    }
+  }
+  if (!best) {
+    return {};
+  }
+  if (best->gate) {
+    const auto rest =
+      run_chaining(chaining_, points, best->gate->index, pairs, best->gate->heading);
+    best->path.insert(best->path.end(), rest.begin(), rest.end());
+  }
+  return best->path;
 }
 
 const std::vector<TrackBuilderCore::Step> & TrackBuilderCore::next_steps(
@@ -1292,7 +1675,13 @@ const std::vector<TrackBuilderCore::Step> & TrackBuilderCore::next_steps(
     return fallbacks_;
   }
   lone_cone_steps(points, pairs, chain.remaining, chain.current, chain.heading);
-  return fallbacks_.empty() ? adjacent_ : fallbacks_;
+  if (fallbacks_.empty() && !adjacent_.empty()) {
+    return adjacent_;
+  }
+  if (fallbacks_.empty()) {
+    side_steps(points, pairs, chain.remaining, chain.current, chain.heading);
+  }
+  return fallbacks_;
 }
 
 bool TrackBuilderCore::step_before(const Step & a, const Step & b)
@@ -1306,9 +1695,7 @@ void TrackBuilderCore::take(std::span<const Point> points, Chain & chain, const 
   chain.length += python_dist(points[chain.current], points[step.index]);
   chain.sharpest_turn =
     std::max(chain.sharpest_turn, std::fabs(turn_between(step.heading, chain.heading)));
-  if (step.via) {
-    chain.path.push_back(*step.via);
-  }
+  chain.path.insert(chain.path.end(), step.via.begin(), step.via.end());
   chain.path.push_back(points[step.index]);
   chain.remaining[step.index] = 0;
   chain.current = step.index;
@@ -1394,6 +1781,9 @@ std::vector<Point> TrackBuilderCore::constrained_greedy(
   if (retries > 0 && best.length >= kShortPathM) {
     extend(points, pairs, best, false, nullptr);
   }
+  if (best.length < kShortPathM) {
+    extend_beside_a_side(points, pairs, best);
+  }
   return best.path;
 }
 
@@ -1409,8 +1799,8 @@ std::vector<Point> TrackBuilderCore::fixed_width_beam_search(
   struct State
   {
     std::vector<std::size_t> path;
-    // For each point of the path, the point beside a lone cone that comes before it.
-    std::vector<std::optional<Point>> via;
+    // For each point of the path, the points beside the cones without a partner before it.
+    std::vector<std::vector<Point>> via;
     std::vector<char> remaining;
     double heading = 0.0;
     double cost = 0.0;
@@ -1422,7 +1812,11 @@ std::vector<Point> TrackBuilderCore::fixed_width_beam_search(
     return {points[start]};
   }
   std::vector<State> beam{
-    {{start}, {std::nullopt}, std::vector<char>(points.size(), 1), *heading, 0.0}};
+    {{start},
+     std::vector<std::vector<Point>>(1),
+     std::vector<char>(points.size(), 1),
+     *heading,
+     0.0}};
   beam.front().remaining[start] = 0;
 
   // A child of beam[parent], built as a State only if it survives.
@@ -1432,7 +1826,7 @@ std::vector<Point> TrackBuilderCore::fixed_width_beam_search(
     std::size_t parent;
     std::size_t index;
     double heading;
-    std::optional<Point> via;
+    std::vector<Point> via;
   };
   const auto add = [](
                      std::vector<Extension> & extensions, const std::vector<Step> & options,
@@ -1472,7 +1866,7 @@ std::vector<Point> TrackBuilderCore::fixed_width_beam_search(
     }
     for (const auto more_steps :
          {&TrackBuilderCore::tight_turn_steps, &TrackBuilderCore::lone_cone_steps,
-          &TrackBuilderCore::adjacent_steps}) {
+          &TrackBuilderCore::adjacent_steps, &TrackBuilderCore::side_steps}) {
       if (!normal.empty() || !bridged.empty()) {
         break;
       }
@@ -1513,9 +1907,8 @@ std::vector<Point> TrackBuilderCore::fixed_width_beam_search(
   result.reserve(beam.front().path.size());
   const auto & path = beam.front().path;
   for (std::size_t i = 0; i < path.size(); ++i) {
-    if (const auto & via = beam.front().via[i]) {
-      result.push_back(*via);
-    }
+    const auto & via = beam.front().via[i];
+    result.insert(result.end(), via.begin(), via.end());
     result.push_back(points[path[i]]);
   }
   return result;

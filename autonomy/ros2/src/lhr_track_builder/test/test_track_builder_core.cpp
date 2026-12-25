@@ -1376,7 +1376,8 @@ struct TwoCones
 
 // The paths from the first gate along +x. constrained_greedy is the first one.
 std::array<Points, 2> chains_along_x(
-  const std::vector<TwoCones> & gates, const std::set<std::size_t> & against = {})
+  const std::vector<TwoCones> & gates, const std::set<std::size_t> & against = {},
+  const Points & other_cones = {})
 {
   Points points;
   PairList pairs;
@@ -1387,11 +1388,341 @@ std::array<Points, 2> chains_along_x(
     cones.push_back(gates[i].left);
     cones.push_back(gates[i].right);
   }
+  cones.insert(cones.end(), other_cones.begin(), other_cones.end());
   auto builder = make_builder();
   set_cones(builder, {}, {}, unknown_in_order(cones));
   return {
     builder.constrained_greedy(points, 0, Pairs{pairs}, 0.0),
     builder.fixed_width_beam_search(points, 0, Pairs{pairs}, 0.0)};
+}
+
+constexpr TwoCones kGateAtZero{{0.0, 1.75}, {0.0, -1.75}};
+
+Point step_from(const Point & from, double length, double direction_deg)
+{
+  return {
+    from.x + length * std::cos(radians(direction_deg)),
+    from.y + length * std::sin(radians(direction_deg))};
+}
+
+// The cones of the right side after a gate at zero. The last one has a partner, square to the
+// line from the cone before it or turned by lean_deg.
+struct RightSide
+{
+  std::vector<double> directions_deg;
+  double spacing = 4.4;
+  double lean_deg = 0.0;
+  double width = 3.5;
+
+  Points cones() const
+  {
+    Points result;
+    Point last = kGateAtZero.right;
+    for (const double direction : directions_deg) {
+      last = step_from(last, spacing, direction);
+      result.push_back(last);
+    }
+    return result;
+  }
+  TwoCones gate() const
+  {
+    const Point right = cones().back();
+    return {step_from(right, width, directions_deg.back() + lean_deg + 90.0), right};
+  }
+};
+
+struct SideOptions
+{
+  // Cones with no color, in addition to the two gates and the cones of the side.
+  Points others = {};
+  bool against = false;
+  bool colored = true;
+};
+
+// Whether both chains go beside the cones to the gate at the last one.
+bool passes(const RightSide & side, const SideOptions & options = {})
+{
+  const TwoCones gate = side.gate();
+  const Points points{{0.0, 0.0}, gate.middle()};
+  const PairList pairs{kGateAtZero.gate(), gate.gate(options.against)};
+  Points left{kGateAtZero.left, gate.left};
+  Points right = side.cones();
+  right.push_back(kGateAtZero.right);
+  auto builder = make_builder();
+  if (options.colored) {
+    set_cones(
+      builder, unknown_in_order(left), unknown_in_order(right), unknown_in_order(options.others));
+  } else {
+    left.insert(left.end(), right.begin(), right.end());
+    set_cones(builder, {}, {}, unknown_in_order(left));
+  }
+  const auto greedy = builder.constrained_greedy(points, 0, Pairs{pairs}, 0.0);
+  EXPECT_EQ(greedy, builder.fixed_width_beam_search(points, 0, Pairs{pairs}, 0.0));
+  if (greedy.size() == 1) {
+    return false;
+  }
+  // At least one point beside each cone without a partner.
+  EXPECT_GE(greedy.size(), side.directions_deg.size() + 1);
+  EXPECT_EQ(greedy.back(), gate.middle());
+  return true;
+}
+
+TEST(SideStep, GoesHalfALaneBesideTheConesToTheNextGate)
+{
+  const auto paths =
+    chains_along_x({kGateAtZero, {{13.2, 1.75}, {13.2, -1.75}}}, {}, {{4.4, -1.75}, {8.8, -1.75}});
+  for (const auto & path : paths) {
+    ASSERT_EQ(path.size(), 4u);
+    for (std::size_t i = 0; i < path.size(); ++i) {
+      EXPECT_NEAR(path[i].x, 4.4 * static_cast<double>(i), 1e-9);
+      EXPECT_NEAR(path[i].y, 0.0, 1e-9);
+    }
+  }
+}
+
+TEST(SideStep, TheWidthIsTheMeanOfTheTwoGates)
+{
+  // The gates are 3.5 m and 4.4 m wide.
+  const auto paths =
+    chains_along_x({kGateAtZero, {{13.2, 2.65}, {13.2, -1.75}}}, {}, {{4.4, -1.75}, {8.8, -1.75}});
+  for (const auto & path : paths) {
+    ASSERT_EQ(path.size(), 4u);
+    EXPECT_NEAR(path[1].y, 0.225, 1e-9);
+    EXPECT_NEAR(path[2].y, 0.225, 1e-9);
+  }
+}
+
+TEST(SideStep, EachLimitEndsThePath)
+{
+  // The distance between two cones.
+  EXPECT_TRUE(passes({.directions_deg = {0.0, 0.0, 0.0}, .spacing = 7.9}));
+  EXPECT_FALSE(passes({.directions_deg = {0.0, 0.0, 0.0}, .spacing = 8.1}));
+  // The turn at a cone.
+  EXPECT_TRUE(passes({.directions_deg = {-22.0, -66.0, -110.0}, .spacing = 7.0}));
+  EXPECT_FALSE(passes({.directions_deg = {-22.0, -68.0, -112.0}, .spacing = 7.0}));
+  EXPECT_TRUE(passes({.directions_deg = {-44.0, -58.0, -72.0}, .spacing = 7.0}));
+  EXPECT_FALSE(passes({.directions_deg = {-46.0, -58.0, -72.0}, .spacing = 7.0}));
+  // The turn of the path, which is 3 degrees more than the turn of the inner cones here.
+  EXPECT_TRUE(passes({.directions_deg = {0.0, 0.0, 40.0}}));
+  EXPECT_FALSE(passes({.directions_deg = {0.0, 0.0, 43.0}}));
+  // The number of cones.
+  EXPECT_TRUE(passes({.directions_deg = std::vector<double>(8, 0.0), .spacing = 3.0}));
+  EXPECT_FALSE(passes({.directions_deg = std::vector<double>(9, 0.0), .spacing = 3.0}));
+  // The lean and the width of the gate at the end.
+  for (const double sign : {-1.0, 1.0}) {
+    EXPECT_TRUE(passes({.directions_deg = {0.0, 0.0, 0.0}, .lean_deg = sign * 29.0}));
+    EXPECT_FALSE(passes({.directions_deg = {0.0, 0.0, 0.0}, .lean_deg = sign * 31.0}));
+  }
+  for (const auto & [width, reached] :
+       {std::pair{2.4, false}, {2.6, true}, {4.4, true}, {4.6, false}}) {
+    EXPECT_EQ(passes({.directions_deg = {0.0, 0.0, 0.0}, .width = width}), reached) << width;
+  }
+  // A cone near the path.
+  EXPECT_TRUE(passes({.directions_deg = {0.0, 0.0, 0.0}}, {.others = {{6.6, 1.3}}}));
+  EXPECT_FALSE(passes({.directions_deg = {0.0, 0.0, 0.0}}, {.others = {{6.6, 1.2}}}));
+  // A gate against its colors.
+  EXPECT_FALSE(passes({.directions_deg = {0.0, 0.0, 0.0}}, {.against = true}));
+}
+
+TEST(SideStep, ALineThatTurnsAndTurnsBackLeadsToTheNextLane)
+{
+  EXPECT_TRUE(passes({.directions_deg = {0.0, 19.0, 0.0}}));
+  EXPECT_FALSE(passes({.directions_deg = {0.0, 21.0, 0.0}}));
+  EXPECT_FALSE(passes({.directions_deg = {0.0, -21.0, 0.0}}));
+  EXPECT_TRUE(passes({.directions_deg = {0.0, 21.0, 42.0}}));
+  // The gate at the end can be the turn back.
+  EXPECT_TRUE(passes({.directions_deg = {0.0, 0.0, 21.0}, .lean_deg = 21.0}));
+  EXPECT_FALSE(passes({.directions_deg = {0.0, 0.0, 21.0}, .lean_deg = -21.0}));
+  EXPECT_TRUE(passes({.directions_deg = {0.0, 0.0, 21.0}, .lean_deg = -19.0}));
+}
+
+TEST(SideStep, AnyOtherStepComesFirst)
+{
+  // The right cones lead around a corner to a lane. The score of this step is lower than that of
+  // the step past the lone cone. Neither path is 2 m longer, so constrained greedy keeps the first.
+  const RightSide side{.directions_deg = {-30.0, -60.0, -90.0}, .spacing = 1.5};
+  const TwoCones gate = side.gate();
+  const TwoCones next{{gate.left.x, gate.left.y - 3.0}, {gate.right.x, gate.right.y - 3.0}};
+  Points cones = side.cones();
+  for (const auto & path : chains_along_x({kGateAtZero, gate, next}, {}, cones)) {
+    EXPECT_EQ(path.back(), next.middle());
+  }
+  cones.push_back({5.0, 1.75});
+  const TwoCones ahead{{9.9, 1.75}, {9.9, -1.75}};
+  for (const auto & path : chains_along_x({kGateAtZero, gate, next, ahead}, {}, cones)) {
+    EXPECT_EQ(path, (Points{{0.0, 0.0}, {5.0, 0.0}, {9.9, 0.0}}));
+  }
+}
+
+TEST(SideStep, AConeAheadOfTheOtherConeOfTheGateIsNotOnThisSide)
+{
+  // A cone 19 degrees to the left of the right cone is nearer to it. A cone 31 degrees to the
+  // left is nearer to the left cone and straighter ahead of it.
+  const RightSide near{.directions_deg = {19.0, 19.0, 19.0}, .spacing = 5.0};
+  const RightSide far{.directions_deg = {31.0, 31.0, 31.0}, .spacing = 5.0};
+  EXPECT_TRUE(passes(near, {.colored = false}));
+  EXPECT_FALSE(passes(far, {.colored = false}));
+  // A color shows the side.
+  EXPECT_TRUE(passes(far));
+}
+
+TEST(SideStep, ConesOfTheOtherColorDoNotLeadAnywhere)
+{
+  const RightSide side{.directions_deg = {0.0, 0.0, 0.0}};
+  const Points points{{0.0, 0.0}, side.gate().middle()};
+  const PairList pairs{kGateAtZero.gate(), side.gate().gate()};
+  for (const bool yellow : {true, false}) {
+    const ConeMap cones = unknown_in_order(side.cones());
+    auto builder = make_builder();
+    set_cones(
+      builder, yellow ? ConeMap{} : cones, yellow ? cones : ConeMap{},
+      {{10, kGateAtZero.left}, {11, kGateAtZero.right}, {12, side.gate().left}});
+    EXPECT_EQ(builder.constrained_greedy(points, 0, Pairs{pairs}, 0.0).size(), yellow ? 4u : 1u);
+  }
+}
+
+// The path from two gates along cones of the right side that lead to no gate.
+Points open_path(double gate_spacing, const RightSide & side, std::vector<TwoCones> gates = {})
+{
+  gates.insert(gates.begin(), {{{-gate_spacing, 1.75}, {-gate_spacing, -1.75}}, kGateAtZero});
+  return chains_along_x(gates, {}, side.cones())[0];
+}
+
+TEST(OpenSide, GoesBesideTheConesButNotBesideTheLastOne)
+{
+  for (const auto & [cones, points] : {std::pair{1u, 2u}, {2u, 3u}, {3u, 4u}, {4u, 5u}, {8u, 5u}}) {
+    const auto path = open_path(4.4, {.directions_deg = std::vector<double>(cones, 0.0)});
+    // The path ends after 15 m.
+    ASSERT_EQ(path.size(), points) << cones;
+    EXPECT_NEAR(path.back().x, 4.4 * (points - 2.0), 1e-9);
+    EXPECT_NEAR(path.back().y, 0.0, 1e-9);
+  }
+}
+
+TEST(OpenSide, TheWidthIsThatOfTheLastGate)
+{
+  // The gate behind is 3.5 m wide, and the last gate is 4.4 m wide.
+  const auto paths = chains_along_x(
+    {{{0.0, 2.65}, {0.0, -1.75}}, {{-4.4, 1.75}, {-4.4, -1.75}}}, {}, {{4.4, -1.75}, {8.8, -1.75}});
+  ASSERT_EQ(paths[0].size(), 2u);
+  EXPECT_NEAR(paths[0][1].y, 0.45, 1e-9);
+}
+
+TEST(OpenSide, EachLimitEndsThePath)
+{
+  // The spacing is at most 1.5 times the spacing of the two gates, and at most 8 m.
+  EXPECT_EQ(open_path(4.0, {.directions_deg = {0.0, 0.0}, .spacing = 5.9}).size(), 3u);
+  EXPECT_EQ(open_path(4.0, {.directions_deg = {0.0, 0.0}, .spacing = 6.1}).size(), 2u);
+  EXPECT_EQ(open_path(5.5, {.directions_deg = {0.0, 0.0}, .spacing = 7.9}).size(), 3u);
+  EXPECT_EQ(open_path(5.5, {.directions_deg = {0.0, 0.0}, .spacing = 8.1}).size(), 2u);
+  // The turn at a cone.
+  EXPECT_EQ(open_path(4.4, {.directions_deg = {-29.0, -29.0}}).size(), 3u);
+  EXPECT_EQ(open_path(4.4, {.directions_deg = {-31.0, -31.0}}).size(), 2u);
+}
+
+TEST(OpenSide, NeedsAGateBehindTheCones)
+{
+  // The cone at -4.4 m is on the same line, but it has no partner.
+  const auto paths =
+    chains_along_x({kGateAtZero}, {}, {{-4.4, -1.75}, {4.4, -1.75}, {8.8, -1.75}, {13.2, -1.75}});
+  EXPECT_EQ(paths[0], (Points{{0.0, 0.0}}));
+}
+
+TEST(OpenSide, EndsAtAConeOfTheNextLane)
+{
+  const RightSide side{.directions_deg = {0.0, 0.0, 0.0, 0.0}};
+  EXPECT_EQ(open_path(4.4, side).size(), 5u);
+  // The cone at 13.2 m is the left cone of a gate, so the lane of that gate is on the other side.
+  EXPECT_EQ(open_path(4.4, side, {{{13.2, -1.75}, {13.2, -5.25}}}).size(), 3u);
+}
+
+TEST(StartInAHole, TheCarIsBetweenTheSidesAndAlongTheCones)
+{
+  for (const char * algorithm : {"constrained_greedy", "fixed_width_beam_search"}) {
+    for (const auto & [y, yaw_deg, beside] :
+         {std::tuple{1.7, 0.0, true},
+          {1.8, 0.0, false},
+          {-1.7, 0.0, true},
+          {-1.8, 0.0, false},
+          {0.0, 29.0, true},
+          {0.0, 31.0, false},
+          {0.0, -29.0, true},
+          {0.0, -31.0, false}}) {
+      SCOPED_TRACE(testing::Message() << algorithm << " " << y << " " << yaw_deg);
+      ConeMap left;
+      ConeMap right;
+      for (int i = 0; i < 11; ++i) {
+        right[2 * i] = {4.4 * i, -1.75};
+        if (i < 3 || i > 6) {
+          left[2 * i + 1] = {4.4 * i, 1.75};
+        }
+      }
+      Options setup = at(18.0, y, radians(yaw_deg));
+      setup.config.chaining_alg = algorithm;
+      auto builder = make_builder(setup);
+      set_cones(builder, left, right);
+      const auto path = builder.tick();
+      ASSERT_FALSE(path.empty());
+      // If not beside the cones, the path starts at the nearest gate.
+      EXPECT_NEAR(path.front().x, beside ? 17.6 : 8.8, 1e-9);
+      EXPECT_NEAR(path.back().x, 44.0, 1e-9);
+    }
+  }
+}
+
+TEST(StartInAHole, TheFirstConeIsAtMost8MetersAway)
+{
+  for (const double x : {0.9, 1.4}) {
+    ConeMap left;
+    ConeMap right;
+    for (int i = 0; i < 6; ++i) {
+      right[2 * i] = {9.0 + 4.0 * i, -1.75};
+      if (i > 2) {
+        left[2 * i + 1] = {9.0 + 4.0 * i, 1.75};
+      }
+    }
+    // The first cone is 8.3 m or 7.8 m away. The nearest pair is at 19 m.
+    auto builder = make_builder(at(x, 0.0, 0.0));
+    set_cones(builder, left, right);
+    const auto path = builder.tick();
+    ASSERT_FALSE(path.empty());
+    EXPECT_NEAR(path.front().x, x < 1.0 ? 19.0 : 9.0, 1e-9);
+  }
+}
+
+TEST(StartInAHole, AConeOfTheOtherColorIsNotTheStart)
+{
+  for (const bool wrong_color : {false, true}) {
+    ConeMap left;
+    ConeMap right;
+    for (int i = 0; i < 12; ++i) {
+      // The last cone that the car passed is at 17.5 m.
+      (wrong_color && i == 5 ? left : right)[2 * i] = {3.5 * i, -1.75};
+      if (i < 3 || i > 6) {
+        left[2 * i + 1] = {3.5 * i, 1.75};
+      }
+    }
+    auto builder = make_builder(at(18.0, 0.0, 0.0));
+    set_cones(builder, left, right);
+    const auto path = builder.tick();
+    ASSERT_FALSE(path.empty());
+    EXPECT_NEAR(path.front().x, wrong_color ? 14.0 : 17.5, 1e-9);
+    EXPECT_NEAR(path.back().x, 38.5, 1e-9);
+  }
+}
+
+TEST(StartInAHole, ACarPastTheEndOfTheLaneDoesNotGetAPathBesideTheCones)
+{
+  ConeMap left;
+  ConeMap right;
+  for (int i = 0; i < 6; ++i) {
+    left[2 * i + 1] = {3.0 * i, 1.75};
+    right[2 * i] = {3.0 * i, -1.75};
+  }
+  // The last gate is 4.5 m behind the car.
+  auto builder = make_builder(at(19.5, 0.0, 0.0));
+  set_cones(builder, left, right);
+  EXPECT_EQ(builder.tick(), (Points{{15.0, 0.0}}));
 }
 
 TEST(AdjacentGate, StepKeepsOneConeInsideTheLimits)

@@ -126,10 +126,10 @@ for the stationary run and remaining live-interruption evidence.
   `boundary` pairing, fallback steps compete only at a depth where no retained
   path can take a normal step, and steps past a lone cone only where no
   retained path can take a fallback step. Steps to a gate that keeps one cone
-  come last. If none can advance, the best
-  current prefix is returned. Otherwise, after `beam_depth` expansions, the
-  lowest-cost surviving path is returned without reversing it. Constraints
-  also apply to two-point inputs.
+  come after these, and steps past a hole in one side come last. If none can
+  advance, the best current prefix is returned. Otherwise, after `beam_depth`
+  expansions, the lowest-cost surviving path is returned without reversing it.
+  Constraints also apply to two-point inputs.
 
 Shared constrained-greedy and beam-search parameters are read at startup:
 
@@ -245,7 +245,8 @@ parameter:
   nearest candidate within `2 * max_step_m` whose normal leans at most
   30 degrees from the vehicle yaw, so it never starts on a boundary pair
   next to the car, or on a pair across the map. If none qualifies, it starts
-  at the nearest candidate.
+  at the nearest candidate. A car in a hole of one side starts beside the other
+  side, see below.
 - **The path starts at the last gate that the car passed.** When the chain
   starts ahead of the car, the path gets one more point in front of it: the
   nearest pair behind the car that the car faces. It must be at most
@@ -298,9 +299,9 @@ parameter:
 
   A cone with a wrong color removes its gate in the same way, and the same
   step passes it. The path can still end, and the car then stops, where one
-  missing cone leaves gates more than 10 m apart or in a tight corner, and
-  where two cones in a row are missing. With a limit of 12 m, one uncolored
-  FSG run with 10% of the cones missing left the course.
+  missing cone leaves gates more than 10 m apart or in a tight corner. With a
+  limit of 12 m, one uncolored FSG run with 10% of the cones missing left the
+  course.
 
   We drove a kinematic car with `pure_pursuit` around FSG and FSI, with one
   fault in each run and a run for each of the 344 cones. "Hits" counts the
@@ -337,6 +338,56 @@ parameter:
     through the two other cones. Three cones on one boundary give a narrow
     lane.
   - The step does not cross a pair against its colors.
+- **The path goes past a hole in one side.** Where two or more cones in a row
+  are missing on one side, no pair is there. Before, the path ended at the hole
+  and the car stopped for good
+  ([#681](https://github.com/LonghornRacingElectric/lhre/issues/681)). So
+  when no step above qualifies, the chain follows the cones of the other side.
+  It starts at a cone of the current gate, and the path goes half a lane beside
+  each cone. The width of the lane is the mean of the widths at the two gates.
+  A line of cones alone does not show that it is a side of this lane, because
+  it can be a side of the next lane. So the line must come to a gate that has
+  its last cone on the same side. These limits apply:
+  - The line has at most 8 cones after the gate. Two of them are at most
+    `2 * max_step_m` (8 m by default) apart, so the path does not cross a place
+    where both sides have a hole.
+  - The line and the path turn at most 45 degrees at each cone.
+  - The line does not turn by more than 20 degrees and then turn back by more
+    than 20 degrees. A line to the lane next to this one does that. The gate at
+    the end counts as a turn too.
+  - The next gate leans at most 30 degrees from the line. Its width is inside
+    the filter, and the path does not cross it against its colors.
+  - A cone of the other color is not in the line. A first cone with no color is
+    not in the line if it is nearer to the other cone of the gate and
+    straighter ahead of it.
+  - The path stays half of the narrowest gate (1.25 m by default) away from
+    every cone.
+
+  The limits are not a proof. When false cones or a start gate end the path, a
+  step can still go to the lane next to this one. We drove 500 random runs with
+  false or missing cones and compared the path within 8 m of the car with and
+  without these rules. In 16 of 170,000 planner steps, only the path with the
+  rules left the lane. In 31 steps, only the path without them did.
+- **A car in a hole starts beside a side.** When no gate within `max_step_m`
+  has the car between its cones, the path starts beside the last cone that the
+  car passed, or beside the next cone if there is none. It follows that side as
+  above. The line from this cone to the next one leans at most 30 degrees from
+  the vehicle yaw, and the car is at most `track_width` inside it. If neither
+  side leads to a gate, the path starts at the nearest pair, as before.
+- **The path goes on where the end of a hole is out of sight.** The detector
+  sees 20 m, so the gate after a long hole comes late. When the path of
+  constrained greedy ends before 15 m, it goes on beside the cones of one side.
+  Here no gate shows that the cones ahead are a side of this lane, so the
+  limits are smaller:
+  - Before the hole, a second gate also has a cone on this line.
+  - The line turns at most 30 degrees at each cone. The distance to the next
+    cone is at most 1.5 times the distance before the hole, and at most 8 m.
+  - The line ends at a cone that has a gate on its outer side. That cone can be
+    a cone of the next lane.
+  - The path never goes beside the last cone, because the lane can end there.
+    The path ends at that place, so the car brakes for it.
+
+  Beam search does not do this.
 - **A short path tries again.** The large orange cones of the start gate stand
   outside the lane. The pair of one of them and a lane cone on the same side
   can face the path. Before, the chain went to that pair, and the path ended
@@ -373,7 +424,8 @@ The constants are `kMaxPairLeanDeg`, `kMaxPairTurnDeg`, `kMaxBridgeTurnDeg`,
 `kMaxTightTurnDeg`, `kFallbackFactor`, `kMaxAdjacentLeanDeg`,
 `kConeSpacingFactor`, `kShortPathM`, `kMinLongerM`, `kMaxRetryTurnFactor`,
 `kMaxRetries`, `kLoneConeStepFactor`, `kMaxLoneConeTurnDeg`,
-`kMaxPublishedSpacingM` and `kLoopArcFactor` in
+`kMaxSideTurnDeg`, `kMaxSideCones`, `kMaxTurnBackDeg`, `kMaxOpenTurnDeg`,
+`kMaxSpacingRatio`, `kMaxPublishedSpacingM` and `kLoopArcFactor` in
 [`track_builder.cpp`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_track_builder/src/track_builder.cpp).
 They are not parameters: a course that needs its own planner setting is a
 stack gap. Tests in `test_chaining.py` pin a sparse uncolored corridor, a
@@ -383,8 +435,10 @@ passed, wide gates and their width bound, the fallback order in both
 chainers, one wrong color, one missing cone and one missing gate, each
 limit of the step past a lone cone, of the step in a tight hairpin, of the
 step to a gate that keeps one cone and of the second try, 900 layouts of a
-start gate, the travel direction, the far leg of a hairpin, the step split and the end
-before a lap, including its radius.
+start gate, holes of two to four cones on a straight and in a turn, each limit
+of the steps past them, a car in a hole, a hole with its end out of sight, holes
+and lane ends beside another lane, the travel direction, the far leg of a
+hairpin, the step split and the end before a lap, including its radius.
 
 The facing test is a heuristic. An offline replay drives the reference line
 of all 19 courses (FSG, FSI, the generated seeds and the extremes) with
