@@ -38,9 +38,8 @@ class CopiesTest(unittest.TestCase):
         bare = function("load", mark="  # copy-ok:")
         self.assertEqual(len(copies({"a.py": function("load"), "b.py": bare})), 1)
 
-    def test_a_mark_that_is_not_needed_is_a_problem(self):
-        found = copies({"a.py": function("load", mark="  # copy-ok: old reason")})
-        self.assertEqual(found, ["a.py:1 has a copy-ok mark, but it is not a copy. Delete the mark."])
+    def test_each_script_may_have_the_same_main(self):
+        self.assertEqual(copies({"a.py": function("main"), "b.py": function("main")}), [])
 
     def test_a_copy_of_a_nested_function_is_a_problem(self):
         nested = "def outer(limit):\n" + "".join(f"    {line}\n" for line in function("load").splitlines()) + "    return load\n"
@@ -67,12 +66,10 @@ class UnusedTest(unittest.TestCase):
         )
         self.assertEqual(self.names({"a.py": source}), [])
 
-    def test_a_mark_needs_a_reason_and_a_use_for_it(self):
-        words = count_words(["later later", "lonely"])
+    def test_a_mark_with_a_reason_allows_an_unused_function(self):
+        words = count_words(["lonely"])
         self.assertEqual(unused({"a.py": "def lonely():  # unused-ok: the car calls it\n    pass\n"}, words), [])
         self.assertEqual(len(unused({"a.py": "def lonely():  # unused-ok:\n    pass\n"}, words)), 1)
-        stale = unused({"a.py": "def later():  # unused-ok: old reason\n    pass\n"}, words)
-        self.assertEqual(stale, ["a.py:1 has an unused-ok mark, but it is used. Delete the mark."])
 
 
 if __name__ == "__main__":

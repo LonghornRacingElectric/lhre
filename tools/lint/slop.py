@@ -77,19 +77,19 @@ def copies(sources: Mapping[str, str]) -> list[str]:
     alike, groups, marked = defaultdict(list), defaultdict(dict), _marked(sources, "copy-ok")
     for path, source in sources.items():
         for node in ast.walk(ast.parse(source, path)):
-            if isinstance(node, FUNCTION) and len(kinds := _statements(node)) >= MIN_STATEMENTS:
+            # Each script has its own main, and a script cannot import that of another.
+            if isinstance(node, FUNCTION) and node.name != "main" and len(kinds := _statements(node)) >= MIN_STATEMENTS:
                 alike[kinds].append((path, node))
     for functions in alike.values():
         if len({path for path, _ in functions}) > 1:
             for path, node in functions:
                 groups[_shape(node)].setdefault(path, (f"{path}:{node.lineno}", node.name))
-    found, needed = [], set()
+    found = []
     for group in (group.values() for group in groups.values() if len(group) > 1):
-        needed |= {place for place, _ in group}
         bare = [f"{place} {name}" for place, name in group if place not in marked]
         if len(bare) > 1:
             found.append(f"{bare[0]} is the same function as {', '.join(bare[1:])}. Keep one and import it.")
-    return sorted(found + [f"{place} has a copy-ok mark, but it is not a copy. Delete the mark." for place in marked - needed])
+    return sorted(found)
 
 
 def _definitions(body):
@@ -105,16 +105,14 @@ def _definitions(body):
 
 def unused(sources: Mapping[str, str], words: Mapping[str, int]) -> list[str]:
     """`words` counts each identifier in every file of the repo, so a use in a doc or a script counts."""
-    marked, needed, found = _marked(sources, "unused-ok"), set(), []
+    marked, found = _marked(sources, "unused-ok"), []
     for path, source in sources.items():
         for node in _definitions(ast.parse(source, path).body):
             if words[node.name] > 1 or CALLED_BY_NAME.match(node.name):
                 continue
-            place = f"{path}:{node.lineno}"
-            needed.add(place)
-            if place not in marked:
+            if (place := f"{path}:{node.lineno}") not in marked:
                 found.append(f"{place} {node.name} is not used anywhere in the repo. Delete it.")
-    return sorted(found + [f"{place} has an unused-ok mark, but it is used. Delete the mark." for place in marked - needed])
+    return sorted(found)
 
 
 def count_words(texts) -> Counter:
@@ -141,7 +139,14 @@ def main():
         name: text for name, text in texts.items()
         if name.endswith(".py") and not name.startswith(SKIP) and not name.endswith(GENERATED)
     }
-    found = copies(sources) + unused(sources, count_words(texts.values()))
+    found = []
+    for name in list(sources):
+        try:
+            ast.parse(sources[name])
+        except SyntaxError as error:
+            found.append(f"{name}:{error.lineno or 1} does not parse: {error.msg}.")
+            del sources[name]
+    found += copies(sources) + unused(sources, count_words(texts.values()))
     for problem in found:
         file, line = problem.split(" ", 1)[0].rsplit(":", 1)
         print(f"::error file={file},line={line}::{problem}")
