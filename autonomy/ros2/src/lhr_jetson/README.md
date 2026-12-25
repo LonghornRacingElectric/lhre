@@ -295,6 +295,10 @@ selects one. The service does not start again after it fails. The unit expects t
 5. Look at it: `journalctl -u lhr-car -f`. To disable it, use
    `sudo systemctl disable --now lhr-car`.
 
+`journalctl` on the Jetson is in memory, so it has nothing from before a restart. After a restart,
+read the files of the nodes in `~/.ros/log`. For example, `mission_manager_cpp_*.log` has each change
+of the state.
+
 `pure_pursuit` sends a command of 0 m/s in `OFF`, also in `manual`. `vehicle_interface`
 ([#429](https://github.com/LonghornRacingElectric/lhre/issues/429)) must not act on it there, or
 the car brakes while a person drives it.
@@ -314,8 +318,22 @@ already sent data. The clocks were stock at MAXN. Of this time, 0.9 s is the sta
 | Autocross | 6 | 2.9 s to 3.0 s |
 | Skidpad | 6 | 2.9 s to 4.3 s |
 
-Not measured: the first start after power on, which reads the files from the disk, and the
-start of the sensors. A go counts 5 s after `READY`.
+**After a restart of the computer**, the car is in `READY` 27 s to 32 s after the kernel starts.
+`lhr-car.service` started the stack in each of three restarts, with no login. A second program
+played the autocross recording of the table above and selected the mission as soon as the state was
+`OFF`:
+
+| Restart | `OFF`, takes a selection | `READY` |
+| --- | --- | --- |
+| 1 | 29.6 s | 32.2 s |
+| 2 | 24.5 s | 27.1 s |
+| 3 | 27.5 s | 30.3 s |
+
+Add about 20 s for the firmware, which runs before the kernel. That was the time without a network
+in restarts 2 and 3. So allow 1 min from power on to `READY`.
+
+Not measured: a start with the power off before it, and the start of the sensors. A go counts 5 s
+after `READY`.
 
 ### Not decided yet
 
