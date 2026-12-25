@@ -6,10 +6,10 @@ import XCTest
 /// Button, so these tests start the intent like iOS does, without the button.
 /// They have their own target because AppIntentsTesting needs iOS 27.
 final class IntentTests: AppTestCase {
-    override func setUp() async throws {
-        try await super.setUp()
+    override nonisolated func setUpWithError() throws {
+        try super.setUpWithError()
         // An intent that starts the app has only the saved address.
-        enterAddress()
+        MainActor.assumeIsolated { enterAddress() }
     }
 
     func testWithTheAppInFront() async throws {
