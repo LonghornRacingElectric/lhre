@@ -340,10 +340,13 @@ TEST_F(PursuitShellTest, TurnsMessagesIntoCommandsOnTheTimer)
   ASSERT_EQ(io.commands.size(), 1U);
   EXPECT_EQ(io.commands.front().drive.speed, 0.0F);
   EXPECT_TRUE(io.markers.empty());
-  // A state that is too old also stops the car, so the mission manager sends it again.
-  io.tick(3'000'000'000);
-  io.status->publish(driving);
-  io.spin();
+  // A state that is too old or a node that stood still also stops the car. So the mission
+  // manager sends the state again, and the clock does not jump.
+  for (std::int64_t t = 500'000'000; t <= 3'000'000'000; t += 500'000'000) {
+    io.status->publish(driving);
+    io.spin();
+    io.tick(t);
+  }
   io.commands.clear();
   io.tick(3'050'000'000);
 

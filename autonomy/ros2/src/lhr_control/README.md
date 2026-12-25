@@ -123,6 +123,13 @@ heartbeat stopped the car
   If `/clock` goes back in a simulation, the 0.6 s start again.
 - **It is a constant**, because it must stay longer than `mission_timeout_s` of
   `safety_node`.
+- **The controller itself stood still.** When the process gets no time for more than
+  0.6 s, the first messages that it then reads are old, but their time of arrival is
+  new. In 8 of 120 tests, a controller that was stopped for 3 s read an old `DRIVING`
+  and sent one or two commands of up to 2.9 m/s in `EMERGENCY`
+  ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)). So after more
+  than 0.6 s with no tick, the node sends a stop for 0.3 s. Then it uses the newest
+  status.
 
 Other steering and speed parameters are listed in the
 [workspace reference](../../README.md#lhr_control-pursuit_node).

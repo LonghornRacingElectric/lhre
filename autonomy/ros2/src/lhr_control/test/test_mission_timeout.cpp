@@ -109,13 +109,68 @@ TEST_P(MissionTimeout, AStateAfterAPauseDrivesOnWithNoHold)
   drive();
   const double before = core.previous_speed();
   core.odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, before);
+  expect_drive(now + kTimeout);
+  const double last = core.previous_speed();
   now += kTimeout + kPeriod;
   for (int k = 0; k < 3; ++k, now += kPeriod) {
     expect_stop(now);
   }
   core.mission_status("DRIVING", now);
+  core.odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, last);
   expect_drive(now);
-  EXPECT_NEAR(core.previous_speed(), before - 3 * 0.1 + 0.1, 1e-12);
+  EXPECT_NEAR(core.previous_speed(), last - 3 * 0.1 + 0.1, 1e-12);
+}
+
+// After a pause of the controller, the queue still has the DRIVING from before the
+// pause. It arrives now, so its age does not show that it is old (#619).
+TEST_P(MissionTimeout, AfterAPauseOfTheControllerTheFirstStatesDoNotDriveTheCar)
+{
+  drive();
+  now += 3'000 * kMs;
+  for (const std::int64_t resumed = now; now < resumed + 300 * kMs; now += kPeriod) {
+    core.mission_status("DRIVING", now);
+    expect_stop(now);
+  }
+  core.mission_status("EMERGENCY", now);
+  expect_stop(now);
+}
+
+TEST_P(MissionTimeout, AfterAPauseOfTheControllerTheCarDrivesWhenTheStateIsStillDriving)
+{
+  drive();
+  core.odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, core.previous_speed());
+  now += kTimeout + 1;
+  for (int k = 0; k < 6; ++k, now += kPeriod) {
+    core.mission_status("DRIVING", now);
+    expect_stop(now);
+  }
+  core.mission_status("DRIVING", now);
+  expect_drive(now);
+  expect_drive(now + kPeriod);
+}
+
+// safety_node trips CMD_STALE before this. A pause that is shorter changes nothing.
+TEST_P(MissionTimeout, AShortPauseOfTheControllerDoesNotStopTheCar)
+{
+  drive();
+  now += kTimeout;
+  core.mission_status("DRIVING", now);
+  expect_drive(now);
+}
+
+// If the clock starts again in this stop, the 0.3 s start again too.
+TEST_P(MissionTimeout, AClockThatJumpsBackInTheStopAfterAPauseDoesNotKeepTheCar)
+{
+  drive();
+  core.odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, core.previous_speed());
+  now += 3'000 * kMs;
+  core.mission_status("DRIVING", now);
+  expect_stop(now);
+  const std::int64_t back = now - 2'000 * kMs;
+  core.mission_status("DRIVING", back);
+  expect_stop(back);
+  core.mission_status("DRIVING", back + 300 * kMs);
+  expect_drive(back + 300 * kMs);
 }
 
 // Another state still stops the car, and DRIVING after it starts a new hold.
