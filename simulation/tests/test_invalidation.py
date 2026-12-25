@@ -58,6 +58,7 @@ STUDY = "simulation/studies/demo"
 
 COSMETIC = {
     "study README": lambda r: _append(r / STUDY / "README.md", "More words.\n"),
+    "study record": lambda r: _append(r / STUDY / "provenance.json", "{}\n"),
     "study figure": lambda r: (r / STUDY / "result.png").write_bytes(b"\x89PNG fake"),
     "vehicle README": lambda r: _append(r / "vehicle/README.md", "Note.\n"),
     "comment in run.py": lambda r: _edit(r / STUDY / "run.py", "# Demo study.", "# A demo study, longer."),
@@ -295,7 +296,7 @@ def test_a_record_without_keys_is_stale_once_its_vehicle_changed(tmp_path, capsy
     tree = build_tree(tmp_path, bundle=False)
     vehicle = tree / "vehicle/vehicle.yml"
     path = tmp_path / "provenance.json"
-    record = {"study": "demo", "vehicle_sha256": invalidation.sha256_file(vehicle)}
+    record = {"study": "demo", "vehicle": {"sha256": invalidation.sha256_file(vehicle)}}
     path.write_text(json.dumps(record), encoding="utf-8")
     code, out = _stale(tree, path, capsys)
     assert code == invalidation.EXIT_UNKNOWN
@@ -371,7 +372,7 @@ def test_vehicle_comment_is_current_once_the_bundle_follows(tree, tmp_path, caps
 def test_version_1_provenance_is_never_current(tree, tmp_path, capsys):
     vehicle = tree / "vehicle/vehicle.yml"
     path = tmp_path / "provenance.json"
-    old = {"study": "demo", "bobsim_sha": "abc", "vehicle_sha256": invalidation.sha256_file(vehicle)}
+    old = {"study": "demo", "bobsim_sha": "abc", "vehicle": {"sha256": invalidation.sha256_file(vehicle)}}
     path.write_text(json.dumps(old), encoding="utf-8")
     code, out = _stale(tree, path, capsys)
     assert code == invalidation.EXIT_UNKNOWN

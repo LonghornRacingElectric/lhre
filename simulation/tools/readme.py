@@ -7,6 +7,8 @@ from pathlib import Path
 
 BLOCK = re.compile(r"<!-- out:(?P<ref>[^ ]+) -->(?P<body>.*?)<!-- /out -->", re.S)
 IMAGE = re.compile(r"!\[[^\]]*\]\((?P<name>[^)/]+\.(?:png|svg))\)")
+ANSWER = "readme.json#answer"
+PROVENANCE = "provenance.json"
 
 
 class MissingValue(ValueError):
@@ -39,28 +41,55 @@ def value(out_dir, ref):
             raise MissingValue(f"out:{ref}: {path.name} has no value at {keys}.") from None
     if empty := _empty(data):
         raise MissingValue(f"out:{ref}: {path.name} has {empty} at {keys}. Fix run.py or remove the marker.")
-    return format(data, spec).replace("-", "−") if isinstance(data, (int, float)) and spec else str(data)
+    try:
+        shown = format(data, spec)
+    except (TypeError, ValueError) as error:
+        raise MissingValue(f"out:{ref}: {error}.") from None
+    return shown.replace("-", "−") if spec and isinstance(data, (int, float)) else shown
 
 
-def fill(readme, out_dir):
-    def render(match):
-        text = value(out_dir, match["ref"])
-        body = f"\n\n{text}\n\n" if match["body"].startswith("\n") else text
+def markers(text):
+    return [(match["ref"], match["body"].strip()) for match in BLOCK.finditer(text)]
+
+
+def _render(text, out_dir):
+    def one(match):
+        new = value(out_dir, match["ref"])
+        body = f"\n\n{new}\n\n" if match["body"].startswith("\n") else new
         return f"<!-- out:{match['ref']} -->{body}<!-- /out -->"
 
-    old = readme.read_text(encoding="utf-8")
-    new = BLOCK.sub(render, old)
+    return BLOCK.sub(one, text)
+
+
+def compare_answers(old, new):
+    if old is None or old == "TODO":
+        return f"First answer: {new}"
+    if old == new:
+        return f"Same answer: {new}"
+    return f"THE ANSWER CHANGED. A person must read this result before it merges.\n  old: {old}\n  new: {new}"
+
+
+def fill(study, out_dir):
+    record = study / "README.md"
+    old = record.read_text(encoding="utf-8")
+    new = _render(old, out_dir)
     if new != old:
-        readme.write_text(new, encoding="utf-8", newline="\n")
+        record.write_text(new, encoding="utf-8", newline="\n")
     for match in IMAGE.finditer(new):
         figure = out_dir / match["name"]
         if figure.exists():
-            shutil.copyfile(figure, readme.parent / match["name"])
+            shutil.copyfile(figure, study / match["name"])
+    if (out_dir / PROVENANCE).is_file():
+        shutil.copyfile(out_dir / PROVENANCE, study / PROVENANCE)
+    answer = dict(markers(new)).get(ANSWER)
+    return compare_answers(dict(markers(old)).get(ANSWER), answer) if answer else None
 
 
 if __name__ == "__main__":
     try:
-        fill(Path(sys.argv[1]), Path(sys.argv[2]))
+        verdict = fill(Path(sys.argv[1]), Path(sys.argv[2]))
     except MissingValue as error:
         print(f"readme.py: {sys.argv[1]}: {error}", file=sys.stderr)
         sys.exit(1)
+    if verdict:
+        print(verdict)

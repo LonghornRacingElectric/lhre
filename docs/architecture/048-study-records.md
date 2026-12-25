@@ -31,6 +31,10 @@ decides it are not.
 - `study.yml` holds the question, the rule that turns a result into an
   answer, and each assumption with its source. The author writes the rule
   before the first run. Then a rerun can say "same answer" or "it flipped".
+- `README.md` is the only doc of a study, and the question is its title.
+- An answer is only as firm as its least settled input. The record says if it
+  can decide, or is a screening result, and names the inputs that are not
+  settled.
 - `run.py` applies the rule and checks itself: a sign, a unit and one known
   case. A failed check stops the run, and the old record stays.
 - An agent can update a record alone when the answer is the same. A person

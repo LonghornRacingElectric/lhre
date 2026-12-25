@@ -32,8 +32,9 @@ took about 7 s on the host. We did not time them in the container.
   stale does not fail
   ([ADR-048](../../docs/architecture/048-study-records.md)).
 - `test_new_study.py`: `make new-study` copies the template, and the
-  template `run.py` writes `summary.json` and `readme.json` that fill its
-  README. The target refuses a bad name and a name that exists.
+  template fills its own record. A rerun says if the answer changed, and a
+  failed check keeps the old record. The target refuses a bad name and a
+  name that exists.
 - `test_car_wrapper.py`: `make car` on a small fake BobSim git repo that,
   like BobSim, reads `BOBSIM_VEHICLE` and writes only under `BOBSIM_OUT`.
   The target sees our vehicle and `bobsim/` stays untouched. A failed

@@ -16,12 +16,13 @@ STUDY = "simulation/studies/demo"
 
 
 def _studies(layout: Layout) -> list[Path]:
-    return sorted((layout.sim / "studies").glob("*/README.md"))
+    return sorted(path.parent for path in (layout.sim / "studies").glob("*/run.py"))
 
 
-@pytest.mark.parametrize("path", _studies(REAL), ids=lambda p: p.parent.name)
-def test_every_committed_result_names_what_it_ran_on(path):
-    assert invalidation.load_record(path)["study"] == path.parent.name
+@pytest.mark.parametrize("study", _studies(REAL), ids=lambda p: p.name)
+def test_every_study_names_what_it_ran_on(study):
+    record = invalidation.load_record(study / invalidation.RECORD)
+    assert record["study"] == study.name and all(record[key]["sha"] for key in ("bobsim", "boblib"))
 
 
 @pytest.fixture
@@ -35,11 +36,8 @@ def _commit_result(repo: Path, tmp_path: Path) -> Path:
     out = tmp_path / "out"
     out.mkdir(exist_ok=True)
     (out / "provenance.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-    path = repo / STUDY / "README.md"
-    text = "# Demo\n\n## Provenance\n\n<!-- out:provenance.json -->\n\n<!-- /out -->\n"
-    path.write_text(text, encoding="utf-8", newline="\n")
-    readme.fill(path, out)
-    return path
+    readme.fill(repo / STUDY, out)
+    return repo / STUDY
 
 
 def _change_vehicle(repo: Path) -> None:
@@ -58,19 +56,21 @@ def _stale(repo, capsys, *target):
     return code, captured.out, captured.err
 
 
-def test_readme_record_is_the_filled_provenance_json(tree, tmp_path):
-    path = _commit_result(tree, tmp_path)
-    assert invalidation.load_record(path) == json.loads((tmp_path / "out/provenance.json").read_text(encoding="utf-8"))
-
-
-@pytest.mark.parametrize("target", ["demo", f"{STUDY}/README.md"], ids=["study name", "README path"])
-def test_stale_check_reads_a_study_name_or_a_readme(tree, tmp_path, capsys, target):
+def test_a_run_replaces_the_record_in_the_study_folder(tree, tmp_path):
+    study = _commit_result(tree, tmp_path)
+    assert (study / "provenance.json").read_bytes() == (tmp_path / "out/provenance.json").read_bytes()
+    first = invalidation.load_record(study / "provenance.json")
+    _change_vehicle(tree)
     _commit_result(tree, tmp_path)
-    target = str(tree / target) if target.endswith(".md") else target
-    code, out, err = _stale(tree, capsys, target)
+    assert invalidation.load_record(study / "provenance.json")["vehicle"] != first["vehicle"]
+
+
+def test_stale_check_reads_a_study_name(tree, tmp_path, capsys):
+    _commit_result(tree, tmp_path)
+    code, out, err = _stale(tree, capsys, "demo")
     assert (code, out.splitlines()[0]) == (0, "CURRENT demo"), err
     _change_vehicle(tree)
-    code, out, _ = _stale(tree, capsys, target)
+    code, out, _ = _stale(tree, capsys, "demo")
     assert code == 1
     assert out.splitlines()[0] == "STALE demo"
     assert any(line.split()[0] == "vehicle" for line in out.splitlines()[1:])
@@ -91,7 +91,7 @@ def test_stale_check_without_a_target_checks_every_study(tree, tmp_path, capsys)
     assert (code, out.splitlines()[0]) == (0, "CURRENT demo")
     other = tree / "simulation/studies/other"
     other.mkdir()
-    (other / "README.md").write_text("# Other\n\nNo provenance.\n", encoding="utf-8")
+    (other / "run.py").write_text("", encoding="utf-8")
     _change_vehicle(tree)
     code, out, err = _stale(tree, capsys)
     assert code == 2
@@ -99,9 +99,8 @@ def test_stale_check_without_a_target_checks_every_study(tree, tmp_path, capsys)
     assert "other" in err and "provenance" in err
 
 
-@pytest.mark.parametrize("text", ["# Demo\n", "<!-- out:provenance.json -->\n\nnot json\n\n<!-- /out -->\n"])
-def test_stale_check_cannot_read_a_readme_without_a_record(tree, capsys, text):
-    (tree / STUDY / "README.md").write_text(text, encoding="utf-8")
+def test_stale_check_cannot_read_a_broken_record(tree, capsys):
+    (tree / STUDY / "provenance.json").write_text("not json", encoding="utf-8")
     code, _, err = _stale(tree, capsys, "demo")
     assert code == 2
     assert "Cannot read" in err

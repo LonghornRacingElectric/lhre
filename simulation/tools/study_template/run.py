@@ -1,6 +1,7 @@
 import argparse
 import itertools
 import json
+import math
 import os
 from pathlib import Path
 
@@ -13,42 +14,65 @@ def load(path):
     return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
 
 
-def bundle_id(vehicle_path):
-    path = vehicle_path.with_name("bundle.yml")
-    return load(path).get("bundle_id") if path.is_file() else None
-
-
 def cases(study):
     names = list(study["sweep"])
     for values in itertools.product(*study["sweep"].values()):
-        yield {**study["parameters"], **dict(zip(names, values))}  # noqa: B905 pre-existing when the lint gate went on
+        yield {**study["parameters"], **dict(zip(names, values, strict=True))}
 
 
-def solve(vehicle, case):
-    mass_kg = vehicle["sprung_mass"]["mass_kg"] + vehicle["driver_mass"]["mass_kg"]
-    return {**case, "mass_kg": case["scale"] * mass_kg}
+def car_mass_kg(vehicle):
+    return vehicle["sprung_mass"]["mass_kg"] + vehicle["driver_mass"]["mass_kg"]
+
+
+def solve(vehicle, study, case):
+    ballast_kg = study["assumptions"]["ballast_kg"]["value"]
+    return {**case, "mass_kg": case["scale"] * car_mass_kg(vehicle) + ballast_kg}
+
+
+def check(vehicle, study, rows):
+    known = solve(vehicle, {"assumptions": {"ballast_kg": {"value": 0.0}}}, {"scale": 1.0})
+    by_scale = sorted(rows, key=lambda row: row["scale"])
+    checks = {
+        "scale 1.0 with no ballast gives the mass of the car": math.isclose(known["mass_kg"], car_mass_kg(vehicle)),
+        "a larger scale gives a larger mass": by_scale[-1]["mass_kg"] > by_scale[0]["mass_kg"],
+        "each mass is that of a car in kg": all(100.0 < row["mass_kg"] < 1000.0 for row in rows),
+    }
+    failed = [name for name, ok in checks.items() if not ok]
+    if failed:
+        raise SystemExit(f"Checks failed: {'; '.join(failed)}")
+    return "; ".join(checks)
+
+
+def answer(study, rows):
+    over_kg = max(row["mass_kg"] for row in rows) - study["max_mass_kg"]
+    if abs(over_kg) <= study["min_difference_kg"]:
+        return "too close to call"
+    return "too high" if over_kg > 0.0 else "low enough"
+
+
+def write(path, data):
+    path.write_text(json.dumps(data, indent=2, allow_nan=False), encoding="utf-8")
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, default=HERE / "study.yml", help="the study inputs, for a variant")
-    config = parser.parse_args().config
-    study = load(config)
+    study = load(parser.parse_args().config)
     out = Path(os.environ["OUT_DIR"])
-    vehicle_path = Path(os.environ["BOBSIM_VEHICLE"])
-    have = bundle_id(vehicle_path)
-    if have is None or have != study["bundle"]:
-        raise SystemExit(f"{config} names bundle {study['bundle']}, but the vehicle has {have}.")
-    vehicle = load(vehicle_path)
+    vehicle = load(os.environ["BOBSIM_VEHICLE"])
 
-    rows = [solve(vehicle, case) for case in cases(study)]
+    rows = [solve(vehicle, study, case) for case in cases(study)]
+    checks = check(vehicle, study, rows)
 
     table = ["| Scale | Mass |", "| ----- | ---- |"] + [f"| {r['scale']:.2f} | {r['mass_kg']:.1f} kg |" for r in rows]
     (out / "table.md").write_text("\n".join(table) + "\n", encoding="utf-8")
-    summary = {"study": study, "rows": rows}
-    (out / "summary.json").write_text(json.dumps(summary, indent=2, allow_nan=False), encoding="utf-8")
-    readme = {"question": study["question"], "max_mass_kg": max(r["mass_kg"] for r in rows)}
-    (out / "readme.json").write_text(json.dumps(readme, indent=2, allow_nan=False), encoding="utf-8")
+    write(out / "summary.json", {"study": study, "rows": rows})
+    write(out / "readme.json", {
+        "question": study["question"],
+        "answer": answer(study, rows),
+        "checks": checks,
+        "max_mass_kg": max(r["mass_kg"] for r in rows),
+    })
 
 
 if __name__ == "__main__":

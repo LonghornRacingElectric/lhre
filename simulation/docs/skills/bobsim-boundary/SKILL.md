@@ -84,9 +84,9 @@ BobSim only through imports and `make` targets.
     `common.damper_curves.resolve_damper_curve`. A test fixture for such a
     block comes from `simulation/bobsim/vehicle.yml`, not a copy.
 11. **Record what you used.** `make study` writes the BobSim SHA to
-    `provenance.json`. Show it in the README Provenance section. List the
-    private names from rule 3 next to it. The result is true for that SHA
-    only ([Versions](../../studies.md#versions)).
+    `provenance.json`, and the record shows it. List the private names from
+    rule 3 in the README. The result is true for that SHA only
+    ([Versions](../../studies.md#versions)).
 
 ## Method
 
@@ -100,8 +100,7 @@ BobSim only through imports and `make` targets.
    workaround in the study only.
 5. Run the study with `make study S=<name>`. Change one input and check
    that the output changes (rule 9).
-6. Write the README: the private imports, the defects and workarounds, and
-   the provenance.
+6. Write the README: the private imports, the defects and the workarounds.
 7. After `make bump-bobsim REF=<ref>`, check that each private name still
    exists. For example:
 
@@ -126,6 +125,6 @@ Run these from the repo root.
 - The diff has no code copied from `simulation/bobsim/`.
 - No code assigns to a name in a BobSim module, for example with
   `setattr` or `module.name = value`.
-- The README Provenance section shows the BobSim SHA.
+- The record shows the BobSim SHA.
 - A changed input changed the output.
 - `make test` passes.

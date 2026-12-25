@@ -42,8 +42,8 @@ make test    # check that BobSim loads //vehicle, then run the fast tests
 | `make car T=<target>` | Run a BobSim make target on `vehicle/vehicle.yml`. BobSim never writes into `bobsim/`. Outputs and `identity.json` go to `out/car/<target>/`. `VEHICLE=out/<name>/vehicle.yml` runs a candidate copy to `out/car/<target>--<name>/`. See [docs/bobsim.md](docs/bobsim.md#run-a-bobsim-target-on-our-car). |
 | `make four-post-acceptance T=<target>` | Check the FourPost outputs of `make car T=<target>`. `T` defaults to `standard-eval-four-post`. Pass the same `VEHICLE` as `make car`. |
 | `make new-study S=<name>` | Copy the study template in `tools/study_template/` to `studies/<name>/`. See [docs/studies.md](docs/studies.md). |
-| `make study S=<name>` | Run `studies/<name>/run.py`. If it succeeds, write outputs to `out/<name>/`. `STUDY_WORKERS=n` limits the CPUs for parallel cases. `ARGS=... V=<name>` runs a variant to `out/<name>--<V>/`. |
-| `make stale S=<name>` | Check if the result in `studies/<name>/README.md` is current, stale or unknown. Without `S`, check every study. See [docs/studies.md](docs/studies.md#check-a-result). |
+| `make study S=<name>` | Run `studies/<name>/run.py`. If it succeeds, write outputs to `out/<name>/`, update the record in `studies/<name>/`, and say if the answer changed. `STUDY_WORKERS=n` limits the CPUs for parallel cases. `ARGS=... V=<name>` runs a variant to `out/<name>--<V>/`. |
+| `make stale S=<name>` | Show if the inputs of a study changed since it ran. It informs you. It fails no CI job. Without `S`, check every study. See [docs/studies.md](docs/studies.md#check-a-result). |
 | `make bump-bobsim REF=<ref>` | Move the BobSim pin to a commit, tag or branch |
 | `make clean` | Delete `out/` |
 
@@ -54,7 +54,7 @@ simulation/
   Makefile            # every target runs in Docker
   docker-compose.yml  # the image is built from bobsim/Dockerfile
   bobsim/             # submodule, pinned SHA
-  studies/<name>/     # README.md + study.yml + run.py
+  studies/<name>/     # the newest record of one question
   tools/              # smoke, car and FMU builds, vehicle and bundle checks, study helpers
   tests/              # make unit: fast unit and contract tests
   beamng/             # GPL-3.0: the BeamNG model of Orion (beamng/README.md)
