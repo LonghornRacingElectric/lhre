@@ -30,7 +30,6 @@ const WS_SEND_HZ: u64 = 30;
 
 const MQTT_HOST: &str = "100.88.194.126"; // telemetry server, over Tailscale
 const MQTT_PORT: u16 = 1883;
-const MQTT_CLIENT_ID: &str = "BEVO-DASHD";
 const MQTT_TOPIC_PREFIX: &str = "lhre/dash/";
 const MQTT_STALE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -1063,27 +1062,33 @@ fn send_can_mode_command(event_mode: u8) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The broker, and the car's login for it. The login is the same as for publishd.
+fn mqtt_options() -> MqttOptions {
+    let host = env_or_default("DASHD_MQTT_HOST", MQTT_HOST);
+    let port: u16 = std::env::var("DASHD_MQTT_PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(MQTT_PORT);
+    // With an empty ID, the broker makes one that nobody can guess. The broker
+    // disconnects a client when another client uses the same ID.
+    let mut opts = MqttOptions::new("", host, port);
+    opts.set_keep_alive(Duration::from_secs(20));
+    let password = env_or_default("BEVO_MQTT_PASSWORD", "");
+    if !password.is_empty() {
+        opts.set_credentials("car", password);
+    }
+    opts
+}
+
+// ---------------------------------------------------------------------------
 // Thread 3: MQTT subscriber — receives off-car computed values
 // ---------------------------------------------------------------------------
 
 fn mqtt_subscriber_loop(state: Arc<Mutex<DashState>>) {
-    let mqtt_host = env_or_default("DASHD_MQTT_HOST", MQTT_HOST);
-    let mqtt_port: u16 = std::env::var("DASHD_MQTT_PORT")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(MQTT_PORT);
-
     loop {
-        println!(
-            "[DASHD] Connecting to MQTT broker {}:{}...",
-            mqtt_host, mqtt_port
-        );
-
-        // Append PID so multiple dashd instances (e.g. dev laptop + on-car)
-        // don't kick each other off the broker via duplicate client ids.
-        let client_id = format!("{}-{}", MQTT_CLIENT_ID, std::process::id());
-        let mut opts = MqttOptions::new(client_id, &mqtt_host, mqtt_port);
-        opts.set_keep_alive(Duration::from_secs(20));
+        let opts = mqtt_options();
+        let (host, port) = opts.broker_address();
+        println!("[DASHD] Connecting to MQTT broker {}:{}...", host, port);
 
         let (client, mut connection) = Client::new(opts, 64);
 
@@ -1459,19 +1464,10 @@ fn mqtt_subscriber_loop(state: Arc<Mutex<DashState>>) {
 fn mqtt_state_publisher_loop(state: Arc<Mutex<DashState>>) {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    let mqtt_host = env_or_default("DASHD_MQTT_HOST", MQTT_HOST);
-    let mqtt_port: u16 = std::env::var("DASHD_MQTT_PORT")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(MQTT_PORT);
-
     let interval = Duration::from_millis(1000 / STATE_PUBLISH_HZ);
 
     loop {
-        let client_id = format!("{}-PUB-{}", MQTT_CLIENT_ID, std::process::id());
-        let mut opts = MqttOptions::new(client_id, &mqtt_host, mqtt_port);
-        opts.set_keep_alive(Duration::from_secs(20));
-        let (client, mut connection) = Client::new(opts, 16);
+        let (client, mut connection) = Client::new(mqtt_options(), 16);
 
         // Drive the eventloop on a helper thread so outgoing publishes actually
         // flush; it flips `alive` to false the moment the link drops.

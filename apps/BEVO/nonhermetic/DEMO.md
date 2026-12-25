@@ -16,11 +16,13 @@ dropouts are injected.
 
 ## Server preparation
 
-Use a reviewed revision for both server images and the BEVO release. Publish
-explicitly through the existing manual workflow, then build the support bundle:
+Use a reviewed revision of `main` for both server images and the BEVO release.
+Only `main` can publish, and a reviewer must approve the run
+([CI runbook](../../../docs/ci.md#deployment-releases)). Publish, then build the
+support bundle:
 
 ```bash
-gh workflow run ci.yml --ref YOUR_REVIEWED_REF -f publish=true
+gh workflow run ci.yml --ref main -f publish=true
 bazel build --config=local //apps/BEVO:demo_bundle
 ```
 
@@ -39,7 +41,7 @@ Grafana URL settings. From the repository root:
 
 Start the viewer through its
 [local setup](../../telemetry/analysis/database/viewer_tool/README.md#local-setup).
-It uses the same server-side API token; sign in normally.
+It uses the same server-side API token.
 
 Approve the BEVO digest in a local file. This uses the existing manual release
 list rather than automatic catalog/channel promotion:
@@ -64,6 +66,7 @@ printed HTTPS hostname with `/profile.json` appended. The sibling
 `/schema_descriptor.pb` must also be reachable. Serve requires Tailnet HTTPS
 enabled. Access rules must permit BEVO → server on **8443** and **1883**.
 The query gateway stays on loopback; clients run on the server. No Funnel is used.
+Keep Funnel off for port 8443: it would open the schema authority to the public internet.
 
 ## BEVO preparation and startup
 
@@ -91,7 +94,7 @@ sudo ip link set vcan1 up
 export BEVO_SERVER_URL='https://SERVER.YOUR-TAILNET.ts.net:8443/profile.json'
 export PUBLISHD_MQTT_HOST='SERVER_TAILNET_IP'
 export PUBLISHD_MQTT_PORT=1883
-export PUBLISHD_MQTT_CLIENT_ID=bevo-laptop-demo
+read -rsp 'MQTT_CAR_PASSWORD of the server: ' BEVO_MQTT_PASSWORD && export BEVO_MQTT_PASSWORD
 export BEVO_CORE_ROOT="$HOME/.local/share/bevo-demo/core"
 export LOGGERD_LOG_DIR="$HOME/.local/share/bevo-demo/logs"
 python3 -c 'import os,urllib.request; print(urllib.request.urlopen(os.environ["BEVO_SERVER_URL"]).status)'
@@ -118,7 +121,8 @@ Open these on the server:
 
 - Grafana `http://localhost:3000/d/artemis-demo` — live and historical channels.
 - Board health `http://localhost:3000/d/artemis_board_health_rt`.
-- Viewer `http://localhost:3001/trackside-live` — sign in and select Artemis.
+- Viewer `http://localhost:3001/trackside-live` — select Artemis. A deployed
+  viewer refuses `localhost`. Use `https://telemetry.lhre.org` instead.
 
 Use the Artemis datasource. Live rows replace a moving window; history rows
 honor the selected time range. Board-health tiles show last age, while its plot

@@ -21,10 +21,7 @@ You need these on your computer:
 
 Do these steps from the repo root:
 
-1. Optional: to create a viewer login during step 3, add
-   `VIEWER_USERNAME`, `VIEWER_PASSWORD` and `VIEWER_ADMIN=1` to `.env`.
-   If `.env` does not exist yet, copy `.env.example` to `.env` first.
-2. Build and start the stack. The first build can take many minutes.
+1. Build and start the stack. The first build can take many minutes.
 
    ```bash
    bash apps/telemetry/stack/server_devtool.sh build
@@ -43,7 +40,7 @@ Do these steps from the repo root:
    only lists the missing keys.
    The core stack is Kafka, ingest (Mosquitto, TimescaleDB, Grafana and the
    database writer), the query gateway and the field enricher.
-3. Install and start the viewer:
+2. Install and start the viewer:
 
    ```bash
    cd apps/telemetry/analysis/database/viewer_tool
@@ -51,11 +48,10 @@ Do these steps from the repo root:
    npm run dev
    ```
 
-   `npm ci` also runs Bazel to generate the Prisma clients. If you did not
-   create a login in step 1, run
-   `npm run prisma-auth-seed -- <username> <password> admin`.
-4. Open <http://localhost:3001/trackside-live> and sign in.
-5. In a second terminal, from the repo root, send 30 seconds of synthetic
+   `npm ci` also runs Bazel to generate the Prisma clients.
+3. Open <http://localhost:3001/trackside-live>. `npm run dev` needs no
+   sign-in (see [Sign-in](#sign-in)).
+4. In a second terminal, from the repo root, send 30 seconds of synthetic
    Artemis data:
 
    ```bash
@@ -89,7 +85,7 @@ change it.
 
 Artemis history, discovery and live reads use the query gateway. Set
 `QUERY_GATEWAY_URL` and `QUERY_API_TOKEN` on the viewer server; the token is never
-sent to browser code. Sign in normally, then use `/trackside-live`.
+sent to browser code. Open `/trackside-live`.
 `/live-viewer` redirects there. Artemis requires a configured gateway and does
 not silently substitute sample telemetry.
 
@@ -176,31 +172,113 @@ NEXT_PUBLIC_DEFAULT_LIVE_CAR=artemis
 NEXT_PUBLIC_VIEWER_MULTI_CAR=true
 ```
 
+## Sign-in
+
+The [sign-in proxy](../../../stack/oauth2_proxy/README.md) signs people in with
+GitHub and decides who gets in. Its README says how to add a person and how to
+configure the server. The viewer has no passwords or users of its own
+([ADR-045](../../../../../docs/architecture/045-github-sign-in-oauth2-proxy.md)).
+
+The proxy sends `SIGN_IN_PROXY_SECRET` with each request. `src/middleware.ts`
+refuses every request without it, `/api` and static files included. Set the
+same value for both in the root `.env` of a deployed viewer.
+
+- **Deployed, secret empty:** the viewer refuses everyone.
+- **`npm run dev`, secret empty:** you are `local`, a member of the
+  `telemetry` team.
+- **Address:** the viewer listens on `127.0.0.1` only. If you run `npm run dev`
+  with `--hostname 0.0.0.0`, everyone who can reach your computer is `local`.
+- **Uploads:** Next cuts off a request body over 100 MB
+  (`middlewareClientMaxBodySize` in `next.config.ts`).
+- **Scripts:** on the server, `/api/query` also accepts `QUERY_API_TOKEN` as a
+  bearer token. This does not work through `https://telemetry.lhre.org`.
+
+The proxy also sends the person's teams. The [access matrix](#access-matrix)
+uses them to decide what the person can change.
+
+## Access matrix
+
+The sign-in proxy decides who gets in. The access matrix decides what a
+signed-in person can change in the viewer. Every signed-in person can read
+every page. Only the routes that write check the matrix.
+
+| Permission | What it lets a person do | Default |
+| ---------- | ------------------------ | ------- |
+| `car.send` | Change the race plan, the dash messages and the dash layouts. These reach the car. | `telemetry` team |
+| `buffer.reset` | Empty the Kafka message buffers of the live pages (`/api/reset-buffer`). | `telemetry` team |
+| `classifier.edit` | Change the thresholds of the car status classifier (`/api/car-status/config`). | `telemetry` team |
+| `trackside.lead` | Take control of a live session from its leader at once. Without it, a person can [ask the leader](src/lib/trackside/README.md). | `telemetry` team |
+| `driveday.edit` | Change drive days, events, laps, tracks, track mapping, LogSync files and the other analysis data. | Every member |
+| `access.manage` | Change the matrix at `/admin/access`. | `telemetry` team, always |
+
+The list is in [`src/lib/permissions.ts`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/database/viewer_tool/src/lib/permissions.ts).
+To change the matrix, open `/admin/access`. The **Access** link in the
+banner shows only for a person with `access.manage`.
+
+- **Rows:** `org` is every signed-in member. `team:<slug>` is a team of the
+  LonghornRacingElectric organization. `user:<login>` is one GitHub login.
+- **Cells:** each cell is allow, deny or inherit. Inherit lets the next level
+  decide. The `org` row is the last level, so it cannot inherit.
+- **Order:** a person's own row wins over the rows of their teams. The team
+  rows win over the `org` row. If one of the person's teams denies and
+  another allows, deny wins.
+- **Defaults:** with no rows in the table, the defaults above apply. A fresh
+  install needs no rows.
+- **Lockout guard:** the `telemetry` team always has `access.manage`. The code
+  enforces this, and the page cannot change it.
+- **Storage:** table `access_rule` in database `POSTGRES_DB`, the one that the
+  viewer connects to. One row replaces the default of one cell. It records
+  who changed it (`changed_by`) and when (`changed_at`). The table keeps no
+  earlier values. A fresh install makes the table from
+  [`common_schema.sql`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/stack/ingest/common_schema.sql).
+  An existing server or local stack needs
+  [step 3 of the proxy README](../../../stack/oauth2_proxy/README.md#configure).
+- **No database:** if the viewer cannot read `access_rule`, the default
+  matrix applies and `/api/me` sets `accessError`. The viewer waits at most 2 s
+  for a connection and 2 s for the rules. The race plan and the dash
+  libraries are files, so the telemetry team can still change them if
+  Postgres stops at the track. A person outside the team still cannot. A
+  deny row does not apply until the viewer can read the table again.
+
+Teams come from two headers that nginx sets. A browser cannot send them.
+
+- **`telemetry` team:** from `X-Telemetry-Role`. nginx asks GitHub on each
+  request and keeps the answer for 1 min. A change to this team reaches an
+  open session in 1 min.
+- **Other teams:** from `X-Telemetry-Teams`. oauth2-proxy reads the person's
+  organizations and teams from GitHub at sign-in only. A change to these
+  teams reaches the viewer at the next sign-in, which can be 24 h later. To
+  take a permission from a person at once, set deny in their `user:<login>`
+  row.
+- **Nested teams:** GitHub may not list a parent team for a member of a
+  child team. Give the permission to the child team.
+
+The matrix covers the viewer only. Grafana takes its role from nginx: `Admin`
+for the `telemetry` team and `Viewer` for the other members. `/mqtt` sends the
+`telemetry` team to the broker port that sends to the car, and the other
+members to the port that can only watch. So `car.send` for a person outside
+the `telemetry` team lets them change the race plan and the message and layout
+libraries. The broker still drops their sends to the dash, and the page hides
+**Send to dash** from them.
+
+To add a write route, wrap each `POST`, `PUT`, `PATCH` or `DELETE` export in
+`withPermission("<permission>", ...)` from `src/lib/withPermission.ts`. If
+every signed-in person may call it, add it to `OPEN` in
+`tests/access/routes.test.ts` with the reason. That test fails on a write
+route that has neither. It also fails on `export { POST }`, because it cannot
+read that form.
+
 ## Local setup
 
 The viewer, the Prisma seed scripts, and the docker compose stack all read one
 `.env` at the repository root (`cp .env.example .env`).
 
-Install deps. The `postinstall` hook generates the `auth`, `telemetry`, `orion`, and
-`artemis` Prisma clients into `.prisma/` and runs `prisma db push` on the auth
-SQLite file (`AUTH_DATABASE_URL`) so it matches `prisma/auth.prisma` — there are
-no migrations, and the committed `prisma/dev.db` predates `User.isAdmin`:
+Install deps. The `postinstall` hook generates the `telemetry`, `orion` and
+`artemis` Prisma clients into `.prisma/`:
 
 ```bash
 npm install
 ```
-
-To create a login during install, set `VIEWER_USERNAME` and `VIEWER_PASSWORD`
-(and `VIEWER_ADMIN=1` for an admin) in the root `.env`; the user is upserted, so
-reinstalling resets the password. Or create one any time:
-
-```bash
-npm run prisma-auth-seed -- <username> <password> [admin]
-```
-
-If the auth setup step fails, rerun it with `npm run prisma-auth-setup`. Note
-that `prisma/dev.db` is tracked in git, so the push modifies it in your working
-tree; don't commit it with your own users in it.
 
 Orion and Artemis protobuf and Prisma definitions are generated by Bazel from `lib/spec`;
 there are no editable Orion copies in this package. `npm run protobuf-orion`
@@ -233,7 +311,8 @@ npm run dev
 
 The viewer is self-hosted: `npm run build` + `npm start` on the telemetry
 box, kept up by PM2 (see [the stack README](../../../stack/README.md)) and
-reached through a Cloudflare tunnel. Nothing in this directory targets
+reached through a Cloudflare tunnel and the
+[sign-in proxy](../../../stack/oauth2_proxy/README.md). Nothing in this directory targets
 Vercel; the `lapdog` Vercel check that used to post on PRs belonged to the
 removed standalone drive day app and is managed in Vercel's dashboard, not
 here.
@@ -258,6 +337,11 @@ The page keeps the last 6,000 samples in memory and in the JSON export, so
 at 20 Hz the export holds the last 5 minutes of samples and at 50 Hz the last
 2 minutes (laps keep their times either way). The full stream is in Postgres.
 
+The driver dash controls connect to an MQTT broker from the browser. On an
+HTTPS page they use `wss://<viewer host>/mqtt`. On an HTTP page they use
+`ws://localhost:8080`, the broker of the local stack. The viewer server
+reports the broker host in `LIVE_MQTT_HOST` (default `localhost`).
+
 ## Drive day viewer
 
 `/trackside-retro` replays a trackside-live session export after the fact:
@@ -269,7 +353,7 @@ test it are in [src/lib/driveday/README.md](src/lib/driveday/README.md);
 
 ## Tests
 
-CI's `Telemetry viewer` job type-checks the app and runs both suites on
+CI's `Telemetry viewer` job type-checks the app and runs every suite on
 every change under `apps/telemetry/`. A change to this app alone runs only
 this job: Bazel and the `Telemetry` job never read it, except its Python
 (`get_schema.py` is in `analysis_lib`), which still runs both
@@ -278,12 +362,18 @@ component that names something it never defines: vitest only loads the
 modules a test imports, so it passes while `next build` fails. Locally:
 
 ```bash
-npm ci --ignore-scripts      # postinstall wants the auth database; tests don't
+npm ci --ignore-scripts      # postinstall runs Bazel; typecheck runs it later
 npm rebuild ffmpeg-static    # fetches the ffmpeg the video helper test uses
 npm run typecheck            # generates the Prisma clients, then tsc --noEmit
-npm run test:driveday        # vitest: tests/driveday, tests/trackside and tests/motec
+npm run test:driveday        # vitest: every suite in tests/
 npm run test:video-helper    # node --test: tools/video-helper.test.mjs
+npm run build && npm run test:sign-in   # starts the build and checks who gets in
 ```
+
+`tests/access/` pins the access matrix. `permissions.test.ts` tests the
+order of the rows and the lockout guard. `routes.test.ts` calls the real
+routes with a fake database. It also reads every `route.ts` and fails on a
+write route with no permission check.
 
 The COTA, UTA and real-session suites skip unless their recordings are on
 disk, since those aren't in the repo.
@@ -318,6 +408,16 @@ contract as well as the Prisma models; generated artifacts remain outside git.
 Set `ARTEMIS_DATABASE_URL` to override the existing `ARTEMIS_DB_*` connection
 settings. `ARTEMIS_STORAGE_CONTRACT_PATH` explicitly overrides the generated
 contract path when deploying artifacts outside the checkout.
+
+The direct database connections do not use TLS by default. To use it, set
+`ORION_DB_SSLMODE` or `ARTEMIS_DB_SSLMODE` to `require`, or add
+`?sslmode=require` to the database URL. The viewer then checks the server
+certificate, for every `sslmode` except `disable`. The certificate must be
+valid for the host name or IP address in the settings. If a public CA did not
+sign it, set `ORION_DB_SSLROOTCERT` or `ARTEMIS_DB_SSLROOTCERT` to the path of
+the CA file, or add `sslrootcert=<path>` to the URL. Some hosted databases,
+for example Amazon RDS, have their own CA. An Artemis setting that is not set
+uses the Orion value. `TELEMETRY_DATABASE_URL` does not use these settings.
 
 Artemis replay uses drive-day start/end times and session/time sample keys.
 Replay returns fields from the selected raw nanosecond sample and recording;

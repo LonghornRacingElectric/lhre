@@ -1,0 +1,22 @@
+# Monthly version updates for the actions that the workflows pin by commit.
+# One PR holds all of them.
+#
+# pip, uv, npm and Go are not here. GitHub's Dependabot security updates
+# already open PRs for them, and that setting does not need this file.
+# Docker is not here either. The one base image that CI pins by digest
+# (tools/ci/autonomy_image/Dockerfile) moves together with its README and the
+# pin in ci.yml, and a Dependabot PR would change only the first of the three.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # Time for somebody to find a bad release before it comes here.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: CI

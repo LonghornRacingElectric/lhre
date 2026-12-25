@@ -114,7 +114,7 @@ start_infrastructure() {
     
     # Start Ingest (includes Mosquitto, PostgreSQL, Grafana)
     docker-compose -f "$INGEST_COMPOSE" up --build -d
-    wait_for_service "Mosquitto" "localhost" "1883" 60
+    wait_for_service "Mosquitto" "localhost" "1885" 60
     wait_for_service "PostgreSQL" "localhost" "5432" 60
     wait_for_service "Grafana" "localhost" "3000" 60
     

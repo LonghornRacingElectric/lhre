@@ -33,8 +33,11 @@ class MQTTHandler:
     def __init__(self, name='ingest', target=None, db_sessions=None, on_message=None, cache_enable=False):
         self.target = target
         self.sessions = db_sessions
-        self.client = mqtt_client.Client(client_id=name)
-        self.client.username_pw_set(name)
+        self.name = name
+        # With an empty ID, the broker makes one that nobody can guess. The broker
+        # disconnects a client when another client uses the same ID.
+        self.client = mqtt_client.Client(client_id='')
+        self.client.username_pw_set(name)  # Only a label in the broker's log.
         self.client.user_data_set(self)
         self.client.on_connect = self.on_connect
         self.client.on_disconnect = self.on_disconnect
@@ -56,7 +59,7 @@ class MQTTHandler:
         if rc:
             logging.error(f'Failed to connect to Mosquitto Broker, return code {rc}\n')
         else:
-            logging.info(f'\t\t{client._client_id} connected to Mosquitto Broker')
+            logging.info(f'\t\t{userdata.name} connected to Mosquitto Broker')
             if userdata._subscription is not None:
                 client.subscribe(userdata._subscription)
 
@@ -78,7 +81,9 @@ class MQTTHandler:
 
         :return:        mqtt_client.Client object
         '''
-        self.client.connect(ip if ip else self.target if self.target else 'mosquitto' if os.getenv('IN_DOCKER') else 'localhost')
+        host = ip or self.target or ('mosquitto' if os.getenv('IN_DOCKER') else 'localhost')
+        # On the server itself, the broker's listener for local programs has port 1885.
+        self.client.connect(host, 1885 if host == 'localhost' else 1883)
         return self.client
 
 
@@ -91,7 +96,7 @@ class MQTTHandler:
         Enables 'with MQTTHandler(<name>, MQTTTarget.LOCAL) as mqtt:' logic which auto disconnects created client
         irrespective of errors. Class target preferred to local
         '''
-        self.client.connect(self.target if self.target else 'mosquitto' if os.getenv('IN_DOCKER') else 'localhost')
+        self.connect()
         return self
 
 

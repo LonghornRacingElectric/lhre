@@ -64,6 +64,7 @@ genrule(
 # Export configuration files for Docker compose and testing
 exports_files([
     "docker-compose.yml",
+    "grafana-provisioning/orion.yml",
     "mosquitto.conf",
     "requirements.txt",
     "requirements_lock.txt",
@@ -302,6 +303,22 @@ py_test(
     target_compatible_with = NOT_WINDOWS,
 )
 
+# Runs the broker with its own settings. Needs Docker.
+py_test(
+    name = "mosquitto_test",
+    srcs = ["mosquitto_test.py"],
+    data = [
+        "car.acl",
+        "dash_send.acl",
+        "dash_watch.acl",
+        "docker-compose.yml",
+        "mosquitto.conf",
+    ],
+    deps = [requirement("paho-mqtt")],
+    tags = ["manual", "integration", "docker", "local"],
+    target_compatible_with = NOT_WINDOWS,
+)
+
 # MQTT -> ingest -> bridge: isolate foreign/malformed bytes in Kafka.
 py_test(
     name = "decode_router_integration_test",
@@ -315,7 +332,6 @@ py_test(
         "$(rlocationpath //apps/telemetry/stack/kafka:kafka_bridge_load)",
     ],
     data = [
-        "mosquitto.conf",
         "//apps/telemetry:kafka_load",
         "//apps/telemetry:mqtt_load",
         ":ingest_load",

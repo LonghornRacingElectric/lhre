@@ -7,9 +7,11 @@ datasources:
     access: proxy
     isDefault: false
     url: db:5432
-    user: electric
+    # Every person who can sign in can send SQL through this data source. So it
+    # must log in with the read-only role.
+    user: analysis
     secureJsonData:
-      password: ${POSTGRES_PASSWORD}
+      password: ${ANALYSIS_PWD}
     jsonData:
       database: 'orion'
       sslmode: disable

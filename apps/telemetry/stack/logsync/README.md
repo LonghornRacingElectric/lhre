@@ -108,12 +108,34 @@ host's Tailscale interface and the `db` container on `localhost:5432`. If host
 networking isn't acceptable, run a Tailscale sidecar instead: add a `tailscale`
 service (userspace or `/dev/net/tun` + `NET_ADMIN`) with a `TS_AUTHKEY`, attach
 `logsync` to the `telemetry_network` for DB access, and set
-`LOGSYNC_PG_HOST=db`. The transfer/motion logic is unchanged.
+`LOGSYNC_PG_HOST=db`. Also set `LOGSYNC_HOST` to an address that the viewer
+can reach, and publish the port on `127.0.0.1` only. The transfer/motion logic
+is unchanged.
 
-The worker listens on `127.0.0.1` only (`LOGSYNC_HOST` in `docker-compose.yml`),
-so it is not reachable from the tailnet. Use it through the viewer at
-`/api/logsync/*`, which requires the same sign-in as the pages, or with
-`curl localhost:8095/...` on the server itself.
+The worker listens on `127.0.0.1` only, so it is not reachable from the
+tailnet. This is the default of the code and the image, and
+`docker-compose.yml` also sets `LOGSYNC_HOST` to it. The worker has no
+sign-in and no CORS headers, so a page from a different origin cannot read
+from it. Use it through the viewer at `/api/logsync/*`, which requires the
+same sign-in as the pages, or with `curl localhost:8095/...` on the server
+itself.
+
+## The Pi's SSH host key
+
+The worker accepts the Pi's host key at the first connection
+(`StrictHostKeyChecking=accept-new`). It saves the key in
+`${LOGSYNC_DATA_DIR}/state/known_hosts`, which stays when the container is
+rebuilt. If the key changes later, SSH refuses the connection.
+
+To check the first connection also, write that file before you start the
+worker for the first time:
+
+1. On the Pi, read `/etc/ssh/ssh_host_ed25519_key.pub`.
+2. On the server, add one line to the file: the Pi's address, then the key
+   type and the key from step 1.
+
+If you install the Pi again, its host key changes and all transfers fail.
+Delete the old line, then do these steps again.
 
 The worker uses port 8095. Do not use 8090: the query gateway publishes
 `127.0.0.1:8090` on the same server, and host networking puts both on one

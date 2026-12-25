@@ -6,7 +6,8 @@ keeps a compatible installed executable release, or installs an approved
 prebuilt OCI release. It computes a release-specific numeric intersection
 for `publishd`. Acquisition and protobuf types remain compiled into each
 executable. It never builds on the Pi or
-loads new protobuf types into an executable.
+loads new protobuf types into an executable. It installs only
+[signed releases](#signed-releases).
 
 ## Build and publish
 
@@ -20,6 +21,9 @@ bazel run //apps/BEVO:pi_core_push -- --tag release-name
 The `:standalone` archive builds on Linux, macOS and Windows without bash.
 This permits Windows builds to package the updater for the Pi.
 
+A release that you push by hand has no signature, so the updater refuses it.
+Only the CI `publish` job signs a release, and it can run only on `main`.
+
 Authenticate the build machine to GHCR first. CI publication is manual; PR and
 push checks only validate. Use the pushed **image digest**, not a tag, in the server's
 release list. The default repository is
@@ -27,9 +31,10 @@ release list. The default repository is
 with `read:packages`; see [GHCR authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
 
 An explicit manual CI `publish` run publishes the core image and a matching
-server contract bundle after verification. Only a manual run on the configured
-deployment branch promotes the discovery channel; other reviewed revisions can
-be published without admitting them to that channel. See the
+server contract bundle after verification. Between the two it signs the core
+image. The job uses the GitHub environment `release`, which permits only
+`main`. Only a run on the configured deployment branch promotes the discovery
+channel, so that branch must be `main` too. See the
 [CI runbook](../../../docs/ci.md).
 
 The image is an artifact carrier, not a container run on the Pi. Layer one
@@ -44,6 +49,115 @@ Copy `bazel-bin/apps/BEVO/updater/bevo_updater.pyz` to the Pi. It needs only
 Python 3.9+: no Docker, Bazel, Cargo, pip installation, source checkout or
 compilation. Field metadata is validated against serialized protobuf
 descriptors at build/server startup; the updater checks descriptor digests.
+
+## Signed releases
+
+A matching sha256 proves that a file did not change. It does not prove who
+built the file. So the updater also needs a signature from a key that is
+pinned in
+[signature.py](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/BEVO/updater/signature.py).
+[ADR-047](../../../docs/architecture/047-sign-bevo-releases.md) gives the
+reasons for a team key.
+
+- **What is signed:** the exact bytes of `pi_core_manifest.json`. That file
+  holds the sha256 of all three executables, the schema contract, the
+  descriptor and `can.json`. The updater checks each of them before it
+  activates a release. `reconciliation.json` is not signed. The updater makes
+  it on the Pi from the signed schema and the server profile.
+- **Where the signature is:** in the GHCR repository of the release, under the
+  tag `sig-<sha256 of pi_core_manifest.json>`. The release image does not
+  change, so an updater from before this check can still install it.
+- **When the updater checks it:** before every `install` and every
+  `reconcile`, for `update` and `startup`. The check runs before the
+  executables download. The updater keeps the signature in
+  `/opt/bevo/core/signatures`, so a later `reconcile` needs no registry.
+- **What `check` and `update` print:** `"signature": "valid"`, or the reason
+  why the updater does not trust the release. They print it for `keep` too, and
+  `keep` leaves the release installed in each case. `startup` does not look for
+  the signature of a release that it keeps.
+
+There is no option to skip the check, and the server cannot turn it off. The
+check has these limits:
+
+- A signature has no end date. A server can still offer an older signed release.
+- A signature shows that the `publish` job on `main` released the files. It does
+  not show that the source or the Bazel remote cache is good.
+- The updater itself is not signed. The team deploys it over SSH.
+
+### If the updater refuses a release
+
+The installed release does not change, and the car can still run it. `startup`
+returns `offline-keep` with the reason. `update` stops with the reason.
+
+| Reason in the message | What to do |
+| --------------------- | ---------- |
+| It has no signature | Publish the release again with CI, from `main`. |
+| Its signature is not valid for a key that this updater trusts | Compare `TRUSTED_KEYS` on the Pi with the CI key. If they agree, do not install the release. Find who published it. |
+| The updater could not download its signature | Run `update` again when the network works. |
+
+If the car must run another release now, use the
+[admin override](#admin-override).
+
+An unsigned release that is already installed keeps running. But the updater
+refuses to `reconcile` it when the server schema changes. `publishd` then keeps
+its old plan until you install a signed release.
+
+### Make the key
+
+A maintainer does this one time. Use OpenSSL 3.
+
+1. Create the GitHub environment `release`. Permit only the `main` branch, and
+   add required reviewers. Without this limit, any person who can push a
+   branch can read the key.
+2. Make the key and store it in that environment:
+
+   ```bash
+   umask 077
+   openssl genpkey -algorithm ed25519 -out bevo-release.pem
+   gh secret set BEVO_RELEASE_SIGNING_KEY --env release < bevo-release.pem
+   ```
+
+3. Print the public key:
+
+   ```bash
+   openssl pkey -in bevo-release.pem -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n'
+   ```
+
+4. Add the 64 hex characters to `TRUSTED_KEYS` in `signature.py`, in a PR.
+5. Store a copy of `bevo-release.pem` where only maintainers can read it. Then
+   delete the file.
+
+### Change the key
+
+1. Add the new public key to `TRUSTED_KEYS`. Keep the old key there.
+2. Deploy the bundle to each Pi. The updater does not update itself.
+3. Replace the secret in the `release` environment.
+4. Publish from `main`, then run `update` on each Pi.
+5. Remove the old key from `TRUSTED_KEYS`, and deploy the bundle again.
+
+If the old key leaked, do not keep it in step 1. Replace it with the new key,
+then do steps 2 to 4. Until step 4 is complete, the updater refuses every
+install and `reconcile`. The installed release keeps running.
+
+### Start to use signatures on a car
+
+Releases from before this check have no signature. Use this order, so that the
+car always has a release that it can install:
+
+1. [Make the key](#make-the-key), and merge its public key to `main`.
+2. Publish from `main`. The job fails if it cannot sign the release.
+3. Make sure that the server profile lists the new image digest.
+4. Keep the old updater on the Pi, and run `update --upgrade`. It can install
+   the signed release, because the image format did not change.
+5. Deploy the bundle to the Pi in the shop, not at the track. This installs the
+   new updater. The deploy command also restarts telemetry, which runs `startup`.
+6. Run `update` with the network connected. The result must contain
+   `"signature": "valid"`. The Pi now has the signature, so a later `reconcile`
+   needs no registry.
+
+Do not deploy a bundle while `TRUSTED_KEYS` is empty. Its updater refuses every
+install. Do not delete `/opt/bevo/core` before a signed release exists. The
+updater would have no release to install, and telemetry would not start.
 
 ## Check and update
 
@@ -104,7 +218,8 @@ arbitrary fallback.
 
 When the installed executable release suffices but the server schema has
 changed, action `reconcile` stages those same verified executables with a new
-plan, without contacting GHCR. `keep` means both release and plan already
+plan. It contacts GHCR only if the Pi does not have the signature of the
+release. `keep` means both release and plan already
 match. Activation identity includes the executable metadata and plan digest;
 the previous complete release/plan remains available for rollback. Plans are
 validated against both manifests and bound to the exact executable digests.
@@ -161,6 +276,12 @@ python3 bevo_updater.pyz override --root /opt/bevo/core --release /mnt/manual-re
 python3 bevo_updater.pyz clear-override --root /opt/bevo/core
 ```
 
+The updater does not check the signature of an override, and it prints a
+warning. This is the way to run an unsigned release, for example a branch build
+at the track. It needs a shell on the Pi and a local directory. A person with
+that access can also replace the updater, so a check here protects nothing. The
+server and the release image cannot start an override.
+
 An override persists: automatic checks/updates report it without contacting
 server or registry until cleared. Local digests/platform are verified, but
 server compatibility selection is explicitly bypassed; the admin owns that
@@ -168,7 +289,7 @@ decision. For a projection-capable release the override creates an explicit
 identity plan against its own schema, preserving all its defined fields.
 This deliberately bypasses the server comparison. Clearing does not change
 installed/running executables. The next
-update checks compatibility. A retained previous release can be the manual
+update checks compatibility, and it refuses to `reconcile` an unsigned release. A retained previous release can be the manual
 rollback source.
 
 `BEVO_CORE_RELEASE=/absolute/installed-release` directly pins
@@ -178,8 +299,7 @@ not automatic fallbacks and do not make incompatible schemas compatible.
 
 ## Local regression tests
 
-Telemetry CI runs the deployed-container test before checks that require repository secrets.
-To run the same check locally, start Docker and use:
+Telemetry CI runs the deployed-container test. To run the same check locally, start Docker and use:
 
 ```bash
 bazel test --config=local //apps/BEVO/updater:docker_updater_test --test_output=errors
@@ -208,13 +328,21 @@ For the real deployed server and GHCR path, use the opt-in
 [authority runbook](../../telemetry/schema_registry/README.md#update-sequence-and-live-verification).
 It installs into a temporary root and verifies a second update keeps the
 release. It accepts catalog deployments with additional schema consumers.
-It requires an approved available GHCR digest and actual server URL;
+It requires an approved, signed GHCR digest and actual server URL;
 private services also require credentials. A Pi is needed only for executing
 the ARM daemons and checking hardware, not for this copy/activation test.
 
 ```bash
 bazel test --config=local //apps/BEVO/updater:updater_test //apps/BEVO/updater:package_test
 ```
+
+The updater tests sign their releases with the throwaway key in
+[testing.py](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/BEVO/updater/testing.py).
+No updater for the Pi trusts that key. The tests refuse a release with no
+signature, with the signature of another key, and with the signature of another
+release. They compare `signature.py` with the test vectors of RFC 8032 and with
+a signature from OpenSSL. The package test also runs the shipped archive and
+requires it to refuse a release that the throwaway key signed.
 
 The updater tests inject registry responses and download, staging-write and
 activation failures. They require the active release to remain intact and a

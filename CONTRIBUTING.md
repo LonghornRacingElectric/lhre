@@ -39,8 +39,11 @@ everywhere.
   review is required). `vehicle/` belongs to
   `@LonghornRacingElectric/vehicle-modeling`. Either that team or
   `autonomous` can approve `vehicle/autonomy.yml` and `vehicle/loader/`.
-  The CI gates and the testing contract (workflows, lint and coverage
-  tooling, `.bazelrc`, `docs/testing.md`) are owned by
+  `@LonghornRacingElectric/telemetry` owns `apps/telemetry/` and
+  `apps/BEVO/`. LAPDOG (Trackside Retro) has its own owners, and they
+  share Trackside Live with the telemetry team. The CI gates and the
+  testing contract (workflows, lint and coverage tooling, `.bazelrc`,
+  `docs/testing.md`) are owned by
   `@LonghornRacingElectric/ci-owners`. Paths without an owner can be
   approved by anyone with write access.
 - GitHub requests code owners from the PR's diff at the time of the
@@ -61,13 +64,11 @@ everywhere.
   `gh pr merge <number> --squash --admin`, which skips the queue and its
   CI run. Members of the `autonomous` team can bypass the review rule, but
   not the queue, so they cannot merge an unapproved PR.
-- CodeRabbit reviews every PR automatically, except autonomy's: PRs whose
-  title contains `Autonomous:` are skipped, and `autonomy/` files are left
-  out of every review. Its repo settings live in
+- CodeRabbit reviews every PR automatically, but no review covers a file in
+  `autonomy/`. Its repo settings live in
   [`.coderabbit.yaml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.coderabbit.yaml);
   everything else follows the org's CodeRabbit settings.
-- Every PR, every merge queue run, pushes to `main` and `vms/telemetry-pdr`,
-  and a weekly run use
+- Every PR, every merge queue run, every push to `main` and a weekly run use
   [`ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml).
   Its `Changes` job finds which areas the change touches. Each area's job
   runs only when its paths changed: Bazel build and test on Linux and

@@ -7,6 +7,7 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma/telemetry";
+import { withPermission } from "@/lib/withPermission";
 
 function toInt(v: unknown): number | undefined {
   if (v === undefined || v === null || v === "") return undefined;
@@ -19,7 +20,7 @@ function toFloat(v: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-export async function POST(req: NextRequest) {
+export const POST = withPermission("driveday.edit", async function POST(req: NextRequest) {
   try {
     const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     let dayId = toInt(b.day_id);
@@ -68,4 +69,4 @@ export async function POST(req: NextRequest) {
     console.error("update-drive-day error:", error);
     return NextResponse.json({ error: "failed to update drive day" }, { status: 500 });
   }
-}
+});

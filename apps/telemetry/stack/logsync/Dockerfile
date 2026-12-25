@@ -18,4 +18,4 @@ RUN mkdir -p /data/staging /data/state
 
 EXPOSE 8095
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["sh", "-c", "uvicorn app.main:app --host ${LOGSYNC_HOST:-0.0.0.0} --port ${LOGSYNC_PORT:-8095}"]
+CMD ["sh", "-c", "uvicorn app.main:app --host ${LOGSYNC_HOST:-127.0.0.1} --port ${LOGSYNC_PORT:-8095}"]

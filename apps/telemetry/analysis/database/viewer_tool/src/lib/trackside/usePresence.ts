@@ -4,8 +4,10 @@
 // app/api/motec/live/presence/route.ts). Heartbeats the server and reports this
 // client's role. FAIL-OPEN: until the server explicitly says "mirror"/"full",
 // the client is treated as full-control, so a presence glitch can never lock a
-// solo strategist into read-only. Also supports manual leadership transfer:
-// a mirror can requestLeader(); the leader sees `requests` and grantLeader(id).
+// solo strategist into read-only. After that, a failed heartbeat changes
+// nothing: a mirror stays read-only, because its connection to the dash can
+// still be open. Also supports manual leadership transfer: a mirror can
+// requestLeader(); the leader sees `requests` and grantLeader(id).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -31,10 +33,14 @@ export interface Presence {
   requestLeader: () => void;
   grantLeader: (target: string) => void;
   denyLeader: (target: string) => void;
-  /** Admin only: instantly seize leadership (server verifies isAdmin). */
+  /** Seize leadership at once. The server ignores it without trackside.lead. */
   forceLeader: () => void;
-  /** Session starter reclaim: instantly seize leadership on rejoin. Gated
-   *  client-side by sessionInfo.starterId === clientId. */
+  /** Tell the server that this leader started a new session. */
+  startSession: (session: string) => void;
+  /** The id of the live session that this person started, on any of their computers. */
+  startedSession: string | null;
+  /** Session starter reclaim: instantly seize leadership on rejoin. The server
+   *  ignores it from a person who did not start the session. */
   claimAsStarter: () => void;
   /** Leader locked to one client: no auto-hop while its phone sleeps. */
   locked: boolean;
@@ -45,6 +51,13 @@ export interface Presence {
   unlockLeader: () => void;
   takeLeader: () => void;
 }
+
+export type PresenceState = Omit<Presence, 'requestLeader' | 'grantLeader' | 'denyLeader' | 'setName' | 'forceLeader' | 'startSession' | 'claimAsStarter' | 'lockLeader' | 'unlockLeader' | 'takeLeader'>;
+
+export const FIRST_PRESENCE: PresenceState = {
+  role: 'connecting', isMirror: false, clients: 1, max: 3, leader: null, clientId: '', name: '', requests: [], requested: false,
+  locked: false, leaderName: '', leaderAway: false, startedSession: null,
+};
 
 const CLIENT_ID_KEY = 'trackside-client-id';
 const CLIENT_NAME_KEY = 'trackside-client-name';
@@ -59,46 +72,51 @@ function getClientId(): string {
   return id;
 }
 
+/** One heartbeat. Null means that the presence server gave no answer: a network
+ *  error, a restart (502) or a sign-in that ended (401 with an empty body). */
+export async function sendHeartbeat(body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await fetch('/api/motec/live/presence', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The state after a heartbeat with the answer `j`. */
+export function nextPresence(p: PresenceState, j: Record<string, unknown> | null, clientId: string, name: string): PresenceState {
+  if (!j) return p.role === 'connecting' ? { ...p, role: 'leader' } : p;
+  const role: PresenceRole = j.role === 'leader' || j.role === 'mirror' || j.role === 'full' ? j.role : 'leader';
+  return {
+    role,
+    isMirror: role === 'mirror' || role === 'full',
+    clients: typeof j.clients === 'number' ? j.clients : 1,
+    max: typeof j.max === 'number' ? j.max : 3,
+    leader: (j.leader as string) ?? null,
+    clientId,
+    name,
+    requests: Array.isArray(j.requests) ? (j.requests as PresenceRequest[]) : [],
+    requested: !!j.requested,
+    locked: !!j.locked,
+    leaderName: typeof j.leaderName === 'string' ? j.leaderName : '',
+    leaderAway: !!j.leaderAway,
+    startedSession: typeof j.startedSession === 'string' ? j.startedSession : null,
+  };
+}
+
 export function usePresence(enabled: boolean): Presence {
-  const [s, setS] = useState<Omit<Presence, 'requestLeader' | 'grantLeader' | 'denyLeader' | 'setName' | 'forceLeader' | 'claimAsStarter' | 'lockLeader' | 'unlockLeader' | 'takeLeader'>>({
-    role: 'connecting', isMirror: false, clients: 1, max: 3, leader: null, clientId: '', name: '', requests: [], requested: false,
-    locked: false, leaderName: '', leaderAway: false,
-  });
+  const [s, setS] = useState<PresenceState>(FIRST_PRESENCE);
   const stopRef = useRef(false);
   const idRef = useRef('');
   const nameRef = useRef('');
 
-  const apply = useCallback((j: Record<string, unknown>, clientId: string) => {
-    const role: PresenceRole = j.role === 'leader' || j.role === 'mirror' || j.role === 'full' ? j.role : 'leader';
-    setS({
-      role,
-      isMirror: role === 'mirror' || role === 'full',
-      clients: typeof j.clients === 'number' ? j.clients : 1,
-      max: typeof j.max === 'number' ? j.max : 3,
-      leader: (j.leader as string) ?? null,
-      clientId,
-      name: nameRef.current,
-      requests: Array.isArray(j.requests) ? (j.requests as PresenceRequest[]) : [],
-      requested: !!j.requested,
-      locked: !!j.locked,
-      leaderName: typeof j.leaderName === 'string' ? j.leaderName : '',
-      leaderAway: !!j.leaderAway,
-    });
-  }, []);
-
   const post = useCallback(async (extra: Record<string, unknown>) => {
     const clientId = idRef.current; if (!clientId) return;
-    try {
-      const res = await fetch('/api/motec/live/presence', {
-        method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ clientId, name: nameRef.current, ...extra }),
-      });
-      const j = await res.json();
-      if (!stopRef.current) apply(j, clientId);
-    } catch {
-      if (!stopRef.current) setS((p) => ({ ...p, role: p.role === 'connecting' ? 'leader' : p.role, isMirror: false }));
-    }
-  }, [apply]);
+    const j = await sendHeartbeat({ clientId, name: nameRef.current, ...extra });
+    if (!stopRef.current) setS((p) => nextPresence(p, j, clientId, nameRef.current));
+  }, []);
 
   const setName = useCallback((n: string) => {
     nameRef.current = n;
@@ -130,10 +148,11 @@ export function usePresence(enabled: boolean): Presence {
   const grantLeader = useCallback((target: string) => { void post({ action: 'grant', target }); }, [post]);
   const denyLeader = useCallback((target: string) => { void post({ action: 'deny', target }); }, [post]);
   const forceLeader = useCallback(() => { void post({ action: 'force' }); }, [post]);
+  const startSession = useCallback((session: string) => { void post({ action: 'start', session }); }, [post]);
   const claimAsStarter = useCallback(() => { void post({ action: 'claim_starter' }); }, [post]);
   const lockLeader = useCallback(() => { void post({ action: 'lock' }); }, [post]);
   const unlockLeader = useCallback(() => { void post({ action: 'unlock' }); }, [post]);
   const takeLeader = useCallback(() => { void post({ action: 'take' }); }, [post]);
 
-  return { ...s, setName, requestLeader, grantLeader, denyLeader, forceLeader, claimAsStarter, lockLeader, unlockLeader, takeLeader };
+  return { ...s, setName, requestLeader, grantLeader, denyLeader, forceLeader, startSession, claimAsStarter, lockLeader, unlockLeader, takeLeader };
 }

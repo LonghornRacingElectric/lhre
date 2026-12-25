@@ -1,0 +1,2 @@
+# Only the dash topics. A browser must not send telemetry or server settings.
+topic readwrite lhre/dash/#

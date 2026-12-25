@@ -2,8 +2,7 @@ services:
   mosquitto:
     image: lhre/telemetry-mqtt:2.0.18
     ports: ["127.0.0.1:31883:1883"]
-    volumes:
-      - ../ingest/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    command: mosquitto -c /mosquitto-no-auth.conf  # //apps/telemetry/stack/ingest:mosquitto_test tests the real settings.
   kafka-bridge:
     image: lhre/telemetry-kafka-bridge:dev
     environment:

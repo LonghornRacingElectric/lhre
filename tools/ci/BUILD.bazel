@@ -39,7 +39,7 @@ py_test(
     name = "changes_test",
     size = "small",
     srcs = ["changes_test.py"],
-    data = ["//.github/workflows:ci.yml"],
+    data = ["//.github/workflows"],
     deps = [
         ":changes",
         ":tested_tree",

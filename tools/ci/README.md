@@ -97,9 +97,10 @@ fetch it with `init_bobsim.sh`, not with
 another command with the same access. `simulation-next.yml` uses it for
 `git fetch` and `make bump-bobsim`.
 
-On 2026-12-08 GitHub hid the BobDyn organization from signed-out users, so
-an anonymous clone of `github.com/BobDyn` fails. The script uses the
-`BOBDYN_READ_TOKEN` repository secret when it is set:
+On 2026-12-08 GitHub hid the BobDyn organization from signed-out users, and
+an anonymous clone of `github.com/BobDyn` failed. On 2026-12-14 an anonymous
+read of both repos works again. The script uses the `BOBDYN_READ_TOKEN`
+repository secret when it is set:
 
 - Git sends the token only for `github.com/BobDyn` URLs, and only in the
   process that the script starts. The script sets git's configuration in
@@ -108,10 +109,13 @@ an anonymous clone of `github.com/BobDyn` fails. The script uses the
 - Without the secret, the clone is anonymous. Pull requests from forks get
   no secrets, so they fail while BobDyn is hidden.
 
-The token needs read access to the contents of `BobDyn/BobSim` and
-`BobDyn/BobLib`, and nothing else. Use a fine-grained token or a GitHub App
-token. When BobDyn is visible again, delete the secret. The script then
-clones anonymously with no change to the workflow.
+While BobDyn is visible, delete the secret. The script then clones
+anonymously with no change to the workflow. Any writer can read a repository
+secret from a branch, so do not keep one that no job needs.
+
+If GitHub hides BobDyn again, make a new fine-grained token. Give it read
+access to the contents of `BobDyn/BobSim` and `BobDyn/BobLib`, and nothing
+else. Set an expiry of 90 days or less.
 
 ## `changes.py`: which jobs a change runs
 
@@ -141,6 +145,12 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
   on a different condition than Autonomy (colcon).
 - An autonomy package's `colcon test` runs in no job, or in two jobs.
 - The tests labeled `clang_tidy` run in no job, or in two jobs.
+- `publish` is not behind the `release` environment, or another job in
+  `ci.yml` has `packages: write`.
+- `publish` uses the BuildBuddy cache.
+- The Telemetry job reads a database secret.
+- An action in any workflow is not pinned to a commit
+  ([why](../../docs/ci.md#action-pins)).
 
 | Area | Jobs | Runs on |
 | ---- | ---- | ------- |

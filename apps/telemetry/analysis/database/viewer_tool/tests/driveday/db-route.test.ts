@@ -11,11 +11,11 @@ import { synthSession } from "./fixtures/synth";
 /* The database route, with the sign-in and the Postgres pool replaced: what it lets through, what it asks the
    database, and that what it sends back opens in the viewer like an exported JSON file. */
 
-const auth = vi.hoisted(() => ({ token: { sub: "driver" } as object | null }));
+const auth = vi.hoisted(() => ({ user: { name: "driver", teams: [] } as object | null }));
 const db = vi.hoisted(() => ({ query: vi.fn() }));
 const archive = vi.hoisted(() => ({ query: vi.fn() }));
 const gateway = vi.hoisted(() => ({ readBuckets: vi.fn() }));
-vi.mock("next-auth/jwt", () => ({ getToken: async () => auth.token }));
+vi.mock("@/lib/access", () => ({ accessUser: () => auth.user }));
 vi.mock("@/lib/db-telemetry", () => ({ default: db }));
 vi.mock("@/lib/motec/db", () => ({ ReadOnlyDatabase: class { query = archive.query; } }));
 vi.mock("@/lib/motec/artemisStorage", () => ({ readBuckets: gateway.readBuckets }));
@@ -45,7 +45,7 @@ function database({ day = DAY as typeof DAY | null, marks = MARKS, rows = ROWS }
 const get = (q = "", headers: Record<string, string> = {}) => GET(new NextRequest("http://lapdog.test/api/driveday/db" + q, { headers }));
 
 beforeEach(() => {
-  auth.token = { sub: "driver" };
+  auth.user = { name: "driver", teams: [] };
   db.query.mockReset();
   archive.query.mockReset();
   gateway.readBuckets.mockReset();
@@ -54,7 +54,7 @@ beforeEach(() => {
 
 describe("GET /api/driveday/db", () => {
   it("needs a sign-in, and asks the database nothing without one", async () => {
-    auth.token = null;
+    auth.user = null;
     const r = await get("?day=12");
     expect(r.status).toBe(401);
     expect(db.query).not.toHaveBeenCalled();

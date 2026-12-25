@@ -30,14 +30,34 @@ services:
     image: ${TELEMETRY_MQTT_IMAGE:-lhre/telemetry-mqtt:2.0.18}
     container_name: mosquitto
     restart: unless-stopped
+    environment:
+      MQTT_CAR_PASSWORD: ${MQTT_CAR_PASSWORD:-}
+    # Mosquitto reads passwords only from a file with hashes. Make it at each start.
+    command:
+      - sh
+      - -ec
+      - |
+        umask 077
+        : > /tmp/passwords
+        if [ -n "$$MQTT_CAR_PASSWORD" ]; then mosquitto_passwd -b /tmp/passwords car "$$MQTT_CAR_PASSWORD"; fi
+        chown mosquitto /tmp/passwords
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
     volumes:
-      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./car.acl:/mosquitto/config/car.acl:ro
+      - ./dash_send.acl:/mosquitto/config/dash_send.acl:ro
+      - ./dash_watch.acl:/mosquitto/config/dash_watch.acl:ro
     networks:
       - telemetry_network
     ports:
-      - "1883:1883"
-      - "9001:9001"
-      - "8080:8080"
+      # The only port that other computers can use. The car signs in here (ADR-046).
+      - "1883:1884"
+      # For tools on this server. It needs no login, so keep it on 127.0.0.1.
+      - "127.0.0.1:1885:1883"
+      # WebSockets for browsers. The sign-in proxy on this server is the way in
+      # (ADR-045). 8080 can send to the dash, 8081 can only watch.
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8081"
 
   ingest:
     image: ${TELEMETRY_INGEST_IMAGE:-lhre/telemetry-ingest:dev}
@@ -99,7 +119,7 @@ services:
     networks:
       - telemetry_network
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     tmpfs:
       - /tmp
       - /run/postgresql
@@ -116,6 +136,11 @@ services:
       GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-https://telemetry.lhre.org/grafana/}
       GF_SERVER_SERVE_FROM_SUB_PATH: ${GRAFANA_SERVE_FROM_SUB_PATH:-true}
       GF_SERVER_PROTOCOL: 'http'
+      # The GitHub sign-in sends the person's name and role. Grafana believes
+      # these headers, so nothing else may reach its port (oauth2_proxy/README.md).
+      GF_AUTH_PROXY_ENABLED: 'true'
+      GF_AUTH_PROXY_HEADER_NAME: 'X-Telemetry-User'
+      GF_AUTH_PROXY_HEADERS: 'Role:X-Telemetry-Role'
       GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS: 'lhre-kafka-datasource,lhre-artemis-datasource'
       GF_PATHS_PLUGINS: /usr/share/grafana/lhre-plugins
     volumes:
@@ -127,7 +152,7 @@ services:
     networks:
       - telemetry_network
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
 
 volumes:
   query_cache:

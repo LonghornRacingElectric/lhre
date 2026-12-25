@@ -21,13 +21,15 @@ ALL_AREAS = {"bazel", "sim", "runner", "car", "autonomy", "bevo", "docs", "telem
 EVERYTHING_EVENTS = {"schedule", "workflow_dispatch"}
 
 
+def ci_yml_path():
+    if Runfiles is None:
+        return pathlib.Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
+    return pathlib.Path(Runfiles.Create().Rlocation("_main/.github/workflows/ci.yml"))
+
+
 def ci_yml():
     """ci.yml as text (no YAML parser in this Bazel env)."""
-    if Runfiles is None:
-        path = pathlib.Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
-    else:
-        path = Runfiles.Create().Rlocation("_main/.github/workflows/ci.yml")
-    return pathlib.Path(path).read_text(encoding="utf-8")
+    return ci_yml_path().read_text(encoding="utf-8")
 
 
 def jobs(text):
@@ -312,6 +314,36 @@ class JobsTest(unittest.TestCase):
     def test_publish_waits_for_every_check(self):
         self.assertEqual(needs(self.jobs["publish"]), set(self.jobs) - {"publish", "all-checks"})
 
+    def test_publish_is_behind_the_release_environment(self):
+        # The binaries run on the car. The check comes first, because GitHub
+        # creates a missing environment with no rules and runs the job.
+        publish = self.jobs["publish"]
+        self.assertIn("\n    environment: release\n", publish)
+        first = publish[publish.index("    steps:\n") :].split("\n      - ")[1]
+        self.assertIn("environments/release", first)
+        self.assertIn("required_reviewers", first)
+        self.assertIn("deployment_branch_policy != null", first)
+        self.assertIn("exit 1", first)
+
+    def test_only_publish_can_write_packages(self):
+        writers = {name for name, block in self.jobs.items() if "packages: write" in block}
+        self.assertEqual(writers, {"publish"})
+        self.assertEqual(ci_yml().count("packages: write"), 1)
+
+    def test_publish_signs_the_core_before_a_server_can_offer_it(self):
+        publish = self.jobs["publish"]
+        sign = publish.index("apps.BEVO.updater.sign_release")
+        self.assertLess(publish.index("//apps/BEVO:pi_core_push"), sign)
+        self.assertLess(sign, publish.index("//apps/telemetry/schema_registry:release_push"))
+        # Only this job gets the key, behind the release environment.
+        self.assertEqual(ci_yml().count("secrets.BEVO_RELEASE_SIGNING_KEY"), 1)
+
+    def test_publish_builds_without_the_shared_cache(self):
+        publish = self.jobs["publish"]
+        self.assertNotIn("BUILDBUDDY", publish)
+        config = publish.index('echo "build --config=local" > .bazelrc.user')
+        self.assertLess(config, publish.index("bazel run"))
+
     def test_split_out_jobs_run_exactly_when_the_autonomy_job_runs(self):
         # The sanitizers, lhr_sim_bobsim's tests and clang-tidy moved out of
         # the autonomy job. A different gate would skip them on a change that
@@ -376,7 +408,7 @@ class JobsTest(unittest.TestCase):
             "bazel": "- name: Build everything\n",
             "telemetry": "- name: Build all telemetry images\n",
             "telemetry-stack": "- name: Exercise native BEVO firmware",
-            "telemetry-stack-routing": "- name: Exercise schema routing",
+            "telemetry-stack-routing": "- name: Exercise sign-in, schema routing",
         }
         for job, step in steps.items():
             with self.subTest(job):
@@ -393,6 +425,16 @@ class JobsTest(unittest.TestCase):
         self.assertEqual(root, cache)
         self.assertTrue(root.startswith("D:/"), root)
         self.assertIn(f"tars {root};", bazel)
+
+    def test_telemetry_needs_no_database_secret(self):
+        # The stack lives only as long as the job. A stored password is one
+        # that a PR can read, and one that fork PRs do not get, so their
+        # integration tests would not run.
+        block = self.jobs["telemetry"]
+        self.assertEqual(set(re.findall(r"secrets\.(\w+)", block)), {"BUILDBUDDY_API_KEY"})
+        step = re.search(r"- name: Integration tests\n(.*?)(?=\n\n|\Z)", block, re.DOTALL).group(1)
+        self.assertIn("//apps/telemetry:integration_tests", step)
+        self.assertNotIn("if:", step)
 
     def test_lhr_sim_bobsim_is_tested_in_its_own_job(self):
         (whole,) = colcon_tests(self.jobs["autonomy"])
@@ -437,6 +479,27 @@ class JobsTest(unittest.TestCase):
         left_out = whole.get("-LE", set())
         self.assertEqual(set().union(*labels), left_out)
         self.assertEqual(sum(map(len, labels)), len(left_out))
+
+
+class ActionPinTest(unittest.TestCase):
+    """Every workflow names its actions by commit."""
+
+    def test_every_action_is_pinned_to_a_commit(self):
+        # The owner of an action can move a tag to new code, which then runs
+        # here with this repo's secrets. A commit SHA cannot move. Dependabot
+        # reads the version from the comment and updates both.
+        workflows = sorted(ci_yml_path().parent.glob("*.yml"))
+        self.assertGreater(len(workflows), 1)
+        uses = [
+            (path.name, line.strip())
+            for path in workflows
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if re.match(r"\s*(- )?uses:", line)
+        ]
+        self.assertTrue(uses)
+        for name, line in uses:
+            with self.subTest(workflow=name, line=line):
+                self.assertRegex(line, r"uses: [\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
 
 
 class BazelrcUserTest(unittest.TestCase):

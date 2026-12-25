@@ -50,7 +50,8 @@ sh_test(
 )
 
 # logsync uses host networking. Fail if its port clashes with a port that a
-# Compose stack publishes, or if the viewer points at a different port.
+# Compose stack publishes, if the viewer points at a different port, or if a
+# port other than the car's broker port is open to other machines.
 py_test(
     name = "host_ports_test",
     srcs = ["host_ports_test.py"],
@@ -58,11 +59,49 @@ py_test(
         "logsync/Dockerfile",
         "logsync/app/config.py",
         "logsync/docker-compose.yml",
+        "oauth2_proxy/docker-compose.yml",
+        "oauth2_proxy/nginx.conf.template",
         "//:.env.example",
         "//apps/telemetry/analysis:viewer_logsync_config",
         "//apps/telemetry/stack/ingest:docker-compose.yml",
+        "//apps/telemetry/stack/ingest:grafana-provisioning/orion.yml",
+        "//apps/telemetry/stack/ingest:mosquitto.conf",
         "//apps/telemetry/stack/kafka:docker-compose.yml",
     ],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+# The logsync worker has no sign-in. Fail if its default address or its CORS
+# rules open it to other hosts or origins.
+py_test(
+    name = "logsync_defaults_test",
+    srcs = [
+        "logsync/app/__init__.py",
+        "logsync/app/config.py",
+        "logsync/test_defaults.py",
+    ],
+    data = [
+        "logsync/Dockerfile",
+        "logsync/app/main.py",
+    ],
+    imports = ["logsync"],
+    main = "logsync/test_defaults.py",
+    target_compatible_with = NOT_WINDOWS,
+)
+
+# Runs the real sign-in proxy, access check and Grafana with their own settings.
+# Needs Docker and openssl.
+py_test(
+    name = "oauth2_proxy_test",
+    size = "medium",
+    srcs = ["oauth2_proxy/oauth2_proxy_test.py"],
+    data = [
+        "oauth2_proxy/docker-compose.yml",
+        "oauth2_proxy/nginx.conf.template",
+        "//apps/telemetry/stack/ingest:docker-compose.yml",
+    ],
+    main = "oauth2_proxy/oauth2_proxy_test.py",
+    tags = ["manual", "integration", "docker", "local"],
     target_compatible_with = NOT_WINDOWS,
 )
 

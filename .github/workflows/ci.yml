@@ -11,7 +11,7 @@ on:
   merge_group:
     types: [checks_requested]
   push:
-    branches: [main, vms/telemetry-pdr]
+    branches: [main]
   schedule:
     - cron: "23 7 * * 1"
   workflow_dispatch:
@@ -75,7 +75,7 @@ jobs:
       # decides, and tools/ci/hil/README.md explains.
       autonomy_hil: ${{ steps.runner.outputs.autonomy_hil }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: tools/ci
 
@@ -89,7 +89,7 @@ jobs:
         id: runner-token
         if: ${{ vars.HIL_RUNNER_APP_CLIENT_ID != '' && vars.AUTONOMY_RUNNER == '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         continue-on-error: true
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.HIL_RUNNER_APP_CLIENT_ID }}
           private-key: ${{ secrets.HIL_RUNNER_APP_KEY }}
@@ -122,7 +122,7 @@ jobs:
       - name: Record the tree that this PR run tests
         if: github.event_name == 'pull_request'
         continue-on-error: true
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tested-tree-${{ steps.tree.outputs.tree }}
           path: ${{ runner.temp }}/tested-tree.txt
@@ -176,7 +176,7 @@ jobs:
     name: Format
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # With a BuildBuddy key, builds use the remote cache + executors and
       # stream results. Fork PRs don't get secrets, so they fall back to a
@@ -203,9 +203,9 @@ jobs:
     runs-on: ubuntu-latest
     # Every step runs even after one fails, so one run shows every finding.
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: astral-sh/setup-uv@v9.0.0
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Python (ruff)
         run: uv run --group lint ruff check --output-format=github
@@ -276,12 +276,12 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The PR's merge commit and its base, for diff-cover.
           fetch-depth: 2
 
-      - uses: astral-sh/setup-uv@v9.0.0
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         if: matrix.os == 'Linux'
 
       # With a BuildBuddy key, builds use the remote cache (+ executors on
@@ -328,7 +328,7 @@ jobs:
       # system drive, and it is much slower to write many small files.
       - name: Cache Bazel
         if: matrix.os == 'Windows'
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: "D:/_bzl"
           key: ${{ runner.os }}-bazel-${{ hashFiles('MODULE.bazel.lock', '.bazelversion', 'requirements_lock.txt') }}
@@ -439,7 +439,7 @@ jobs:
       run:
         working-directory: simulation
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # tools/ci/init_bobsim.sh fetches BobSim and BobLib, with
       # BOBDYN_READ_TOKEN when the secret exists (see tools/ci/README.md).
@@ -449,10 +449,10 @@ jobs:
           BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
         run: tools/ci/init_bobsim.sh
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Build the image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: simulation/bobsim
           file: simulation/bobsim/Dockerfile
@@ -526,7 +526,7 @@ jobs:
       run:
         working-directory: simulation
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # tools/ci/init_bobsim.sh fetches BobSim and BobLib, with
       # BOBDYN_READ_TOKEN when the secret exists (see tools/ci/README.md).
@@ -540,10 +540,10 @@ jobs:
       # on every change this job runs on and so keeps the cache warm. Only
       # that job writes it, so the two don't export the same layers twice.
       # docker compose then finds lhre-simulation:local and builds nothing.
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Build the image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: simulation/bobsim
           file: simulation/bobsim/Dockerfile
@@ -559,7 +559,7 @@ jobs:
 
       - name: Upload the run record
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: four-post-${{ github.run_id }}
           if-no-files-found: warn
@@ -619,7 +619,7 @@ jobs:
       # sanitizer runtime from starting. Here that has to fail instead.
       LHR_REQUIRE_SANITIZERS: "1"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Initialize dynamics dependency
         env:
@@ -720,7 +720,7 @@ jobs:
       # sanitize.sh fails instead of warning when the runtime can't start.
       LHR_REQUIRE_SANITIZERS: "1"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # As in the autonomy job, so the tests here see the same environment.
       - name: Initialize dynamics dependency
@@ -784,7 +784,7 @@ jobs:
         shell: bash
         working-directory: autonomy/ros2
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # As in the autonomy job. The tests run the BobSim solver from this
       # checkout (BOBSIM_ROOT) on the canonical vehicle file (BOBSIM_VEHICLE).
@@ -847,7 +847,7 @@ jobs:
         shell: bash
         working-directory: autonomy/ros2
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # As in the autonomy job.
       - name: Install dependencies
@@ -896,7 +896,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.bevo != 'false' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -930,9 +930,9 @@ jobs:
       run:
         working-directory: apps/BEVO/dashd/frontend
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -958,15 +958,16 @@ jobs:
       run:
         working-directory: apps/telemetry/analysis/database/viewer_tool
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: apps/telemetry/analysis/database/viewer_tool/package-lock.json
 
-      # --ignore-scripts skips postinstall, which wants the auth database.
+      # --ignore-scripts skips postinstall. The Type-check step generates the
+      # same Prisma clients.
       # ffmpeg-static's own install script fetches the ffmpeg binary the
       # video helper test converts with.
       - name: Install
@@ -997,6 +998,11 @@ jobs:
       - name: Run the video helper test
         run: npm run test:video-helper
 
+      # Starts the build from the Build step. The vitest suite cannot show
+      # that Next runs the sign-in middleware.
+      - name: Run the sign-in test
+        run: npm run test:sign-in
+
   job-runner:
     name: HIL dashboard
     timeout-minutes: 5
@@ -1004,8 +1010,8 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.runner != 'false' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Test dashboard API
@@ -1017,9 +1023,9 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.docs != 'false' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: astral-sh/setup-uv@v9.0.0
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Build site
         run: uv run --group docs mkdocs build --strict
@@ -1032,11 +1038,9 @@ jobs:
   # The server stack's integration tests need Kafka, Postgres and MQTT next
   # to them, which the remote executors cannot provide, so they are tagged
   # `manual` + `local` and run here against Docker Compose. Telemetry's
-  # build and unit tests run in the Bazel jobs. The services need the
-  # POSTGRES_USER, POSTGRES_PASSWORD, ELECTRIC_PWD, GRAFANA_PWD and
-  # ANALYSIS_PWD repo secrets. The init scripts create databases, not
-  # roles, so POSTGRES_USER must be "electric" and ELECTRIC_PWD must equal
-  # POSTGRES_PASSWORD.
+  # build and unit tests run in the Bazel jobs. The stack lives only as long
+  # as the job, so the job makes its own database passwords and reads no
+  # database secret. Fork and Dependabot PRs run the same tests.
   # Telemetry and Telemetry stack tests run side by side. One job ran all of
   # it in series in about 11 min, the slowest job in most PR runs.
   telemetry:
@@ -1046,10 +1050,8 @@ jobs:
     runs-on: ubuntu-latest
     # About 6 min with BuildBuddy. A fork PR builds everything locally.
     timeout-minutes: 45
-    env:
-      HAVE_SECRETS: ${{ secrets.POSTGRES_USER != '' && secrets.POSTGRES_PASSWORD != '' && secrets.ELECTRIC_PWD != '' && secrets.GRAFANA_PWD != '' && secrets.ANALYSIS_PWD != '' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -1090,30 +1092,20 @@ jobs:
           bazel test //apps/telemetry:core_smoke_tests
           //apps/telemetry:optional_smoke_tests --test_output=errors
 
-      # Fork PRs and Dependabot cannot receive repository secrets.
-      # Missing secrets fail runs from trusted sources. A queue run is one:
-      # its merge group branch is in this repo, so FORK is empty there.
-      - name: Check that the integration tests can run
-        if: env.HAVE_SECRETS != 'true'
-        env:
-          FORK: ${{ github.event.pull_request.head.repo.fork }}
-          ACTOR: ${{ github.actor }}
+      # The init scripts create databases, not roles, so POSTGRES_USER must be
+      # "electric" and ELECTRIC_PWD must equal POSTGRES_PASSWORD.
+      - name: Make the stack's passwords
         run: |
-          if [ "$FORK" = true ] || [ "$ACTOR" = "dependabot[bot]" ]; then
-            echo "::warning::This run has no repository secrets. Tests that require secrets are skipped. Secret-free telemetry checks completed."
-            exit 0
-          fi
-          echo "::error::Missing telemetry secrets: POSTGRES_USER, POSTGRES_PASSWORD, ELECTRIC_PWD, GRAFANA_PWD, ANALYSIS_PWD. Configure them in repository Actions secrets."
-          exit 1
+          POSTGRES_PASSWORD=$(openssl rand -hex 32)
+          {
+            echo "POSTGRES_USER=electric"
+            echo "POSTGRES_PASSWORD=$POSTGRES_PASSWORD"
+            echo "ELECTRIC_PWD=$POSTGRES_PASSWORD"
+            echo "GRAFANA_PWD=$(openssl rand -hex 32)"
+            echo "ANALYSIS_PWD=$(openssl rand -hex 32)"
+          } >> "$GITHUB_ENV"
 
       - name: Start services
-        if: env.HAVE_SECRETS == 'true'
-        env:
-          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
-          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-          ELECTRIC_PWD: ${{ secrets.ELECTRIC_PWD }}
-          GRAFANA_PWD: ${{ secrets.GRAFANA_PWD }}
-          ANALYSIS_PWD: ${{ secrets.ANALYSIS_PWD }}
         run: |
           docker network create telemetry_network || true
           docker volume create grafana_storage || true
@@ -1137,20 +1129,13 @@ jobs:
 
       # `local`-tagged tests run on this runner, not on the remote executors.
       - name: Integration tests
-        if: env.HAVE_SECRETS == 'true'
-        env:
-          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
-          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-          ELECTRIC_PWD: ${{ secrets.ELECTRIC_PWD }}
-          GRAFANA_PWD: ${{ secrets.GRAFANA_PWD }}
-          ANALYSIS_PWD: ${{ secrets.ANALYSIS_PWD }}
         run: |
           bazel test //apps/telemetry:integration_tests --test_output=errors \
             --test_env=POSTGRES_USER --test_env=POSTGRES_PASSWORD \
             --test_env=ELECTRIC_PWD --test_env=GRAFANA_PWD --test_env=ANALYSIS_PWD
 
       - name: Stop services
-        if: always() && env.HAVE_SECRETS == 'true'
+        if: always()
         env:
           ARTEMIS_DB_INIT_SQL: ${{ github.workspace }}/bazel-bin/lib/codegen/telemetry/artemis_db_init.sql
         run: |
@@ -1159,9 +1144,8 @@ jobs:
           docker network rm telemetry_network || true
           rm -f .env
 
-  # The Docker tests that need no repository secrets, so fork and Dependabot
-  # PRs run them too. Each test loads the images it needs from BuildBuddy, so
-  # this job does not build all_images.
+  # The Docker tests that start their own services. Each test loads the images
+  # it needs from BuildBuddy, so this job does not build all_images.
   telemetry-stack:
     name: Telemetry stack tests
     needs: changes
@@ -1169,7 +1153,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Configure BuildBuddy
         env:
@@ -1196,7 +1180,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Configure BuildBuddy
         env:
@@ -1209,10 +1193,12 @@ jobs:
           fi
           echo "common --config=ci" >> .bazelrc.user
 
-      - name: Exercise schema routing, fault processing and updater recovery
+      - name: Exercise sign-in, schema routing, fault processing and updater recovery
         run: >-
           bash tools/ci/retry_fetch.sh
-          bazel test //apps/telemetry/stack/ingest:decode_router_integration_test
+          bazel test //apps/telemetry/stack:oauth2_proxy_test
+          //apps/telemetry/stack/ingest:mosquitto_test
+          //apps/telemetry/stack/ingest:decode_router_integration_test
           //apps/telemetry/stack/processors/events_faults:kafka_integration_test
           //apps/BEVO/updater:docker_updater_test
           --local_test_jobs=1 --nocache_test_results --test_output=errors
@@ -1229,25 +1215,37 @@ jobs:
       group: telemetry-release-publication
       cancel-in-progress: false
     runs-on: ubuntu-latest
+    # These binaries run on the car. The environment makes the job wait for a
+    # reviewer and refuses every branch but main (docs/ci.md#set-up-the-release-environment).
+    environment: release
     permissions:
       contents: read
       packages: write
+      # To read the environment's rules.
+      actions: read
     env:
       DOCKER_CONFIG: ${{ github.workspace }}/.bevo-ghcr-auth
       DEPLOY_BRANCH: ${{ vars.TELEMETRY_DEPLOY_BRANCH || 'main' }}
     steps:
-      - uses: actions/checkout@v7
-
-      - name: Configure BuildBuddy
+      # If the environment does not exist, GitHub creates it with no rules and
+      # runs this job at once. So stop here unless the rules are there.
+      - name: Check that the release environment has its rules
         env:
-          BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -n "$BUILDBUDDY_API_KEY" ]; then
-            echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
-          else
-            echo "build --config=local" > .bazelrc.user
+          if ! gh api "repos/$GITHUB_REPOSITORY/environments/release" | jq -e '
+              any(.protection_rules[]; .type == "required_reviewers")
+              and .deployment_branch_policy != null' > /dev/null; then
+            echo "::error::The release environment must have required reviewers and a branch rule. See docs/ci.md, Set up the release environment."
+            exit 1
           fi
-          echo "common --config=ci" >> .bazelrc.user
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # PR runs can write to the BuildBuddy cache. A release must not take a
+      # binary from there, so this job compiles everything on its own runner.
+      - name: Build without the shared cache
+        run: echo "build --config=local" > .bazelrc.user
 
       - name: Authenticate to GHCR
         env:
@@ -1270,6 +1268,15 @@ jobs:
               output.write(f"Published `ghcr.io/longhornracingelectric/bevo-core@{digest}`\n\n")
               output.write("The server catalog selects this release only against the actual deployed Artemis contracts.\n")
           PY
+
+      # The updater on the car refuses a release without this signature. This
+      # runs before the server contracts, so no server offers an unsigned one.
+      - name: Sign the core release
+        env:
+          BEVO_RELEASE_SIGNING_KEY: ${{ secrets.BEVO_RELEASE_SIGNING_KEY }}
+          BEVO_REGISTRY_USER: ${{ github.actor }}
+          BEVO_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -m apps.BEVO.updater.sign_release --image bazel-bin/apps/BEVO/pi_core_image
 
       - name: Publish matching generated server contracts
         run: |
@@ -1303,7 +1310,7 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/workflows
 

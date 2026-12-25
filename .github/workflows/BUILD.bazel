@@ -6,3 +6,9 @@ exports_files(
     ],
     visibility = ["//tools/ci:__subpackages__"],
 )
+
+filegroup(
+    name = "workflows",
+    srcs = glob(["*.yml"]),
+    visibility = ["//tools/ci:__subpackages__"],
+)

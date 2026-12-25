@@ -6,14 +6,12 @@ Provides helper functions for connecting to MQTT, Kafka, and PostgreSQL services
 
 Environment Loading Strategy:
 -----------------------------
-1. First check if required environment variables are already set (e.g., from CI secrets).
+1. First check if required environment variables are already set (CI sets them).
 2. If env vars are missing, attempt to load the repository-root .env file.
-3. This allows CI to work with secrets (no .env file needed) while local dev uses .env file.
 
 For GitHub CI:
-- Secrets are set as environment variables in the workflow
-- No .env file is created or committed
-- Secrets remain private
+- The workflow makes new passwords for each run and sets them as environment variables
+- It uses no repository secret
 
 For Local Development:
 - Copy the repository-root .env.example to .env
@@ -47,8 +45,6 @@ OPTIONAL_ENV_VARS = [
     "ELECTRIC_PWD",
     "GRAFANA_PWD",
     "ANALYSIS_PWD",
-    "NEXTAUTH_SECRET",
-    "AUTH_DATABASE_URL",
 ]
 
 
@@ -97,7 +93,7 @@ logger = logging.getLogger(__name__)
 class TelemetryConfig:
     """Configuration for telemetry service connections."""
     mqtt_host: str = "localhost"
-    mqtt_port: int = 1883
+    mqtt_port: int = 1885
     kafka_host: str = "localhost"
     kafka_port: int = 9092
     db_host: str = "localhost"
@@ -119,7 +115,7 @@ class TelemetryConfig:
         
         return cls(
             mqtt_host=os.getenv("MQTT_HOST", "localhost"),
-            mqtt_port=int(os.getenv("MQTT_PORT", "1883")),
+            mqtt_port=int(os.getenv("MQTT_PORT", "1885")),
             kafka_host=kafka_host,
             kafka_port=kafka_port,
             db_host=os.getenv("POSTGRES_HOST", "localhost"),
@@ -164,7 +160,7 @@ def wait_for_service(
     return False
 
 
-def check_mqtt_connection(host: str = "localhost", port: int = 1883) -> bool:
+def check_mqtt_connection(host: str = "localhost", port: int = 1885) -> bool:
     """Check if MQTT broker is available."""
     try:
         from paho.mqtt import client as mqtt_client

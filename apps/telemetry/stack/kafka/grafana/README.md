@@ -68,7 +68,8 @@ curl --fail-with-body -H "Authorization: Bearer $QUERY_API_TOKEN" \
   http://127.0.0.1:8090/v1/signals
 ```
 
-Open `http://localhost:3000/` and log in to Grafana. A fresh unconfigured
+Open `http://localhost:3000/` and log in to Grafana. On a server, people use
+the [GitHub sign-in](../../oauth2_proxy/README.md#grafana) instead. A fresh unconfigured
 Grafana uses its initial `admin` login and asks for a new password; an existing
 volume keeps its users. `GRAFANA_PWD` is a database-role password, not the
 Grafana web login.
@@ -129,16 +130,17 @@ generated signal names.
 
 ## Production URL and troubleshooting
 
-Behind the existing `/grafana/` reverse proxy, set:
+Behind the [sign-in proxy](../../oauth2_proxy/README.md), set:
 
 ```dotenv
 GRAFANA_ROOT_URL=https://telemetry.lhre.org/grafana/
 GRAFANA_SERVE_FROM_SUB_PATH=true
 ```
 
-Preserve Grafana Live WebSocket forwarding at `/grafana/api/live/ws`. History
-uses HTTP; a dashboard can load while live subscriptions fail if the proxy
-does not forward WebSocket upgrades.
+The proxy forwards the Grafana Live WebSocket at `/grafana/api/live/ws`. History
+uses HTTP, so a dashboard can load while live subscriptions fail. Grafana
+listens on the server's `127.0.0.1` only. To call its API from a script, use a
+service account token on the server.
 
 | Symptom | Check |
 | --- | --- |

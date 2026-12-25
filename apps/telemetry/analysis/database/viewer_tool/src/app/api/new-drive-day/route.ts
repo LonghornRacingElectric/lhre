@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma/telemetry';
+import { withPermission } from '@/lib/withPermission';
 
 function toInt(v: unknown): number | undefined {
   if (v === undefined || v === null || v === '') return undefined;
@@ -13,7 +14,7 @@ function toFloat(v: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-export async function POST(req: NextRequest) {
+export const POST = withPermission("driveday.edit", async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const {
@@ -148,4 +149,4 @@ export async function POST(req: NextRequest) {
   } finally {
     await prisma.$disconnect();
   }
-}
+});

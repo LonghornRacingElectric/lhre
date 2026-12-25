@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { clearAllBuffers } from '@/lib/kafka/messageBuffer';
+import { withPermission } from '@/lib/withPermission';
 
-export async function POST() {
+export const POST = withPermission("buffer.reset", async function POST() {
   try {
     clearAllBuffers();
     console.log('Cleared all Kafka message buffers');
@@ -10,4 +11,4 @@ export async function POST() {
     console.error('Error clearing buffers:', error);
     return NextResponse.json({ error: 'Failed to clear buffers' }, { status: 500 });
   }
-}
+});

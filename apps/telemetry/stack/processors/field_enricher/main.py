@@ -1,10 +1,10 @@
 import json
 import logging
-import math
 import os
 import signal
 
 import yaml
+from expressions import compile_fields, enrich
 from kafka import KafkaConsumer, KafkaProducer
 
 logging.basicConfig(level=os.getenv("LOGLEVEL", "INFO"))
@@ -16,16 +16,11 @@ OUTPUT_TOPIC = os.getenv("KAFKA_OUTPUT_TOPIC", f"grafana_data_{CAR}_derived")
 CONFIG_PATH = os.getenv("ENRICHER_CONFIG", "/app/stack/processors/field_enricher/config/orion.yaml")
 KAFKA_BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:9092")
 
-_MATH_NS = {k: getattr(math, k) for k in dir(math) if not k.startswith("_")}
-_MATH_NS.update(
-    {"math": math, "abs": abs, "max": max, "min": min, "round": round, "len": len, "None": None, "True": True, "False": False}
-)
-
 _config_mtime: float = 0.0
-_fields: list[dict] = []
+_fields: list[tuple] = []
 
 
-def _load_config() -> list[dict]:
+def _load_config() -> list[tuple]:
     global _config_mtime, _fields
     try:
         mtime = os.path.getmtime(CONFIG_PATH)
@@ -33,30 +28,12 @@ def _load_config() -> list[dict]:
             return _fields
         with open(CONFIG_PATH) as f:
             cfg = yaml.safe_load(f)
-        _fields = cfg.get("fields", [])
+        _fields = compile_fields(cfg.get("fields", []))
         _config_mtime = mtime
         logging.info("Loaded %d derived fields from %s", len(_fields), CONFIG_PATH)
     except Exception as e:  # noqa: BLE001 pre-existing when the lint gate went on
         logging.error("Failed to load config %s: %s", CONFIG_PATH, e)
     return _fields
-
-
-def _enrich(msg: dict, fields: list[dict]) -> dict:
-    out = dict(msg)
-    ns = dict(_MATH_NS)
-    for k, v in msg.items():
-        if isinstance(v, (int, float, bool, list, type(None))):
-            ns[k] = v
-    for field in fields:
-        name = field["name"]
-        expr = field["expr"]
-        try:
-            result = eval(expr, {"__builtins__": {}}, ns)  # noqa: S307
-            out[name] = result
-            ns[name] = result
-        except Exception as e:  # noqa: BLE001 pre-existing when the lint gate went on
-            logging.debug("Field '%s' eval error: %s", name, e)
-    return out
 
 
 shutdown_requested = False
@@ -99,7 +76,7 @@ try:
             for record in records:
                 try:
                     raw = json.loads(record.value.decode("utf-8"))
-                    enriched = _enrich(raw, fields)
+                    enriched = enrich(raw, fields)
                     output_topic = OUTPUT_TOPIC if SOURCE_TOPIC else record.topic + "_derived"
                     producer.send(output_topic, enriched, headers=record.headers)
                 except Exception as e:  # noqa: BLE001 pre-existing when the lint gate went on

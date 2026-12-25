@@ -4,7 +4,7 @@
     bazel run --config=local //apps/telemetry/stack/ingest:decode_router_demo -- --from-kafka localhost:29092
 
     # in another terminal: publish one batch per case through MQTT -> ingest -> bridge
-    bazel run --config=local //apps/telemetry/stack/ingest:decode_router_demo -- --send localhost:1883
+    bazel run --config=local //apps/telemetry/stack/ingest:decode_router_demo -- --send localhost:1885
 
     # no stack needed: route the same cases plus malformed records in-process
     bazel run --config=local //apps/telemetry/stack/ingest:decode_router_demo -- --samples
@@ -103,7 +103,7 @@ def send(target, table):
 
     host, _, port = target.partition(":")
     client = mqtt_client.Client(client_id="decode_router_demo")
-    client.connect(host, int(port or 1883))
+    client.connect(host, int(port or 1885))
     client.loop_start()
     try:
         for label, suffix, _, payload in cases(table.deployed, int(time.time() * 1000)):
@@ -141,7 +141,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--from-kafka", metavar="BOOTSTRAP", help="tail accepted and quarantined data, e.g. localhost:29092")
-    mode.add_argument("--send", metavar="HOST:PORT", help="publish one batch per case over MQTT, e.g. localhost:1883")
+    mode.add_argument("--send", metavar="HOST:PORT", help="publish one batch per case over MQTT, e.g. localhost:1885")
     mode.add_argument("--samples", action="store_true", help="route built-in cases in-process, no stack needed")
     parser.add_argument("--from-beginning", action="store_true", help="with --from-kafka: start at the oldest record")
     parser.add_argument("--contract", help="schema_contract.json of the deployed schema (default: this checkout's)")

@@ -11,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from '@/components/ui/button';
-import { signOut, useSession } from 'next-auth/react';
+import { can, signOut, useUser } from '@/lib/useUser';
 import { NAV_ITEMS } from '@/components/navItems';
 
 const linkClass = (active: boolean, small: boolean) =>
@@ -36,7 +36,7 @@ const NavButtons = ({ focus, small = false }: { focus: string | null; small?: bo
 const NavWithQuery = ({ small }: { small: boolean }) => <NavButtons focus={useSearchParams().get('focus')} small={small} />;
 
 const Banner = () => {
-  const { data: session } = useSession();
+  const user = useUser();
   const [time, setTime] = useState("");
   const [date, setDate] = useState("");
   /* One slim bar on every page; pages read its height from --nav-h. */
@@ -56,11 +56,6 @@ const Banner = () => {
     return () => clearInterval(timer);
   }, []);
 
-  const handleSignOut = async () => {
-    await signOut({ redirect: false, callbackUrl: '/login' });
-    window.location.href = '/login'; // Force a hard reload to re-evaluate middleware
-  };
-
   return (
     <div className={`bg-gray-900/95 backdrop-blur text-white w-full ${small ? 'h-9 text-xs' : 'h-14'} flex items-center justify-between px-4 fixed top-0 left-0 right-0 z-[1000] border-b border-white/10 shadow-md`}>
       <div className="flex items-center min-w-0">
@@ -74,7 +69,7 @@ const Banner = () => {
             </DropdownMenuTrigger>
             <DropdownMenuContent>
               {NAV_ITEMS.map((item) => <DropdownMenuItem key={item.label} asChild><Link href={item.href}>{item.label}</Link></DropdownMenuItem>)}
-              <DropdownMenuItem onClick={handleSignOut}>Logout</DropdownMenuItem>
+              <DropdownMenuItem onClick={signOut}>Logout</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -87,12 +82,13 @@ const Banner = () => {
             <NavWithQuery small={small} />
           </Suspense>
         </nav>
-        <span className="ml-4 hidden 2xl:inline truncate max-w-[20vw] text-gray-300">Welcome, {session?.user?.name || session?.user?.username || 'Guest'}</span>
+        <span className="ml-4 hidden 2xl:inline truncate max-w-[20vw] text-gray-300">Welcome, {user?.name ?? '…'}</span>
       </div>
       <div className="flex items-center">
         <span className="mr-3 hidden xl:inline text-gray-400">{date}</span>
         <span className="whitespace-nowrap font-mono tabular-nums text-gray-300">{time}</span>
-        <button type="button" onClick={handleSignOut} className={`ml-3 hidden md:inline rounded-full border border-white/15 ${small ? 'px-3 py-0.5 text-xs' : 'px-4 py-1 text-sm'} text-gray-300 transition-colors hover:border-white/30 hover:bg-white/10 hover:text-white`}>Logout</button>
+        {can(user, 'access.manage') ? <Link href="/admin/access" className={`ml-3 hidden md:inline ${linkClass(pathname.startsWith('/admin'), small)}`}>Access</Link> : null}
+        <button type="button" onClick={signOut} className={`ml-3 hidden md:inline rounded-full border border-white/15 ${small ? 'px-3 py-0.5 text-xs' : 'px-4 py-1 text-sm'} text-gray-300 transition-colors hover:border-white/30 hover:bg-white/10 hover:text-white`}>Logout</button>
       </div>
     </div>
   );

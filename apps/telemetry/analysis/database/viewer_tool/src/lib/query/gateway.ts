@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
-import { getToken } from "next-auth/jwt";
 import { NextRequest, NextResponse } from "next/server";
+import { accessUser } from "../access";
 import { gatewayUrl, missingTokenMessage, rejectedTokenMessage, unreachableMessage } from "./setup";
 
 // Browser sessions and script tokens share the same gateway; the service token
@@ -12,7 +12,7 @@ export async function gatewayRequest(req: NextRequest, path: string) {
   const expected = `Bearer ${token}`;
   const suppliedBytes = Buffer.from(supplied), expectedBytes = Buffer.from(expected);
   const authorizedToken = suppliedBytes.length === expectedBytes.length && timingSafeEqual(suppliedBytes, expectedBytes);
-  if (!authorizedToken && !(await getToken({ req }))) {
+  if (!authorizedToken && !accessUser(req.headers)) {
     return NextResponse.json({ error: { code: "unauthorized", message: "Sign in or supply a query API token." } }, { status: 401 });
   }
   try {

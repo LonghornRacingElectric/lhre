@@ -1,0 +1,53 @@
+# GitHub sign-in for the telemetry web tools (ADR-045). The Cloudflare tunnel
+# sends telemetry.lhre.org to oauth2_proxy, which signs the person in. Then
+# access_check asks GitHub what the person may do, and passes the request to the
+# viewer, the MQTT WebSocket or Grafana.
+#
+# Host networking is deliberate: the viewer runs under PM2 on the host and
+# listens on 127.0.0.1 only, so a container on a bridge network cannot reach it.
+services:
+  oauth2_proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+    container_name: oauth2_proxy
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - --http-address=127.0.0.1:4180
+      - --redirect-url=https://telemetry.lhre.org/oauth2/callback
+      - --provider=github
+      - --github-org=LonghornRacingElectric
+      # Organization membership decides who gets in, not the email address.
+      - --email-domain=*
+      # After this time, a person signs in again. access_check stops a person who
+      # leaves the organization long before that.
+      - --cookie-expire=24h
+      # access_check asks GitHub with the person's own token.
+      - --pass-access-token
+      # Another site cannot send requests as a signed-in person. A page on another
+      # lhre.org name is the same site, so access_check refuses its Origin.
+      - --cookie-samesite=lax
+      # With no sign-in, these paths get a 401 and not the sign-in page.
+      - --api-route=^/(api/|mqtt$$|grafana/api/)
+      # The default of 30 s cuts off a slow export.
+      - --upstream-timeout=120s
+      - --upstream=http://127.0.0.1:4181/
+    environment:
+      OAUTH2_PROXY_CLIENT_ID: ${OAUTH2_PROXY_CLIENT_ID:?Set it in .env. See oauth2_proxy/README.md}
+      OAUTH2_PROXY_CLIENT_SECRET: ${OAUTH2_PROXY_CLIENT_SECRET:?Set it in .env. See oauth2_proxy/README.md}
+      OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_COOKIE_SECRET:?Set it in .env. See oauth2_proxy/README.md}
+      # The proxy sends this to the viewer as a password. It shows the viewer
+      # that a request came through the proxy.
+      OAUTH2_PROXY_BASIC_AUTH_PASSWORD: ${SIGN_IN_PROXY_SECRET:?Set it in .env. See oauth2_proxy/README.md}
+
+  access_check:
+    image: nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
+    container_name: access_check
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      # With another name, the image also serves its welcome page on port 80.
+      - ./nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+    environment:
+      NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
+    tmpfs:
+      - /var/cache/nginx

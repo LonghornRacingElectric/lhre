@@ -7,6 +7,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { promises as fs } from "fs";
 import path from "path";
+import { withPermission } from "@/lib/withPermission";
 
 function planPath(): string {
   const dir = process.env.CACHE_DIR
@@ -24,7 +25,7 @@ export async function GET() {
   }
 }
 
-export async function PUT(req: NextRequest) {
+export const PUT = withPermission("car.send", async function PUT(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as { totalLaps?: unknown; budgetKwh?: unknown; soeCutoffCellV?: unknown };
   const totalLaps = Number.isFinite(Number(body.totalLaps)) ? Math.max(0, Math.floor(Number(body.totalLaps))) : 0;
   const budgetKwh = Number.isFinite(Number(body.budgetKwh)) ? Math.max(0, Number(body.budgetKwh)) : 0;
@@ -37,4 +38,4 @@ export async function PUT(req: NextRequest) {
   await fs.writeFile(tmp, JSON.stringify({ totalLaps, budgetKwh, soeCutoffCellV, savedAt: Date.now() }));
   await fs.rename(tmp, p); // atomic
   return NextResponse.json({ ok: true });
-}
+});

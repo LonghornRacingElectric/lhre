@@ -1,8 +1,8 @@
 # CI workflows
 
-The unified `ci.yml` checks pull requests, merge queue runs, pushes to `main`
-and `vms/telemetry-pdr`, weekly and manual runs. `All checks passed` aggregates
-the path-gated jobs. PR, merge queue and push checks never publish artifacts
+The unified `ci.yml` checks pull requests, merge queue runs, pushes to
+`main`, weekly and manual runs. `All checks passed` aggregates the path-gated
+jobs. PR, merge queue and push checks never publish artifacts
 ([ADR-037](architecture/037-merge-queue.md)).
 
 ## The gate
@@ -45,6 +45,24 @@ log. To run the same checks on your machine, run
 
 Keep the names of the existing jobs. Rulesets and people refer to them.
 
+## Action pins
+
+Every `uses:` line in `.github/workflows/` names a full commit SHA, with its
+version in a comment. The owner of an action can move a tag to new code, and
+that code then runs with our secrets. `//tools/ci:changes_test` fails on a tag.
+
+To add an action, get the commit of its newest exact version:
+
+```bash
+gh api repos/actions/checkout/commits/v7.0.1 --jq .sha
+```
+
+Then write the line as `uses: actions/checkout@<sha> # v7.0.1`.
+
+[`dependabot.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/dependabot.yml)
+opens one PR each month that moves all of the pins. It waits 7 days after a
+release before it uses that release.
+
 ## Autonomy CI image
 
 `autonomy-image.yml` builds the image that the autonomy jobs in `ci.yml`
@@ -56,8 +74,8 @@ and it gates no merge. A PR moves the digest that `ci.yml` pins
 ## Deployment releases
 
 Publication requires an explicit **Run workflow → publish** selection. After
-verification, that manual run publishes the Bazel-built ARM64 BEVO core and a
-matching server contract bundle. Generated artifacts come from the tested revision, including
+verification, that manual run publishes the Bazel-built ARM64 BEVO core, signs
+it, and publishes a matching server contract bundle. It fails if it cannot sign. Generated artifacts come from the tested revision, including
 executable-only fixes; publication is not conditional on a schema-hash change.
 The Telemetry job checks wire compatibility against the PR base, the merge
 group's parent commit in the merge queue, or the previous push revision.
@@ -69,20 +87,56 @@ only after publication, only for the configured branch, and only when that
 commit is still its head. Publication jobs serialize channel promotion. The
 server resolves discovery tags to immutable digests before using them.
 
-An operator publishes a reviewed revision using **CI → Run workflow →
-publish**, or:
+An operator publishes a reviewed revision of `main` using **CI → Run
+workflow → publish**, or:
 
 ```bash
-gh workflow run ci.yml --ref YOUR_BRANCH -f publish=true
+gh workflow run ci.yml --ref main -f publish=true
 ```
+
+The `publish` job then waits for a reviewer of the `release` environment.
+The environment accepts only `main`, so a run on another branch cannot
+publish.
 
 `TELEMETRY_DEPLOY_BRANCH` is a repository variable, defaulting to
 `main`. Only manual publication on that branch can promote the
-deployment channel. Manual publication elsewhere creates immutable releases
-without admitting them to automatic server discovery.
+deployment channel.
 GHCR uploads require `packages: write`; all verification jobs retain read-only
 permissions. Registry credentials use `GITHUB_TOKEN` and are removed after the
 job. Existing organization packages must grant this repository Actions access.
+
+The job compiles both artifacts on its own runner and does not use BuildBuddy.
+PR runs can write to the BuildBuddy cache, and a release must not take a
+binary from there.
+
+### Set up the release environment
+
+A repository admin does this once, before the first publication. If the
+environment does not exist, GitHub creates it with no rules. The first step of
+`publish` reads the rules and fails if there are no required reviewers or no
+branch rule.
+
+1. Open **Settings → Environments → New environment** and name it `release`.
+2. Select **Required reviewers** and add the `ci-owners` team.
+3. Select **Prevent self-review**. The person who starts the run then cannot
+   approve it.
+4. Clear **Allow administrators to bypass configured protection rules**.
+5. Under **Deployment branches and tags**, select **Selected branches and
+   tags**, and add the branch `main`. Do not select **Protected branches
+   only**. It reads branch protection rules, and this repo uses rulesets.
+6. Put each secret that only a release needs in this environment, not in the
+   repository secrets.
+
+The environment protects the job, not the packages. A person with write
+access can push a branch whose `ci.yml` has no `environment: release`, start
+that workflow, and write to the packages with its `GITHUB_TOKEN`. Two things
+stop that:
+
+- The [release signature](../apps/BEVO/updater/README.md#signed-releases) that
+  the car checks. Its key is the secret `BEVO_RELEASE_SIGNING_KEY` of this
+  environment. GitHub gives that secret only to an approved run from `main`.
+- Read access for this repository on the GHCR packages `bevo-core` and
+  `telemetry-release`, with a write token as a secret of this environment.
 
 Publication does not deploy server software or migrate a database. The
 [server catalog](../apps/telemetry/schema_registry/README.md) caches verified
@@ -103,6 +157,7 @@ The native BEVO and gateway checks each use a fresh stack. The other Docker
 tests run sequentially. Each selected run executes the service-backed tests.
 Authenticated GHCR downloads and release publication remain manual.
 
-The additional deployment integration suite requires the configured server
-secrets. Missing secrets fail trusted runs. Forks and Dependabot skip only
-that suite after the secret-free checks complete.
+The Telemetry job also runs the deployment integration suite against a
+Docker Compose stack. The job makes new database passwords for each run and
+deletes the stack at the end. So the suite reads no repository secret, and
+fork and Dependabot PRs run it too.

@@ -193,6 +193,7 @@ nav:
           - Ingest Protobuf: apps/telemetry/stack/ingest/protobuf/README.md
           - Kafka Processor Template: apps/telemetry/stack/processors/kafka_base/README.md
           - logsync: apps/telemetry/stack/logsync/README.md
+          - GitHub sign-in: apps/telemetry/stack/oauth2_proxy/README.md
   - Other:
       - Platforms: platforms/README.md
       - Toolchains: toolchains/README.md

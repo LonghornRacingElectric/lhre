@@ -29,15 +29,18 @@ export async function readSessionCache(): Promise<Record<string, unknown> | null
   }
 }
 
+async function writeJson(file: string, value: unknown): Promise<void> {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(value), "utf-8");
+  await fs.rename(tmp, file);
+}
+
 export async function writeSessionCache(payload: Record<string, unknown>): Promise<number> {
   const saved = { ...payload };
   const savedAt = Number(saved.savedAt) || Date.now();
   saved.savedAt = savedAt;
-  const file = sessionCachePath();
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(saved), "utf-8");
-  await fs.rename(tmp, file);
+  await writeJson(sessionCachePath(), saved);
   bus.emit("event", { type: "saved", session: saved } satisfies SessionCacheEvent);
   return savedAt;
 }
@@ -48,6 +51,25 @@ export async function clearSessionCache(): Promise<void> {
   await fs.rm(`${file}.tmp`, { force: true });
   bus.emit("event", { type: "cleared" } satisfies SessionCacheEvent);
 }
+
+/**
+ * The person who started the live session. Only the presence route writes it. It is not in the
+ * session cache, because every person with driveday.edit can write that. The file keeps it when the
+ * viewer restarts.
+ */
+export interface SessionStarter { session: string; login: string }
+
+const starterPath = () => path.join(path.dirname(sessionCachePath()), "starter.json");
+
+export async function readStarter(): Promise<SessionStarter | null> {
+  try {
+    return JSON.parse(await fs.readFile(starterPath(), "utf-8"));
+  } catch {
+    return null;
+  }
+}
+
+export const writeStarter = (starter: SessionStarter): Promise<void> => writeJson(starterPath(), starter);
 
 export function subscribeSessionCache(listener: (event: SessionCacheEvent) => void): () => void {
   bus.on("event", listener);
