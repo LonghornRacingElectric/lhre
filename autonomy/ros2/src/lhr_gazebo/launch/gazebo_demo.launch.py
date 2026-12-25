@@ -886,9 +886,11 @@ def _launch_setup(context: LaunchContext):
                     LaunchConfiguration('fault_duration_s'), value_type=float),
                 'fault_min_speed_mps': ParameterValue(
                     LaunchConfiguration('fault_min_speed_mps'), value_type=float),
+                'fault_min_curvature': ParameterValue(
+                    LaunchConfiguration('fault_min_curvature'), value_type=float),
                 'use_sim_time': True,
             }],
-            # The speed gate reads the plant, like the caster: an odometry
+            # Both gates read the plant, like the caster: an odometry
             # fault must not decide when it starts itself.
             remappings=[('/lhr/sim/plant_odom', caster_odom)],
             output='screen',
@@ -1213,6 +1215,8 @@ def generate_launch_description():
         DeclareLaunchArgument('fault_duration_s', default_value='0.0'),
         DeclareLaunchArgument('fault_min_speed_mps', default_value='0.0',
                               description='Also wait until the car is this fast (0 = any)'),
+        DeclareLaunchArgument('fault_min_curvature', default_value='0.0',
+                              description='Also wait for a turn this tight (1/m, 0 = any)'),
         # Safety monitor (lhr_safety). Off until #117's fault injection
         # has tuned the thresholds; defaults match the node's.
         DeclareLaunchArgument(

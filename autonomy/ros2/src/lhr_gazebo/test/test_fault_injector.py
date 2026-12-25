@@ -70,11 +70,22 @@ def test_clock_says_when_only_the_speed_holds_the_fault():
     clock = FaultClock(after_s=25.0, duration_s=0.0, min_speed_mps=7.6)
     clock.update(0.0, driving=True, speed=8.0)
     clock.update(10.0, driving=True, speed=8.0)
-    assert not clock.waiting_for_speed, 'still inside the delay'
+    assert not clock.waiting, 'still inside the delay'
     clock.update(25.0, driving=True, speed=5.3)
-    assert clock.waiting_for_speed
+    assert clock.waiting
     assert clock.update(30.0, driving=True, speed=7.6) == 'start'
-    assert not clock.waiting_for_speed
+    assert not clock.waiting
+
+
+def test_fault_waits_for_a_turn_too():
+    clock = FaultClock(after_s=25.0, duration_s=0.0, min_speed_mps=4.6, min_curvature=0.1)
+    clock.update(0.0, driving=True, speed=5.0, curvature=0.11)
+    assert clock.update(25.0, driving=True, speed=5.0, curvature=0.024) == ''  # flat side
+    assert clock.waiting
+    assert clock.update(26.0, driving=True, speed=4.5, curvature=0.11) == ''   # too slow
+    assert clock.update(27.0, driving=True, speed=5.0, curvature=math.nan) == ''
+    assert clock.update(28.0, driving=True, speed=5.0, curvature=0.1) == 'start'
+    assert not clock.waiting
 
 
 def test_timed_fault_ends_once():
@@ -99,9 +110,10 @@ def test_every_fault_names_a_real_safety_check(kind):
 
 
 @pytest.mark.parametrize('kind, expect', [
-    ('planner_kill', 'PATH_STALE'), ('lidar_blind', 'LIDAR_BLIND'), ('lidar_old', 'LIDAR_STALE')])
+    ('planner_kill', 'PATH_STALE'), ('lidar_blind', 'LIDAR_BLIND'), ('lidar_old', 'LIDAR_STALE'),
+    ('detector_kill', 'PERCEPTION_STALE'), ('fusion_kill', 'PERCEPTION_STALE')])
 def test_a_silent_failure_expects_its_own_check(kind, expect):
-    # The matrix must fail when another check stops the car later (#614).
+    # The matrix must fail when another check stops the car later (#614, #619).
     assert FAULTS[kind].expect == expect
 
 
@@ -290,12 +302,39 @@ def test_tick_holds_the_fault_until_the_plant_is_at_speed(monkeypatch):
         rclpy.shutdown()
 
 
-@pytest.mark.parametrize('speed', ['-1.0', 'nan', 'inf'])
-def test_bad_speed_gate_is_rejected(speed):
-    rclpy.init(args=['--ros-args', '-p', 'fault:=ekf_kill',
-                     '-p', f'fault_min_speed_mps:={speed}'])
+@pytest.mark.parametrize('v, yaw_rate, starts', [
+    (5.0, 0.5, True), (5.0, -0.5, True),   # a right turn is a turn too
+    (5.0, 0.49, False), (0.4, 0.4, False)])  # near standstill, the yaw rate is only noise
+def test_tick_holds_the_fault_until_the_plant_turns(monkeypatch, v, yaw_rate, starts):
+    rclpy.init(args=['--ros-args', '-p', 'fault:=cmd_nan', '-p', 'fault_after_s:=1.0',
+                     '-p', 'fault_min_curvature:=0.1'])
     try:
-        with pytest.raises(ValueError, match='fault_min_speed_mps'):
+        node = FaultInjector()
+        try:
+            now = [0.0]
+            monkeypatch.setattr(node, '_now', lambda: now[0])
+            node._status_cb(String(data='DRIVING'))
+            node._tick()
+            now[0] = 2.0
+            node._tick()
+            assert node._fault_clock.started_at is None, 'no odometry must hold the fault'
+            odom = Odometry()
+            odom.twist.twist.linear.x, odom.twist.twist.angular.z = v, yaw_rate
+            node._plant_cb(odom)
+            node._tick()
+            assert (node._fault_clock.started_at is not None) == starts
+        finally:
+            node.destroy_node()
+    finally:
+        rclpy.shutdown()
+
+
+@pytest.mark.parametrize('gate', ['fault_min_speed_mps', 'fault_min_curvature'])
+@pytest.mark.parametrize('value', ['-1.0', 'nan', 'inf'])
+def test_bad_gate_is_rejected(gate, value):
+    rclpy.init(args=['--ros-args', '-p', 'fault:=ekf_kill', '-p', f'{gate}:={value}'])
+    try:
+        with pytest.raises(ValueError, match=gate):
             FaultInjector()
     finally:
         rclpy.shutdown()
@@ -390,6 +429,7 @@ def test_topic_faults_splice_the_injector_in(monkeypatch, fault, estimator,
     assert type(params['fault_after_s']) is float
     assert params['fault_duration_s'] == 2.0
     assert params['fault_min_speed_mps'] == 0.0
+    assert params['fault_min_curvature'] == 0.0
     assert type(params['fault_min_speed_mps']) is float
 
 
@@ -404,11 +444,13 @@ def test_speed_gate_reaches_the_injector_on_the_plant_odometry(
         monkeypatch, fault, estimator, plant):
     context, nodes, remaps = _launch(
         monkeypatch, fault=fault, estimator=estimator, perception='lidar',
-        fault_min_speed_mps='8')
+        fault_min_speed_mps='8', fault_min_curvature='1')
     assert ('/lhr/sim/plant_odom', plant) in remaps['fault_injector']
     (inj,) = [n for n in nodes if n.node_executable == 'fault_injector']
     params = evaluate_parameters(context, inj._Node__parameters)[0]
     assert params['fault_min_speed_mps'] == 8.0
+    assert params['fault_min_curvature'] == 1.0
+    assert type(params['fault_min_curvature']) is float
     assert type(params['fault_min_speed_mps']) is float
 
 
@@ -436,6 +478,24 @@ def test_process_faults_find_the_launched_executable(
     assert re.search(FAULTS[fault].process, command)
 
 
+@pytest.mark.parametrize('fault, package, node_name', [
+    ('detector_kill', 'lhr_lidar_cone_detector', 'lidar_cone_detector'),
+    ('fusion_kill', 'lhr_camera_lidar_fusion', 'camera_lidar_fusion')])
+def test_perception_faults_find_the_launched_executable(monkeypatch, fault, package, node_name):
+    gate = {'perception': 'lidar', 'enable_stereo_camera': 'true',
+            'enable_camera_lidar_fusion': 'true'}
+    _, nodes, _ = _launch(monkeypatch, fault=fault, estimator='ekf', **gate)
+    commands = [f'/ws/install/{n.node_package}/lib/{n.node_package}/{n.node_executable}'
+                for n in nodes]
+    assert [c for c in commands if re.search(FAULTS[fault].process, c)] == [
+        f'/ws/install/{package}/lib/{package}/{node_name}_cpp']
+
+
+def test_no_fusion_node_means_no_fusion_fault(monkeypatch):
+    with pytest.raises(RuntimeError, match='enable_camera_lidar_fusion:=true'):
+        _launch(monkeypatch, fault='fusion_kill', estimator='ekf', perception='lidar')
+
+
 def test_unknown_fault_fails_the_launch(monkeypatch):
     with pytest.raises(RuntimeError):
         _launch(monkeypatch, fault='meteor')
@@ -446,6 +506,7 @@ def test_unknown_fault_fails_the_launch(monkeypatch):
     ('lidar_drop', 'ekf', 'sim'),     # safety_node ignores the LiDAR
     ('lidar_blind', 'ekf', 'sim'),
     ('lidar_old', 'ekf', 'sim'),
+    ('detector_kill', 'ekf', 'sim'),  # no detector to kill
     ('imu_drop', 'truth', 'lidar'),   # nothing reads the IMU, so it is not watched
     ('wheel_drop', 'truth', 'lidar'),  # no wheel speeds without the EKF
 ])

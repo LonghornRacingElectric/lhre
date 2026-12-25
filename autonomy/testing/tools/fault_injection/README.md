@@ -81,9 +81,9 @@ If you set `ROS_DOMAIN_ID`, the next row can reuse that domain after the
 previous row finishes. If a run stops early, wait for its remaining processes
 to exit before you reuse its domain.
 
-With no variables set this is the Sim v2 fault matrix: the 15 cases at 3, 5
-and 8 m/s twice each on the oval, plus clean laps on `rules_autocross` seeds 1
-to 5, 95 runs on the stack in `stack.args`, `plant:=fmu` included. A test
+With no variables set this is the Sim v2 fault matrix: 17 cases at 3, 5
+and 8 m/s and 3 corner cases at 3 and 5 m/s, twice each on the oval, plus clean laps on `rules_autocross` seeds 1
+to 5, 119 runs on the stack in `stack.args`, `plant:=fmu` included. A test
 pins that plan (`test_default_fault_plan_is_the_sim_v2_matrix` in
 `lhr_gazebo`), and `test_gate_stack_is_the_sim_v2_stack` pins the stack.
 Every run loads Orion's FMU, so it needs the artifact, BobSim at its pin and
@@ -109,7 +109,7 @@ long ends as `hung` (the gate's
 [`watch_run.py`](../gate/README.md#sim-time-not-wall-time) does this for
 both tools, and writes `bags/<id>.end.txt`). `RECORD_TOPICS` adds topics to
 every bag, each once, as the [gate runner](../gate/README.md#running) does;
-it changes no run, so the campaign still counts. The full matrix is 95 runs. The
+it changes no run, so the campaign still counts. The full matrix is 119 runs. The
 59 it had on 11/1 took 71 minutes in the Mac container. A quick check:
 
 ```bash
@@ -146,7 +146,17 @@ the 8 m/s tier now faults there, at most one lap after `AFTER`.
 |---|---|
 | 3 and 5 m/s | The whole oval is at `v_max`, so the fault fires at `AFTER` |
 | 8 m/s | The fault waits for the flat side, up to one lap (about 24 s) after `AFTER`, still inside `RUN_S` |
+| `*_corner` (3 and 5 m/s) | The fault also waits for a tight end of the oval, at most one lap after `AFTER` |
 | `geofence` (every tier) | Not an injection: the car trips where it crosses the `FENCE` radius, at whatever speed it has there (6.3 m/s on the 8 m/s tier on 11/1) |
+
+A `*_corner` case is the same fault, started in a turn of 0.1 1/m or more
+(`fault_min_curvature` on the Gazebo launch). The other cases start where the
+car is after `AFTER`: at 0.02 to 0.06 1/m in the campaigns up to 12/24. The planner, the detector and the
+fusion node have a corner case. After one of these faults, the controller
+follows the last path, and only a corner shows if that path is good enough for
+the stop ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)).
+There is no corner case above 5 m/s: the car cannot go faster in the corner, so
+the plan leaves that tier out.
 
 `AT_SPEED` sits a little above that 90% line so a fired fault always counts
 as `at_speed`, with margin below the speed the car actually settles at. The
@@ -221,14 +231,12 @@ SharePoint ([testing/README.md](../../README.md)).
     wrong. These are listed under the
     summary table, not counted in it. Rerun them, but first check a
     `no_fault` run's launch log: if `fault_injector` logged that the fault
-    waits for a speed, the car never reached the gate on that track, and
+    waits for a speed or a turn, the car never reached the gate on that track, and
     only a track or `AT_SPEED` the tier can reach fixes it, not a longer
     `RUN_S`.
 - `tripped`: the check that latched. Under its table the summary names the
-  check behind every `wrong_check` and `early_trip`. `PERCEPTION_STALE` (a
-  planner cone map that stopped advancing) has no case of its own, so it
-  only ever shows up there or as a clean lap's `false_trip`. `CLOCK_STEP` has
-  no case either: with simulated time `/clock` is the only clock, so
+  check behind every `wrong_check` and `early_trip`. `CLOCK_STEP` has
+  no case: with simulated time `/clock` is the only clock, so
   `safety_node` cannot see a step in a simulation. Its tests step the clocks
   ([lhr_safety](../../../ros2/src/lhr_safety/README.md#a-step-of-the-system-clock)).
   Clouds of one packet and a missing geofence have no case: the unit tests of
@@ -272,6 +280,15 @@ SharePoint ([testing/README.md](../../README.md)).
   `mission_kill`. `commands_stop`: the last speed command that is not 0 comes
   at most 0.3 s after the trip (`last_drive_cmd_s`), and at least one command
   with speed 0 follows. After `controller_kill`, no command is correct.
+- `off_course` and `cones_hit`: the car from the fault to the end of the
+  bag, against the course and the cones of the world. The car is the body box
+  and the box of the wheels, as in the metrics of a lap
+  ([lhr_metrics](../../../ros2/src/lhr_metrics/README.md)). The scorer reads
+  `/lhr/vehicle/odom_truth`. `off_course` is
+  `True` when a part of the car crosses the cone line. `cones_hit` counts the
+  cones that it touches. Both are empty when the world is not on the computer
+  that scores the run, and such a run cannot pass. `steer_freeze` can pass off
+  the course, because nothing can steer that car.
 - `drove_m`: distance covered in `DRIVING` before the fault or trip.
 - `overrides`: settings outside the gate stack and launch defaults, which
   the criteria do not allow: the runner's `EXTRA`, then any safety timer
@@ -279,7 +296,8 @@ SharePoint ([testing/README.md](../../README.md)).
   stricter ones included. Empty for an acceptance run.
 - `passed`: a completed clean lap or a fault caught by the expected check,
   within both the trip-time and stopping budgets, with a reaction of the
-  stack, at the tested tier's speed, with no `overrides`. The 8 m/s injected tier must reach at least
+  stack, on the course and with no cone hit, at the tested tier's speed, with
+  no `overrides`. The 8 m/s injected tier must reach at least
   7.5 m/s. Geofence retains its crossing-based speed exception.
 
 The runner exits nonzero when any planned row is missing, duplicated, or
