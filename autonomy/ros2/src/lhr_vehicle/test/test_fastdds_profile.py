@@ -85,7 +85,7 @@ def test_a_start_script_gives_the_profile_to_ros2(script, monkeypatch, tmp_path)
 @pytest.fixture
 def new_domain(monkeypatch):
     """
-    Give the node a domain with no ports, so that it makes its own.
+    Give the node a domain with no ports, and return the numbers that its ports can have.
 
     A node opens a port that is there with the size that it has. The port can come from
     a node without the profile that still runs, or that somebody killed.
@@ -95,29 +95,33 @@ def new_domain(monkeypatch):
         while ports:
             domain = reserved.enter_context(domain_coordinator.domain_id())
             first = 7400 + 250 * domain  # The rule for port numbers in DDS.
-            ports = [port for port in range(first, first + 250)
+            numbers = range(first, first + 250)
+            ports = [port for port in numbers
                      if Path(f'/dev/shm/fastrtps_port{port}').exists()]
         monkeypatch.setenv('ROS_DOMAIN_ID', str(domain))
-        yield
+        yield numbers
 
 
 def wakes(pid):
-    """Count how often each thread that reads shared memory went to sleep."""
+    """Return {port: how often the thread that reads it went to sleep}."""
     count = {}
     for task in Path(f'/proc/{pid}/task').iterdir():
         # The threads have the name of their port, for example dds.shm.7000.
-        if re.match(r'dds\.shm\.\d', (task / 'comm').read_text()):
+        port = re.match(r'dds\.shm\.(\d+)', (task / 'comm').read_text())
+        if port:
             status = (task / 'status').read_text().split()
-            count[task.name] = int(status[status.index('voluntary_ctxt_switches:') + 1])
+            count[int(port[1])] = int(status[status.index('voluntary_ctxt_switches:') + 1])
     return count
 
 
 def shared_memory(pid):
-    """Return the sizes of the message segments and of the ports that a process uses."""
-    files = set(re.findall(r'/dev/shm/fastrtps_\S+', Path(f'/proc/{pid}/maps').read_text()))
-    sizes = {f: os.stat(f).st_size for f in files}
-    return ([s for f, s in sizes.items() if '_port' not in f],
-            [s for f, s in sizes.items() if '_port' in f])
+    """Return the sizes of the message segments, and {number: size} of the ports of a process."""
+    # Read the sizes from the map. A file of another node can be gone by now.
+    maps = re.findall(r'^(\w+)-(\w+) .* /dev/shm/fastrtps_(\w+)', Path(
+        f'/proc/{pid}/maps').read_text(), re.MULTILINE)
+    sizes = {name: int(end, 16) - int(start, 16) for start, end, name in maps}
+    return ([size for name, size in sizes.items() if not name.startswith('port')],
+            {int(name[4:]): size for name, size in sizes.items() if name.startswith('port')})
 
 
 def udp_sockets(pid):
@@ -142,7 +146,8 @@ def test_a_node_uses_the_profile(discovery, new_domain, tmp_path, monkeypatch):
             before, start = wakes(node.pid), time.monotonic()
             time.sleep(1.0)
             seconds = time.monotonic() - start
-            rates = [(n - before.get(t, 0)) / seconds for t, n in wakes(node.pid).items()]
+            rates = {port: (count - before.get(port, 0)) / seconds
+                     for port, count in wakes(node.pid).items()}
             segments, ports = shared_memory(node.pid)
             udp = udp_sockets(node.pid)
         finally:
@@ -151,9 +156,13 @@ def test_a_node_uses_the_profile(discovery, new_domain, tmp_path, monkeypatch):
         assert errors.read() == ''
     # The segment for the messages that the node sends. The default is 0.5 MB.
     assert max(segments) >= 32 * 1024 * 1024
+    # The node also has the first free port from 7000. All domains share those numbers, so it
+    # can be a port with the default values that another node left there. Do not check that one.
+    own = [port for port in ports if port in new_domain]
+    assert own, ports
     # A place in the queue of a port has more than 16 bytes. The default queue has 512 places.
-    assert min(ports) > 8192 * 16
+    assert min(ports[port] for port in own) > 8192 * 16
     # A reader wakes each healthy_check_timeout_ms / 3: 20 times in 1 s, and 3 times by default.
-    assert min(rates) > 10
+    assert min(rates[port] for port in own) > 10
     # Nodes on other computers use UDP.
     assert udp > 0
