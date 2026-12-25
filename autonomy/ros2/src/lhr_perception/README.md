@@ -501,7 +501,29 @@ cornered, the few ground returns that were left became false cones.
 Now the relief runs for these scans too, from z = 0. It needs fewer returns
 than the plane, because a bend has a cost.
 
-RESULTS
+Results of the C++ core with the launch settings, on synthetic Mid-360 scans of
+a drive. The car stands 5 s on ground with all its returns, and then the
+returns go down to this share:
+
+| Drive | Ground returns | False cones in the map, before | Now | Cones found in a scan, before | Now |
+| --- | --- | --- | --- | --- | --- |
+| Braking | 1 % | 52 | 0 | 92 % | 91 % |
+| Corner | 3 % | 85 | 0 | 83 % | 93 % |
+| Corner | 1 % | 104 | 0 | 71 % | 85 % |
+| Corner | Only a strip along the car | 20 | 0 | 70 % | 74 % |
+| 2 % grade | 1 % | 44 | 0 | 100 % | 88 % |
+| Standing, body tilted by 4.5° | 1 % | 80 | 0 | Each cone almost twice | 95 % |
+| Braking | None | 0 | 0 | 92 % | 70 % |
+
+The 100 % is what the same scans give on the true ground. We ran 55 different
+cases, from all the returns to none. None of them gives a false cone now. With
+10 % of the returns or more, the fit works and nothing changes.
+
+With no ground return at all, the relief takes the feet of the cones for
+ground. So a scan finds fewer cones than before. The map misses at most 5 of
+46 cones, and gets them up to 4 m later. A scan with a rejected fit
+takes 1.1 ms on `hil`, before 0.4 ms. A scan of the whole ground takes 2.1 ms
+there.
 
 A plane from the IMU was the first plan for #551. We built it, and it gave the
 same results as the relief alone. The relief alone needs no IMU, no mount of

@@ -35,6 +35,9 @@ constexpr double kNearest = 1.0;
 // rest is a wall, a person or a tree.
 constexpr double kNearHeight = 0.1;
 constexpr double kSteepest = 0.1;
+// With fewer samples, most of them are probably the feet of cones, so the ground stays flat. In
+// scans with no ground return, 30 also keeps the last cones, but gives false cones on thin ground.
+constexpr std::size_t kFewest = 20;
 
 // The cost of a bend of the ground, against the cost of a sample that is not on it. A stiffer
 // ground goes on straight where there are few ground returns, and does not go up to a lone cone.
@@ -200,7 +203,7 @@ void GroundRelief::fit(
   origin_x_ = sensor_x - kReach;
   origin_y_ = sensor_y - kReach;
   take_samples(points, heights, sensor_x, sensor_y, car_box);
-  if (samples_.empty()) {
+  if (samples_.size() < kFewest) {
     return;
   }
   // Least squares again and again. Each pass trusts a sample less if it is far from the ground
