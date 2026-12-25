@@ -102,6 +102,13 @@ def test_every_bag_records_the_moving_car(tmp_path, runner):
     assert {'/tf', '/lhr/vehicle/joint_states', '/lhr/vehicle/scene'} <= set(own)
 
 
+def test_every_gate_bag_records_the_colors_of_the_camera(tmp_path):
+    """The camera check fails without them (#619), and a stop needs the map that it judged."""
+    own = recorded('gate', tmp_path).stdout.split()
+    assert {'/lhr/perception/cones_fused', '/lhr/track/centerline/cone_map',
+            '/lhr/mission/hold_brake'} <= set(own)
+
+
 @pytest.mark.parametrize('runner', ['gate', 'faults'])
 def test_every_bag_asks_for_the_latched_scene(tmp_path, runner):
     """The scene is sent once, so the recorder asks for transient local, not by inference."""

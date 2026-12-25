@@ -47,6 +47,9 @@ A run ends `SETTLE_S` sim seconds after the mission reaches `FINISHED` or
 `EMERGENCY`, so the bag holds the stop, or at `RUN_S` sim seconds. A run
 whose lap metrics invalidates ends `SETTLE_S` sim seconds after that
 ([how a run ends](#how-a-run-ends)).
+The gate's bags also hold `/lhr/perception/cones_fused` (for the `camera`
+check, about 26 MB in a 60 s autocross), `/lhr/track/centerline/cone_map` (the
+cone map that `PERCEPTION_STALE` judges) and `/lhr/mission/hold_brake`.
 Besides what scoring reads, both runners record the planner's input and
 output (`/lhr/sensor/cones_detected`, `/lhr/perception/cones_classified`,
 `/lhr/track/centerline`) and the FMU plant's `/lhr/sim/fmu_pose_lag`, so a
@@ -361,6 +364,7 @@ Each gate run gets a pass or fail per check:
 | `health` | no node other than metrics dies or exits before teardown, no `EMERGENCY`, and the sim did not hang. The failure list names the safety check that tripped (`tripped` in `results.csv`) | launch log, bag, `end.txt` |
 | `pose_lag` | on the FMU plant, no rendered LiDAR or camera frame more than 100 ms behind its FMU pose, and none after the first matched frame that matched no FMU pose. `n/a` on another plant | bag, else launch log; `args.txt` |
 | `stuck_tilt` | on the FMU plant, `sim_fmu` counted no stuck-tilt episode: roll or pitch above 0.25 degrees held for 2 s with the car below 0.1 m/s. `n/a` on another plant | bag (`/lhr/sim/stuck_tilt`, else the body joints); `args.txt` |
+| `camera` | with camera fusion on, the camera gave a color to at least 80 % of the cones of the map (`cones_colored` of `cones_mapped`). `n/a` without fusion | bag (`/lhr/perception/cones_fused`); `args.txt` |
 
 An `invalid_lap` run fails `completes`, and a `stops` of `n/a` never counts
 as a pass. The summary's failure list begins such a run's line with the
@@ -408,6 +412,26 @@ that holds the finished car
 `ebs` in `results.csv` lists every record with its time. A campaign recorded
 before the car braked at the finish has no such message, so it fails `brake`
 when you score it again. `test_gate_brake.py` in `lhr_gazebo` pins this.
+
+### Camera
+
+The planner reads one cone map. A cone without a color from the camera gets
+its side from the LiDAR, on the same topic. So a run without a working camera
+drives the same lap, and until
+[#619](https://github.com/LonghornRacingElectric/lhre/issues/619) it passed.
+`camera_lidar_fusion` also publishes the map with only the colors of the
+camera, and the `camera` check counts the cones on it.
+
+The limit is 80 %. On four healthy laps the camera colored 92 % (acceleration,
+where the first and the last cones stay without a color), 96 % (skidpad), 99 %
+(`extreme_narrow`) and 100 % (`autocross`) of the cones. With a color range of
+0.5 m (`EXTRA=fusion_max_color_range_m:=0.5`) it colored none, and the same four
+laps passed every other check.
+
+The check does not see a camera that stops on the skidpad after the first
+lap, because by then each cone has its color. A campaign recorded before this
+check has no `/lhr/perception/cones_fused`, so it fails `camera` when you
+score it again. `test_gate_camera.py` in `lhr_gazebo` pins this.
 
 ### FMU pose lag
 
