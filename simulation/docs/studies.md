@@ -164,7 +164,7 @@ simple:
 A result is true for the car, the BobSim commit and the BobLib commit in its
 provenance. It has no status word. A pin bump or a vehicle change never fails
 CI because of a study, and does not ask for a rerun
-([ADR-045](../../docs/architecture/045-study-records.md)). Before you use a
+([ADR-048](../../docs/architecture/048-study-records.md)). Before you use a
 result, run `make stale S=<name>`. See [Check a result](#check-a-result).
 
 ### Numbers from the run
