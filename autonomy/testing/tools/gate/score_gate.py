@@ -29,6 +29,8 @@ invalidation. FMU pose lag comes from fmu_pose's per-frame records on
 /lhr/sim/fmu_pose_lag in the bag, or from its once-a-second log lines when
 an older bag lacks them; a run on another plant has none to score. sim_fmu's
 spring brake has to come on once, at the end of the run, and hold the car.
+With camera fusion on, the camera has to color the cones of the map: the
+LiDAR gives them a side too, so a run without the camera looks the same.
 Events listed in <out>/waived.txt are named in the summary, not scored.
 """
 
@@ -65,6 +67,9 @@ POSE_LAG_TOPIC = '/lhr/sim/fmu_pose_lag'
 STUCK_TILT_TOPIC = '/lhr/sim/stuck_tilt'
 # sim_fmu's record of each time its spring brake comes on or is released.
 EBS_TOPIC = '/lhr/sim/ebs'
+# The cone map with the camera's color as the namespace, or unknown_cones.
+FUSED_TOPIC = '/lhr/perception/cones_fused'
+MIN_COLORED = 0.8  # share of the cones; the camera cannot see each one
 JOINTS_TOPIC = '/lhr/vehicle/joint_states'
 POSE_LAG_LINE = re.compile(
     r'FMU pose lag sensor=(\S+) samples=(\d+) .*max_s=([\d.]+) .*unmatched=(\d+)')
@@ -81,7 +86,7 @@ OVERLAP_S = 0.5  # /lhr/metrics/lap_complete has no stamp, so its time is not ex
 ACCEL_FINISH_M = ACCEL_LENGTH_M + ACCEL_STAGING_M
 
 CHECKS = ['completes', 'nonstop', 'stops', 'brake', 'off_course', 'cones', 'cte', 'ekf',
-          'lap_time', 'health', 'pose_lag', 'stuck_tilt']
+          'lap_time', 'health', 'pose_lag', 'stuck_tilt', 'camera']
 FIELDS = (['id', 'kind', 'event', 'track_style', 'seed', 'outcome', 'lap_time_s',
            'reference_lap_s', 'baseline_lap_s', 'lap_reference', 'lap_ratio', 'max_cte',
            'off_track_count', 'cones_hit', 'max_pos_error',
@@ -91,7 +96,8 @@ FIELDS = (['id', 'kind', 'event', 'track_style', 'seed', 'outcome', 'lap_time_s'
            'finished_after_s', 'emergency', 'tripped', 'ebs', 'ebs_at_finish',
            'early_exits', 'end', 'sim_s', 'wall_s', 'max_pose_lag_s', 'pose_lag_frames',
            'pose_lag_unmatched', 'pose_lag_source', 'stuck_tilt_episodes', 'stuck_tilt_max_deg',
-           'stuck_tilt_source', 'invalid_reason'] + CHECKS + ['passed'])
+           'stuck_tilt_source', 'cones_mapped', 'cones_colored', 'camera_source',
+           'invalid_reason'] + CHECKS + ['passed'])
 AUTOCROSS_STYLES = ('autocross', 'rules_autocross', *COURSES, *SCENARIOS)
 RUN_ID = re.compile(r'^(baseline_)?(' + '|'.join(map(re.escape, (
     *AUTOCROSS_STYLES, 'acceleration', 'skidpad'))) + r')(?:_s(\d+))?(?:_r(\d+))?$')
@@ -297,18 +303,18 @@ def run_end(path):
             'wall_s': fields.get('wall_s', '')}
 
 
-def launch_plant(run_dir):
-    """Return the plant args.txt launched, the launch's own default if unnamed, or None."""
+def launch_value(run_dir, name, default):
+    """Return an argument's value in args.txt, the launch's default if unnamed, or None."""
     path = os.path.join(run_dir, 'args.txt')
     if not os.path.exists(path):
         return None
-    plant = 'gazebo'
+    value = default
     with open(path) as f:
         for line in f:
             # ros2 launch keeps the last value of a repeated argument.
-            if line.startswith('plant:='):
-                plant = line.strip().split(':=', 1)[1]
-    return plant
+            if line.startswith(f'{name}:='):
+                value = line.strip().split(':=', 1)[1]
+    return value
 
 
 def pose_lag_from_bag(records):
@@ -409,6 +415,23 @@ def finish_brake(topics, plant):
             'ebs_at_finish': at_finish}
 
 
+def camera(records, fusion):
+    """Count the cones of the map, and those that the camera gave a color at least once."""
+    if fusion == 'false':
+        return {'camera_source': 'n/a'}
+    if not records:
+        # Without args.txt it is not known if fusion was on, so that run has to fail too.
+        return {'camera_source': ''}
+    mapped, colored = set(), set()
+    for _, message in records:
+        for marker in message.markers:
+            if marker.action == marker.ADD:
+                mapped.add(marker.id)
+                if marker.ns != 'unknown_cones':
+                    colored.add(marker.id)
+    return {'cones_mapped': len(mapped), 'cones_colored': len(colored), 'camera_source': 'bag'}
+
+
 def number(value):
     try:
         return float(value)
@@ -466,10 +489,12 @@ def score(run_dir, run_id):
                     row.update(after_finish(topics, row['truth_finish_s'], world))
         except Exception as error:  # an unreadable bag fails the run, it never crashes the score
             row['invalid_reason'] = f'bag: {error}'
-    plant = launch_plant(run_dir)
+    plant = launch_value(run_dir, 'plant', 'gazebo')
     row.update(pose_lag(topics.get(POSE_LAG_TOPIC), os.path.join(run_dir, 'launch.log'), plant))
     row.update(stuck_tilt(topics, plant))
     row.update(finish_brake(topics, plant))
+    row.update(camera(topics.get(FUSED_TOPIC),
+                      launch_value(run_dir, 'enable_camera_lidar_fusion', 'false')))
     row['early_exits'] = ';'.join(early_exits(os.path.join(run_dir, 'launch.log')))
     row.update(run_end(os.path.join(run_dir, 'end.txt')))
     return row
@@ -521,6 +546,9 @@ def judge(row, baselines):
         'stuck_tilt': row.get('stuck_tilt_source', 'n/a') == 'n/a' or (
             row.get('stuck_tilt_source') in ('bag', 'joints')
             and row.get('stuck_tilt_episodes') == 0),
+        # A camera that stops on the way leaves the cones after that point without a color.
+        'camera': row.get('camera_source', 'n/a') == 'n/a' or bool(row.get('cones_mapped')) and (
+            row['cones_colored'] >= MIN_COLORED * row['cones_mapped']),
     }
     if event == 'autocross':
         lap = number(row.get('lap_time_s'))
@@ -576,8 +604,9 @@ def main(out):
              + (f', {", ".join(w.split(":")[0] for w in waived)} waived' if waived else ''),
              '',
              '| Run | Outcome | Stop after finish | Brake | Off course | Cones | Max CTE | '
-             'Max EKF error | Lap / reference | Health | Max pose lag | Stuck tilt | Pass |',
-             '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
+             'Max EKF error | Lap / reference | Health | Max pose lag | Stuck tilt | '
+             'Cones with a color | Pass |',
+             '|' + ' --- |' * 14]
     for r in gate:
         stop = ('n/a' if r['stops'] == 'n/a' else f'{r["stop_dist_m"]} m'
                 if r.get('stop_dist_m') else 'never stopped')
@@ -589,6 +618,9 @@ def main(out):
         tilt = ({'n/a': 'n/a', '': 'no data'}.get(r.get('stuck_tilt_source', 'n/a'))
                 or (f'{r["stuck_tilt_episodes"]}, {r["stuck_tilt_max_deg"]:.2f} deg'
                     if r.get('stuck_tilt_episodes') else '0'))
+        source = r.get('camera_source', 'n/a')
+        colors = (source or 'no data') if source != 'bag' else (
+            f'{r["cones_colored"]} of {r["cones_mapped"]}')
         lines.append(
             f'| {r["id"]} | {r["outcome"]} | {stop} ({r["stops"]}) | '
             f'{r.get("ebs", "n/a") or "never on"} ({r["brake"]}) | '
@@ -597,7 +629,7 @@ def main(out):
             f'{r.get("max_cte", "")} ({r["cte"]}) | '
             f'{r.get("max_pos_error", "")} ({r["ekf"]}) | {ratio} ({r["lap_time"]}) | '
             f'{r["health"]} | {lag} ({r["pose_lag"]}) | {tilt} ({r["stuck_tilt"]}) | '
-            f'{"yes" if r["passed"] else "**no**"} |')
+            f'{colors} ({r["camera"]}) | {"yes" if r["passed"] else "**no**"} |')
     # Results must not depend on this; it says how long the campaign took.
     speeds = [number(r['sim_s']) / number(r['wall_s']) for r in rows
               if number(r.get('sim_s')) and number(r.get('wall_s'))]
@@ -676,7 +708,10 @@ def main(out):
                     f'{r["stuck_tilt_episodes"]} stuck-tilt episodes, worst '
                     f'{r["stuck_tilt_max_deg"]:.2f} deg at standstill'),
                 r['stuck_tilt'] == 'FAIL' and r.get('stuck_tilt_source') == ''
-                and 'no stuck-tilt record or body joints') if x)
+                and 'no stuck-tilt record or body joints',
+                r['camera'] == 'FAIL' and (
+                    f'the camera colored {r["cones_colored"]} of {r["cones_mapped"]} cones'
+                    if r['camera_source'] else f'no {FUSED_TOPIC} in the bag')) if x)
             lines.append(f'- {r["id"]}: {lead}{", ".join(why)}' + (f' ({extra})' if extra else ''))
     summary = '\n'.join(lines) + '\n'
     with open(os.path.join(out, 'summary.md'), 'w') as f:

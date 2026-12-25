@@ -91,12 +91,15 @@ setting.
 | --- | --- | --- |
 | Completes | `lap` (autocross) or `mission_finished` (acceleration, skidpad) | None |
 | Stops after finish | Speed 0 and `FINISHED` within 30 m (autocross), 75 m (acceleration), 25 m (skidpad) of the finish, and stays stopped | None, but now on modeled brakes (#199) |
-| Off course | 0 | None |
-| Cones hit | 0 | None |
+| Stops on the way | 0 | New ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)) |
+| Brake at the finish | The spring brake comes on once, after the finish and before `FINISHED` | New ([#650](https://github.com/LonghornRacingElectric/lhre/issues/650)) |
+| Off course | 0, to the end of the stop after the finish | An autocross lap ended at the line before #619 |
+| Cones hit | 0, to the end of the stop after the finish | An autocross lap ended at the line before #619 |
 | Max cross-track error | At most 1.0 m from the reference | None. On a 3 m course a cone contact registers first, at about 0.75 m |
 | Max EKF position error | At most 0.5 m against truth | None, but now with a noisy IMU (#171) on laps up to 500 m |
 | Lap time | At most 1.5 times the reference lap | New reference, see below |
 | Health | No node exits, no `timeout` outcome, no safety trip | None |
+| Camera | It colors at least 80 % of the cones of the map | New (#619): the LiDAR gives each cone a side too, so a run without a camera looked the same |
 | FMU pose lag | Rendered sensor pose at most 100 ms behind the FMU state | New (#203): one LiDAR frame at 10 Hz |
 
 **The reference lap** is the time to drive the world's reference centerline

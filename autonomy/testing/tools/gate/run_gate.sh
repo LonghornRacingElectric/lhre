@@ -87,7 +87,8 @@ fi
 
 TOPICS="/clock /lhr/mission/status /lhr/mission/complete /lhr/metrics/lap_complete
 /lhr/vehicle/odom /lhr/vehicle/odom_truth /lhr/safety/status /lhr/sim/ebs
-/lhr/sensor/cones_detected /lhr/perception/cones_classified /lhr/track/centerline
+/lhr/sensor/cones_detected /lhr/perception/cones_fused /lhr/perception/cones_classified
+/lhr/track/centerline /lhr/track/centerline/cone_map /lhr/mission/hold_brake
 /lhr/sim/fmu_pose_lag /lhr/sim/stuck_tilt /tf /lhr/vehicle/joint_states /lhr/vehicle/scene"
 TOPICS=$(recorded_topics "$TOPICS") || exit 2
 RECORD_QOS=$(record_qos) || exit 2
