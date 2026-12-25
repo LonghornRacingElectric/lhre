@@ -49,9 +49,10 @@ rerun it from one prompt, with no questions, and reach the same answer.
    then why, then how sure you are. Keep what a reader needs to use or doubt
    the answer. The rest stays in `out/`, and a rerun makes it again.
 
-CI checks the parts that a machine can see ([tests.md](tests.md)). It cannot
-see if the question matters, if the inputs are ready, if the rule is fair, if
-the checks are strong or if the physics is right. A reviewer reads for those.
+CI checks the parts that a machine can see
+([the study gate](tests.md#the-study-gate)). It cannot see if the
+question matters, if the inputs are ready, if the rule is fair, if the checks
+are strong or if the physics is right. A reviewer reads for those.
 
 ## Can it decide?
 

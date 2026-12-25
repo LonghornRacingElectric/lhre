@@ -27,9 +27,10 @@ took about 7 s on the host. We did not time them in the container.
 - `test_ci_contract.py`: the `make` targets and the CI jobs keep the
   shape on this page. `make init` and `make bump-bobsim` keep LF and long
   paths in the nested submodules.
-- `test_study_records.py`: each committed study result names what it ran on,
-  and `make stale` compares it with the current files. A result that is
-  stale does not fail
+- `test_study_gate.py`: each folder in `studies/` passes `study_gate.py`. See
+  [The study gate](#the-study-gate).
+- `test_study_records.py`: `make stale` compares a study with the current
+  files. A stale study does not fail
   ([ADR-048](../../docs/architecture/048-study-records.md)).
 - `test_new_study.py`: `make new-study` copies the template, and the
   template fills its own record. A rerun says if the answer changed, and a
@@ -80,6 +81,25 @@ took about 7 s on the host. We did not time them in the container.
 
 The anti tests check a model against an oracle. They do not validate the
 car. See [anti-paths.md](anti-paths.md).
+
+## The study gate
+
+`tests/study_gate.py` reads only the study folder. So a BobSim, BobLib or
+vehicle change cannot make it fail. Each rule protects one part of
+[a good study](studies.md#what-a-good-study-is).
+
+| Rule | It protects | It cannot see |
+| ---- | ----------- | ------------- |
+| The record shows the question, the answer, the checks, the date and the versions. | A reader knows what the answer holds for. | If the answer is right. |
+| The record agrees with `provenance.json`, which names this study, and asks the question in `study.yml`. | Nobody types a version, or changes a question and keeps the old answer. | A number that is typed by hand, or an answer that is edited after the run. |
+| `study.yml` has a `decision` and a `rule`. | A rerun can say if the answer flipped. | If the rule is fair, or came before the run. |
+| Each entry under `assumptions`, and each other `value` in `study.yml`, has a `status` and a `source`. | No assumption without a source. | A car number under `parameters` or `sweep`, or in a `.py` file. |
+| No study imports another study. | Shared code goes to `tools/`. | Code that was copied, or loaded with `importlib` or a file path. |
+| No `TODO` stays. | A template does not merge. | |
+
+To change a rule, change `study_gate.py`, its bad example in
+`test_study_gate.py` and this table in one PR. Delete a rule that stops good
+studies.
 
 ## Coverage
 
