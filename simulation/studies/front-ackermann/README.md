@@ -7,8 +7,8 @@
 - **Checks passed:** <!-- out:readme.json#checks -->no envelope has a gap at a design radius; every lap converges; a lap on an 8 m circle takes the time of a hand calculation<!-- /out -->
 
 The Front V34 hardpoints give only the front track, one of the laws and the
-steering lock. `2027_FrontV43.shk` (SVN r11810) supersedes them, so the lock
-result does not hold for the new front.
+steering lock. `2027_FrontV43.shk` (SVN r11810) supersedes them, so check
+the lock again on the new front.
 
 The study did not run again on Front V43 or on a newer BobSim, which changed
 the corner solver and other modules that it uses
