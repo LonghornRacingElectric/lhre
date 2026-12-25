@@ -300,8 +300,8 @@ These limits stay:
 
 With an empty path, an old path or a path with no point ahead, the node sends a
 stop. Before, the speed then started again from 0 when the path came back, also if
-the car still rolled. One empty path took the car from 4.9 m/s to 1.3 m/s in a
-hairpin in Gazebo, and the lap took 2.6 s longer
+the car still rolled. On `extreme_hairpin` in Gazebo, one empty path took the car
+from 4.9 m/s to 1.3 m/s, and the lap took 2.6 s longer
 ([#617](https://github.com/LonghornRacingElectric/lhre/issues/617)).
 
 Now the first speed after the gap starts from the lower of these two:
@@ -310,7 +310,9 @@ Now the first speed after the gap starts from the lower of these two:
 - the measured speed
 
 The gap still brakes the car, because the node does not know why the path is
-missing. Only the restart is different.
+missing. Only the restart is different. In Gazebo, an empty path at the same place
+now slows the car to 4.3 m/s, and the lap takes less than 0.2 s longer than with no
+gap.
 
 - **The plan stays above this.** Corners, the end of the path, the rate limits and
   the correction for a car that is too fast apply from the first tick.
