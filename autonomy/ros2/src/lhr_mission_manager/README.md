@@ -157,15 +157,17 @@ mission completes on the crossing that ends the fourth lap of 2 right then
 the stop distance is measured from it (25 m allowed, DD.4.3), not from a
 standstill. Pursuit brakes along the exit lane and FINISHED follows below
 0.5 m/s. A lap out of order (incorrect laps, a DNF) is logged and the run
-can never complete. A reset after an emergency keeps the count, as
-acceleration keeps its start pose: the planner keeps its place on the route
-across the reset, and the count follows the car through EMERGENCY, OFF and
-READY as the route does, so after a trip mid-sequence the car drives the
-laps it has left and both finish together. A count started again would wait
-for four laps the route no longer has, and the car would stop at the end of
-the exit lane with no FINISHED. `test/test_skidpad_completion.py` covers the
-sequence, the wrong order, the layout and DRIVING preconditions, and a trip
-and reset mid-sequence against a stand-in for the planner's count. The gtest
+can never complete. The count follows the car through EMERGENCY, but a reset
+clears it: the planner drops its route on the same step to OFF, and it gives a
+new one only to a car that stands at the staging spot
+([Reset](../lhr_skidpad_planner/README.md#reset)). A run that stopped in the laps
+thus starts again from the line, with a new go. An old count would be laps ahead
+of the new route, and the mission would complete too early.
+`test/test_skidpad_completion.py` covers the
+sequence, the wrong order, the layout and DRIVING preconditions, and a new run
+after a reset in the laps against a stand-in for the planner's count.
+`test_mission_reset.py` in the planner's package runs both cores together. The
+gtest
 `test_skidpad_laps` covers the counter's laps and edges, and
 `test_cpp_skidpad.py` holds it to the Python counter in
 [`lhr_trackgen.skidpad_geometry`](../lhr_trackgen/README.md#skidpad), which

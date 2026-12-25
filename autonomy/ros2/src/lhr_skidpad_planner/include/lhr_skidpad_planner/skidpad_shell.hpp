@@ -40,6 +40,7 @@ public:
     const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock = nullptr);
 
   void on_odometry(const nav_msgs::msg::Odometry::ConstSharedPtr & message);
+  void on_mission(const std_msgs::msg::String::ConstSharedPtr & status);
   void on_cones(const visualization_msgs::msg::MarkerArray::ConstSharedPtr & message);
   void on_colors(const visualization_msgs::msg::MarkerArray::ConstSharedPtr & message);
   Tick tick();

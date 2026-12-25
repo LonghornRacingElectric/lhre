@@ -57,21 +57,30 @@ RadialResidual layout_residual(const Pose & pose, Point point, std::size_t ring)
 // The signed distance to the nearest ring, and the index of that ring.
 RingMatch nearest_ring(const Pose & pose, Point point);
 
-// Fit the rules layout to cone positions. The car stages at a known spot (DD.4.3), so
-// the layout is known before any cone is seen, to within how well the car was staged.
-// The fit only corrects that error. It gives each cone to the nearest of the four
-// rings, solves for the rigid layout pose, drops the cones that do not fit and solves
-// again until the assignment is steady.
+// Fit the rules layout to cone positions, from a layout that is almost correct. The fit gives
+// each cone to the nearest of the four rings, solves for the rigid layout pose, drops the
+// cones that do not fit and solves again until the assignment is steady.
 //
 // Color has no part in the fit. A LiDAR side label means nothing on a circle, and from
 // staging the camera sees too few cones for its colors to be a condition. The camera
 // colors are a separate check, color_check().
 //
-// The result stays within fit_max_offset_m and fit_max_heading_deg of `prior`. The
-// solve begins at `start`, or at `prior` without one.
+// The result stays within fit_max_offset_m and fit_max_heading_deg of `prior`.
 std::optional<LayoutFit> fit_layout(
-  std::span<const Point> points, const Pose & prior, const FitConfig & limits,
-  std::optional<Pose> start = std::nullopt);
+  std::span<const Point> points, const Pose & prior, const FitConfig & limits);
+
+// Find the rules layout in front of a parked car. The car stages at a known spot (DD.4.3), so
+// the layout is `ahead` meters in front of it, to within how well the car was staged.
+//
+// The layout is far from the car, so a small error of the car's heading moves the expected
+// layout far to the side: 0.3 m for each degree. One fit from there can stop at a wrong
+// layout or at none. So this function fits from many headings, up to twice
+// fit_max_heading_deg to each side, and takes the layout that holds the most cones.
+//
+// It does not compare the result with the limits of the staging. The caller does that at the
+// car, where a heading error moves nothing.
+std::optional<LayoutFit> find_layout(
+  std::span<const Point> points, const Pose & car, double ahead, const FitConfig & limits);
 
 // Count the camera colors that agree and disagree with the fitted rings. Only a cone
 // within inlier_distance of a ring counts, because an orange lane cone has no ring color.
