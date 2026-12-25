@@ -89,7 +89,7 @@ final class ScreenshotTests: AppTestCase {
         expectState("Stopped")
         try shot("13_stop-received")
         bevo.change { $0.mission = .finished }
-        expect(detail, "Restart the mission software first.")
+        expect(detail, "Reset Orion and select its mission first.")
         XCTAssertFalse(arm.exists)
         try shot("13_stopped-after-the-run")
         bevo.change { $0.mission = .unknown; $0.relay = .unknown }

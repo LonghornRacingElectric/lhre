@@ -482,8 +482,8 @@ struct ScreenTests {
 
     // MARK: - What the operator can do
 
-    /// The mission manager never leaves FINISHED, also not after a Stop. BEVO accepts an Arm
-    /// there, but the car could never start.
+    /// The mission manager leaves FINISHED only after a reset, or for EMERGENCY when the Stop
+    /// reaches it. BEVO accepts an Arm in FINISHED, but the car could not start.
     @Test func aFinishedRunOffersNoArm() {
         pair.go()
         pair.bevo.mission = .finished
@@ -495,7 +495,7 @@ struct ScreenTests {
         #expect(pair.phone.canArm(at: pair.now), "BEVO accepts it")
         #expect(pair.screen().title == "Stopped" && pair.screen().hint == nil)
         #expect(pair.screen().note == Screen.Message("You cannot arm yet.",
-                                                     "Restart the mission software first."))
+                                                     "Reset Orion and select its mission first."))
         pair.bevo.mission = .off
         pair.run(50)
         #expect(pair.screen().action == .arm(epoch: pair.bevo.epoch))
@@ -637,7 +637,7 @@ struct ScreenTests {
         #expect(screen.note?.title == note && screen.holdsCar)
         #expect(mission != .finished
                 || screen.note?.detail == "Orion can still move until you do. "
-                + "Restart the mission software before the next run.")
+                + "It needs a reset before the next run.")
     }
 
     @Test func anEmergencyIsNeverArmedOrDriving() {
