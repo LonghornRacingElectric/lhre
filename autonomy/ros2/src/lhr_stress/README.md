@@ -59,9 +59,9 @@ autonomy/ros2/src/lhr_stress/scripts/compare_refs.sh main my-branch 0-1999 14
 
 This takes two git refs, the seeds and the number of processes. It builds each
 ref once in the CI image and runs the same cases on both. Then it prints how
-many runs got better and worse, with their seeds. The harness always comes from
-your clone, so the refs do not need to have it. The seeds can also be a file
-with one seed on each line.
+many runs got better and worse, for each fault and with their seeds. The
+harness always comes from your clone, so the refs do not need to have it. The
+seeds can also be a file with one seed on each line.
 
 The work can be on another computer. That computer needs Docker, or a shell
 that is already in the CI image:

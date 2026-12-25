@@ -4,7 +4,7 @@ import copy
 import json
 from statistics import median
 
-from lhr_stress.faults import describe, size_of, smaller, without
+from lhr_stress.faults import ALL, describe, size_of, smaller, without
 
 # Outcomes, the worst first. The first six are a car that is not under control.
 OUTCOMES = ('crash', 'left_course', 'wrong_way', 'no_finish', 'early_finish', 'late_stop',
@@ -147,6 +147,17 @@ def compare(base, new):
             rows.append((title, *(
                 value if key == 'hits' else f'{value / len(both):.3f}' for value in sums)))
         out += [table(rows), '']
+    rows = [('fault', 'runs', 'ok in base', 'ok in new', 'better', 'worse')]
+    changed = [set().union(*changes.values()) for changes in (better, worse)]
+    for name in ('', *ALL):
+        found = [pair for pair in pairs
+                 if (name in pair[0]['faults'] if name else not pair[0]['faults'])]
+        if found:
+            rows.append((name or 'none', len(found), *(
+                f'{100 * sum(pair[k]["outcome"] == "ok" for pair in found) / len(found):.1f} %'
+                for k in (0, 1)), *(
+                sum(pair[0]['seed'] in seeds for pair in found) for seeds in changed)))
+    out += [table(rows), '']
     for title, changes in (('Better', better), ('Worse', worse)):
         rows = [(title, 'runs', 'seeds')]
         for (before, after), seeds in sorted(changes.items(), key=lambda item: -len(item[1])):

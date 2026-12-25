@@ -55,12 +55,15 @@ def test_pick_limits_each_kind_of_failure():
 
 
 def test_the_comparison_finds_better_and_worse_seeds():
-    base = [_result(1, 'left_course'), _result(2, 'ok'), _result(3, 'ok'), _result(4, 'ok'),
-            _result(5, 'stopped')]
+    bias = {'gyro_bias': {'size': 0.01}}
+    base = [_result(1, 'left_course', faults=bias), _result(2, 'ok'),
+            _result(3, 'ok', faults=bias), _result(4, 'ok'), _result(5, 'stopped')]
     new = [_result(1, 'ok'), _result(2, 'stopped'), _result(3, 'ok'),
            _result(4, 'ok', last_pose=['0x1p+0']), _result(6, 'crash')]
     text = report.compare(base, new)
     assert text.startswith('4 seeds: 1 better, 1 worse, 1 with the same outcome')
+    assert '| none | 2 | 100.0 % | 50.0 % | 0 | 1 |' in text
+    assert '| gyro_bias | 2 | 50.0 % | 100.0 % | 1 | 0 |' in text
     assert '| left_course -> ok | 1 | 1 |' in text.split('| Worse')[0]
     assert '| ok -> stopped | 1 | 2 |' in text.split('| Worse')[1]
     assert 'crash' not in text
@@ -69,7 +72,7 @@ def test_the_comparison_finds_better_and_worse_seeds():
 def test_equal_files_have_no_better_and_no_worse_table():
     text = report.compare([_result(1, 'ok')], [_result(1, 'ok')])
     assert text.startswith('1 seeds: 0 better, 0 worse, 0 with the same outcome')
-    assert 'Better' not in text and 'Worse' not in text
+    assert '| Better' not in text and '| Worse' not in text
 
 
 def test_a_file_that_stopped_early_still_gives_its_results(tmp_path):
