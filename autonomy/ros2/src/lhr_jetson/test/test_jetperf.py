@@ -387,11 +387,13 @@ def test_a_signal_while_the_hold_is_taken_cancels_the_command(jet, monkeypatch, 
 
 
 # The command signals jetperf (its parent) and records which signal reached
-# it first: exit 5 for SIGINT, 6 for SIGTERM. Python runs pending handlers
-# lowest number first, so a forwarded SIGINT wins even if SIGTERM lands with
-# it. The first handler ignores both from then on: a SIGTERM forwarded a
-# moment later would otherwise land after Python dropped its handlers on the
-# way out and kill the command (exit 143), which failed CI once.
+# it first: exit 5 for SIGINT, 6 for SIGTERM. The first handler ignores both
+# from then on: a second signal would otherwise land after Python dropped its
+# handlers on the way out and kill the command (exit 143), which failed CI once.
+# The pause keeps the signals apart. test_car_launch.py leaves threads in this
+# process, and Linux gives a signal to one of them while another signal waits
+# for the main thread. The main thread then does not wake up, and the handler
+# ran only when the command ended by itself after 30 s (exit 0).
 SIGNAL_PARENT = textwrap.dedent("""
     import os, signal, sys, time
     def first(code):
@@ -404,6 +406,7 @@ SIGNAL_PARENT = textwrap.dedent("""
     signal.signal(signal.SIGTERM, first(6))
     for name in sys.argv[1:]:
         os.kill(os.getppid(), getattr(signal, name))
+        time.sleep(0.5)
     time.sleep(30)
 """)
 

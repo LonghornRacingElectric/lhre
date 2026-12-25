@@ -50,6 +50,10 @@ static_assert(kSteerSpeedFactor * kSteerSpeedFactor < kSteerLatFactor);
 // The car must stand still for the first 3 s of DRIVING (DD.3.2.3 of the 2027
 // supplement). It is a constant and not a parameter, because it is a rule.
 constexpr std::int64_t kStartHoldNs = 3'000'000'000;
+// A mission state that is older than this comes from a dead mission manager. The
+// state comes at 10 Hz, and safety_node stops the car after 0.5 s without one. This
+// is a little longer, so safety_node is first.
+constexpr std::int64_t kMissionTimeoutNs = 600'000'000;
 
 // The modulo for a positive divisor that is never negative, as Python's %.
 std::int64_t python_mod(std::int64_t value, std::int64_t divisor)
@@ -432,9 +436,11 @@ void PursuitCore::odom(
   have_odom_ = true;
 }
 
-void PursuitCore::mission_status(std::string_view status) noexcept
+void PursuitCore::mission_status(
+  std::string_view status, std::optional<std::int64_t> stamp_ns) noexcept
 {
   have_status_ = !status.empty();
+  status_stamp_ns_ = have_status_ ? stamp_ns : std::nullopt;
   driving_ = status == "DRIVING";
   if (!driving_) {
     driving_since_ns_.reset();
@@ -467,7 +473,7 @@ PursuitCommand PursuitCore::stop() noexcept
   return {0.0, last_steering_, std::nullopt};
 }
 
-PursuitCommand PursuitCore::stop_without_path() noexcept
+PursuitCommand PursuitCore::stop_in_gap() noexcept
 {
   // Count from the last command of a plan and not from rolling_speed_. While
   // the car brakes with more than max_decel, rolling_speed_ is above the command.
@@ -628,12 +634,19 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
   if (start_hold(stamp_ns)) {
     return stop();
   }
+  if (status_stamp_ns_) {
+    // If the clock jumps back, the time limit starts again.
+    status_stamp_ns_ = std::min(*status_stamp_ns_, stamp_ns);
+    if (stamp_ns - *status_stamp_ns_ > kMissionTimeoutNs) {
+      return stop_in_gap();
+    }
+  }
   // The mission stays DRIVING past the finish, so completion is what brakes.
   const bool braking = complete_;
 
   if (path_.empty() || !have_odom_) {
     if (braking || !c.closed_path) {
-      return stop_without_path();
+      return stop_in_gap();
     }
     return std::nullopt;
   }
@@ -641,7 +654,7 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
     const double age = static_cast<double>(stamp_ns - path_stamp_ns_) * 1e-9;
     // A path from the future says nothing about its age, so it counts as old.
     if (age > c.path_timeout_sec || age < 0.0) {
-      return stop_without_path();
+      return stop_in_gap();
     }
   }
   // The stops above do not read the pose, the path points or the speed. From
@@ -658,7 +671,7 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
   const auto goal = lookahead_from(path_, closest, x_, y_, yaw_, lookahead_, c.closed_path);
   if (!goal) {
     if (braking || !c.closed_path) {
-      return stop_without_path();
+      return stop_in_gap();
     }
     return std::nullopt;
   }

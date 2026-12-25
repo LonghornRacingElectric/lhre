@@ -327,6 +327,7 @@ It reads what the stack publishes, and the reason goes on the report:
 | `safety_latch` | `true` on `/lhr/mission/emergency` | `safety_node` maps a latched fault onto the loop |
 | `mission_emergency` | `EMERGENCY` on `/lhr/mission/status` | The emergency state is the EBS state |
 | `heartbeat_lost` | No `/lhr/safety/heartbeat` for `ebs_heartbeat_timeout_s` | The watchdog catches a dead or hung `safety_node` |
+| `mission_finished` | `true` on `/lhr/mission/hold_brake` | A finished car stands still, and the EBS must hold it (DO.1.1.1) |
 
 A lost heartbeat brakes with everything the car has, the spring brake
 included. That is the intended design (Gray, 11/29), not a stand-in. The
@@ -347,7 +348,16 @@ the same watchdog
 ([heartbeat stop](../lhr_gazebo/README.md#heartbeat-stop),
 [#290](https://github.com/LonghornRacingElectric/lhre/issues/290)). The
 watchdog arms on the first heartbeat. Without `safety:=true`, only an
-`EMERGENCY` status fires the EBS, and nothing does in normal running.
+`EMERGENCY` status or a finished run fires the EBS.
+
+A clean run fires the EBS one time, with the reason `mission_finished`, after
+the car stops at the end. The request counts only in `DRIVING` and `FINISHED`.
+With speed 0 as the only command, the pedal fades to zero near standstill, and
+the stopped car rolled up to 1.0 m in 30 s. With the EBS on, the pedal holds the
+car. If an emergency then ends `FINISHED`, the EBS stays on and the reason stays
+`mission_finished`, because the plant reports the first reason. The
+[gate](../../../testing/tools/gate/README.md) fails a clean run without this
+record, and a run with any other record.
 
 The loop stays open until `mission_manager` goes to `OFF`: from `EMERGENCY`
 on a reset, or from `READY` when the heartbeat stops there. A lost heartbeat
@@ -593,7 +603,7 @@ CI runs interface/error/provenance tests without building a large native FMU.
 `test_brakes.py` drives the real pedal mapping against a point mass that
 obeys only the FMU's pedal contract, and the real ROS node with an injected
 plant. It covers the regen cap, the EBS reaction and floor, each trigger,
-the reset, and a clean run that never fires the EBS.
+the reset, and a clean run that fires the EBS only at the finish.
 The native test skips unless `LHR_TEST_FMU` is set; if set, a missing or stale
 artifact fails. It covers waiting, launch, both steering directions, stopping and
 relaunch. It also checks that compiled aero references and front brake bias match our

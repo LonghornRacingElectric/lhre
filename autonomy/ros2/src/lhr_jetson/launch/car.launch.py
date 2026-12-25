@@ -45,6 +45,8 @@ NO_SOURCE = {
 NO_READER = {
     '/lhr/vehicle/cmd': 'vehicle_interface (#429)',
     '/lhr/safety/heartbeat': 'vehicle_interface (#429). The car must brake when this stops',
+    '/lhr/mission/hold_brake':
+        'vehicle_interface (#429). It must open the shutdown circuit, which holds a finished car',
 }
 
 

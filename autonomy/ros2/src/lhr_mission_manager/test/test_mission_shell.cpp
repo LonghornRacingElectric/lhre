@@ -419,8 +419,8 @@ TEST_F(MissionShellTest, HandlersReachTheCoreAndTheTickDecides)
   shell.on_odom(odom(1.0, 2.0, 0.5, 0.0));
   EXPECT_EQ(shell.tick().state, State::DRIVING);
 
-  // A lap round a 15 m circle from that pose, then a stop: complete, then
-  // FINISHED.
+  // A lap round a 15 m circle from that pose, then a stop: complete, then the
+  // emergency brake. FINISHED needs time, which the test on topics gives.
   double a = 0.0;
   for (; !tick.complete && a < 4.0 * std::numbers::pi; a += 0.02) {
     shell.on_odom(lap_pose(a, 5.0));
@@ -432,8 +432,8 @@ TEST_F(MissionShellTest, HandlersReachTheCoreAndTheTickDecides)
   EXPECT_EQ(tick.state, State::DRIVING);
   shell.on_odom(odom(1.0, 2.0, 0.5, 0.0));
   tick = shell.tick();
-  EXPECT_EQ(tick.state, State::FINISHED);
-  EXPECT_EQ(tick.state_num, 3.0);
+  EXPECT_EQ(tick.state, State::DRIVING);
+  EXPECT_FALSE(tick.hold_brake);
 }
 
 // How often a captured log says that the odometry was not finite.
@@ -634,14 +634,17 @@ constexpr char kPrefix[] = "/mission_shell_test";
 
 std::string topic(const char * name) { return std::string(kPrefix) + name; }
 
-// What the node publishes at one tick: the status, the completion and the plot number.
-using Output = std::tuple<std::string, bool, float>;
-const Output kOff{"OFF", false, 0.0F};
-const Output kReady{"READY", false, 1.0F};
-const Output kDriving{"DRIVING", false, 2.0F};
-const Output kBraking{"DRIVING", true, 2.0F};
-const Output kFinished{"FINISHED", true, 3.0F};
-const Output kEmergency{"EMERGENCY", false, 4.0F};
+// What the node publishes at one tick: the status, the completion, the brake request and the
+// plot number.
+using Output = std::tuple<std::string, bool, bool, float>;
+const Output kOff{"OFF", false, false, 0.0F};
+const Output kReady{"READY", false, false, 1.0F};
+const Output kDriving{"DRIVING", false, false, 2.0F};
+const Output kBraking{"DRIVING", true, false, 2.0F};
+const Output kHolding{"DRIVING", true, true, 2.0F};
+const Output kFinished{"FINISHED", true, true, 3.0F};
+const Output kFinishedThenEmergency{"EMERGENCY", true, true, 4.0F};
+const Output kEmergency{"EMERGENCY", false, false, 4.0F};
 
 // The real node and a peer on its topics, on sim time. Both use intra-process messages, so
 // spin_all() delivers everything without a wait for DDS discovery.
@@ -669,6 +672,9 @@ public:
     complete_sub_ = peer_->create_subscription<std_msgs::msg::Bool>(
       topic("/lhr/mission/complete"), 10,
       [this](const std_msgs::msg::Bool & msg) { complete_.push_back(msg); });
+    hold_brake_sub_ = peer_->create_subscription<std_msgs::msg::Bool>(
+      topic("/lhr/mission/hold_brake"), 10,
+      [this](const std_msgs::msg::Bool & msg) { hold_brake_.push_back(msg); });
     state_num_sub_ = peer_->create_subscription<std_msgs::msg::Float32>(
       topic("/lhr/debug/mission_state"), 10,
       [this](const std_msgs::msg::Float32 & msg) { state_num_.push_back(msg); });
@@ -702,7 +708,7 @@ public:
       messages.clear();
       return data;
     };
-    return {only(status_), only(complete_), only(state_num_)};
+    return {only(status_), only(complete_), only(hold_brake_), only(state_num_)};
   }
 
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr go;
@@ -724,7 +730,7 @@ private:
          {"/clock", "/lhr/mission/go", "/lhr/mission/emergency", "/lhr/mission/reset",
           "/lhr/track/centerline", "/lhr/vehicle/odom", "/lhr/safety/heartbeat",
           "/lhr/skidpad/layout", "/lhr/mission/status", "/lhr/mission/complete",
-          "/lhr/debug/mission_state"}) {
+          "/lhr/mission/hold_brake", "/lhr/debug/mission_state"}) {
       args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
     }
     result.arguments(args);
@@ -737,9 +743,11 @@ private:
   rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr status_sub_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr complete_sub_;
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr hold_brake_sub_;
   rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr state_num_sub_;
   std::vector<std_msgs::msg::String> status_;
   std::vector<std_msgs::msg::Bool> complete_;
+  std::vector<std_msgs::msg::Bool> hold_brake_;
   std::vector<std_msgs::msg::Float32> state_num_;
   rclcpp::executors::SingleThreadedExecutor executor_;
 };
@@ -775,8 +783,21 @@ TEST_F(MissionShellTest, DrivesAnAutocrossLapFromTopicsOnTheSimClock)
   io.send(*io.odometry, *lap_pose(kLap + 0.75, 5.0));
   io.send(*io.odometry, *lap_pose(kLap + 0.8, 5.0));
   expect(450, kBraking);
-  io.send(*io.odometry, *lap_pose(kLap + 0.8, 0.4));
-  expect(500, kFinished);
+  io.send(*io.odometry, *lap_pose(kLap + 0.8, 0.05));
+  // The last motion was at 450 ms. The brake comes 3 s later, FINISHED 0.5 s after it.
+  for (int ms = 500; ms < 3450; ms += 50) {
+    expect(ms, kBraking);
+  }
+  for (int ms = 3450; ms < 3950; ms += 50) {
+    expect(ms, kHolding);
+  }
+  expect(3950, kFinished);
+  // The heartbeat stops with the stack, and a remote stop still counts.
+  EXPECT_EQ(io.tick(60'000), kFinished);
+  io.send(*io.emergency, *flag(true));
+  EXPECT_EQ(io.tick(60'050), kFinishedThenEmergency);
+  io.send(*io.reset, *flag(true));
+  EXPECT_EQ(io.tick(60'100), kOff);
 }
 
 TEST_F(MissionShellTest, WarnsAndDrivesOnWhenACommandTopicGetsASecondPublisher)
@@ -852,8 +873,11 @@ TEST_F(MissionShellTest, AccelerationEnds75Point3MetresAlongTheStartHeading)
   EXPECT_EQ(io.tick(500), kBraking);
   drive_to(100.0, 0.6);
   EXPECT_EQ(io.tick(600), kBraking);
-  drive_to(100.0, 0.4);
-  EXPECT_EQ(io.tick(700), kFinished);
+  drive_to(100.0, 0.05);
+  EXPECT_EQ(io.tick(700), kBraking);
+  EXPECT_EQ(io.tick(3500), kBraking);
+  EXPECT_EQ(io.tick(3600), kHolding);
+  EXPECT_EQ(io.tick(4100), kFinished);
 }
 
 TEST_F(MissionShellTest, SkidpadCompletesOnTheFourthLapInTheLatchedLayout)

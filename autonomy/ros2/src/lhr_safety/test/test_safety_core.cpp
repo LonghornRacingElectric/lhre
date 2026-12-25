@@ -145,6 +145,46 @@ TEST(SafetyCore, OnlyDrivingChecksTheConeMap)
   }
 }
 
+TEST(SafetyCore, AFinishedCarStandsForMinutesAndNothingTrips)
+{
+  // #650: the car stops hard at the finish, and then the crew stops the
+  // sensors one by one. Its emergency brake is on, so nothing here is new.
+  SafetyCore core(kCfg, 0.0);
+  double t = 0.0;
+  for (int i = 0; i < 40; ++i) {
+    t += 0.05;
+    EXPECT_FALSE(step(core, t, "DRIVING").decision.emergency);
+  }
+  Tick tick{};
+  for (int i = 0; i < 20 * 600; ++i) {
+    t += 0.05;
+    if (i < 20 * 60) {
+      core.on_mission_status(t, "FINISHED");
+    }
+    tick = core.tick(t);
+    ASSERT_FALSE(tick.decision.emergency) << t;
+  }
+  EXPECT_EQ(core.latch().tripped(), Fault::NONE);
+  // The missing streams show in the status and hold the heartbeat back.
+  EXPECT_NE(tick.live, Fault::NONE);
+  EXPECT_EQ(tick.decision.heartbeat, std::nullopt);
+}
+
+TEST(SafetyCore, ATripFromTheEndOfDrivingGoesOnInFinished)
+{
+  // The fault and the FINISHED status cross on the way. The mission manager
+  // has to hear about the trip, so the run does not end as a good one.
+  SafetyCore core(kCfg, 0.0);
+  double t = trip(core);
+  for (int i = 0; i < 100; ++i) {
+    t += 0.05;
+    const Tick tick = step(core, t, "FINISHED");
+    ASSERT_TRUE(tick.decision.emergency) << t;
+    ASSERT_EQ(tick.decision.heartbeat, std::nullopt) << t;
+  }
+  EXPECT_EQ(core.latch().tripped(), Fault::EKF_DIVERGED);
+}
+
 TEST(SafetyCore, TheGeofenceIsAnchoredWhereTheCarArms)
 {
   // Booted at the origin and moved 700 m before arming: no fence yet, so

@@ -104,7 +104,8 @@ std::vector<Note> MissionCore::on_odom(
   odom_finite_ = pose_finite && speed_finite;
   // pure_pursuit drives on the pose alone. So a car with a good pose and an
   // unknown speed can be on its way, and it must not end as a standstill.
-  if (speed_finite ? speed >= kStoppedMps : pose_finite) {
+  // With a complete mission the car only brakes, and the run has to end.
+  if (speed_finite ? speed >= kStoppedMps : pose_finite && !complete_) {
     moved_ = true;
   }
   if (speed_finite) {
@@ -238,10 +239,10 @@ Tick MissionCore::tick(std::int64_t now_ns)
       tick_emergency(notes);
       break;
     case State::FINISHED:
-      // Terminal: no automatic transitions out.
+      tick_finished(notes);
       break;
   }
-  return Tick{state_, complete_, state_number(state_), std::move(notes)};
+  return Tick{state_, complete_, hold_brake_, state_number(state_), std::move(notes)};
 }
 
 void MissionCore::tick_off(std::int64_t now_ns, std::vector<Note> & notes)
@@ -342,18 +343,49 @@ void MissionCore::tick_driving(std::int64_t now_ns, std::vector<Note> & notes)
     complete_ = true;
     notes.push_back({Note::Level::INFO, "Mission complete, braking"});
   }
-  if (complete_ && speed_known_ && current_speed_ < kStoppedMps) {
-    transition(State::FINISHED, notes);
-    return;
-  }
-  if (moved_) {
-    moved_ = false;
+  const auto since = [now_ns](std::int64_t then_ns) {
+    return static_cast<double>(now_ns - then_ns) / 1e9;
+  };
+  // With the emergency brake on, motion gives no more time: a car that the
+  // brake does not hold must not stay in DRIVING.
+  if (std::exchange(moved_, false) && !hold_brake_) {
     last_motion_ns_ = now_ns;
-  } else if (static_cast<double>(now_ns - last_motion_ns_) / 1e9 >= kStandstillS) {
+  }
+  if (
+    complete_ && !hold_brake_ && speed_known_ && current_speed_ < kStoppedMps &&
+    since(last_motion_ns_) >= kFinishStillS) {
+    hold_brake_ = true;
+    // The brake gets its own 30 s to hold the car.
+    last_motion_ns_ = now_ns;
+    held_since_ns_ = now_ns;
+    notes.push_back({Note::Level::INFO, "Standing still after the finish, emergency brake on"});
+  }
+  if (hold_brake_) {
+    if (current_speed_ >= kHeldMps) {
+      held_since_ns_ = now_ns;
+    } else if (since(held_since_ns_) >= kHeldS) {
+      transition(State::FINISHED, notes);
+      return;
+    }
+  }
+  if (since(last_motion_ns_) >= kStandstillS) {
     // A path or a pose that comes back would start the car again by itself.
     // EMERGENCY holds the brakes and needs a person's reset. FINISHED would
-    // say that the mission is complete.
-    notes.push_back({Note::Level::ERROR, "No motion for 30 s in DRIVING"});
+    // say that the mission is complete and that the brake holds the car.
+    notes.push_back(
+      {Note::Level::ERROR, hold_brake_ ? "The emergency brake did not hold the car for 30 s"
+                                       : "No motion for 30 s in DRIVING"});
+    transition(State::EMERGENCY, notes);
+  }
+}
+
+void MissionCore::tick_finished(std::vector<Note> & notes)
+{
+  // Only an emergency leaves FINISHED (DO.1.1.1: a remote stop in Finished
+  // gives Emergency). A lost safety heartbeat does not: the brake already
+  // holds the car, and the crew may switch the stack off.
+  if (emergency_received_) {
+    emergency_received_ = false;
     transition(State::EMERGENCY, notes);
   }
 }
@@ -370,6 +402,7 @@ void MissionCore::tick_emergency(std::vector<Note> & notes)
     // spot, so an old count would be laps ahead of the new route.
     skidpad_laps_ = SkidpadLaps{};
     complete_ = false;
+    hold_brake_ = false;
     path_available_ = false;
     transition(State::OFF, notes);
   }

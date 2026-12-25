@@ -452,10 +452,11 @@ def test_actuator_slower_than_its_limit_trips():
 
 def test_frozen_steering_trips_one_window_after_it_shows():
     # Frozen at 0.1 rad while the command ramps away at 0.1 rad/s: the gap
-    # passes the tolerance at 0.35 s, then the window runs.
+    # passes the tolerance at 0.35 s. It counts when the actuator had its time to
+    # follow, and then the window runs.
     m = SafetyMonitor(CFG, now=0.0)
     trip = _steer_run(m, lambda t: 0.1 + 0.1 * t, lambda t: 0.1, 3.0)
-    visible = CFG.steer_angle_tol_rad / 0.1
+    visible = CFG.steer_angle_tol_rad / 0.1 + CFG.steer_lag_s
     assert trip == pytest.approx(visible + CFG.steer_angle_window_s, abs=0.05)
 
 
@@ -943,15 +944,16 @@ def test_a_cloud_far_from_its_stamp_is_not_fresh(delay, fresh):
         assert faults[3:] == [Fault.LIDAR_STALE] * 2
 
 
-NOT_NEGATIVE = ('max_position_std_m', 'steer_angle_tol_rad', 'steer_angle_window_s',
-                'steer_min_speed_mps', 'steer_yaw_rate_tol', 'steer_rel_tol', 'steer_window_s')
+NOT_NEGATIVE = ('max_position_std_m', 'steer_lag_s', 'steer_angle_tol_rad',
+                'steer_angle_window_s', 'steer_min_speed_mps', 'steer_yaw_rate_tol',
+                'steer_rel_tol', 'steer_window_s')
 NO_LIMIT_IS_INFINITE = ('max_steer_rate_rad_s', 'max_steer_rad')
 LIMITS = tuple(name for name in vars(SafetyConfig)
                if not name.startswith('_') and isinstance(getattr(CFG, name), float))
 
 
 def test_the_limits_below_are_all_the_limits():
-    assert len(LIMITS) == 22
+    assert len(LIMITS) == 23
     assert set(NOT_NEGATIVE + NO_LIMIT_IS_INFINITE) < set(LIMITS)
 
 
@@ -1059,7 +1061,7 @@ def test_steering_to_the_right_is_checked_like_the_left():
     assert _steer_run(m, lambda t: -0.7, lambda t: -0.55, 3.0) is None
     m = SafetyMonitor(CFG, now=0.0)
     trip = _steer_run(m, lambda t: -0.1 - 0.1 * t, lambda t: -0.1, 3.0)
-    visible = CFG.steer_angle_tol_rad / 0.1
+    visible = CFG.steer_angle_tol_rad / 0.1 + CFG.steer_lag_s
     assert trip == pytest.approx(visible + CFG.steer_angle_window_s, abs=0.05)
 
 

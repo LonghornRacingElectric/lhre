@@ -68,7 +68,8 @@ def _complete_run(car):
     """Give the go, drive the complete route and stop."""
     car.go()
     assert car.at(STAGED) == STATE_DRIVING
-    car.wait(car.drive())
+    # The emergency brake comes on after 3 s of standstill, and FINISHED after it.
+    car.wait(car.drive(), seconds=5.0)
     assert car.mission.complete and car.mission.state == STATE_FINISHED
     assert list(car.mission.skidpad_laps.laps) == ['right', 'right', 'left', 'left']
 

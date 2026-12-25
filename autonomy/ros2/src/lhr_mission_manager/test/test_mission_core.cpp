@@ -24,6 +24,10 @@ namespace
 
 constexpr double kPi = std::numbers::pi;
 constexpr std::int64_t kS = 1'000'000'000;
+constexpr std::int64_t kTick = kS / 10;
+const std::int64_t kStill = std::llround(kFinishStillS * kS);
+const std::int64_t kHeld = std::llround(kHeldS * kS);
+const std::int64_t kStand = std::llround(kStandstillS * kS);
 
 MissionCore make(std::string mission = "autocross", double ready_hold_sec = 0.0)
 {
@@ -65,9 +69,20 @@ std::vector<Note> autocross(
   return notes;
 }
 
-std::vector<std::pair<Note::Level, std::string>> texts(const std::vector<Note> & notes)
+// Ticks at 10 Hz with no new odometry until DRIVING ends. Returns the time.
+std::int64_t wait_for_the_end(MissionCore & core, std::int64_t now_ns = 0)
 {
-  std::vector<std::pair<Note::Level, std::string>> out;
+  while (core.tick(now_ns).state == State::DRIVING && now_ns < 100 * kS) {
+    now_ns += kTick;
+  }
+  return now_ns;
+}
+
+using Texts = std::vector<std::pair<Note::Level, std::string>>;
+
+Texts texts(const std::vector<Note> & notes)
+{
+  Texts out;
   for (const auto & note : notes) {
     out.emplace_back(note.level, note.text);
   }
@@ -368,11 +383,20 @@ TEST(StateMachine, AnEmergencyWinsOverAGoOrAFinishInTheSameTick)
   ready.on_go(true);
   ready.on_emergency(true);
   EXPECT_EQ(ready.tick(0).state, State::EMERGENCY);
-  MissionCore stopped = make();
-  drive(stopped);
-  autocross(stopped, 0.0);
-  stopped.on_emergency(true);
-  EXPECT_EQ(stopped.tick(0).state, State::EMERGENCY);
+  // On the tick that asks for the brake, and on the tick that would give FINISHED.
+  for (const std::int64_t due : {kStill, kStill + kHeld}) {
+    MissionCore stopped = make();
+    drive(stopped);
+    autocross(stopped, 0.0);
+    stopped.tick(0);
+    if (due > kStill) {
+      ASSERT_TRUE(stopped.tick(kStill).hold_brake);
+    }
+    stopped.on_emergency(true);
+    const Tick tick = stopped.tick(due);
+    EXPECT_EQ(tick.state, State::EMERGENCY) << due;
+    EXPECT_EQ(tick.hold_brake, due > kStill) << due;
+  }
 }
 
 TEST(StateMachine, AClockThatGoesBackHoldsReady)
@@ -456,8 +480,8 @@ TEST(MissionComplete, AccelerationBrakesAtTheFinishThenFinishesStopped)
   EXPECT_EQ(
     texts(tick.notes), (std::vector<std::pair<Note::Level, std::string>>{
                          {Note::Level::INFO, "Mission complete, braking"}}));
-  odom(mm, -2.0 + kAccelFinishM + 30.0, 0.0, 0.0, 0.2);
-  mm.tick(0);
+  odom(mm, -2.0 + kAccelFinishM + 30.0, 0.0, 0.0, 0.05);
+  EXPECT_EQ(wait_for_the_end(mm), kStill + kHeld);
   EXPECT_EQ(mm.state(), State::FINISHED);
 }
 
@@ -506,7 +530,7 @@ TEST(MissionComplete, AutocrossLapBrakesBeforeFinished)
   EXPECT_TRUE(mm.complete());
   EXPECT_EQ(mm.state(), State::DRIVING);
   odom(mm, 1.0, 0.0);
-  mm.tick(0);
+  EXPECT_EQ(wait_for_the_end(mm), kStill + kHeld);
   EXPECT_EQ(mm.state(), State::FINISHED);
 }
 
@@ -561,21 +585,28 @@ TEST(MissionComplete, EbsTestManualAndInspectionNeverDriveOrComplete)
   }
 }
 
-TEST(MissionComplete, FinishedIsTerminal)
+TEST(MissionComplete, OnlyAnEmergencyLeavesFinished)
 {
   MissionCore mm = make("autocross");
   drive(mm);
   autocross(mm, 0.0);
-  mm.tick(0);
+  const std::int64_t end = wait_for_the_end(mm);
   ASSERT_EQ(mm.state(), State::FINISHED);
-  mm.on_emergency(true);
-  mm.on_reset(true);
-  mm.on_go(true);
-  const Tick tick = mm.tick(0);
-  EXPECT_EQ(mm.state(), State::FINISHED);
-  EXPECT_TRUE(tick.complete);
-  EXPECT_EQ(tick.state_num, 3.0);
-  EXPECT_TRUE(tick.notes.empty());
+  // Ten minutes, in which the crew pushes the car, the path goes and somebody
+  // presses the wrong buttons.
+  for (std::int64_t t = end; t <= end + 600 * kS; t += kTick) {
+    mm.on_emergency(false);
+    mm.on_reset(true);
+    mm.on_go(true);
+    mm.on_centerline(t / kTick % 2 == 0 ? 0 : 1);
+    odom(mm, 14.0, 9.0, 1.2, t / kTick % 3 == 0 ? std::nan("") : 1.0);
+    const Tick tick = mm.tick(t);
+    ASSERT_EQ(tick.state, State::FINISHED) << t;
+    ASSERT_TRUE(tick.complete) << t;
+    ASSERT_TRUE(tick.hold_brake) << t;
+    ASSERT_EQ(tick.state_num, 3.0);
+    ASSERT_TRUE(tick.notes.empty());
+  }
 }
 
 TEST(MissionComplete, SpeedCountsBothComponents)
@@ -588,21 +619,12 @@ TEST(MissionComplete, SpeedCountsBothComponents)
   EXPECT_TRUE(mm.complete());
   EXPECT_EQ(mm.state(), State::DRIVING);
   mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.3, 0.3);
-  mm.tick(0);
-  EXPECT_EQ(mm.state(), State::FINISHED);
-}
-
-TEST(MissionComplete, StoppedMeansBelowHalfAMetrePerSecond)
-{
-  MissionCore mm = make("autocross");
-  drive(mm);
-  autocross(mm);
-  odom(mm, 0.0, 0.0, 0.0, kStoppedMps);
-  mm.tick(0);
-  EXPECT_EQ(mm.state(), State::DRIVING);
-  odom(mm, 0.0, 0.0, 0.0, -0.2);  // reversing slowly is stopped enough
-  mm.tick(0);
-  EXPECT_EQ(mm.state(), State::FINISHED);
+  EXPECT_TRUE(mm.tick(kStill).hold_brake);
+  // Then 0.11 m/s is no standstill, though each is 0.08.
+  mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.08, 0.08);
+  EXPECT_EQ(mm.tick(kStill + 2 * kHeld).state, State::DRIVING);
+  mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.06, 0.06);
+  EXPECT_EQ(mm.tick(kStill + 3 * kHeld).state, State::FINISHED);
 }
 
 TEST(MissionComplete, ANanSpeedNeverFinishes)
@@ -650,8 +672,8 @@ TEST(MissionComplete, ANanVelocityDoesNotHideTheFinishLine)
   EXPECT_TRUE(mm.complete());
   EXPECT_EQ(mm.state(), State::DRIVING);
   // A bad pose does not hide that the car has stopped.
-  odom(mm, nan, 0.0, 0.0, 0.2);
-  mm.tick(0);
+  odom(mm, nan, 0.0, 0.0, 0.05);
+  wait_for_the_end(mm);
   EXPECT_EQ(mm.state(), State::FINISHED);
 }
 
@@ -667,9 +689,11 @@ TEST(MissionComplete, ALowSpeedFromBeforeTheFinishDoesNotEndTheRun)
   mm.tick(0);
   EXPECT_TRUE(mm.complete());
   EXPECT_EQ(mm.state(), State::DRIVING);
-  odom(mm, 5.0, 0.0, 0.0, 0.2);
+  // The run then waits for a finite speed, and asks for no brake.
+  EXPECT_FALSE(mm.tick(2 * kStill).hold_brake);
+  odom(mm, 5.0, 0.0, 0.0, 0.05);
   odom(mm, 5.0, 0.0, 0.0, nan);
-  mm.tick(0);
+  EXPECT_EQ(wait_for_the_end(mm, 2 * kStill), 2 * kStill + kHeld);
   EXPECT_EQ(mm.state(), State::FINISHED);
 }
 
@@ -685,6 +709,219 @@ TEST(MissionComplete, AccelerationStartsFromTheFirstFinitePose)
   odom(mm, 3.0 + kAccelFinishM, 0.0, 0.0, 20.0);
   mm.tick(0);
   EXPECT_TRUE(mm.complete());
+}
+
+// ----- The emergency brake at the end of a run -----
+
+// An autocross run whose lap ended at 5 m/s, with its last motion at 0 s.
+MissionCore braking()
+{
+  MissionCore mm = make("autocross");
+  drive(mm);
+  autocross(mm);
+  const Tick tick = mm.tick(0);
+  EXPECT_TRUE(tick.complete);
+  EXPECT_FALSE(tick.hold_brake);
+  return mm;
+}
+
+TEST(FinishBrake, TheBrakeComesOnAfter3SecondsAndFinishedHalfASecondLater)
+{
+  MissionCore mm = braking();
+  odom(mm, 14.0, 9.0, 1.2, 0.0);
+  Tick tick = mm.tick(kStill - 1);
+  EXPECT_EQ(tick.state, State::DRIVING);
+  EXPECT_FALSE(tick.hold_brake);
+  tick = mm.tick(kStill);
+  // First the brake, then FINISHED (DO.1.1.1).
+  EXPECT_EQ(tick.state, State::DRIVING);
+  EXPECT_TRUE(tick.hold_brake);
+  EXPECT_TRUE(mm.hold_brake());
+  EXPECT_EQ(
+    texts(tick.notes),
+    (Texts{{Note::Level::INFO, "Standing still after the finish, emergency brake on"}}));
+  tick = mm.tick(kStill + kHeld - 1);
+  EXPECT_EQ(tick.state, State::DRIVING);
+  EXPECT_TRUE(tick.hold_brake);
+  EXPECT_TRUE(tick.notes.empty());
+  tick = mm.tick(kStill + kHeld);
+  EXPECT_EQ(tick.state, State::FINISHED);
+  EXPECT_TRUE(tick.hold_brake);
+  EXPECT_TRUE(tick.complete);
+  EXPECT_EQ(texts(tick.notes), (Texts{{Note::Level::INFO, "State: DRIVING -> FINISHED"}}));
+}
+
+TEST(FinishBrake, TheLimitIsHalfAMetrePerSecondForThreeSeconds)
+{
+  // A car on a slope can creep when the motors hold it. That is slow enough
+  // for the emergency brake, in both directions.
+  EXPECT_EQ(kStoppedMps, 0.5);
+  EXPECT_EQ(kFinishStillS, 3.0);
+  for (const double speed : {kStoppedMps, kStoppedMps - 1e-9, -(kStoppedMps - 1e-9)}) {
+    MissionCore mm = braking();
+    for (std::int64_t t = kTick; t <= kStill; t += kTick) {
+      odom(mm, 14.0, 9.0, 1.2, speed);
+      EXPECT_EQ(mm.tick(t).hold_brake, t == kStill && speed < kStoppedMps) << speed << " " << t;
+    }
+  }
+}
+
+TEST(FinishBrake, MotionInTheWaitStartsItAgain)
+{
+  // Also between two ticks: a car that jerks does not stand still.
+  MissionCore mm = braking();
+  odom(mm, 14.0, 9.0, 1.2, 0.0);
+  EXPECT_FALSE(mm.tick(kStill - kTick).hold_brake);
+  odom(mm, 14.0, 9.0, 1.2, kStoppedMps);
+  odom(mm, 14.0, 9.0, 1.2, 0.0);
+  EXPECT_FALSE(mm.tick(kStill).hold_brake);
+  EXPECT_FALSE(mm.tick(2 * kStill - 1).hold_brake);
+  EXPECT_TRUE(mm.tick(2 * kStill).hold_brake);
+}
+
+TEST(FinishBrake, FinishedNeedsAStandstillWithTheBrakeOn)
+{
+  // The brake stops a car that creeps. FINISHED waits for that.
+  EXPECT_EQ(kHeldMps, 0.1);
+  EXPECT_EQ(kHeldS, 0.5);
+  MissionCore mm = braking();
+  odom(mm, 14.0, 9.0, 1.2, 0.3);
+  ASSERT_TRUE(mm.tick(kStill).hold_brake);
+  std::int64_t t = kStill;
+  for (int i = 0; i < 20; ++i) {
+    odom(mm, 14.0, 9.0, 1.2, kHeldMps);
+    EXPECT_EQ(mm.tick(t += kTick).state, State::DRIVING);
+  }
+  // Below the limit, then at it again: the half second starts again.
+  odom(mm, 14.0, 9.0, 1.2, kHeldMps - 1e-9);
+  EXPECT_EQ(mm.tick(t + kHeld - 1).state, State::DRIVING);
+  odom(mm, 14.0, 9.0, 1.2, kHeldMps);
+  t += kHeld;
+  EXPECT_EQ(mm.tick(t).state, State::DRIVING);
+  odom(mm, 14.0, 9.0, 1.2, kHeldMps - 1e-9);
+  EXPECT_EQ(mm.tick(t + kHeld - 1).state, State::DRIVING);
+  EXPECT_EQ(mm.tick(t + kHeld).state, State::FINISHED);
+}
+
+TEST(FinishBrake, ACarThatTheBrakeDoesNotHoldEndsInEmergency)
+{
+  // A brake that does not work on a slope. Neither a slow nor a fast car may
+  // stay in DRIVING, and the circuit stays open.
+  for (const double speed : {kHeldMps, 3.0}) {
+    MissionCore mm = braking();
+    odom(mm, 14.0, 9.0, 1.2, 0.0);
+    ASSERT_TRUE(mm.tick(kStill).hold_brake);
+    for (std::int64_t t = kStill + kTick; t < kStill + kStand; t += kTick) {
+      odom(mm, 14.0, 9.0, 1.2, speed);
+      ASSERT_EQ(mm.tick(t).state, State::DRIVING) << t;
+    }
+    odom(mm, 14.0, 9.0, 1.2, speed);
+    const Tick tick = mm.tick(kStill + kStand);
+    EXPECT_EQ(tick.state, State::EMERGENCY);
+    EXPECT_TRUE(tick.hold_brake);
+    EXPECT_EQ(
+      texts(tick.notes),
+      (Texts{
+        {Note::Level::ERROR, "The emergency brake did not hold the car for 30 s"},
+        {Note::Level::INFO, "State: DRIVING -> EMERGENCY"}}));
+  }
+}
+
+TEST(FinishBrake, AStopBeforeTheFinishAsksForNoBrake)
+{
+  // The car may continue after a stop in the lap (DD.3.3.1).
+  MissionCore mm = make("autocross");
+  odom(mm, 0.0, 0.0);
+  drive(mm);
+  for (std::int64_t t = 0; t < kStand; t += kTick) {
+    odom(mm, 0.0, 0.0);
+    const Tick tick = mm.tick(t);
+    ASSERT_EQ(tick.state, State::DRIVING) << t;
+    ASSERT_FALSE(tick.hold_brake) << t;
+  }
+  const Tick tick = mm.tick(kStand);
+  EXPECT_EQ(tick.state, State::EMERGENCY);
+  EXPECT_FALSE(tick.hold_brake);
+}
+
+TEST(FinishBrake, AnUnknownSpeedAfterTheFinishEndsIn30Seconds)
+{
+  // No finite speed says that the car stands still, so this is no FINISHED.
+  // A good pose with no speed counts as motion only while the car drives.
+  const double nan = std::nan("");
+  MissionCore mm = make("autocross");
+  drive(mm);
+  autocross(mm, nan);
+  for (std::int64_t t = 0; t < kStand; t += kTick) {
+    const Tick tick = mm.tick(t);
+    ASSERT_EQ(tick.state, State::DRIVING) << t;
+    ASSERT_FALSE(tick.hold_brake) << t;
+    odom(mm, 14.0, 9.0, 1.2, nan);
+  }
+  EXPECT_EQ(mm.tick(kStand).state, State::EMERGENCY);
+}
+
+TEST(FinishBrake, AnEmergencyInFinishedKeepsTheBrakeOnUntilTheReset)
+{
+  MissionCore mm = braking();
+  odom(mm, 14.0, 9.0, 1.2, 0.0);
+  const std::int64_t end = wait_for_the_end(mm);
+  ASSERT_EQ(mm.state(), State::FINISHED);
+  mm.on_emergency(true);
+  Tick tick = mm.tick(end + kS);
+  EXPECT_EQ(tick.state, State::EMERGENCY);
+  EXPECT_TRUE(tick.hold_brake);
+  EXPECT_EQ(texts(tick.notes), (Texts{{Note::Level::INFO, "State: FINISHED -> EMERGENCY"}}));
+  // The sender repeats it. Only a reset ends EMERGENCY.
+  mm.on_emergency(true);
+  tick = mm.tick(end + 100 * kS);
+  EXPECT_EQ(tick.state, State::EMERGENCY);
+  EXPECT_TRUE(tick.hold_brake);
+  mm.on_emergency(true);
+  mm.on_reset(true);
+  tick = mm.tick(end + 101 * kS);
+  EXPECT_EQ(tick.state, State::OFF);
+  EXPECT_FALSE(tick.hold_brake);
+  EXPECT_FALSE(tick.complete);
+}
+
+TEST(FinishBrake, AResetFromFinishedDoesNotShortenTheNextEmergency)
+{
+  // A reset in FINISHED means nothing, and it must not wait for an emergency.
+  MissionCore mm = braking();
+  odom(mm, 14.0, 9.0, 1.2, 0.0);
+  const std::int64_t end = wait_for_the_end(mm);
+  mm.on_reset(true);
+  mm.on_emergency(true);
+  EXPECT_EQ(mm.tick(end + kTick).state, State::EMERGENCY);
+  EXPECT_EQ(mm.tick(end + 2 * kTick).state, State::EMERGENCY);
+}
+
+TEST(FinishBrake, TheNextRunHasItsOwnWait)
+{
+  MissionCore mm = make("acceleration");
+  odom(mm, 0.0, 0.0);
+  drive(mm);
+  odom(mm, kAccelFinishM + 5.0, 0.0);
+  std::int64_t t = wait_for_the_end(mm);
+  ASSERT_EQ(mm.state(), State::FINISHED);
+  mm.on_emergency(true);
+  mm.tick(t);
+  mm.on_reset(true);
+  ASSERT_EQ(mm.tick(t).state, State::OFF);
+  // The crew takes the car back to its start.
+  odom(mm, 0.0, 0.0);
+  mm.on_centerline(1);
+  mm.tick(t);
+  ASSERT_EQ(mm.tick(t).state, State::DRIVING);
+  EXPECT_FALSE(mm.hold_brake());
+  t += 10 * kS;
+  odom(mm, kAccelFinishM + 5.0, 0.0, 0.0, 5.0);
+  ASSERT_TRUE(mm.tick(t).complete);
+  odom(mm, kAccelFinishM + 9.0, 0.0);
+  EXPECT_FALSE(mm.tick(t + kStill - 1).hold_brake);
+  EXPECT_TRUE(mm.tick(t + kStill).hold_brake);
+  EXPECT_EQ(mm.tick(t + kStill + kHeld).state, State::FINISHED);
 }
 
 // ----- The end of the autocross lap (test_autocross_lap.cpp has its limits) -----
@@ -710,7 +947,7 @@ TEST(Autocross, ALapEndsTheRunFromOdometryAlone)
     texts(tick.notes), (std::vector<std::pair<Note::Level, std::string>>{
                          {Note::Level::INFO, "Mission complete, braking"}}));
   odom(mm, 14.0, 9.0, 1.2, 0.0);
-  tick = mm.tick(0);
+  tick = mm.tick(wait_for_the_end(mm));
   EXPECT_TRUE(tick.complete);
   EXPECT_EQ(tick.state, State::FINISHED);
 }
@@ -771,7 +1008,8 @@ TEST(Autocross, ATripAfterTheFinishDoesNotStartAnotherLap)
   EXPECT_EQ(mm.tick(0).state, State::DRIVING);
   const Tick tick = mm.tick(0);
   EXPECT_TRUE(tick.complete);
-  EXPECT_EQ(tick.state, State::FINISHED);
+  wait_for_the_end(mm);
+  EXPECT_EQ(mm.state(), State::FINISHED);
 }
 
 TEST(Autocross, APoseThatIsNotFiniteDoesNotSpoilTheLap)
@@ -1110,8 +1348,8 @@ TEST_F(Skidpad, CompletesOnTheCrossingThatEndsTheFourthLap)
   }
   EXPECT_TRUE(mission_.complete());
   EXPECT_EQ(mission_.state(), State::DRIVING);  // still moving: brake, then FINISHED
-  pose(0.0, 3.0, kPi / 2, 0.2);
-  mission_.tick(0);
+  pose(0.0, 3.0, kPi / 2, 0.05);
+  wait_for_the_end(mission_);
   EXPECT_EQ(mission_.state(), State::FINISHED);
 }
 
@@ -1245,8 +1483,8 @@ TEST_F(Skidpad, ANewRunAfterAResetNeedsAllFourLaps)
   }
   EXPECT_TRUE(route_->complete());
   EXPECT_TRUE(mission_.complete());
-  pose(0.0, 3.0, kPi / 2, 0.2);
-  mission_.tick(0);
+  pose(0.0, 3.0, kPi / 2, 0.05);
+  wait_for_the_end(mission_);
   EXPECT_EQ(mission_.state(), State::FINISHED);
 }
 

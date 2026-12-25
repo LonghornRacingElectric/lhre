@@ -24,6 +24,7 @@ ARGS = {
     'safety_max_position_std_m': 'max_position_std_m',
     'safety_max_speed_factor': 'max_speed_factor',
     'safety_geofence_radius_m': 'geofence_radius_m',
+    'safety_steer_lag_s': 'steer_lag_s',
     'safety_steer_angle_tol_rad': 'steer_angle_tol_rad',
     'safety_steer_angle_window_s': 'steer_angle_window_s',
     'safety_steer_angle_timeout_s': 'steer_angle_timeout_s',
