@@ -206,5 +206,20 @@ def test_make_study_records_argv_variant_image_and_git_policy():
     assert commands.index("tools/provenance.py") < commands.index("python studies/front-ackermann/run.py")
 
 
+def test_make_study_gives_no_boblib_commit_when_boblib_is_not_checked_out(tree):
+    shutil.copy(SIM / "Makefile", tree / "simulation/Makefile")
+    boblib = tree / "simulation/bobsim/engines/boblib"
+
+    def commands():
+        result = subprocess.run(
+            ["make", "-n", "study", "S=demo", "COMPOSE=compose"], cwd=tree / "simulation", capture_output=True, text=True, check=True
+        )
+        return result.stdout
+
+    assert f"-e BOBLIB_SHA={git(boblib, 'rev-parse', 'HEAD')} " in commands()
+    shutil.rmtree(boblib / ".git")
+    assert "-e BOBLIB_SHA= " in commands()
+
+
 def test_make_study_without_a_variant_updates_the_record():
     assert "&& python tools/readme.py studies/front-ackermann out/front-ackermann" in _dry_run("S=front-ackermann")

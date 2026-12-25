@@ -30,7 +30,7 @@ took about 7 s on the host. We did not time them in the container.
 - `test_study_records.py`: each committed study result names what it ran on,
   and `make stale` compares it with the current files. A result that is
   stale does not fail
-  ([ADR-045](../../docs/architecture/045-study-records.md)).
+  ([ADR-048](../../docs/architecture/048-study-records.md)).
 - `test_new_study.py`: `make new-study` copies the template, and the
   template fills its own record. A rerun says if the answer changed, and a
   failed check keeps the old record. The target refuses a bad name and a

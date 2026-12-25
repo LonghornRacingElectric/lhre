@@ -1,4 +1,4 @@
-# ADR-045: A study is a record of one question, and only the newest one stays
+# ADR-048: A study is a record of one question, and only the newest one stays
 
 - **Status:** Accepted; supersedes [ADR-015](015-study-layout.md)
 - **Date:** 2026-12
