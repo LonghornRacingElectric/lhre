@@ -344,6 +344,7 @@ Each gate run gets a pass or fail per check:
 |---|---|---|
 | `completes` | metrics `outcome` is `lap` (autocross) or `mission_finished` (acceleration, skidpad), and for acceleration and skidpad the truth pose crossed the finish | metrics, bag |
 | `stops` | standstill within 30 m (autocross), 75 m (acceleration) or 25 m (skidpad) of where truth crossed the finish, mission `FINISHED`, and the car never rolls above 0.5 m/s again. `n/a` when metrics' `outcome` is `invalid_lap`: the [run ended](#how-a-run-ends) soon after, so there is no stop to score | bag, metrics |
+| `brake` | on the FMU plant, `/lhr/sim/ebs` holds one record: the spring brake came on with the reason `mission_finished`, after the mission's completion and before `FINISHED`. No record, an earlier one, another reason or a release fails. `n/a` on another plant and for an `invalid_lap` | bag; `args.txt` |
 | `off_course` | `off_track_count` is 0 | metrics (#156) |
 | `cones` | `cones_hit` is 0 | metrics (#156) |
 | `cte` | `max_cte` at most 1.0 m | metrics |
@@ -383,7 +384,12 @@ modeled brakes
 ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199), [brakes](../../../ros2/src/lhr_sim_fmu/README.md#brakes)): regen-capped
 service braking and the spring-brake EBS. On `plant:=gazebo` the wheels stop outright, so stops there are optimistic.
 The bag records `/lhr/sim/ebs`, so every time the spring brake fires or is
-released, and why, is in the run; a clean run has no messages on it.
+released, and why, is in the run. A clean run has one message on it, the brake
+that holds the finished car
+([what fires the EBS](../../../ros2/src/lhr_sim_fmu/README.md#what-fires-the-ebs)).
+`ebs` in `results.csv` lists every record with its time. A campaign recorded
+before the car braked at the finish has no such message, so it fails `brake`
+when you score it again. `test_gate_brake.py` in `lhr_gazebo` pins this.
 
 ### FMU pose lag
 
