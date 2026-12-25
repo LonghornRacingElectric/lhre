@@ -533,8 +533,10 @@ up_pm2_component() {  # up_pm2_component <name> <dir> <build>
         # EXIT trap can run outside this function, so its variable is global.
         PACKAGES_DIR="$dir"
         # A second signal would stop the restore between the two folders, so
-        # this trap ignores more signals. It also completes the restore below.
-        trap 'trap "" INT TERM HUP; restore_previous_packages "$PACKAGES_DIR"' EXIT
+        # this trap ignores more signals. With `| tee`, Ctrl-C also stops tee,
+        # and then each message sends PIPE. This trap also completes the
+        # restore below.
+        trap 'trap "" INT TERM HUP PIPE; restore_previous_packages "$PACKAGES_DIR"' EXIT
         trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
         if ! build_pm2_component "$name" "$dir"; then
             restore_previous_packages "$dir"

@@ -317,6 +317,7 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
         if [[ "$*" == ci ]]; then
             rm -rf node_modules && mkdir node_modules && cp package-lock.json node_modules/packages
             mkdir -p .prisma && cp package-lock.json .prisma/clients
+            until [[ -z "${pipe_closed:-}" || -e "$pipe_closed" ]]; do sleep 0.01; done
             if [[ -n "${install_signal:-}" ]]; then
                 local install_shell=$BASHPID
                 kill -s "$install_signal" "$(ps -o ppid= -p "$install_shell" | tr -d ' ')"
@@ -406,8 +407,20 @@ FAKE_RM
             no_leftovers
         done
     done
-    unset install_signal
-    fail_step=none
+
+    # Nor does a closed pipe. With `| tee`, Ctrl-C also stops tee, so the
+    # messages of the restore have no reader. The devtool has no `set -e`, so
+    # a message that fails does not stop it.
+    install_signal=TERM fail_step=none
+    pipe_closed="$fixture/pipe closed"
+    { set +e; up_pm2_component viewer "$viewer_dir" 1 2>&1; } | {
+        sed '/Installing/q' >/dev/null
+        exec <&-
+        touch "$pipe_closed"
+    } || true
+    [[ "$(packages)" == 'next 2' && "$(clients)" == 'next 2' ]]
+    no_leftovers
+    unset install_signal pipe_closed
 
     # A stop while a good deploy deletes the old packages does not bring the
     # old Prisma clients back in the next build. No trap is set at this point,
