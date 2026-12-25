@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "lhr_cpp/test_clock.hpp"
+#include "lhr_cpp/test_parameters.hpp"
 #include "lhr_state_estimation/ekf_shell.hpp"
 #include "lhr_vehicle/vehicle.hpp"
 
@@ -465,6 +466,12 @@ TEST_F(EkfShellTest, KeepsThePoseWhenTheNodeStoodStill)
   EXPECT_NEAR(car.last_move(), 0.0, 1e-6);
   car.period();
   EXPECT_NEAR(car.last_move(), 0.25, 0.005);
+}
+
+TEST_F(EkfShellTest, NoParameterChangesWhileTheNodeRuns)
+{
+  EkfShell shell(rclcpp::NodeOptions{});
+  EXPECT_EQ(lhr_cpp::changeable_parameters(shell), std::vector<std::string>{});
 }
 
 TEST_F(EkfShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)

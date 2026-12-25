@@ -776,6 +776,10 @@ With `enable_stereo_camera:=true`, Gazebo adds static transforms from
 
 ## Parameters
 
+The C++ nodes read their parameters only at the start. They refuse a change by
+`ros2 param set` and say why. Restart the node with the new value
+([why](src/lhr_cpp/README.md#fixed-parameters)).
+
 ### lhr_trackgen (publish_cones)
 
 | Param | Default | Description |
