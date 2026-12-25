@@ -474,13 +474,17 @@ restore_previous_packages() {  # restore_previous_packages <dir>
         rm -rf "$trash"
     done
 }
+# A stop here must not leave old Prisma clients for the next build to put over
+# the new ones. So first rename both folders, then do the slow delete. .prisma
+# is first: if only node_modules is left, the next build installs again.
 delete_previous_packages() {  # delete_previous_packages <dir>
-    local folder prev trash
-    for folder in node_modules .prisma; do
-        prev="$1/.${folder#.}.prev" trash="$1/.${folder#.}.trash"
-        rm -rf "$trash"
-        if [[ -d "$prev" ]]; then mv "$prev" "$trash" && rm -rf "$trash"; fi
+    local folder
+    rm -rf "$1/.prisma.trash" "$1/.node_modules.trash"
+    for folder in prisma node_modules; do
+        [[ -d "$1/.$folder.prev" ]] || continue
+        mv "$1/.$folder.prev" "$1/.$folder.trash"
     done
+    rm -rf "$1/.prisma.trash" "$1/.node_modules.trash"
 }
 
 build_pm2_component() {  # build_pm2_component <name> <dir>
@@ -528,7 +532,9 @@ up_pm2_component() {  # up_pm2_component <name> <dir> <build>
         # Ctrl-C or a dropped SSH session also puts the old packages back. The
         # EXIT trap can run outside this function, so its variable is global.
         PACKAGES_DIR="$dir"
-        trap 'restore_previous_packages "$PACKAGES_DIR"' EXIT
+        # A second signal would stop the restore between the two folders, so
+        # this trap ignores more signals. It also completes the restore below.
+        trap 'trap "" INT TERM HUP; restore_previous_packages "$PACKAGES_DIR"' EXIT
         trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
         if ! build_pm2_component "$name" "$dir"; then
             restore_previous_packages "$dir"
