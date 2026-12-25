@@ -182,16 +182,42 @@ In each row but `mission_manager`, the mission goes to `EMERGENCY`.
   [more than 0.6 s old](../lhr_control/README.md#a-mission-status-that-is-too-old).
 - **The launch goes on without the dead node.** `pure_pursuit` still steers while the car brakes,
   and `/lhr/safety/status` still gives the reason. A dead viewer does not stop the car.
-- **`READY` does not prove that perception runs.** `safety_node` checks the cone map only in
-  `DRIVING`. After a reset with a dead `lidar_cone_detector` or `camera_lidar_fusion`, the car
-  went to `READY` with no fault. The next go ended in `EMERGENCY` after 0.1 s, and the car did not
-  move.
+- **A node that dies in `READY` ends `READY`**, with the same faults
+  ([measured](#when-a-node-dies-in-ready)).
 - **No node starts again alone.** A new `mission_manager` or `safety_node` does not know about
   the emergency. A new EKF starts at a new origin, so the map is wrong.
 
 If the launch itself ends, its nodes end too. If it gets a `SIGKILL` in a shell, its nodes run
 on, and a new launch does not see them. Stop them first. With `lhr-car.service`, systemd stops
 them.
+
+### When a node dies in READY
+
+The same test in `READY`, before a go, in 4 runs for each node (on the skidpad for
+`skidpad_planner`). The times are from the kill.
+
+| Dead node | Fault | Last heartbeat | New state |
+| --- | --- | --- | --- |
+| `ekf_node` | `ODOM_STALE` | 0.20 s to 0.22 s | `EMERGENCY` after 0.29 s to 0.30 s |
+| `lidar_cone_detector` | `PERCEPTION_STALE` | 0.90 s to 0.92 s | `EMERGENCY` after 0.98 s to 1.00 s |
+| `camera_lidar_fusion` | `PERCEPTION_STALE` | 0.91 s to 1.01 s | `EMERGENCY` after 0.99 s to 1.10 s |
+| `track_builder` | `PATH_STALE` | 0.46 s to 0.55 s | `EMERGENCY` after 0.59 s to 0.70 s |
+| `skidpad_planner` | `PATH_STALE` | 0.51 s to 0.57 s | `EMERGENCY` after 0.60 s to 0.70 s |
+| `pure_pursuit` | `CMD_STALE` | 0.21 s to 0.23 s | `EMERGENCY` after 0.29 s to 0.30 s |
+| `mission_manager` | `MISSION_STALE` | 0.46 s to 0.48 s | None. Nobody sends a state |
+| `safety_node` | None. `mission_manager` misses the heartbeat | 0 s | `OFF` after 0.29 s |
+
+Then the car got a reset and 8 goes, one each second. It did not drive in any of these runs. In
+`OFF`, the missing heartbeat keeps it there until a person starts the stack again.
+
+**On the skidpad, a dead `camera_lidar_fusion` does not stop the car**, in `READY` or later. The
+planner there uses the colors only to
+[refuse a wrong fit](../lhr_skidpad_planner/README.md#color-check), and it drives without them. In
+4 of 4 runs the car went to `DRIVING` after a go, with no fault. No status tells the crew that
+the colors stopped.
+
+After the death of `mission_manager`, a display that shows only the last state still shows `READY`.
+So a display must also look at the age of the state, or at the heartbeat.
 
 ### Start after power on
 

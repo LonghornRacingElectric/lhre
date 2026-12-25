@@ -1140,10 +1140,10 @@ TEST(SafetyMonitor, ADeadLidarIsLidarStaleNotPerceptionStale)
   EXPECT_EQ(seen->second, Fault::LIDAR_STALE);
 }
 
-TEST(SafetyMonitor, TheMapIsOnlyCheckedWhileDriving)
+TEST(SafetyMonitor, NoMapIsAFaultOnlyWhileDriving)
 {
-  // Startup, READY and after the finish: no map must not withhold the
-  // heartbeat READY waits for, and the car is not following a path.
+  // A course with no cones in view must not withhold the heartbeat READY waits
+  // for. The car then has no path, so it does not get to READY anyway.
   SafetyMonitor m(kCfg, 0.0);
   EXPECT_EQ(perceive(m, 0.0, 10.0, {.stamp = kNoMap, .driving = false}), std::nullopt);
   // DRIVING with no map ever: driving blind.
@@ -1151,6 +1151,32 @@ TEST(SafetyMonitor, TheMapIsOnlyCheckedWhileDriving)
   ASSERT_NE(seen, std::nullopt);
   EXPECT_NEAR(seen->first, 10.05, 1e-9);
   EXPECT_EQ(seen->second, Fault::PERCEPTION_STALE);
+}
+
+TEST(SafetyMonitor, AMapThatStopsIsAFaultBeforeDrivingToo)
+{
+  // #684: the detector died in front of the course. The planner still sends its
+  // path from the old map, so only the age of the map shows it.
+  SafetyMonitor m(kCfg, 0.0);
+  const Stamp frozen = [](double t) -> std::optional<double> { return std::min(t, 5.0); };
+  const Seen seen = perceive(m, 0.0, 10.0, {.stamp = frozen, .driving = false});
+  ASSERT_NE(seen, std::nullopt);
+  EXPECT_EQ(seen->second, Fault::PERCEPTION_STALE);
+  EXPECT_NEAR(seen->first, 5.0 + kCfg.perception_timeout_s + 0.05, 1e-9);
+}
+
+TEST(SafetyMonitor, AnEmptyMapEndsTheFaultOnlyBeforeDriving)
+{
+  // The detector clears its map after a reset. It is alive, and sees no cone yet.
+  for (const std::optional<double> empty : {std::optional<double>(), std::optional<double>(0.0)}) {
+    SafetyMonitor m(kCfg, 0.0);
+    const Stamp cleared = [empty](double t) { return t <= 5.0 ? std::optional<double>(t) : empty; };
+    EXPECT_EQ(perceive(m, 0.0, 10.0, {.stamp = cleared, .driving = false}), std::nullopt);
+    const Seen seen = perceive(m, 10.05, 11.0, {.stamp = cleared});
+    ASSERT_NE(seen, std::nullopt);
+    EXPECT_NEAR(seen->first, 10.05, 1e-9);
+    EXPECT_EQ(seen->second, Fault::PERCEPTION_STALE);
+  }
 }
 
 TEST(SafetyMonitor, AMapFromBeforeDrivingStillCounts)
@@ -1444,15 +1470,15 @@ TEST(SafetyMonitor, TheChecksRankInOneFixedOrder)
   m.on_lidar(10.0, 0.0, /*sees=*/false);
   expect(Fault::LIDAR_BLIND);
   m.on_lidar(10.0);
-  expect(Fault::PERCEPTION_STALE);
-  // The map check ends with DRIVING and comes back with it.
-  m.on_mission(10.0, true, false);
   expect(Fault::PATH_STALE);
+  m.on_path(10.0);
+  expect(Fault::PERCEPTION_STALE);
+  // Without a map, the map check ends with DRIVING and comes back with it.
+  m.on_mission(10.0, true, false);
+  expect(Fault::GEOFENCE);
   m.on_mission(10.0, true, true);
   expect(Fault::PERCEPTION_STALE);
   m.on_cone_map(10.0, 10.0);
-  expect(Fault::PATH_STALE);
-  m.on_path(10.0);
   expect(Fault::GEOFENCE);
   feed_odom(m, 10.0, {});
   expect(Fault::STEER_TRACKING);

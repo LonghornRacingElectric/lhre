@@ -143,6 +143,7 @@ class Watch:
                 (AckermannDriveStamped, '/lhr/vehicle/cmd', self.command)):
             self.node.create_subscription(kind, topic, seen, 100)
         self.go = self.node.create_publisher(Bool, '/lhr/mission/go', 10)
+        self.reset = self.node.create_publisher(Bool, '/lhr/mission/reset', 10)
         self.measured = self.node.create_publisher(
             JointState, '/lhr/vehicle/steering_measured', 10)
 
@@ -268,6 +269,39 @@ def test_a_second_car_stack_does_not_start(watch):
 DEAD = {'safety_node_cpp': 'NONE', 'mission_manager_cpp': 'MISSION_STALE'}
 
 
+def kill(executable, log):
+    """Kill a node of the launch. Return the time and the text that the launch printed for it."""
+    started = rf'\[{executable}-\d+\]: process started with pid \[(\d+)\]'
+    os.kill(int(re.search(started, log.read_text())[1]), signal.SIGKILL)
+    return time.monotonic(), started
+
+
+# The same for a car in READY. The planner has a path from the old map, so only the age of its
+# map shows a dead detector (#684). To measure another node, add it here.
+@pytest.mark.parametrize('executable, fault', [('lidar_cone_detector_cpp', 'PERCEPTION_STALE')])
+def test_a_car_in_ready_does_not_start_after_a_node_dies(watch, executable, fault):
+    log = watch.car('mission:=acceleration')
+    watch.fake_car()
+    watch.wait(lambda: watch.state() == 'READY', 60)
+    watch.spin(6)
+    killed, _ = kill(executable, log)
+    watch.wait(lambda: watch.state() != 'READY', 5)
+    left = watch.states[-1][0] - killed
+    print(f'{executable}: {watch.faults[-1][1]}, {watch.state()} after {left:.2f} s')
+    assert left < 2.0
+    assert (watch.faults[-1][1], watch.state()) == (fault, 'EMERGENCY')
+    # A reset does not make the car READY again, and a go does not start it.
+    watch.reset.publish(Bool(data=True))
+    watch.wait(lambda: watch.state() == 'OFF', 5)
+    for _ in range(8):
+        watch.go.publish(Bool(data=True))
+        watch.spin(1)
+    after = [state for at, state in watch.states if at > killed]
+    after = after[after.index('EMERGENCY'):]
+    assert set(after) == {'EMERGENCY', 'OFF'} and after[-1] == 'OFF'
+    assert {speed for _, speed in watch.commands} == {0.0}
+
+
 @pytest.mark.parametrize('executable', DEAD)
 def test_the_car_stops_when_a_node_dies(watch, executable):
     log = watch.car('mission:=acceleration')
@@ -279,9 +313,7 @@ def test_the_car_stops_when_a_node_dies(watch, executable):
     watch.go.publish(Bool(data=True))
     watch.wait(lambda: watch.commands[-1][1] > 1.5, 15)
 
-    started = rf'\[{executable}-\d+\]: process started with pid \[(\d+)\]'
-    os.kill(int(re.search(started, log.read_text())[1]), signal.SIGKILL)
-    killed = time.monotonic()
+    killed, started = kill(executable, log)
     watch.spin(4)
 
     heartbeat, fault, emergency, stop = (

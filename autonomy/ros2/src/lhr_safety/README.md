@@ -29,8 +29,8 @@ gap over 0.25 s ends READY (back to OFF) and DRIVING (to EMERGENCY)
 | `CMD_INVALID` | A non-finite steering command, which the Gazebo adapter would clamp to full lock | `/lhr/vehicle/cmd` |
 | `LIDAR_STALE` | No fresh cloud for `lidar_timeout_s` (only with `monitor_lidar`). A cloud is fresh when its stamp is at most 0.5 s from the clock ([below](#an-old-cloud)) | `/lhr/lidar/points` |
 | `LIDAR_BLIND` | For `lidar_timeout_s`, each fresh cloud had fewer than 1000 returns from 0.8 m to 20 m (only with `monitor_lidar`): the window is covered, or the driver sends pieces of a frame ([below](#a-lidar-that-sees-nothing)) | `/lhr/lidar/points` |
-| `PERCEPTION_STALE` | While `DRIVING`, the cone map that the planner has did not advance for `perception_timeout_s` (1.0 s) of arriving clouds (only with `monitor_perception`). The path is built from that map, so the car would drive a stale path to its end | `/lhr/track/centerline/cone_map` from the planner, `/lhr/lidar/points` |
 | `PATH_STALE` | No path for `path_timeout_s` (0.6 s): the planner died or hung, and the controller still drives its last path ([below](#a-dead-planner)) | `/lhr/track/centerline` |
+| `PERCEPTION_STALE` | The cone map that the planner has did not advance for `perception_timeout_s` (1.0 s) of arriving clouds (only with `monitor_perception`). The path is built from that map, so the car would drive a stale path to its end. A map without cones is a fault only while `DRIVING` ([below](#a-cone-map-that-stops-before-the-start)) | `/lhr/track/centerline/cone_map` from the planner, `/lhr/lidar/points` |
 | `GEOFENCE` | Further than `geofence_radius_m` from where the car armed (entered `READY`). The fence only exists while armed: a status other than `READY` or `DRIVING` drops it, and the next arming centres a new one where the car is ([#395](https://github.com/LonghornRacingElectric/lhre/issues/395)). If no pose came before the car armed, the first pose is the centre | `/lhr/vehicle/odom` |
 | `STEER_TRACKING` | The measured steering angle differs from the command by more than `steer_angle_tol_rad` for `steer_angle_window_s`, after allowing the actuator `autonomy.yml`'s rate limit and `steer_lag_s` to get there ([below](#a-steering-motor-that-is-late)); or the measured angle stops arriving, or never arrives, for `steer_angle_timeout_s`. The yaw-rate fallback below runs only with `require_steer_measurement` off | `/lhr/vehicle/cmd`, `/lhr/vehicle/steering_measured` (for the fallback, the gyro on `/lhr/imu/data` with `monitor_imu`, else `/lhr/vehicle/odom`, and the forward speed from `/lhr/vehicle/odom`) |
 
@@ -45,9 +45,10 @@ The order above is the priority when several fire at once. A step of the
 clock can cause any of the others, so it is first. A dead or
 diverged pose explains everything downstream of it, so it is reported
 first, then a dead EKF input, which explains the pose drifting, then a dead
-mission manager. None of the checks read ground truth. A topic that never arrives
-counts as stale from node startup, except the mission status, which only
-counts once a status has armed the car, and a clock that jumps backwards (a sim
+mission manager. A dead planner sends neither a path nor the stamp of its map,
+so `PATH_STALE` comes before `PERCEPTION_STALE`. None of the checks read ground
+truth. A topic that never arrives counts as stale from node startup, except the
+mission status, which only counts once a status has armed the car, and a clock that jumps backwards (a sim
 reset) counts as stale rather than as perfectly fresh.
 
 `PERCEPTION_STALE` comes from Sim v2's `odom_nan_v8_r2`: the track builder's
@@ -83,9 +84,6 @@ from the detector to the planner thus trips here.
   stops, the stamps go on, and `PATH_STALE` trips.
 - A car that stands still or sees no new cone does not trip, because the
   detector stamps a new map for each scan.
-- `READY` does not prove that perception works. A detector sends nothing before
-  it finds its first cone, so here a dead detector and an empty course look the
-  same. With a dead detector, the car trips when it starts to drive.
 
 Odometry arrives faster than the 20 Hz checks run, so a bad sample (a NaN, a
 speed spike, a step outside the fence) is held until the next check reads
@@ -115,6 +113,25 @@ the car could start again without a person when the path came back.
   simulation on a computer with too much load (before this check) had a gap of
   0.76 s in the path, while all nodes were frozen. The check trips there. The
   path was then almost as old as the controller accepts.
+
+### A cone map that stops before the start
+
+When the cone detector or the fusion node dies, the planner goes on with its old
+map and sends the same path again and again. So the path does not show the fault.
+Before [#684](https://github.com/LonghornRacingElectric/lhre/issues/684), this node
+looked at the age of the map only in `DRIVING`. The car stayed `READY` with a dead
+detector, and stopped 0.1 s after the go.
+
+- The check now runs in all mission states. In `READY` it trips. In `OFF` it holds
+  the heartbeat back, so the car does not get `READY`, also after a reset.
+- A map without cones is not a fault before `DRIVING`. After a reset, the detector
+  clears its map and sends an empty one. The car can then stand in front of a course
+  that it does not see yet. It has no path, so `mission_manager` keeps it in
+  [`OFF`](../lhr_mission_manager/README.md#no-path-in-ready).
+- The planner sends the stamp 0 for a map without cones, so this node can tell an
+  empty course from a dead detector.
+- Before the first map, this node cannot tell them apart. The car has no path then,
+  and stays in `OFF`.
 
 ### A LiDAR that sees nothing
 
@@ -555,8 +572,8 @@ and types against the node, and that the planner of each branch publishes its
 cone map stamp (`test_skidpad_launch.py` for the skidpad planner).
 `lhr_gazebo`'s `test_planner_map_age.py` runs each planner with this node on
 real topics. It stops the cone map for the planner only, then for all nodes,
-and the car must trip on `PERCEPTION_STALE` each time. When the map comes back,
-one reset must let the car drive again. `lhr_mission_manager`'s
+in `DRIVING` and in `READY`, and the car must trip on `PERCEPTION_STALE` each
+time. When the map comes back, one reset must let the car drive again. `lhr_mission_manager`'s
 `test_state_machine.py` covers the emergency and reset transitions.
 `lhr_mission_manager`'s `test_safety_settle.py` and `lhr_gazebo`'s
 `test_safety_prearm.py` cover the heartbeat wait before READY, and
