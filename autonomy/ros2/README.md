@@ -22,6 +22,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_metrics` | Cross-track error, off-track count, and lap detection (CSV output) |
 | `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence, steering and system clock checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. Runs as `safety_node_cpp`. Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
 | `lhr_gazebo` | Gazebo Harmonic physics simulation: vehicle with direct joint control, ground-truth odometry, LiDAR sensor, Foxglove viewer topics |
+| `lhr_phone_estop` | Draft message format of the phone e-stop: the reference checker for BEVO, fixed test bytes and a test sender. No ROS imports. Gazebo runs it with `phone_estop:=true`. See [its README](src/lhr_phone_estop/README.md) |
 | `lhr_perception` | The perception contract, the launch that loads each perception path into its own component container, and the offline tools: `evaluate_recordings` scores recordings and `mount_check` checks the LiDAR mount. No node. See [its README](src/lhr_perception/README.md) |
 | `lhr_lidar_cone_detector` | `lidar_cone_detector`: LiDAR pointcloud clustering, timestamp-aligned persistent mapping, and geometry-based track-side inference. See [its README](src/lhr_lidar_cone_detector/README.md) |
 | `lhr_camera_lidar_fusion` | `camera_lidar_fusion`: gives the LiDAR cones their measured color from the stereo camera. See [its README](src/lhr_camera_lidar_fusion/README.md) |
@@ -708,8 +709,9 @@ The stack needs this from it:
 | `/lhr/mission/status` | `std_msgs/String` | Driverless system status (`OFF`, `READY`, `DRIVING`, `FINISHED`, `EMERGENCY`) |
 | `/lhr/mission/go` | `std_msgs/Bool` | Go signal: triggers Ready → Driving after `ready_hold_sec` in Ready. Ignored at every other time |
 | `/lhr/mission/complete` | `std_msgs/Bool` | Every tick: the mission is complete. The car brakes in Driving until it stops, then goes Finished |
-| `/lhr/mission/emergency` | `std_msgs/Bool` | Emergency stop: triggers Ready/Driving → Emergency. `safety_node` publishes it every tick while tripped |
+| `/lhr/mission/emergency` | `std_msgs/Bool` | Emergency stop: triggers Ready/Driving → Emergency. `safety_node` publishes it every tick while tripped. `phone_estop` does the same while the phone does not hold the car |
 | `/lhr/safety/heartbeat` | `std_msgs/UInt32` | Counter that advances only while every safety check passes and no trip is latched |
+| `/lhr/safety/heartbeat_raw` | `std_msgs/UInt32` | `safety_node`'s own heartbeat under `phone_estop:=true` (Gazebo). The `phone_estop` node passes it on to `/lhr/safety/heartbeat` while the phone holds the car |
 | `/lhr/safety/status` | `diagnostic_msgs/DiagnosticStatus` | Safety state: `OK` or the fault name, with code, latch and heartbeat |
 | `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency → Off, and clears `safety_node`'s latch. The step to Off clears the LiDAR cone map |
 | `/lhr/metrics/lap_complete` | `std_msgs/Bool` | Published by the metrics node when it accepts a lap on truth. The gate scores with it. No node that drives the car reads it |
