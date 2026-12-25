@@ -524,8 +524,8 @@ nothing changes.
 
 With almost no ground, the relief takes the feet of some cones for ground. So a
 scan can find fewer cones than before. The map misses at most 4 of 46 cones,
-and gets them up to 4 m later. A scan with a rejected fit takes at most 1.3 ms
-on `hil`, and a scan of the whole ground takes 2.1 ms there.
+and gets them up to 4 m later. A scan with a rejected fit takes 1.2 ms on `hil`
+(median of 43 cases, at most 2.2 ms). Before, it took 0.7 ms.
 
 A plane from the IMU was the first plan for #551. We built it, and it was not
 better than the relief alone. The relief alone needs no IMU, no mount of the
