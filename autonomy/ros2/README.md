@@ -11,6 +11,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | Package | Description |
 |---------|-------------|
 | `lhr_trackgen` | Publishes a synthetic cone track (`/lhr/track/cones`) and cone IDs (left: 0..N-1, right: 10000..10000+N-1) |
+| `lhr_stress` | Random courses with random sensor faults, in a fast closed loop of the real cores without ROS and Gazebo. Finds new failures and compares two versions of the stack. No node. See [its README](src/lhr_stress/README.md) |
 | `lhr_sensor_sim` | FOV-limited sensor simulation — filters cones by vehicle pose, accumulates detections. `inertial_sim` does the same job for the IMU and wheel speeds |
 | `lhr_lidar_sim` | Simulated Livox Mid-360: ray-casts the vendor beam table against cones and ground onto `/lhr/lidar/points`. Kinematic stack only, with `lidar:=true` or `perception:=lidar`. See [its README](src/lhr_lidar_sim/README.md) |
 | `lhr_track_builder` | Builds an ordered centerline using nearest-neighbor, one-to-one classified, or Delaunay boundary pairing. Runs as `track_builder_cpp`. See [its README](src/lhr_track_builder/README.md) |
@@ -30,7 +31,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_perception_common` | The C++ cone-map association, side classification, color segmentation and rigid transforms that the C++ perception nodes share, with a binding for tests and offline tools. See [its README](src/lhr_perception_common/README.md) |
 | `lhr_state_estimation` | EKF fusing IMU and wheel speeds into `/lhr/vehicle/odom` + `map → base_link`, replacing ground-truth odometry. Runs as `ekf_node_cpp`. See [its README](src/lhr_state_estimation/README.md) |
 | `lhr_demo` | Launch file that starts the full kinematic stack in one command |
-| `lhr_jetson` | Tools for the Jetson car computer. `jetperf` pins its clocks only while a run or a mission needs them, instead of `jetson_clocks` holding them at max (about 4 W) all the time. `car_base.launch.py` gives the car its own ROS domain and a read-only `foxglove_bridge`. See [its README](src/lhr_jetson/README.md) |
+| `lhr_jetson` | The Jetson car computer. `car.launch.py` starts the driverless stack of the car. `jetperf` pins its clocks only while a run or a mission needs them, instead of `jetson_clocks` holding them at max (about 4 W) all the time. `car_base.launch.py` gives the car its own ROS domain and a read-only `foxglove_bridge`. See [its README](src/lhr_jetson/README.md) |
 | `lhr_vehicle` | Orion's physical parameters (`vehicle/vehicle.yml` and `vehicle/autonomy.yml`) and their Python and C++ loaders, the single source for wheelbase, track, steering limits, masses and sensor mounts. See [its README](src/lhr_vehicle/README.md) |
 | `lhr_vehicle_viz` | The Python viewer nodes that draw Orion in Foxglove, for the sims and for bags. Not for the car. See [its README](src/lhr_vehicle_viz/README.md) |
 | `lhr_cpp` | Shared CMake helpers for C++ node packages (core, component shell, binding, gtest, lint, sanitizers), the parity harness (`ros2 run lhr_cpp parity`) that shows whether a change moves a core's outputs on recorded data, and the timing harness (`ros2 run lhr_cpp timing`) that measures a node per message. See [its README](src/lhr_cpp/README.md) |
@@ -46,6 +47,7 @@ flowchart LR
     sensor -- "/lhr/sensor/cones_detected<br>(FOV-filtered, accumulated)" --> builder["track_builder"]
     builder -- "/lhr/track/centerline" --> pursuit["pure_pursuit"]
     builder -- "/lhr/track/centerline" --> mission["mission_manager"]
+    sensor -- "/lhr/sensor/cones_detected<br>(autocross)" --> mission
     trackgen -- "/lhr/track/cones<br>(scoring reference)" --> metrics["metrics_node"]
     mission -- "/lhr/mission/status<br>/lhr/mission/complete<br>(gate control)" --> pursuit
     pursuit -- "/lhr/vehicle/cmd" --> sim["sim_kinematic"]
@@ -199,7 +201,7 @@ whole number like `v_max:=8` or `init_yaw:=0` still arrives as a double
 # Manual go signal (don't auto-start driving):
 ./scripts/run_demo.sh auto_go:=false
 # Then in another terminal, after 5 s in READY:
-ros2 topic pub --once /lhr/mission/go std_msgs/msg/Bool "{data: true}"
+ros2 run lhr_mission_manager mission_command go
 ```
 
 ## Tests and CI
@@ -687,8 +689,8 @@ The stack needs this from it:
   `camera_lidar_fusion` warns when the camera is more than 0.1 s ahead. No
   other node compares the clocks of two computers.
 - If the clock must step after the start, do it with the car in `OFF`. In
-  `READY` or `DRIVING` the step trips the car. Then do a reset as after any
-  other trip.
+  `READY` or `DRIVING` the step trips the car. Then do a reset and select the
+  mission, as after any other trip.
 
 ## Topics
 
@@ -699,6 +701,7 @@ The stack needs this from it:
 | `/lhr/sensor/cones_viz` | `visualization_msgs/MarkerArray` | All cones: detected = bright, unseen = dim/transparent |
 | `/lhr/sensor/fov_viz` | `visualization_msgs/MarkerArray` | Sensor FOV frustum visualization |
 | `/lhr/track/centerline` | `nav_msgs/Path` | Ordered centerline path through midpoints |
+| `/lhr/track/centerline/cone_map` | `std_msgs/Header` | Latched: the newest cone stamp of the map that the planner has, or 0 for a map without cones. `safety_node` trips on `PERCEPTION_STALE` when it stops |
 | `/lhr/track/centerline_markers` | `visualization_msgs/MarkerArray` | Debug: green spheres + line strip |
 | `/lhr/vehicle/cmd` | `ackermann_msgs/AckermannDriveStamped` | Steering + speed command |
 | `/lhr/vehicle/odom` | `nav_msgs/Odometry` | Vehicle pose and twist — ground truth, or the EKF estimate under `estimator:=ekf` |
@@ -707,17 +710,20 @@ The stack needs this from it:
 | `/lhr/sensor/wheel_speeds` | `sensor_msgs/JointState` | Per-wheel speeds (rad/s), names `fl`/`fr`/`rl`/`rr`. From `inertial_sim` or the Gazebo FMU in EKF mode. |
 | `/lhr/control/lookahead` | `visualization_msgs/Marker` | Debug: lookahead target point |
 | `/lhr/mission/status` | `std_msgs/String` | Driverless system status (`OFF`, `READY`, `DRIVING`, `FINISHED`, `EMERGENCY`) |
+| `/lhr/mission/select` | `std_msgs/String` | Position of the mission selector. It selects the mission of the next run, only in Off ([how](src/lhr_mission_manager/README.md#select-a-mission-and-run-again)) |
+| `/lhr/mission/selected` | `std_msgs/String` | Every tick: the selected mission, for a display on the car (DO.1.4). Empty with none. On the car, only [the planner of this mission](src/lhr_jetson/README.md#one-planner-for-each-mission) sends a path |
 | `/lhr/mission/go` | `std_msgs/Bool` | Go signal: triggers Ready → Driving after `ready_hold_sec` in Ready. Ignored at every other time |
 | `/lhr/mission/complete` | `std_msgs/Bool` | Every tick: the mission is complete. The car brakes in Driving until it stops, then goes Finished |
-| `/lhr/mission/emergency` | `std_msgs/Bool` | Emergency stop: triggers Ready/Driving → Emergency. `safety_node` publishes it every tick while tripped. `phone_estop` does the same while the phone does not hold the car |
+| `/lhr/mission/hold_brake` | `std_msgs/Bool` | Every tick: open the shutdown circuit, so that the emergency brake holds the finished car. From the standstill after the finish until a reset ([the finish](src/lhr_mission_manager/README.md#the-finish)) |
+| `/lhr/mission/emergency` | `std_msgs/Bool` | Emergency stop: triggers Ready/Driving/Finished → Emergency. `safety_node` publishes it every tick while tripped. `phone_estop` does the same while the phone does not hold the car |
 | `/lhr/safety/heartbeat` | `std_msgs/UInt32` | Counter that advances only while every safety check passes and no trip is latched |
 | `/lhr/safety/heartbeat_raw` | `std_msgs/UInt32` | `safety_node`'s own heartbeat under `phone_estop:=true` (Gazebo). The `phone_estop` node passes it on to `/lhr/safety/heartbeat` while the phone holds the car |
 | `/lhr/safety/status` | `diagnostic_msgs/DiagnosticStatus` | Safety state: `OK` or the fault name, with code, latch and heartbeat |
-| `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency → Off, and clears `safety_node`'s latch. The step to Off clears the LiDAR cone map |
+| `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency or Finished → Off, ends the selection of the mission, and clears `safety_node`'s latch. The step to Off clears the LiDAR cone map and starts the skidpad planner again. When the car stands still in Off, the steering command is 0 |
 | `/lhr/metrics/lap_complete` | `std_msgs/Bool` | Published by the metrics node when it accepts a lap on truth. The gate scores with it. No node that drives the car reads it |
 | `/lhr/metrics/outcome` | `std_msgs/String` | Latched: the metrics run's `outcome`, published once when the run ends. The gate and fault runners read it to end a run after an invalid lap. See [run outcome](src/lhr_metrics/README.md#run-outcome) |
 | `/lhr/skidpad/layout` | `geometry_msgs/PoseStamped` | Latched skidpad layout pose in `map` (origin on the timing line, yaw along the circle centers), from `skidpad_planner` once its fit is steady; the mission manager counts laps in it |
-| `/lhr/skidpad/status` | `std_msgs/String` | JSON: planner phase or route segment, fit support and RMS, laps, progress, CTE, refits, fault |
+| `/lhr/skidpad/status` | `std_msgs/String` | JSON: planner phase or route segment, fit support and RMS, laps, progress, CTE, refits, fault, and in `waiting` why there is no layout yet, with the direction to move the car |
 | `/lhr/skidpad/layout_markers` | `visualization_msgs/MarkerArray` | Latched fitted lane centerline circles, for Foxglove |
 | `/lhr/debug/curvature` | `std_msgs/Float32` | Debug: estimated path curvature at lookahead |
 | `/lhr/debug/v_cmd` | `std_msgs/Float32` | Debug: commanded speed after accel limiting |
@@ -775,6 +781,10 @@ With `enable_stereo_camera:=true`, Gazebo adds static transforms from
 `base_link` to `zed2i_link` and on to each camera's frame and optical frame.
 
 ## Parameters
+
+The C++ nodes read their parameters only at the start. They refuse a change by
+`ros2 param set` and say why. Restart the node with the new value
+([why](src/lhr_cpp/README.md#fixed-parameters)).
 
 ### lhr_trackgen (publish_cones)
 
@@ -931,38 +941,42 @@ Both demo launches run it as `mission_manager_cpp`.
 ```mermaid
 stateDiagram-v2
     [*] --> OFF
-    OFF --> READY: centerline path available (and safety settled)
+    OFF --> READY: mission selected and centerline path available (and safety settled)
     READY --> DRIVING: go signal or auto_go, after ready_hold_sec
-    DRIVING --> FINISHED: mission complete + vehicle stopped
+    DRIVING --> FINISHED: mission complete + emergency brake holds the stopped car
     READY --> OFF: safety heartbeat lost
     READY --> EMERGENCY: emergency signal
     DRIVING --> EMERGENCY: emergency signal, safety heartbeat lost, or 30 s standing still
     EMERGENCY --> OFF: reset signal
-    FINISHED --> [*]
+    FINISHED --> EMERGENCY: emergency signal
+    FINISHED --> OFF: reset signal
 ```
 
 | Transition | Trigger |
 |------------|---------|
-| Off → Ready | Centerline path becomes available, for a mission that drives (`inspection`, `manual` and `ebs_test` stay in Off). With `require_safety_heartbeat`, the safety heartbeat must also have been steady for `safety_settle_s`, so a sensor that never comes up holds the car in Off rather than tripping it from Ready |
+| Off → Ready | A mission is selected and a centerline path becomes available, for a mission that drives (`inspection`, `manual` and `ebs_test` stay in Off). With `require_safety_heartbeat`, the safety heartbeat must also have been steady for `safety_settle_s`, so a sensor that never comes up holds the car in Off rather than tripping it from Ready |
 | Ready → Driving | `ready_hold_sec` in Ready are over, and a go signal arrives or `auto_go` is set. A go before that is ignored |
 | Ready → Off | With `require_safety_heartbeat`: no safety heartbeat for more than 0.25 s, or the clock went back. A go on the same tick is lost |
-| Driving → Finished | Mission complete + vehicle speed < 0.5 m/s. In between, `/lhr/mission/complete` is true and the controller brakes |
+| Driving → Finished | Mission complete. The controller brakes while `/lhr/mission/complete` is true. After 3 s below 0.5 m/s, `/lhr/mission/hold_brake` asks for the emergency brake. Finished follows after 0.5 s below 0.1 m/s ([the limits](src/lhr_mission_manager/README.md#why-these-limits)) |
 | Ready → Emergency | Emergency signal received (straight there, without a tick of Driving) |
 | Driving → Emergency | Emergency signal received. With `require_safety_heartbeat`, also a safety heartbeat lost as above, so a dead `safety_node` ends the drive ([why](src/lhr_mission_manager/README.md#lost-safety-heartbeat)). Also 30 s with no motion, so a path that comes back late does not start the car ([why](src/lhr_mission_manager/README.md#standstill-in-driving)) |
-| Emergency → Off | Reset signal received |
+| Finished → Emergency | Emergency signal received. The emergency brake stays on. A lost safety heartbeat changes nothing here |
+| Emergency → Off, Finished → Off | Reset signal received. The run is over. The car stays in Off until a person [selects a mission](src/lhr_mission_manager/README.md#select-a-mission-and-run-again) again |
 
 An emergency that arrives while Off is dropped, and a reset only counts in
-Emergency. That keeps the tail of a cleared trip from stopping the next run;
+Emergency and Finished. That keeps the tail of a cleared trip from stopping the next run;
 a supervisor that is still tripped, like `safety_node`, keeps sending the
 emergency and trips Ready again.
 
 Mission completion triggers:
-- **autocross**: one lap, found from odometry alone: the car is back at the start pose, 10 m past it, after a full turn and at least 50 m ([how, and what makes it fail](src/lhr_mission_manager/README.md#autocross))
-- **skidpad**: the manager's own count of laps, from odometry in the layout the skidpad planner fitted, reaches 2 right then 2 left; the crossing that ends the fourth lap is the finish line. Like the planner's route, the count survives an emergency and reset, so a car re-armed mid-sequence finishes the laps it has left ([lhr_mission_manager](src/lhr_mission_manager/README.md#skidpad))
-- **acceleration**: odometry says the car has gone 75.30 m along the heading it had when it first began Driving in this launch (the course is fixed, so re-arming after an emergency mid-course keeps the same finish). The staged nose is 0.30 m behind the start line and the finish is 75 m past it, so that's the moment the nose crosses the finish, whatever the overhang
+- **autocross**: one lap, found from odometry: the car is back at the start pose, 10 m past it, after a full turn and at least 50 m. The cones at the start correct the drift of the pose ([how, and what makes it fail](src/lhr_mission_manager/README.md#autocross))
+- **skidpad**: the manager's own count of laps, from odometry in the layout the skidpad planner fitted, reaches 2 right then 2 left; the crossing that ends the fourth lap is the finish line. A reset clears the count and the planner's route together, so the next run starts from the staging spot ([lhr_mission_manager](src/lhr_mission_manager/README.md#skidpad))
+- **acceleration**: odometry says the car has gone 75.30 m along the heading it had when it began Driving. The staged nose is 0.30 m behind the start line and the finish is 75 m past it, so that's the moment the nose crosses the finish, whatever the overhang
 - **inspection, ebs_test, manual**: none, because they never start ([why](src/lhr_mission_manager/README.md#missions-that-do-not-drive))
 
-The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/mission/complete`. It sends drive commands only while status is `DRIVING` and the mission is not complete; otherwise it commands speed 0. A stop [holds the last steering angle](src/lhr_control/README.md#steering-while-the-car-stops). Finished means stopped, so the braking after the finish happens in Driving. With no mission manager it drives freely, but only while `wait_for_mission` is false (the node default); both demo launches and `run_control.sh` set it true, so there the car stays stopped until the manager says `DRIVING`.
+The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/mission/complete`. It sends drive commands only while status is `DRIVING` and the mission is not complete; otherwise it commands speed 0. It also commands speed 0 for the [first 3 s of `DRIVING`](src/lhr_control/README.md#the-first-3-s-of-driving), because the rules want a car that stands still then. A stop [holds the last steering angle](src/lhr_control/README.md#steering-while-the-car-stops) until the car stands still in Off. Finished means that the emergency brake holds the car, so the braking after the finish happens in Driving. With no mission manager it drives freely, but only while `wait_for_mission` is false (the node default); both demo launches and `run_control.sh` set it true, so there the car stays stopped until the manager says `DRIVING`.
+
+The control node also commands speed 0 when the last status is [more than 0.6 s old](src/lhr_control/README.md#a-mission-status-that-is-too-old), because the mission manager is then dead or cut off.
 
 #### Sending commands (manual go/emergency/reset)
 
@@ -970,18 +984,27 @@ These commands work for a simulation on your computer. For the car, use a shell 
 car computer and [source `car_env.sh`](src/lhr_jetson/README.md#the-car-network) first.
 
 ```bash
-# Go signal (when auto_go is false). Send it after 5 s in READY. An earlier go is ignored:
-ros2 topic pub --once /lhr/mission/go std_msgs/msg/Bool "{data: true}"
+# Go signal (when auto_go is false). Send it after 5 s in READY. An earlier go is refused:
+ros2 run lhr_mission_manager mission_command go
 
-# Emergency stop:
-ros2 topic pub --once /lhr/mission/emergency std_msgs/msg/Bool "{data: true}"
+# Emergency:
+ros2 run lhr_mission_manager mission_command emergency
 
-# Reset after emergency (-w 2: safety_node subscribes too, when running):
-ros2 topic pub --once -w 2 /lhr/mission/reset std_msgs/msg/Bool "{data: true}"
+# Reset after an emergency or after the finish:
+ros2 run lhr_mission_manager mission_command reset
+
+# Select the mission of the next run, after a reset. In a simulation, only the planner of the
+# launched mission runs:
+ros2 run lhr_mission_manager mission_command select autocross
 
 # Monitor status:
 ros2 topic echo /lhr/mission/status
 ```
+
+The tool sends until the mission manager acts, and prints the new state. If the command had
+no effect in 10 s, it says so and ends with exit code 1. Do not use `ros2 topic pub --once`
+for these topics: a recorder or a viewer can get the message in place of the mission manager
+([measurements](src/lhr_mission_manager/README.md#commands-from-a-shell)).
 
 ### lhr_control (pursuit_node)
 
@@ -996,7 +1019,8 @@ lookahead becomes 3 m ([why](src/lhr_control/README.md#lookahead-on-the-tightest
 
 ![Pure pursuit geometry: lookahead circle, goal point, and the resulting steering angle](docs/pure-pursuit.svg)
 
-The goal point is where the centerline crosses the lookahead circle. Its
+The goal point is where the centerline crosses the lookahead circle
+([between two path points](src/lhr_control/README.md#the-goal-point) if needed). Its
 lateral offset in the car frame sets the steering:
 `kappa = 2 * y_local / ld^2`, `steer = atan(kappa * L)`, clamped to `max_steer`.
 
@@ -1084,7 +1108,7 @@ Sim-only, started by `fault:=<kind>` on the Gazebo launch to test `lhr_safety` (
 Processes clouds using full scan-time transforms, with height and vehicle
 filters in `base_link`. See [perception](src/lhr_perception/README.md). Pipeline: ground removal → range filter → scan-time map registration → bounded cloud stacking → connected-component clustering → cone validation → spatial dedup → [cone map](src/lhr_perception/README.md#cone-map).
 
-A cone enters the map with its second sighting. It leaves the map when beams pass through its place in 10 scans. The map starts again on a mission reset and on a jump of the odometry.
+A cone enters the map with its second sighting. It leaves the map when beams pass through its place in 10 scans. The map starts again on a mission reset, when another mission is selected and on a jump of the odometry.
 
 Side inference remains opt-in through `lidar_classify_sides:=true`. It uses geometry, not measured cone colour.
 
@@ -1103,7 +1127,7 @@ Side inference remains opt-in through `lidar_classify_sides:=true`. It uses geom
 | `max_cluster_points` | `500` | Maximum points in a valid cone cluster |
 | `dedup_radius` | `0.6` | Merge radius: nearby detections update the existing running average (m) |
 | `min_cone_sightings` | `2` | Scans that must see a cone before it enters the map |
-| `max_empty_scans` | `10` | Scans that show the place of a cone empty before it leaves the map; 0 keeps every cone |
+| `max_empty_scans` | `10` | Scans that show the place of a cone empty before it leaves the map; 0 turns this rule off |
 | `stack_window_sec` | `0.5` | Scan history window (s); 0 disables stacking |
 | `stack_max_frames` | `10` | Maximum retained scans |
 | `publish_hz` | `10.0` | Output publish rate (Hz) |
@@ -1177,7 +1201,9 @@ when launch itself raises, never because a node it managed failed, so the
 metrics exit code does not reach the shell. Use
 [`scripts/run_headless.sh`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/scripts/run_headless.sh), which reads
 `outcome` from the row and exits on that. Anything wiring this into CI
-must go through that script, not `ros2 launch` directly.
+must go through that script, not `ros2 launch` directly. The CI job
+`Autonomy (colcon)` drives one lap with it, with the default arguments
+([#231](https://github.com/LonghornRacingElectric/lhre/issues/231)).
 
 The CSV records run configuration and outcomes. The following is a subset;
 the full schema is in [metrics](src/lhr_metrics/README.md). Fixed reference
@@ -1261,9 +1287,8 @@ The executable is `safety_node_cpp`, and its node name is `safety_node`.
 | `rate_hz` | `20.0` | Check, heartbeat and status rate |
 | `lidar_topic` | `"/lhr/lidar/points"` | Cloud whose age and returns are checked |
 | `monitor_lidar` | `true` | Check the age and the returns of the clouds (the Gazebo launch sets it from `perception`) |
-| `cone_topic` | `"/lhr/sensor/cones_detected"` | The planner's cone map, whose newest stamp must keep advancing while driving (the Gazebo launch sets it to the planner's input) |
-| `monitor_perception` | `true` | Check the cone map advances (the Gazebo launch sets it from `perception`) |
-| `perception_timeout_s` | `1.0` | Time (s) of arriving clouds with no newer cone map that counts as stale perception |
+| `monitor_perception` | `true` | Check that the cone map of the planner advances (the Gazebo launch sets it from `perception`) |
+| `perception_timeout_s` | `1.0` | Time (s) of arriving clouds with no newer cone map in the planner that counts as stale perception |
 | `imu_topic` | `"/lhr/imu/data"` | IMU whose age is checked, and whose gyro the yaw-rate fallback reads |
 | `wheel_topic` | `"/lhr/sensor/wheel_speeds"` | Wheel speeds whose age is checked |
 | `rear_wheel_names` | `["rl", "rr"]` | The names that a wheel message must have to count as fresh. Give the same names as to `ekf_node` |
@@ -1279,6 +1304,7 @@ The executable is `safety_node_cpp`, and its node name is `safety_node`.
 | `max_speed_factor` | `1.5` | Speed above this multiple of `autonomy.yml`'s top speed counts as diverged |
 | `geofence_radius_m` | `300.0` | Distance (m) from where the car armed (entered Ready) that trips the geofence. The fence only exists while armed, so a disarm drops it. Holds every legal sim course (see [lhr_safety](src/lhr_safety/README.md)) |
 | `steering_measured_topic` | `"/lhr/vehicle/steering_measured"` | Measured steering angle (`sensor_msgs/JointState`, one joint) |
+| `steer_lag_s` | `0.1` | How late (s) the steering motor may follow the command. 0 allows no delay ([why](src/lhr_safety/README.md#a-steering-motor-that-is-late)) |
 | `steer_angle_tol_rad` | `0.035` | Measured-vs-commanded steering error (rad) that counts, after the actuator's rate limit |
 | `steer_angle_window_s` | `0.2` | How long (s) that error must last before it trips |
 | `steer_angle_timeout_s` | `0.25` | Measured-angle age (s) that trips, counted from startup until the first one |

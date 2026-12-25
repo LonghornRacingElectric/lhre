@@ -177,6 +177,9 @@ def test_provenance_uses_repository_mount_when_autonomy_mount_has_no_git(tmp_pat
     spec = importlib.util.spec_from_file_location('mvs_provenance', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    # A fixed time gives a fixed id, and an id that is a number would get more characters.
+    monkeypatch.setenv('GIT_AUTHOR_DATE', '2026-01-01T00:00:00Z')
+    monkeypatch.setenv('GIT_COMMITTER_DATE', '2026-01-01T00:00:00Z')
     repository = tmp_path / 'repository'
     repository.mkdir()
     subprocess.run(['git', 'init', '-q', str(repository)], check=True)

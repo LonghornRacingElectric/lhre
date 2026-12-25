@@ -1,5 +1,6 @@
 """Behavior checks for cone pairing and midpoint chaining."""
 
+import itertools
 import math
 
 from lhr_track_builder_core import (
@@ -405,7 +406,7 @@ def test_fallback_waits_for_normal_candidates():
         (0.0, 0.0)]
 
 
-def sparse_arc(builder, labels, radius=5.0, spacing=3.5, width=3.5, count=5, gone=None):
+def sparse_arc(builder, labels, radius=5.0, spacing=3.5, width=3.5, count=5, gone=()):
     """Place a counterclockwise arc of gates, car on gate 0; return the gates."""
     step = spacing / radius
     left, right, unknown = {}, {}, {}
@@ -415,7 +416,7 @@ def sparse_arc(builder, labels, radius=5.0, spacing=3.5, width=3.5, count=5, gon
         gates.append((radius * math.cos(angle), radius * math.sin(angle)))
         for k, (side, offset) in enumerate(((left, -width / 2.0), (right, width / 2.0))):
             cone = ((radius + offset) * math.cos(angle), (radius + offset) * math.sin(angle))
-            if 2 * i + k != gone:
+            if 2 * i + k not in gone:
                 (side if labels(i, k) else unknown)[2 * i + k] = cone
     set_cones(builder, left=left, right=right, unknown=unknown)
     builder.odom(gates[0][0], gates[0][1], 0.0)
@@ -450,18 +451,17 @@ def test_sparse_arc_follows_the_centerline_whatever_the_labels(algorithm):
 
 
 @pytest.mark.parametrize('algorithm', ['constrained_greedy', 'fixed_width_beam_search'])
-def test_a_tight_hairpin_ends_the_path_unless_both_colors_are_known(algorithm):
-    """On a 4 m radius with a gate each 4 m, each gate turns 57 degrees from the last one."""
+def test_a_tight_hairpin_does_not_end_the_path_whatever_the_labels(algorithm):
+    """On a 4 m radius with a gate each 4 m, each gate turns 57 degrees (#669)."""
     builder = make_builder(chaining_alg=algorithm)
-    for labels in ('none', 'inner_boundary'):
-        gates = sparse_arc(builder, ARC_LABELS[labels], radius=4.0, spacing=4.0)
-        assert builder.tick() == pytest.approx(gates[:1]), labels
-    sparse_arc(builder, ARC_LABELS['all'], radius=4.0, spacing=4.0)
-    path = builder.tick()
-    assert min(math.dist(p, gates[1]) for p in path) < 1e-6
-    assert max(math.dist(p, gates[0]) for p in path) > 6.0
-    # The path stays between the boundaries, 2.25 m and 5.75 m from the center.
-    assert all(2.9 < math.hypot(x, y) < 5.1 for x, y in path)
+    for name, labels in ARC_LABELS.items():
+        gates = sparse_arc(builder, labels, radius=4.0, spacing=4.0)
+        path = builder.tick()
+        assert min(math.dist(p, gates[1]) for p in path) < 1e-6, name
+        # The path stays between the boundaries, 2.25 m and 5.75 m from the center.
+        assert all(2.9 < math.hypot(x, y) < 5.1 for x, y in path), name
+        if name in ('none', 'inner_boundary', 'all'):
+            assert max(math.dist(p, gates[0]) for p in path) > 6.0, name
 
 
 @pytest.mark.parametrize('turn, step', [(90.0, 65.2), (55.0, -40.0)])
@@ -654,7 +654,7 @@ def test_one_missing_cone_in_a_corner_does_not_end_the_path(algorithm, colored):
     for gone in range(2, 10):
         builder = make_builder(chaining_alg=algorithm)
         gates = sparse_arc(
-            builder, lambda gate, side: colored, radius=9.0, spacing=4.5, count=6, gone=gone)
+            builder, lambda gate, side: colored, radius=9.0, spacing=4.5, count=6, gone=[gone])
         path = builder.tick()
         assert path[-1] == pytest.approx(gates[-1]), gone
         assert all(abs(math.hypot(x, y) - 9.0) < 0.6 for x, y in path), gone
@@ -667,6 +667,136 @@ def test_the_path_ends_where_both_cones_of_a_gate_are_missing(algorithm, colored
     builder = make_builder(chaining_alg=algorithm)
     colored_corridor(builder, 4.4, gone=[(0, 3), (1, 3)], colored=colored)
     assert_on_centerline(builder.tick(), [0.0, 4.4, 8.8])
+
+
+@pytest.mark.parametrize('algorithm', ALGORITHMS)
+@pytest.mark.parametrize('colored', [False, True])
+@pytest.mark.parametrize('spacing', [2.0, 3.5, 4.4, 5.0])
+@pytest.mark.parametrize('size', [2, 3, 4])
+def test_a_hole_in_one_side_does_not_end_the_path(algorithm, colored, spacing, size):
+    """The path goes on beside the cones of the other side to the next gate (#681)."""
+    for side, first in itertools.product((0, 1), range(1, 5)):
+        builder = make_builder(chaining_alg=algorithm, beam_depth=20)
+        gone = [(side, first + i) for i in range(size)]
+        colored_corridor(builder, spacing, count=11, gone=gone, colored=colored)
+        path = builder.tick()
+        assert path[-1] == (10 * spacing, 0.0), gone
+        assert max(abs(y) for _, y in path) < 0.6, gone
+
+
+@pytest.mark.parametrize('algorithm', ALGORITHMS)
+@pytest.mark.parametrize('colored', [False, True])
+@pytest.mark.parametrize('size', [2, 3, 4])
+@pytest.mark.parametrize('radius, spacing', [(9.0, 3.5), (9.0, 4.4), (15.0, 5.0)])
+def test_a_hole_in_one_side_of_a_turn_does_not_end_the_path(
+    algorithm, colored, size, radius, spacing,
+):
+    """The path keeps to the middle of the lane beside the inner or the outer side (#681)."""
+    for side, first in itertools.product((0, 1), (1, 2)):
+        builder = make_builder(chaining_alg=algorithm)
+        gone = [2 * (first + i) + side for i in range(size)]
+        gates = sparse_arc(
+            builder, lambda gate, k: colored, radius=radius, spacing=spacing, count=9, gone=gone)
+        path = builder.tick()
+        assert path[-1] == pytest.approx(gates[-1]), gone
+        assert all(abs(math.hypot(x, y) - radius) < 0.8 for x, y in path), gone
+
+
+@pytest.mark.parametrize('algorithm', ALGORITHMS)
+@pytest.mark.parametrize('colored', [False, True])
+@pytest.mark.parametrize('side', [0, 1])
+def test_a_car_in_a_hole_starts_beside_the_other_side(algorithm, colored, side):
+    """The path starts at the last cone that the car passed, and it goes to the next gate."""
+    gone = [(side, 3 + i) for i in range(4)]
+    for x, start in ((13.3, 13.2), (17.5, 13.2), (19.0, 17.6), (24.0, 22.0)):
+        for y in (-0.8, 0.0, 0.8):
+            builder = make_builder(x=x, y=y, yaw=0.1, chaining_alg=algorithm)
+            colored_corridor(builder, 4.4, count=11, gone=gone, colored=colored)
+            path = builder.tick()
+            assert path[0] == pytest.approx((start, 0.0)), (x, y)
+            assert path[-1] == pytest.approx((44.0, 0.0)), (x, y)
+            assert max(abs(y) for _, y in path) < 1e-9, (x, y)
+
+
+@pytest.mark.parametrize('algorithm', ALGORITHMS)
+@pytest.mark.parametrize('y, yaw', [(-1.8, 0.0), (1.8, 0.0), (0.0, 0.6), (0.0, -0.6)])
+def test_a_car_beside_the_lane_or_across_it_does_not_start_beside_a_side(algorithm, y, yaw):
+    """No cone shows that this car is in the lane, so the path starts at the nearest gate."""
+    builder = make_builder(x=17.6, y=y, yaw=yaw, chaining_alg=algorithm)
+    colored_corridor(builder, 4.4, count=11, gone=[(0, 3 + i) for i in range(4)])
+    assert builder.tick()[0] == (8.8, 0.0)
+
+
+@pytest.mark.parametrize('colored', [False, True])
+@pytest.mark.parametrize('side', [0, 1])
+def test_the_path_goes_on_in_a_hole_with_its_far_end_out_of_sight(colored, side):
+    """It goes beside the cones of the other side, up to 15 m but not beside the last cone."""
+    for last, end in ((3, 8.8), (4, 13.2), (5, 17.6), (6, 17.6), (7, 17.6)):
+        builder = make_builder()
+        gone = [(side, i) for i in range(3, 8)] + [(1 - side, i) for i in range(last + 1, 8)]
+        colored_corridor(builder, 4.4, count=8, gone=gone, colored=colored)
+        path = builder.tick()
+        assert path[-1] == pytest.approx((end, 0.0)), last
+        assert max(abs(y) for _, y in path) < 1e-9, last
+
+
+def test_a_hole_with_no_gate_behind_it_and_no_gate_ahead_ends_the_path():
+    """One gate does not prove that a line of cones is a side of the lane."""
+    builder = make_builder()
+    colored_corridor(builder, 4.4, count=6, gone=[(0, i) for i in range(1, 6)])
+    assert builder.tick() == [(0.0, 0.0)]
+
+
+@pytest.mark.parametrize('algorithm', ALGORITHMS)
+@pytest.mark.parametrize('separation, colored, same_way, spacings', [
+    (6.0, True, False, (2.0, 3.0, 3.5, 4.0, 4.4, 5.0)),
+    (6.0, True, True, (4.4, 5.0)),
+    (7.5, True, False, (2.0, 3.0, 3.5, 4.0, 4.4, 5.0)),
+    # Without colors, the cones of two lanes that are closer can make gates between the lanes.
+    (9.0, False, False, (2.0, 3.0, 3.5, 4.0, 4.4, 5.0)),
+])
+def test_no_hole_and_no_lane_end_leads_to_the_next_lane(
+    algorithm, separation, colored, same_way, spacings,
+):
+    """The cones of the next lane are not a side of this lane (#681)."""
+    for spacing, phase, side, size, ends in itertools.product(
+            spacings, (0.0, 0.5), (0, 1), range(5), (False, True)):
+        # The lane ends after the gate at 2, or it has a hole there. A lane end can have more
+        # cones on one side.
+        last = 2 if ends else 11
+        cones = [[(spacing * i, y) for i in range(-2, last + 1)] for y in (1.75, -1.75)]
+        if ends:
+            cones[side].extend((spacing * i, (1.75, -1.75)[side]) for i in range(3, 3 + size))
+        else:
+            del cones[side][5:5 + size]
+        for i in range(-3, 14):
+            x = spacing * (i + phase)
+            cones[1 if same_way else 0].append((x, separation - 1.75))
+            cones[0 if same_way else 1].append((x, separation + 1.75))
+        builder = make_builder(chaining_alg=algorithm, beam_depth=40)
+        if colored:
+            set_cones(builder, *(dict(enumerate(line)) for line in cones))
+        else:
+            set_cones(builder, unknown=dict(enumerate(cones[0] + cones[1])))
+        path = builder.tick()
+        case = (spacing, phase, side, size, ends)
+        assert max(abs(y) for _, y in path) < 1.2, case
+        if ends:
+            assert path[-1][0] <= spacing * (2 + size) + 1e-6, case
+        else:
+            assert path[-1] == (11 * spacing, 0.0), case
+
+
+@pytest.mark.parametrize('algorithm', ALGORITHMS)
+@pytest.mark.parametrize('spacing', [5.5, 6.0])
+def test_one_wrong_color_between_gates_far_apart_does_not_end_the_path(algorithm, spacing):
+    """The gates before and after the cone are more than 10 m apart, too far for one step."""
+    for flipped in [(side, gate) for side in (0, 1) for gate in range(1, 7)]:
+        builder = make_builder(chaining_alg=algorithm, beam_depth=20)
+        colored_corridor(builder, spacing, count=9, flipped=flipped)
+        path = builder.tick()
+        assert path[-1] == (8 * spacing, 0.0), flipped
+        assert max(abs(y) for _, y in path) < 0.5, flipped
 
 
 @pytest.mark.parametrize('algorithm', ALGORITHMS)
@@ -695,6 +825,98 @@ def test_a_missing_cone_does_not_lead_to_the_far_leg_of_a_hairpin(
     path = builder.tick()
     assert max(abs(x) for x, _ in path) < 1.0
     assert path[-1][1] <= 3 * spacing
+
+
+GATE_COLORS = ['none', 'lane', 'all', 'gate_wrong']
+
+
+def start_gate(builder, left, right, gate, colors):
+    """Set the lane cones and the orange cones, which can have no color or a wrong one."""
+    orange_left = [cone for cone in gate if cone[1] > 0.0]
+    orange_right = [cone for cone in gate if cone[1] < 0.0]
+    if colors == 'gate_wrong':
+        orange_left, orange_right = orange_right, orange_left
+    known = colors != 'none'
+    orange = colors in ('all', 'gate_wrong')
+    maps = ({}, {}, {})
+    for side, lane, large in ((0, left, orange_left), (1, right, orange_right)):
+        for cones, color in ((lane, side if known else 2), (large, side if orange else 2)):
+            for cone in cones:
+                maps[color][sum(map(len, maps))] = cone
+    set_cones(builder, *maps)
+
+
+@pytest.mark.parametrize('colors', GATE_COLORS)
+def test_a_start_gate_does_not_pull_the_path_out_of_the_lane(colors):
+    """Case 1 of #669, seed 101: the cones at x = 5 m and 7 m stand 1 m outside the lane."""
+    builder = make_builder(x=0.67, track_width=3.34)
+    start_gate(
+        builder,
+        left=[(1.7, 1.6), (5.6, 1.7), (9.6, 1.9), (13.5, 2.3), (17.3, 2.9)],
+        right=[(0.3, -1.8), (3.8, -1.7), (7.2, -1.5), (10.8, -1.3), (14.3, -0.9)],
+        gate=[(5.0, 2.7), (5.0, -2.7), (7.0, 2.7), (7.0, -2.7)], colors=colors)
+    path = builder.tick()
+    # Before, the path ended at (8.3, 2.3), between an orange cone and a cone of the lane.
+    assert path[-1] == pytest.approx((15.8, 1.0))
+    assert all(abs(y - 0.004 * x * x) < 0.7 for x, y in path)
+
+
+@pytest.mark.parametrize('colors', GATE_COLORS)
+def test_no_start_gate_cone_makes_a_pair_with_the_lane(colors):
+    """The cones of the two boundaries have each spacing and each offset from the gate (#669)."""
+    spacings = (3.0, 3.5, 4.0, 4.5, 5.0)
+    offsets = (0.0, 1.0 / 3.0, 2.0 / 3.0)
+    lanes = [(spacing, offset) for spacing in spacings for offset in offsets]
+    gate = [(x, y) for x in (5.0, 7.0) for y in (2.75, -2.75)]
+    for lane in itertools.product(lanes, lanes):
+        left, right = (
+            [((i + offset) * spacing, y) for i in range(-1, int(24.0 / spacing))]
+            for (spacing, offset), y in zip(lane, (1.75, -1.75)))
+        builder = make_builder()
+        start_gate(builder, left, right, gate, colors)
+        path = builder.tick()
+        # The center of an orange cone and a cone of the same side is 2.25 m from the centerline.
+        assert max(abs(y) for _, y in path) < 1.25, lane
+        assert path[-1][0] >= 15.0, lane
+
+
+@pytest.mark.parametrize('algorithm', ALGORITHMS)
+@pytest.mark.parametrize('colored', [False, True])
+def test_staggered_cones_on_a_straight_do_not_end_the_path(algorithm, colored):
+    """Case 2 of #669, seed 865: the pair of the next cones leans 34 degrees."""
+    builder = make_builder(
+        x=74.08, y=-0.9, yaw=0.02, chaining_alg=algorithm, track_width=3.56)
+    left = [(59.3, 1.0), (64.1, 0.9), (68.9, 0.8), (73.9, 0.8), (78.7, 0.8), (83.6, 0.6),
+            (88.4, 0.6)]
+    right = [(60.2, -2.7), (64.2, -2.7), (68.3, -2.7), (72.3, -2.7), (76.5, -2.8), (80.6, -2.9),
+             (84.7, -3.0), (88.8, -3.0)]
+    # The other lane of the course.
+    far = [(66.2, -14.2), (70.3, -14.3), (74.3, -14.4), (78.4, -14.4), (82.6, -14.5)]
+    if colored:
+        set_cones(builder, dict(enumerate(left)), dict(enumerate(right)), dict(enumerate(far)))
+    else:
+        set_cones(builder, unknown=dict(enumerate(left + right + far)))
+    path = builder.tick()
+    # Before, the path was only its first point.
+    assert path[-1] == pytest.approx((88.6, -1.2))
+    assert all(abs(y + 1.05) < 0.3 for _, y in path)
+
+
+@pytest.mark.parametrize('algorithm', ALGORITHMS)
+def test_a_hairpin_of_uncolored_cones_does_not_end_the_path(algorithm):
+    """Case 3 of #669, seed 451: the next pairs lean 40 to 50 degrees on a 4 m radius."""
+    builder = make_builder(x=30.77, y=4.46, yaw=1.4, chaining_alg=algorithm, track_width=3.37)
+    cones = [
+        (14.9, 1.6), (18.7, 1.8), (14.6, 7.3), (18.4, 7.3), (18.7, -1.6), (18.3, 10.6),
+        (22.4, 1.8), (22.3, -1.7), (22.1, 7.4), (24.0, 7.3), (25.8, -1.6), (22.2, 10.6),
+        (25.9, 1.8), (26.8, 7.2), (27.5, 2.2), (24.0, 10.8), (28.1, 6.2), (29.6, -0.6),
+        (28.5, 3.6), (27.7, 10.2), (30.9, 8.2), (31.9, 2.6)]
+    set_cones(builder, unknown=dict(enumerate(cones)))
+    path = builder.tick()
+    # Before, the path was only its first point. Now it follows the bend and the straight after it.
+    assert path[0] == pytest.approx((30.2, 3.1))
+    assert path[-1] == pytest.approx((16.45, 8.95))
+    assert min(math.dist(point, cone) for point in path for cone in cones) > 1.2
 
 
 def past_a_lone_cone(algorithm, cones, end=(9.0, 0.0), turn_deg=0.0, widths=(3.5, 3.5)):

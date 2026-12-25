@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import secrets
 import subprocess
 
 import pytest
@@ -98,6 +99,13 @@ def test_every_bag_records_the_moving_car(tmp_path, runner):
     """The FMU car's meshes, part frames and joints replay from the bag alone (#454)."""
     own = recorded(runner, tmp_path).stdout.split()
     assert {'/tf', '/lhr/vehicle/joint_states', '/lhr/vehicle/scene'} <= set(own)
+
+
+def test_every_gate_bag_records_the_colors_of_the_camera(tmp_path):
+    """The camera check fails without them (#619), and a stop needs the map that it judged."""
+    own = recorded('gate', tmp_path).stdout.split()
+    assert {'/lhr/perception/cones_fused', '/lhr/track/centerline/cone_map',
+            '/lhr/mission/hold_brake'} <= set(own)
 
 
 @pytest.mark.parametrize('runner', ['gate', 'faults'])
@@ -233,7 +241,8 @@ def test_fault_plan_runs_every_case_and_clean_lap_on_the_gate_stack(tmp_path):
             assert 'fault_min_speed_mps' not in args
         else:
             assert (track, seed) == ('oval', '1')
-            assert args['fault'] == kind and args['fault_after_s'] == '25'
+            # 25 s of driving, after the 3 s in which the car stands still (DD.3.2.3).
+            assert args['fault'] == kind and args['fault_after_s'] == '28'
             # Every injected fault waits for its tier's speed (#207).
             assert float(args['fault_min_speed_mps']) == pytest.approx(0.92 * float(v_max))
     assert rows['controller_pause_v3_r1'][5]['fault_duration_s'] == '3'
@@ -608,6 +617,22 @@ one_run lidar_drop_v5_r1 lidar_drop oval 1 5 60 safety_lidar_timeout_s:=0.2
     assert analysis[analysis.index('--launch-args') + 1] == str(args_file)
 
 
+@pytest.mark.parametrize('prefix', [runner_prefix, fault_prefix])
+def test_cleanup_deletes_the_shared_memory_of_killed_nodes(tmp_path, prefix):
+    """Otherwise the nodes of the fourth run get none in a container with 2 GB."""
+    name = f'fastrtps_{secrets.token_hex(8)}'
+    left = [Path('/dev/shm') / file for file in (name, f'sem.{name}_mutex', f'{name}_el')]
+    stubs = 'pkill() { :; }\npgrep() { return 1; }\nsleep() { :; }\ncleanup\n'
+    try:
+        for file in left:
+            file.touch()
+        subprocess.run(['bash', '-c', prefix() + stubs], env=runner_env(tmp_path), check=True)
+        assert [file for file in left if file.exists()] == []
+    finally:
+        for file in left:
+            file.unlink(missing_ok=True)
+
+
 @pytest.mark.parametrize('extra', ['', 'safety_lidar_timeout_s:=1.5 a_lat_max:=2.0'])
 def test_fault_runner_hands_extra_to_the_scorer(tmp_path, extra):
     """Every row records EXTRA, so a campaign with its own settings cannot pass."""
@@ -741,7 +766,8 @@ def test_default_fault_plan_is_the_sim_v2_matrix(tmp_path):
             # The criteria's clean laps, under the gate's 180 s cap for these courses.
             assert (track, seed, v_max, secs) == ('rules_autocross', run_id[-1], '5', '180')
         else:
-            assert (track, seed, secs) == ('oval', '1', '60')
+            # 60 s, and the 3 s in which the car stands still (DD.3.2.3).
+            assert (track, seed, secs) == ('oval', '1', '63')
 
 
 def test_real_fault_plan_passes_the_check(tmp_path):

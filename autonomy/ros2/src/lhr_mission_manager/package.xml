@@ -18,12 +18,19 @@
   <depend>geometry_msgs</depend>
   <depend>nav_msgs</depend>
   <depend>std_msgs</depend>
+  <depend>visualization_msgs</depend>
+  <!-- mission_command -->
+  <exec_depend>diagnostic_msgs</exec_depend>
+  <exec_depend>rcl_interfaces</exec_depend>
+  <exec_depend>rclpy</exec_depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
   <test_depend>python3-pytest</test_depend>
+  <!-- test_mission_command.py runs in its own ROS domain. -->
+  <test_depend>domain_coordinator</test_depend>
   <!-- The Python skidpad geometry that the tests compare with. -->
   <test_depend>lhr_trackgen</test_depend>
   <!-- test_parity.py replays sim-time bags with lhr_cpp.parity. -->

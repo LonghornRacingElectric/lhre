@@ -24,6 +24,7 @@ ARGS = {
     'safety_max_position_std_m': 'max_position_std_m',
     'safety_max_speed_factor': 'max_speed_factor',
     'safety_geofence_radius_m': 'geofence_radius_m',
+    'safety_steer_lag_s': 'steer_lag_s',
     'safety_steer_angle_tol_rad': 'steer_angle_tol_rad',
     'safety_steer_angle_window_s': 'steer_angle_window_s',
     'safety_steer_angle_timeout_s': 'steer_angle_timeout_s',
@@ -81,7 +82,7 @@ def test_defaults_match_the_node(monkeypatch, perception, lidar, estimator, ekf)
     assert config['monitor_imu'] is ekf
     assert config['monitor_wheels'] is ekf
     names = set(started.subscriptions)
-    assert ('/lhr/sensor/cones_detected' in names) is lidar
+    assert ('/lhr/track/centerline/cone_map' in names) is lidar
     assert ('/lhr/imu/data' in names) is ekf
     assert ('/lhr/sensor/wheel_speeds' in names) is ekf
     assert '/lhr/mission/status' in names
@@ -113,10 +114,14 @@ def test_overrides_reach_the_node_as_floats(monkeypatch):
     ({'perception': 'lidar', 'enable_stereo_camera': 'true',
       'enable_camera_lidar_fusion': 'true'}, '/lhr/perception/cones_classified'),
 ])
-def test_safety_watches_the_cone_map_the_planner_reads(monkeypatch, overrides, topic):
+def test_the_planner_tells_safety_which_cone_map_it_has(monkeypatch, overrides, topic):
     context, nodes = _launch(monkeypatch, everything=True, safety='true', **overrides)
     params = {n.node_executable: evaluate_parameters(context, n._Node__parameters)[0]
               for n in nodes if n.node_executable in ('safety_node_cpp', 'track_builder_cpp')}
-    assert params['safety_node_cpp']['cone_topic'] == topic
     # Without a cone_topic, track_builder reads its own default: the detector's.
     assert params['track_builder_cpp'].get('cone_topic', '/lhr/sensor/cones_detected') == topic
+    planner = component.start('lhr_track_builder', params['track_builder_cpp'])
+    assert '/lhr/track/centerline/cone_map' in planner.publishers
+    safety = component.start('lhr_safety', params['safety_node_cpp'])
+    # safety_node has no map of its own, which could go on when the planner's stops (#353).
+    assert topic not in safety.subscriptions

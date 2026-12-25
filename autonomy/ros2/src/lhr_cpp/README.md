@@ -105,6 +105,32 @@ lhr_cpp::set_test_clock(*shell.get_clock(), 100'000'000'000);  // the system clo
 `first_timer_follows` checks that the first timer of a node ignores a step of
 the system clock. Add that check for each new node with a timer.
 
+## Fixed parameters
+
+A shell reads its parameters only in its constructor. ROS does not know this:
+`ros2 param set` reported success and `ros2 param get` gave the new value, but
+the node kept the old one
+([#620](https://github.com/LonghornRacingElectric/lhre/issues/620)). A person
+could then believe that the speed limit or the geofence changed.
+
+So each shell has this member (`lhr_cpp/fixed_parameters.hpp`):
+
+```cpp
+lhr_cpp::FixedParameters fixed_parameters_{*this};
+```
+
+The node then refuses each new value. The command prints `Setting parameter
+failed` and "restart the node to change it", but its exit code is still 0.
+Give the value at the start: as a launch argument, in a parameter file or with
+`-p`. The same value again passes, because it changes nothing.
+
+Add the member to each new shell, and this test
+(`lhr_cpp/test_parameters.hpp`). It tries to change each parameter of the node:
+
+```cpp
+EXPECT_EQ(lhr_cpp::changeable_parameters(shell), std::vector<std::string>{});
+```
+
 ## Lint
 
 Autonomy C++ has one style and one set of static checks
@@ -285,6 +311,35 @@ than a warning.
 It cannot see one wrong publisher alone. If no node on the car publishes
 `/lhr/mission/go`, a go from another computer gives no warning. The
 [car network](../lhr_jetson/README.md#the-car-network) keeps that computer out.
+
+## Cone map stamp
+
+`lhr_cpp::ConeMapStamp` (`cone_map_stamp.hpp`) tells `safety_node` which cone map
+a planner has
+([#353](https://github.com/LonghornRacingElectric/lhre/issues/353)). Each planner
+uses it:
+
+```cpp
+// A member of the shell. Link the targets of std_msgs and visualization_msgs.
+lhr_cpp::ConeMapStamp cone_map_stamp_{*this, active_};
+
+// In the callback of the cone map, for each map, also while another mission is selected.
+cone_map_stamp_.publish(*msg);
+
+// In the callback of the selected mission.
+cone_map_stamp_.set_active(active_);
+```
+
+It publishes a `std_msgs/Header` on `/lhr/track/centerline/cone_map` with the newest
+stamp of the cones in the map. For a map without cones, it sends the stamp 0.
+The topic is latched, so a `safety_node` that starts late gets the last stamp.
+
+Only the planner of the selected mission sends stamps. At its selection, it sends the
+stamp of the map that it has. When another mission or none is selected, it sends the
+stamp 0, because an old map is no fault while the car waits for a mission.
+
+The stamp has its own topic because the header of the path is the time at which the
+planner made the path, and the run scorers read it as that.
 
 ## Component starter
 
@@ -508,7 +563,8 @@ colcon build --symlink-install --packages-select lhr_cpp
 colcon test --packages-select lhr_cpp && colcon test-result --verbose
 ```
 
-`test_publisher_watch.cpp` covers the second publisher warning. pytest covers the
+`test_publisher_watch.cpp` covers the second publisher warning, and
+`test_cone_map_stamp.cpp` the stamp of a planner's cone map. pytest covers the
 parity harness (on fake adapters and
 bags it writes, including timer ticks on record and sim time), the timing
 harness (on a fake clock and fake `/proc` files, so every number is exact),

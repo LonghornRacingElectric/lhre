@@ -17,6 +17,7 @@ from nav_msgs.msg import Odometry
 import numpy as np
 import pytest
 from rosgraph_msgs.msg import Clock
+from std_msgs.msg import String
 from visualization_msgs.msg import Marker, MarkerArray
 
 # Closer than tolerances.yaml, which allows for the rounding in a bag's status.
@@ -70,7 +71,11 @@ def _clock(stamp):
 
 
 def _write(bag, staging, poses=(), noisy=False):
-    """Write a bag of seven cone maps at the staging pose, then odometry through the poses."""
+    """
+    Write a bag of seven cone maps at the staging pose, then odometry through the poses.
+
+    A pose can also be a mission state.
+    """
     inputs = SkidpadAdapter(PARAMS).inputs
     cones = _cones(noisy)
     start = 1_000_000_000
@@ -83,8 +88,9 @@ def _write(bag, staging, poses=(), noisy=False):
                          (inputs['cones'], cones, stamp + 2)])
     for pose in poses:
         stamp += STEP_NS
-        messages.extend([('/clock', _clock(stamp), stamp),
-                         (inputs['odom'], _odom(pose), stamp + 1)])
+        messages.append(('/clock', _clock(stamp), stamp))
+        messages.append((inputs['mission'], String(data=pose), stamp + 1)
+                        if isinstance(pose, str) else (inputs['odom'], _odom(pose), stamp + 1))
     stamp += STEP_NS
     messages.append(('/clock', _clock(stamp), stamp))
     bags.write_messages(bag, messages)
@@ -145,6 +151,15 @@ def test_recorded_route_fault_stays_latched(tmp_path, staging):
     assert ticks[-1]['emergency']
 
 
+def test_a_recorded_reset_clears_the_fault(tmp_path, staging):
+    """Pass the mission state to the core, which starts again on the step to OFF."""
+    off_route = (2.0, staging[1] + 0.5, staging[2])
+    _, ticks = _run(_write(
+        tmp_path / 'reset', staging, ['DRIVING', off_route, staging, 'EMERGENCY', 'OFF']))
+    assert _phases(ticks) == ['WAIT', 'ACQUIRE', 'ENTRY', 'FAULT', 'ACQUIRE']
+    assert not ticks[-1]['emergency']
+
+
 def test_recorded_comparison_detects_drift(tmp_path, staging, monkeypatch):
     """Reject a core whose route window differs from the recorded one."""
     # This run must never become the recorded one.
@@ -169,7 +184,9 @@ def _move_one_point(paths):
 
 
 def _swap_two_ticks(paths):
-    paths[400], paths[401] = paths[401], paths[400]
+    # The paths have the same number of points, so that only the sums can show the swap.
+    tick = next(i for i in range(400, len(paths)) if len(paths[i]) == len(paths[i + 1]))
+    paths[tick], paths[tick + 1] = paths[tick + 1], paths[tick]
 
 
 @pytest.mark.parametrize('change', [
@@ -191,7 +208,8 @@ def test_one_topic_for_cones_and_colors_is_one_input():
     """Feed both handlers from one message, because a bag topic can be only one input."""
     topic = '/lhr/perception/cones_fused'
     adapter = SkidpadAdapter({'cone_topic': topic, 'color_topic': topic})
-    assert adapter.inputs == {'odom': '/lhr/vehicle/odom', 'cones_colors': topic}
+    assert adapter.inputs == {'odom': '/lhr/vehicle/odom', 'cones_colors': topic,
+                              'mission': '/lhr/mission/status'}
     cones, (colored, colors) = adapter.decode('cones_colors', _cones(noisy=False))
     geometry = skidpad_cones()
     assert len(cones) == sum(map(len, geometry.values()))

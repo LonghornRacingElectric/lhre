@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "lhr_cpp/test_clock.hpp"
+#include "lhr_cpp/test_parameters.hpp"
 #include "lhr_mission_manager/mission_shell.hpp"
 
 // The log throttles read the steady clock through a function of librcutils. The definition in the
@@ -186,7 +187,7 @@ TEST_F(MissionShellTest, RefusesAStatusRateAboveOneKilohertz)
 TEST_F(MissionShellTest, RefusesAnUnknownMissionAndListsTheNames)
 {
   // A misspelled name used to drive as a mission that never completes.
-  for (const std::string name : {"rally", "Autocross", "autocros", ""}) {
+  for (const std::string name : {"rally", "Autocross", "autocros", " "}) {
     try {
       MissionShell shell(sim_time({{"mission", name}}));
       FAIL() << name << " was accepted";
@@ -206,36 +207,91 @@ std::set<std::string> topics(const MissionShell & shell)
   return {names.begin(), names.end()};
 }
 
-TEST_F(MissionShellTest, SubscribesToTheHeartbeatAndLayoutOnlyWhenTheyMatter)
+TEST_F(MissionShellTest, SubscribesToTheHeartbeatAndConesOnlyWhenTheyMatter)
 {
-  // Nothing from the sim's scorer: the car has none.
+  // Nothing from the sim's scorer: the car has none. The layout in each mission, because skidpad
+  // can be the next one.
   const std::set<std::string> always = {
-    "/lhr/mission/go", "/lhr/mission/emergency", "/lhr/mission/reset", "/lhr/track/centerline",
-    "/lhr/vehicle/odom"};
-  EXPECT_EQ(topics(MissionShell(sim_time())), always);
-  std::set<std::string> safety = always;
+    "/lhr/mission/select",   "/lhr/mission/go",   "/lhr/mission/emergency", "/lhr/mission/reset",
+    "/lhr/track/centerline", "/lhr/vehicle/odom", "/lhr/skidpad/layout"};
+  EXPECT_EQ(topics(MissionShell(sim_time({{"keep_lapping", true}}))), always);
+  std::set<std::string> with_cones = always;
+  with_cones.insert("/lhr/sensor/cones_detected");
+  EXPECT_EQ(topics(MissionShell(sim_time())), with_cones);
+  std::set<std::string> safety = with_cones;
   safety.insert("/lhr/safety/heartbeat");
   EXPECT_EQ(topics(MissionShell(sim_time({{"require_safety_heartbeat", true}}))), safety);
-  std::set<std::string> skidpad = always;
-  skidpad.insert("/lhr/skidpad/layout");
-  EXPECT_EQ(topics(MissionShell(sim_time({{"mission", "skidpad"}}))), skidpad);
+  // The cones too, because autocross can be the next mission.
+  EXPECT_EQ(topics(MissionShell(sim_time({{"mission", "skidpad"}}))), with_cones);
 }
 
 TEST_F(MissionShellTest, SubscribesReliably)
 {
   // The operator sends a go or a reset once. A best-effort subscription can lose it.
-  const MissionShell shell(sim_time({{"mission", "skidpad"}, {"require_safety_heartbeat", true}}));
-  for (const auto & name : shell.subscribed_topics()) {
-    int found = 0;
-    for (const auto & endpoint : shell.get_subscriptions_info_by_topic(name)) {
-      if (endpoint.node_name() == shell.get_name()) {
-        ++found;
-        EXPECT_EQ(endpoint.qos_profile().reliability(), rclcpp::ReliabilityPolicy::Reliable)
-          << name;
+  for (const std::string mission : {"skidpad", "autocross"}) {
+    const MissionShell shell(sim_time({{"mission", mission}, {"require_safety_heartbeat", true}}));
+    for (const auto & name : shell.subscribed_topics()) {
+      int found = 0;
+      for (const auto & endpoint : shell.get_subscriptions_info_by_topic(name)) {
+        if (endpoint.node_name() == shell.get_name()) {
+          ++found;
+          EXPECT_EQ(endpoint.qos_profile().reliability(), rclcpp::ReliabilityPolicy::Reliable)
+            << name;
+        }
+      }
+      EXPECT_GE(found, 1) << name;
+    }
+  }
+}
+
+TEST_F(MissionShellTest, ReadsTheConesOfAllSidesAndNoOtherMarker)
+{
+  using visualization_msgs::msg::Marker;
+  using visualization_msgs::msg::MarkerArray;
+  const auto add = [](MarkerArray & map, const std::string & ns, int action, double x, double y) {
+    Marker marker;
+    marker.ns = ns;
+    marker.action = action;
+    marker.pose.position.x = x;
+    marker.pose.position.y = y;
+    map.markers.push_back(marker);
+  };
+  auto map = std::make_shared<MarkerArray>();
+  // A circle of 15 m radius, and four cones before and after the line.
+  for (double a = 0.1; a < 2.0 * std::numbers::pi; a += 0.25) {
+    add(*map, "right_cones", Marker::ADD, 16.8 * std::sin(a), 15.0 - 16.8 * std::cos(a));
+    add(*map, "left_cones", Marker::ADD, 13.2 * std::sin(a), 15.0 - 13.2 * std::cos(a));
+  }
+  for (const double x : {4.0, 6.0}) {
+    add(*map, "cones", Marker::ADD, x, -3.0);
+    add(*map, "cones", Marker::ADD, x, 4.0);
+  }
+  MissionShell shell(sim_time({{"auto_go", true}, {"ready_hold_sec", 0.0}}));
+  auto path = std::make_shared<nav_msgs::msg::Path>();
+  path->poses.resize(1);
+  shell.on_centerline(path);
+  shell.tick();
+  shell.tick();
+  for (double a = 0.0; a < 2.0 * std::numbers::pi + 0.3; a += 0.02) {
+    auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+    odom->pose.pose.position.x = 15.0 * std::sin(a);
+    odom->pose.pose.position.y = 15.0 * (1.0 - std::cos(a));
+    odom->pose.pose.orientation.z = std::sin(a / 2.0);
+    odom->pose.pose.orientation.w = std::cos(a / 2.0);
+    shell.on_odom(odom);
+    auto now = std::make_shared<MarkerArray>(*map);
+    if (a > 4.0) {
+      // These would spoil the match.
+      for (int i = 0; i < 10; ++i) {
+        add(*now, "cones", Marker::DELETE, i, 0.5);
+        add(*now, "boundary", Marker::ADD, i, -0.5);
       }
     }
-    EXPECT_GE(found, 1) << name;
+    shell.on_cones(now);
   }
+  const auto correction = shell.core().autocross_lap().correction();
+  ASSERT_TRUE(correction);
+  EXPECT_NEAR(*correction, 0.0, 1e-6);
 }
 
 TEST(PythonFloat, WritesDoublesAsPythonsStrDoes)
@@ -418,8 +474,8 @@ TEST_F(MissionShellTest, HandlersReachTheCoreAndTheTickDecides)
   shell.on_odom(odom(1.0, 2.0, 0.5, 0.0));
   EXPECT_EQ(shell.tick().state, State::DRIVING);
 
-  // A lap round a 15 m circle from that pose, then a stop: complete, then
-  // FINISHED.
+  // A lap round a 15 m circle from that pose, then a stop: complete, then the
+  // emergency brake. FINISHED needs time, which the test on topics gives.
   double a = 0.0;
   for (; !tick.complete && a < 4.0 * std::numbers::pi; a += 0.02) {
     shell.on_odom(lap_pose(a, 5.0));
@@ -431,8 +487,8 @@ TEST_F(MissionShellTest, HandlersReachTheCoreAndTheTickDecides)
   EXPECT_EQ(tick.state, State::DRIVING);
   shell.on_odom(odom(1.0, 2.0, 0.5, 0.0));
   tick = shell.tick();
-  EXPECT_EQ(tick.state, State::FINISHED);
-  EXPECT_EQ(tick.state_num, 3.0);
+  EXPECT_EQ(tick.state, State::DRIVING);
+  EXPECT_FALSE(tick.hold_brake);
 }
 
 // How often a captured log says that the odometry was not finite.
@@ -488,6 +544,15 @@ TEST_F(MissionShellTest, GoEmergencyAndResetReachTheCore)
   shell.on_reset(flag(false));
   EXPECT_EQ(shell.tick().state, State::EMERGENCY);
   shell.on_reset(flag(true));
+  EXPECT_EQ(shell.tick().state, State::OFF);
+}
+
+TEST_F(MissionShellTest, StartsWithNoMission)
+{
+  // The car starts like this, and the mission comes from its selector.
+  MissionShell shell(sim_time({{"mission", ""}}));
+  EXPECT_EQ(shell.core().mission(), "");
+  shell.on_centerline(path(1));
   EXPECT_EQ(shell.tick().state, State::OFF);
 }
 
@@ -574,6 +639,25 @@ TEST_F(MissionShellTest, AStepOfTheSystemClockDoesNotChangeTheReadyHold)
   }
 }
 
+TEST_F(MissionShellTest, AStepOfTheSystemClockDoesNotChangeTheWaitAfterASelection)
+{
+  for (const std::int64_t step : lhr_cpp::kClockSteps) {
+    SCOPED_TRACE(step);
+    const auto steady = lhr_cpp::make_test_clock(0);
+    MissionShell shell(rclcpp::NodeOptions{}, steady);
+    set_clocks(shell, *steady, 5'000'000'000, 0);
+    auto mission = std::make_shared<std_msgs::msg::String>();
+    mission->data = "acceleration";
+    shell.on_select(mission);
+    set_clocks(shell, *steady, 5'900'000'000, step);
+    shell.on_centerline(path(1));
+    EXPECT_EQ(shell.tick().state, State::OFF);
+    set_clocks(shell, *steady, 6'000'000'000, step);
+    shell.on_centerline(path(1));
+    EXPECT_EQ(shell.tick().state, State::READY);
+  }
+}
+
 TEST_F(MissionShellTest, AStepOfTheSystemClockDoesNotAgeTheHeartbeat)
 {
   rclcpp::NodeOptions options;
@@ -602,6 +686,12 @@ TEST_F(MissionShellTest, AStepOfTheSystemClockDoesNotAgeTheHeartbeat)
   }
 }
 
+TEST_F(MissionShellTest, NoParameterChangesWhileTheNodeRuns)
+{
+  MissionShell shell(rclcpp::NodeOptions{});
+  EXPECT_EQ(lhr_cpp::changeable_parameters(shell), std::vector<std::string>{});
+}
+
 TEST_F(MissionShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)
 {
   const auto steady = lhr_cpp::make_test_clock(0);
@@ -627,14 +717,17 @@ constexpr char kPrefix[] = "/mission_shell_test";
 
 std::string topic(const char * name) { return std::string(kPrefix) + name; }
 
-// What the node publishes at one tick: the status, the completion and the plot number.
-using Output = std::tuple<std::string, bool, float>;
-const Output kOff{"OFF", false, 0.0F};
-const Output kReady{"READY", false, 1.0F};
-const Output kDriving{"DRIVING", false, 2.0F};
-const Output kBraking{"DRIVING", true, 2.0F};
-const Output kFinished{"FINISHED", true, 3.0F};
-const Output kEmergency{"EMERGENCY", false, 4.0F};
+// What the node publishes at one tick: the status, the completion, the brake request and the
+// plot number.
+using Output = std::tuple<std::string, bool, bool, float>;
+const Output kOff{"OFF", false, false, 0.0F};
+const Output kReady{"READY", false, false, 1.0F};
+const Output kDriving{"DRIVING", false, false, 2.0F};
+const Output kBraking{"DRIVING", true, false, 2.0F};
+const Output kHolding{"DRIVING", true, true, 2.0F};
+const Output kFinished{"FINISHED", true, true, 3.0F};
+const Output kFinishedThenEmergency{"EMERGENCY", true, true, 4.0F};
+const Output kEmergency{"EMERGENCY", false, false, 4.0F};
 
 // The real node and a peer on its topics, on sim time. Both use intra-process messages, so
 // spin_all() delivers everything without a wait for DDS discovery.
@@ -646,6 +739,7 @@ public:
       "mission_shell_test_peer",
       rclcpp::NodeOptions{}.use_global_arguments(false).use_intra_process_comms(true)))
   {
+    select = peer_->create_publisher<std_msgs::msg::String>(topic("/lhr/mission/select"), 10);
     go = peer_->create_publisher<std_msgs::msg::Bool>(topic("/lhr/mission/go"), 10);
     emergency = peer_->create_publisher<std_msgs::msg::Bool>(topic("/lhr/mission/emergency"), 10);
     reset = peer_->create_publisher<std_msgs::msg::Bool>(topic("/lhr/mission/reset"), 10);
@@ -659,18 +753,20 @@ public:
     status_sub_ = peer_->create_subscription<std_msgs::msg::String>(
       topic("/lhr/mission/status"), 10,
       [this](const std_msgs::msg::String & msg) { status_.push_back(msg); });
+    selected_sub_ = peer_->create_subscription<std_msgs::msg::String>(
+      topic("/lhr/mission/selected"), 10,
+      [this](const std_msgs::msg::String & msg) { selected_.push_back(msg); });
     complete_sub_ = peer_->create_subscription<std_msgs::msg::Bool>(
       topic("/lhr/mission/complete"), 10,
       [this](const std_msgs::msg::Bool & msg) { complete_.push_back(msg); });
+    hold_brake_sub_ = peer_->create_subscription<std_msgs::msg::Bool>(
+      topic("/lhr/mission/hold_brake"), 10,
+      [this](const std_msgs::msg::Bool & msg) { hold_brake_.push_back(msg); });
     state_num_sub_ = peer_->create_subscription<std_msgs::msg::Float32>(
       topic("/lhr/debug/mission_state"), 10,
       [this](const std_msgs::msg::Float32 & msg) { state_num_.push_back(msg); });
     // The planner can publish its latched layout before this node starts.
-    geometry_msgs::msg::PoseStamped layout;
-    layout.pose.position.x = 12.0;
-    layout.pose.position.y = -40.0;
-    layout.pose.orientation = tilted();
-    layout_->publish(layout);
+    send_layout();
     shell_ = std::make_shared<MissionShell>(options(std::move(overrides)));
     executor_.add_node(shell_);
     executor_.add_node(peer_);
@@ -680,6 +776,16 @@ public:
   void send(rclcpp::Publisher<MessageT> & publisher, const MessageT & msg)
   {
     publisher.publish(msg);
+    executor_.spin_all(std::chrono::nanoseconds{0});
+  }
+
+  void send_layout()
+  {
+    geometry_msgs::msg::PoseStamped layout;
+    layout.pose.position.x = 12.0;
+    layout.pose.position.y = -40.0;
+    layout.pose.orientation = tilted();
+    layout_->publish(layout);
     executor_.spin_all(std::chrono::nanoseconds{0});
   }
 
@@ -695,9 +801,12 @@ public:
       messages.clear();
       return data;
     };
-    return {only(status_), only(complete_), only(state_num_)};
+    selected = only(selected_);
+    return {only(status_), only(complete_), only(hold_brake_), only(state_num_)};
   }
 
+  std::string selected;  // at the last tick
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr select;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr go;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr emergency;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr reset;
@@ -714,9 +823,10 @@ private:
     result.use_global_arguments(false).use_intra_process_comms(true).use_clock_thread(false);
     std::vector<std::string> args{"--ros-args"};
     for (const char * name :
-         {"/clock", "/lhr/mission/go", "/lhr/mission/emergency", "/lhr/mission/reset",
-          "/lhr/track/centerline", "/lhr/vehicle/odom", "/lhr/safety/heartbeat",
-          "/lhr/skidpad/layout", "/lhr/mission/status", "/lhr/mission/complete",
+         {"/clock", "/lhr/mission/select", "/lhr/mission/go", "/lhr/mission/emergency",
+          "/lhr/mission/reset", "/lhr/track/centerline", "/lhr/vehicle/odom",
+          "/lhr/safety/heartbeat", "/lhr/skidpad/layout", "/lhr/mission/status",
+          "/lhr/mission/selected", "/lhr/mission/complete", "/lhr/mission/hold_brake",
           "/lhr/debug/mission_state"}) {
       args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
     }
@@ -729,10 +839,14 @@ private:
   rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr layout_;
   rclcpp::Publisher<rosgraph_msgs::msg::Clock>::SharedPtr clock_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr status_sub_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr selected_sub_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr complete_sub_;
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr hold_brake_sub_;
   rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr state_num_sub_;
   std::vector<std_msgs::msg::String> status_;
+  std::vector<std_msgs::msg::String> selected_;
   std::vector<std_msgs::msg::Bool> complete_;
+  std::vector<std_msgs::msg::Bool> hold_brake_;
   std::vector<std_msgs::msg::Float32> state_num_;
   rclcpp::executors::SingleThreadedExecutor executor_;
 };
@@ -768,8 +882,21 @@ TEST_F(MissionShellTest, DrivesAnAutocrossLapFromTopicsOnTheSimClock)
   io.send(*io.odometry, *lap_pose(kLap + 0.75, 5.0));
   io.send(*io.odometry, *lap_pose(kLap + 0.8, 5.0));
   expect(450, kBraking);
-  io.send(*io.odometry, *lap_pose(kLap + 0.8, 0.4));
-  expect(500, kFinished);
+  io.send(*io.odometry, *lap_pose(kLap + 0.8, 0.05));
+  // The last motion was at 450 ms. The brake comes 3 s later, FINISHED 0.5 s after it.
+  for (int ms = 500; ms < 3450; ms += 50) {
+    expect(ms, kBraking);
+  }
+  for (int ms = 3450; ms < 3950; ms += 50) {
+    expect(ms, kHolding);
+  }
+  expect(3950, kFinished);
+  // The heartbeat stops with the stack, and a remote stop still counts.
+  EXPECT_EQ(io.tick(60'000), kFinished);
+  io.send(*io.emergency, *flag(true));
+  EXPECT_EQ(io.tick(60'050), kFinishedThenEmergency);
+  io.send(*io.reset, *flag(true));
+  EXPECT_EQ(io.tick(60'100), kOff);
 }
 
 TEST_F(MissionShellTest, WarnsAndDrivesOnWhenACommandTopicGetsASecondPublisher)
@@ -797,6 +924,7 @@ TEST_F(MissionShellTest, WarnsAndDrivesOnWhenACommandTopicGetsASecondPublisher)
   EXPECT_EQ(log().find("publishers"), std::string::npos);
   std::vector<rclcpp::GenericPublisher::SharedPtr> second;
   for (const auto & [name, type] : std::map<const char *, const char *>{
+         {"/lhr/mission/select", "std_msgs/msg/String"},
          {"/lhr/mission/go", "std_msgs/msg/Bool"},
          {"/lhr/mission/reset", "std_msgs/msg/Bool"},
          {"/lhr/safety/heartbeat", "std_msgs/msg/UInt32"}}) {
@@ -819,6 +947,45 @@ TEST_F(MissionShellTest, ObeysTheGoEmergencyAndResetTopics)
   EXPECT_EQ(io.tick(500), kEmergency);
   io.send(*io.reset, *flag(true));
   EXPECT_EQ(io.tick(600), kOff);
+}
+
+TEST_F(MissionShellTest, SelectsTheNextMissionFromItsTopicAndSaysWhichOneIsSelected)
+{
+  // Two missions with one node: a trip ends autocross, and the skidpad counts in the layout that
+  // comes after its selection.
+  MissionShellIo io({{"mission", ""}, {"auto_go", true}, {"ready_hold_sec", 0.0}});
+  const auto select = [&io](const char * mission) {
+    io.send(*io.select, std_msgs::msg::String().set__data(mission));
+  };
+  io.send(*io.centerline, *path(1));
+  EXPECT_EQ(io.tick(100), kOff);
+  EXPECT_EQ(io.selected, "");
+  select("autocross");
+  for (const int ms : {200, 300, 1000}) {
+    io.send(*io.centerline, *path(1));
+    EXPECT_EQ(io.tick(ms), kOff) << ms;
+    EXPECT_EQ(io.selected, "autocross");
+  }
+  io.send(*io.centerline, *path(1));
+  EXPECT_EQ(io.tick(1100), kReady);
+  select("skidpad");
+  EXPECT_EQ(io.tick(1200), kDriving);
+  EXPECT_EQ(io.selected, "autocross");
+  io.send(*io.emergency, *flag(true));
+  EXPECT_EQ(io.tick(1300), kEmergency);
+  EXPECT_EQ(io.selected, "autocross");
+  io.send(*io.reset, *flag(true));
+  EXPECT_EQ(io.tick(1400), kOff);
+  EXPECT_EQ(io.selected, "");
+  select("");
+  select("skidpad");
+  EXPECT_EQ(io.tick(1500), kOff);
+  EXPECT_EQ(io.selected, "skidpad");
+  io.send_layout();
+  EXPECT_EQ(io.tick(2400), kOff);
+  io.send(*io.centerline, *path(1));
+  EXPECT_EQ(io.tick(2500), kReady);
+  EXPECT_EQ(io.tick(2600), kDriving);
 }
 
 TEST_F(MissionShellTest, AccelerationEnds75Point3MetresAlongTheStartHeading)
@@ -845,8 +1012,11 @@ TEST_F(MissionShellTest, AccelerationEnds75Point3MetresAlongTheStartHeading)
   EXPECT_EQ(io.tick(500), kBraking);
   drive_to(100.0, 0.6);
   EXPECT_EQ(io.tick(600), kBraking);
-  drive_to(100.0, 0.4);
-  EXPECT_EQ(io.tick(700), kFinished);
+  drive_to(100.0, 0.05);
+  EXPECT_EQ(io.tick(700), kBraking);
+  EXPECT_EQ(io.tick(3500), kBraking);
+  EXPECT_EQ(io.tick(3600), kHolding);
+  EXPECT_EQ(io.tick(4100), kFinished);
 }
 
 TEST_F(MissionShellTest, SkidpadCompletesOnTheFourthLapInTheLatchedLayout)

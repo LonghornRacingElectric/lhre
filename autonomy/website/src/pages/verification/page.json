@@ -2,19 +2,20 @@
   "title": "How we verify the stack",
   "menu": "Verification",
   "share": {"title": "How we verify the stack", "line": "750 of 769 injected code faults make a test fail", "col": 440, "size": 58, "lane": 476},
-  "summary": "The acceptance gate and its distributions, the fault matrix, mutation testing, numeric parity between Python and C++, closed loops with the real cores, five computers that agree to 13 ms, the merge queue, and four bugs that the methods found.",
-  "abstract": "We verify the driving stack in layers and choose each layer for what the others cannot see. Core tests run in closed loops and under sanitizers. Golden files hold the C++ cores to the numbers of the Python nodes that they replaced. An acceptance gate drives complete events in simulation with noisy sensors and scores each run on ten criteria, and a fault matrix breaks the running stack in 12 ways at three speeds. We then test the tests: 769 small faults, injected into the nodes one at a time, showed that a green suite had missed 338 of them. The same suite now misses 19. Changes merge through a queue that tests the exact commit that will become main, which matters more as agents write a growing share of the code.",
+  "summary": "The acceptance gate and its distributions, the fault matrix, mutation testing, numeric parity between Python and C++, closed loops with the real cores, thousands of random courses, five computers that agree to 13 ms, the merge queue, and four bugs that the methods found.",
+  "abstract": "We verify the driving stack in layers and choose each layer for what the others cannot see. Core tests run in closed loops and under sanitizers. Golden files hold the C++ cores to the numbers of the Python nodes that they replaced. An acceptance gate drives complete events in simulation with noisy sensors and scores each run on ten criteria, and a fault matrix breaks the running stack in 12 ways at three speeds. We then test the tests: 769 small faults, injected into the nodes one at a time, showed that a green suite had missed 338 of them. The same suite now misses 19. A program that draws courses and sensor faults at random finds the cases that nobody wrote down. Changes merge through a queue that tests the exact commit that will become main, which matters more as agents write a growing share of the code.",
   "results": [
     ["750 of 769", "injected code faults make a test fail, 431 before"],
     ["131 of 131", "simulated acceptance runs in five campaigns without a cone hit"],
     ["144 of 144", "injected system faults tripped the intended check in time"],
     ["12.6 ms", "largest spread of a 34 s lap over five computers, with the vehicle model of Gazebo"],
-    ["148", "golden records of the cores, first written by the Python nodes"]
+    ["20,000", "random courses in simulation for each version, half of them with up to four faults"]
   ],
   "code": [
     ["Gate tools", "autonomy/testing/tools/gate"],
     ["Fault tools", "autonomy/testing/tools/fault_injection"],
     ["Parity harness", "autonomy/ros2/src/lhr_cpp/lhr_cpp/parity.py"],
+    ["Random courses", "autonomy/ros2/src/lhr_stress"],
     ["Campaigns", "autonomy/testing"],
     ["CI workflow", ".github/workflows/ci.yml"],
     ["ADR-017", "docs/architecture/017-tests-gate-merges.md"]
@@ -26,6 +27,8 @@
     "tsan2009": "K. Serebryany, T. Iskhodzhanov. ThreadSanitizer: Data race detection in practice. WBIA 2009. https://doi.org/10.1145/1791194.1791203",
     "asan2012": "K. Serebryany, D. Bruening, A. Potapenko, D. Vyukov. AddressSanitizer: A fast address sanity checker. USENIX ATC 2012. https://www.usenix.org/conference/atc12/technical-sessions/presentation/serebryany",
     "goldberg1991": "D. Goldberg. What every computer scientist should know about floating-point arithmetic. ACM Computing Surveys 23(1), 1991. https://doi.org/10.1145/103162.103163",
+    "quickcheck2000": "K. Claessen, J. Hughes. QuickCheck: A lightweight tool for random testing of Haskell programs. ICFP 2000. https://doi.org/10.1145/351240.351266",
+    "zeller2002": "A. Zeller, R. Hildebrandt. Simplifying and isolating failure-inducing input. IEEE Transactions on Software Engineering 28(2), 2002. https://doi.org/10.1109/32.988498",
     "mergequeue": "GitHub documentation. Managing a merge queue. https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue"
   }
 }

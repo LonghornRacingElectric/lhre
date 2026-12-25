@@ -47,6 +47,9 @@ A run ends `SETTLE_S` sim seconds after the mission reaches `FINISHED` or
 `EMERGENCY`, so the bag holds the stop, or at `RUN_S` sim seconds. A run
 whose lap metrics invalidates ends `SETTLE_S` sim seconds after that
 ([how a run ends](#how-a-run-ends)).
+The gate's bags also hold `/lhr/perception/cones_fused` (for the `camera`
+check, about 26 MB in a 60 s autocross), `/lhr/track/centerline/cone_map` (the
+cone map that `PERCEPTION_STALE` judges) and `/lhr/mission/hold_brake`.
 Besides what scoring reads, both runners record the planner's input and
 output (`/lhr/sensor/cones_detected`, `/lhr/perception/cones_classified`,
 `/lhr/track/centerline`) and the FMU plant's `/lhr/sim/fmu_pose_lag`, so a
@@ -172,6 +175,13 @@ diagnostic, not acceptance. The fault summary says so because `EXTRA` is
 set; `score_gate.py` does not check the stack, so say so next to its
 results. `test_extra_cannot_take_a_gated_run_off_the_fmu` in `lhr_gazebo`
 pins both: `EXTRA` alone keeps the FMU, and the copied stack runs Gazebo's.
+
+**Shared memory.** The nodes of one run use 0.76 GB in `/dev/shm`, and the ones that
+get `SIGKILL` at the end leave 0.49 GB there. `cleanup()` in both runners deletes what
+dead nodes left, with [`shm_clean`](../../../ros2/src/lhr_jetson/README.md#after-a-crash).
+Without that, a container with `--shm-size 2g` was full in the fourth run, and nodes printed
+`Failed to create segment`. In the sixth run the car never drove, and its recording has no
+message of `pure_pursuit` or `mission_manager`.
 
 ### Sensor noise
 
@@ -343,20 +353,34 @@ Each gate run gets a pass or fail per check:
 | Check | Pass when | Source |
 |---|---|---|
 | `completes` | metrics `outcome` is `lap` (autocross) or `mission_finished` (acceleration, skidpad), and for acceleration and skidpad the truth pose crossed the finish | metrics, bag |
+| `start` | the car was in `READY` for 5 s or more before `DRIVING`, and then stood still (below 0.1 m/s) for 3 s or more. `ready_s` and `still_s` are the two times, and a `still_s` below 0 is a car that moved in `READY`. Both can be 0.1 s short, one period of the mission status | bag |
+| `nonstop` | the car never stood still (below 0.1 m/s) on the way and then drove on. `stops_before_finish` is the count and `first_stop_s` is the time of the first one | bag |
 | `stops` | standstill within 30 m (autocross), 75 m (acceleration) or 25 m (skidpad) of where truth crossed the finish, mission `FINISHED`, and the car never rolls above 0.5 m/s again. `n/a` when metrics' `outcome` is `invalid_lap`: the [run ended](#how-a-run-ends) soon after, so there is no stop to score | bag, metrics |
-| `off_course` | `off_track_count` is 0 | metrics (#156) |
-| `cones` | `cones_hit` is 0 | metrics (#156) |
+| `brake` | on the FMU plant, `/lhr/sim/ebs` holds one record: the spring brake came on with the reason `mission_finished`, after the mission's completion and before `FINISHED`. No record, an earlier one, another reason or a release fails. `n/a` on another plant and for an `invalid_lap` | bag; `args.txt` |
+| `off_course` | `off_track_count` is 0, and in autocross `off_track_after_finish` too | metrics (#156); bag and world |
+| `cones` | `cones_hit` is 0, and in autocross `cones_hit_after_finish` too | metrics (#156); bag and world |
 | `cte` | `max_cte` at most 1.0 m | metrics |
 | `ekf` | `max_pos_error` at most 0.5 m | metrics |
 | `lap_time` | at most 1.5 times the course's reference lap; always passes for acceleration and skidpad | metrics, world |
 | `health` | no node other than metrics dies or exits before teardown, no `EMERGENCY`, and the sim did not hang. The failure list names the safety check that tripped (`tripped` in `results.csv`) | launch log, bag, `end.txt` |
 | `pose_lag` | on the FMU plant, no rendered LiDAR or camera frame more than 100 ms behind its FMU pose, and none after the first matched frame that matched no FMU pose. `n/a` on another plant | bag, else launch log; `args.txt` |
 | `stuck_tilt` | on the FMU plant, `sim_fmu` counted no stuck-tilt episode: roll or pitch above 0.25 degrees held for 2 s with the car below 0.1 m/s. `n/a` on another plant | bag (`/lhr/sim/stuck_tilt`, else the body joints); `args.txt` |
+| `camera` | with camera fusion on, the camera gave a color to at least 80 % of the cones of the map (`cones_colored` of `cones_mapped`). `n/a` without fusion | bag (`/lhr/perception/cones_fused`); `args.txt` |
 
 An `invalid_lap` run fails `completes`, and a `stops` of `n/a` never counts
 as a pass. The summary's failure list begins such a run's line with the
 reason, for example `invalid lap (cone_contact), fails completes, cones`.
 The stop column reads `n/a`, not `never stopped`.
+
+Metrics ends an autocross run at the line, but the car still has to brake
+there. So the scorer uses the same course check on the truth poses from the
+line to the end of the bag
+([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)). The
+summary shows such an error as `0 + 3 after the finish`. If this machine does
+not have the world of the run, the counts are empty and both checks fail. The
+other two events need no second check, because metrics scores them until
+`FINISHED`. `test_gate_stop_scoring.py` in `lhr_gazebo` pins this, `start` and
+`nonstop`.
 
 The finish is judged on truth. For autocross it is the reference gate
 (`/lhr/metrics/lap_complete`, which metrics scores on truth). For
@@ -383,7 +407,32 @@ modeled brakes
 ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199), [brakes](../../../ros2/src/lhr_sim_fmu/README.md#brakes)): regen-capped
 service braking and the spring-brake EBS. On `plant:=gazebo` the wheels stop outright, so stops there are optimistic.
 The bag records `/lhr/sim/ebs`, so every time the spring brake fires or is
-released, and why, is in the run; a clean run has no messages on it.
+released, and why, is in the run. A clean run has one message on it, the brake
+that holds the finished car
+([what fires the EBS](../../../ros2/src/lhr_sim_fmu/README.md#what-fires-the-ebs)).
+`ebs` in `results.csv` lists every record with its time. A campaign recorded
+before the car braked at the finish has no such message, so it fails `brake`
+when you score it again. `test_gate_brake.py` in `lhr_gazebo` pins this.
+
+### Camera
+
+The planner reads one cone map. A cone without a color from the camera gets
+its side from the LiDAR, on the same topic. So a run without a working camera
+drives the same lap, and until
+[#619](https://github.com/LonghornRacingElectric/lhre/issues/619) it passed.
+`camera_lidar_fusion` also publishes the map with only the colors of the
+camera, and the `camera` check counts the cones on it.
+
+The limit is 80 %. On four healthy laps the camera colored 92 % (acceleration,
+where the first and the last cones stay without a color), 96 % (skidpad), 99 %
+(`extreme_narrow`) and 100 % (`autocross`) of the cones. With a color range of
+0.5 m (`EXTRA=fusion_max_color_range_m:=0.5`) it colored none, and the same four
+laps passed every other check.
+
+The check does not see a camera that stops on the skidpad after the first
+lap, because by then each cone has its color. A campaign recorded before this
+check has no `/lhr/perception/cones_fused`, so it fails `camera` when you
+score it again. `test_gate_camera.py` in `lhr_gazebo` pins this.
 
 ### FMU pose lag
 

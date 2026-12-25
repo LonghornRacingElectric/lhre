@@ -323,6 +323,7 @@ elif [ "$mode" = changed ] || [ "$mode" = all ]; then
   fi
   on car && leave_to_ci "FourPost" "FourPost" "slow, see simulation/README.md"
   on autonomy && leave_to_ci "autonomy" "Autonomy (colcon)" "see autonomy/AGENTS.md to run colcon test"
+  on ios && leave_to_ci "phone e-stop app" "Phone e-stop app (iOS)" "needs a Mac with Xcode, see autonomy/ios/phone_estop/README.md"
   on bevo && leave_to_ci "BEVO" "BEVO Pi binaries, BEVO dash frontend" "Bazel covers its host tests; the verify skill has the npm steps"
   on telemetry && leave_to_ci "telemetry stack" "Telemetry" "Docker Compose integration tests"
   on viewer && leave_to_ci "telemetry viewer" "Telemetry viewer" "npm run typecheck, lint and build in its folder"

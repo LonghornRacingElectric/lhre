@@ -90,13 +90,17 @@ setting.
 | Check | Threshold | Change from the MVP |
 | --- | --- | --- |
 | Completes | `lap` (autocross) or `mission_finished` (acceleration, skidpad) | None |
+| Start | At least 5 s in `READY`, and then 3 s without motion in `DRIVING` | New ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)), from the 2027 rules DD.3.2.2 and DD.3.2.3 |
 | Stops after finish | Speed 0 and `FINISHED` within 30 m (autocross), 75 m (acceleration), 25 m (skidpad) of the finish, and stays stopped | None, but now on modeled brakes (#199) |
-| Off course | 0 | None |
-| Cones hit | 0 | None |
+| Stops on the way | 0 | New ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)) |
+| Brake at the finish | The spring brake comes on once, after the finish and before `FINISHED` | New ([#650](https://github.com/LonghornRacingElectric/lhre/issues/650)) |
+| Off course | 0, to the end of the stop after the finish | An autocross lap ended at the line before #619 |
+| Cones hit | 0, to the end of the stop after the finish | An autocross lap ended at the line before #619 |
 | Max cross-track error | At most 1.0 m from the reference | None. On a 3 m course a cone contact registers first, at about 0.75 m |
 | Max EKF position error | At most 0.5 m against truth | None, but now with a noisy IMU (#171) on laps up to 500 m |
 | Lap time | At most 1.5 times the reference lap | New reference, see below |
 | Health | No node exits, no `timeout` outcome, no safety trip | None |
+| Camera | It colors at least 80 % of the cones of the map | New (#619): the LiDAR gives each cone a side too, so a run without a camera looked the same |
 | FMU pose lag | Rendered sensor pose at most 100 ms behind the FMU state | New (#203): one LiDAR frame at 10 Hz |
 
 **The reference lap** is the time to drive the world's reference centerline
@@ -126,6 +130,7 @@ Before that the matrix had 12 cases and 77 runs. Run with the [fault tools](../.
 | Trip time, `STEER_TRACKING` | At most 1.0 s from when the command moves 0.035 rad off the frozen angle: a stuck actuator is invisible until then ([#208](https://github.com/LonghornRacingElectric/lhre/issues/208)) |
 | Trip time, `CLOCK_STEP` | Not in the matrix: a simulation has only one clock ([#611](https://github.com/LonghornRacingElectric/lhre/issues/611)). The unit tests require a trip in the first tick after the step |
 | Stop distance | Within d = v(T + 0.2 s) + v²/2a, with T the check's trip-time limit above (not the measured trip time) and a the spring brake's 6 m/s² floor |
+| Reaction of the stack | At most 0.3 s after the trip, `mission_manager` is in `EMERGENCY` and stays there (not after `mission_kill`), and the controller commands speed 0 or is dead. The plant brakes on the trip alone, so the stop does not show this ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)) |
 | Top tier speed | The 8 m/s tier is at 7.5 m/s or more when the fault fires ([#207](https://github.com/LonghornRacingElectric/lhre/issues/207)) |
 | Clean laps | 0 false trips |
 

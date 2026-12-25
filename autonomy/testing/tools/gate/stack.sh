@@ -53,6 +53,12 @@ record_qos() {  # print the QoS overrides file both runners give ros2 bag record
     printf '%s\n' "$dir/record_qos.yaml"
 }
 
+clean_shm() {  # delete what the killed nodes of the last run left in /dev/shm
+    # One run leaves 0.5 GB. In a container with 2 GB, the nodes of the fourth
+    # run then get no shared memory, and some topics may not connect at all.
+    python3 "$(dirname "${BASH_SOURCE[0]}")/../../../ros2/src/lhr_jetson/lhr_jetson/shm_clean.py"
+}
+
 gate_stack() {  # print stack.args as one line of launch arguments
     local file=${GATE_STACK_FILE:-$(dirname "${BASH_SOURCE[0]}")/stack.args}
     local line args=''

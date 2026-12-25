@@ -202,6 +202,7 @@ TEST(PathEnd, TheSpeedCountsTheDistanceAroundACorner)
   c.max_accel = 1000.0;
   c.max_decel = 1.0;
   c.a_lat_max = 1e6;
+  c.lookahead_min = 4.0;
   PursuitCore core(c);
   core.centerline(Path{{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}, {3.0, 0.0}, {3.0, 1.0}, {3.0, 2.0}}, 0);
   set_pose(core, 1.4, 0.0, 0.0);

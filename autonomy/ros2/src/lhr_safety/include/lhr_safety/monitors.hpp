@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <limits>
 #include <optional>
 #include <string_view>
@@ -82,8 +83,8 @@ struct SafetyConfig
   bool monitor_wheels = true;
   // Three missed frames at 10 Hz. One late frame is normal jitter.
   double lidar_timeout_s = 0.3;
-  // The planner's cone map (the detector's, or fusion's when it runs) must
-  // keep advancing while the LiDAR feeds it. Sim v2's odom_nan_v8_r2 drove
+  // The cone map that the planner has must keep advancing while the LiDAR feeds
+  // the detector. Sim v2's odom_nan_v8_r2 drove
   // 5 s on a frozen map, then stopped where its stale path ended. Off for a
   // stack whose planner does not read the LiDAR map.
   bool monitor_perception = true;
@@ -127,8 +128,11 @@ struct SafetyConfig
   // one.
   double max_steer_rate_rad_s = std::numeric_limits<double>::infinity();
   double max_steer_rad = std::numeric_limits<double>::infinity();
-  // About 2 degrees, held for ten 50 Hz samples: a stuck actuator, not
-  // transport delay.
+  // How late the steering motor may follow the command. Its delay on the car is
+  // not known, so each angle that the reference had in this time is right. A
+  // stuck actuator trips this much later. 0 allows no delay.
+  double steer_lag_s = 0.1;
+  // About 2 degrees, held for ten 50 Hz samples: a stuck actuator.
   double steer_angle_tol_rad = 0.035;
   double steer_angle_window_s = 0.2;
   // A measured angle that stops arriving, or never arrives, means the steering
@@ -174,10 +178,10 @@ public:
   // armed centres the geofence on the latest pose, or on the next pose if there
   // is none. One that is not armed drops the fence.
   void on_mission(double now, bool armed, bool driving = false);
-  // One planner cone map: its newest marker stamp, nullopt without cones. The
-  // stamp is when the detector built the map, which fusion keeps when it
-  // relays it, so only a new map advances it: fusion's timer republishing the
-  // same map does not.
+  // The stamp of the newest cone map that the planner has, nullopt or 0 for a
+  // map without cones, as the detector sends after a reset. The stamp is when
+  // the detector built the map, which fusion keeps when it relays it, so only a
+  // new map advances it: fusion's timer republishing the same map does not.
   void on_cone_map(double now, std::optional<double> stamp);
   void on_command(double now, double steering_angle);
   // One path of the planner, also an empty one.
@@ -229,7 +233,9 @@ private:
   std::optional<double> last_mission_;
   bool mission_armed_ = false;
   bool driving_ = false;
-  // When the planner's cone map last advanced, and its newest stamp.
+  // Whether the planner's last cone map had cones, when a map last advanced, and
+  // its newest stamp.
+  bool cone_map_seen_ = false;
   std::optional<double> last_cone_map_;
   std::optional<double> cone_map_stamp_;
   // Forward speed from the odometry, for the yaw-rate rule on the gyro.
@@ -248,10 +254,16 @@ private:
   std::optional<double> steer_cmd_;
   std::optional<double> mismatch_since_;
   bool steer_fault_ = false;
-  // Measured-angle rule: when the measurement last arrived, and the reference
-  // the actuator should have reached by now.
+  // Measured-angle rule: when the measurement last arrived, and the angles
+  // that an actuator with no delay had. The last one is for now, and the first
+  // one is the newest that is steer_lag_s old or older.
+  struct SteerReference
+  {
+    double time;
+    double angle;
+  };
   std::optional<double> last_steer_measured_;
-  std::optional<double> steer_ref_;
+  std::deque<SteerReference> steer_refs_;
   std::optional<double> angle_mismatch_since_;
   bool angle_fault_ = false;
 };

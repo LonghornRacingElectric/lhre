@@ -765,6 +765,10 @@ need commands to arrive. Steering still follows the command, and the command
 timeout can still stop the wheels at once. The adapter logs once when the
 stop opens, with the heartbeat gap, and once when it closes.
 
+It does not read `/lhr/mission/hold_brake`, the brake request at
+[the finish](../lhr_mission_manager/README.md#the-finish). `pure_pursuit`
+commands speed 0 in `FINISHED`, and that holds this plant's wheels.
+
 It does not open on `safety_node`'s latch or on `EMERGENCY`. On this plant
 `mission_manager` stops the car first after every latch. It should reach
 `EMERGENCY` within about one 10 Hz status, before the heartbeat gap, and the
@@ -831,14 +835,18 @@ ros2 run lhr_phone_estop phone_estop_sender run ~/estop-keys ana --port 47396 \
 
 The first Arm needs no reset. The mission stays `OFF` until the phone holds the
 car, because `mission_manager` waits for the heartbeat. After a Stop or a lost
-link, the mission needs its own reset. Send this, then arm, and press Go when
-the car is ready:
+link, the mission needs its own reset and
+[a new selection](../lhr_mission_manager/README.md#select-a-mission-and-run-again).
+Send these, then arm, and press Go when the car is ready. Select the mission of the
+launch, because no other planner runs:
 
 ```bash
-ros2 topic pub --once -w 2 /lhr/mission/reset std_msgs/msg/Bool "{data: true}"
+ros2 run lhr_mission_manager mission_command reset
+ros2 run lhr_mission_manager mission_command select autocross
 ```
 
-`-w 2` waits for both nodes that listen, `mission_manager` and `safety_node`.
+The first command sends until `mission_manager` and `safety_node` both have the reset
+([how](../lhr_mission_manager/README.md#commands-from-a-shell)).
 Arm does not send the reset, because that would also clear a trip of
 `safety_node`.
 
@@ -848,7 +856,7 @@ when a person sends `/lhr/mission/go` from a terminal.
 
 One Go is for one drive. If the car stops without a Stop from the phone, for
 example after a trip of `safety_node`, the phone still shows `GO`. Press Stop, send
-the reset, then arm and press Go. If the car starts to drive again with the old Go,
+the reset and the selection, then arm and press Go. If the car starts to drive again with the old Go,
 the checker stops it with `NO_GO`.
 
 The step `give-up` in the script ends the hold, as the app does when it is not in front

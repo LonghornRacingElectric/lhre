@@ -21,7 +21,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include <visualization_msgs/msg/marker.hpp>
 
 #include "cloud.hpp"
 #include "lhr_cpp/test_clock.hpp"
@@ -39,8 +38,7 @@ using nav_msgs::msg::Path;
 using sensor_msgs::msg::Imu;
 using sensor_msgs::msg::JointState;
 using sensor_msgs::msg::PointCloud2;
-using visualization_msgs::msg::Marker;
-using visualization_msgs::msg::MarkerArray;
+using std_msgs::msg::Header;
 
 constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
 
@@ -67,8 +65,8 @@ struct Feed
   double odom_yaw_rate = 0.0;
   // The stream that brings nothing new: "odom", "imu", "wheels", "mission",
   // "command", "path" and "lidar" go silent. "steering" sends messages without
-  // an angle, and "cones" sends the last map again. "view" sends clouds in
-  // which no beam came back.
+  // an angle, and "cones" sends the stamp of the last map again. "view" sends
+  // clouds in which no beam came back.
   std::string stopped;
 };
 
@@ -107,24 +105,8 @@ AckermannDriveStamped command(const Feed & feed)
   return msg;
 }
 
-Marker marker(std::int32_t action, std::int64_t stamp_ns)
-{
-  Marker msg;
-  msg.action = action;
-  msg.header.stamp = rclcpp::Time(stamp_ns);
-  return msg;
-}
-
-// A cone map from a scan at scan_ns. A real map also deletes the cones that the
-// new map does not have, and the stamp of a deletion is no detection.
-MarkerArray cone_map(std::int64_t scan_ns, std::int64_t now_ns)
-{
-  MarkerArray msg;
-  msg.markers = {
-    marker(Marker::DELETEALL, now_ns), marker(Marker::ADD, scan_ns),
-    marker(Marker::ADD, scan_ns / 2), marker(Marker::DELETE, now_ns)};
-  return msg;
-}
+// The planner has the cone map from a scan at scan_ns.
+Header cone_map(std::int64_t scan_ns) { return Header().set__stamp(rclcpp::Time(scan_ns)); }
 
 // Runs one callback at a time in the order of spin(), which the node has on the
 // car: all that one wait found, and then the next wait. spin_once() always
@@ -165,14 +147,14 @@ public:
     status_ = peer_->create_publisher<std_msgs::msg::String>(topic("/lhr/mission/status"), 10);
     reset_ = peer_->create_publisher<std_msgs::msg::Bool>(topic("/lhr/mission/reset"), 10);
     lidar_ = peer_->create_publisher<PointCloud2>(topic("/lidar"), rclcpp::SensorDataQoS());
-    cones_ = peer_->create_publisher<MarkerArray>(
-      topic("/cones"), rclcpp::QoS(1).reliable().transient_local());
+    cones_ = peer_->create_publisher<Header>(
+      topic("/lhr/track/centerline/cone_map"), rclcpp::QoS(1).reliable().transient_local());
     imu_ = peer_->create_publisher<Imu>(topic("/imu"), 10);
     wheels_ = peer_->create_publisher<JointState>(topic("/wheels"), 10);
     steering_ = peer_->create_publisher<JointState>(topic("/steering"), 10);
     path_ = peer_->create_publisher<Path>(topic("/lhr/track/centerline"), 10);
     if (latched_scan_ns > 0) {
-      cones_->publish(cone_map(latched_scan_ns, latched_scan_ns));
+      cones_->publish(cone_map(latched_scan_ns));
     }
     // Reliable, as mission_manager and the watchdogs subscribe.
     emergency_sub_ = peer_->create_subscription<std_msgs::msg::Bool>(
@@ -189,7 +171,6 @@ public:
 
     // The topics that are parameters have names that are not the defaults.
     overrides.emplace_back("lidar_topic", topic("/lidar"));
-    overrides.emplace_back("cone_topic", topic("/cones"));
     overrides.emplace_back("imu_topic", topic("/imu"));
     overrides.emplace_back("wheel_topic", topic("/wheels"));
     overrides.emplace_back("steering_measured_topic", topic("/steering"));
@@ -198,7 +179,7 @@ public:
     for (const char * name :
          {"/clock", "/lhr/vehicle/odom", "/lhr/vehicle/cmd", "/lhr/mission/status",
           "/lhr/mission/reset", "/lhr/mission/emergency", "/lhr/safety/heartbeat",
-          "/lhr/safety/status", "/lhr/track/centerline"}) {
+          "/lhr/safety/status", "/lhr/track/centerline", "/lhr/track/centerline/cone_map"}) {
       args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
     }
     shell_ = std::make_shared<SafetyShell>(
@@ -244,7 +225,7 @@ public:
     if (feed.stopped != "cones") {
       scan_ns_ = now_ns_;
     }
-    publish(*cones_, cone_map(scan_ns_, now_ns_));
+    publish(*cones_, cone_map(scan_ns_));
     if (feed.stopped != "imu") {
       publish(*imu_, imu_message(feed));
     }
@@ -317,7 +298,7 @@ private:
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr reset_;
   rclcpp::Publisher<PointCloud2>::SharedPtr lidar_;
-  rclcpp::Publisher<MarkerArray>::SharedPtr cones_;
+  rclcpp::Publisher<Header>::SharedPtr cones_;
   rclcpp::Publisher<Imu>::SharedPtr imu_;
   rclcpp::Publisher<JointState>::SharedPtr wheels_;
   rclcpp::Publisher<JointState>::SharedPtr steering_;
@@ -645,8 +626,8 @@ TEST_F(SafetyShellIoTest, TheYawRateOfTheImuInTheLidarIsInTheAxesOfTheCar)
 
 TEST_F(SafetyShellIoTest, AMapFromBeforeTheStartIsNotFreshWhenItComesAgain)
 {
-  // The map topic is latched, so a node that starts late gets the last map at
-  // once, here at 0 s. The same map again at each step does not make it new.
+  // The topic is latched, so a node that starts late gets the stamp of the last
+  // map at once, here at 0 s. The same map again at each step does not make it new.
   SafetyShellIo io({{"perception_timeout_s", 0.52}}, kStepNs);
   Feed feed;
   feed.stopped = "cones";
@@ -690,8 +671,8 @@ TEST_F(SafetyShellIoTest, OnlyTheLidarMayLoseMessagesAndOnlyTheConeMapIsLatched)
       name, shell.get_subscriptions_info_by_topic(name),
       name == "/lhr/lidar/points" ? rclcpp::ReliabilityPolicy::BestEffort
                                   : rclcpp::ReliabilityPolicy::Reliable,
-      name == "/lhr/sensor/cones_detected" ? rclcpp::DurabilityPolicy::TransientLocal
-                                           : rclcpp::DurabilityPolicy::Volatile);
+      name == "/lhr/track/centerline/cone_map" ? rclcpp::DurabilityPolicy::TransientLocal
+                                               : rclcpp::DurabilityPolicy::Volatile);
   }
   for (const std::string name :
        {"/lhr/mission/emergency", "/lhr/safety/heartbeat", "/lhr/safety/status"}) {

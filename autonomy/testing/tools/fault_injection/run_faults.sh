@@ -28,9 +28,9 @@ REPEATS=${REPEATS:-2}
 CLEAN_SEEDS=${CLEAN_SEEDS-"1 2 3 4 5"}   # clean laps: false trips
 TRACK=${TRACK:-oval}
 CLEAN_TRACK=${CLEAN_TRACK:-rules_autocross}  # the Sim v2 courses; autocross for the MVP's
-AFTER=${AFTER:-25}          # fault starts this many sim seconds after DRIVING
+AFTER=${AFTER:-28}          # fault starts this many sim seconds after DRIVING; the car stands for the first 3
 AT_SPEED=${AT_SPEED:-0.92}  # ...and once the car is at this share of v_max
-RUN_S=${RUN_S:-60}          # sim seconds per faulted run
+RUN_S=${RUN_S:-63}          # sim seconds per faulted run
 CLEAN_S=${CLEAN_S:-180}     # sim seconds per clean lap: the gate's cap on the same courses
 HANG_S=${HANG_S:-60}        # wall seconds of a stopped /clock: hung (#227)
 FENCE=${FENCE:-20}          # geofence case: radius well inside the track
@@ -63,6 +63,7 @@ cleanup() {
     pkill -f '[g]z sim'
     pkill -f '[p]arameter_bridge'
     sleep 2
+    clean_shm
 }
 
 stop_launch() {  # pid of a setsid launch: stop it and every node it started

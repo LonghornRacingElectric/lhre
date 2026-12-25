@@ -22,13 +22,19 @@ def corner(side):
             for a in range(13)]
 
 
+def start_driving(core):
+    """Send DRIVING, and stand still for the first 3 s of it. They end at time 0."""
+    core.mission_status('DRIVING')
+    core.tick(-3_000_000_000)
+
+
 def in_corner(side, **overrides):
     """Return a core that is DRIVING at the start of a corner, on an open path."""
     vehicle = load_vehicle()
     core = PursuitCore(PursuitConfig(**{
         'max_steer': vehicle.max_steer_rad, 'wheelbase': vehicle.wheelbase_m,
         'closed_path': False, 'control_hz': CONTROL_HZ, 'max_accel': MAX_ACCEL, **overrides}))
-    core.mission_status('DRIVING')
+    start_driving(core)
     core.centerline(corner(side), 0)
     core.odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
     return core
@@ -99,12 +105,31 @@ def test_a_reset_holds_the_angle_until_the_next_drive_command():
         core.mission_status(status)
         assert core.tick(0).steering_angle == drive.steering_angle, status
     # The next run starts in a right corner, with nothing left of the last one.
-    core.mission_status('DRIVING')
+    start_driving(core)
     core.centerline(corner(-1), 0)
     got = core.tick(0)
     assert got.steering_angle < -0.1
     assert fields(got) == fields(in_corner(-1).tick(0))
     assert got.speed == pytest.approx(MAX_ACCEL / CONTROL_HZ)
+
+
+@pytest.mark.parametrize('end', ['EMERGENCY', 'FINISHED'])
+def test_a_car_that_stands_still_in_off_gets_straight_wheels_for_its_next_run(end):
+    core = in_corner(1)
+    held = core.tick(0).steering_angle
+
+    def angle(status, speed):
+        core.mission_status(status)
+        core.odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, speed)
+        return core.tick(0).steering_angle
+
+    assert angle(end, 0.0) == held
+    # A mission manager that starts again in a drive also says OFF, and then the car still rolls.
+    for speed in (3.0, 0.1, -0.1, None):
+        assert angle('OFF', speed) == held, speed
+    assert angle('OFF', -0.099) == 0.0
+    # It stays straight, also when the crew pushes the car.
+    assert angle('OFF', 1.0) == angle('READY', 0.0) == 0.0
 
 
 def test_a_path_that_comes_back_steers_again():

@@ -299,7 +299,7 @@ TEST(SpeedPlan, AClosedPathHasTheSameSpeedAcrossItsWrapPoint)
   // On the straight, before the corner, in it, and at its exit. At each place
   // the plan gives the speed, not the rate limits.
   for (const auto & [place, previous] :
-       {Point{15.3, 8.35}, Point{26.3, 5.45}, Point{36.3, 3.7}, Point{42.3, 4.3}}) {
+       {Point{15.3, 8.42}, Point{26.3, 5.55}, Point{36.3, 3.7}, Point{42.3, 4.2}}) {
     const auto at = static_cast<std::size_t>(std::lround(place / kFine));
     const Point a = line[at];
     const Point b = line[at + 1];

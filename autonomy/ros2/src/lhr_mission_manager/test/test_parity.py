@@ -12,9 +12,11 @@ from nav_msgs.msg import Odometry, Path
 import pytest
 from rosgraph_msgs.msg import Clock
 from std_msgs.msg import Bool, UInt32
+from visualization_msgs.msg import Marker, MarkerArray
 
 MS = 1_000_000
-# What the Python core gave on these runs before its removal (#382).
+# What the C++ core gave when the brake request came in. Before that, the Python
+# core's outputs from before its removal (#382).
 GOLDEN = FilePath(__file__).with_name('parity_golden.json')
 
 
@@ -74,7 +76,7 @@ def _acceleration(trip_ms=None, reset_ms=None, silent_ms=None):
 
 
 def _skidpad():
-    """Return a skidpad run: the layout once, then the entry and four laps."""
+    """Return a skidpad run: the layout once, the entry, four laps and 5 s of standstill."""
     layout = (12.0, -40.0, 2.2)
     c, s = math.cos(layout[2]), math.sin(layout[2])
     poses = [(0.0, y, math.pi / 2) for y in (-3.0, -1.0, -0.1, 0.1, 1.0)]
@@ -89,7 +91,7 @@ def _skidpad():
     pose_msg.pose.position.x, pose_msg.pose.position.y = layout[:2]
     pose_msg.pose.orientation.z = math.sin(layout[2] / 2)
     pose_msg.pose.orientation.w = math.cos(layout[2] / 2)
-    for k in range(len(poses) + 300):
+    for k in range(len(poses) + 600):
         ms = 500 + 10 * k
         ns = ms * MS
         messages.append(('/clock', _clock(ns), ns))
@@ -101,7 +103,7 @@ def _skidpad():
         # The car waits at the first pose until DRIVING (1 s in), then drives.
         i = min(max(k - 100, 0), len(poses) - 1)
         x, y, yaw = poses[i]
-        speed = 0.2 if i == len(poses) - 1 else 5.0
+        speed = 0.0 if i == len(poses) - 1 else 5.0
         mx, my = layout[0] + c * x - s * y, layout[1] + s * x + c * y
         messages.append(('/lhr/vehicle/odom', _odom(mx, my, yaw + layout[2], speed), ns))
     return messages
@@ -130,6 +132,16 @@ def _autocross():
             '/lhr/vehicle/odom',
             _odom(20.0 * math.sin(a), 20.0 * (1.0 - math.cos(a)), a, speed), ns))
     return messages
+
+
+def _cones(places):
+    """Return a cone map as the detector sends it, with a marker that is no cone."""
+    markers = [Marker(ns='cones', id=9, action=Marker.DELETE), Marker(ns='boundary')]
+    for i, (x, y) in enumerate(places):
+        marker = Marker(ns=('left_cones', 'right_cones', 'cones')[i % 3], id=i)
+        marker.pose.position.x, marker.pose.position.y = x, y
+        markers.append(marker)
+    return MarkerArray(markers=markers)
 
 
 def _run(adapter, bag):
@@ -171,12 +183,16 @@ def test_an_acceleration_run_gives_the_recorded_ticks(accel):
     states = [t['state'] for t in ticks]
     assert states[0] == 'OFF' and states[-1] == 'FINISHED'
     assert 'READY' in states and 'DRIVING' in states
+    # The brake request comes in DRIVING, 0.5 s before FINISHED, and stays.
+    held = [t['hold_brake'] for t in ticks]
+    assert held.index(True) == states.index('FINISHED') - 5 and all(held[held.index(True):])
 
 
 def test_a_trip_gives_the_recorded_ticks(tripped):
     run, ticks = _run(MissionAdapter(ACCEL), tripped)
     assert not parity.check_golden(GOLDEN, 'trip', run.outputs())
     assert ticks[-1]['state'] == 'EMERGENCY' and not ticks[-1]['complete']
+    assert not any(tick['hold_brake'] for tick in ticks)
 
 
 @pytest.mark.parametrize('entry, silent_ms, states', [
@@ -247,6 +263,34 @@ def test_an_autocross_run_finishes_on_the_nodes_inputs(tmp_path):
     assert notes[0][1].startswith('Autocross: crossed the finish after 136 m')
 
 
+def test_the_cone_map_moves_the_finish_of_an_autocross_run(tmp_path):
+    """The estimate jumps by 2.7 m in the lap, and the cones put the finish back."""
+    # Cones at even distances on a circle look the same everywhere.
+    circle = [(20.0 * math.sin(a), 20.0 * (1.0 - math.cos(a)), a)
+              for a in (i * math.pi / 15 + 0.05 * math.sin(3.0 * i) for i in range(30))]
+    world = [(x - y * math.sin(a), z + y * math.cos(a)) for x, z, a in circle for y in (-2, 2)]
+    world += [(x, y) for x in (4.0, 6.0) for y in (-3.0, 4.0)]
+    messages, driven = [], 0.0
+    for topic, msg, ns in _autocross():
+        if topic == '/lhr/vehicle/odom':
+            driven += msg.twist.twist.linear.x * 0.02
+            jump = -2.7 if driven > 30.0 else 0.0
+            msg.pose.pose.position.x += jump
+            if ns % (100 * MS) == 0:
+                messages.append(('/lhr/sensor/cones_detected', _cones(
+                    [(x + jump, y) for x, y in world]), ns - 1))
+        messages.append((topic, msg, ns))
+    bag = tmp_path / 'autocross_cones'
+    bags.write_messages(bag, messages)
+    run, ticks = _run(MissionAdapter({'auto_go': True, 'ready_hold_sec': 1.0}), bag)
+    done = next(tick for tick in ticks if tick['complete'])
+    # The finish of the odometry is 2.7 m farther.
+    assert done['travel'] == pytest.approx(40.0 * math.pi + 10.8, abs=0.6)
+    notes = [note for step in run.steps if step.source == 'cones' for note in step.output or []]
+    assert notes == [('info', 'Autocross: found the cones of the start again. The pose drifted '
+                      '3 m, so the finish moved')]
+
+
 def test_a_core_that_drifts_fails_on_the_field(accel, monkeypatch):
     # Never write these outputs over the entry of the acceleration run.
     monkeypatch.delenv(parity.RECORD_GOLDEN, raising=False)
@@ -258,7 +302,9 @@ def test_a_core_that_drifts_fails_on_the_field(accel, monkeypatch):
 
 def test_inputs_follow_the_parameters():
     # Nothing from the sim's scorer.
-    assert set(MissionAdapter({}).inputs) == {'emergency', 'centerline', 'odom'}
+    assert set(MissionAdapter({}).inputs) == {'emergency', 'centerline', 'odom', 'cones'}
+    assert set(MissionAdapter({'keep_lapping': True}).inputs) == {
+        'emergency', 'centerline', 'odom'}
     assert MissionAdapter({'require_safety_heartbeat': True}).inputs['heartbeat'] == (
         '/lhr/safety/heartbeat')
     assert MissionAdapter({'mission': 'skidpad'}).inputs['layout'] == '/lhr/skidpad/layout'
@@ -274,6 +320,7 @@ def test_decode_reads_what_the_node_reads():
         1.0, 2.0, 0.0, 0.0, math.sin(0.25), math.cos(0.25), 3.0, 4.0)
     assert adapter.decode('centerline', Path(poses=[PoseStamped()] * 3)) == 3
     assert adapter.decode('emergency', Bool(data=True)) is True
+    assert adapter.decode('cones', _cones([(1.0, 2.0)])) == [(1.0, 2.0)]
     assert adapter.decode('heartbeat', UInt32(data=9)) is None
     with pytest.raises(ValueError):
         adapter.decode('status', None)

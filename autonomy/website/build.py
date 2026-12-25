@@ -29,7 +29,7 @@ import videos
 HERE = Path(__file__).resolve().parent
 SRC, DIST = HERE / 'src', HERE / 'dist'
 SITE = 'https://autonomous.lhre.org/'
-PIN = '7ace07652f82e31f82db685149961a70bcfd64ae'  # main of 2026-12-24; code links and excerpts use it
+PIN = 'ab9c184e9d21e49ad72ec7fa46262a53d1803d50'  # main of 2026-12-25; code links and excerpts use it
 GITHUB = 'https://github.com/LonghornRacingElectric/lhre'
 ORDER = [  # menu group, page keys
     ('Autonomy', ['architecture', 'perception', 'estimation', 'planning', 'safety']),

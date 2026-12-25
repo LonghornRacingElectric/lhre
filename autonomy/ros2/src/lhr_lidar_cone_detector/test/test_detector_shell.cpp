@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "lhr_cpp/test_clock.hpp"
+#include "lhr_cpp/test_parameters.hpp"
 #include "lhr_lidar_cone_detector/detector_shell.hpp"
 #include "lhr_vehicle/vehicle.hpp"
 
@@ -241,6 +242,10 @@ TEST_F(DetectorShellTest, PreservesTopicNamesAndQos)
   EXPECT_EQ(std::string(status.get_topic_name()), "/lhr/mission/status");
   EXPECT_EQ(status.get_actual_qos().reliability(), rclcpp::ReliabilityPolicy::Reliable);
   EXPECT_EQ(status.get_actual_qos().depth(), 10U);
+  const auto & selected = shell.selected_subscription();
+  EXPECT_EQ(std::string(selected.get_topic_name()), "/lhr/mission/selected");
+  EXPECT_EQ(selected.get_actual_qos().reliability(), rclcpp::ReliabilityPolicy::Reliable);
+  EXPECT_EQ(selected.get_actual_qos().depth(), 10U);
   ASSERT_NE(shell.ground_publisher(), nullptr);
   EXPECT_EQ(
     std::string(shell.ground_publisher()->get_topic_name()), "/lhr/perception/ground_plane");
@@ -901,6 +906,12 @@ TEST_F(DetectorShellTest, APoseFromBeforeAStepBackPlacesNoScanAfterIt)
   EXPECT_NEAR(shell.core().cone_map[0][0], 55.25 + 4.05, 1e-6);
 }
 
+TEST_F(DetectorShellTest, NoParameterChangesWhileTheNodeRuns)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  EXPECT_EQ(lhr_cpp::changeable_parameters(shell), std::vector<std::string>{});
+}
+
 TEST_F(DetectorShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)
 {
   const auto steady = lhr_cpp::make_test_clock(0);
@@ -1456,11 +1467,58 @@ TEST_F(DetectorShellTest, PublishesOneGroundRecordForEachScan)
   EXPECT_EQ(
     records[0],
     R"({"stamp_ns": 1000000000, "reason": "too_few_points", "roll_rad": null, )"
-    R"("pitch_rad": null, "offset_m": null, "candidates": 1, "inliers": 0, "frames": 1, )"
-    R"("fallbacks": 1})");
-  EXPECT_EQ(records[1], ground_record_json(*shell.core().last_ground, 2000000000LL, 2, 1));
+    R"("pitch_rad": null, "offset_m": null, "relief_m": null, "relief_x_m": null, )"
+    R"("relief_y_m": null, "candidates": 1, "inliers": 0, "frames": 1, "fallbacks": 1})");
+  ASSERT_TRUE(shell.core().last_relief.has_value());
+  EXPECT_EQ(
+    records[1],
+    ground_record_json(*shell.core().last_ground, shell.core().last_relief, 2000000000LL, 2, 1));
   EXPECT_EQ(shell.core().last_ground->reason, GroundFitReason::ok);
   EXPECT_NEAR(shell.core().last_ground->offset(), -0.0625, 1e-9);
+}
+
+// Ground returns 1 m apart, level up to 5 m ahead and then with this slope.
+sensor_msgs::msg::PointCloud2::SharedPtr rising_ground(float slope, int seconds)
+{
+  std::vector<std::array<float, 3>> ground;
+  for (int x = -10; x <= 15; ++x) {
+    for (int y = -10; y <= 10; ++y) {
+      const auto ahead = static_cast<float>(std::max(x - 5, 0));
+      ground.push_back({static_cast<float>(x), static_cast<float>(y), slope * ahead});
+    }
+  }
+  return cloud_of(ground, seconds);
+}
+
+TEST_F(DetectorShellTest, WarnsWhenTheGroundIsNotOnePlane)
+{
+  DetectorShell shell(one_sighting());
+  mount(shell);
+  int seconds = 0;
+  // Returns the log of one scan.
+  const auto scan = [&](float slope) {
+    ++seconds;
+    shell.on_odom(odom(seconds));
+    shell.on_cloud(rising_ground(slope, seconds));
+    ::testing::internal::CaptureStderr();
+    shell.process();
+    return ::testing::internal::GetCapturedStderr();
+  };
+  const std::string warning = "The ground is not one plane";
+  // On both sides of the limit of 0.1 m.
+  EXPECT_EQ(scan(0.0F).find(warning), std::string::npos);
+  EXPECT_EQ(scan(0.021F).find(warning), std::string::npos);
+  EXPECT_GT(shell.core().last_relief->height, 0.09);
+  EXPECT_LT(shell.core().last_relief->height, 0.1);
+  const auto log = scan(-0.0215F);
+  EXPECT_LT(shell.core().last_relief->height, -0.1);
+  EXPECT_GT(shell.core().last_relief->height, -0.11);
+  EXPECT_NE(log.find(warning + ": at x 15.0 m"), std::string::npos) << log;
+  EXPECT_NE(log.find("it is -0.1"), std::string::npos) << log;
+  // One line in 5 s, however many scans there are.
+  EXPECT_EQ(scan(0.05F).find(warning), std::string::npos);
+  // The warning is for a person only. Each scan still updates the map.
+  EXPECT_EQ(shell.core().last_scan_ns, seconds * 1'000'000'000LL);
 }
 
 TEST(Markers, MatchesStylesAndDeletesOldNamespaces)
@@ -1664,6 +1722,18 @@ TEST_F(ClearedMapTest, AMissionResetPublishesOneEmptyMap)
   ASSERT_EQ(received().size(), 3U);
   ASSERT_EQ(maps[2].markers.size(), 1U);
   EXPECT_EQ(maps[2].markers[0].id, 1);
+}
+
+TEST_F(ClearedMapTest, ASelectionPublishesOneEmptyMap)
+{
+  // Fusion forgets its cones and their colors when it gets this map.
+  for (const auto * name : {"", "skidpad", "skidpad"}) {
+    shell->on_selected(mission(name));
+  }
+  EXPECT_TRUE(shell->core().cone_map.empty());
+  ASSERT_EQ(received().size(), 2U);
+  ASSERT_EQ(maps[1].markers.size(), 1U);
+  EXPECT_EQ(maps[1].markers[0].action, visualization_msgs::msg::Marker::DELETEALL);
 }
 
 TEST_F(ClearedMapTest, AResetOfAnEmptyMapPublishesNothing)

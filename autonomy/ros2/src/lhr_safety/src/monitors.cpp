@@ -43,6 +43,7 @@ SafetyConfig checked(const SafetyConfig & config)
   // Infinity is an actuator without a limit.
   require("max_steer_rate_rad_s", config.max_steer_rate_rad_s > 0.0, "more than 0");
   require("max_steer_rad", config.max_steer_rad > 0.0, "more than 0");
+  not_negative("steer_lag_s", config.steer_lag_s);
   not_negative("steer_angle_tol_rad", config.steer_angle_tol_rad);
   not_negative("steer_angle_window_s", config.steer_angle_window_s);
   positive("steer_angle_timeout_s", config.steer_angle_timeout_s);
@@ -123,7 +124,8 @@ void SafetyMonitor::on_mission(double now, bool armed, bool driving)
 void SafetyMonitor::on_cone_map(double now, std::optional<double> stamp)
 {
   // !(stamp > 0) also refuses NaN.
-  if (!stamp || !(*stamp > 0.0) || stamp == cone_map_stamp_) {
+  cone_map_seen_ = stamp && *stamp > 0.0;
+  if (!cone_map_seen_ || stamp == cone_map_stamp_) {
     return;
   }
   cone_map_stamp_ = stamp;
@@ -189,20 +191,28 @@ void SafetyMonitor::on_steering(double now, double angle)
     ok = false;
   } else if (!steer_cmd_) {
     // Nothing to follow: the reference sits where the wheels are.
-    steer_ref_ = angle;
+    steer_refs_.assign(1, {now, angle});
     ok = true;
   } else {
-    if (!steer_ref_ || !previous || now < *previous) {
-      steer_ref_ = angle;
+    if (steer_refs_.empty() || !previous || now < *previous) {
+      steer_refs_.assign(1, {now, angle});
     } else {
       // No time passed, no movement, even at an unlimited rate.
       const double dt = now - *previous;
       const double step = dt > 0.0 ? config_.max_steer_rate_rad_s * dt : 0.0;
       const double target =
         std::max(-config_.max_steer_rad, std::min(config_.max_steer_rad, *steer_cmd_));
-      *steer_ref_ += std::max(-step, std::min(step, target - *steer_ref_));
+      const double last = steer_refs_.back().angle;
+      steer_refs_.push_back({now, last + std::max(-step, std::min(step, target - last))});
+      while (steer_refs_.size() > 1 && now - steer_refs_[1].time >= config_.steer_lag_s) {
+        steer_refs_.pop_front();
+      }
     }
-    ok = std::abs(angle - *steer_ref_) <= config_.steer_angle_tol_rad;
+    const auto [low, high] = std::minmax_element(
+      steer_refs_.begin(), steer_refs_.end(),
+      [](const SteerReference & a, const SteerReference & b) { return a.angle < b.angle; });
+    ok = angle >= low->angle - config_.steer_angle_tol_rad &&
+         angle <= high->angle + config_.steer_angle_tol_rad;
   }
   if (ok) {
     angle_mismatch_since_.reset();
@@ -308,14 +318,17 @@ Fault SafetyMonitor::check(double now)
   if (config_.monitor_lidar && age(last_seen_, now) > config_.lidar_timeout_s) {
     return Fault::LIDAR_BLIND;
   }
-  // Only while DRIVING: a map that never came or stopped before the car
-  // moves would otherwise withhold the heartbeat READY waits for.
-  if (
-    config_.monitor_perception && driving_ && perception_lag(now) > config_.perception_timeout_s) {
-    return Fault::PERCEPTION_STALE;
-  }
+  // Before the map, because a dead planner sends no path and no stamp of its map.
   if (age(last_path_, now) > config_.path_timeout_s) {
     return Fault::PATH_STALE;
+  }
+  // DRIVING always needs a map. Before it, a course with no cones in view is no
+  // fault, and with no path the car does not get to READY. But a map that came and
+  // then stopped is a fault in each state: the planner still sends its old path (#684).
+  if (
+    config_.monitor_perception && (driving_ || cone_map_seen_) &&
+    perception_lag(now) > config_.perception_timeout_s) {
+    return Fault::PERCEPTION_STALE;
   }
   if (outside) {
     return Fault::GEOFENCE;

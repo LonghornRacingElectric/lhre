@@ -1,5 +1,6 @@
 // What ends or prevents a drive besides an emergency: a safety heartbeat
-// that stops, a car that stands still, and a mission that commands no motion.
+// that stops, a path that goes away, a car that stands still, and a mission
+// that commands no motion.
 // test_drive_guards.py's cases, ported, so they also run under the sanitizers.
 #include <gtest/gtest.h>
 
@@ -21,8 +22,10 @@ constexpr std::int64_t kS = 1'000'000'000;
 constexpr std::int64_t kBeat = kS / 20;
 constexpr std::int64_t kTick = kS / 10;
 const std::int64_t kGap = std::llround(kHeartbeatGapS * kS);
+const std::int64_t kNoPath = std::llround(kNoPathS * kS);
 constexpr std::int64_t kReadyAt = 2 * kS;
 const std::int64_t kStand = std::llround(kStandstillS * kS);
+const std::int64_t kPlannerChange = std::llround(kPlannerChangeS * kS);
 
 using Texts = std::vector<std::pair<Note::Level, std::string>>;
 
@@ -223,6 +226,7 @@ TEST(LostHeartbeat, AResetAfterALostHeartbeatWaitsForASteadyOne)
   mm.tick(lost);
   mm.on_reset(true);
   EXPECT_EQ(mm.tick(lost + kTick).state, State::OFF);
+  mm.on_select("autocross", lost + kTick - kPlannerChange);
   mm.on_centerline(1);
   // Still silent.
   const std::int64_t start = lost + 2 * kTick;
@@ -277,6 +281,7 @@ TEST(LostHeartbeat, AHeartbeatAfterTheClockWentBackDoesNotHideIt)
   // The settle time then runs on the new clock, not from the old one.
   mm.on_reset(true);
   EXPECT_EQ(mm.tick(kBeat).state, State::OFF);
+  mm.on_select("autocross", kBeat - kPlannerChange);
   mm.on_centerline(1);
   run(mm, kBeat, kBeat + 2 * kS - kTick);
   EXPECT_EQ(mm.state(), State::OFF);
@@ -321,8 +326,32 @@ TEST(LostHeartbeat, FinishedDoesNotNeedTheHeartbeat)
   odom(mm, 0.0, 0.0);
   mm.tick(kReadyAt);
   odom(mm, kAccelFinishM, 0.0);
-  EXPECT_EQ(mm.tick(kReadyAt).state, State::FINISHED);
-  EXPECT_EQ(mm.tick(kReadyAt + 10 * kS).state, State::FINISHED);
+  const std::int64_t finished =
+    kReadyAt + std::llround(kFinishStillS * kS) + std::llround(kHeldS * kS);
+  run(mm, kReadyAt, finished - kTick);
+  EXPECT_EQ(mm.state(), State::DRIVING);
+  run(mm, finished - kTick, finished);
+  EXPECT_EQ(mm.state(), State::FINISHED);
+  // The crew switches the stack off. The brake already holds the car.
+  const Tick tick = mm.tick(finished + 600 * kS);
+  EXPECT_EQ(tick.state, State::FINISHED);
+  EXPECT_TRUE(tick.hold_brake);
+}
+
+TEST(LostHeartbeat, ALostHeartbeatWithTheBrakeOnKeepsItOn)
+{
+  // The brake is on, and FINISHED is half a second away. The run is not over.
+  MissionCore mm(guarded("acceleration"));
+  make_driving(mm);
+  odom(mm, 0.0, 0.0);
+  mm.tick(kReadyAt);
+  odom(mm, kAccelFinishM, 0.0);
+  const std::int64_t brake = kReadyAt + std::llround(kFinishStillS * kS);
+  run(mm, kReadyAt, brake);
+  ASSERT_TRUE(mm.hold_brake());
+  const Tick tick = mm.tick(brake + kGap + 1);
+  EXPECT_EQ(tick.state, State::EMERGENCY);
+  EXPECT_TRUE(tick.hold_brake);
 }
 
 TEST(LostHeartbeat, ASteadyHeartbeatDrivesOn)
@@ -331,6 +360,98 @@ TEST(LostHeartbeat, ASteadyHeartbeatDrivesOn)
   make_driving(mm);
   run(mm, kReadyAt, 100 * kS, 5.0);
   EXPECT_EQ(mm.state(), State::DRIVING);
+}
+
+// READY at 0, with no hold and no heartbeat.
+MissionCore ready(bool auto_go = false, double hold = 0.0)
+{
+  MissionConfig config;
+  config.auto_go = auto_go;
+  config.ready_hold_sec = hold;
+  MissionCore core(config);
+  core.on_centerline(1);
+  EXPECT_EQ(core.tick(0).state, State::READY);
+  return core;
+}
+
+TEST(NoPath, EndsReadyAfterHalfASecond)
+{
+  MissionCore mm = ready();
+  mm.on_centerline(0);
+  EXPECT_EQ(mm.tick(kTick).state, State::READY);
+  EXPECT_EQ(mm.tick(kTick + kNoPath - 1).state, State::READY);
+  const Tick tick = mm.tick(kTick + kNoPath);
+  EXPECT_EQ(
+    texts(tick),
+    (Texts{{Note::Level::INFO, "No path in READY"}, {Note::Level::INFO, "State: READY -> OFF"}}));
+  // The next path makes the car READY again, with a new half second.
+  mm.on_centerline(1);
+  EXPECT_EQ(mm.tick(10 * kS).state, State::READY);
+  mm.on_centerline(0);
+  EXPECT_EQ(mm.tick(10 * kS + kTick).state, State::READY);
+}
+
+TEST(NoPath, EmptyPathsBetweenGoodOnesDoNotEndReady)
+{
+  MissionCore mm = ready();
+  for (std::int64_t t = kTick; t < 20 * kS; t += kTick) {
+    mm.on_centerline((t / kTick) % 4 == 0 ? 1 : 0);
+    ASSERT_EQ(mm.tick(t).state, State::READY) << t;
+  }
+}
+
+TEST(NoPath, AGoWaitsForThePathAndIsLostWithReady)
+{
+  MissionCore mm = ready();
+  mm.on_centerline(0);
+  mm.on_go(true);
+  EXPECT_EQ(mm.tick(kTick).state, State::READY);
+  mm.on_centerline(1);
+  EXPECT_EQ(mm.tick(2 * kTick).state, State::DRIVING);
+
+  mm = ready();
+  mm.on_centerline(0);
+  mm.on_go(true);
+  mm.tick(kTick);
+  EXPECT_EQ(mm.tick(kTick + kNoPath).state, State::OFF);
+  mm.on_centerline(1);
+  for (std::int64_t t = kS; t < 5 * kS; t += kTick) {
+    ASSERT_EQ(mm.tick(t).state, State::READY) << t;
+  }
+}
+
+TEST(NoPath, AnEarlyGoDoesNotWaitForThePath)
+{
+  // The READY hold drops the go, also without a path.
+  MissionCore mm = ready(false, 0.3);
+  mm.on_centerline(0);
+  mm.on_go(true);
+  EXPECT_EQ(
+    texts(mm.tick(kTick)),
+    (Texts{{Note::Level::INFO, "Ignored a go: the READY hold is not over"}}));
+  mm.on_centerline(1);
+  EXPECT_EQ(mm.tick(4 * kTick).state, State::READY);
+}
+
+TEST(NoPath, AutoGoWaitsForThePath)
+{
+  MissionCore mm = ready(true, 0.3);
+  mm.on_centerline(0);
+  EXPECT_EQ(mm.tick(3 * kTick).state, State::READY);
+  mm.on_centerline(1);
+  EXPECT_EQ(mm.tick(4 * kTick).state, State::DRIVING);
+}
+
+TEST(NoPath, DrivingGoesOn)
+{
+  // pure_pursuit brakes on an empty path. The 30 s standstill ends the drive.
+  MissionCore mm = ready();
+  mm.on_go(true);
+  mm.tick(0);
+  mm.on_centerline(0);
+  for (std::int64_t t = kTick; t < 5 * kS; t += kTick) {
+    ASSERT_EQ(mm.tick(t).state, State::DRIVING) << t;
+  }
 }
 
 TEST(LostHeartbeat, WithoutTheParameterTheHeartbeatChangesNothing)
@@ -408,7 +529,7 @@ TEST(Standstill, AShortStopDoesNotEndTheDrive)
 
 TEST(Standstill, ASlowCarDoesNotStandStill)
 {
-  // The limit of FINISHED: at 0.5 m/s the car moves, and below it stands.
+  // The limit of the finish too: at 0.5 m/s the car moves, and below it stands.
   for (const double speed : {kStoppedMps, kStoppedMps - 1e-9}) {
     MissionCore mm = still();
     for (std::int64_t t = kTick; t <= kStand; t += kTick) {
@@ -474,7 +595,11 @@ TEST(Standstill, AFinishedMissionWins)
   odom(mm, 0.0, 0.0);
   mm.tick(0);
   odom(mm, kAccelFinishM, 0.0);
-  EXPECT_EQ(mm.tick(kStand).state, State::FINISHED);
+  // The car stood for 30 s, and the last pose is over the line: no emergency.
+  const Tick tick = mm.tick(kStand);
+  EXPECT_EQ(tick.state, State::DRIVING);
+  EXPECT_TRUE(tick.hold_brake);
+  EXPECT_EQ(mm.tick(kStand + std::llround(kHeldS * kS)).state, State::FINISHED);
 }
 
 TEST(Standstill, AFinishThatNeverSeesTheStopEndsAfter30Seconds)
@@ -504,6 +629,7 @@ TEST(Standstill, TheNextDriveHasItsOwn30Seconds)
   ASSERT_EQ(mm.tick(kStand).state, State::EMERGENCY);
   mm.on_reset(true);
   mm.tick(kStand);
+  mm.on_select("autocross", kStand - kPlannerChange);
   mm.on_centerline(1);
   mm.tick(kStand);
   mm.on_go(true);

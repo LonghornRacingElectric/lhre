@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "lhr_lidar_cone_detector/ground_plane.hpp"
+#include "lhr_lidar_cone_detector/ground_relief.hpp"
 #include "lhr_perception_common/perception.hpp"
 
 namespace lhr_lidar_cone_detector
@@ -37,7 +38,7 @@ struct DetectorConfig
   // A cone enters the map with its sighting in this many scans. 1 maps it at once.
   std::int64_t min_cone_sightings = 2;
   // A cone leaves the map after this many scans that show its place empty, with no sighting and
-  // no return from the place between them. 0 keeps every cone.
+  // no return from the place between them. 0 turns this rule off.
   std::int64_t max_empty_scans = 10;
   double publish_hz = 10.0;
   bool classify_sides = true;
@@ -115,6 +116,9 @@ public:
   // Clears the map on a mission reset, the step from another state to OFF. Returns whether it
   // cleared.
   bool observe_mission(std::string_view state);
+  // Clears the map when another mission is selected, because the car then stands at the start of
+  // its next run. Returns whether it cleared.
+  bool observe_selection(std::string_view mission);
 
   // The confirmed cones. The next three have one entry for each of them.
   std::vector<lhr_perception_common::Cone> cone_map;
@@ -126,27 +130,38 @@ public:
   std::optional<ScanDetections> last_scan;
   // The newest scan's ground fit, and counts over every fitted scan. Plane model only.
   std::optional<GroundPlane> last_ground;
+  // Where the newest scan's ground is farthest from that plane. None without a valid plane.
+  std::optional<ReliefPeak> last_relief;
   std::int64_t ground_frames = 0;
   std::int64_t ground_fallbacks = 0;
 
 private:
+  // What speaks against a place since its last sighting.
+  struct Evidence
+  {
+    // Scans that showed the place empty since the last sighting or return.
+    std::int64_t empty_scans;
+    // driven_ at the last sighting.
+    double seen_at;
+  };
   // A cone with too few sightings for the map.
   struct Candidate
   {
     lhr_perception_common::Cone cone;
     std::int64_t first_ns;
-    std::int64_t empty_scans;
+    Evidence evidence;
   };
-  // A beam in map, seen from above. It shows each place empty that it passes between the two
-  // distances from the sensor.
+  // A beam in map, seen from above, from the sensor to end metres away. Its height above the
+  // ground plane starts at height and changes by climb for each metre.
   struct Beam
   {
     double x;
     double y;
     double direction_x;
     double direction_y;
-    double first;
-    double last;
+    double height;
+    double climb;
+    double end;
   };
 
   int update_map(
@@ -156,8 +171,10 @@ private:
   // Whether a beam of the last scan passes through the place.
   bool shows_empty(const lhr_perception_common::Cone & place) const;
   // Counts one scan of a place. Returns whether its cone must go.
-  bool is_gone(
-    const lhr_perception_common::Cone & place, bool seen, std::int64_t & empty_scans) const;
+  bool is_gone(const lhr_perception_common::Cone & place, bool seen, Evidence & evidence) const;
+  void drive_to(const lhr_perception_common::Point2 & car);
+  // Whether the pose can have drifted away from the place since its last sighting.
+  bool is_old(const Evidence & evidence) const;
   bool is_confirmed(const Candidate & candidate) const;
   void add_cone(const lhr_perception_common::Cone & cone);
   void erase_cone(std::size_t index);
@@ -168,13 +185,23 @@ private:
   // Reused by each scan, so a scan allocates only when it is larger than all before it.
   std::vector<Point> base_;
   std::vector<double> base_times_ns_;
+  std::vector<double> heights_;
   std::vector<Beam> beams_;
-  // Scans that showed each cone's place empty since the last sighting or return.
-  std::vector<std::int64_t> empty_scans_;
+  // The ground of the last scan above its plane, and the way from map to it. Flat without a
+  // plane.
+  GroundRelief relief_;
+  Eigen::Isometry3d map_to_base_ = Eigen::Isometry3d::Identity();
+  // One entry for each cone of the map.
+  std::vector<Evidence> evidence_;
+  // The car in map, the distance it drove and the place up to which that distance counts.
+  lhr_perception_common::Point2 car_{};
+  double driven_ = 0.0;
+  lhr_perception_common::Point2 driven_to_{};
   std::vector<Candidate> candidates_;
   std::int32_t next_id_ = 0;
   std::optional<OdometrySample> last_odometry_;
   std::string mission_state_;
+  std::optional<std::string> selected_mission_;
   std::deque<std::pair<std::int64_t, std::vector<Point>>> history_;
   lhr_perception_common::StableSideLabels stable_sides_;
   std::optional<lhr_perception_common::Pose2D> last_side_pose_;

@@ -90,8 +90,12 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
   m.attr("DRIVEN_MISSIONS") = driven_missions;
   m.attr("ACCEL_FINISH_M") = lhr_mission_manager::kAccelFinishM;
   m.attr("STOPPED_MPS") = lhr_mission_manager::kStoppedMps;
+  m.attr("FINISH_STILL_S") = lhr_mission_manager::kFinishStillS;
+  m.attr("HELD_MPS") = lhr_mission_manager::kHeldMps;
+  m.attr("HELD_S") = lhr_mission_manager::kHeldS;
   m.attr("STANDSTILL_S") = lhr_mission_manager::kStandstillS;
   m.attr("HEARTBEAT_GAP_S") = lhr_mission_manager::kHeartbeatGapS;
+  m.attr("PLANNER_CHANGE_S") = lhr_mission_manager::kPlannerChangeS;
 
   py::class_<MissionConfig>(m, "MissionConfig")
     .def(py::init(&make_config))
@@ -112,6 +116,7 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def_property_readonly(
       "state", [](const Tick & tick) { return std::string(state_name(tick.state)); })
     .def_readonly("complete", &Tick::complete)
+    .def_readonly("hold_brake", &Tick::hold_brake)
     .def_readonly("state_num", &Tick::state_num)
     .def_readonly("notes", &Tick::notes);
 
@@ -174,6 +179,7 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def_property_readonly(
       "state", [](const MissionCore & self) { return std::string(state_name(self.state())); })
     .def_property_readonly("complete", &MissionCore::complete)
+    .def_property_readonly("hold_brake", &MissionCore::hold_brake)
     .def_property_readonly("path_available", &MissionCore::path_available)
     .def_property_readonly("current_speed", &MissionCore::current_speed)
     .def_property_readonly("odom_finite", &MissionCore::odom_finite)
@@ -187,6 +193,8 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def_property_readonly(
       "autocross_lap", &MissionCore::autocross_lap, py::return_value_policy::reference_internal)
     .def_property_readonly("last_heartbeat", &MissionCore::last_heartbeat)
+    .def_property_readonly("mission", &MissionCore::mission)
+    .def("on_select", &MissionCore::on_select, py::arg("mission"), py::arg("now_ns"))
     .def("on_go", &MissionCore::on_go, py::arg("data"))
     .def("on_emergency", &MissionCore::on_emergency, py::arg("data"))
     .def("on_reset", &MissionCore::on_reset, py::arg("data"))
@@ -197,6 +205,7 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def(
       "on_layout", &MissionCore::on_layout, py::arg("x"), py::arg("y"), py::arg("qx"),
       py::arg("qy"), py::arg("qz"), py::arg("qw"))
+    .def("on_cones", &MissionCore::on_cones, py::arg("cones"))
     .def("on_heartbeat", &MissionCore::on_heartbeat, py::arg("now_ns"))
     .def("safety_settled", &MissionCore::safety_settled, py::arg("now_ns"))
     .def("safety_lost", &MissionCore::safety_lost, py::arg("now_ns"))

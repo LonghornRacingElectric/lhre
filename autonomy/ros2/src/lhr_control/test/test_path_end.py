@@ -128,7 +128,7 @@ def test_the_speed_can_stop_the_car_at_the_end(x, left, y):
 def test_the_speed_counts_the_distance_around_a_corner():
     # The car has 1.6 m to the corner and 2 m after it. The goal is the last
     # point, so a distance from the goal and not from the closest point is 2 m.
-    core = make(max_accel=1000.0, max_decel=1.0, a_lat_max=1e6)
+    core = make(max_accel=1000.0, max_decel=1.0, a_lat_max=1e6, lookahead_min=4.0)
     path = [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (3.0, 1.0), (3.0, 2.0)]
     core.centerline(path, 0)
     set_pose(core, 1.4, 0.0, 0.0)

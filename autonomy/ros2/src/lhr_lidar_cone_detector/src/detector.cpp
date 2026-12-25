@@ -29,6 +29,18 @@ constexpr double kPlaceRadius = 0.3;
 // Farther away, a small error of the yaw moves the beam off the cone.
 constexpr double kBeamMaxRange = 15.0;
 
+// A cone is old when the car drove this far since its last sighting. The pose drifts with the
+// driven distance, so the car can then see the cone at another place of the map.
+constexpr double kOldAfter = 30.0;
+// An old cone that is seen again this near to its place did not move. The pose of a clean lap has
+// errors of up to 0.15 m.
+constexpr double kSamePlace = 0.3;
+// An old cone that the car comes this near to without a sighting leaves the map. Farther away,
+// too many cones stand behind others.
+constexpr double kOldNear = 15.0;
+// The noise of the pose is smaller than this step, so a car that stands drives no distance.
+constexpr double kDriveStep = 1.0;
+
 // The odometry's origin moved if the pose moved this much more than its speed explains. The
 // largest such step in 314,000 recorded odometry messages is 0.0043 m and 0.0026 rad.
 constexpr double kJumpDistance = 0.3;
@@ -36,20 +48,6 @@ constexpr double kJumpTurn = 0.1;
 // The speed explains the motion over a gap in the odometry of at most this time. The safety node
 // stops the car well before that.
 constexpr double kMaxOdometryGapSec = 0.5;
-
-// The first and last distance from the sensor, along the ground, where a beam can show a place
-// empty. The first is not below the last if the beam shows nothing. Outside its own range the
-// detector uses no return, so it would not see a cone there.
-std::pair<double, double> empty_part(
-  double sensor_height, double height, double distance, const DetectorConfig & config)
-{
-  const double slope = (height - sensor_height) / distance;
-  const auto [first, last] =
-    std::minmax({(kBeamLow - sensor_height) / slope, (kBeamHigh - sensor_height) / slope});
-  return {
-    std::max(first, config.min_range),
-    std::min({last, distance - kPlaceRadius, kBeamMaxRange, config.max_range})};
-}
 
 template <typename T>
 void erase_at(std::vector<T> & values, std::size_t index)
@@ -229,33 +227,51 @@ int DetectorCore::process(
       ++ground_fallbacks;
     }
   }
-  const bool use_plane = plane && last_ground->valid();
-  const double scale = use_plane ? last_ground->scale() : 0.0;
-  // Read the optional once, out of the loop. clang-tidy's optional check loses it in the loop.
-  const GroundPlane * ground = use_plane ? &*last_ground : nullptr;
-  const double sensor_height = ground != nullptr ? ground->height_above(sensor, scale) : sensor[2];
+  // Each point's height above the plane or, without a plane, above the base_link origin.
+  heights_.clear();
+  double sensor_height = sensor[2];
+  last_relief.reset();
+  relief_.clear();
+  if (plane && last_ground->valid()) {
+    const GroundPlane & ground = *last_ground;
+    const double scale = ground.scale();
+    for (const Point & point : base_) {
+      heights_.push_back(ground.height_above(point, scale));
+    }
+    sensor_height = ground.height_above(sensor, scale);
+    relief_.fit(
+      base_, heights_, sensor[0], sensor[1],
+      {config_.car_x_min, config_.car_x_max, config_.car_half_width});
+    last_relief = relief_.peak();
+  } else {
+    for (const Point & point : base_) {
+      heights_.push_back(point[2]);
+    }
+  }
+  map_to_base_ = base_to_map.inverse();
   // The filters work in base_link at each point's own time, where the car box and the ground
   // do not move.
   std::vector<Point> mapped;
   mapped.reserve(base_.size());
   beams_.clear();
-  auto time_ns = base_times_ns_.cbegin();
-  for (const Point & point : base_) {
-    const double point_time_ns = *time_ns++;
-    const double z = ground != nullptr ? ground->height_above(point, scale) : point[2];
+  for (std::size_t i = 0; i < base_.size(); ++i) {
+    const Point & point = base_[i];
+    const double point_time_ns = base_times_ns_[i];
     const double dx = point[0] - sensor[0];
     const double dy = point[1] - sensor[1];
     const double distance = std::sqrt(dx * dx + dy * dy);
     if (config_.max_empty_scans > 0) {
-      const auto [first, last] = empty_part(sensor_height, z, distance, config_);
-      if (first < last) {
+      // Outside its own range the detector uses no return, so it would not see a cone there.
+      const double end = std::min({distance - kPlaceRadius, kBeamMaxRange, config_.max_range});
+      if (config_.min_range < end) {
         const Point from = registration.to_map(sensor, point_time_ns);
         const Point to = registration.to_map(point, point_time_ns);
         beams_.push_back(
-          {from[0], from[1], (to[0] - from[0]) / distance, (to[1] - from[1]) / distance, first,
-           last});
+          {from[0], from[1], (to[0] - from[0]) / distance, (to[1] - from[1]) / distance,
+           sensor_height, (heights_[i] - sensor_height) / distance, end});
       }
     }
+    const double z = heights_[i] - relief_.at(point[0], point[1]);
     if (!sensor_heights_ && (!(z > config_.ground_z_min) || !(z < config_.ground_z_max))) {
       continue;
     }
@@ -283,6 +299,7 @@ int DetectorCore::process(
     detections.push_back({centroid[0] / count, centroid[1] / count});
   }
   last_scan = ScanDetections{stamp_ns, detections};
+  drive_to({base_to_map.translation().x(), base_to_map.translation().y()});
   const int added = update_map(detections, stamp_ns);
   const double yaw = std::atan2(base_to_map(1, 0), base_to_map(0, 0));
   update_side_classification(
@@ -298,7 +315,7 @@ int DetectorCore::update_map(
     cone_ids.push_back(next_id_++);
   }
   cone_ids.resize(cone_map.size());
-  empty_scans_.resize(cone_map.size(), 0);
+  evidence_.resize(cone_map.size(), {0, driven_});
   // The cones and the candidates share one association, so that each detection goes to the
   // nearest place of either kind.
   const std::size_t mapped = cone_map.size();
@@ -309,14 +326,31 @@ int DetectorCore::update_map(
   const auto matches =
     lhr_perception_common::match_detections(detections, places, config_.dedup_radius);
   std::vector<bool> seen(places.size());
-  for (const auto & match : matches) {
-    if (match) {
-      seen[*match] = true;
+  std::vector<bool> moved(mapped);
+  for (std::size_t detection = 0; detection < detections.size(); ++detection) {
+    if (!matches[detection]) {
+      continue;
+    }
+    const std::size_t index = *matches[detection];
+    seen[index] = true;
+    const auto & [x, y] = detections[detection];
+    if (
+      index < mapped && is_old(evidence_[index]) &&
+      std::hypot(x - cone_map[index][0], y - cone_map[index][1]) > kSamePlace) {
+      // The pose drifted, so the old sightings say nothing about the new place.
+      moved[index] = true;
+      places[index] = {x, y, 1.0};
     }
   }
   std::copy_n(places.begin(), mapped, cone_map.begin());
   for (std::size_t index = mapped; index-- > 0;) {
-    if (is_gone(cone_map[index], seen[index], empty_scans_[index])) {
+    if (moved[index]) {
+      // The drift can put another cone of the track at this place. So the cone starts again,
+      // with a new id and no side.
+      const auto again = cone_map[index];
+      erase_cone(index);
+      add_cone(again);
+    } else if (is_gone(cone_map[index], seen[index], evidence_[index])) {
       erase_cone(index);
     }
   }
@@ -333,7 +367,7 @@ int DetectorCore::update_map(
     auto candidate = candidates_[index];
     candidate.cone = places[mapped + index];
     const bool sighted = seen[mapped + index];
-    if (is_gone(candidate.cone, sighted, candidate.empty_scans)) {
+    if (is_gone(candidate.cone, sighted, candidate.evidence)) {
       continue;
     }
     if (sighted) {
@@ -344,7 +378,7 @@ int DetectorCore::update_map(
   }
   for (std::size_t index = 0; index < detections.size(); ++index) {
     if (!matches[index]) {
-      place_candidate({{detections[index][0], detections[index][1], 1.0}, stamp_ns, 0});
+      place_candidate({{detections[index][0], detections[index][1], 1.0}, stamp_ns, {0, driven_}});
     }
   }
   candidates_ = std::move(waiting);
@@ -370,7 +404,10 @@ bool DetectorCore::shows_empty(const lhr_perception_common::Cone & place) const
     std::hypot(place[0] - beams_.front().x, place[1] - beams_.front().y) > kBeamMaxRange) {
     return false;
   }
-  return std::any_of(beams_.begin(), beams_.end(), [&place](const Beam & beam) {
+  // The heights of a beam are above the plane, and the cone stands on the ground.
+  const Eigen::Vector3d at = map_to_base_ * Eigen::Vector3d(place[0], place[1], 0.0);
+  const double ground = relief_.at(at.x(), at.y());
+  return std::any_of(beams_.begin(), beams_.end(), [this, &place, ground](const Beam & beam) {
     const double dx = place[0] - beam.x;
     const double dy = place[1] - beam.y;
     // Most beams pass to the side, so test that first.
@@ -378,17 +415,37 @@ bool DetectorCore::shows_empty(const lhr_perception_common::Cone & place) const
       return false;
     }
     const double along = dx * beam.direction_x + dy * beam.direction_y;
-    return along > beam.first && along < beam.last;
+    const double height = beam.height + along * beam.climb - ground;
+    return along > config_.min_range && along < beam.end && height > kBeamLow && height < kBeamHigh;
   });
 }
 
+void DetectorCore::drive_to(const lhr_perception_common::Point2 & car)
+{
+  car_ = car;
+  const double step = std::hypot(car[0] - driven_to_[0], car[1] - driven_to_[1]);
+  if (step >= kDriveStep) {
+    driven_ += step;
+    driven_to_ = car;
+  }
+}
+
+bool DetectorCore::is_old(const Evidence & evidence) const
+{
+  return driven_ - evidence.seen_at > kOldAfter;
+}
+
 bool DetectorCore::is_gone(
-  const lhr_perception_common::Cone & place, bool seen, std::int64_t & empty_scans) const
+  const lhr_perception_common::Cone & place, bool seen, Evidence & evidence) const
 {
   if (seen) {
-    empty_scans = 0;
+    evidence = {0, driven_};
     return false;
   }
+  if (is_old(evidence) && std::hypot(place[0] - car_[0], place[1] - car_[1]) < kOldNear) {
+    return true;
+  }
+  auto & empty_scans = evidence.empty_scans;
   const bool empty = config_.max_empty_scans > 0 && shows_empty(place);
   // A return from the place resets the count too, whatever its cluster is. Two cones that stand
   // 0.5 m apart can make one cluster, and then one of them has no detection. To keep the cost
@@ -416,14 +473,14 @@ void DetectorCore::add_cone(const lhr_perception_common::Cone & cone)
 {
   cone_map.push_back(cone);
   cone_ids.push_back(next_id_++);
-  empty_scans_.push_back(0);
+  evidence_.push_back({0, driven_});
 }
 
 void DetectorCore::erase_cone(std::size_t index)
 {
   erase_at(cone_map, index);
   erase_at(cone_ids, index);
-  erase_at(empty_scans_, index);
+  erase_at(evidence_, index);
   erase_at(side_votes, index);
   erase_at(cone_sides, index);
   stable_sides_.erase(index);
@@ -435,7 +492,7 @@ void DetectorCore::clear()
   last_scan_ns.reset();
   cone_map.clear();
   cone_ids.clear();
-  empty_scans_.clear();
+  evidence_.clear();
   candidates_.clear();
   side_votes.clear();
   cone_sides.clear();
@@ -478,6 +535,17 @@ bool DetectorCore::observe_mission(std::string_view state)
     clear();
   }
   return reset;
+}
+
+bool DetectorCore::observe_selection(std::string_view mission)
+{
+  // The first message only says what was selected before this node started.
+  const bool selected = selected_mission_ && *selected_mission_ != mission && !mission.empty();
+  selected_mission_ = mission;
+  if (selected) {
+    clear();
+  }
+  return selected;
 }
 
 std::vector<Point> DetectorCore::stack_scan(std::int64_t stamp_ns, std::vector<Point> points)

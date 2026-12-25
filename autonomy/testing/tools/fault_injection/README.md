@@ -27,6 +27,9 @@ numbers are not directly comparable.
 | `analyze_run.py` | Scores one bag and writes its row to `results.csv`, replacing an earlier run with the same id |
 | `summarize.py` | Turns `results.csv` into the markdown table for the campaign README |
 
+Between two runs, `run_faults.sh` deletes the
+[shared memory](../gate/README.md#the-sim-v2-gate) of the killed nodes.
+
 The faults themselves come from `lhr_gazebo`'s `fault_injector`
 (`fault:=<kind>` on the Gazebo launch); see
 [lhr_gazebo's README](../../../ros2/src/lhr_gazebo/README.md#fault-injection).
@@ -92,8 +95,8 @@ default `3 5 8`), `REPEATS` (2), `TRACK` (for the fault cases, `oval`),
 `CLEAN_TRACK` (for the clean laps, `rules_autocross`; `autocross` gives the
 MVP seeds), `CLEAN_SEEDS` (`1 2 3 4 5`, empty for none; with `CASES` empty too there is
 nothing to run and the runner refuses), `AFTER` (fault seconds after
-`DRIVING`, 25), `AT_SPEED` (0.92: the fault also waits for this share of
-`v_max`; 0 to 1, 0 fires on time alone, anything else stops the runner), `RUN_S` (60),
+`DRIVING`, 28), `AT_SPEED` (0.92: the fault also waits for this share of
+`v_max`; 0 to 1, 0 fires on time alone, anything else stops the runner), `RUN_S` (63),
 `CLEAN_S` (180, the gate's cap on the same courses at the same `v_max`), `HANG_S` (60), `OUT` and
 `EXTRA` (more launch arguments; the gate stack and each case's own arguments
 follow it and take precedence). Any `EXTRA` makes the campaign diagnostic:
@@ -121,6 +124,13 @@ first. That campaign is a diagnostic: its summary says so and its verdict is
 FAIL, since Sim v2 keeps the 0.3 s timeout with no exception.
 
 ## What each tier tests
+
+The car stands still for the
+[first 3 s of `DRIVING`](../../../ros2/src/lhr_control/README.md#the-first-3-s-of-driving),
+and `AFTER` includes them. So `AFTER` is 28 s and `RUN_S` is 63 s. Campaigns
+from before this rule used 25 s and 60 s. The car drives for 25 s before the
+fault in both. With `AFTER=25` and the hold, the 8 m/s fault came at 7.37 m/s,
+while the car was still speeding up. That row needs 7.5 m/s.
 
 A fault fires `AFTER` sim seconds into `DRIVING` and once the car is doing
 `AT_SPEED` times its tier's `v_max`, read from the plant's own odometry
@@ -254,14 +264,22 @@ SharePoint ([testing/README.md](../../README.md)).
   limit and v the speed where `stop_dist_m` starts, and whether the stop fit
   it with the car staying stopped (`max_v_after_stop` at most 0.5 m/s). A
   run that never stops is false.
+- `mission_stops` and `commands_stop`: whether the stack itself reacted
+  ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)). The
+  simulator brakes on the trip alone, so a good stop does not show this.
+  `mission_stops`: `mission_manager` goes to `EMERGENCY` at most 0.3 s after
+  the trip (`emergency_latency_s`) and stays there. It is `n/a` after
+  `mission_kill`. `commands_stop`: the last speed command that is not 0 comes
+  at most 0.3 s after the trip (`last_drive_cmd_s`), and at least one command
+  with speed 0 follows. After `controller_kill`, no command is correct.
 - `drove_m`: distance covered in `DRIVING` before the fault or trip.
 - `overrides`: settings outside the gate stack and launch defaults, which
   the criteria do not allow: the runner's `EXTRA`, then any safety timer
   (every `SafetyConfig` field ending in `_s`) launched at another value,
   stricter ones included. Empty for an acceptance run.
 - `passed`: a completed clean lap or a fault caught by the expected check,
-  within both the trip-time and stopping budgets, at the tested tier's
-  speed, with no `overrides`. The 8 m/s injected tier must reach at least
+  within both the trip-time and stopping budgets, with a reaction of the
+  stack, at the tested tier's speed, with no `overrides`. The 8 m/s injected tier must reach at least
   7.5 m/s. Geofence retains its crossing-based speed exception.
 
 The runner exits nonzero when any planned row is missing, duplicated, or

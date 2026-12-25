@@ -3,14 +3,19 @@
 // shell is only ROS around this, so the parity harness compares everything
 // the node decides.
 //
-// Between the mission completing and the car standing still the state stays
-// DRIVING, and /lhr/mission/complete tells the controller to brake. Skidpad
+// Between the mission completing and FINISHED the state stays DRIVING, and
+// /lhr/mission/complete tells the controller to brake. Once the car stands
+// still, /lhr/mission/hold_brake asks for the emergency brake, and FINISHED
+// comes after it (DO.1.1.1). Skidpad
 // is counted here, not in the planner: every odometry pose goes to this
 // core's own lap counter, in the layout that the skidpad planner fitted. The
 // mission completes on the crossing that ends the fourth lap in the order
 // the rules require (2 right, then 2 left). Autocross is decided here too,
-// from the odometry alone (autocross_lap.hpp). The sim's scorer judges the
-// lap on its own and tells this node nothing.
+// from the odometry and the cone map (autocross_lap.hpp). The sim's scorer
+// judges the lap on its own and tells this node nothing.
+//
+// A selection starts one run. It counts only in OFF. The reset that ends the
+// run also ends the selection, so each run needs a new one (#653).
 //
 // Time comes in as the node clock's nanoseconds and becomes seconds in two
 // ways: the safety heartbeat in float seconds (ns * 1e-9), the READY hold
@@ -39,7 +44,7 @@ enum class State : std::uint8_t
   OFF,       // system idle
   READY,     // checks passed, waiting for the go signal
   DRIVING,   // runs the selected mission
-  FINISHED,  // mission complete, vehicle stopped
+  FINISHED,  // mission complete, vehicle held by the emergency brake
   EMERGENCY  // shutdown circuit opened
 };
 
@@ -60,8 +65,18 @@ inline constexpr std::array<std::string_view, 3> kDrivenMissions = {
 // the start line (FSAE D.9.1) plus the 0.30 m the nose is staged behind it
 // (DD.4.2.2). That is also how far base_link travels, whatever the overhang.
 inline constexpr double kAccelFinishM = 75.0 + 0.30;
-// Below this the car counts as stopped, so a completed mission is FINISHED.
+// At this speed or above, the car moves. Below it, the car stands still or is
+// about to.
 inline constexpr double kStoppedMps = 0.5;
+// How long a car with a complete mission stays below kStoppedMps before the
+// emergency brake comes on. A time and not a lower speed: motors that fade
+// near zero speed can let the car creep on a slope, and it must not wait for
+// a standstill that only the emergency brake can give.
+inline constexpr double kFinishStillS = 3.0;
+// FINISHED needs a car that stands still with the brake on: below this speed,
+// for this time. The brake may take 0.2 s to act (DT.3.2.5).
+inline constexpr double kHeldMps = 0.1;
+inline constexpr double kHeldS = 0.5;
 // How long the car may stand still in DRIVING. The rules give a car 30 s to
 // start after the go (DD.3.2.4) and 30 s to continue after a stop (DD.3.3.1).
 // After that the run is lost, and people expect that the car stays there.
@@ -72,11 +87,20 @@ inline constexpr double kStandstillS = 30.0;
 // brake at the same limit and hold it until OFF, so a longer limit here
 // would leave the mission in DRIVING with the brake on.
 inline constexpr double kHeartbeatGapS = 0.25;
+// For this long after a selection, no path counts for READY. The planner of
+// the old mission stops when it hears the selection, at the next tick of
+// status_hz. A path from it must not take the car to READY.
+inline constexpr double kPlannerChangeS = 1.0;
+
+// How long the path may be empty in READY. The planner sends a path 5 times each
+// second, and one of them can be empty in a normal run (#617).
+inline constexpr double kNoPathS = 0.5;
 
 // The node parameters the state machine runs on (status_hz is the shell's
 // timer), with its defaults.
 struct MissionConfig
 {
+  // The mission that is selected at the start, or empty for none.
   std::string mission = "autocross";
   // Start with no go. Only for a simulation, whose launch files set it: on
   // the car, a restarted node would then drive without a person's go.
@@ -115,6 +139,8 @@ struct Tick
 {
   State state = State::OFF;
   bool complete = false;
+  // Open the shutdown circuit, so that the emergency brake holds the car.
+  bool hold_brake = false;
   double state_num = 0.0;
   std::vector<Note> notes;
 };
@@ -130,10 +156,16 @@ public:
   explicit MissionCore(MissionConfig config);
 
   const MissionConfig & config() const { return config_; }
+  // The selected mission, or empty for none.
+  const std::string & mission() const { return mission_; }
   // Whether the mission is one of kMissions (the shell refuses any other).
   bool known_mission() const;
   // Whether the mission is one of kDrivenMissions.
   bool driven_mission() const;
+
+  // One /lhr/mission/select: the position of the mission selector, received
+  // at now_ns. Empty is a position with no mission.
+  std::vector<Note> on_select(const std::string & mission, std::int64_t now_ns);
 
   // Inputs: update cached state only.
   void on_go(bool data);
@@ -150,6 +182,9 @@ public:
     double x, double y, double qx, double qy, double qz, double qw, double vx, double vy);
   // The skidpad planner's latched /lhr/skidpad/layout.
   void on_layout(double x, double y, double qx, double qy, double qz, double qw);
+  // The cones of one /lhr/sensor/cones_detected, for the end of the autocross
+  // lap. Returns a note when they move the finish line for the first time.
+  std::vector<Note> on_cones(const std::vector<StartCones::Point> & cones);
   // One /lhr/safety/heartbeat, received at now_ns.
   void on_heartbeat(std::int64_t now_ns);
 
@@ -164,6 +199,7 @@ public:
 
   State state() const { return state_; }
   bool complete() const { return complete_; }
+  bool hold_brake() const { return hold_brake_; }
   bool path_available() const { return path_available_; }
   // The last finite speed, or 0 before the first one.
   double current_speed() const { return current_speed_; }
@@ -185,14 +221,23 @@ private:
   void tick_ready(std::int64_t now_ns, std::vector<Note> & notes);
   void start_driving(std::int64_t now_ns, std::vector<Note> & notes);
   void tick_driving(std::int64_t now_ns, std::vector<Note> & notes);
+  void tick_finished(std::vector<Note> & notes);
   void tick_emergency(std::vector<Note> & notes);
+  // What a reset does: forgets the run, releases the brake and waits in OFF
+  // for a selection. So the next run starts as after a new launch.
+  void end_run(std::vector<Note> & notes);
   bool mission_complete() const;
   void transition(State new_state, std::vector<Note> & notes);
 
   MissionConfig config_;
+  std::string mission_;
+  std::optional<std::string> last_selection_;  // the last message, also if it did not count
+  std::optional<std::int64_t> selected_ns_;    // when a message selected mission_
   State state_ = State::OFF;
   std::int64_t ready_enter_ns_ = 0;
-  std::int64_t last_motion_ns_ = 0;  // in DRIVING, from its first tick
+  std::optional<std::int64_t> no_path_since_ns_;  // in READY, the first tick without a path
+  std::int64_t last_motion_ns_ = 0;               // in DRIVING, from its first tick
+  std::int64_t held_since_ns_ = 0;                // with hold_brake_, the start of the standstill
 
   // Cached inputs
   bool path_available_ = false;
@@ -200,6 +245,9 @@ private:
   bool emergency_received_ = false;
   bool reset_received_ = false;
   bool complete_ = false;
+  // Like complete_, it stays until a reset. The circuit must not close for a
+  // moment when an emergency ends FINISHED.
+  bool hold_brake_ = false;
   double current_speed_ = 0.0;
   bool speed_known_ = true;  // false if FINISHED must not use current_speed_
   bool moved_ = false;       // an odometry sample since the last tick showed motion

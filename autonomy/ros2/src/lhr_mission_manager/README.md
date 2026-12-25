@@ -3,14 +3,17 @@
 Coordinate the demo's OFF, READY, DRIVING, FINISHED and EMERGENCY states.
 The controller reads `/lhr/mission/status`; an available centerline lets the
 manager enter READY. Go, emergency and reset commands arrive on the matching
-`/lhr/mission/*` Boolean topics.
+`/lhr/mission/*` Boolean topics. A person can
+[select the mission and run again](#select-a-mission-and-run-again) with no new
+launch.
 
 Completion depends on the mission: autocross waits for the end of one lap
 ([below](#autocross)), acceleration for 75.30 m of travel along the
 start heading (the nose on the finish line), skidpad for its lap sequence
 (below). Once complete, the manager publishes `true` on
-`/lhr/mission/complete` every tick and stays in DRIVING so pursuit can brake;
-FINISHED means the car is below 0.5 m/s. Inspection, manual and ebs_test
+`/lhr/mission/complete` every tick and stays in DRIVING so pursuit can brake.
+When the car stands still, the manager asks for the emergency brake, and
+FINISHED follows ([the finish](#the-finish)). Inspection, manual and ebs_test
 [never leave OFF](#missions-that-do-not-drive). A car that stands still in
 DRIVING for 30 s goes to [EMERGENCY](#standstill-in-driving).
 
@@ -56,9 +59,9 @@ Two limits follow from the last finite values:
 
 - A low speed from before the finish does not end the run. If the newest
   speed at the finish is not finite, the manager waits for a finite one
-  before FINISHED. With no odometry at all, the speed still reads as zero,
-  as before. If no odometry shows motion for 30 s, the run ends in
-  [EMERGENCY](#standstill-in-driving).
+  before it asks for the brake. If none comes for 30 s, the run ends in
+  [EMERGENCY](#standstill-in-driving). With no odometry at all, the speed
+  still reads as zero, as before.
 - A gap in the finite poses can lose a skidpad lap, and the run then does
   not complete. The count takes the turn across a gap as the shorter way
   round, so half a circle is too long anywhere. Over the timing line, a gap
@@ -68,12 +71,14 @@ Two limits follow from the last finite values:
 
 ## Autocross
 
-The manager finds the end of the lap from odometry alone
-([#607](https://github.com/LonghornRacingElectric/lhre/issues/607)). It uses
-no cones and no colors, because colors are not reliable yet. The sim and the
-car run the same code, so the gate tests what the car runs. `AutocrossLap` in
-`src/autocross_lap.cpp` takes the first pose in DRIVING as the start pose.
-The run ends when two poses in a row meet all of these conditions:
+The manager finds the end of the lap from odometry
+([#607](https://github.com/LonghornRacingElectric/lhre/issues/607)). The cones
+at the start then correct the drift of the pose
+([below](#the-cones-at-the-start)). It uses no colors, because colors are not
+reliable yet. The sim and the car run the same code, so the gate tests what
+the car runs. `AutocrossLap` in `src/autocross_lap.cpp` takes the first pose
+in DRIVING as the start pose. The run ends when two poses in a row meet all of
+these conditions:
 
 | Condition | Value | Why |
 | --- | --- | --- |
@@ -90,7 +95,8 @@ not count as driven distance. Driving backwards subtracts from the distance.
 **An early finish or none.** An early finish loses the run. A run that never
 finishes leaves a car that does not stop, so the window is wide. The turn
 condition keeps a wide window safe. A sweep over the 19 courses of the gate
-drove 1281 start places with a constant gyro bias:
+drove 1281 start places with a constant gyro bias, without the cones at the
+start:
 
 | Gyro bias | Ends on the lap | Ends early | Finds no finish |
 | --- | --- | --- | --- |
@@ -102,6 +108,66 @@ With a window of 5 m, 18.7% of the places find no finish at 1 mrad/s. With no
 window at all, 1.2% end early with no bias. `test_autocross_courses.py`
 repeats the sweep at 0 and 1 mrad/s with fewer start places.
 
+### The cones at the start
+
+The pose drifts over a lap, and the finish line drifts with it. A gyro bias of
+2 mrad/s moves it by some metres. The cones do not move. So `StartCones` in
+`src/start_cones.cpp` finds the start again by the shape that the cones make.
+It reads the cone map `/lhr/sensor/cones_detected`, which comes from the LiDAR
+alone. A camera changes nothing.
+
+1. In the first 15 m, the manager learns the cones within 30 m of the start
+   pose.
+2. After 50 m of driving, it compares each new cone map with them. Only the
+   cones within 15 m of the car count. A match needs seven cones, and 90% of
+   the cones must agree to 0.4 m. So one missing or false cone at the line is
+   no problem.
+3. After five matches in a row that agree to 1 m, it moves the start pose to
+   the place that they give. It does this once, and the log says how far the
+   pose drifted. The turn no longer counts then.
+
+If the car crosses the finish of the odometry before that, it drives up to
+10 m farther to find the cones. It never goes past 30 m, the largest
+`autocross_finish_m`.
+
+**A wrong match** would end the run early or hide the finish. These limits
+prevent that:
+
+| Limit | Value | Why |
+| --- | --- | --- |
+| Drift of the heading that the match needs | 3.5 mrad for each metre driven | 17.5 mrad/s (three sigma of the startup bias) at 5 m/s |
+| Place of the match, compared with the place that this drift gives | 3 m | A drift that grows evenly explains almost all of the error. The rest is for the wheels |
+| Distance that the line can move | 100 m | A gyro bias of 10 mrad/s moves it by 87 m on a lap of 500 m with two long lanes |
+| Matches that the drift does not explain | 3 | The course then has other parts that look like the start. The cones do not count any more in this run |
+
+If a limit refuses the match, or if there is no match, the odometry alone ends
+the lap, and the stop is up to 10 m later. A wrong match inside all limits moves
+the finish by some metres. In 10,000 random laps without a fault, one car
+stopped 4 m too early, but still behind the line.
+
+The table gives the part of the laps that end within 1 m of the right place in
+the [stress test](../lhr_stress/README.md). Each value is 32 laps on 8 random
+courses with the four large cones, with the bias in both directions, with and
+without a camera:
+
+| Gyro bias | Lap of 330 m: odometry alone | with the cones | Lap of 500 m: odometry alone | with the cones |
+| --- | --- | --- | --- | --- |
+| 1 mrad/s | 50% | 100% | 28% | 100% |
+| 2 mrad/s | 38% | 100% | 13% | 100% |
+| 5 mrad/s | 19% | 100% | 0% | 100% |
+| 7.5 mrad/s | 13% | 88% | 0% | 100% |
+| 10 mrad/s | 13% | 72% | 0% | 69% |
+
+A wheel scale error of up to 2% moves the finish by less than 1 m, with and
+without the cones. With a larger error, the cones make the finish worse. The
+map no longer matches on some courses, and the car stops later. At 6%, 61% of
+the laps end within 1 m, and 97% with the odometry alone.
+
+The start must look different from the rest of the course. The four large cones
+before and after the line (DD.1.1) do that. Without them, two even rows look
+the same at many places, and the odometry alone ends most laps. Put the four
+cones down for each autocross test.
+
 **If the lap has no end.** The run also ends after 600 m, which is the longest
 legal lap (500 m) and 20% for the odometry's scale error. The manager then
 logs an error. This cannot end a legal lap early, but on a short course the
@@ -109,11 +175,12 @@ car drives two or three laps first. Be ready to stop the car by hand.
 
 These cases find no finish, or a wrong one:
 
-- **A gyro bias that nothing removes.** It is the main risk. The EKF does not
-  estimate the bias yet
+- **A gyro bias that nothing removes, when the cones do not find the start.**
+  The EKF does not estimate the bias yet
   ([#87](https://github.com/LonghornRacingElectric/lhre/issues/87)).
   `vehicle/autonomy.yml` assumes a startup bias of 5.8 mrad/s (one sigma).
-  Remove the bias before a run.
+  Remove the bias before a run. The cones correct the finish only. The path
+  still bends where old and new cones meet, and the car can touch a cone.
 - **A path that ends before the finish.** The drift can break the path first.
   In Gazebo, a bias of 1 mrad/s and a wheel scale error of 2% moved the cones
   of the start by 4 m at the end of a 487 m lap. The track builder joined
@@ -124,14 +191,11 @@ These cases find no finish, or a wrong one:
   eight turns through 0 degrees.
 - **A car that is not staged on the course direction.** The finish is a line
   across the start heading. Up to 10 degrees off is tested.
-- **A second run in the same launch.** The lap starts once. Restart the node
-  for each run, also after you push the car back to the start
-  ([#653](https://github.com/LonghornRacingElectric/lhre/issues/653)).
 
-An emergency and a reset in the middle of a lap keep the start pose, the
-distance and the turn, as acceleration keeps its start pose. The car then
-ends the lap that it began. A trip after the finish does not start another
-lap: the next DRIVING completes at once.
+The start pose, the distance and the turn follow the car through EMERGENCY,
+because it can roll on after a trip. A [reset](#select-a-mission-and-run-again)
+clears them. The next lap then starts where the car stands at its first
+DRIVING.
 
 In the sim the scorer's gate is at the start pose, so the mission completes
 10 m past that gate. On the car, the front wheels are then 4 m past the line.
@@ -155,17 +219,19 @@ lap, right or left by the way the car turned. The
 mission completes on the crossing that ends the fourth lap of 2 right then
 2 left, which is the finish line, so `/lhr/mission/complete` rises there and
 the stop distance is measured from it (25 m allowed, DD.4.3), not from a
-standstill. Pursuit brakes along the exit lane and FINISHED follows below
-0.5 m/s. A lap out of order (incorrect laps, a DNF) is logged and the run
-can never complete. A reset after an emergency keeps the count, as
-acceleration keeps its start pose: the planner keeps its place on the route
-across the reset, and the count follows the car through EMERGENCY, OFF and
-READY as the route does, so after a trip mid-sequence the car drives the
-laps it has left and both finish together. A count started again would wait
-for four laps the route no longer has, and the car would stop at the end of
-the exit lane with no FINISHED. `test/test_skidpad_completion.py` covers the
-sequence, the wrong order, the layout and DRIVING preconditions, and a trip
-and reset mid-sequence against a stand-in for the planner's count. The gtest
+standstill. Pursuit brakes along the exit lane, and [the finish](#the-finish)
+follows. A lap out of order (incorrect laps, a DNF) is logged and the run
+can never complete. The count follows the car through EMERGENCY, but a reset
+clears it and the layout: the planner drops its route on the same step to OFF, and it gives a
+new one only to a car that stands at the staging spot
+([Reset](../lhr_skidpad_planner/README.md#reset)). A run that stopped in the laps
+thus starts again from the line, with a new selection and a new go. An old count would be laps ahead
+of the new route, and the mission would complete too early.
+`test/test_skidpad_completion.py` covers the
+sequence, the wrong order, the layout and DRIVING preconditions, and a new run
+after a reset in the laps against a stand-in for the planner's count.
+`test_mission_reset.py` in the planner's package runs both cores together. The
+gtest
 `test_skidpad_laps` covers the counter's laps and edges, and
 `test_cpp_skidpad.py` holds it to the Python counter in
 [`lhr_trackgen.skidpad_geometry`](../lhr_trackgen/README.md#skidpad), which
@@ -177,6 +243,156 @@ The [skidpad planner](../lhr_skidpad_planner/README.md) links
 `lhr_mission_manager::skidpad_laps`. Both nodes use the same timing-line
 rules.
 
+## The finish
+
+A finished car must be held by its emergency brake. The rules define FINISHED
+as a complete mission, a car that stands still and an active emergency brake
+(DO.1.1.1, [#650](https://github.com/LonghornRacingElectric/lhre/issues/650)).
+The manager does these steps in DRIVING, after the mission is complete:
+
+| Step | Condition | Output |
+| --- | --- | --- |
+| 1. Brake with the motors | The mission is complete | `true` on `/lhr/mission/complete` |
+| 2. Ask for the emergency brake | Below 0.5 m/s for 3 s | `true` on `/lhr/mission/hold_brake` |
+| 3. FINISHED | Below 0.1 m/s for 0.5 s, with step 2 done | `FINISHED` on `/lhr/mission/status` |
+
+### `/lhr/mission/hold_brake`
+
+`std_msgs/Bool`, on every tick. `true` means: open the shutdown circuit, so that
+the emergency brake holds the car. It stays `true` in FINISHED, and also in an
+EMERGENCY after it. Only a reset makes it `false`.
+
+It is a topic of its own because no other topic can say this:
+
+- FINISHED must come after the brake, so it cannot be the request for it.
+- `/lhr/mission/emergency` gives EMERGENCY. FINISHED could not tell a brake
+  request from a remote stop.
+- `/lhr/mission/complete` is `true` while the car still drives at full speed.
+- A heartbeat that stops means a dead `safety_node`, which is an emergency.
+
+**What the vehicle interface must do.** No node does this on the car yet
+([#446](https://github.com/LonghornRacingElectric/lhre/issues/446),
+[#660](https://github.com/LonghornRacingElectric/lhre/issues/660)):
+
+- Open the shutdown circuit when `hold_brake` is `true` or the state is
+  EMERGENCY. Keep it open until the state is OFF. If the stack or the computer
+  stops in FINISHED, the circuit must stay open.
+- Do not report this open circuit as an emergency. The manager opened it, and
+  the run would end in EMERGENCY. A remote stop is an emergency in FINISHED too,
+  so the feedback must tell the two apart
+  ([#649](https://github.com/LonghornRacingElectric/lhre/issues/649)).
+
+Of the simulated plants, only [`lhr_sim_fmu`](../lhr_sim_fmu/README.md#what-fires-the-ebs)
+has an emergency brake. It comes on with the reason `mission_finished`, and the
+[gate](../../../testing/tools/gate/README.md#reading-the-results) fails a run
+without it. On the other plants, `pure_pursuit` commands speed 0 in FINISHED, and
+that holds the car.
+
+### Why these limits
+
+- **0.5 m/s for 3 s.** The spring brake must not stop a car at speed. In 42 gate
+  runs on the FMU, the car went from 0.5 m/s to 0.1 m/s in 0.6 s or less, and to
+  0.05 m/s in 2.8 s or less.
+- **Why the motors cannot hold the car.** Near standstill, a speed command of 0
+  has almost no force. Without the emergency brake, the stopped FMU car rolled
+  up to 1.0 m in 30 s, on flat ground.
+- **Why not only a lower speed limit.** On a slope the car creeps until the pedal
+  balances the slope. The FMU's pedal gives about 2.8 m/s² for each 1 m/s of
+  speed error. By calculation, the car then creeps at 0.1 m/s on a 3% slope and
+  at 0.2 m/s on a 6% slope. With a limit of 0.1 m/s alone, the brake would never come on there.
+  With 0.5 m/s for 3 s, it comes on for each slope below 14%.
+- **0.1 m/s for 0.5 s.** The estimated speed of a car that stands still was
+  0.006 m/s RMS and 0.023 m/s at most, in the same 42 runs, with the sensor noise
+  on. So noise does not hold the car in DRIVING. The brake acts in 0.2 s
+  (DT.3.2.5), so 0.5 s shows a car that the brake holds. The manager has no
+  signal that says that the brake is on (#649).
+- **30 s.** The rules give a car 30 s from the stop to FINISHED (DD.2.1.3.c). The
+  manager needs about 4 s. If the brake does not hold the car, the run ends in
+  EMERGENCY 30 s after the request, with
+  `The emergency brake did not hold the car for 30 s` in the log.
+
+A finished car that rolls at 0.5 m/s or more, for example on a steep slope with
+no motor brake, stays in DRIVING. The manager does not ask for the emergency
+brake then.
+
+### What leaves FINISHED
+
+- **An emergency, from every publisher.** A remote stop in FINISHED gives
+  EMERGENCY (DO.1.1.1). Then a reset gives OFF. The brake request itself sends no
+  emergency, so it cannot do this. If an emergency arrives on the tick of the
+  brake request or of FINISHED, the emergency wins.
+- **`safety_node`** trips only in READY and DRIVING, and a car that stands at the
+  finish for hours trips nothing. An emergency from it in FINISHED is a trip from
+  the last moment of DRIVING, and the run did not end well.
+- **A heartbeat that stops changes nothing.** The brake holds the car, and the
+  crew may switch the stack off.
+- **A reset gives OFF** and releases the emergency brake. If an emergency arrives
+  on the same tick, the emergency wins and the reset is lost.
+- **A go or a selection changes nothing.**
+
+## Select a mission and run again
+
+The rules want the mission selected on the car, before READY, without an
+external device (DO.1.1.2, DO.1.2.2). At the start line, no laptop is near the
+car (DD.3.1.3). So one launch must be enough for all the runs of a day
+([#653](https://github.com/LonghornRacingElectric/lhre/issues/653)).
+
+| Topic | Type | Who sends it |
+| --- | --- | --- |
+| `/lhr/mission/select` | `std_msgs/String` | The position of the mission selector on the car. An empty string means no mission. `vehicle_interface` will send it ([#429](https://github.com/LonghornRacingElectric/lhre/issues/429)). In simulation and on the bench, `mission_command select` does |
+| `/lhr/mission/selected` | `std_msgs/String` | This node, on each tick. It is empty with no mission. The display on the car shows it (DO.1.4), and [the planners](../lhr_jetson/README.md#one-planner-for-each-mission) read it |
+
+No message over the air selects a mission. The phone sends only stop, arm and
+go ([protocol](../../../docs/plans/phone-estop-protocol.md)).
+
+**One selection is for one run:**
+
+1. In OFF, a person turns the selector to a mission.
+2. READY, a go, DRIVING, and FINISHED or EMERGENCY follow.
+3. A person at the car sends a reset. The manager goes to OFF, releases the
+   brake request and forgets the run and the selection.
+4. The car stays in OFF until step 1.
+
+**What counts as a selection:**
+
+- **Only a change of the position counts.** `vehicle_interface` can send the
+  position again and again. For a second run of the same mission, turn the
+  selector away and back. The first message after a start of the node counts too.
+- **It counts only in OFF.** In each other state the manager ignores it, and the
+  log says `Ignored the selection of "skidpad" in READY: it counts only in OFF`.
+  It does not count later either: after the reset, turn the selector again. To
+  correct a wrong mission in READY, send an emergency and a reset first.
+- **An unknown name selects no mission.** The log has an error. A name in the
+  wrong case is unknown.
+- **A path counts from 1 s after the selection.** The planner of the last mission
+  can still send for a moment. Without this wait, its path could give READY for
+  the new mission.
+- **A selection from before the node started does not count**, because the topic is
+  not latched. After a restart of the node, the mission is the one of the
+  parameter.
+
+**What a reset clears:** the selected mission, the start pose of acceleration, the
+autocross lap with its start cones, the skidpad count and layout, the completion, the
+brake request, the last path, and each go, reset and emergency that waited for the
+next tick. A heartbeat that is steady stays steady.
+
+**Why a reset also ends the selection.** If the mission stayed selected, READY
+would come back about 0.2 s after the reset, with the next path. The car would
+then be in READY while the crew pushes it, and there would be no time in OFF to
+select another mission.
+
+**What this costs.** After a trip in the middle of a lap, the car cannot end the
+same lap. Before, it could go on after a reset and a go. The rules end a run at the
+remote stop, so only tests lose something.
+
+**Not decided** (#653, #429):
+
+- Which signal on the car sends the reset. The rules release the emergency brake with
+  a handle at the car (DO.1.1.1).
+- Where the selector is, and if it has a position for no mission.
+- If the position at power-on is a selection. Now it is one. It leads to READY and never
+  to motion, because that needs a go.
+
 ## Running
 
 Run it through [the demo launchers](../lhr_demo/README.md), or use
@@ -184,7 +400,7 @@ Run it through [the demo launchers](../lhr_demo/README.md), or use
 
 | Parameter | Default | Purpose |
 | --- | --- | --- |
-| `mission` | `autocross` | Mission selection: `inspection`, `manual`, `ebs_test`, `acceleration`, `skidpad` or `autocross`. Any other name stops the node at startup, with an error that lists these names |
+| `mission` | `autocross` | The mission that is selected at startup, for one run: `inspection`, `manual`, `ebs_test`, `acceleration`, `skidpad` or `autocross`. Empty means none. Any other name stops the node at startup, with an error that lists these names. [Later runs](#select-a-mission-and-run-again) get theirs from a topic |
 | `auto_go` | `false` | Start after the READY hold without a go. Only for simulation: the simulation launch files set it to `true` ([why](#go)) |
 | `ready_hold_sec` | `5.0` | How long READY must last before a go or `auto_go` counts. The rules want 5 s (DD.3.2.2) |
 | `status_hz` | `10.0` | Status update rate. The node refuses zero or less, infinity, NaN, rates below about 1.1e-10 Hz, whose period overflows int64 nanoseconds, and rates above 1 kHz (100 times the default), whose timer would fire back to back |
@@ -206,8 +422,8 @@ the car changes none of them
 ([clocks on the car](../../README.md#clocks-on-the-car)).
 `/lhr/debug/mission_state` publishes the numeric state for plotting.
 
-The node gives a warning when `/lhr/mission/go`, `/lhr/mission/reset` or
-`/lhr/safety/heartbeat` has more than one publisher
+The node gives a warning when `/lhr/mission/go`, `/lhr/mission/reset`,
+`/lhr/mission/select` or `/lhr/safety/heartbeat` has more than one publisher
 ([why not a fault](../lhr_cpp/README.md#second-publisher-warning)).
 
 ### Go
@@ -222,6 +438,22 @@ has been READY for 5 s.
 **Why an early go is not kept.** The car would start some seconds after the
 operator pressed the button, when nobody expects it.
 
+### No path in READY
+
+READY says that a go starts the car, so READY needs a path. When the planner
+sends only empty paths for 0.5 s, the manager goes back to OFF. The log says
+`No path in READY`. The next path makes the car READY again, and the READY hold
+starts again. No reset is necessary, because the car stood still.
+
+A planner in a normal run can send one empty path between two good ones. Thus one empty
+path does not end READY, and a go on that tick waits for the next path. It
+waits at most 0.5 s, and it is lost when READY ends.
+
+A dead planner sends nothing, also no empty path. `safety_node` finds that
+([`PATH_STALE`](../lhr_safety/README.md#a-dead-planner)), and a dead cone
+detector too
+([`PERCEPTION_STALE`](../lhr_safety/README.md#a-cone-map-that-stops-before-the-start)).
+
 **Why `auto_go` is `false` here and `true` in the simulation launches.** The
 node keeps no memory of an EMERGENCY when it starts again. With `auto_go`, a
 restarted node would drive 5 s after READY, with no reset and no go. A car
@@ -233,38 +465,81 @@ clock, so 5 s of `/clock` can be 20 s of wall time. A program that counts 5 s
 of wall time and then sends one go is too early there. Set
 `ready_hold_sec:=0.0` for such a run.
 
-**Not done yet.** The rules also want the car to stand still for the first 3 s
-of DRIVING (DD.3.2.3,
+**After the go, the car stands still for 3 s** (DD.3.2.3,
 [#608](https://github.com/LonghornRacingElectric/lhre/issues/608)). The state
-is DRIVING in that time, so `pure_pursuit` must hold the car. Today it
-commands a speed on its first tick in DRIVING.
+is DRIVING in that time, so
+[`pure_pursuit` holds the car](../lhr_control/README.md#the-first-3-s-of-driving).
 
 ### Standstill in DRIVING
 
 The rules give a car 30 s to start after the go (DD.3.2.4), and 30 s to
-continue after a stop (DD.3.3.1). `pure_pursuit` waits with no limit: it
-stops when the path ends and drives again when a path comes back. So a car
+continue after a stop (DD.3.3.1). The first 3 s after the go, when the car
+[must stand still](#go), are a part of the 30 s. `pure_pursuit` waits with no
+limit: it stops when the path ends and drives again when a path comes back. So a car
 that stood for some minutes could start while people walk to it.
 
 After 30 s with no motion, the manager goes from DRIVING to EMERGENCY, and
 the log says `No motion for 30 s in DRIVING`. The simulated plants then hold
-the brake. Only a reset, a new READY hold and a new go start the car again.
+the brake. Only a reset, a new selection, a new READY hold and a new go start the
+car again.
 
 - **What counts as motion.** An odometry speed of 0.5 m/s or more, the same
-  limit as for FINISHED. One sample starts the 30 s again, so the limit
+  limit as for [the finish](#the-finish). One sample starts the 30 s again, so the limit
   counts one stop and not the sum of several. A shorter stop changes nothing.
 - **No odometry counts as no motion.** Nothing shows that the car moves, and
   `pure_pursuit` would drive on when the odometry comes back.
 - **A NaN speed with a finite pose counts as motion.** `pure_pursuit` drives
   on the pose alone, so the car can be on its way. A car that stands still
-  with a NaN speed therefore stays in DRIVING. `safety_node` trips on it.
+  with a NaN speed therefore stays in DRIVING. `safety_node` trips on it. After
+  the mission is complete, the car only brakes, so there a NaN speed is no motion.
 - **Why EMERGENCY.** FINISHED would say that the mission is complete, and OFF
   would arm again with no reset.
 - **The limit is a constant**, because it comes from the rules. In 85 recorded
   Gazebo runs that finished, the car moved 1.22 s or less after DRIVING began,
-  and no stop was longer than 0.05 s.
+  and no stop was longer than 0.05 s. Those runs had no 3 s after the go, so
+  the car now moves about 3 s later.
 
 On stands, the wheel speed must show the motion, or the run ends after 30 s.
+
+### Commands from a shell
+
+```bash
+ros2 run lhr_mission_manager mission_command go         # or emergency, or reset
+ros2 run lhr_mission_manager mission_command select skidpad
+```
+
+| Command | It sends | It ends when |
+| --- | --- | --- |
+| `emergency` | Each 0.05 s, at once and in any state | The state is `EMERGENCY` |
+| `go` | Each 0.4 s, only in `READY` | The state is `DRIVING`. In any other state, and in the READY hold, it fails at once |
+| `reset` | Each 0.4 s, in `EMERGENCY` or `FINISHED`, or while `safety_node` holds a trip | None of them is true any more |
+| `select <mission>` | Each 0.4 s, only in `OFF`: no mission first, then the mission | `/lhr/mission/selected` shows the mission. In any other state it fails at once |
+
+It prints the state, and the exit code is 0 only when the command had its effect. It stops after
+10 s (`--timeout`). In `OFF` the manager ignores an emergency, so there the tool
+sends until the time is over and then fails. A reset also prints the status of `safety_node`. If
+`no status` stands there, `safety_node` does not run or did not answer in 4 s.
+
+The tool must not repeat a go until the READY hold is over, because the car would then start some
+seconds after the command. It reads `/rosout`, and stops when the manager logs that it ignored the
+go. Send a new go after the hold. On the Orin, the car started after 0 of 30 commands in the hold,
+also 8 s later.
+
+`ros2 topic pub --once` sends one message when it finds one subscriber, and that can be a
+recorder or a viewer. On the Orin, with the simulator, a recorder and `foxglove_bridge` with a
+viewer:
+
+| Command | `ros2 topic pub --once` | `mission_command` |
+| --- | --- | --- |
+| Emergency | 44 of 50 had an effect | 50 of 50 |
+| Go (after 6 s in `READY`) | 47 of 50 | 50 of 50 |
+| Reset (with `-w 2`) | 48 of 50 | 50 of 50 |
+
+More messages help, but they do not tell you if they arrived. 20 messages in 2 s had no effect in
+2 of 152 tries, because two nodes can need more than 3 s to find each other.
+
+The state changed 1.1 s to 4.3 s after the start of `mission_command` (median 1.2 s). So the
+command does not replace the emergency stop buttons of the car.
 
 ### Lost safety heartbeat
 
@@ -316,9 +591,11 @@ in a component shell
 |---|---|
 | State machine, completion, heartbeat settle | `mission_core.hpp`, `src/mission_core.cpp` |
 | Autocross lap | `autocross_lap.hpp`, `src/autocross_lap.cpp` |
+| Cones at the start of the lap | `start_cones.hpp`, `src/start_cones.cpp` |
 | Skidpad lap count | `skidpad_laps.hpp`, `src/skidpad_laps.cpp` |
 | ROS | `mission_shell.hpp`, `src/mission_shell.cpp` |
 | Binding | `src/binding.cpp` (`lhr_mission_manager_core`) |
+| Commands from a shell | `lhr_mission_manager/mission_command.py` |
 
 The shell feeds `MissionCore` each message and the nanoseconds of that clock,
 publishes each tick's state, and logs the notes the core returns, so the
@@ -336,7 +613,7 @@ round differently from the PCs.
 node subscribes to and returns each tick: the state, completion, the plot
 number, the log lines, the acceleration distance, the skidpad laps and, under
 autocross, the driven distance and turn, plus the notes each odometry message
-logs. Use it to show that a change to the
+and cone map logs. Use it to show that a change to the
 core keeps its outputs: record them before the change and compare after it.
 Gate and fault-matrix bags hold the node's inputs only if recorded with
 them:
@@ -357,9 +634,10 @@ the mission the track forces (`acceleration`, `skidpad`, else `mission:=`),
 `require_safety_heartbeat: true` with `safety:=true`, and any
 `ready_hold_sec` or `safety_settle_s` the run set. The skidpad layout is an
 input only under `mission: skidpad` and the heartbeat only with
-`require_safety_heartbeat`. `/lhr/mission/go` and `/lhr/mission/reset`
+`require_safety_heartbeat`. `/lhr/mission/go`, `/lhr/mission/reset` and
+`/lhr/mission/select`
 aren't inputs: gated runs never publish them, and the harness refuses a bag
-without an input topic. The unit tests cover both.
+without an input topic. The unit tests cover them.
 The [2026-12-05 writeup](../../../testing/2026-12-05-mission-cpp-port/README.md)
 compared this core with the Python node that it replaced
 ([#379](https://github.com/LonghornRacingElectric/lhre/issues/379)), over
@@ -395,7 +673,8 @@ colcon test-result --verbose
   `test_drive_guards.py` and `test_skidpad_completion.py` are the cases. They
   drive `MissionCore` directly through the binding.
 - `test_drive_guards.py` and the gtest `test_drive_guards` cover the lost
-  heartbeat, the standstill and the missions that do not drive. The heartbeat
+  heartbeat, the standstill and the missions that do not drive. The gtest also
+  has the path that goes away in READY. The heartbeat
   cases are a gap at the limit and 1 ns over it, a gap between two ticks, a go
   or an emergency on the same tick, a reset, a clock that goes back, and no
   change without the parameter. The standstill cases are 30 s and 1 ns less,
@@ -403,7 +682,11 @@ colcon test-result --verbose
   silent odometry, a NaN speed, and a finish or an emergency on the same tick.
 - The gtests `test_mission_core` and `test_skidpad_laps` have the same cases
   in C++, edges included, so they also run under ASan, UBSan and TSan
-  (`scripts/sanitize.sh`). Some cases are only here: a restart after an
+  (`scripts/sanitize.sh`). The group `Selection` of `test_mission_core` covers
+  [the selection and the next run](#select-a-mission-and-run-again): each state,
+  a position that repeats, unknown names, the 1 s on both sides, a reset and an
+  emergency on the same tick in FINISHED, old commands, and each part of a run that
+  a reset clears. Some cases are only here: a restart after an
   emergency, an emergency in the same tick as a go or a finish, a false
   message after a true one, a new path during the hold in READY, a second
   layout, a crossing after a trip, and the lane, heading and turn limits at
@@ -411,7 +694,12 @@ colcon test-result --verbose
 - The gtest `test_autocross_lap` has one case for each condition of the
   [autocross finish](#autocross): lanes near the start in both directions, a
   drifted pose, a gap and a jump in the odometry, a start off the course, a
-  car that stands on the line and a lap driven backwards.
+  car that stands on the line and a lap driven backwards. It also has a case
+  for each limit of the [cones at the start](#the-cones-at-the-start): a
+  missing and a false cone, an even row, a second line on the course and a map
+  that comes late.
+- The gtest `test_start_cones` checks the match alone: the place and the
+  heading, noise, too few cones, and each limit on both sides.
 - `test_autocross_courses.py` drives every course that the sim can generate,
   both ways and from many start places, with and without a gyro bias.
 - The gtest `test_mission_shell` checks the shell: the eight parameters by
@@ -419,22 +707,30 @@ colcon test-result --verbose
   refused rates, mission names and finish distances, which topics each mission
   subscribes to and that they are reliable, message decoding, the warning for
   bad odometry, and handlers through to a tick. Steps of the system clock must
-  not change the heartbeat gap, a hold or the standstill limit. It also runs
+  not change the heartbeat gap, a hold, the wait after a selection or the standstill
+  limit. It also runs
   the node on its topics, with intra-process messages and sim time. The runs
   are an autocross lap with the safety heartbeat, the go, emergency and reset
   topics, the 75.30 m acceleration finish with roll and pitch in the odometry,
   and four skidpad laps on a layout that the planner latched before the node
   started. At each tick, the node must publish the expected status, completion
   and plot number once.
+- `test_mission_command.py` runs `mission_command` while three other nodes listen. The mission
+  manager starts only after they have the emergency. It also checks a go outside `READY` and in
+  the READY hold, a missing manager, a reset that `safety_node` missed, and that no page documents
+  `ros2 topic pub` for these topics.
 - `test_executable.py` runs the installed `mission_manager_cpp` with a refused
   rate. It fails if the executable does not find the node in its library,
   which the build does not check.
 - `test_parity.py` writes sim-time bags (an acceleration run, a trip, runs
   where only the heartbeat stops, a skidpad run, a skidpad run with NaN and
-  infinite odometry), replays them and compares them with
-  `parity_golden.json`, recorded from the Python core before its removal
-  ([golden files](../lhr_cpp/README.md#golden-files)). It also checks that a
-  drifted core fails.
+  infinite odometry, and autocross runs with and without a cone map), replays
+  them and compares them with
+  `parity_golden.json`
+  ([golden files](../lhr_cpp/README.md#golden-files)). The Python core wrote its
+  first version. The C++ core wrote it again when the brake request came
+  ([#650](https://github.com/LonghornRacingElectric/lhre/issues/650)). The test
+  also checks that a drifted core fails.
 
 `lhr_gazebo`'s `test_mission_launch.py` checks the executable and the node
 name in both perception branches, and that overrides reach the node typed;

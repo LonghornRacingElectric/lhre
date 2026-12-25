@@ -47,6 +47,20 @@ constexpr double kSteerLatFactor = 1.5;
 // cannot take away the steering for a corner at the planned speed.
 constexpr double kSteerSpeedFactor = 1.2;
 static_assert(kSteerSpeedFactor * kSteerSpeedFactor < kSteerLatFactor);
+// The car must stand still for the first 3 s of DRIVING (DD.3.2.3 of the 2027
+// supplement). It is a constant and not a parameter, because it is a rule.
+constexpr std::int64_t kStartHoldNs = 3'000'000'000;
+// A mission state that is older than this comes from a dead mission manager. The
+// state comes at 10 Hz, and safety_node stops the car after 0.5 s without one. This
+// is a little longer, so safety_node is first.
+constexpr std::int64_t kMissionTimeoutNs = 600'000'000;
+// When the process stood still for longer than kMissionTimeoutNs, the first messages
+// that it reads are old, but they arrive now. The car waits for this time after it.
+constexpr std::int64_t kResumeStopNs = 300'000'000;
+
+// Below this measured speed the car stands still. mission_manager has the same
+// limit for a car that the brake holds.
+constexpr double kStandingMps = 0.1;
 
 // The modulo for a positive divisor that is never negative, as Python's %.
 std::int64_t python_mod(std::int64_t value, std::int64_t divisor)
@@ -136,6 +150,22 @@ private:
   double compensation_ = 0.0;
 };
 
+// The point between a and b that is radius away from (x, y). a is inside the
+// circle, and b is on it or outside. With numbers too large to calculate, b.
+Point on_circle(const Point & a, const Point & b, double x, double y, double radius)
+{
+  const double ax = a.x - x;
+  const double ay = a.y - y;
+  const double step_x = b.x - a.x;
+  const double step_y = b.y - a.y;
+  const double step_sq = step_x * step_x + step_y * step_y;
+  const double half = ax * step_x + ay * step_y;
+  const double inside = radius * radius - (ax * ax + ay * ay);
+  const double part = (std::sqrt(half * half + step_sq * inside) - half) / step_sq;
+  // Not (part >= 1.0): with NaN, that is false.
+  return part > 0.0 && part < 1.0 ? Point{a.x + part * step_x, a.y + part * step_y} : b;
+}
+
 std::optional<Lookahead> lookahead_from(
   std::span<const Point> path, std::size_t closest, double x, double y, double yaw,
   double lookahead, bool closed)
@@ -146,22 +176,30 @@ std::optional<Lookahead> lookahead_from(
   const double sin_yaw = std::sin(yaw);
   // A partial perception path ends. It cannot wrap to its start.
   const std::size_t count = closed ? n : n - closest;
+  const auto ahead = [&](const Point & point) {
+    return closed || (point.x - x) * cos_yaw + (point.y - y) * sin_yaw > 0.1;
+  };
   std::optional<Lookahead> last_forward;
+  std::optional<Point> inside;
   for (std::size_t j = 0; j < count; ++j) {
     const std::size_t k = closest + j;
     const std::size_t index = k < n ? k : k - n;
-    const auto [px, py] = path[index];
-    const double dx = px - x;
-    const double dy = py - y;
-    if (!closed && dx * cos_yaw + dy * sin_yaw <= 0.1) {
-      continue;
+    const Point point = path[index];
+    const double dx = point.x - x;
+    const double dy = point.y - y;
+    const bool far = dx * dx + dy * dy >= ld_sq;
+    if (ahead(point)) {
+      last_forward = Lookahead{index, point.x, point.y};
+      if (far) {
+        // Between two path points, so that the goal moves with the car. From
+        // point to point, it would jump, and the steering with it.
+        const Point goal = inside ? on_circle(*inside, point, x, y, lookahead) : point;
+        return ahead(goal) ? Lookahead{index, goal.x, goal.y} : *last_forward;
+      }
     }
-    last_forward = Lookahead{index, px, py};
-    if (dx * dx + dy * dy >= ld_sq) {
-      return last_forward;
-    }
+    inside = far ? std::nullopt : std::optional<Point>{point};
   }
-  if (!closed) {
+  if (!closed || n == 0) {
     return last_forward;
   }
   const std::size_t index = (closest + n / 2) % n;
@@ -429,25 +467,64 @@ void PursuitCore::odom(
   have_odom_ = true;
 }
 
-void PursuitCore::mission_status(std::string_view status) noexcept
+void PursuitCore::mission_status(
+  std::string_view status, std::optional<std::int64_t> stamp_ns) noexcept
 {
   have_status_ = !status.empty();
+  status_stamp_ns_ = have_status_ ? stamp_ns : std::nullopt;
   driving_ = status == "DRIVING";
+  off_ = status == "OFF";
+  if (!driving_) {
+    driving_since_ns_.reset();
+    hold_over_ = false;
+  }
 }
 
 void PursuitCore::mission_complete(bool complete) noexcept { complete_ = complete; }
+
+bool PursuitCore::start_hold(std::int64_t stamp_ns) noexcept
+{
+  // The end of the hold is stored. If the clock jumps back later, the moving
+  // car does not stop for a second hold.
+  if (!driving_ || hold_over_) {
+    return false;
+  }
+  // If the clock jumps back in the hold, the 3 s start again.
+  if (!driving_since_ns_ || stamp_ns < *driving_since_ns_) {
+    driving_since_ns_ = stamp_ns;
+  }
+  hold_over_ = stamp_ns - *driving_since_ns_ >= kStartHoldNs;
+  return !hold_over_;
+}
 
 PursuitCommand PursuitCore::stop() noexcept
 {
   set_command(0.0);
   // The car still rolls after a stop. In a corner, straight wheels would take
   // it over the outside cones (#606).
+  if (off_ && speed_ && std::abs(*speed_) < kStandingMps) {
+    // Here it stands, and the crew stages it with straight wheels (DD.3.1.2).
+    // With the angle of the last run, safety_node would report STEER_TRACKING,
+    // and the next run would start with that angle.
+    last_steering_ = 0.0;
+  }
   return {0.0, last_steering_, std::nullopt};
+}
+
+PursuitCommand PursuitCore::stop_in_gap() noexcept
+{
+  // Count from the last command of a plan and not from rolling_speed_. While
+  // the car brakes with more than max_decel, rolling_speed_ is above the command.
+  const double resume = std::max(previous_speed_, resume_speed_) - config_.max_decel * dt_;
+  const auto command = stop();
+  resume_speed_ = resume;
+  return command;
 }
 
 void PursuitCore::set_command(double speed) noexcept
 {
   previous_speed_ = speed;
+  resume_speed_ = 0.0;
   rolling_speed_ = std::max(speed, rolling_speed_ - config_.max_decel * dt_);
 }
 
@@ -518,7 +595,7 @@ PursuitCore::SpeedLimit PursuitCore::corner_speed(std::size_t closest) const
     // For a corner tighter than max_steer, take the speed of that corner. But
     // the last point of an open path can be very near, and there a small
     // offset is a large curvature, so take what the car can drive.
-    const bool at_end = !c.closed_path && goal->index + 1 == path_.size();
+    const bool at_end = !c.closed_path && goal->x == path_.back().x && goal->y == path_.back().y;
     const double kappa = std::fabs(at_end ? driven : *curvature);
     const double corner_sq = c.a_lat_max / std::max(kappa, c.kappa_eps);
     plan_sq = std::min(plan_sq, corner_sq + braking_sq);
@@ -589,15 +666,36 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
 {
   const auto & c = config_;
   non_finite_input_ = {};
+  if (last_tick_ns_ && stamp_ns - *last_tick_ns_ > kMissionTimeoutNs) {
+    resumed_ns_ = stamp_ns;
+  }
+  last_tick_ns_ = stamp_ns;
   if ((have_status_ || c.wait_for_mission) && !driving_) {
     return stop();
+  }
+  if (start_hold(stamp_ns)) {
+    return stop();
+  }
+  if (status_stamp_ns_) {
+    // If the clock jumps back, the time limit starts again.
+    status_stamp_ns_ = std::min(*status_stamp_ns_, stamp_ns);
+    if (stamp_ns - *status_stamp_ns_ > kMissionTimeoutNs) {
+      return stop_in_gap();
+    }
+    if (resumed_ns_) {
+      resumed_ns_ = std::min(*resumed_ns_, stamp_ns);
+      if (stamp_ns - *resumed_ns_ < kResumeStopNs) {
+        return stop_in_gap();
+      }
+      resumed_ns_.reset();
+    }
   }
   // The mission stays DRIVING past the finish, so completion is what brakes.
   const bool braking = complete_;
 
   if (path_.empty() || !have_odom_) {
     if (braking || !c.closed_path) {
-      return stop();
+      return stop_in_gap();
     }
     return std::nullopt;
   }
@@ -605,7 +703,7 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
     const double age = static_cast<double>(stamp_ns - path_stamp_ns_) * 1e-9;
     // A path from the future says nothing about its age, so it counts as old.
     if (age > c.path_timeout_sec || age < 0.0) {
-      return stop();
+      return stop_in_gap();
     }
   }
   // The stops above do not read the pose, the path points or the speed. From
@@ -622,7 +720,7 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
   const auto goal = lookahead_from(path_, closest, x_, y_, yaw_, lookahead_, c.closed_path);
   if (!goal) {
     if (braking || !c.closed_path) {
-      return stop();
+      return stop_in_gap();
     }
     return std::nullopt;
   }
@@ -633,6 +731,11 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
       return stop();
     }
     return std::nullopt;
+  }
+  if (speed_) {
+    // After a gap in the path, the last command is 0, but the car still rolls.
+    // From 0, one missing path would brake it almost to a stop (#617).
+    previous_speed_ = std::max(previous_speed_, std::min(resume_speed_, *speed_));
   }
   set_command(braking ? 0.0 : next_speed(closest));
   last_steering_ = lateral_limit(steering_angle(*curvature_pp));

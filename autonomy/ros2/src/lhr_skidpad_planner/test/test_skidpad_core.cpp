@@ -9,6 +9,9 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "lhr_skidpad_planner/skidpad_core.hpp"
@@ -93,22 +96,111 @@ TEST(SkidpadCore, OnlyConsecutiveFitsAtOnePlaceAreSteady)
   EXPECT_TRUE(core.cones(rings(0.2, 2.0 * kDegree)));
 }
 
-TEST(SkidpadCore, ThePriorIsTheFirstPosePlusTheNoseAndTheStagingDistance)
+TEST(SkidpadCore, TheStagingPoseIsWhereTheCarStandsNow)
 {
+  // The software starts in the paddock, and then the crew pushes the car to the line.
   PlannerConfig limits = config();
   limits.nose_m = 2.5;
   limits.fit_max_offset_m = 0.5;
   SkidpadCore core(limits);
+  core.mission("OFF");
   core.odom({std::numeric_limits<double>::quiet_NaN(), -17.5, kNorth}, 1.0);
-  core.odom({kLayoutX, -17.5, kNorth}, 1.0);
-  core.odom({kLayoutX, -15.5, kNorth}, 1.0);
-  EXPECT_FALSE(core.cones(rings()));
+  for (double y = -37.5; y <= -17.5; y += 1.0) {
+    core.odom({kLayoutX + 0.2 * (y + 17.5), y, kNorth + 0.01 * (y + 17.5)}, 1.0);
+    EXPECT_FALSE(core.cones(rings())) << y;
+    EXPECT_TRUE(core.tick(1.0).path.empty());
+  }
+  // The nose is 15 m from the line.
   EXPECT_TRUE(core.cones(rings()));
+  EXPECT_FALSE(core.tick(1.0).path.empty());
 }
 
-TEST(SkidpadCore, TheOffsetLimitIsFromThePriorAndNotFromTheLastFit)
+TEST(SkidpadCore, TheFitWaitsUntilTheCarStandsStill)
 {
-  // The default limit is 1.5 m. Each fit is 0.9 m from the one before it.
+  // Both cars roll at a constant speed. The default limit is 0.1 m from the first steady fit.
+  for (const auto & [step, acquires] : {std::pair(0.024, true), std::pair(0.026, false)}) {
+    PlannerConfig limits = config();
+    limits.fit_stable_frames = 5;
+    SkidpadCore core(limits);
+    bool acquired = false;
+    for (int i = 0; i < 5; ++i) {
+      core.odom({kLayoutX, -15.0 + step * i, kNorth}, 1.0);
+      acquired = core.cones(rings()).has_value();
+    }
+    EXPECT_EQ(acquired, acquires) << step;
+  }
+}
+
+TEST(SkidpadCore, TheSideLimitIsForTheNoseAndForBaseLink)
+{
+  // The nose of a car that is turned 8 degrees is 0.35 m to the side of its base_link.
+  PlannerConfig limits = config();
+  limits.nose_m = 2.5;
+  for (const auto & [right, left_deg, starts] :
+       {std::tuple(0.63, -8.0, true),
+        {0.67, -8.0, false},
+        {-0.63, 8.0, true},
+        {-0.67, 8.0, false},
+        {0.97, 8.0, true},
+        {1.03, 8.0, false},
+        {-0.97, -8.0, true},
+        {-1.03, -8.0, false}}) {
+    SkidpadCore core(limits);
+    core.odom({kLayoutX + right, -17.5, kNorth + left_deg * kDegree}, 1.0);
+    EXPECT_FALSE(core.cones(rings()));
+    EXPECT_EQ(core.cones(rings()).has_value(), starts) << right << ", " << left_deg;
+    EXPECT_FALSE(core.tick(1.0).emergency);
+  }
+}
+
+struct Staging
+{
+  double right;
+  double front;
+  double left_deg;
+  bool starts;
+  std::string says;
+};
+
+TEST(SkidpadCore, TellsTheCrewHowToMoveACarThatIsNotAtTheStagingSpot)
+{
+  // The defaults permit 10 degrees, 1.5 m, and 1 m to the side, where the route would fault.
+  const std::vector<Staging> cases{
+    {0.0, 0.0, 9.9, true, ""},
+    {0.0, 0.0, -9.9, true, ""},
+    {0.0, 0.0, 10.1, false, "turned 10.1 degrees to the left"},
+    {0.0, 0.0, -10.1, false, "turned 10.1 degrees to the right"},
+    {0.0, 0.0, -20.0, false, "turned 20.0 degrees to the right"},
+    {0.95, 0.0, 0.0, true, ""},
+    {-0.95, 0.0, 0.0, true, ""},
+    {1.06, 0.0, 0.0, false, "1.1 m too far right"},
+    {-1.06, 0.0, 0.0, false, "1.1 m too far left"},
+    {0.0, 1.45, 0.0, true, ""},
+    {0.0, -1.45, 0.0, true, ""},
+    {0.0, 1.56, 0.0, false, "1.6 m too far forward"},
+    {0.0, -1.56, 0.0, false, "1.6 m too far back"},
+    {0.9, 1.3, 0.0, false, "0.9 m too far right and 1.3 m too far forward"},
+  };
+  for (const auto & [right, front, left_deg, starts, says] : cases) {
+    SCOPED_TRACE(says + " " + std::to_string(left_deg));
+    SkidpadCore core(config());
+    core.odom({kLayoutX + right, -15.0 + front, kNorth + left_deg * kDegree}, 1.0);
+    EXPECT_FALSE(core.cones(rings()));
+    EXPECT_EQ(core.cones(rings()).has_value(), starts);
+    const auto tick = core.tick(1.0);
+    EXPECT_EQ(tick.path.empty(), !starts);
+    EXPECT_FALSE(tick.emergency);
+    if (!starts) {
+      const auto report = core.report().value_or("");
+      EXPECT_NE(report.find(says), std::string::npos) << report;
+      EXPECT_NE(tick.status_json.find(says), std::string::npos) << tick.status_json;
+    }
+  }
+}
+
+TEST(SkidpadCore, TheOffsetLimitIsFromTheCarAndNotFromTheLastFit)
+{
+  // The default limit to the side is 1 m. Each fit is 0.9 m from the one before it.
   SkidpadCore core(config());
   core.odom(kStaged, 1.0);
   EXPECT_FALSE(core.cones(rings(0.9)));
@@ -144,16 +236,17 @@ TEST(SkidpadCore, IgnoresConesOutOfRange)
   EXPECT_FALSE(core.cones(rings()));
 }
 
-TEST(SkidpadCore, ACarPastTheTimingLineFaults)
+TEST(SkidpadCore, ACarPastTheTimingLineWaitsWithNoFault)
 {
   SkidpadCore core(config());
   core.odom(kStaged, 1.0);
   EXPECT_FALSE(core.cones(rings()));
   core.odom({kLayoutX, 1.5, kNorth}, 1.0);
   EXPECT_FALSE(core.cones(rings()));
+  EXPECT_FALSE(core.cones(rings()));
   const auto tick = core.tick(1.0);
   EXPECT_TRUE(tick.path.empty());
-  EXPECT_TRUE(tick.emergency);
+  EXPECT_FALSE(tick.emergency);
 }
 
 TEST(SkidpadCore, StaleOdometryWithholdsThePath)
@@ -258,6 +351,23 @@ TEST(SkidpadCore, ContradictoryColorsHoldThePlannerInAcquire)
   EXPECT_NE(core.report().value_or("").find("camera colors disagree"), std::string::npos);
 }
 
+TEST(SkidpadCore, AResetKeepsTheLatchedColors)
+{
+  // Fusion does not send the same map again after a reset.
+  SkidpadCore core(config());
+  core.odom(kStaged, 1.0);
+  const auto cones = rings();
+  std::vector<int> wrong_colors;
+  for (const int color : kRingColors) {
+    wrong_colors.insert(wrong_colors.end(), 16, 1 - color);
+  }
+  core.colors(cones, wrong_colors);
+  core.mission("EMERGENCY");
+  core.mission("OFF");
+  EXPECT_FALSE(core.cones(cones));
+  EXPECT_FALSE(core.cones(cones));
+}
+
 TEST(SkidpadCore, WrongColorsHoldThePlannerWhenTheyAreThreeAndTheMost)
 {
   struct Case
@@ -277,6 +387,154 @@ TEST(SkidpadCore, WrongColorsHoldThePlannerWhenTheyAreThreeAndTheMost)
     core.colors(std::span(cones).first(colors.size()), colors);
     EXPECT_FALSE(core.cones(cones));
     EXPECT_EQ(core.cones(cones).has_value(), acquires) << wrong << " wrong, " << right << " right";
+  }
+}
+
+// ----- the mission state -----
+
+void acquire_in(SkidpadCore & core, std::string_view state)
+{
+  core.mission("OFF");
+  acquire(core);
+  core.mission(state);
+}
+
+TEST(SkidpadCore, InOffACarThatTheCrewMovesLosesItsPathWithNoFault)
+{
+  // Farther from the route than max_cte_m, then 0.5 m back, then across the line.
+  for (const Pose moved :
+       {Pose{kLayoutX + 2.0, -15.0, kNorth}, Pose{kLayoutX, -15.5, kNorth},
+        Pose{kLayoutX, 1.0, kNorth}}) {
+    SkidpadCore core(config());
+    acquire_in(core, "OFF");
+    ASSERT_FALSE(core.tick(1.0).path.empty());
+    core.odom(moved, 1.1);
+    EXPECT_FALSE(core.tick(1.1).emergency) << moved.x << ", " << moved.y;
+    EXPECT_FALSE(core.cones(rings()));
+    const auto tick = core.tick(1.1);
+    EXPECT_TRUE(tick.path.empty());
+    EXPECT_FALSE(tick.emergency);
+    // Back at the staging spot, the car starts with no reset.
+    core.odom(kStaged, 1.2);
+    EXPECT_FALSE(core.cones(rings()));
+    EXPECT_TRUE(core.cones(rings()));
+    EXPECT_FALSE(core.tick(1.2).path.empty());
+  }
+}
+
+TEST(SkidpadCore, InOffAMovedCarLosesItsPathBeforeTheNextConeMap)
+{
+  SkidpadCore core(config());
+  acquire_in(core, "OFF");
+  core.odom({kLayoutX + 2.0, -15.0, kNorth}, 1.1);
+  const auto tick = core.tick(1.1);
+  EXPECT_TRUE(tick.path.empty());
+  EXPECT_FALSE(tick.emergency);
+  EXPECT_NE(tick.status_json.find("the car moved after the fit"), std::string::npos);
+}
+
+TEST(SkidpadCore, FromReadyOnOnlyARefitMovesTheLayout)
+{
+  for (const char * state : {"READY", "DRIVING"}) {
+    SkidpadCore core(config());
+    acquire_in(core, state);
+    // A pose that jumps 0.5 m, and cones that go with it.
+    core.odom({kLayoutX + 0.5, -14.5, kNorth + 5.0 * kDegree}, 1.1);
+    EXPECT_FALSE(core.cones(rings(0.5, 5.0 * kDegree))) << state;
+    const auto path = core.tick(1.1).path;
+    ASSERT_FALSE(path.empty()) << state;
+    EXPECT_NEAR(path.front().x, kLayoutX, 1e-6) << state;
+    // An empty map of a LiDAR that sees nothing takes nothing away.
+    EXPECT_FALSE(core.cones({}));
+    EXPECT_FALSE(core.tick(1.1).path.empty()) << state;
+  }
+}
+
+TEST(SkidpadCore, NoLayoutStartsAfterTheGo)
+{
+  for (const char * state : {"DRIVING", "EMERGENCY", "FINISHED"}) {
+    SkidpadCore core(config());
+    core.odom(kStaged, 1.0);
+    core.mission("OFF");
+    core.mission(state);
+    for (int i = 0; i < 4; ++i) {
+      EXPECT_FALSE(core.cones(rings())) << state;
+    }
+    EXPECT_TRUE(core.tick(1.0).path.empty()) << state;
+    EXPECT_NE(core.report().value_or("").find(state), std::string::npos);
+  }
+  // READY is before the go.
+  SkidpadCore core(config());
+  core.mission("READY");
+  acquire(core);
+}
+
+TEST(SkidpadCore, AResetClearsTheRunAndGivesNoPathUntilTheCarIsAtTheStagingSpot)
+{
+  SkidpadCore core(config());
+  acquire_in(core, "DRIVING");
+  core.odom({kLayoutX + 2.0, -14.5, kNorth}, 1.1);
+  ASSERT_TRUE(core.tick(1.1).emergency);
+  core.mission("EMERGENCY");
+  // The fault stays until the mission manager takes the reset.
+  ASSERT_TRUE(core.tick(1.2).emergency);
+  EXPECT_FALSE(core.cones(rings()));
+
+  core.mission("OFF");
+  auto tick = core.tick(1.2);
+  EXPECT_FALSE(tick.emergency);
+  EXPECT_TRUE(tick.path.empty());
+  EXPECT_FALSE(core.cones(rings()));
+  EXPECT_FALSE(core.cones(rings()));
+  EXPECT_TRUE(core.tick(1.2).path.empty()) << "the car is 2 m from the staging spot";
+
+  core.odom(kStaged, 1.3);
+  EXPECT_FALSE(core.cones(rings()));
+  EXPECT_TRUE(core.cones(rings()));
+  tick = core.tick(1.3);
+  EXPECT_FALSE(tick.path.empty());
+  EXPECT_NE(tick.status_json.find("\"refits\": 0"), std::string::npos) << tick.status_json;
+}
+
+TEST(SkidpadCore, AResetInTheLapsStartsTheRouteAgain)
+{
+  SkidpadCore core(config());
+  acquire_in(core, "DRIVING");
+  for (double y = -15.0; y <= 1.0; y += 0.5) {
+    core.odom({kLayoutX, y, kNorth}, 1.0);
+    EXPECT_FALSE(core.tick(1.0).path.empty()) << y;
+  }
+  core.mission("EMERGENCY");
+  // Each repeated status of one state changes nothing.
+  core.mission("EMERGENCY");
+  EXPECT_FALSE(core.tick(1.0).path.empty());
+  core.mission("OFF");
+  EXPECT_TRUE(core.tick(1.0).path.empty());
+  EXPECT_FALSE(core.cones(rings()));
+  EXPECT_FALSE(core.cones(rings()));
+  core.odom(kStaged, 1.1);
+  EXPECT_FALSE(core.cones(rings()));
+  core.mission("OFF");
+  EXPECT_TRUE(core.cones(rings()));
+  const auto path = core.tick(1.1).path;
+  ASSERT_FALSE(path.empty());
+  EXPECT_NEAR(path.front().y, -15.4, 0.2) << "the route starts at the staging spot";
+}
+
+TEST(SkidpadCore, ACrossingBeforeTheGoIsAFault)
+{
+  // The mission manager counts the laps from the go, so its count would be one behind.
+  for (const auto & [state, faults] : {std::pair("READY", true), std::pair("DRIVING", false)}) {
+    SkidpadCore core(config());
+    acquire_in(core, state);
+    for (double y = -15.0; y < 0.0; y += 0.5) {
+      core.odom({kLayoutX, y, kNorth}, 1.0);
+      ASSERT_FALSE(core.tick(1.0).emergency) << state << ", " << y;
+    }
+    core.odom({kLayoutX, 0.1, kNorth}, 1.0);
+    const auto tick = core.tick(1.0);
+    EXPECT_EQ(tick.emergency, faults) << state;
+    EXPECT_EQ(tick.path.empty(), faults) << state;
   }
 }
 

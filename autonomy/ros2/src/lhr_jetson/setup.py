@@ -30,9 +30,10 @@ setup(
     },
     maintainer='gray',
     maintainer_email='gray@todo.todo',
-    description='Tools for the Jetson car computer: jetperf pins its clocks '
-                'only while a run or a mission needs them, and car_base keeps '
-                'other computers out of its ROS network.',
+    description='The Jetson car computer: car.launch.py starts the driverless '
+                'stack, jetperf pins the clocks only while a run or a mission '
+                'needs them, and car_base keeps other computers out of its '
+                'ROS network.',
     license='MIT',
     tests_require=['pytest'],
 )

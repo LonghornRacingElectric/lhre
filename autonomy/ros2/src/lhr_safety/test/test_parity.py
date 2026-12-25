@@ -8,15 +8,14 @@ import struct
 from ackermann_msgs.msg import AckermannDriveStamped
 from lhr_cpp import bags, parity
 from lhr_safety import parity as safety_parity
-from lhr_safety.parity import lidar_sees, newest_cone_stamp, SafetyAdapter
+from lhr_safety.parity import lidar_sees, SafetyAdapter
 from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry
 from nav_msgs.msg import Path as PathMsg
 import pytest
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import Imu, JointState, PointCloud2, PointField
-from std_msgs.msg import String
-from visualization_msgs.msg import Marker, MarkerArray
+from std_msgs.msg import Header, String
 
 MS = 1_000_000
 # What the Python core gave on these runs before its removal (#382).
@@ -49,10 +48,10 @@ def _odom(t):
     return msg
 
 
-def _cones(t):
-    marker = Marker(action=Marker.ADD)
-    marker.header.stamp.sec, marker.header.stamp.nanosec = divmod(int(t * 1e9), 1_000_000_000)
-    return MarkerArray(markers=[Marker(action=Marker.DELETEALL), marker])
+def _cone_map(t):
+    msg = Header()
+    msg.stamp.sec, msg.stamp.nanosec = divmod(int(t * 1e9), 1_000_000_000)
+    return msg
 
 
 def _cloud(t, returns=1000, distance=10.0):
@@ -102,7 +101,7 @@ def _messages(odom_until_ms=None, cloud_age_s=0.0):
             messages.append(('/lhr/track/centerline', PathMsg(), ns))
         if ms % 100 == 0:
             messages.append(('/lhr/lidar/points', _cloud(t - cloud_age_s), ns))
-            messages.append(('/lhr/sensor/cones_detected', _cones(t - 0.05), ns))
+            messages.append(('/lhr/track/centerline/cone_map', _cone_map(t - 0.05), ns))
             state = 'DRIVING' if ms >= 3000 else 'READY' if ms >= 1500 else 'IDLE'
             messages.append(('/lhr/mission/status', String(data=state), ns))
     return messages
@@ -160,11 +159,12 @@ def test_a_core_that_drifts_fails_on_the_field(odom_dies, monkeypatch):
 def test_inputs_follow_the_monitor_flags_and_topics():
     everything = SafetyAdapter({})
     assert set(everything.inputs) == {
-        'odom', 'cmd', 'path', 'steering', 'status', 'lidar', 'cones', 'imu', 'wheels'}
-    fused = SafetyAdapter({'cone_topic': '/lhr/perception/cones_classified',
-                           'monitor_imu': False, 'monitor_wheels': False})
-    assert fused.inputs['cones'] == '/lhr/perception/cones_classified'
-    assert 'imu' not in fused.inputs and 'wheels' not in fused.inputs
+        'odom', 'cmd', 'path', 'steering', 'status', 'lidar', 'cone_map', 'imu', 'wheels'}
+    assert everything.inputs['cone_map'] == '/lhr/track/centerline/cone_map'
+    truth = SafetyAdapter({'lidar_topic': '/test/points', 'monitor_imu': False,
+                           'monitor_wheels': False})
+    assert truth.inputs['lidar'] == '/test/points'
+    assert 'imu' not in truth.inputs and 'wheels' not in truth.inputs
     sim = SafetyAdapter({'monitor_lidar': False, 'monitor_perception': False})
     assert set(sim.inputs) == {'odom', 'cmd', 'path', 'steering', 'status', 'imu', 'wheels'}
     assert SafetyAdapter({'rate_hz': 30.0}).tick_period_ns == int(1.0 / 30.0 * 1e9)
@@ -212,12 +212,12 @@ def test_parameters_reach_the_core(healthy):
     assert [t['shown'] for t in ticks if t['newly_tripped']] == ['GEOFENCE']
 
 
-def test_cone_map_stamp_is_the_newest_add():
-    def marker(sec, nanosec, action=Marker.ADD):
-        m = Marker(action=action)
-        m.header.stamp.sec, m.header.stamp.nanosec = sec, nanosec
-        return m
-    snapshot = MarkerArray(markers=[
-        marker(30, 0, Marker.DELETEALL), marker(19, 500_000_000), marker(19, 700_000_000)])
-    assert newest_cone_stamp(snapshot) == pytest.approx(19.7)
-    assert newest_cone_stamp(MarkerArray(markers=[marker(21, 0, Marker.DELETE)])) is None
+def test_a_map_that_the_planner_does_not_get_trips(tmp_path):
+    """The golden runs trip on other faults, so this shows that the stamp reaches the core."""
+    assert SafetyAdapter({}).decode('cone_map', _cone_map(19.7)) == pytest.approx(19.7)
+    # The planner has its last new map at 5 s, and the clouds go on to the end at 6.9 s.
+    messages = [(topic, _cone_map(4.95) if topic.endswith('/cone_map') and ns > 5000 * MS else msg,
+                 ns) for topic, msg, ns in _messages()]
+    bags.write_messages(tmp_path / 'bag', messages)
+    _, ticks = _run({}, tmp_path / 'bag')
+    assert [t['shown'] for t in ticks if t['newly_tripped']] == ['PERCEPTION_STALE']

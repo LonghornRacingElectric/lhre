@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "lhr_cpp/test_parameters.hpp"
 #include "lhr_cpp_example/range_count_shell.hpp"
 
 namespace lhr_cpp_example
@@ -35,6 +36,12 @@ TEST_F(RangeCountShellTest, DeclaresParametersWithTheCoreDefaults)
   EXPECT_EQ(shell.get_parameter("min_range").as_double(), RangeConfig{}.min_range);
   EXPECT_EQ(shell.get_parameter("max_range").as_double(), RangeConfig{}.max_range);
   EXPECT_EQ(shell.config(), RangeConfig{});
+}
+
+TEST_F(RangeCountShellTest, NoParameterChangesWhileTheNodeRuns)
+{
+  RangeCountShell shell(rclcpp::NodeOptions{});
+  EXPECT_EQ(lhr_cpp::changeable_parameters(shell), std::vector<std::string>{});
 }
 
 TEST_F(RangeCountShellTest, TakesParameterOverrides)

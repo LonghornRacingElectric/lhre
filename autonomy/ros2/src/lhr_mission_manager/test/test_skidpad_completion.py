@@ -3,7 +3,8 @@
 import math
 
 from lhr_mission_manager_core import (
-    MissionConfig, MissionCore, STATE_DRIVING, STATE_EMERGENCY, STATE_FINISHED, STATE_OFF)
+    MissionConfig, MissionCore, PLANNER_CHANGE_S, STATE_DRIVING, STATE_EMERGENCY, STATE_FINISHED,
+    STATE_OFF)
 from lhr_trackgen.skidpad_geometry import (
     CENTER_SEPARATION, from_layout, MID_RADIUS, SkidpadLaps, to_layout)
 import pytest
@@ -56,6 +57,13 @@ def _lap(core, side, first=1, last=120, speed=5.0, route=None):
         core.tick(0)
 
 
+def _wait_for_the_end(core):
+    """Tick at 10 Hz with no new odometry until DRIVING ends."""
+    for k in range(100):
+        if core.tick(k * 100_000_000).state != STATE_DRIVING:
+            return
+
+
 def test_completes_on_the_crossing_that_ends_the_fourth_lap():
     mission = _mission()
     _layout(mission)
@@ -66,8 +74,8 @@ def test_completes_on_the_crossing_that_ends_the_fourth_lap():
         _lap(mission, side)
     assert mission.complete
     assert mission.state == STATE_DRIVING  # still moving: brake, then FINISHED
-    _odom(mission, 0.0, 3.0, math.pi / 2, speed=0.2)
-    mission.tick(0)
+    _odom(mission, 0.0, 3.0, math.pi / 2, speed=0.05)
+    _wait_for_the_end(mission)
     assert mission.state == STATE_FINISHED
 
 
@@ -131,51 +139,49 @@ def test_an_autocross_lap_does_not_finish_skidpad():
     assert not mission.complete
 
 
-def test_reset_after_an_emergency_keeps_the_count():
+def _trip_and_reset(core):
+    core.on_emergency(True)
+    core.tick(0)
+    assert core.state == STATE_EMERGENCY
+    core.on_reset(True)
+    core.tick(0)
+    assert core.state == STATE_OFF
+
+
+def test_reset_after_an_emergency_starts_the_count_again():
     mission = _mission()
-    # The planner keeps its place on the route across a reset, so the count does too.
+    # The planner drops its route on the same step to OFF.
     _layout(mission)
     _drive(mission)
     _entry(mission)
     _lap(mission, 'right')
     assert list(mission.skidpad_laps.laps) == ['right']
-    mission.on_emergency(True)
-    mission.tick(0)
-    assert mission.state == STATE_EMERGENCY
-    mission.on_reset(True)
-    mission.tick(0)
-    assert mission.state == STATE_OFF
-    assert list(mission.skidpad_laps.laps) == ['right'] and mission.skidpad_laps.started
+    _trip_and_reset(mission)
+    assert list(mission.skidpad_laps.laps) == [] and not mission.skidpad_laps.started
 
 
-def test_a_trip_and_reset_mid_sequence_finishes_with_the_planner_route():
+def test_a_new_run_after_a_reset_needs_all_four_laps():
     mission = _mission()
-    # The planner's route counts every pose with SkidpadLaps; stand one in for it.
-    route = SkidpadLaps()
     _layout(mission)
     _drive(mission)
-    _entry(mission, route)
-    _lap(mission, 'right', route=route)
-    _lap(mission, 'right', last=50, route=route)
-    # Safety trips half way round the second right lap; the car brakes on round.
-    mission.on_emergency(True)
-    mission.tick(0)
-    assert mission.state == STATE_EMERGENCY
-    _lap(mission, 'right', first=51, last=60, speed=1.0, route=route)
-    _lap(mission, 'right', first=60, last=60, speed=0.0, route=route)
-    mission.on_reset(True)
-    mission.tick(0)
-    assert mission.state == STATE_OFF
+    _entry(mission)
+    for side in ('right', 'right'):
+        _lap(mission, side)
+    _lap(mission, 'left', last=50)
+    _trip_and_reset(mission)
+    mission.on_select('skidpad', -int(PLANNER_CHANGE_S * 1e9))
+    # The planner fits a new layout and starts its route with the count. Stand one in for it.
+    _layout(mission)
+    route = SkidpadLaps()
+    _odom(mission, 0.0, -17.5, math.pi / 2, speed=0.0, route=route)
     _drive(mission)
-    # The car drives on along the route from where it stopped.
-    _lap(mission, 'right', first=61, route=route)
-    assert list(mission.skidpad_laps.laps) == route.laps == ['right', 'right']
-    for side in ('left', 'left'):
+    _entry(mission, route)
+    for side in ('right', 'right', 'left', 'left'):
         assert not mission.complete
         _lap(mission, side, route=route)
     assert route.complete and mission.complete
-    _odom(mission, 0.0, 3.0, math.pi / 2, speed=0.2)
-    mission.tick(0)
+    _odom(mission, 0.0, 3.0, math.pi / 2, speed=0.05)
+    _wait_for_the_end(mission)
     assert mission.state == STATE_FINISHED
 
 

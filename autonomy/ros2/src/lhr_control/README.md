@@ -43,7 +43,8 @@ when [#92](https://github.com/LonghornRacingElectric/lhre/issues/92) closed).
 Open-path lookahead and curvature estimates do not wrap between
 the two endpoints. Targets behind the vehicle are rejected. Empty paths, expired local
 paths, or paths with no forward target produce a zero-speed command. That
-command [holds the steering angle](#steering-while-the-car-stops).
+command [holds the steering angle](#steering-while-the-car-stops). After a short
+stop of this kind, the car [drives on](#a-gap-in-the-path).
 
 Open-path speeds respect acceleration limits from zero and decrease with the
 [distance to the path end](#stop-at-the-end-of-an-open-path), even below
@@ -52,11 +53,14 @@ turn back toward the start of the path. These checks use only the perceived
 path, not track truth.
 
 Past the finish, `/lhr/mission/complete` brakes to zero while the mission
-is still Driving (Finished means stopped). Steering keeps following the
+is still Driving (Finished means that the
+[emergency brake holds the car](../lhr_mission_manager/README.md#the-finish)). Steering keeps following the
 path so the car stops in its lane, and with no path or target it still
 commands the stop rather than going quiet.
 
-The car only moves while the mission status is Driving. With no status at
+The car only moves while the mission status is Driving, after the
+[first 3 s](#the-first-3-s-of-driving). It also stops when the
+[status is too old](#a-mission-status-that-is-too-old). With no status at
 all the node runs freely, for tests and standalone use, unless
 `wait_for_mission` is set. Both demo launches set it, since they always
 start a mission manager: otherwise a path that arrives before the
@@ -69,6 +73,63 @@ drive with no mission manager, add `-p wait_for_mission:=false` to the script.
 | `closed_path` | `true` | Wrap lookahead and curvature for a complete circuit |
 | `path_timeout_sec` | `1.0` | Stop if an open path is not updated within this time. The age is on a [steady clock](../../README.md#clocks-on-the-car), and a negative age also stops the car |
 | `wait_for_mission` | `false` | Stay stopped until a mission manager says Driving (the demo launches set it) |
+
+## The first 3 s of Driving
+
+The car must stand still for the first 3 s of Driving (DD.3.2.3 in the
+[rules](../../../docs/rules/fsae-track-and-events.md#driving-dd32),
+[#608](https://github.com/LonghornRacingElectric/lhre/issues/608)). In this
+time the node sends a stop, as in Ready. Then the speed starts from 0.
+
+- **The start.** The 3 s start at the first control tick in Driving. If that
+  tick is late, the car stands still for longer, not for less.
+- **Each Driving has its own 3 s**, also after an emergency and a reset. The
+  mission manager repeats its state, and a repeat starts no new hold.
+- **No mission manager.** The node runs freely, and there is no hold.
+- **No path or a NaN.** The stop needs no path and no pose, so it goes out.
+  `safety_node` thus sees a command from the first tick in Driving.
+- **The clock.** The time is on the
+  [steady clock](../../README.md#clocks-on-the-car), which never jumps on the
+  car. In a simulation, `/clock` can go back. In the hold, the 3 s then start
+  again. After the hold, the car drives on. If `/clock` jumps forward in the
+  hold, the hold is too short.
+- **It is a constant** and not a parameter, because it comes from the rules.
+
+Some other times also count from the start of Driving:
+
+| Time | What the hold changes |
+| --- | --- |
+| The 30 s to start ([`lhr_mission_manager`](../lhr_mission_manager/README.md#standstill-in-driving)) | The hold uses 3 s of them |
+| The lap time ([`lhr_metrics`](../lhr_metrics/README.md)) | Nothing. A lap starts at the first motion of the car. Only the run is 3 s longer |
+| `fault_after_s` of the [fault injector](../../../testing/tools/fault_injection/README.md#what-each-tier-tests) | The car drives for 3 s less before the fault. So the fault trials now wait 28 s and not 25 s |
+
+## A mission status that is too old
+
+`mission_manager` sends its status at 10 Hz. When the last status is more than 0.6 s
+old, the node sends a stop. Before, it kept the last status. When `mission_manager`
+died in Driving, the speed command went up to `v_max`, and only the end of the safety
+heartbeat stopped the car
+([#678](https://github.com/LonghornRacingElectric/lhre/issues/678)).
+
+- **`safety_node` is first.** It says `MISSION_STALE`
+  [after 0.5 s](../lhr_safety/README.md) and stops the heartbeat. This stop is a second
+  one, for a car that drives on without the heartbeat.
+- **The status comes back.** The car still rolls, so the speed starts as after
+  [a gap in the path](#a-gap-in-the-path), and the car does not stand still for 3 s
+  again. In practice this happens only after a short pause: `safety_node` keeps its
+  emergency until a person resets it.
+- **No mission manager.** With no status at all, none can be too old.
+- **The clock.** The age is on the [steady clock](../../README.md#clocks-on-the-car).
+  If `/clock` goes back in a simulation, the 0.6 s start again.
+- **It is a constant**, because it must stay longer than `mission_timeout_s` of
+  `safety_node`.
+- **The controller itself stood still.** When the process gets no time for more than
+  0.6 s, the first messages that it then reads are old, but their time of arrival is
+  new. In 8 of 120 tests, a controller that was stopped for 3 s read an old `DRIVING`
+  and sent one or two commands of up to 2.9 m/s in `EMERGENCY`
+  ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)). So after more
+  than 0.6 s with no tick, the node sends a stop for 0.3 s. Then it uses the newest
+  status.
 
 Other steering and speed parameters are listed in the
 [workspace reference](../../README.md#lhr_control-pursuit_node).
@@ -265,6 +326,53 @@ These limits stay:
   it takes the same time.
 - Nobody measured the delay of Orion.
 
+## A gap in the path
+
+With an empty path, an old path or a path with no point ahead, the node sends a
+stop. Before, the speed then started again from 0 when the path came back, also if
+the car still rolled. On `extreme_hairpin` in Gazebo, one empty path took the car
+from 4.9 m/s to 1.3 m/s, and the lap took 2.6 s longer
+([#617](https://github.com/LonghornRacingElectric/lhre/issues/617)).
+
+Now the first speed after the gap starts from the lower of these two:
+
+- the last command before the gap, less `max_decel` times the length of the gap
+- the measured speed
+
+The gap still brakes the car, because the node does not know why the path is
+missing. Only the restart is different. In Gazebo, an empty path at the same place
+now slows the car to 4.3 m/s, and the lap takes less than 0.2 s longer than with no
+gap.
+
+- **The plan stays above this.** Corners, the end of the path, the rate limits and
+  the correction for a car that is too fast apply from the first tick.
+- **A long gap.** After the last command divided by `max_decel`, the speed starts
+  from 0. From 5 m/s with 2 m/s^2, this is 2.5 s.
+- **No measured speed.** The speed starts from 0.
+- **A wrong measured speed.** If it is too low, the car starts slower. If it is too
+  high, the first limit stays.
+- **A stop of the mission.** After an emergency, a reset or the
+  [first 3 s](#the-first-3-s-of-driving), the speed starts from 0.
+
+With `max_accel` above `max_decel`, the first command after a gap of one tick can
+be above the last command before it, by the difference of the two in one tick. It is
+never above the command with no gap. No launch file has such values.
+
+We drove the core with a model of the FMU car at 5 m/s. The gap is on a straight.
+`track_builder` sends five paths per second, so one empty path is four ticks:
+
+| Gap | Lowest speed before | Now | Time lost before | Now |
+| --- | --- | --- | --- | --- |
+| 1 tick | 1.4 m/s | 4.9 m/s | 2.6 s | 0.1 s |
+| 4 ticks, one empty path | 1.3 m/s | 4.4 m/s | 2.7 s | 0.2 s |
+| 0.5 s | 1.1 m/s | 3.5 m/s | 3.0 s | 0.6 s |
+| 1 s | 0.7 m/s | 2.0 m/s | 3.5 s | 1.8 s |
+| 3 s | 0 | 0 | 5.5 s | 5.5 s |
+
+If the path is empty in each second tick, the car still slows until it stops. If
+one path of ten is empty, the same drive with a turn takes 2 s longer. Before, it
+took 107 s longer.
+
 ## Steering limit at speed
 
 The lateral acceleration of the steering command is not more than
@@ -293,7 +401,8 @@ the car leaves the corner. The limit at speed keeps the 19 degrees.
 
 Each stop command has speed 0 and the last steering angle that the node
 commanded ([#606](https://github.com/LonghornRacingElectric/lhre/issues/606)).
-A stop comes from a mission status that is not Driving, an empty path, an
+A stop comes from a mission status that is not Driving, the
+[first 3 s](#the-first-3-s-of-driving) of Driving, an empty path, an
 old open path, or a path with no point ahead. The car still rolls after the
 command. If a stop in a corner set the angle to 0, the car would leave the
 corner in a straight line and could hit the outside cones.
@@ -303,14 +412,18 @@ corner in a straight line and could hit the outside cones.
 | Before the first drive command, also after a restart of the node | 0 |
 | Braking past the finish, with a path | Follows the path |
 | Finished or Emergency | Holds the last angle |
-| Off and Ready after a reset | Holds the angle of the last run |
-| Driving again, or a path that comes back | Follows the path from the first tick. The speed starts from 0 |
+| Off, while the car rolls or its speed is not known | Holds the last angle |
+| Off, when the car stands still (below 0.1 m/s) | 0 |
+| Ready and the first 3 s of Driving after that | 0 |
+| After these 3 s | Follows the path from the first tick. The speed starts from 0 |
+| A path that comes back | Follows the path from the first tick. The speed [goes on](#a-gap-in-the-path) |
 | A NaN or an infinite input | The node sends no command. The held angle does not change |
 
-After a reset the wheels stay where the last run left them, until the next
-drive command. `safety_node` compares the measured angle with this held
-angle. If a person turns the wheels by hand while the car is Off, it may
-report `STEER_TRACKING`.
+In Off, the crew puts the car at the next start with straight
+wheels (DD.3.1.2). `safety_node` compares the measured angle with the commanded
+one. With the angle of the last run, it would report `STEER_TRACKING` for the
+straight wheels, and the car could not go to Ready. If the wheels are not straight
+in Off, it may report `STEER_TRACKING`.
 
 It is still open whether the steering motor keeps its power in an
 emergency. Without power, the motor cannot hold the angle.
@@ -328,7 +441,8 @@ The node sends nothing, not a stop. With no command, `safety_node`
 reports `CMD_STALE` after `cmd_timeout_s` (0.25 s) and stops the car
 ([lhr_safety](../lhr_safety/README.md)). So a bad value that lasts less
 than 0.25 s does not stop the car. The stops that read none of these
-values still go out: the mission gate and an expired open path. The
+values still go out: the mission gate, the first 3 s of Driving and an
+expired open path. The
 check covers the quaternion as well as the yaw, because an infinite
 component can give a finite yaw. The core's `non_finite_input` names
 the input: `odom`, `centerline` or `previous_speed`. A bad measured speed is
@@ -351,6 +465,27 @@ The error names the parameter
   the default `v_min` (2 m/s), set `v_min` too.
 
 The ignored `target_speed` parameter is not checked.
+
+## The goal point
+
+The goal is the first place where the path is one lookahead away from the car.
+Most of the time, this place is between two path points, and the core
+calculates it. So the goal moves with the car.
+
+Before, the goal was the first path point that was at least one lookahead away
+([#617](https://github.com/LonghornRacingElectric/lhre/issues/617)). The points
+are about 1.4 m apart in a tight turn, so the goal jumped by that distance and
+the steering jumped with it. In a hairpin of 4 m radius, the angle changed
+between two values from tick to tick. The car also cut the corner, because the
+goal was up to 1.4 m too far away.
+
+- If the closest path point is already farther away than the lookahead, that
+  point is the goal.
+- On an open path, the goal must be more than 0.1 m ahead of the car. If the
+  circle crosses the path beside the car, the next path point is the goal. If
+  no point is far enough away, the last point ahead is the goal.
+- The path between two points is straight. In a turn the goal is then a little
+  inside the curve: 5 cm for points 1.4 m apart on a radius of 4.5 m.
 
 ## Lookahead on the tightest turns
 
@@ -462,10 +597,13 @@ The gtests also have these cases, which are not in the Python files:
 - An open path around an arc, to the left and to the right, in three map
   headings. The goal, the curvature and the steering angle must have their
   analytic values.
+- A car that moves in steps of 1 mm along a path with points 5 m apart. The
+  [goal point](#the-goal-point) must stay one lookahead away and must not jump.
 - A corner ahead of the car near the end of an open path. The curvature at the
   goal comes from the corner, and the lookahead comes from the straight.
 - An open path with no odometry yet. The car must not start.
-- The first speed after a stop with no path point ahead. It starts from 0.
+- The first speed after a stop with no path point ahead and no measured speed. It
+  starts from 0.
 - A zigzag path, for the effect of `curvature_window` on the lookahead.
 - Two runs with a reset between them. The first ends at the finish and the
   second in an emergency.
@@ -481,10 +619,13 @@ The gtests also have these cases, which are not in the Python files:
 | `test_path_end.cpp` | The cases of `test_path_end.py` as gtests. Labeled `core` |
 | `test_speed_plan.cpp` | The [speed in corners](#speed-in-corners), most of it with a kinematic car: turns of 4.5 m and 6 m radius from entry to exit, two corners in one braking distance, the wrap point of a closed path, noisy straights, and short, repeated, crossing and very long paths. One test has a car that follows its commands late. The car must not lose more time than 1% and 0.3 s in each corner. Labeled `core` |
 | `test_measured_speed.cpp` | The [measured speed](#measured-speed) and the [steering limit](#steering-limit-at-speed): cars with a lag and with a delay of up to 0.6 s at the end of a path and in tight turns, a start from rest, wrong and noisy speeds, and both sides of each limit. Labeled `core` |
+| `test_path_gap.cpp` | The first speed after a [gap in the path](#a-gap-in-the-path): gaps from one tick to longer than the car needs to stop, wrong speeds, a corner and the end of a path after the gap, an old path, a clock that goes back, each stop of the mission, and a path that is often empty. Labeled `core` |
+| `test_mission_timeout.cpp` | A [status that is too old](#a-mission-status-that-is-too-old): the limit to the nanosecond, a status that comes back, a new state after the pause, a dead manager in the first 3 s, no mission manager, a clock that goes back, and a NaN pose. Labeled `core` |
+| `test_start_hold.cpp` | The [first 3 s of Driving](#the-first-3-s-of-driving): the limit to the nanosecond, a late tick, a second Driving, a clock that goes back, no mission manager, the finish, and missing or NaN inputs. Labeled `core` |
 | `test_pursuit_core.cpp` | The cases as gtests, with the modulo, hypot and index edges. Labeled `core`, so CI also runs it under ThreadSanitizer |
 | `test_pursuit_shell.cpp` | The node's parameters, overrides, refused types and rates, message decoding and encoding, reliable subscriptions, the node on its topics with a simulated clock, and steps of the system clock |
 | `test_binding.py` | `python_hypot` against `math.hypot`, the config fields, the [parameter checks](#parameter-checks) and the binding's argument checks |
-| `test_parity.py` | The core on a closed-loop sim-time bag and on 400 random runs, and `remaining_distance` on 20,000 random paths, against `parity_golden.json`, recorded from the Python core before its removal, or from this core where the [speed in corners](#speed-in-corners), the end of an open path or the steering limit changed the command ([golden files](../lhr_cpp/README.md#golden-files)) |
+| `test_parity.py` | The core on a closed-loop sim-time bag and on 400 random runs, and `remaining_distance` on 20,000 random paths, against `parity_golden.json`, recorded from the Python core before its removal, or from this core where the [speed in corners](#speed-in-corners), the end of an open path, the steering limit, the [first 3 s of Driving](#the-first-3-s-of-driving) or the [goal point](#the-goal-point) changed the command ([golden files](../lhr_cpp/README.md#golden-files)) |
 | `test_executable.py` | The installed `pursuit_node_cpp` with a refused `control_hz`. The test fails if the executable does not find the node in its library, which the build does not check |
 
 The topic tests in `test_pursuit_shell.cpp` use intra-process messages. They

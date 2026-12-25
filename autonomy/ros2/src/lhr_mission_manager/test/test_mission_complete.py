@@ -1,10 +1,13 @@
-"""Mission completion: brake in DRIVING, FINISHED only once stopped."""
+"""Mission completion: brake in DRIVING, FINISHED only once the emergency brake holds the car."""
 
 import math
 
 from lhr_mission_manager_core import (
-    ACCEL_FINISH_M, MissionConfig, MissionCore)
+    ACCEL_FINISH_M, FINISH_STILL_S, HELD_MPS, HELD_S, MissionConfig, MissionCore,
+    PLANNER_CHANGE_S)
 import pytest
+
+S = 1_000_000_000
 
 
 def make(mission):
@@ -29,6 +32,13 @@ def _drive(core):
     assert core.state == 'DRIVING'
 
 
+def _wait_for_the_end(core, now=0):
+    """Tick at 10 Hz with no new odometry until DRIVING ends; return the time."""
+    while core.tick(now).state == 'DRIVING' and now < 100 * S:
+        now += S // 10
+    return now
+
+
 def test_acceleration_brakes_at_the_finish_then_finishes_stopped():
     mm = make('acceleration')
     _odom(mm, -2.0, 0.0)
@@ -40,8 +50,8 @@ def test_acceleration_brakes_at_the_finish_then_finishes_stopped():
     mm.tick(0)
     assert mm.complete
     assert mm.state == 'DRIVING'  # still moving, so not FINISHED yet
-    _odom(mm, -2.0 + ACCEL_FINISH_M + 30.0, 0.0, speed=0.2)
-    mm.tick(0)
+    _odom(mm, -2.0 + ACCEL_FINISH_M + 30.0, 0.0, speed=0.05)
+    _wait_for_the_end(mm)
     assert mm.state == 'FINISHED'
 
 
@@ -74,7 +84,7 @@ def test_autocross_lap_brakes_before_finished():
     mm.tick(0)
     assert mm.complete and mm.state == 'DRIVING'
     _odom(mm, 1.0, 0.0, speed=0.0)
-    mm.tick(0)
+    _wait_for_the_end(mm)
     assert mm.state == 'FINISHED'
 
 
@@ -117,7 +127,7 @@ def test_a_bad_pose_does_not_hide_that_the_car_stopped():
     mm.tick(0)
     assert mm.complete and mm.state == 'DRIVING'
     _odom(mm, NAN, 0.0, speed=0.0)
-    mm.tick(0)
+    _wait_for_the_end(mm)
     assert mm.state == 'FINISHED'
 
 
@@ -127,12 +137,12 @@ def test_a_low_speed_from_before_the_finish_does_not_end_the_run():
     _drive(mm)
     _odom(mm, 0.0, 0.0, speed=0.0)
     _lap(mm, speed=NAN)
-    for _ in range(3):
-        mm.tick(0)
-        assert mm.complete and mm.state == 'DRIVING'
+    for t in range(3):
+        mm.tick(5 * t * S)
+        assert mm.complete and mm.state == 'DRIVING' and not mm.hold_brake
         _odom(mm, 5.0, 0.0, speed=NAN)
     _odom(mm, 5.0, 0.0, speed=0.0)
-    mm.tick(0)
+    _wait_for_the_end(mm, 10 * S)
     assert mm.state == 'FINISHED'
 
 
@@ -144,9 +154,9 @@ def test_a_nan_speed_at_the_finish_keeps_the_last_finite_one():
     mm.tick(0)
     # Still at 5 m/s as far as anything finite says.
     assert mm.complete and mm.state == 'DRIVING'
-    _odom(mm, 1.0, 0.0, speed=0.2)
+    _odom(mm, 1.0, 0.0, speed=0.05)
     _odom(mm, 1.0, 0.0, speed=NAN)
-    mm.tick(0)
+    _wait_for_the_end(mm)
     assert mm.state == 'FINISHED'
 
 
@@ -158,8 +168,9 @@ def test_non_finite_odometry_alone_never_finishes():
     _odom(mm, NAN, NAN, speed=NAN)
     mm.tick(0)
     assert mm.complete and mm.state == 'DRIVING'
+    assert not mm.tick(10 * S).hold_brake
     _odom(mm, ACCEL_FINISH_M, 0.0, speed=0.0)
-    mm.tick(0)
+    _wait_for_the_end(mm, 10 * S)
     assert mm.state == 'FINISHED'
 
 
@@ -178,7 +189,7 @@ def test_acceleration_starts_from_the_first_finite_pose():
     assert mm.complete
 
 
-def test_acceleration_finish_stays_put_after_an_emergency_restart():
+def test_acceleration_after_a_trip_has_its_finish_from_the_new_start():
     mm = make('acceleration')
     _odom(mm, -2.0, 0.0)
     _drive(mm)
@@ -188,13 +199,16 @@ def test_acceleration_finish_stays_put_after_an_emergency_restart():
     mm.on_reset(True)
     mm.tick(0)
     assert mm.state == 'OFF'
-    _drive(mm)  # re-armed with the car stopped mid-course
-    _odom(mm, -2.0 + ACCEL_FINISH_M - 0.1, 0.0, speed=10.0)
+    # The crew takes the car back to the start. The odometry drifts on the way.
+    _odom(mm, 1.0, 0.5)
+    mm.on_select('acceleration', -int(PLANNER_CHANGE_S * S))
+    _drive(mm)
+    _odom(mm, 1.0 + ACCEL_FINISH_M - 0.1, 0.5, speed=10.0)
     mm.tick(0)
     assert not mm.complete
-    _odom(mm, -2.0 + ACCEL_FINISH_M + 0.1, 0.0, speed=10.0)
+    _odom(mm, 1.0 + ACCEL_FINISH_M + 0.1, 0.5, speed=10.0)
     mm.tick(0)
-    assert mm.complete  # the physical finish, not 75 m past x = 40
+    assert mm.complete
 
 
 def test_reset_clears_completion():
@@ -221,29 +235,51 @@ def test_ebs_test_manual_and_inspection_never_drive_or_complete():
         assert not mm.complete and mm.state == 'OFF'
 
 
-def test_finished_is_terminal():
+def _finished():
     mm = make('autocross')
     _drive(mm)
     _lap(mm, speed=0.0)
-    mm.tick(0)
-    assert mm.state == 'FINISHED'
-    mm.on_emergency(True)
-    mm.on_reset(True)
+    end = _wait_for_the_end(mm)
+    assert mm.state == 'FINISHED' and mm.hold_brake
+    return mm, end
+
+
+def test_finished_waits_for_an_emergency_or_a_reset():
+    mm, end = _finished()
+    mm.on_select('skidpad', end)
     mm.on_go(True)
-    mm.tick(0)
-    assert mm.state == 'FINISHED'
+    tick = mm.tick(end + 600 * S)
+    assert (tick.state, tick.complete, tick.hold_brake) == ('FINISHED', True, True)
+    mm.on_emergency(True)
+    tick = mm.tick(end + 601 * S)
+    # The brake stays on. Only the reset releases it.
+    assert (tick.state, tick.complete, tick.hold_brake) == ('EMERGENCY', True, True)
+    assert mm.tick(end + 700 * S).state == 'EMERGENCY'
+    mm.on_reset(True)
+    tick = mm.tick(end + 701 * S)
+    assert (tick.state, tick.complete, tick.hold_brake) == ('OFF', False, False)
+    mm, end = _finished()
+    mm.on_reset(True)
+    tick = mm.tick(end + 600 * S)
+    assert (tick.state, tick.complete, tick.hold_brake) == ('OFF', False, False)
+    assert mm.mission == ''
 
 
-def test_stopped_means_below_half_a_metre_per_second():
+def test_the_brake_comes_on_before_finished():
+    """3 s below 0.5 m/s, then the brake, then 0.5 s below 0.1 m/s."""
+    assert (FINISH_STILL_S, HELD_MPS, HELD_S) == (3.0, 0.1, 0.5)
     mm = make('autocross')
     _drive(mm)
     _lap(mm)
     _odom(mm, 0.0, 0.0, speed=0.5)
-    mm.tick(0)
-    assert mm.state == 'DRIVING'
-    _odom(mm, 0.0, 0.0, speed=-0.2)  # reversing slowly is stopped enough
-    mm.tick(0)
-    assert mm.state == 'FINISHED'
+    ticks = [mm.tick(0)]
+    _odom(mm, 0.0, 0.0, speed=-0.2)  # it rolls back slowly
+    ticks += [mm.tick(t) for t in (3 * S - 1, 3 * S, 4 * S)]
+    _odom(mm, 0.0, 0.0, speed=0.0)
+    ticks += [mm.tick(t) for t in (45 * S // 10 - 1, 45 * S // 10)]
+    assert [(tick.state, tick.hold_brake) for tick in ticks] == [
+        ('DRIVING', False), ('DRIVING', False), ('DRIVING', True), ('DRIVING', True),
+        ('DRIVING', True), ('FINISHED', True)]
 
 
 def test_a_nan_speed_never_finishes():
@@ -272,5 +308,8 @@ def test_speed_counts_both_components():
     mm.tick(0)
     assert mm.complete and mm.state == 'DRIVING'
     mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.3, 0.3)
-    mm.tick(0)
-    assert mm.state == 'FINISHED'
+    assert mm.tick(3 * S).hold_brake
+    mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.08, 0.08)  # 0.11 m/s, though each is 0.08
+    assert mm.tick(5 * S).state == 'DRIVING'
+    mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.06, 0.06)
+    assert mm.tick(6 * S).state == 'FINISHED'

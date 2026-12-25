@@ -452,10 +452,11 @@ def test_actuator_slower_than_its_limit_trips():
 
 def test_frozen_steering_trips_one_window_after_it_shows():
     # Frozen at 0.1 rad while the command ramps away at 0.1 rad/s: the gap
-    # passes the tolerance at 0.35 s, then the window runs.
+    # passes the tolerance at 0.35 s. It counts when the actuator had its time to
+    # follow, and then the window runs.
     m = SafetyMonitor(CFG, now=0.0)
     trip = _steer_run(m, lambda t: 0.1 + 0.1 * t, lambda t: 0.1, 3.0)
-    visible = CFG.steer_angle_tol_rad / 0.1
+    visible = CFG.steer_angle_tol_rad / 0.1 + CFG.steer_lag_s
     assert trip == pytest.approx(visible + CFG.steer_angle_window_s, abs=0.05)
 
 
@@ -794,13 +795,34 @@ def test_a_dead_lidar_is_lidar_stale_not_perception_stale():
     assert fault == Fault.LIDAR_STALE
 
 
-def test_the_map_is_only_checked_while_driving():
-    # Startup, READY and after the finish: no map must not withhold the
-    # heartbeat READY waits for, and the car is not following a path.
+def test_no_map_is_a_fault_only_while_driving():
+    # A course with no cones in view must not withhold the heartbeat READY waits
+    # for. The car then has no path, so it does not get to READY anyway.
     m = SafetyMonitor(CFG, now=0.0)
     assert _perceive(m, 0.0, 10.0, stamp=lambda t: None, driving=False) is None
     # DRIVING with no map ever: driving blind.
     t, fault = _perceive(m, 10.05, 11.0, stamp=lambda t: None)
+    assert (t, fault) == (pytest.approx(10.05), Fault.PERCEPTION_STALE)
+
+
+def test_a_map_that_stops_is_a_fault_before_driving_too():
+    # #684: the detector died in front of the course. The planner still sends its
+    # path from the old map, so only the age of the map shows it.
+    m = SafetyMonitor(CFG, now=0.0)
+    t, fault = _perceive(m, 0.0, 10.0, stamp=lambda t: min(t, 5.0), driving=False)
+    assert fault == Fault.PERCEPTION_STALE
+    assert t == pytest.approx(5.0 + CFG.perception_timeout_s + 0.05)
+
+
+@pytest.mark.parametrize('empty', [None, 0.0])
+def test_an_empty_map_ends_the_fault_only_before_driving(empty):
+    # The detector clears its map after a reset. It is alive, and sees no cone yet.
+    m = SafetyMonitor(CFG, now=0.0)
+
+    def cleared(t):
+        return t if t <= 5.0 else empty
+    assert _perceive(m, 0.0, 10.0, stamp=cleared, driving=False) is None
+    t, fault = _perceive(m, 10.05, 11.0, stamp=cleared)
     assert (t, fault) == (pytest.approx(10.05), Fault.PERCEPTION_STALE)
 
 
@@ -943,15 +965,16 @@ def test_a_cloud_far_from_its_stamp_is_not_fresh(delay, fresh):
         assert faults[3:] == [Fault.LIDAR_STALE] * 2
 
 
-NOT_NEGATIVE = ('max_position_std_m', 'steer_angle_tol_rad', 'steer_angle_window_s',
-                'steer_min_speed_mps', 'steer_yaw_rate_tol', 'steer_rel_tol', 'steer_window_s')
+NOT_NEGATIVE = ('max_position_std_m', 'steer_lag_s', 'steer_angle_tol_rad',
+                'steer_angle_window_s', 'steer_min_speed_mps', 'steer_yaw_rate_tol',
+                'steer_rel_tol', 'steer_window_s')
 NO_LIMIT_IS_INFINITE = ('max_steer_rate_rad_s', 'max_steer_rad')
 LIMITS = tuple(name for name in vars(SafetyConfig)
                if not name.startswith('_') and isinstance(getattr(CFG, name), float))
 
 
 def test_the_limits_below_are_all_the_limits():
-    assert len(LIMITS) == 22
+    assert len(LIMITS) == 23
     assert set(NOT_NEGATIVE + NO_LIMIT_IS_INFINITE) < set(LIMITS)
 
 
@@ -1014,15 +1037,15 @@ def test_the_checks_rank_in_one_fixed_order():
     m.on_lidar(10.0, sees=False)
     expect(Fault.LIDAR_BLIND)
     m.on_lidar(10.0)
-    expect(Fault.PERCEPTION_STALE)
-    # The map check ends with DRIVING and comes back with it.
-    m.on_mission(10.0, True, False)
     expect(Fault.PATH_STALE)
+    m.on_path(10.0)
+    expect(Fault.PERCEPTION_STALE)
+    # Without a map, the map check ends with DRIVING and comes back with it.
+    m.on_mission(10.0, True, False)
+    expect(Fault.GEOFENCE)
     m.on_mission(10.0, True, True)
     expect(Fault.PERCEPTION_STALE)
     m.on_cone_map(10.0, 10.0)
-    expect(Fault.PATH_STALE)
-    m.on_path(10.0)
     expect(Fault.GEOFENCE)
     _feed_odom(m, 10.0)
     expect(Fault.STEER_TRACKING)
@@ -1059,7 +1082,7 @@ def test_steering_to_the_right_is_checked_like_the_left():
     assert _steer_run(m, lambda t: -0.7, lambda t: -0.55, 3.0) is None
     m = SafetyMonitor(CFG, now=0.0)
     trip = _steer_run(m, lambda t: -0.1 - 0.1 * t, lambda t: -0.1, 3.0)
-    visible = CFG.steer_angle_tol_rad / 0.1
+    visible = CFG.steer_angle_tol_rad / 0.1 + CFG.steer_lag_s
     assert trip == pytest.approx(visible + CFG.steer_angle_window_s, abs=0.05)
 
 

@@ -2,7 +2,7 @@
 
 import math
 
-from lhr_mission_manager_core import MissionConfig, MissionCore
+from lhr_mission_manager_core import MissionConfig, MissionCore, PLANNER_CHANGE_S
 
 S = 1_000_000_000  # nanoseconds per second
 
@@ -19,6 +19,12 @@ def _drive(core):
     assert core.state == 'READY'
     core.tick(0)
     assert core.state == 'DRIVING'
+
+
+def _select_again(core):
+    """Turn the selector away and back, long enough before 0 s that a path counts at once."""
+    for mission in ('', 'autocross'):
+        core.on_select(mission, -int(PLANNER_CHANGE_S * S))
 
 
 def test_emergency_in_driving():
@@ -41,6 +47,7 @@ def test_run_after_reset_is_not_stopped_by_the_old_emergency():
     mm.tick(0)
     assert mm.state == 'OFF'
     mm.on_emergency(True)
+    _select_again(mm)
     _drive(mm)
     mm.tick(0)
     assert mm.state == 'DRIVING'
@@ -63,6 +70,7 @@ def test_supervisor_still_tripped_after_reset_trips_ready_again():
     mm.tick(0)
     mm.on_reset(True)
     mm.tick(0)
+    _select_again(mm)
     mm.on_centerline(1)
     mm.tick(0)
     assert mm.state == 'READY'
@@ -71,7 +79,7 @@ def test_supervisor_still_tripped_after_reset_trips_ready_again():
     assert mm.state == 'EMERGENCY'
 
 
-def test_reset_outside_emergency_is_ignored():
+def test_a_reset_in_driving_is_ignored():
     mm = _core()
     _drive(mm)
     mm.on_reset(True)
@@ -178,6 +186,7 @@ def test_a_second_go_does_not_start_the_car_after_a_reset():
     mm.on_reset(True)
     mm.tick(0)
     assert mm.state == 'OFF'
+    _select_again(mm)
     _wait_for_go(mm)
 
 
@@ -191,6 +200,7 @@ def test_a_go_that_meets_an_emergency_does_not_start_the_car_after_a_reset():
     mm.on_reset(True)
     mm.tick(0)
     assert mm.state == 'OFF'
+    _select_again(mm)
     _wait_for_go(mm)
 
 

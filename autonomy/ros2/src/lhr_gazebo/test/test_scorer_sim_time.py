@@ -119,7 +119,7 @@ def gate_row(topics):
     row = {'id': 'autocross_s1_r1', 'event': 'autocross', 'track_style': 'autocross',
            'seed': '1', 'outcome': 'lap', 'lap_time_s': '30', 'reference_lap_s': '30',
            'max_cte': '0.1', 'max_pos_error': '0.1', 'off_track_count': '0',
-           'cones_hit': '0', 'early_exits': '', **result}
+           'cones_hit': '0', 'early_exits': '', 'ready_s': 5., 'still_s': 3., **result}
     gate.judge(row, {})
     return row
 
@@ -129,14 +129,15 @@ def gate_row(topics):
 FAULT_1X = {
     'case': 'imu_drop', 'result': 'caught', 'expected': 'IMU_STALE', 'tripped': 'IMU_STALE',
     'drove_m': '11.9', 'match': 'True', 'false_trip': 'False', 'v_at_fault': '3.00',
-    'trip_latency_s': '0.280', 'emergency_latency_s': '0.100', 'within_trip_limit': 'True',
+    'trip_latency_s': '0.280', 'emergency_latency_s': '0.100', 'mission_stops': 'True',
+    'last_drive_cmd_s': '0.000', 'commands_stop': 'False', 'within_trip_limit': 'True',
     'within_pdr': 'True', 'trip_limit_s': '0.450', 'pdr_dist_m': '2.70', 'stop_time_s': '0.90',
     'stop_dist_m': '1.92', 'max_v_after_stop': '0.17',
 }
 GATE_1X = {'finished': True, 'emergency': False, 'truth_finish_s': pytest.approx(5.005),
            'finished_after_s': pytest.approx(1.2),
            'stop_dist_m': pytest.approx(1.92336), 'stop_time_s': pytest.approx(.895),
-           'max_v_after_stop': pytest.approx(.165)}
+           'max_v_after_stop': pytest.approx(.165), 'stops_before_finish': 0}
 
 
 def test_fault_score_at_real_time_is_unchanged():

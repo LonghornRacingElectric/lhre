@@ -92,7 +92,9 @@ SkidpadShell::SkidpadShell(
   const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock)
 : rclcpp::Node("skidpad_planner", options),
   clock_(*this, std::move(steady_clock)),
-  trace_replay_lineage_(declare_parameter("trace_replay_lineage", false))
+  trace_replay_lineage_(declare_parameter("trace_replay_lineage", false)),
+  mission_(declare_parameter("mission", std::string{})),
+  active_(mission_.empty())
 {
   const PlannerConfig defaults;
   PlannerConfig config;
@@ -123,7 +125,8 @@ SkidpadShell::SkidpadShell(
   const auto vehicle = lhr_vehicle::load_vehicle();
   // The foremost point of the car, as the skidpad world stages it: the body or a front wheel.
   config.nose_m = std::max(vehicle.body_front_x_m(), vehicle.wheelbase_m + vehicle.wheel_radius_m);
-  core_ = std::make_unique<SkidpadCore>(config);
+  config_ = config;
+  core_ = std::make_unique<SkidpadCore>(config_);
 
   using nav_msgs::msg::Odometry;
   using visualization_msgs::msg::MarkerArray;
@@ -131,6 +134,14 @@ SkidpadShell::SkidpadShell(
   subscriptions_.push_back(create_subscription<Odometry>(
     "/lhr/vehicle/odom", 10,
     [this](const Odometry::ConstSharedPtr & message) { on_odometry(message); }));
+  subscriptions_.push_back(create_subscription<std_msgs::msg::String>(
+    "/lhr/mission/status", 10,
+    [this](const std_msgs::msg::String::ConstSharedPtr & status) { on_mission(status); }));
+  if (!mission_.empty()) {
+    subscriptions_.push_back(create_subscription<std_msgs::msg::String>(
+      "/lhr/mission/selected", 10,
+      [this](const std_msgs::msg::String::ConstSharedPtr & selected) { on_selected(selected); }));
+  }
   subscriptions_.push_back(create_subscription<MarkerArray>(
     cone_topic, latched,
     [this](const MarkerArray::ConstSharedPtr & message) { on_cones(message); }));
@@ -167,9 +178,30 @@ void SkidpadShell::on_odometry(const nav_msgs::msg::Odometry::ConstSharedPtr & m
   }
 }
 
+void SkidpadShell::on_mission(const std_msgs::msg::String::ConstSharedPtr & status)
+{
+  core_->mission(status->data);
+}
+
+void SkidpadShell::on_selected(const std_msgs::msg::String::ConstSharedPtr & selected)
+{
+  const bool active = selected->data == mission_;
+  if (active && !active_) {
+    // The crew can move the car between two selections with no wheel that turns. So a fit or a
+    // fault from before this one says nothing.
+    core_ = std::make_unique<SkidpadCore>(config_);
+  }
+  active_ = active;
+  cone_map_stamp_.set_active(active);
+}
+
 void SkidpadShell::on_cones(const visualization_msgs::msg::MarkerArray::ConstSharedPtr & message)
 {
-  const bool had_fault = !core_->fault().empty();
+  // Also for a map that gives no new layout. The planner then drives on the last one.
+  cone_map_stamp_.publish(*message);
+  if (!active_) {
+    return;
+  }
   const auto cones = decode_cones(*message, false);
   if (const auto layout = core_->cones(cones.points)) {
     if (trace_replay_lineage_ && !message->markers.empty()) {
@@ -177,9 +209,6 @@ void SkidpadShell::on_cones(const visualization_msgs::msg::MarkerArray::ConstSha
       layout_map_stamp_ns_ = static_cast<int64_t>(stamp.sec) * 1'000'000'000 + stamp.nanosec;
     }
     publish_layout(*layout);
-  }
-  if (!had_fault && !core_->fault().empty()) {
-    RCLCPP_ERROR(get_logger(), "Skidpad planner fault: %s", core_->fault().c_str());
   }
 }
 
@@ -191,6 +220,9 @@ void SkidpadShell::on_colors(const visualization_msgs::msg::MarkerArray::ConstSh
 
 Tick SkidpadShell::tick()
 {
+  if (!active_) {
+    return {};
+  }
   const auto now = clock_.now();
   auto result = core_->tick(now.elapsed_s());
   if (result.new_fault) {
@@ -230,6 +262,9 @@ Tick SkidpadShell::tick()
 
 void SkidpadShell::report()
 {
+  if (!active_) {
+    return;
+  }
   if (const auto waiting = core_->report()) {
     RCLCPP_INFO(get_logger(), "Skidpad layout not acquired yet: %s", waiting->c_str());
   }

@@ -67,11 +67,17 @@ AT_SPEED = 0.9
 # frozen angle; STEER_TRACKING's budget runs from when the two differ by
 # its tolerance (#208).
 STEER_TOL_RAD = DEFAULTS.steer_angle_tol_rad
+# The simulator brakes on the trip itself, so the stop alone does not show
+# that the stack reacted (#619). Two ticks each of mission_manager (10 Hz)
+# and pursuit_node (20 Hz). A killed mission_manager fits too: the controller
+# stops 0.6 s after the last status, and MISSION_STALE trips after 0.5 s.
+REACT_S = 0.3
 
 FIELDS = [
     'id', 'case', 'track', 'seed', 'v_max', 'result', 'expected', 'tripped',
     'match', 'v_at_fault', 'at_speed', 'trip_latency_s', 'trip_limit_s',
-    'within_trip_limit', 'emergency_latency_s',
+    'within_trip_limit', 'emergency_latency_s', 'mission_stops', 'last_drive_cmd_s',
+    'commands_stop',
     'stop_time_s', 'stop_dist_m', 'pdr_dist_m', 'within_pdr',
     'max_v_after_stop', 'false_trip', 'drove_m', 'visible_after_s', 'latency_from_visible_s',
     'overrides', 'passed',
@@ -238,8 +244,8 @@ def score(data, case, fence, launch_args=()):
     limit = limits.get(expected)
     row.update({
         'trip_latency_s': f'{latency:.3f}',
-        'emergency_latency_s': (f'{emergency - trip[0]:.3f}'
-                                if emergency is not None else ''),
+        **reaction(case, trip[0], mission, [
+            (t, m.drive.speed) for t, m in data.get('/lhr/vehicle/cmd', [])]),
         'within_trip_limit': str(limit is not None and detection <= limit),
         'within_pdr': 'False',
     })
@@ -259,6 +265,27 @@ def score(data, case, fence, launch_args=()):
     return row
 
 
+def reaction(case, trip_t, mission, commands):
+    """Score what the stack itself did after the trip: the mission state and the speed commands."""
+    emergency = next((t for t, state in mission if state == 'EMERGENCY'), None)
+    after = [(t, speed) for t, speed in commands if t > trip_t]
+    # NaN is not a stop.
+    driving = [t for t, speed in after if speed != 0.0]
+    last = driving[-1] - trip_t if driving else 0.0
+    stays = emergency is not None and all(s == 'EMERGENCY' for t, s in mission if t > emergency)
+    return {
+        'emergency_latency_s': f'{emergency - trip_t:.3f}' if emergency is not None else '',
+        # The node that would go to EMERGENCY is dead.
+        'mission_stops': 'n/a' if case == 'mission_kill' else str(
+            stays and emergency - trip_t <= REACT_S),
+        'last_drive_cmd_s': f'{last:.3f}',
+        # After controller_kill, no command at all is the correct result. In
+        # every other case it means that the recording or the controller is gone.
+        'commands_stop': str(last <= REACT_S and (
+            case == 'controller_kill' or len(after) > len(driving))),
+    }
+
+
 def at_speed(v_at_fault, v_max):
     """Return 'True' if the fault hit at its tier's speed, '' if either is unknown."""
     try:
@@ -271,13 +298,15 @@ def at_speed(v_at_fault, v_max):
 
 
 def passed(row):
-    """Require completion or all three fault checks on the same run, at the gate's settings."""
+    """Require completion or all the fault checks on the same run, at the gate's settings."""
     if row.get('overrides'):
         return False
     if row['case'] == 'clean':
         return row['result'] == 'clean'
     if not (row['result'] == 'caught' and row.get('within_trip_limit') == 'True'
-            and row.get('within_pdr') == 'True'):
+            and row.get('within_pdr') == 'True'
+            and row.get('mission_stops') in ('True', 'n/a')
+            and row.get('commands_stop') == 'True'):
         return False
     if row['case'] == 'geofence':
         return True

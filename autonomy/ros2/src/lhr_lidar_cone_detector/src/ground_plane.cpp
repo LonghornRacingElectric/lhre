@@ -230,8 +230,10 @@ GroundPlane fit_ground_plane(
 }
 
 std::string ground_record_json(
-  const GroundPlane & plane, std::int64_t stamp_ns, std::int64_t frames, std::int64_t fallbacks)
+  const GroundPlane & plane, const std::optional<ReliefPeak> & relief, std::int64_t stamp_ns,
+  std::int64_t frames, std::int64_t fallbacks)
 {
+  const ReliefPeak peak = relief.value_or(ReliefPeak{kNan, kNan, kNan});
   std::string out = R"({"stamp_ns": )" + std::to_string(stamp_ns) + R"(, "reason": ")" +
                     reason_name(plane.reason) + R"(", "roll_rad": )";
   append_number(out, plane.roll());
@@ -239,6 +241,12 @@ std::string ground_record_json(
   append_number(out, plane.pitch());
   out += R"(, "offset_m": )";
   append_number(out, plane.offset());
+  out += R"(, "relief_m": )";
+  append_number(out, peak.height);
+  out += R"(, "relief_x_m": )";
+  append_number(out, peak.x);
+  out += R"(, "relief_y_m": )";
+  append_number(out, peak.y);
   out += R"(, "candidates": )" + std::to_string(plane.candidates) + R"(, "inliers": )" +
          std::to_string(plane.inliers) + R"(, "frames": )" + std::to_string(frames) +
          R"(, "fallbacks": )" + std::to_string(fallbacks) + "}";

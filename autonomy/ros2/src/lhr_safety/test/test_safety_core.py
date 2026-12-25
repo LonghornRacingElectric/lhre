@@ -96,7 +96,7 @@ def test_only_ready_and_driving_arm_the_checks(state, armed):
 
 
 @pytest.mark.parametrize('state, driving', [(s, d) for s, _, d in STATES])
-def test_only_driving_checks_the_cone_map(state, driving):
+def test_a_course_with_no_cones_is_a_fault_only_while_driving(state, driving):
     # No cone map ever and the status fresh: only DRIVING follows a path,
     # so only DRIVING needs a map.
     core = _core()
@@ -107,6 +107,37 @@ def test_only_driving_checks_the_cone_map(state, driving):
         core.on_mission_status(t, state)
         tick = core.tick(t)
     assert tick.live == (Fault.PERCEPTION_STALE if driving else Fault.NONE)
+
+
+def test_a_finished_car_stands_for_minutes_and_nothing_trips():
+    # #650: the car stops hard at the finish, and then the crew stops the
+    # sensors one by one. Its emergency brake is on, so nothing here is new.
+    core = _core()
+    t = 0.0
+    for _ in range(40):
+        t += 0.05
+        assert not _step(core, t, 'DRIVING').decision.emergency
+    for i in range(20 * 600):
+        t += 0.05
+        if i < 20 * 60:
+            core.on_mission_status(t, 'FINISHED')
+        tick = core.tick(t)
+        assert not tick.decision.emergency
+    assert core.latch.tripped == Fault.NONE
+    # The missing streams show in the status and hold the heartbeat back.
+    assert tick.live != Fault.NONE and tick.decision.heartbeat is None
+
+
+def test_a_trip_from_the_end_of_driving_goes_on_in_finished():
+    # The fault and the FINISHED status cross on the way. The mission manager
+    # has to hear about the trip, so the run does not end as a good one.
+    core = _core()
+    t = _trip(core)
+    for _ in range(100):
+        t += 0.05
+        tick = _step(core, t, 'FINISHED')
+        assert tick.decision.emergency and tick.decision.heartbeat is None
+    assert core.latch.tripped == Fault.EKF_DIVERGED
 
 
 @pytest.mark.parametrize('arming_state', ['READY', 'DRIVING'])

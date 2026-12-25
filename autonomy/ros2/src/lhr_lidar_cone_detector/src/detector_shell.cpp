@@ -19,6 +19,8 @@ namespace lhr_lidar_cone_detector
 {
 namespace
 {
+// The ground is not one plane when a part of it is this far from the plane, in m.
+constexpr double kUnevenGround = 0.1;
 
 DetectorConfig declare_config(rclcpp::Node & node, Eigen::Isometry3d & configured_mount)
 {
@@ -300,6 +302,9 @@ DetectorShell::DetectorShell(
   mission_sub_ = create_subscription<std_msgs::msg::String>(
     "/lhr/mission/status", 10,
     [this](const std_msgs::msg::String::ConstSharedPtr & status) { on_mission(*status); });
+  selected_sub_ = create_subscription<std_msgs::msg::String>(
+    "/lhr/mission/selected", 10,
+    [this](const std_msgs::msg::String::ConstSharedPtr & mission) { on_selected(*mission); });
   // The core checked the rate, so the period fits.
   const auto period =
     std::chrono::nanoseconds(static_cast<std::int64_t>(1.0 / core_.config().publish_hz * 1e9));
@@ -321,6 +326,13 @@ void DetectorShell::on_mission(const std_msgs::msg::String & status)
 {
   if (core_.observe_mission(status.data)) {
     announce_clear("Mission reset");
+  }
+}
+
+void DetectorShell::on_selected(const std_msgs::msg::String & mission)
+{
+  if (core_.observe_selection(mission.data)) {
+    announce_clear("Mission selected");
   }
 }
 
@@ -504,7 +516,8 @@ void DetectorShell::process()
 void DetectorShell::publish_ground(const GroundPlane & plane, std::int64_t stamp_ns)
 {
   std_msgs::msg::String record;
-  record.data = ground_record_json(plane, stamp_ns, core_.ground_frames, core_.ground_fallbacks);
+  record.data = ground_record_json(
+    plane, core_.last_relief, stamp_ns, core_.ground_frames, core_.ground_fallbacks);
   ground_pub_->publish(record);
   const double degrees = 180.0 / std::numbers::pi;
   // One line every 5 s for each kind, on the steady clock.
@@ -522,6 +535,14 @@ void DetectorShell::publish_ground(const GroundPlane & plane, std::int64_t stamp
       "%.3f m, %ld of %ld inliers, %ld of %ld scans on the band",
       reason_name(plane.reason), plane.roll() * degrees, plane.pitch() * degrees, plane.offset(),
       plane.inliers, plane.candidates, core_.ground_fallbacks, core_.ground_frames);
+  }
+  if (core_.last_relief && std::abs(core_.last_relief->height) > kUnevenGround) {
+    const ReliefPeak & peak = *core_.last_relief;
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), steady_clock_, 5000,
+      "The ground is not one plane: at x %.1f m, y %.1f m in base_link it is %+.2f m from the "
+      "plane",
+      peak.x, peak.y, peak.height);
   }
 }
 

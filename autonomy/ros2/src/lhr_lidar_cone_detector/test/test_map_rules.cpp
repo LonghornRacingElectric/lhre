@@ -63,6 +63,9 @@ public:
     return added;
   }
 
+  // Puts the car at a place of map. The next scan starts there.
+  void put(double x, double y) { base_to_map.translation() = Eigen::Vector3d(x, y, 0.0); }
+
   DetectorCore core;
   Eigen::Isometry3d base_to_map = Eigen::Isometry3d::Identity();
   std::int64_t stamp_ns = 1000000000;
@@ -350,6 +353,118 @@ TEST(ConeLeaves, ByTheHeightAboveTheFittedGround)
   EXPECT_TRUE(drive.core.cone_map.empty());
 }
 
+TEST(OldCone, IsOneThatTheCarDidNotSeeFor30Metres)
+{
+  Drive drive;
+  drive.scan({kCone}, 2);
+  // 15 m away and back in steps of 0.5 m, with no scan that sees the cone.
+  const auto drive_30_metres = [&drive] {
+    for (int step = 1; step <= 60; ++step) {
+      drive.put(0.0, 0.5 * (step <= 30 ? step : 60 - step));
+      drive.scan({});
+    }
+  };
+  drive_30_metres();
+  EXPECT_EQ(drive.core.cone_map.size(), 1U);
+  // A sighting starts the distance again.
+  drive.scan({kCone});
+  drive_30_metres();
+  EXPECT_EQ(drive.core.cone_map.size(), 1U);
+  drive.put(0.0, 1.0);
+  drive.scan({});
+  EXPECT_TRUE(drive.core.cone_map.empty());
+}
+
+TEST(OldCone, IsNoNewConeAfterALongDrive)
+{
+  Drive drive;
+  drive.put(100.0, 0.0);
+  drive.scan({kCone});
+  drive.scan({});
+  EXPECT_EQ(drive.scan({kCone}), 1);
+  drive.scan({});
+  EXPECT_EQ(drive.core.cone_map.size(), 1U);
+}
+
+TEST(OldCone, LeavesWhenTheCarComesNearAndDoesNotSeeIt)
+{
+  Drive drive;
+  drive.scan({kCone}, 2);
+  // The far part of the map stays, so the path of a known track can be a closed loop.
+  for (const double y : {100.0, 50.0, 15.1}) {
+    drive.put(8.0, y);
+    drive.scan({}, 20);
+    EXPECT_EQ(drive.core.cone_map.size(), 1U) << y;
+  }
+  drive.put(8.0, 14.9);
+  drive.scan({});
+  EXPECT_TRUE(drive.core.cone_map.empty());
+  EXPECT_TRUE(drive.core.cone_ids.empty());
+}
+
+TEST(OldCone, NeverIsOneInFrontOfACarThatWaits)
+{
+  // The pose has noise of 0.9 m for 200 s. That is 1800 m of steps, but no driving.
+  Drive drive;
+  drive.scan({kCone}, 2);
+  for (int i = 0; i < 1000; ++i) {
+    drive.put(0.9, 0.0);
+    drive.scan({});
+    drive.put(0.0, 0.0);
+    drive.scan({});
+  }
+  EXPECT_EQ(drive.core.cone_map.size(), 1U);
+}
+
+TEST(OldCone, GoesToItsNewPlaceWithItsNextSighting)
+{
+  auto config = single_scans();
+  config.classify_sides = true;
+  Drive drive(config);
+  auto & core = drive.core;
+  drive.scan({{2.0, 1.5, 0.2}}, 50);
+  std::int64_t stamp = 1;
+  for (const double x : {0.0, 1.0, 2.0}) {
+    core.update_side_classification({drive.stamp_ns + stamp++, x, 0.0, 0.0});
+  }
+  ASSERT_EQ(core.cone_sides, std::vector<int>{1});
+  // A cone that is not old moves by a part of the step only, because its place is a mean.
+  drive.scan({{2.0, 2.01, 0.2}});
+  ASSERT_EQ(core.cone_map.size(), 1U);
+  EXPECT_NEAR(core.cone_map[0][1], 1.51, 1e-3);
+  drive.put(100.0, 0.0);
+  drive.scan({});
+  drive.put(0.0, 0.0);
+  drive.scan({{2.0, 2.01, 0.2}});
+  ASSERT_EQ(core.cone_map.size(), 1U);
+  EXPECT_NEAR(core.cone_map[0][1], 2.01, 1e-6);
+  // The drift can put the other side of the lane here, so the side and the id do not stay.
+  EXPECT_EQ(core.cone_ids, std::vector<std::int32_t>{1});
+  EXPECT_EQ(core.cone_sides, std::vector<int>{0});
+  // The next sightings make a mean again.
+  drive.scan({{2.0, 2.21, 0.2}});
+  EXPECT_NEAR(core.cone_map[0][1], 2.11, 1e-6);
+  EXPECT_EQ(core.cone_ids, std::vector<std::int32_t>{1});
+}
+
+TEST(OldCone, KeepsItsIdWhenItIsStillAtItsPlace)
+{
+  // The colors and the sides belong to the id. So a lap with no drift must not change it.
+  for (const double error : {0.0, 0.29, 0.31}) {
+    Drive drive;
+    drive.scan({kCone}, 9);
+    drive.put(100.0, 0.0);
+    drive.scan({});
+    drive.put(0.0, 0.0);
+    drive.scan({{kCone[0], kCone[1] + error, kCone[2]}});
+    ASSERT_EQ(drive.core.cone_map.size(), 1U);
+    const bool same = error < 0.3;
+    EXPECT_EQ(drive.core.cone_ids, std::vector<std::int32_t>{same ? 0 : 1}) << error;
+    const double mean = same ? error / 10.0 : error;
+    EXPECT_NEAR(drive.core.cone_map[0][1], kCone[1] + mean, 1e-6);
+  }
+}
+
 TEST(MapClears, OnAMissionResetOnly)
 {
   Drive drive;
@@ -370,6 +485,26 @@ TEST(MapClears, OnAMissionResetOnly)
   EXPECT_FALSE(core.observe_mission("OFF"));
   // No id comes back, so no consumer can mix a new cone with an old one.
   EXPECT_EQ(core.cone_ids, std::vector<std::int32_t>{2});
+}
+
+TEST(MapClears, OnANewSelectionOnly)
+{
+  Drive drive;
+  auto & core = drive.core;
+  drive.scan({kCone}, 2);
+  // What was selected before this node started is not new, and neither is a repeat.
+  for (const auto * mission : {"autocross", "autocross", ""}) {
+    EXPECT_FALSE(core.observe_selection(mission)) << mission;
+    EXPECT_EQ(core.cone_map.size(), 1U);
+  }
+  EXPECT_TRUE(core.observe_selection("autocross"));
+  EXPECT_TRUE(core.cone_map.empty());
+  EXPECT_EQ(core.history_size(), 0U);
+  EXPECT_EQ(drive.scan({kCone}, 2), 1);
+  EXPECT_FALSE(core.observe_selection("autocross"));
+  EXPECT_EQ(core.cone_map.size(), 1U);
+  EXPECT_TRUE(core.observe_selection("skidpad"));
+  EXPECT_TRUE(core.cone_map.empty());
 }
 
 TEST(MapClears, WithoutItsCandidates)

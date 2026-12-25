@@ -349,6 +349,10 @@ What to know:
   that reads. In one test drive, the recorders and bridges started from a shell without the
   profile. The 17th start blocked three nodes for 202 ms to 290 ms and ended the drive with
   `ODOM_STALE`.
+- **All domains share the ports from 7000.** Each process also reads the first free port from
+  7000. If a process without the profile ended a moment ago, on any domain, the next process can
+  take its port with the default queue and check time. So also give the profile to the programs
+  that run in another domain on the same computer.
 - **Each process uses 34 MB of `/dev/shm`**, and this is real memory. The car stack with cameras
   has 12 processes, so it uses 0.4 GB. Docker gives a container only 64 MB. Start it with
   `--shm-size 2g`. With too little, Fast DDS prints `Failed to create segment` and uses its
@@ -363,7 +367,8 @@ What to know:
 
 `test/test_fastdds_profile.py` checks that a shell, a launched process and the start scripts get
 the profile, and that a profile of the user wins. It also starts a node and reads the size of its
-segment, the size of its ports, the wake time of its readers and its UDP sockets. It does this with
+segment, the size of its ports, the wake time of its readers and its UDP sockets. It does not check
+the port that all domains share. It does this with
 `LOCALHOST` too, because `rmw_fastrtps` then adds its own transports to those of the profile.
 
 ## Viewers

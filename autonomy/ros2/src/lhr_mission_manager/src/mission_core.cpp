@@ -50,18 +50,45 @@ double yaw_from_quaternion(double x, double y, double z, double w)
 }
 
 MissionCore::MissionCore(MissionConfig config)
-: config_(std::move(config)), autocross_lap_(config_.autocross_finish_m)
+: config_(std::move(config)), mission_(config_.mission), autocross_lap_(config_.autocross_finish_m)
 {
 }
 
 bool MissionCore::known_mission() const
 {
-  return std::ranges::find(kMissions, config_.mission) != kMissions.end();
+  return std::ranges::find(kMissions, mission_) != kMissions.end();
 }
 
 bool MissionCore::driven_mission() const
 {
-  return std::ranges::find(kDrivenMissions, config_.mission) != kDrivenMissions.end();
+  return std::ranges::find(kDrivenMissions, mission_) != kDrivenMissions.end();
+}
+
+std::vector<Note> MissionCore::on_select(const std::string & mission, std::int64_t now_ns)
+{
+  // The sender can repeat the position of its switch. Only a change of the
+  // position is a selection. So a switch that nobody turned since the last
+  // run cannot select the mission of the next one.
+  if (mission == last_selection_) {
+    return {};
+  }
+  last_selection_ = mission;
+  const std::string name = mission.empty() ? "no mission" : "\"" + mission + "\"";
+  if (state_ != State::OFF) {
+    return {
+      {Note::Level::INFO, "Ignored the selection of " + name + " in " +
+                            std::string(state_name(state_)) + ": it counts only in OFF"}};
+  }
+  mission_ = mission;
+  selected_ns_ = now_ns;
+  path_available_ = false;
+  waiting_logged_ = false;
+  if (!mission.empty() && !known_mission()) {
+    // Not the old mission: the person who turned the switch expects another one.
+    mission_.clear();
+    return {{Note::Level::ERROR, "Unknown mission " + name + ": no mission is selected"}};
+  }
+  return {{Note::Level::INFO, "Selected " + name}};
 }
 
 void MissionCore::on_go(bool data)
@@ -82,9 +109,9 @@ void MissionCore::on_emergency(bool data)
 
 void MissionCore::on_reset(bool data)
 {
-  // A reset only means something in EMERGENCY. Latching one sent in any
-  // other state would end the next emergency the moment it began.
-  if (data && state_ == State::EMERGENCY) {
+  // A reset only means something after a run. Latching one sent in any other
+  // state would end the next emergency the moment it began.
+  if (data && (state_ == State::EMERGENCY || state_ == State::FINISHED)) {
     reset_received_ = true;
   }
 }
@@ -104,7 +131,8 @@ std::vector<Note> MissionCore::on_odom(
   odom_finite_ = pose_finite && speed_finite;
   // pure_pursuit drives on the pose alone. So a car with a good pose and an
   // unknown speed can be on its way, and it must not end as a standstill.
-  if (speed_finite ? speed >= kStoppedMps : pose_finite) {
+  // With a complete mission the car only brakes, and the run has to end.
+  if (speed_finite ? speed >= kStoppedMps : pose_finite && !complete_) {
     moved_ = true;
   }
   if (speed_finite) {
@@ -119,16 +147,16 @@ std::vector<Note> MissionCore::on_odom(
     return {};
   }
   pose_ = pose;
-  // The counts start in DRIVING, then follow the car in every state, as the
-  // skidpad planner's route does: a car that rolls on after a trip has moved
-  // along the course too.
+  // The counts start in DRIVING, then follow the car in every state: a car
+  // that rolls on after a trip has moved along the course too. A reset ends
+  // them (end_run).
   if (
-    config_.mission == "skidpad" && skidpad_layout_ &&
+    mission_ == "skidpad" && skidpad_layout_ &&
     (state_ == State::DRIVING || skidpad_laps_.started())) {
     return count_skidpad(pose, *skidpad_layout_);
   }
   if (
-    config_.mission == "autocross" && !config_.keep_lapping &&
+    mission_ == "autocross" && !config_.keep_lapping &&
     (state_ == State::DRIVING || autocross_lap_.started())) {
     return follow_autocross(pose);
   }
@@ -138,6 +166,19 @@ std::vector<Note> MissionCore::on_odom(
 void MissionCore::on_layout(double x, double y, double qx, double qy, double qz, double qw)
 {
   skidpad_layout_ = Pose{x, y, yaw_from_quaternion(qx, qy, qz, qw)};
+}
+
+std::vector<Note> MissionCore::on_cones(const std::vector<StartCones::Point> & cones)
+{
+  const bool known = autocross_lap_.correction().has_value();
+  autocross_lap_.see(cones);  // does nothing before the lap starts
+  const auto correction = autocross_lap_.correction();
+  if (known || !correction) {
+    return {};
+  }
+  return {
+    {Note::Level::INFO, "Autocross: found the cones of the start again. The pose drifted " +
+                          std::to_string(std::lround(*correction)) + " m, so the finish moved"}};
 }
 
 void MissionCore::on_heartbeat(std::int64_t now_ns)
@@ -238,10 +279,10 @@ Tick MissionCore::tick(std::int64_t now_ns)
       tick_emergency(notes);
       break;
     case State::FINISHED:
-      // Terminal: no automatic transitions out.
+      tick_finished(notes);
       break;
   }
-  return Tick{state_, complete_, state_number(state_), std::move(notes)};
+  return Tick{state_, complete_, hold_brake_, state_number(state_), std::move(notes)};
 }
 
 void MissionCore::tick_off(std::int64_t now_ns, std::vector<Note> & notes)
@@ -253,11 +294,15 @@ void MissionCore::tick_off(std::int64_t now_ns, std::vector<Note> & notes)
   if (!driven_mission()) {
     if (!waiting_logged_) {
       notes.push_back(
-        {Note::Level::INFO,
-         "The " + config_.mission + " mission commands no motion: staying in OFF"});
+        {Note::Level::INFO, (mission_.empty() ? "No mission is selected"
+                                              : "The " + mission_ + " mission commands no motion") +
+                              ": staying in OFF"});
       waiting_logged_ = true;
     }
     return;
+  }
+  if (selected_ns_ && static_cast<double>(now_ns - *selected_ns_) / 1e9 < kPlannerChangeS) {
+    path_available_ = false;
   }
   if (!path_available_) {
     return;
@@ -277,6 +322,7 @@ void MissionCore::tick_off(std::int64_t now_ns, std::vector<Note> & notes)
   heartbeat_broken_ = false;
   transition(State::READY, notes);
   ready_enter_ns_ = now_ns;
+  no_path_since_ns_.reset();
 }
 
 void MissionCore::tick_ready(std::int64_t now_ns, std::vector<Note> & notes)
@@ -295,12 +341,25 @@ void MissionCore::tick_ready(std::int64_t now_ns, std::vector<Note> & notes)
     transition(State::OFF, notes);
     return;
   }
+  if (path_available_) {
+    no_path_since_ns_.reset();
+  } else if (!no_path_since_ns_) {
+    no_path_since_ns_ = now_ns;
+  } else if (static_cast<double>(now_ns - *no_path_since_ns_) / 1e9 >= kNoPathS) {
+    // READY says that the car can drive after a go. Without a path it cannot.
+    notes.push_back({Note::Level::INFO, "No path in READY"});
+    transition(State::OFF, notes);
+    return;
+  }
   const double held = static_cast<double>(now_ns - ready_enter_ns_) / 1e9;
   const bool go = std::exchange(go_received_, false);
   if (held >= config_.ready_hold_sec) {
-    if (go || config_.auto_go) {
+    if (path_available_ && (go || config_.auto_go)) {
       start_driving(now_ns, notes);
     }
+    // One empty path must not lose the go. It waits for at most kNoPathS, because
+    // READY ends then, and the next READY drops it.
+    go_received_ = go && !path_available_;
   } else if (go) {
     // Dropped, not kept for the end of the hold: the car must not start
     // seconds after the operator pressed the button.
@@ -313,12 +372,7 @@ void MissionCore::start_driving(std::int64_t now_ns, std::vector<Note> & notes)
   transition(State::DRIVING, notes);
   last_motion_ns_ = now_ns;
   moved_ = false;
-  // The course is fixed: the first drive's start is the reference for the
-  // rest of this launch. Re-arming after an emergency mid-course must not
-  // move the finish 75 m past wherever the car stopped.
-  if (!start_pose_) {
-    start_pose_ = pose_;
-  }
+  start_pose_ = pose_;
 }
 
 void MissionCore::tick_driving(std::int64_t now_ns, std::vector<Note> & notes)
@@ -342,49 +396,96 @@ void MissionCore::tick_driving(std::int64_t now_ns, std::vector<Note> & notes)
     complete_ = true;
     notes.push_back({Note::Level::INFO, "Mission complete, braking"});
   }
-  if (complete_ && speed_known_ && current_speed_ < kStoppedMps) {
-    transition(State::FINISHED, notes);
-    return;
-  }
-  if (moved_) {
-    moved_ = false;
+  const auto since = [now_ns](std::int64_t then_ns) {
+    return static_cast<double>(now_ns - then_ns) / 1e9;
+  };
+  // With the emergency brake on, motion gives no more time: a car that the
+  // brake does not hold must not stay in DRIVING.
+  if (std::exchange(moved_, false) && !hold_brake_) {
     last_motion_ns_ = now_ns;
-  } else if (static_cast<double>(now_ns - last_motion_ns_) / 1e9 >= kStandstillS) {
+  }
+  if (
+    complete_ && !hold_brake_ && speed_known_ && current_speed_ < kStoppedMps &&
+    since(last_motion_ns_) >= kFinishStillS) {
+    hold_brake_ = true;
+    // The brake gets its own 30 s to hold the car.
+    last_motion_ns_ = now_ns;
+    held_since_ns_ = now_ns;
+    notes.push_back({Note::Level::INFO, "Standing still after the finish, emergency brake on"});
+  }
+  if (hold_brake_) {
+    if (current_speed_ >= kHeldMps) {
+      held_since_ns_ = now_ns;
+    } else if (since(held_since_ns_) >= kHeldS) {
+      transition(State::FINISHED, notes);
+      return;
+    }
+  }
+  if (since(last_motion_ns_) >= kStandstillS) {
     // A path or a pose that comes back would start the car again by itself.
     // EMERGENCY holds the brakes and needs a person's reset. FINISHED would
-    // say that the mission is complete.
-    notes.push_back({Note::Level::ERROR, "No motion for 30 s in DRIVING"});
+    // say that the mission is complete and that the brake holds the car.
+    notes.push_back(
+      {Note::Level::ERROR, hold_brake_ ? "The emergency brake did not hold the car for 30 s"
+                                       : "No motion for 30 s in DRIVING"});
     transition(State::EMERGENCY, notes);
+  }
+}
+
+void MissionCore::tick_finished(std::vector<Note> & notes)
+{
+  // An emergency gives EMERGENCY, and a person's reset gives OFF (DO.1.1.1: a
+  // remote stop in Finished gives Emergency, a released brake gives Off). A
+  // lost safety heartbeat changes nothing: the brake already holds the car,
+  // and the crew may switch the stack off.
+  if (emergency_received_) {
+    emergency_received_ = false;
+    // The emergency wins, and it needs a reset that comes after it.
+    reset_received_ = false;
+    transition(State::EMERGENCY, notes);
+  } else if (reset_received_) {
+    end_run(notes);
   }
 }
 
 void MissionCore::tick_emergency(std::vector<Note> & notes)
 {
   if (reset_received_) {
-    reset_received_ = false;
     emergency_received_ = false;
-    // The skidpad count and the autocross lap stay, like acceleration's
-    // start pose. A car that trips mid-lap ends the same lap, and a new
-    // start pose there would put the finish where the car stopped. The
-    // skidpad planner keeps its place on the route across a reset, so a
-    // count started again would wait for laps the route no longer has, and
-    // the car would stop at the end of the exit lane with no FINISHED.
-    complete_ = false;
-    path_available_ = false;
-    transition(State::OFF, notes);
+    end_run(notes);
   }
+}
+
+void MissionCore::end_run(std::vector<Note> & notes)
+{
+  reset_received_ = false;
+  // Only here: on a person's reset and on the step to OFF, where nothing asks
+  // for motion.
+  hold_brake_ = false;
+  complete_ = false;
+  start_pose_.reset();
+  autocross_lap_ = AutocrossLap(config_.autocross_finish_m);
+  skidpad_laps_ = SkidpadLaps{};
+  // The planner drops its route on this step to OFF too, and sends a new
+  // layout with its next fit.
+  skidpad_layout_.reset();
+  path_available_ = false;
+  // With the mission still selected, READY would come back with the next path,
+  // while the crew pushes the car. That would also leave no time in OFF to
+  // select another mission.
+  mission_.clear();
+  transition(State::OFF, notes);
 }
 
 bool MissionCore::mission_complete() const
 {
-  const std::string & mission = config_.mission;
-  if (mission == "autocross") {
+  if (mission_ == "autocross") {
     return autocross_lap_.end().has_value();
   }
-  if (mission == "acceleration") {
+  if (mission_ == "acceleration") {
     return distance_driven() >= kAccelFinishM;
   }
-  if (mission == "skidpad") {
+  if (mission_ == "skidpad") {
     return skidpad_laps_.complete();
   }
   // The other missions never drive (kDrivenMissions).

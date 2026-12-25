@@ -9,10 +9,13 @@
 #include <optional>
 #include <rclcpp/rclcpp.hpp>
 #include <span>
+#include <std_msgs/msg/string.hpp>
 #include <string>
 #include <vector>
 #include <visualization_msgs/msg/marker_array.hpp>
 
+#include "lhr_cpp/cone_map_stamp.hpp"
+#include "lhr_cpp/fixed_parameters.hpp"
 #include "lhr_cpp/node_clock.hpp"
 #include "lhr_track_builder/track_builder.hpp"
 
@@ -50,6 +53,7 @@ public:
 
   void on_cones(const visualization_msgs::msg::MarkerArray::ConstSharedPtr & msg);
   void on_odom(const nav_msgs::msg::Odometry::ConstSharedPtr & msg);
+  void on_selected(const std_msgs::msg::String::ConstSharedPtr & msg);
   // The timer's work. Returns the path it published, or nullopt for none.
   std::optional<nav_msgs::msg::Path> publish_centerline();
   // The cones that the callbacks stored, for the tests.
@@ -57,17 +61,22 @@ public:
 
 private:
   lhr_cpp::NodeClock clock_;
+  lhr_cpp::FixedParameters fixed_parameters_{*this};
   TrackBuilderConfig config_;
   TrackBuilderCore core_;
   std::string uncolored_handling_;
   const bool trace_replay_lineage_;
+  const std::string mission_;  // empty for each mission
+  bool active_;                // it is selected, so this planner sends the path
   std::int64_t map_stamp_ns_ = 0;
   std::vector<ConeObservation> observations_;
   rclcpp::Clock steady_clock_{RCL_STEADY_TIME};
   rclcpp::Subscription<visualization_msgs::msg::MarkerArray>::SharedPtr cone_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr selected_sub_;
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr path_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr marker_pub_;
+  lhr_cpp::ConeMapStamp cone_map_stamp_{*this, active_};
   rclcpp::TimerBase::SharedPtr timer_;
 };
 

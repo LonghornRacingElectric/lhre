@@ -8,7 +8,7 @@
     ["99%", "of 0.1 s frames hit a 325 mm cone at 7.7 m outdoors"],
     ["100%", "of recorded scans matched to 7.7 m, 78 to 91% at 10.3 m"],
     ["0.042 m", "mean cone position error at 8 m/s with motion compensation in simulation, 0.27 m without"],
-    ["6.5 ms", "CPU time for one real scan on the Jetson AGX Orin"],
+    ["92 to 6.5 ms", "CPU time per scan on the Jetson AGX Orin after the move from Python to C++"],
     ["98 to 99%", "of cones within 10 m found in eight simulated drives on two courses"]
   ],
   "code": [
@@ -23,6 +23,8 @@
     "fsds": "Formula Student Germany. Formula Student Driverless Specification 2026, version 1.1, section DS 1.3 and Table 1. https://www.formulastudent.de/fileadmin/user_upload/all/2026/rules/FS_Driverless_Specification_2026_v1.1.pdf",
     "macenski2022": "S. Macenski, T. Foote, B. Gerkey, C. Lalancette, W. Woodall. Robot Operating System 2: Design, architecture, and uses in the wild. Science Robotics 7(66), 2022. https://doi.org/10.1126/scirobotics.abm6074",
     "rousseeuw1984": "P. J. Rousseeuw. Least median of squares regression. Journal of the American Statistical Association 79(388), 871-880, 1984. https://doi.org/10.1080/01621459.1984.10477105",
+    "koenker1978": "R. Koenker, G. Bassett. Regression quantiles. Econometrica 46(1), 33-50, 1978. https://doi.org/10.2307/1913643",
+    "eilers1996": "P. H. C. Eilers, B. D. Marx. Flexible smoothing with B-splines and penalties. Statistical Science 11(2), 89-121, 1996. https://doi.org/10.1214/ss/1038425655",
     "loam": "J. Zhang, S. Singh. LOAM: Lidar odometry and mapping in real-time. Robotics: Science and Systems X, 2014. https://doi.org/10.15607/RSS.2014.X.007",
     "quickhull": "C. B. Barber, D. P. Dobkin, H. Huhdanpaa. The Quickhull algorithm for convex hulls. ACM Transactions on Mathematical Software 22(4), 469-483, 1996. https://doi.org/10.1145/235815.235821",
     "zed": "Stereolabs. ZED camera specifications. https://docs.stereolabs.com/docs/products/cameras/zed/specifications"

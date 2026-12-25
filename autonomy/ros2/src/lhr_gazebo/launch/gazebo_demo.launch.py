@@ -575,14 +575,6 @@ def _launch_setup(context: LaunchContext):
         ))
 
     # ----- Track builder -----
-    # The cone map the planner reads; safety_node watches the same topic.
-    if mission == 'skidpad':
-        planner_cone_topic = context.launch_configurations.get(
-            'skidpad_cone_topic', TOPIC_DEFAULTS['cone_topic'])
-    elif perception == 'lidar' and enable_fusion:
-        planner_cone_topic = '/lhr/perception/cones_classified'
-    else:
-        planner_cone_topic = '/lhr/sensor/cones_detected'
     if mission == 'skidpad':
         # The skidpad follows the rules geometry, not a centerline built from
         # cones, so its planner replaces track_builder in both branches. It
@@ -602,6 +594,9 @@ def _launch_setup(context: LaunchContext):
                 'cone_topic': ParameterValue(
                     LaunchConfiguration('skidpad_cone_topic'), value_type=str),
                 'color_topic': ParameterValue(color_topic, value_type=str),
+                # As on the car, where the planners of all missions run, and only the one of the
+                # selected mission sends a path. Not an argument: it follows the mission.
+                'mission': mission,
                 **replay_trace_params,
             }],
             output='screen',
@@ -613,7 +608,8 @@ def _launch_setup(context: LaunchContext):
             name='track_builder',
             parameters=[{
                 'use_sim_time': True,
-                'cone_topic': planner_cone_topic,
+                'cone_topic': ('/lhr/perception/cones_classified' if enable_fusion
+                               else '/lhr/sensor/cones_detected'),
                 # Side inference waits for motion; geometry bootstraps unknown cones.
                 'pairing_strategy': 'boundary',
                 # Geometry-only inferred sides must not stop their own recovery motion.
@@ -636,6 +632,7 @@ def _launch_setup(context: LaunchContext):
                     LaunchConfiguration('beam_depth'), value_type=int),
                 'track_width': track_width,
                 **replay_trace_params,
+                'mission': mission,
                 'track_width_tolerance': 1.0,
             }],
             output='screen',
@@ -665,6 +662,7 @@ def _launch_setup(context: LaunchContext):
                 'beam_depth': ParameterValue(
                     LaunchConfiguration('beam_depth'), value_type=int),
                 'track_width': track_width,
+                'mission': mission,
                 **replay_trace_params,
             }],
             output='screen',
@@ -821,10 +819,8 @@ def _launch_setup(context: LaunchContext):
                 'monitor_wheels': use_ekf,
                 # The cone map only comes from the LiDAR under
                 # perception:=lidar; sensor_sim sends the cones only when it
-                # sees a new one, with their fixed stamps. The topic follows
-                # the planner, so it is not an argument either.
+                # sees a new one, with their fixed stamps.
                 'monitor_perception': perception == 'lidar',
-                'cone_topic': ParameterValue(planner_cone_topic, value_type=str),
                 'lidar_timeout_s': _float('safety_lidar_timeout_s'),
                 'perception_timeout_s': _float('safety_perception_timeout_s'),
                 'odom_timeout_s': _float('safety_odom_timeout_s'),
@@ -836,6 +832,7 @@ def _launch_setup(context: LaunchContext):
                 'max_position_std_m': _float('safety_max_position_std_m'),
                 'max_speed_factor': _float('safety_max_speed_factor'),
                 'geofence_radius_m': _float('safety_geofence_radius_m'),
+                'steer_lag_s': _float('safety_steer_lag_s'),
                 'steer_angle_tol_rad': _float('safety_steer_angle_tol_rad'),
                 'steer_angle_window_s': _float('safety_steer_angle_window_s'),
                 'steer_angle_timeout_s': _float('safety_steer_angle_timeout_s'),
@@ -1208,6 +1205,7 @@ def generate_launch_description():
         DeclareLaunchArgument('safety_max_position_std_m', default_value='0.0'),
         DeclareLaunchArgument('safety_max_speed_factor', default_value='1.5'),
         DeclareLaunchArgument('safety_geofence_radius_m', default_value='300.0'),
+        DeclareLaunchArgument('safety_steer_lag_s', default_value='0.1'),
         DeclareLaunchArgument('safety_steer_angle_tol_rad', default_value='0.035'),
         DeclareLaunchArgument('safety_steer_angle_window_s', default_value='0.2'),
         DeclareLaunchArgument('safety_steer_angle_timeout_s', default_value='0.25'),

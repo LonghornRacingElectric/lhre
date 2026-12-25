@@ -45,6 +45,21 @@ const fsg = (key, title) => (el, data) => {
 chart('fsgold', fsg('old', 'Cost and sector alone'));
 chart('fsgnew', fsg('new', 'With the pair rules'));
 
+/* One course that stopped or threw off the car: both paths from the same place. */
+const failed = (name, title) => (el, data) => {
+  const d = data.cases.find(c => c.name === name);
+  plan(el, { title, box: d.box, bar: 5, foot: 28, max: 440 }, (v, x, y) => {
+    d.cones.forEach(([a, b, c]) => cone(v, x(a), y(b), c, c === 'o' ? 5.5 : 4));
+    v.append(path(d.new.map(p => [x(p[0]), y(p[1])]), ink('a'), 3), path(d.old.map(p => [x(p[0]), y(p[1])]), ink('b'), 3, '6 4'));
+    const [a, b] = d.old.at(-1), q = 6;
+    v.append(s('path', { d: `M${x(a) - q} ${y(b) - q}l${2 * q} ${2 * q}m0 ${-2 * q}l${-2 * q} ${2 * q}`, stroke: ink('b'), 'stroke-width': 2.5, fill: 'none' }));
+    car(v, x(d.car[0]), y(d.car[1]), d.car[2], 13);
+  });
+};
+chart('casegate', failed('gate', 'Start gate'));
+chart('casestagger', failed('stagger', 'Cones not side by side'));
+chart('casehairpin', failed('hairpin', 'Hairpin'));
+
 chart('geom', (el, data) => {
   const d = data.geom, [cx, cy, th] = d.car, dx = d.goal[0] - cx, dy = d.goal[1] - cy, yl = -dx * Math.sin(th) + dy * Math.cos(th), L = Math.hypot(dx, dy), R = L * L / (2 * yl);
   const ox = cx - R * Math.sin(th), oy = cy + R * Math.cos(th), wb = 1.5494;
@@ -66,8 +81,8 @@ chart('geom', (el, data) => {
 
 chart('reach', (el, data) => xy(el, {
   title: 'Reach of the outermost corner', height: 330, x: { label: 'Gain of the lookahead law (m²)', min: 0, max: 14.5, ticks: [0, 3, 6, 9, 12] }, y: { label: 'Distance from the centerline (m)', min: 1.2, max: 1.85, ticks: [1.2, 1.4, 1.6, 1.8] },
-  refs: [{ y: 1.5, text: 'lane edge, 1.5 m' }], series: [{ color: 'a', points: data.look.sweep.map(r => ({ x: r.gain, y: r.out, tip: `${r.out.toFixed(2)} m\ngain ${r.gain}, lookahead ${r.ld.toFixed(2)} m in the turn` })), dots: true }],
-  notes: [{ x: 3, y: data.look.sweep[3].out, dx: 9, dy: -7, text: 'before, 1.66 m' }, { x: 9, y: data.look.sweep[9].out, dx: 9, dy: -7, text: 'now, 1.43 m' }], table: null,
+  refs: [{ y: 1.5, text: 'lane edge, 1.5 m' }], series: [['Goal on the next vertex', 'b', 'old'], ['Exact goal', 'a', 'out']].map(([name, color, key]) => ({ name, color, points: data.look.sweep.map(r => ({ x: r.gain, y: r[key], tip: `${r[key].toFixed(2)} m\ngain ${r.gain}, lookahead ${r.ld.toFixed(2)} m in the turn` })), dots: true })),
+  notes: [{ x: 3, y: data.look.sweep[3].old, dx: 9, dy: -7, text: 'first version, 1.66 m' }, { x: 9, y: data.look.sweep[9].out, dx: -16, dy: 34, text: 'now, 1.35 m' }], table: null,
 }));
 chart('exit', (el, data) => {
   const d = data.look;
@@ -121,6 +136,15 @@ chart('skidres', (el, data) => {
   const d = data.skid, q = k => d[k].filter((_, i) => d.inl[i]).map(v => ({ v: v * 100, tip: `${(v * 100).toFixed(1)} cm` }));
   strip(el, { x: { label: 'Radial residual of each ring cone (cm)', min: -140, max: 140 }, rows: [{ label: 'From the staging pose, RMS 75.7 cm', color: 'b', values: q('r0') }, { label: 'After the fit, RMS 2.7 cm', color: 'a', values: q('r1') }] });
 });
+
+/* The finish with a gyro bias: odometry alone and with the cones at the start. */
+const finish = m => (el, data) => {
+  const rows = data.finishcones.filter(r => +r.lap_m === m), line = k => rows.map(r => [+r.bias_mrad_s, +r[k]]);
+  xy(el, { title: `Lap of ${m} m`, height: 280, x: { label: 'Gyro bias (mrad/s)', min: 0, max: 18 }, y: { label: 'Laps that end within 1 m (%)', min: 0, max: 105, ticks: [0, 25, 50, 75, 100], tipFmt: v => v + '%' },
+    series: [{ name: 'With the cones at the start', color: 'a', points: line('cones') }, { name: 'Odometry alone', color: 'b', points: line('odometry') }] });
+};
+chart('finish330', finish(330));
+chart('finish500', finish(500));
 
 chart('maps', (el, data) => {
   const lev = 5, mixc = i => `color-mix(in oklab, var(--b), var(--a) ${Math.round(100 * i / (lev - 1))}%)`, at = v => Math.max(0, Math.min(lev - 1, Math.floor((v - 3.25) / .35)));

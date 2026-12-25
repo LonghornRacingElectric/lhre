@@ -49,7 +49,9 @@ def drive(monkeypatch, tmp_path):
                     ['bash', str(SCRIPT), *args], start_new_session=True))
             del speeds[:]
             deadline = time.monotonic() + 30
-            while len(speeds) < 20 and time.monotonic() < deadline:
+            # In DRIVING the car stands still for 3 s first, so with a condition
+            # the count of 20 does not end the wait.
+            while (until or len(speeds) < 20) and time.monotonic() < deadline:
                 path.publish(straight)
                 odom.publish(here)
                 if state:

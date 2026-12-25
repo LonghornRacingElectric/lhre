@@ -8,7 +8,7 @@ find_package(Eigen3 3.4 REQUIRED NO_MODULE)
 foreach(dep geometry_msgs nav_msgs sensor_msgs std_msgs visualization_msgs tf2 tf2_ros)
   find_package(${dep} REQUIRED)
 endforeach()
-lhr_add_core(detector_core SOURCES src/detector.cpp src/ground_plane.cpp
+lhr_add_core(detector_core SOURCES src/detector.cpp src/ground_plane.cpp src/ground_relief.cpp
   LINK Eigen3::Eigen lhr_perception_common::perception_common_core)
 target_compile_options(detector_core PRIVATE -ffp-contract=off)
 lhr_add_shell(detector_shell PLUGIN lhr_lidar_cone_detector::DetectorShell
@@ -25,6 +25,7 @@ if(BUILD_TESTING)
   lhr_add_gtest(test_detector_core SOURCES test/test_detector_core.cpp LINK detector_core)
   lhr_add_gtest(test_map_rules SOURCES test/test_map_rules.cpp LINK detector_core)
   lhr_add_gtest(test_ground_plane SOURCES test/test_ground_plane.cpp LINK detector_core)
+  lhr_add_gtest(test_ground_relief SOURCES test/test_ground_relief.cpp LINK detector_core)
   lhr_add_gtest(test_detector_shell SOURCES test/test_detector_shell.cpp LINK detector_shell)
 endif()
 ament_package()
