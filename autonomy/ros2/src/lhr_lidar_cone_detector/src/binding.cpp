@@ -148,6 +148,10 @@ PYBIND11_MODULE(lhr_lidar_cone_detector_core, module)
         return out;
       })
     .def("__eq__", [](const GroundPlane & a, const GroundPlane & b) { return a == b; });
+  py::class_<detector::ReliefPeak>(module, "ReliefPeak")
+    .def_readonly("height", &detector::ReliefPeak::height)
+    .def_readonly("x", &detector::ReliefPeak::x)
+    .def_readonly("y", &detector::ReliefPeak::y);
   module.def(
     "fit_ground_plane",
     [](
@@ -220,6 +224,7 @@ PYBIND11_MODULE(lhr_lidar_cone_detector_core, module)
         return py::make_tuple(core.last_scan->stamp_ns, core.last_scan->positions);
       })
     .def_readonly("last_ground", &detector::DetectorCore::last_ground)
+    .def_readonly("last_relief", &detector::DetectorCore::last_relief)
     .def_readonly("ground_frames", &detector::DetectorCore::ground_frames)
     .def_readonly("ground_fallbacks", &detector::DetectorCore::ground_fallbacks)
     .def("history_size", &detector::DetectorCore::history_size)

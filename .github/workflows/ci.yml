@@ -60,6 +60,7 @@ jobs:
       sim: ${{ steps.check.outputs.sim }}
       car: ${{ steps.check.outputs.car }}
       autonomy: ${{ steps.check.outputs.autonomy }}
+      ios: ${{ steps.check.outputs.ios }}
       bevo: ${{ steps.check.outputs.bevo }}
       docs: ${{ steps.check.outputs.docs }}
       telemetry: ${{ steps.check.outputs.telemetry }}
@@ -667,6 +668,13 @@ jobs:
           colcon test --packages-skip lhr_sim_bobsim --ctest-args -LE clang_tidy \
             --return-code-on-test-failure --event-handlers console_cohesion+
 
+      # The kinematic demo with its default arguments. No package's tests start it, and
+      # it once left the course in every run without a red job (#231). It takes about
+      # 30 s and ends by itself. It comes after the tests, because it needs the CPU in
+      # real time.
+      - name: Drive one lap of the demo
+        run: ./scripts/run_headless.sh
+
       - name: Test perception benchmark tools
         run: |
           python3 -m pytest -q ../testing/tools/perception_zero_copy/test_benchmark.py \
@@ -889,6 +897,59 @@ jobs:
       - name: Report test results
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         run: colcon test-result --verbose
+
+  # The phone e-stop app, on a Mac: Linux cannot build an iOS app. The screen
+  # tests need the simulator. They are slow and depend on the speed of the Mac,
+  # so phone-estop-screens.yml runs them and they gate no merge. This job only
+  # compiles them.
+  #
+  # xcode-27 is GitHub's standard Mac runner with Xcode 27. It is free for a
+  # public repo. The Xcode version is pinned, because the default one moves
+  # with the image.
+  phone-estop-app:
+    name: Phone e-stop app (iOS)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ios != 'false' }}
+    runs-on: xcode-27
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: autonomy/ios/phone_estop
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v9.0.0
+
+      # The Swift tests also run against the Python reference checker. Without
+      # ESTOP_PYTHON they skip that part and still pass. The versions are the
+      # ones of Ubuntu 24.04, which the car's computer has. The reference shares
+      # its random events with a pytest file, so it also needs pytest.
+      - name: Get Python for the reference checker
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/estop"
+          uv pip install --python "$RUNNER_TEMP/estop/bin/python" cryptography==41.0.7 pytest==7.4.4
+          echo "ESTOP_PYTHON=$RUNNER_TEMP/estop/bin/python" >> "$GITHUB_ENV"
+
+      - name: Test the logic
+        run: swift test --package-path EstopCore
+
+      # The build for a phone has other code than the simulator build, for
+      # example for the key. It needs no signing here.
+      - name: Build for a phone
+        if: ${{ !cancelled() }}
+        run: |
+          xcodebuild build -quiet -project PhoneEstop.xcodeproj -scheme PhoneEstop \
+            -configuration Release -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build the screen tests
+        if: ${{ !cancelled() }}
+        run: |
+          xcodebuild build-for-testing -quiet -project PhoneEstop.xcodeproj -scheme PhoneEstop \
+            -destination 'generic/platform=iOS Simulator'
 
   bevo:
     name: BEVO Pi binaries
@@ -1221,7 +1282,7 @@ jobs:
   # run never publishes or moves the deployment channel.
   publish:
     name: Publish telemetry releases to GHCR
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'workflow_dispatch' && inputs.publish
@@ -1299,7 +1360,7 @@ jobs:
   # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner, publish]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner, publish]
     if: always()
     runs-on: ubuntu-latest
     steps:

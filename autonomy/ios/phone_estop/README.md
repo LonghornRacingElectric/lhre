@@ -18,7 +18,7 @@ not use it as the only way to stop a car. See
 Each of these parts must exist before the app works on Orion.
 [#396](https://github.com/LonghornRacingElectric/lhre/issues/396) has the
 checklist with the current state. In the simulator, `bench_checker.py` or the
-Gazebo launch takes the place of the first four parts. So a run in the simulator says
+Gazebo launch takes the place of the first three parts. So a run in the simulator says
 nothing about them.
 
 | Part | Without it | Team | Issue |
@@ -26,7 +26,6 @@ nothing about them.
 | The checker on BEVO, with the key list and the network access | Nobody listens to the phone | Telemetry | [#659](https://github.com/LonghornRacingElectric/lhre/issues/659) |
 | The hardware timer and the relay | BEVO cannot stop the car | ELC | [#357](https://github.com/LonghornRacingElectric/lhre/issues/357) (requirements), [#660](https://github.com/LonghornRacingElectric/lhre/issues/660) (build) |
 | Messages between BEVO and the Orin | Go does not reach the car. The screen shows `Stop is on` and cannot say more | Autonomy, ELC, telemetry | [#661](https://github.com/LonghornRacingElectric/lhre/issues/661), [#360](https://github.com/LonghornRacingElectric/lhre/issues/360) |
-| The launch file of the car, with `auto_go` off and the safety heartbeat on | The car can start with no Go from the phone | Autonomy | [#652](https://github.com/LonghornRacingElectric/lhre/issues/652) |
 | A link that does not drop | 5G alone stopped the car by mistake in 3 of 3 drives | Autonomy, telemetry | [#662](https://github.com/LonghornRacingElectric/lhre/issues/662) |
 | The age limit `max_age_ms` | It has no default, so the checker does not start | Autonomy | [#200](https://github.com/LonghornRacingElectric/lhre/issues/200) |
 | A reset of the mission without a laptop | After each Stop, a person needs a laptop before the next run | Autonomy | [#653](https://github.com/LonghornRacingElectric/lhre/issues/653), [#661](https://github.com/LonghornRacingElectric/lhre/issues/661) |
@@ -222,8 +221,15 @@ value for the car.
 
 ## Test it
 
-CI does not build this app, because it has no Mac. Run the tests by hand
-before you merge a change.
+The CI job `Phone e-stop app (iOS)` runs the logic tests on a Mac, and builds the
+app for a phone. It runs when a PR changes this folder,
+[`lhr_phone_estop`](../../ros2/src/lhr_phone_estop/README.md) or the list of faults
+in `lhr_safety`. The workflow `Phone e-stop app screens` runs the UI tests in the
+simulator when a PR changes this folder. It does not stop a merge, because a slow Mac
+can make a test fail
+([tools/ci](../../../tools/ci/README.md#the-phone-e-stop-app-job)). So run the UI
+tests on your own Mac before you give a new version to an operator. CI has no real
+iPhone. To run all tests on your Mac:
 
 ```bash
 cd EstopCore

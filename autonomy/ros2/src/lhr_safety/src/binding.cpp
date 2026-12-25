@@ -75,7 +75,7 @@ const std::array<Field<bool>, 5> kBoolFields = {{
   {"monitor_perception", &SafetyConfig::monitor_perception},
   {"require_steer_measurement", &SafetyConfig::require_steer_measurement},
 }};
-const std::array<Field<double>, 22> kDoubleFields = {{
+const std::array<Field<double>, 23> kDoubleFields = {{
   {"wheelbase_m", &SafetyConfig::wheelbase_m},
   {"max_speed_mps", &SafetyConfig::max_speed_mps},
   {"lidar_timeout_s", &SafetyConfig::lidar_timeout_s},
@@ -92,6 +92,7 @@ const std::array<Field<double>, 22> kDoubleFields = {{
   {"max_steer_rate_rad_s", &SafetyConfig::max_steer_rate_rad_s},
   {"max_steer_rad", &SafetyConfig::max_steer_rad},
   {"steer_angle_tol_rad", &SafetyConfig::steer_angle_tol_rad},
+  {"steer_lag_s", &SafetyConfig::steer_lag_s},
   {"steer_angle_window_s", &SafetyConfig::steer_angle_window_s},
   {"steer_angle_timeout_s", &SafetyConfig::steer_angle_timeout_s},
   {"steer_min_speed_mps", &SafetyConfig::steer_min_speed_mps},

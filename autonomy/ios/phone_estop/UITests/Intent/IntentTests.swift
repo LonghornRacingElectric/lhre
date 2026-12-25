@@ -6,10 +6,10 @@ import XCTest
 /// Button, so these tests start the intent like iOS does, without the button.
 /// They have their own target because AppIntentsTesting needs iOS 27.
 final class IntentTests: AppTestCase {
-    override func setUp() async throws {
-        try await super.setUp()
+    override nonisolated func setUpWithError() throws {
+        try super.setUpWithError()
         // An intent that starts the app has only the saved address.
-        enterAddress()
+        MainActor.assumeIsolated { enterAddress() }
     }
 
     func testWithTheAppInFront() async throws {
@@ -45,7 +45,8 @@ final class IntentTests: AppTestCase {
         XCTAssertFalse(isConfirmed)
         bevo.setAnswers(true)
         let state = bevo.change { $0.stopCar(.linkLost); return $0.epoch }
-        sleep(1)
+        let end = Date.now + 10
+        while bevo.change({ $0.epoch }) == state, Date.now < end { sleep(0.05) }
         XCTAssertGreaterThan(bevo.change { $0.epoch }, state, "no STOP after the intent")
     }
 

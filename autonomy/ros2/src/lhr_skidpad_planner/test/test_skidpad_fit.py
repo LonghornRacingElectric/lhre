@@ -17,10 +17,9 @@ def _points(points):
     return np.ascontiguousarray(np.asarray(points, dtype=np.float64).reshape(-1, 2))
 
 
-def fit_layout(points, prior, limits, start=None):
+def fit_layout(points, prior, limits):
     """Fit the layout to any list or array of points."""
-    return lhr_skidpad_planner_core.fit_layout(
-        _points(points), list(prior), limits, None if start is None else list(start))
+    return lhr_skidpad_planner_core.fit_layout(_points(points), list(prior), limits)
 
 
 def layout_residuals(pose, points, assignment):

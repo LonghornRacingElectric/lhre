@@ -131,6 +131,9 @@ SkidpadShell::SkidpadShell(
   subscriptions_.push_back(create_subscription<Odometry>(
     "/lhr/vehicle/odom", 10,
     [this](const Odometry::ConstSharedPtr & message) { on_odometry(message); }));
+  subscriptions_.push_back(create_subscription<std_msgs::msg::String>(
+    "/lhr/mission/status", 10,
+    [this](const std_msgs::msg::String::ConstSharedPtr & status) { on_mission(status); }));
   subscriptions_.push_back(create_subscription<MarkerArray>(
     cone_topic, latched,
     [this](const MarkerArray::ConstSharedPtr & message) { on_cones(message); }));
@@ -167,9 +170,13 @@ void SkidpadShell::on_odometry(const nav_msgs::msg::Odometry::ConstSharedPtr & m
   }
 }
 
+void SkidpadShell::on_mission(const std_msgs::msg::String::ConstSharedPtr & status)
+{
+  core_->mission(status->data);
+}
+
 void SkidpadShell::on_cones(const visualization_msgs::msg::MarkerArray::ConstSharedPtr & message)
 {
-  const bool had_fault = !core_->fault().empty();
   const auto cones = decode_cones(*message, false);
   // Also for a map that gives no new layout. The planner then drives on the last one.
   cone_map_stamp_.publish(*message);
@@ -179,9 +186,6 @@ void SkidpadShell::on_cones(const visualization_msgs::msg::MarkerArray::ConstSha
       layout_map_stamp_ns_ = static_cast<int64_t>(stamp.sec) * 1'000'000'000 + stamp.nanosec;
     }
     publish_layout(*layout);
-  }
-  if (!had_fault && !core_->fault().empty()) {
-    RCLCPP_ERROR(get_logger(), "Skidpad planner fault: %s", core_->fault().c_str());
   }
 }
 

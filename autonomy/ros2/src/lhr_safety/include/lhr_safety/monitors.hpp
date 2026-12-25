@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <limits>
 #include <optional>
 #include <string_view>
@@ -127,8 +128,11 @@ struct SafetyConfig
   // one.
   double max_steer_rate_rad_s = std::numeric_limits<double>::infinity();
   double max_steer_rad = std::numeric_limits<double>::infinity();
-  // About 2 degrees, held for ten 50 Hz samples: a stuck actuator, not
-  // transport delay.
+  // How late the steering motor may follow the command. Its delay on the car is
+  // not known, so each angle that the reference had in this time is right. A
+  // stuck actuator trips this much later. 0 allows no delay.
+  double steer_lag_s = 0.1;
+  // About 2 degrees, held for ten 50 Hz samples: a stuck actuator.
   double steer_angle_tol_rad = 0.035;
   double steer_angle_window_s = 0.2;
   // A measured angle that stops arriving, or never arrives, means the steering
@@ -248,10 +252,16 @@ private:
   std::optional<double> steer_cmd_;
   std::optional<double> mismatch_since_;
   bool steer_fault_ = false;
-  // Measured-angle rule: when the measurement last arrived, and the reference
-  // the actuator should have reached by now.
+  // Measured-angle rule: when the measurement last arrived, and the angles
+  // that an actuator with no delay had. The last one is for now, and the first
+  // one is the newest that is steer_lag_s old or older.
+  struct SteerReference
+  {
+    double time;
+    double angle;
+  };
   std::optional<double> last_steer_measured_;
-  std::optional<double> steer_ref_;
+  std::deque<SteerReference> steer_refs_;
   std::optional<double> angle_mismatch_since_;
   bool angle_fault_ = false;
 };

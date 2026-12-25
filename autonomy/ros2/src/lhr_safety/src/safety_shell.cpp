@@ -135,6 +135,7 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options, rclcpp::Clock::Sha
     .geofence_radius_m = declare_parameter("geofence_radius_m", defaults.geofence_radius_m),
     .max_steer_rate_rad_s = vehicle.max_steer_rate_rad_s,
     .max_steer_rad = vehicle.max_steer_rad,
+    .steer_lag_s = declare_parameter("steer_lag_s", defaults.steer_lag_s),
     .steer_angle_tol_rad = declare_parameter("steer_angle_tol_rad", defaults.steer_angle_tol_rad),
     .steer_angle_window_s =
       declare_parameter("steer_angle_window_s", defaults.steer_angle_window_s),

@@ -69,6 +69,8 @@ class _Node:
             return layout
         if name == 'odom':
             self.core.odom(data, stamp_ns * 1e-9)
+        elif name == 'mission':
+            self.core.mission(data)
         elif name == 'colors':
             self.core.colors(*data)
         else:
@@ -88,6 +90,8 @@ class SkidpadAdapter:
 
     node_name = 'skidpad_planner'
     tick_period_ns = 50_000_000
+    # A bag with no mission manager. The core then keeps its first layout.
+    optional_inputs = ('mission',)
 
     def __init__(self, params):
         defaults = {**PLANNER_DEFAULTS, **TOPIC_DEFAULTS}
@@ -100,12 +104,15 @@ class SkidpadAdapter:
             self.inputs = {'odom': self.inputs['odom'], 'cones_colors': color_topic}
         elif color_topic:
             self.inputs['colors'] = color_topic
+        self.inputs['mission'] = '/lhr/mission/status'
         self.core_params = dict(self.params, nose_m=nose_m(load_vehicle()))
 
     def decode(self, name, msg):
         """Decode one message as the node does. ValueError marks odometry that it ignores."""
         if name == 'odom':
             return _pose(msg)
+        if name == 'mission':
+            return msg.data
         if name == 'colors':
             return _colored_points(msg)
         cones = _points(msg)[0]

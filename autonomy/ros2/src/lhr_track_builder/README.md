@@ -125,7 +125,8 @@ for the stationary run and remaining live-interruption evidence.
   input indices. Dead ends are discarded when other paths can advance. With
   `boundary` pairing, fallback steps compete only at a depth where no retained
   path can take a normal step, and steps past a lone cone only where no
-  retained path can take a fallback step. If none can advance, the best
+  retained path can take a fallback step. Steps to a gate that keeps one cone
+  come last. If none can advance, the best
   current prefix is returned. Otherwise, after `beam_depth` expansions, the
   lowest-cost surviving path is returned without reversing it. Constraints
   also apply to two-point inputs.
@@ -269,9 +270,11 @@ parameter:
 - **A tight hairpin with colors gets a larger turn limit.** On a hairpin with
   a 4.5 m center radius and a gate each 4 m, each gate turns by 51 degrees,
   so the limits above end the path. When no candidate and no fallback
-  qualifies, the chain can take a normal step to a gate that turns by at most
-  60 degrees. The gate must have one blue and one yellow cone, and the step
-  keeps the other limits of a fallback. Two more limits apply:
+  qualifies, the chain can take a step of at most `1.25 * max_step_m` (5 m by
+  default) to a gate that turns by at most 60 degrees. The rules let the cones
+  of one boundary stand 5 m apart. The gate must have one blue and one yellow
+  cone, and the step keeps the other limits of a fallback. Two more limits
+  apply:
   - The gate has two other cones than the current gate. One wrong color makes
     a pair from a cone of the current gate and the next cone on the same
     boundary. Without this limit, the path left the course on 14 of 1600 maps
@@ -309,7 +312,7 @@ parameter:
   | One cone missing | correct | 44 | 8 | 15 | 1 |
   | One wrong color | others correct | 35 | 5 | 202 | 0 |
 
-  The price is a limit on the tightest hairpins with correct colors. Before,
+  The price was a limit on the tightest hairpins with correct colors. Before,
   the path could start and turn on the diagonal pairs of a blue and a yellow
   cone. The same car drove clean colored hairpins, 20 runs for each radius
   and gate spacing, and lapped this many:
@@ -318,6 +321,40 @@ parameter:
   | --- | --- | ---: | ---: |
   | 4.5 m | 2 m, 3 m, 3.5 m and 4 m | 20, 20, 20, 20 | 20, 20, 20, 20 |
   | 4 m | 2 m, 3 m, 3.5 m and 4 m | 20, 15, 19, 13 | 20, 20, 9, 5 |
+- **The next gate can keep one cone of the current gate.** Cones 4 to 5 m
+  apart are often not side by side, and the pair between two of them then
+  leans by more than 30 degrees. The same occurs in a hairpin with no colors.
+  Before, the path ended there, and the car stopped on a straight or in the
+  turn ([#669](https://github.com/LonghornRacingElectric/lhre/issues/669)).
+  So when no step above qualifies, the chain can take a step to a pair with
+  one cone of the current gate and one new cone. These limits apply with and
+  without colors:
+  - The step is at most `max_step_m` long and stays in the sector.
+  - The pair leans at most 50 degrees from the direction halfway between the
+    current heading and the step.
+  - The lane is at least `track_width - track_width_tolerance / 2` wide (3 m by
+    default). The width is the distance from the cone that stays to the line
+    through the two other cones. Three cones on one boundary give a narrow
+    lane.
+  - The step does not cross a pair against its colors.
+- **A short path tries again.** The large orange cones of the start gate stand
+  outside the lane. The pair of one of them and a lane cone on the same side
+  can face the path. Before, the chain went to that pair, and the path ended
+  there or left the lane. Colors do not prevent this, because an orange cone
+  can arrive with no color or with a wrong one. So when the path of constrained
+  greedy ends before 15 m, the chain tries the steps that it did not take. It
+  starts with the last gate of the path, so that the path changes as late as
+  possible. It takes the first path that is at least 2 m longer. Three limits
+  apply:
+  - A step of the other path is at most `1.25 * max_step_m` long. Only a later
+    step past a lone cone can be longer.
+  - Its first step turns less than two times the sharpest turn of the short
+    path. A path that ends without a turn is at the end of the mapped lane.
+    There, another step can lead to a different part of the course.
+  - The chain tries at most 50 steps, which limits the time of a tick.
+
+  Beam search does not try again. It keeps `beam_width` paths, and that does
+  not prevent each wrong pair at a start gate.
 - **Long steps are split.** `pure_pursuit` aims at path vertices and
   estimates curvature from the vertices `curvature_window` (5) indices either
   side, as tuned on generated courses with midpoints about 1 m apart. On FSG,
@@ -333,8 +370,10 @@ parameter:
   point after more than `4 * max_step_m` of travel.
 
 The constants are `kMaxPairLeanDeg`, `kMaxPairTurnDeg`, `kMaxBridgeTurnDeg`,
-`kMaxTightTurnDeg`, `kFallbackFactor`, `kLoneConeStepFactor`,
-`kMaxLoneConeTurnDeg`, `kMaxPublishedSpacingM` and `kLoopArcFactor` in
+`kMaxTightTurnDeg`, `kFallbackFactor`, `kMaxAdjacentLeanDeg`,
+`kConeSpacingFactor`, `kShortPathM`, `kMinLongerM`, `kMaxRetryTurnFactor`,
+`kMaxRetries`, `kLoneConeStepFactor`, `kMaxLoneConeTurnDeg`,
+`kMaxPublishedSpacingM` and `kLoopArcFactor` in
 [`track_builder.cpp`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_track_builder/src/track_builder.cpp).
 They are not parameters: a course that needs its own planner setting is a
 stack gap. Tests in `test_chaining.py` pin a sparse uncolored corridor, a
@@ -342,8 +381,9 @@ colored one, a sparse arc under five labelings, a boundary pair next to the
 car or beside the current gate, the start bound, the last gate that the car
 passed, wide gates and their width bound, the fallback order in both
 chainers, one wrong color, one missing cone and one missing gate, each
-limit of the step past a lone cone and of the step in a tight hairpin, the
-travel direction, the far leg of a hairpin, the step split and the end
+limit of the step past a lone cone, of the step in a tight hairpin, of the
+step to a gate that keeps one cone and of the second try, 900 layouts of a
+start gate, the travel direction, the far leg of a hairpin, the step split and the end
 before a lap, including its radius.
 
 The facing test is a heuristic. An offline replay drives the reference line

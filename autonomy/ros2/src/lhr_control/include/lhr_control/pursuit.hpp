@@ -140,6 +140,8 @@ public:
 
 private:
   PursuitCommand stop() noexcept;
+  // A stop because there is no path to drive now. It keeps resume_speed_.
+  PursuitCommand stop_without_path() noexcept;
   // True in DRIVING until the car has stood still for the first 3 s.
   bool start_hold(std::int64_t stamp_ns) noexcept;
   // The adaptive lookahead distance with the car near path_[closest].
@@ -188,6 +190,10 @@ private:
   // The speed that the car can still have from the commands so far, if it slows
   // with max_decel. After a stop the command is 0, but the car still rolls.
   double rolling_speed_ = 0.0;
+  // In a gap in the path, this is the last command before the gap, less what
+  // max_decel takes away in the gap. If there is no gap, or if the mission stops
+  // the car, it is 0.
+  double resume_speed_ = 0.0;
   double last_steering_ = 0.0;
   // No status at all means no mission manager: run freely.
   bool have_status_ = false;

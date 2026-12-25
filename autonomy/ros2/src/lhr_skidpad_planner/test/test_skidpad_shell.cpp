@@ -90,7 +90,8 @@ TEST_F(SkidpadShellTest, DeclaresItsParametersWithTheirTypesAndDefaults)
   EXPECT_EQ(own_parameters(shell), expected.size() + 5);
   EXPECT_EQ(
     shell.subscribed_topics(),
-    (std::vector<std::string>{"/lhr/vehicle/odom", "/lhr/sensor/cones_detected"}));
+    (std::vector<std::string>{
+      "/lhr/vehicle/odom", "/lhr/mission/status", "/lhr/sensor/cones_detected"}));
 }
 
 TEST_F(SkidpadShellTest, UsesTopicAndLimitOverrides)
@@ -106,7 +107,7 @@ TEST_F(SkidpadShellTest, UsesTopicAndLimitOverrides)
   EXPECT_DOUBLE_EQ(shell.get_parameter("route_ahead_m").as_double(), 7.0);
   EXPECT_EQ(
     shell.subscribed_topics(),
-    (std::vector<std::string>{"/lhr/vehicle/odom", "/cones", "/colors"}));
+    (std::vector<std::string>{"/lhr/vehicle/odom", "/lhr/mission/status", "/cones", "/colors"}));
 }
 
 TEST_F(SkidpadShellTest, RejectsInvalidLimitOverrides)
@@ -727,6 +728,7 @@ public:
     odom = peer_->create_publisher<nav_msgs::msg::Odometry>(topic("/lhr/vehicle/odom"), 10);
     cones = peer_->create_publisher<MarkerArray>(topic("/lhr/sensor/cones_detected"), latched);
     colors = peer_->create_publisher<MarkerArray>(topic("/lhr/perception/cones_fused"), latched);
+    mission = peer_->create_publisher<std_msgs::msg::String>(topic("/lhr/mission/status"), 10);
     clock_ = peer_->create_publisher<Clock>(topic("/clock"), rclcpp::ClockQoS());
     path_sub_ = peer_->create_subscription<nav_msgs::msg::Path>(
       topic("/lhr/track/centerline"), 10,
@@ -804,7 +806,8 @@ public:
     for (const char * name :
          {"/clock", "/lhr/vehicle/odom", "/lhr/sensor/cones_detected",
           "/lhr/perception/cones_fused", "/lhr/track/centerline", "/lhr/skidpad/status",
-          "/lhr/skidpad/layout", "/lhr/skidpad/layout_markers", "/lhr/mission/emergency"}) {
+          "/lhr/skidpad/layout", "/lhr/skidpad/layout_markers", "/lhr/mission/emergency",
+          "/lhr/mission/status"}) {
       args.insert(args.end(), {"-r", std::string(name) + ":=" + topic(name)});
     }
     result.arguments(args);
@@ -814,6 +817,7 @@ public:
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom;
   rclcpp::Publisher<MarkerArray>::SharedPtr cones;
   rclcpp::Publisher<MarkerArray>::SharedPtr colors;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr mission;
   std::vector<geometry_msgs::msg::PoseStamped> layouts;
   std::vector<MarkerArray> layout_markers;
   std::vector<bool> emergencies;
@@ -1002,6 +1006,34 @@ TEST_F(SkidpadShellTest, WrongColorsOldOdometryAndAFaultEmptyThePath)
     EXPECT_TRUE(io.tick().poses.empty());
   }
   EXPECT_EQ(io.emergencies, (std::vector<bool>{true, true, true}));
+}
+
+TEST_F(SkidpadShellTest, TheStepOfTheMissionToOffStartsAgain)
+{
+  SkidpadShellIo io(figure_eight());
+  const auto send_state = [&io](const char * state) {
+    io.send(*io.mission, std_msgs::msg::String().set__data(state));
+  };
+  const auto stage = [&io] {
+    io.tick();  // Before the first tick there is no clock, and the odometry would be old.
+    io.send(*io.odom, odometry(to_map(route_at(0.0))));
+    for (int i = 0; i < 3; ++i) {
+      EXPECT_TRUE(io.tick().poses.empty()) << i;
+      io.send(*io.cones, figure_eight());
+    }
+    EXPECT_FALSE(io.tick().poses.empty());
+  };
+  send_state("OFF");
+  stage();
+  send_state("DRIVING");
+  io.send(*io.odom, odometry(to_map({2.0, -16.5, kNorth})));
+  EXPECT_TRUE(io.tick().poses.empty());
+  send_state("EMERGENCY");
+  EXPECT_TRUE(io.tick().poses.empty());
+  EXPECT_EQ(io.emergencies, (std::vector<bool>{true, true}));
+  send_state("OFF");
+  stage();
+  EXPECT_EQ(io.emergencies.size(), 2U);
 }
 
 // A best-effort or volatile subscription can miss the last map of a node that started first.
