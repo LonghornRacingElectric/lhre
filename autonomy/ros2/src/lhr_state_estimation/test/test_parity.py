@@ -7,6 +7,7 @@ from lhr_cpp import bags, parity
 from lhr_state_estimation.parity import EkfAdapter
 from lhr_state_estimation_core import (
     EkfConfig, EkfCore, IDX_V, IDX_X, IDX_Y, IDX_YAW, IDX_YAW_RATE)
+from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry
 import numpy as np
 import pytest
@@ -36,6 +37,7 @@ def _pose(x):
 
 def _imu():
     msg = Imu()
+    msg.header.frame_id = 'base_link'
     msg.linear_acceleration.x = 0.5
     msg.angular_velocity.z = 0.2
     return msg
@@ -71,12 +73,37 @@ def test_parity_on_a_bag_waits_for_the_seed(tmp_path):
     assert (run.messages, run.ticks, len(outputs), run.skipped) == (5, 3, 2, 0)
 
 
-def test_bag_adapter_rejects_a_wheel_message_without_all_velocities():
+@pytest.mark.parametrize('message', [
+    JointState(name=['rr', 'rl'], velocity=[5.0]),
+    JointState(name=['rr', 'fl'], velocity=[5.0, 5.0]),
+    JointState(name=['rr', 'rl'], velocity=[5.0, math.nan]),
+])
+def test_bag_adapter_rejects_a_wheel_message_that_the_node_drops(message):
     """Reject a truncated recording before it reaches the core."""
     adapter = EkfAdapter({})
-    message = JointState(name=['rr', 'rl'], velocity=[5.0])
-    with pytest.raises(ValueError, match=r"wheel joint 'rl' has no velocity"):
+    with pytest.raises(ValueError, match=r"no finite velocity for each of \['rl', 'rr'\]"):
         adapter.decode('wheel', message)
+
+
+def test_bag_adapter_decodes_the_imu_as_the_node_does():
+    """Turn the IMU in the LiDAR with its mount, and reject what the node drops."""
+    adapter = EkfAdapter({})
+    imu = _imu()
+    assert adapter.decode('imu', imu) == (0.5, 0.2)
+    # The z axis of the sensor in the axes of the car, for a yaw rate of 0.2.
+    roll, pitch, _ = load_vehicle().lidar_rpy_rad
+    imu.header.frame_id = 'livox_frame'
+    imu.angular_velocity.x = -0.2 * math.sin(pitch)
+    imu.angular_velocity.y = 0.2 * math.cos(pitch) * math.sin(roll)
+    imu.angular_velocity.z = 0.2 * math.cos(pitch) * math.cos(roll)
+    assert adapter.decode('imu', imu)[1] == pytest.approx(0.2)
+    imu.linear_acceleration.y = math.nan
+    with pytest.raises(ValueError, match='livox_frame'):
+        adapter.decode('imu', imu)
+    with pytest.raises(ValueError, match='imu_link'):
+        unknown = _imu()
+        unknown.header.frame_id = 'imu_link'
+        adapter.decode('imu', unknown)
 
 
 def _drive_core(**changes):

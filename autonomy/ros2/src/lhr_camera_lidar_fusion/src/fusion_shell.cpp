@@ -133,8 +133,9 @@ visualization_msgs::msg::MarkerArray to_message(
   return output;
 }
 
-FusionShell::FusionShell(const rclcpp::NodeOptions & options)
+FusionShell::FusionShell(const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock)
 : rclcpp::Node("camera_lidar_fusion", options),
+  clock_(*this, std::move(steady_clock)),
   core_(declare_config(*this), get_clock()->now().nanoseconds()),
   tf_buffer_(std::make_unique<tf2_ros::Buffer>(get_clock(), tf2::durationFromSec(2.0))),
   tf_listener_(std::make_unique<tf2_ros::TransformListener>(*tf_buffer_, this, false))
@@ -158,11 +159,13 @@ FusionShell::FusionShell(const rclcpp::NodeOptions & options)
   if (!std::isfinite(period_ns) || period_ns >= 0x1p63) {
     throw std::invalid_argument("process_hz must produce a finite timer period below 2^63 ns");
   }
-  timer_ = create_timer(
+  timer_ = clock_.create_timer(
     std::chrono::nanoseconds(static_cast<std::int64_t>(period_ns)), [this]() { process(); });
 }
 
-std::int64_t FusionShell::now_ns() { return get_clock()->now().nanoseconds(); }
+// The core compares this with the stamps of the map and the images, so it is the stamps' clock.
+// The core starts again when it goes back.
+std::int64_t FusionShell::now_ns() { return clock_.now().stamp.nanoseconds(); }
 
 void FusionShell::on_map(visualization_msgs::msg::MarkerArray::ConstSharedPtr msg)
 {
@@ -177,14 +180,35 @@ void FusionShell::on_map(visualization_msgs::msg::MarkerArray::ConstSharedPtr ms
   apply(outputs, now);
 }
 
+// The core keeps the newest stamp and drops what is older, so one stamp in the future would drop
+// every good image until the clock reaches it (#611).
+bool FusionShell::ahead_of_clock(const std_msgs::msg::Header & header, std::int64_t now)
+{
+  const auto lead = stamp_ns(header) - now;
+  // Simulated time is 0 until the first /clock message. Then a stamp has nothing to compare with.
+  if (now == 0 || lead <= kMaxCameraLeadNs) {
+    return false;
+  }
+  RCLCPP_WARN_THROTTLE(
+    get_logger(), log_clock_, 5000,
+    "Dropped a camera message with a stamp %.3f s ahead of the clock.",
+    static_cast<double>(lead) * 1e-9);
+  return true;
+}
+
 void FusionShell::on_image(const sensor_msgs::msg::Image::ConstSharedPtr & msg)
 {
-  apply(core_.on_image(camera_image(msg)), now_ns());
+  const auto now = now_ns();
+  if (!ahead_of_clock(msg->header, now)) {
+    apply(core_.on_image(camera_image(msg)), now);
+  }
 }
 
 void FusionShell::on_info(const sensor_msgs::msg::CameraInfo & msg)
 {
-  core_.on_info(camera_info(msg));
+  if (!ahead_of_clock(msg.header, now_ns())) {
+    core_.on_info(camera_info(msg));
+  }
 }
 
 void FusionShell::process()

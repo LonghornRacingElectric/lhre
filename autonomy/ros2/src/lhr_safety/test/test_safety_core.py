@@ -233,6 +233,16 @@ def test_the_counter_counts_heartbeats():
     assert core.latch.counter == 4
 
 
+def test_a_step_of_the_stamp_clock_trips():
+    core = _core()
+    _step(core, 0.05, 'DRIVING')
+    assert core.tick(0.1, stamp=1000.1).live == Fault.CLOCK_STEP
+    # One clock for both cannot step against itself.
+    core = _core()
+    _step(core, 0.05, 'DRIVING')
+    assert core.tick(0.1).live == Fault.NONE
+
+
 def test_status_fields_when_healthy():
     core = _core()
     level, message, values = status_fields(_step(core, 0.05, 'READY'))

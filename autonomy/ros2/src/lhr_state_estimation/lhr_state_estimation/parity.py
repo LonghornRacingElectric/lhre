@@ -3,7 +3,8 @@
 import math
 
 from lhr_state_estimation_core import (
-    EkfConfig, EkfCore, IDX_V, IDX_X, IDX_Y, IDX_YAW, IDX_YAW_RATE)
+    EkfConfig, EkfCore, IDX_V, IDX_X, IDX_Y, IDX_YAW, IDX_YAW_RATE, imu_sample, MAX_INTERVAL_S,
+    rear_wheel_rates)
 from lhr_vehicle import load_vehicle
 
 
@@ -71,6 +72,7 @@ class EkfAdapter:
     node_name = 'ekf_node'
 
     def __init__(self, params):
+        vehicle = load_vehicle()
         init_pose_topic = params.get('init_pose_topic', '/lhr/vehicle/odom_truth')
         self.inputs = {
             'imu': params.get('imu_topic', '/lhr/imu/data'),
@@ -83,12 +85,14 @@ class EkfAdapter:
             'sigma_yaw_accel': params.get('sigma_yaw_accel', 1.0),
             'speed_variance': params.get('speed_variance', 0.01),
             'yaw_rate_variance': params.get('yaw_rate_variance', 0.0004),
-            'wheel_radius': params.get('wheel_radius', load_vehicle().wheel_radius_m),
+            'wheel_radius': params.get('wheel_radius', vehicle.wheel_radius_m),
             'init_x': params.get('init_x', 0.0),
             'init_y': params.get('init_y', 0.0),
             'init_yaw': params.get('init_yaw', 0.0),
             'await_initial_pose': bool(init_pose_topic),
+            'max_interval_s': MAX_INTERVAL_S,
         }
+        self._lidar_rpy_rad = vehicle.lidar_rpy_rad
         self._rear_names = params.get('rear_wheel_names', ['rl', 'rr'])
         hz = params.get('publish_hz', 50.0)
         if not math.isfinite(hz) or hz <= 0.0:
@@ -101,24 +105,27 @@ class EkfAdapter:
         self._publish_tf = params.get('publish_tf', True)
 
     def decode(self, name, msg):
-        """Decode the fields the estimator uses from one bag message."""
+        """
+        Decode the fields the estimator uses from one bag message.
+
+        Raises ValueError for a sensor message that the node drops.
+        """
         if name == 'init_pose':
             pose = msg.pose.pose
             return (pose.position.x, pose.position.y, quat_to_yaw(pose.orientation))
         if name == 'imu':
-            return (msg.linear_acceleration.x, msg.angular_velocity.z)
+            accel, gyro = msg.linear_acceleration, msg.angular_velocity
+            frame = msg.header.frame_id
+            sample = imu_sample(frame, (accel.x, accel.y, accel.z), (gyro.x, gyro.y, gyro.z),
+                                self._lidar_rpy_rad)
+            if sample is None:
+                raise ValueError(f'IMU frame {frame!r} is not known or a value is not finite')
+            return (sample.accel_x, sample.yaw_rate)
         if name == 'wheel':
-            if len(self._rear_names) < 2:
-                raise ValueError('rear_wheel_names must contain at least two names')
-            speeds = []
-            for rear_name in self._rear_names:
-                if rear_name not in msg.name:
-                    raise ValueError(f'wheel joint {rear_name!r} is absent')
-                index = msg.name.index(rear_name)
-                if index >= len(msg.velocity):
-                    raise ValueError(f'wheel joint {rear_name!r} has no velocity')
-                speeds.append(msg.velocity[index])
-            return (speeds[0], speeds[1])
+            rates = rear_wheel_rates(msg.name, msg.velocity, self._rear_names)
+            if rates is None:
+                raise ValueError(f'no finite velocity for each of {self._rear_names}')
+            return tuple(rates)
         raise ValueError(f'unknown input {name!r}')
 
     def core(self):

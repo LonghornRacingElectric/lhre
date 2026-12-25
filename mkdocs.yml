@@ -60,6 +60,7 @@ nav:
   - Autonomy:
       - Overview: autonomy/README.md
       - Getting Started: autonomy/ros2/GETTING-STARTED.md
+      - Website: autonomy/website/README.md
       - ROS 2 Workspace: autonomy/ros2/README.md
       - Foxglove Layout: autonomy/ros2/foxglove/README.md
       - "Skill: Expose a Launch Parameter": autonomy/docs/skills/expose-launch-parameter/SKILL.md
@@ -247,6 +248,7 @@ plugins:
         - "external/**" # third-party staging
         - "patches/**"
         - "**/node_modules/**" # npm deps of viewer_tool and the autonomy UI, when installed locally
+        - "autonomy/website/dist/**" # built website
         - "autonomy/ros2/build/**" # colcon outputs on dev machines
         - "autonomy/ros2/install/**"
         - "autonomy/ros2/log/**"

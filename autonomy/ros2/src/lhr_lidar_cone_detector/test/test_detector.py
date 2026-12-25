@@ -11,12 +11,13 @@ import pytest
 from scipy.spatial.transform import Rotation
 from sensor_msgs.msg import PointField
 from sensor_msgs_py import point_cloud2
-from std_msgs.msg import Header
+from std_msgs.msg import Header, String
 
 
 @pytest.fixture
 def detector():
-    return DetectorReplay({'min_cluster_points': 1})
+    # The subject of these tests is one scan, so the map takes its cones at once.
+    return DetectorReplay({'min_cluster_points': 1, 'min_cone_sightings': 1})
 
 
 def mount_transform(stamp=10, angles=(0.15, 0.3, -0.2)):
@@ -41,6 +42,8 @@ def odometry(stamp=10, x=3.0, y=-2.0, yaw=0.7):
     msg.pose.pose.position.y = y
     q = Rotation.from_euler('z', yaw).as_quat()
     msg.pose.pose.orientation.z, msg.pose.pose.orientation.w = float(q[2]), float(q[3])
+    # These explain every step between the poses of the tests, so none is a jump.
+    msg.twist.twist.linear.x, msg.twist.twist.angular.z = 300., 4.
     return msg
 
 
@@ -86,6 +89,43 @@ def test_delayed_cloud_uses_old_pose_and_old_mount(detector):
     detector.process()
     expected = Rotation.from_euler('z', 0.7).apply([7., 2., 0.25])[:2] + [3., -2.]
     assert detector.core.cone_map[0][:2] == pytest.approx(expected, abs=1e-5)
+
+
+def test_a_jump_of_the_odometry_clears_the_map_the_queue_and_the_poses(detector):
+    mount = mount_transform(angles=(0., 0., 0.))
+    detector.tf_buffer.set_transform_static(mount, 'test')
+    assert not detector.on_odom(odometry())
+    detector.on_cloud(cloud_in_sensor([[7., 2., 0.25]], mount))
+    detector.process()
+    assert len(detector.core.cone_map) == 1
+    # This scan waits for its pose, and the EKF starts again at its origin.
+    detector.on_cloud(cloud_in_sensor([[7., 2., 0.25]], mount, stamp=11))
+    restarted = odometry(stamp=12, x=0., y=0., yaw=0.)
+    still = odometry(stamp=10)
+    still.twist = restarted.twist = Odometry().twist
+    detector.on_odom(still)
+    assert detector.on_odom(restarted)
+    assert not detector.core.cone_map
+    assert not detector.pending
+    # Without the clear, tf2 would find a pose at 11 s between the two origins.
+    detector.on_cloud(cloud_in_sensor([[7., 2., 0.25]], mount, stamp=11))
+    assert not detector.process()
+    detector.on_cloud(cloud_in_sensor([[7., 2., 0.25]], mount, stamp=12))
+    assert detector.process()
+    assert detector.core.cone_map[0][:2] == pytest.approx([7., 2.], abs=1e-5)
+
+
+def test_a_mission_reset_clears_the_map(detector):
+    mount = mount_transform(angles=(0., 0., 0.))
+    detector.tf_buffer.set_transform_static(mount, 'test')
+    detector.on_odom(odometry())
+    detector.on_cloud(cloud_in_sensor([[7., 2., 0.25]], mount))
+    detector.process()
+    for state in ('OFF', 'READY', 'DRIVING', 'EMERGENCY'):
+        assert not detector.on_mission(String(data=state))
+    assert len(detector.core.cone_map) == 1
+    assert detector.on_mission(String(data='OFF'))
+    assert not detector.core.cone_map
 
 
 def pending(detector):

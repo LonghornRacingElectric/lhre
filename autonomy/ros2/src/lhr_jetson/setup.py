@@ -15,6 +15,10 @@ setup(
         ('share/' + package_name, ['package.xml']),
         (os.path.join('share', package_name, 'systemd'),
             glob('systemd/*.service')),
+        (os.path.join('share', package_name, 'config'),
+            glob('config/*.env')),
+        (os.path.join('share', package_name, 'launch'),
+            glob('launch/*.launch.py')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -26,7 +30,8 @@ setup(
     maintainer='gray',
     maintainer_email='gray@todo.todo',
     description='Tools for the Jetson car computer: jetperf pins its clocks '
-                'only while a run or a mission needs them.',
+                'only while a run or a mission needs them, and car_base keeps '
+                'other computers out of its ROS network.',
     license='MIT',
     tests_require=['pytest'],
 )

@@ -3,10 +3,12 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <lhr_state_estimation/inputs.hpp>
 #include <lhr_vehicle/vehicle.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <visualization_msgs/msg/marker.hpp>
 
 namespace lhr_safety
@@ -47,7 +49,8 @@ diagnostic_msgs::msg::DiagnosticStatus status_message(const Tick & tick)
   return status;
 }
 
-SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("safety_node", options)
+SafetyShell::SafetyShell(const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock)
+: rclcpp::Node("safety_node", options), clock_(*this, std::move(steady_clock))
 {
   const lhr_vehicle::Vehicle vehicle = lhr_vehicle::load_vehicle();
   // Threshold defaults come from the core's struct, so the two can't drift.
@@ -65,6 +68,8 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("sa
   const auto imu_topic = declare_parameter("imu_topic", std::string("/lhr/imu/data"));
   const auto wheel_topic =
     declare_parameter("wheel_topic", std::string("/lhr/sensor/wheel_speeds"));
+  rear_wheel_names_ = declare_parameter("rear_wheel_names", std::vector<std::string>{"rl", "rr"});
+  lidar_rpy_rad_ = vehicle.lidar_rpy_rad;
   // Members in declaration order, which is also the order these run in.
   config_ = SafetyConfig{
     .wheelbase_m = vehicle.wheelbase_m,
@@ -138,7 +143,6 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("sa
       imu_topic, 10, [this](const sensor_msgs::msg::Imu & imu) { on_imu(imu); }));
   }
   if (config_.monitor_wheels) {
-    // Only arrival matters, like the cloud.
     subscriptions_.push_back(create_subscription<sensor_msgs::msg::JointState>(
       wheel_topic, 10,
       [this](const sensor_msgs::msg::JointState::ConstSharedPtr & wheels) { on_wheels(wheels); }));
@@ -147,19 +151,19 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("sa
     "/lhr/vehicle/odom", 10, [this](const nav_msgs::msg::Odometry & odom) { on_odom(odom); }));
   subscriptions_.push_back(create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
     "/lhr/vehicle/cmd", 10,
-    [this](const ackermann_msgs::msg::AckermannDriveStamped & cmd) { on_command(cmd); }));
+    [this](const ackermann_msgs::msg::AckermannDriveStamped & cmd) { on_command(cmd); },
+    publisher_watch_.watch("/lhr/vehicle/cmd")));
   subscriptions_.push_back(create_subscription<sensor_msgs::msg::JointState>(
     steering_topic, 10,
     [this](const sensor_msgs::msg::JointState & steering) { on_steering(steering); }));
   subscriptions_.push_back(create_subscription<std_msgs::msg::String>(
-    "/lhr/mission/status", 10,
-    [this](const std_msgs::msg::String & status) { on_status(status); }));
+    "/lhr/mission/status", 10, [this](const std_msgs::msg::String & status) { on_status(status); },
+    publisher_watch_.watch("/lhr/mission/status")));
   subscriptions_.push_back(create_subscription<std_msgs::msg::Bool>(
     "/lhr/mission/reset", 10, [this](const std_msgs::msg::Bool & reset) { on_reset(reset); }));
 
-  // On the node's clock, which is sim time under use_sim_time.
   const auto period = std::chrono::nanoseconds(static_cast<std::int64_t>(period_ns));
-  timer_ = create_timer(period, [this]() { tick(); });
+  timer_ = clock_.create_timer(period, [this]() { tick(); });
 
   const auto on = [](bool check) { return check ? "on" : "off"; };
   RCLCPP_INFO(
@@ -179,7 +183,7 @@ std::vector<std::string> SafetyShell::subscribed_topics() const
   return topics;
 }
 
-double SafetyShell::now_s() { return static_cast<double>(get_clock()->now().nanoseconds()) * 1e-9; }
+double SafetyShell::now_s() const { return clock_.now().elapsed_s(); }
 
 void SafetyShell::on_lidar(const sensor_msgs::msg::PointCloud2::ConstSharedPtr & /*cloud*/)
 {
@@ -193,12 +197,22 @@ void SafetyShell::on_cones(const visualization_msgs::msg::MarkerArray & map)
 
 void SafetyShell::on_imu(const sensor_msgs::msg::Imu & imu)
 {
-  core_->monitor().on_imu(now_s(), imu.angular_velocity.z);
+  // A message that the EKF drops is no input to it, so it does not count as
+  // fresh here either. The same holds for the wheels.
+  const auto & accel = imu.linear_acceleration;
+  const auto & gyro = imu.angular_velocity;
+  const auto sample = lhr_state_estimation::imu_sample(
+    imu.header.frame_id, {accel.x, accel.y, accel.z}, {gyro.x, gyro.y, gyro.z}, lidar_rpy_rad_);
+  if (sample) {
+    core_->monitor().on_imu(now_s(), sample->yaw_rate);
+  }
 }
 
-void SafetyShell::on_wheels(const sensor_msgs::msg::JointState::ConstSharedPtr & /*wheels*/)
+void SafetyShell::on_wheels(const sensor_msgs::msg::JointState::ConstSharedPtr & wheels)
 {
-  core_->monitor().on_wheels(now_s());
+  if (lhr_state_estimation::rear_wheel_rates(wheels->name, wheels->velocity, rear_wheel_names_)) {
+    core_->monitor().on_wheels(now_s());
+  }
 }
 
 void SafetyShell::on_command(const ackermann_msgs::msg::AckermannDriveStamped & cmd)
@@ -237,7 +251,8 @@ void SafetyShell::on_reset(const std_msgs::msg::Bool & reset)
 
 Tick SafetyShell::tick()
 {
-  Tick tick = core_->tick(now_s());
+  const auto now = clock_.now();
+  Tick tick = core_->tick(now.elapsed_s(), static_cast<double>(now.stamp.nanoseconds()) * 1e-9);
   if (tick.decision.newly_tripped) {
     RCLCPP_ERROR(
       get_logger(), "Safety trip: %s in %s", std::string(fault_name(tick.live)).c_str(),

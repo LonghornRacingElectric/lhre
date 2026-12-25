@@ -175,7 +175,8 @@ def finish_and_stop(topics, event):
         result['finish_gap_m'] = path_between(odom, finish, result['mission_finish_s'])
     done = next((t for t, s in status if s == 'FINISHED'), None)
     if done is not None:
-        # The rules give 30 s from the line to the finished state.
+        # The rules give 30 s from the stop to the finished state (DD.2.1.3.c).
+        # This time starts at the line, so it is the longer one.
         result['finished_after_s'] = done - finish
     after = [o for o in odom if o[0] >= finish]
     stop = next((o for o in after if o[3] < STOPPED), None)

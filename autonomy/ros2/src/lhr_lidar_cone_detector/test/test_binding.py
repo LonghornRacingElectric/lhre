@@ -24,6 +24,7 @@ def test_car_box_covers_the_car_with_margins(vehicle):
 def test_process_updates_map_with_transforms_and_preserves_scan_state():
     config = core.DetectorConfig()
     config.min_cluster_points = 1
+    config.min_cone_sightings = 1
     config.classify_sides = False
     detector = core.DetectorCore(config)
     sensor, vehicle = np.eye(4), np.eye(4)
@@ -31,6 +32,7 @@ def test_process_updates_map_with_transforms_and_preserves_scan_state():
     points = np.array([[4., 2., .25]], dtype=np.float32)
     assert detector.process(points, 10**9, sensor, vehicle) == 1
     assert detector.cone_map == [[5., 5., 1.]]
+    assert detector.cone_ids == [0]
     assert detector.cone_sides == [0]
     assert detector.last_scan_ns == 10**9
     assert detector.history_size() == 1

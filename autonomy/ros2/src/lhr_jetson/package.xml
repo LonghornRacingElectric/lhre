@@ -3,9 +3,15 @@
 <package format="3">
   <name>lhr_jetson</name>
   <version>0.0.0</version>
-  <description>Tools for the Jetson car computer: jetperf pins its clocks only while a run or a mission needs them.</description>
+  <description>Tools for the Jetson car computer: jetperf pins its clocks only while a run or a mission needs them, and car_base keeps other computers out of its ROS network.</description>
   <maintainer email="gray@todo.todo">gray</maintainer>
   <license>MIT</license>
+
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>foxglove_bridge</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ros2launch</exec_depend>
 
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>

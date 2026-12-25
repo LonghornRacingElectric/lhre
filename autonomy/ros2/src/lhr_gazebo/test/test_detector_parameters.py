@@ -34,7 +34,8 @@ def test_gazebo_detector_defaults_and_overrides(perception, override, monkeypatc
     context.launch_configurations.update(perception=perception)
     expected = {
         'ground_z_min': 0.15, 'ground_z_max': 1.05, 'min_cluster_points': 1,
-        'dedup_radius': 1.5, 'max_cluster_points': 50, 'stack_window_sec': 0.0,
+        'dedup_radius': 1.5, 'min_cone_sightings': 2, 'max_empty_scans': 10,
+        'max_cluster_points': 50, 'stack_window_sec': 0.0,
         'stack_max_frames': 10, 'transform_wait_sec': 0.5,
         'sensor_transform_source': 'vehicle_config', 'height_filter_frame': 'base_link',
         'ground_model': 'plane',
@@ -42,7 +43,8 @@ def test_gazebo_detector_defaults_and_overrides(perception, override, monkeypatc
     if override:
         expected.update(
             ground_z_min=-0.4, ground_z_max=0.5, min_cluster_points=2,
-            dedup_radius=0.8, max_cluster_points=100, stack_window_sec=0.2,
+            dedup_radius=0.8, min_cone_sightings=3, max_empty_scans=25,
+            max_cluster_points=100, stack_window_sec=0.2,
             stack_max_frames=5, transform_wait_sec=1.0,
             # A sensor-frame cut needs the band: the plane fit needs base_link.
             sensor_transform_source='tf', height_filter_frame='sensor', ground_model='band')
@@ -66,19 +68,20 @@ def test_gazebo_detector_defaults_and_overrides(perception, override, monkeypatc
         return
     # Use Gazebo's generated frame without inserting a mount TF: the
     # detector places the cloud at autonomy.yml's mount. Ground is
-    # rejected; a point 0.25 m up is retained.
+    # rejected; a point 0.25 m up is retained, and its second sighting maps it.
     detector = DetectorReplay(params)
-    odom = Odometry()
-    odom.header.frame_id, odom.child_frame_id = 'map', 'base_link'
-    odom.header.stamp.sec = 10
-    odom.pose.pose.orientation.w = 1.0
-    detector.on_odom(odom)
-    header = Header(frame_id='fsae_vehicle/chassis/lidar')
-    header.stamp.sec = 10
     mount = MountPose()
     base = np.array([[8., 2., 0.], [8., -2., 0.25]])
     sensor = (base - [mount.x_m, mount.y_m, mount.z_m]) @ mount.rotation()
-    detector.on_cloud(point_cloud2.create_cloud_xyz32(header, sensor.tolist()))
-    assert detector.process()
-    assert len(detector.core.cone_map) == 1
+    for sec, cones in ((10, 0), (11, 1)):
+        odom = Odometry()
+        odom.header.frame_id, odom.child_frame_id = 'map', 'base_link'
+        odom.header.stamp.sec = sec
+        odom.pose.pose.orientation.w = 1.0
+        detector.on_odom(odom)
+        header = Header(frame_id='fsae_vehicle/chassis/lidar')
+        header.stamp.sec = sec
+        detector.on_cloud(point_cloud2.create_cloud_xyz32(header, sensor.tolist()))
+        assert detector.process()
+        assert len(detector.core.cone_map) == cones
     assert detector.core.cone_map[0][:2] == pytest.approx((8.0, -2.0))

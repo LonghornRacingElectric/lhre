@@ -11,7 +11,15 @@ find_package(nav_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
 
-lhr_add_core(ekf_core SOURCES src/ekf.cpp LINK Eigen3::Eigen)
+# What the EKF takes from a sensor message. safety_node uses the same library.
+lhr_add_core(ekf_inputs SOURCES src/inputs.cpp)
+target_include_directories(ekf_inputs PUBLIC $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
+install(FILES include/lhr_state_estimation/inputs.hpp
+  DESTINATION include/${PROJECT_NAME}/lhr_state_estimation)
+install(TARGETS ekf_inputs EXPORT ${PROJECT_NAME}Targets ARCHIVE DESTINATION lib)
+ament_export_targets(${PROJECT_NAME}Targets)
+
+lhr_add_core(ekf_core SOURCES src/ekf.cpp LINK ekf_inputs Eigen3::Eigen)
 
 lhr_add_shell(ekf_shell
   PLUGIN lhr_state_estimation::EkfShell
@@ -23,6 +31,7 @@ lhr_add_shell(ekf_shell
 
 # Keep GCC from fusing a multiply and an add into one FMA (aarch64 has them),
 # so the Jetson and the PCs give the same outputs.
+target_compile_options(ekf_inputs PRIVATE -ffp-contract=off)
 target_compile_options(ekf_core PRIVATE -ffp-contract=off)
 target_compile_options(ekf_shell PRIVATE -ffp-contract=off)
 
@@ -36,6 +45,7 @@ if(BUILD_TESTING)
   find_package(rosgraph_msgs REQUIRED)
   find_package(tf2_msgs REQUIRED)
   lhr_add_lint_tests()
+  lhr_add_gtest(test_inputs SOURCES test/test_inputs.cpp LINK ekf_core)
   lhr_add_gtest(test_ekf_core SOURCES test/test_ekf_core.cpp LINK ekf_core)
   lhr_add_gtest(test_ekf_shell SOURCES test/test_ekf_shell.cpp
     LINK ekf_shell ${rosgraph_msgs_TARGETS} ${tf2_msgs_TARGETS})

@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "lhr_cpp/test_clock.hpp"
 #include "lhr_mission_manager/mission_shell.hpp"
 
 // The log throttles read the steady clock through a function of librcutils. The definition in the
@@ -538,6 +539,66 @@ TEST_F(MissionShellTest, TheMissionsWithoutADriveStillStartTheNode)
   }
 }
 
+// The system clock was at 100 s when the steady clock was at zero, and has
+// stepped by step_ns since then.
+void set_clocks(
+  MissionShell & shell, rclcpp::Clock & steady, std::int64_t elapsed_ns, std::int64_t step_ns)
+{
+  lhr_cpp::set_test_clock(steady, elapsed_ns);
+  lhr_cpp::set_test_clock(*shell.get_clock(), 100'000'000'000 + elapsed_ns + step_ns);
+}
+
+TEST_F(MissionShellTest, AStepOfTheSystemClockDoesNotChangeTheReadyHold)
+{
+  for (const std::int64_t step : lhr_cpp::kClockSteps) {
+    SCOPED_TRACE(step);
+    const auto steady = lhr_cpp::make_test_clock(0);
+    MissionShell shell(rclcpp::NodeOptions{}, steady);
+    set_clocks(shell, *steady, 0, 0);
+    shell.on_centerline(path(1));
+    EXPECT_EQ(shell.tick().state, State::READY);
+    // ready_hold_sec is 5 s.
+    set_clocks(shell, *steady, 4'900'000'000, step);
+    EXPECT_EQ(shell.tick().state, State::READY);
+    set_clocks(shell, *steady, 5'000'000'000, step);
+    EXPECT_EQ(shell.tick().state, State::DRIVING);
+  }
+}
+
+TEST_F(MissionShellTest, AStepOfTheSystemClockDoesNotAgeTheHeartbeat)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"require_safety_heartbeat", true}, {"ready_hold_sec", 0.0}});
+  for (const std::int64_t step : lhr_cpp::kClockSteps) {
+    SCOPED_TRACE(step);
+    const auto steady = lhr_cpp::make_test_clock(0);
+    MissionShell shell(options, steady);
+    shell.on_centerline(path(1));
+    // A beat each 50 ms and a tick each 100 ms. The clock steps in the settle time, at 1 s.
+    State state = State::OFF;
+    for (int i = 0; i <= 80; ++i) {
+      set_clocks(shell, *steady, i * 50'000'000LL, i < 20 ? 0 : step);
+      shell.on_heartbeat(std::make_shared<std_msgs::msg::UInt32>());
+      if (i % 2 == 0) {
+        state = shell.tick().state;
+        // safety_settle_s is 2 s, from the first beat.
+        EXPECT_EQ(state == State::OFF, i < 40) << i;
+      }
+    }
+    EXPECT_EQ(state, State::DRIVING);
+    // The beats stop, and the clock steps again. That does not hide the gap.
+    set_clocks(shell, *steady, 4'300'000'000, 2 * step);
+    EXPECT_EQ(shell.tick().state, State::EMERGENCY);
+  }
+}
+
+TEST_F(MissionShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)
+{
+  const auto steady = lhr_cpp::make_test_clock(0);
+  MissionShell shell(rclcpp::NodeOptions{}, steady);
+  EXPECT_TRUE(lhr_cpp::first_timer_follows(shell, *steady, 100'000'000));
+}
+
 TEST_F(MissionShellTest, LayoutDecodesPositionAndYaw)
 {
   MissionShell shell(sim_time({{"mission", "skidpad"}}));
@@ -698,6 +759,37 @@ TEST_F(MissionShellTest, DrivesAnAutocrossLapFromTopicsOnTheSimClock)
   expect(450, kBraking);
   io.send(*io.odometry, *lap_pose(kLap + 0.8, 0.4));
   expect(500, kFinished);
+}
+
+TEST_F(MissionShellTest, WarnsAndDrivesOnWhenACommandTopicGetsASecondPublisher)
+{
+  MissionShellIo io(
+    {{"ready_hold_sec", 0.0}, {"require_safety_heartbeat", true}, {"safety_settle_s", 0.0}});
+  const auto other =
+    std::make_shared<rclcpp::Node>("other", rclcpp::NodeOptions{}.use_global_arguments(false));
+  int now_ms = 0;
+  const auto drive = [&io, &now_ms] {
+    io.send(*io.heartbeat, std_msgs::msg::UInt32());
+    return io.tick(now_ms += 100);
+  };
+  const auto log = [&drive] {
+    testing::internal::CaptureStderr();
+    EXPECT_EQ(drive(), kDriving);
+    return testing::internal::GetCapturedStderr();
+  };
+  io.send(*io.centerline, *path(1));
+  drive();
+  drive();
+  EXPECT_EQ(log().find("publishers"), std::string::npos);
+  std::vector<rclcpp::GenericPublisher::SharedPtr> second;
+  for (const auto & [name, type] : std::map<const char *, const char *>{
+         {"/lhr/mission/go", "std_msgs/msg/Bool"},
+         {"/lhr/mission/reset", "std_msgs/msg/Bool"},
+         {"/lhr/safety/heartbeat", "std_msgs/msg/UInt32"}}) {
+    second.push_back(other->create_generic_publisher(topic(name), type, 10));
+    const auto warning = log();
+    EXPECT_NE(warning.find(topic(name) + " has 2 publishers"), std::string::npos) << warning;
+  }
 }
 
 TEST_F(MissionShellTest, ObeysTheGoEmergencyAndResetTopics)

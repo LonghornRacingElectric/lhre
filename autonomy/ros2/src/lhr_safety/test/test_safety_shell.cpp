@@ -21,6 +21,7 @@
 #include <vector>
 #include <visualization_msgs/msg/marker.hpp>
 
+#include "lhr_cpp/test_clock.hpp"
 #include "lhr_safety/safety_shell.hpp"
 
 namespace lhr_safety
@@ -96,7 +97,11 @@ TEST_F(SafetyShellTest, DeclaresItsParametersAndNoOthers)
     EXPECT_EQ(shell.get_parameter(name).as_string(), value) << name;
     expected.insert(name);
   }
-  EXPECT_EQ(expected.size(), 28U);
+  EXPECT_EQ(
+    shell.get_parameter("rear_wheel_names").as_string_array(),
+    (std::vector<std::string>{"rl", "rr"}));
+  expected.insert("rear_wheel_names");
+  EXPECT_EQ(expected.size(), 29U);
   std::set<std::string> declared;
   for (const auto & name : shell.list_parameters({}, 0).names) {
     // Every rclcpp and rclpy node declares these two, and every rclcpp node
@@ -318,6 +323,22 @@ TEST(StatusMessage, FillsEveryField)
   EXPECT_EQ(ok.values[1].value, "False");
 }
 
+// Messages that the EKF uses: a simulated IMU has the axes of the car.
+sensor_msgs::msg::Imu car_imu()
+{
+  sensor_msgs::msg::Imu imu;
+  imu.header.frame_id = "base_link";
+  return imu;
+}
+
+sensor_msgs::msg::JointState wheel_speeds()
+{
+  sensor_msgs::msg::JointState wheels;
+  wheels.name = {"fl", "fr", "rl", "rr"};
+  wheels.velocity = {25.0, 25.0, 25.0, 25.0};
+  return wheels;
+}
+
 // Every stream once, all at time zero.
 void feed_healthy(SafetyShell & shell, float steering)
 {
@@ -326,8 +347,8 @@ void feed_healthy(SafetyShell & shell, float steering)
   visualization_msgs::msg::MarkerArray map;
   map.markers.push_back(marker(Marker::ADD, 1, 0));
   shell.on_cones(map);
-  shell.on_imu(sensor_msgs::msg::Imu{});
-  shell.on_wheels(std::make_shared<const sensor_msgs::msg::JointState>());
+  shell.on_imu(car_imu());
+  shell.on_wheels(std::make_shared<const sensor_msgs::msg::JointState>(wheel_speeds()));
   ackermann_msgs::msg::AckermannDriveStamped cmd;
   cmd.drive.steering_angle = steering;
   shell.on_command(cmd);
@@ -413,7 +434,7 @@ void set_time(SafetyShell & shell, double seconds)
 // Every stream of a car that drives straight at 5 m/s, except the silent one.
 void feed_driving(
   SafetyShell & shell, double seconds, const std::string & silent,
-  const sensor_msgs::msg::Imu & imu = sensor_msgs::msg::Imu())
+  const sensor_msgs::msg::Imu & imu = car_imu())
 {
   using visualization_msgs::msg::Marker;
   if (silent != "lidar") {
@@ -429,7 +450,7 @@ void feed_driving(
     shell.on_imu(imu);
   }
   if (silent != "wheels") {
-    shell.on_wheels(std::make_shared<const sensor_msgs::msg::JointState>());
+    shell.on_wheels(std::make_shared<const sensor_msgs::msg::JointState>(wheel_speeds()));
   }
   if (silent != "command") {
     shell.on_command(ackermann_msgs::msg::AckermannDriveStamped{});
@@ -476,6 +497,120 @@ TEST_F(SafetyShellTest, AStreamThatStopsTripsItsOwnCheck)
   }
 }
 
+// The first fault of a car that drives, whose IMU and wheels send these messages from 0.1 s on.
+Fault first_fault(
+  const rclcpp::NodeOptions & options, const sensor_msgs::msg::Imu & imu,
+  const sensor_msgs::msg::JointState & wheels)
+{
+  SafetyShell shell(options);
+  feed_driving(shell, 0.0, "none");
+  Fault first = shell.tick().live;
+  for (int step = 1; step <= 10 && first == Fault::NONE; ++step) {
+    set_time(shell, 0.1 * step);
+    feed_driving(shell, 0.1 * step, "wheels", imu);
+    shell.on_wheels(std::make_shared<const sensor_msgs::msg::JointState>(wheels));
+    first = shell.tick().live;
+  }
+  return first;
+}
+
+TEST_F(SafetyShellTest, AMessageThatTheEkfDropsDoesNotCountAsFresh)
+{
+  constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_EQ(first_fault(sim_time(), car_imu(), wheel_speeds()), Fault::NONE);
+
+  std::vector<sensor_msgs::msg::Imu> bad_imu(3, car_imu());
+  bad_imu[0].header.frame_id = "";
+  bad_imu[1].angular_velocity.z = kNan;
+  bad_imu[2].linear_acceleration.x = kNan;
+  for (std::size_t i = 0; i < bad_imu.size(); ++i) {
+    SCOPED_TRACE(i);
+    EXPECT_EQ(first_fault(sim_time(), bad_imu[i], wheel_speeds()), Fault::IMU_STALE);
+  }
+
+  std::vector<sensor_msgs::msg::JointState> bad_wheels(4, wheel_speeds());
+  bad_wheels[0].name.clear();
+  bad_wheels[1].name[3] = "back_r";
+  bad_wheels[2].velocity.resize(3);
+  bad_wheels[3].velocity[2] = kNan;
+  for (std::size_t i = 0; i < bad_wheels.size(); ++i) {
+    SCOPED_TRACE(i);
+    EXPECT_EQ(first_fault(sim_time(), car_imu(), bad_wheels[i]), Fault::WHEEL_STALE);
+  }
+}
+
+TEST_F(SafetyShellTest, TheRearWheelNamesAreAParameter)
+{
+  auto wheels = wheel_speeds();
+  wheels.name = {"front_l", "front_r", "back_l", "back_r"};
+  const auto options =
+    sim_time({{"rear_wheel_names", std::vector<std::string>{"back_l", "back_r"}}});
+  EXPECT_EQ(first_fault(options, car_imu(), wheels), Fault::NONE);
+}
+
+constexpr std::int64_t kMs = 1'000'000;
+
+// The system clock was at 8 s when the steady clock was at zero, and has
+// stepped by step_ns since then.
+void set_clocks(
+  SafetyShell & shell, rclcpp::Clock & steady, std::int64_t elapsed_ns, std::int64_t step_ns)
+{
+  lhr_cpp::set_test_clock(steady, elapsed_ns);
+  lhr_cpp::set_test_clock(*shell.get_clock(), 8000 * kMs + elapsed_ns + step_ns);
+}
+
+TEST_F(SafetyShellTest, AStepOfTheSystemClockTripsAndStopsNoTick)
+{
+  // The step comes in the 20th tick of a drive.
+  for (const std::int64_t step : lhr_cpp::kClockSteps) {
+    SCOPED_TRACE(step);
+    const auto steady = lhr_cpp::make_test_clock(0);
+    SafetyShell shell(rclcpp::NodeOptions{}, steady);
+    for (int i = 1; i <= 45; ++i) {
+      set_clocks(shell, *steady, i * 50 * kMs, i >= 20 ? step : 0);
+      feed_driving(shell, shell.now().seconds(), "none");
+      const Tick tick = shell.tick();
+      // The hold of the fault ends 1 s after the step.
+      const bool stepped = i >= 20 && i < 40;
+      if (i != 40) {
+        EXPECT_EQ(tick.live, stepped ? Fault::CLOCK_STEP : Fault::NONE) << i;
+      }
+      EXPECT_EQ(tick.decision.newly_tripped, i == 20) << i;
+      EXPECT_EQ(tick.decision.emergency, i >= 20) << i;
+    }
+  }
+}
+
+TEST_F(SafetyShellTest, AfterAStepAStreamThatStopsTripsInItsOwnTime)
+{
+  for (const std::int64_t step : lhr_cpp::kClockSteps) {
+    SCOPED_TRACE(step);
+    const auto steady = lhr_cpp::make_test_clock(0);
+    SafetyShell shell(rclcpp::NodeOptions{}, steady);
+    set_clocks(shell, *steady, 0, 0);
+    shell.tick();
+    set_clocks(shell, *steady, 50 * kMs, step);
+    feed_driving(shell, shell.now().seconds(), "none");
+    EXPECT_EQ(shell.tick().live, Fault::CLOCK_STEP);
+    // Past the hold of CLOCK_STEP, with every stream fresh for the last time.
+    set_clocks(shell, *steady, 2000 * kMs, step);
+    feed_driving(shell, shell.now().seconds(), "none");
+    shell.tick();
+    set_clocks(shell, *steady, 2200 * kMs, step);
+    EXPECT_EQ(shell.tick().live, Fault::NONE);
+    // odom_timeout_s is 0.25 s.
+    set_clocks(shell, *steady, 2251 * kMs, step);
+    EXPECT_EQ(shell.tick().live, Fault::ODOM_STALE);
+  }
+}
+
+TEST_F(SafetyShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)
+{
+  const auto steady = lhr_cpp::make_test_clock(0);
+  SafetyShell shell(rclcpp::NodeOptions{}, steady);
+  EXPECT_TRUE(lhr_cpp::first_timer_follows(shell, *steady, 50 * kMs));
+}
+
 TEST_F(SafetyShellTest, ARepublishedMapIsNotAFreshOne)
 {
   // odom_nan_v8_r2: fusion relays the detector's stamp, so the same map again
@@ -502,7 +637,7 @@ TEST_F(SafetyShellTest, ARepublishedMapIsNotAFreshOne)
 TEST_F(SafetyShellTest, TheYawRuleReadsTheGyrosYawAxis)
 {
   SafetyShell shell(sim_time({{"require_steer_measurement", false}}));
-  sensor_msgs::msg::Imu imu;
+  sensor_msgs::msg::Imu imu = car_imu();
   imu.angular_velocity.x = 3.0;
   imu.angular_velocity.y = 2.0;
   Tick tick;

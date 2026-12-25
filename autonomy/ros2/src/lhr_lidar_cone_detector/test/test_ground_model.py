@@ -17,8 +17,8 @@ MATCH_M = 0.3
 
 
 def start(**params):
-    """Make a detector with node parameters given as keyword arguments."""
-    return DetectorReplay(params)
+    """Make a detector that maps each cone of its one scan, with these node parameters."""
+    return DetectorReplay({'min_cone_sightings': 1, **params})
 
 
 def detect(detector, base_points):

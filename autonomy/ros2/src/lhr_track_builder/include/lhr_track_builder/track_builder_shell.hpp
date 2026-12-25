@@ -13,6 +13,7 @@
 #include <vector>
 #include <visualization_msgs/msg/marker_array.hpp>
 
+#include "lhr_cpp/node_clock.hpp"
 #include "lhr_track_builder/track_builder.hpp"
 
 namespace lhr_track_builder
@@ -43,7 +44,9 @@ visualization_msgs::msg::MarkerArray make_markers(
 class TrackBuilderShell : public rclcpp::Node
 {
 public:
-  explicit TrackBuilderShell(const rclcpp::NodeOptions & options);
+  // A test gives its own clock in place of the steady clock (lhr_cpp/node_clock.hpp).
+  explicit TrackBuilderShell(
+    const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock = nullptr);
 
   void on_cones(const visualization_msgs::msg::MarkerArray::ConstSharedPtr & msg);
   void on_odom(const nav_msgs::msg::Odometry::ConstSharedPtr & msg);
@@ -53,6 +56,7 @@ public:
   const TrackBuilderCore & core() const { return core_; }
 
 private:
+  lhr_cpp::NodeClock clock_;
   TrackBuilderConfig config_;
   TrackBuilderCore core_;
   std::string uncolored_handling_;

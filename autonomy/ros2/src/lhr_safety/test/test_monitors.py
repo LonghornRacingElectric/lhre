@@ -347,11 +347,11 @@ def test_non_finite_command_is_a_fault():
 
 def test_fault_codes_are_stable():
     # These go on the CAN heartbeat; renumbering breaks the receiver.
-    assert [f.value for f in Fault] == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    assert [f.value for f in Fault] == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     assert [f.name for f in Fault] == [
         'NONE', 'ODOM_STALE', 'EKF_DIVERGED', 'LIDAR_STALE', 'GEOFENCE',
         'STEER_TRACKING', 'CMD_STALE', 'CMD_INVALID', 'IMU_STALE', 'WHEEL_STALE',
-        'MISSION_STALE', 'PERCEPTION_STALE']
+        'MISSION_STALE', 'PERCEPTION_STALE', 'CLOCK_STEP']
 
 
 # --- Measured steering angle (#208) ---
@@ -561,8 +561,8 @@ def test_without_an_imu_the_yaw_rate_rule_reads_the_odometry(turning, expected):
 
 
 def test_non_finite_gyro_is_not_read_as_a_steering_fault():
-    # A NaN gyro reaches the EKF too, which then trips EKF_DIVERGED; the
-    # yaw-rate rule must not blame the steering for it.
+    # The node drops a NaN gyro and trips IMU_STALE. If one comes here all the
+    # same, the yaw-rate rule must not blame the steering for it.
     m = SafetyMonitor(YAW_CFG, now=0.0)
     turning = 5.0 * math.tan(0.3) / WHEELBASE
     t = 0.0

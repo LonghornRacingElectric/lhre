@@ -304,6 +304,9 @@ recorded in metrics and bag metadata. They are candidate settings informed
 by the acceptance report, not hardware-validated tuning. See
 [perception](../lhr_perception/README.md) and
 [acceptance comparison](../lhr_lidar_sim/README.md#acceptance-comparison).
+The demo does not expose `min_cone_sightings` and `max_empty_scans`, because
+no study of it changes them. It runs the node's defaults
+([cone map](../lhr_perception/README.md#cone-map)).
 
 `return_profile:=acceptance_overcast` selects the fitted stationary
 small-cone return-density profile. `baseline` is the default. The selection

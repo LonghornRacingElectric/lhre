@@ -41,6 +41,21 @@ timer period is `1 / process_hz`.
   `ImageView` into the message bytes and keeps the message pointer as its
   owner. Nothing copies the image before segmentation, so the shell can share
   a container with the ZED wrapper (#381).
+- **Association.** The core projects one point on the axis of each cone, at
+  `sample_height_m`. The point matches each color region with a bounding box,
+  grown by `pixel_margin`, that holds it. A stripe divides the color of a small
+  cone into two regions, and the two stripes of a large cone make three
+  regions. Near the car, one point matches all of them
+  ([#616](https://github.com/LonghornRacingElectric/lhre/issues/616)). A cone
+  gets a color only under these conditions:
+  - All its regions have the same color.
+  - No other cone matches one of these regions. So cones of one color that
+    touch in the image stay unknown, because the core cannot tell if one of
+    them has another color.
+  - Together, the regions are not wider than a cone at that distance, plus
+    `pixel_margin`. The limit is `kMaxConeWidthM`, 0.403 m, the diagonal of the
+    base of a large cone. It refuses wide regions, for example shadows that
+    look blue in low sun.
 - **Markers.** The shell keeps the last map that the core accepted. It
   builds each output marker as a copy of that source marker, with the
   namespace and color that the core chose and a zero lifetime. Then it puts a
@@ -51,9 +66,26 @@ timer period is `1 / process_hz`.
   dropped cone loses its color votes. If no cone in a snapshot is finite, the
   core keeps the last map and its stamp. The stamp then stands still, so
   `safety_node` can trip on `PERCEPTION_STALE`.
-- **Warnings.** The shell logs every warning through one throttle of 5 s on
-  the system clock. The count of dropped cones has its own throttle of 5 s, so
-  another warning cannot hide it.
+- **Stamps in the future.** The shell drops an image or a camera info with a
+  stamp of more than 0.1 s ahead of its clock, and logs a warning. The core
+  keeps the newest stamp and drops older images. So one image 3 s ahead turned
+  the colors off for 2.6 s, with no warning
+  ([#611](https://github.com/LonghornRacingElectric/lhre/issues/611)). The
+  limit is 0.1 s for these reasons:
+  - A delay makes a stamp old. Only a second clock, for example in the camera
+    computer, puts a stamp ahead. With one time sync, two clocks should differ
+    by much less than 0.1 s.
+  - At 5 m/s, a lead of 0.1 s is an error of 0.5 m in the pose of the camera.
+    Colors from a larger lead can go to the wrong cone.
+  - A stamp under the limit hides images for at most 0.1 s. The colors stay for
+    `camera_max_age_sec`, which is 0.5 s.
+
+  A map with a stamp in the future keeps its cones, because the planner needs
+  them with or without colors. Before the first `/clock` message, the shell
+  has no time to compare with and drops nothing.
+- **Warnings.** The shell logs the warnings of the core through one throttle
+  of 5 s on the system clock. The count of dropped cones and the stamps in the
+  future have their own throttles of 5 s, so another warning cannot hide them.
 - **ID reuse.** An ID that moves more than `id_reset_distance_m` loses its
   votes. The distance uses the algorithm of Python's `math.dist`, which
   corrects its rounding errors. A square root of the summed squares differed
@@ -63,8 +95,12 @@ timer period is `1 / process_hz`.
 
 The shell does not pass the node to the TF buffer, as in
 [lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md), so it serves no
-`tf2_frames`. The buffer clears its dynamic transforms on any backward clock
-jump. The next tick sees the backward clock, and then the core resets too.
+`tf2_frames`. The buffer clears its dynamic transforms on any backward jump
+of `/clock`. The next tick sees the backward clock, and then the core resets
+too. A step back of the system clock does the same through the core alone. The
+timer runs on a [steady clock](../../README.md#clocks-on-the-car), so that tick
+comes in time. After a step forward of more than `camera_max_age_sec`, the
+colors are too old. Each cone then keeps its LiDAR side until new images arrive.
 
 ## Parity
 
@@ -126,9 +162,14 @@ and missed about 8% of the maps.
 ## Tests
 
 - `test_geometry` (gtest) covers projection limits, the range in three
-  dimensions, every calibration rejection, half-open association bounds, every
-  settings rejection and its order, `math.dist` and the exact age checks, vote
-  windows, ties, ID reuse and the camera age limit.
+  dimensions, every calibration rejection, half-open association bounds, the
+  regions of a striped cone, regions that are too wide or hold another cone,
+  every settings rejection and its order, `math.dist` and the exact age checks,
+  vote windows, ties, ID reuse and the camera age limit.
+- `test_striped_cones` (gtest) draws the four kinds of cones with their stripes
+  as the car's camera sees them. Each cone must get its color at each distance
+  from 3 m to 14.5 m, in steps of 0.5 m. Farther away, the largest region of a
+  small cone can have fewer pixels than `min_region_area`.
 - `test_fusion_core` (gtest) covers the queue limits and pruning, malformed
   and duplicate maps, NaN and infinite cones, the resets on `DELETEALL`, an
   empty map, map time reversal and clock reversal, stale and future maps, late

@@ -191,7 +191,9 @@ Pixels project_cones(
     if (
       0. <= u && u < static_cast<double>(info.width) && 0. <= v &&
       v < static_cast<double>(info.height)) {
-      pixels.emplace_back(cone_id, std::pair{u, v});
+      // A pinhole image stretches a cone toward its left and right edges by hypot(x, z) / z.
+      const double max_width = info.p[0] * kMaxConeWidthM * std::hypot(x, z) / (z * z);
+      pixels.emplace_back(cone_id, ConePixel{u, v, max_width});
     }
   }
   return pixels;
@@ -205,7 +207,8 @@ ConeColors associate_regions(
   candidates.reserve(pixels.size());
   std::vector<std::size_t> counts(regions.size(), 0U);
   for (const auto & [cone_id, pixel] : pixels) {
-    const auto [u, v] = pixel;
+    const double u = pixel.u;
+    const double v = pixel.v;
     auto & matches = candidates.emplace_back();
     for (std::size_t index = 0; index < regions.size(); ++index) {
       const auto & region = regions[index];
@@ -222,8 +225,23 @@ ConeColors associate_regions(
   ConeColors colors;
   for (std::size_t i = 0; i < pixels.size(); ++i) {
     const auto & matches = candidates[i];
-    if (matches.size() == 1U && counts[matches[0]] == 1U) {
-      colors[pixels[i].first] = regions[matches[0]].color;
+    if (matches.empty()) {
+      continue;
+    }
+    const auto & first = regions[matches[0]];
+    int left = first.x;
+    int right = first.x + first.width;
+    bool one_cone = true;
+    for (const auto index : matches) {
+      const auto & region = regions[index];
+      one_cone = one_cone && region.color == first.color && counts[index] == 1U;
+      left = std::min(left, region.x);
+      right = std::max(right, region.x + region.width);
+    }
+    // A shadow or a wall can have the color of a cone, but it is usually wider.
+    const auto & [cone_id, pixel] = pixels[i];
+    if (one_cone && static_cast<double>(right - left) <= pixel.max_width + pixel_margin) {
+      colors[cone_id] = first.color;
     }
   }
   return colors;

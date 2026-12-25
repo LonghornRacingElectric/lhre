@@ -4,6 +4,7 @@ project(lhr_safety CXX)
 find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
 find_package(lhr_cpp REQUIRED)
+find_package(lhr_state_estimation REQUIRED)
 find_package(lhr_vehicle REQUIRED)
 find_package(ackermann_msgs REQUIRED)
 find_package(diagnostic_msgs REQUIRED)
@@ -25,7 +26,7 @@ lhr_add_shell(safety_shell
   EXECUTABLE safety_node_cpp
   CORE safety_core
   SOURCES src/safety_shell.cpp
-  LINK lhr_vehicle::vehicle
+  LINK lhr_cpp::publisher_watch lhr_state_estimation::ekf_inputs lhr_vehicle::vehicle
     ${ackermann_msgs_TARGETS} ${diagnostic_msgs_TARGETS} ${nav_msgs_TARGETS}
     ${sensor_msgs_TARGETS} ${std_msgs_TARGETS} ${visualization_msgs_TARGETS})
 
