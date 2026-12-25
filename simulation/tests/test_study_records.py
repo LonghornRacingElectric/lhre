@@ -11,22 +11,12 @@ from tools import invalidation, provenance, readme
 from tools.invalidation import Layout
 
 SIM = Path(__file__).resolve().parents[1]
-REAL = Layout(SIM.parent)
 STUDY = "simulation/studies/demo"
-
-
-def _studies(layout: Layout) -> list[Path]:
-    return sorted(path.parent for path in (layout.sim / "studies").glob("*/run.py"))
 
 
 def names_what_it_ran_on(study: Path) -> bool:
     record = invalidation.load_record(study / invalidation.RECORD)
     return record["study"] == study.name and all(record[key]["sha"] for key in ("bobsim", "boblib"))
-
-
-@pytest.mark.parametrize("study", _studies(REAL), ids=lambda p: p.name)
-def test_every_study_names_what_it_ran_on(study):
-    assert names_what_it_ran_on(study)
 
 
 @pytest.fixture

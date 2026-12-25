@@ -45,7 +45,8 @@ rerun it from one prompt, with no questions, and reach the same answer.
    and what would change it. More tables go in a second page, such as
    `details.md`.
 
-CI checks the parts that a machine can see ([tests.md](tests.md)). It cannot
+CI checks the parts that a machine can see
+([the study gate](tests.md#the-study-gate)). It cannot
 see if the question matters, if the rule is fair, if the checks are strong or
 if the physics is right. A reviewer reads for those.
 
