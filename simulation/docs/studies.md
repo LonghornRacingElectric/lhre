@@ -10,7 +10,7 @@ make new-study S=<name>
 
 ```text
 studies/<name>/
-  README.md   # the question, the method, the result and a status line
+  README.md   # the question, the method and the result
   study.yml   # the inputs: the question, the bundle, the parameters and the sweep grid
   run.py      # reads study.yml and writes every output to OUT_DIR
 ```
@@ -50,7 +50,7 @@ keys:
 - `make study` does not read `study.yml`. `run.py` reads it. If the file is
   missing, the template `run.py` stops with an error.
 - Every file in the study folder is an input of the result. A change to
-  `study.yml` makes the committed result stale. See
+  `study.yml` shows in `make stale`. See
   [Invalidation keys](#invalidation-keys).
 - To mark an input that is not validated, write it as
   `{value, status, source}`. The stale check ignores `status` and `source`.
@@ -159,29 +159,13 @@ simple:
 4. **Provenance.** The BobSim SHA, the vehicle hash and the date, from
    `out/<name>/provenance.json`.
 
-### Status
+### Versions
 
-The README starts with a status line. The word is `current`,
-`historical` or `stale`. The template starts with `**Status: current.**`.
-
-A committed result can become stale when an input changes. Then run the
-study again, or mark the README as historical. Put the mark near the top,
-in one of these two forms:
-
-```markdown
-**Status: historical.** BobSim `4da577a` made these results. ...
-```
-
-```markdown
-| Status | historical |
-```
-
-`make unit` runs `tests/test_committed_results.py`. For each README that
-is not marked `historical` or `stale`, the test fails when the result is `STALE` or `UNKNOWN`, or when the README has
-no readable provenance block. In a git worktree, git in the container cannot
-read BobSim and BobLib. A result that is `UNKNOWN` only for that reason then
-skips. `LHRE_REQUIRE_GIT=1`, as in CI, makes it fail. See
-[Check a result](#check-a-result).
+A result is true for the car, the BobSim commit and the BobLib commit in its
+provenance. It has no status word. A pin bump or a vehicle change never fails
+CI because of a study, and does not ask for a rerun
+([ADR-048](../../docs/architecture/048-study-records.md)). Before you use a
+result, run `make stale S=<name>`. See [Check a result](#check-a-result).
 
 ### Numbers from the run
 
@@ -301,12 +285,12 @@ prints one of these for each result:
 | Output | Exit code | Meaning |
 | ------ | --------- | ------- |
 | `CURRENT <name>` | 0 | Every key is the same. |
-| `STALE <name>` and the changed keys | 1 | An input changed. Run the study again before you use its result. |
+| `STALE <name>` and the changed keys | 1 | An input changed. The answer may be the same. Update the study if you need it now. |
 | `UNKNOWN <name>` and the keys it cannot compare | 3 | A key was `null` at the run or cannot be read now. Do not treat the result as current. |
 | `Cannot read <path>` | 2 | The file has no provenance, or its JSON is not valid. |
 
-For a README, the check also prints the README status. With more than one
-study, the exit code is the worst result. The order from best to worst is
+The check informs you. No CI job runs it on the committed studies. With more
+than one study, the exit code is the worst result. The order from best to worst is
 0, 3, 1, 2.
 
 A `provenance.json` without keys (schema version 1) is never `CURRENT`.

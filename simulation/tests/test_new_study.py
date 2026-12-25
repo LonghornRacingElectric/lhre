@@ -49,7 +49,7 @@ def test_new_study_copies_a_template_that_runs_and_fills_its_readme(tree, tmp_pa
     assert {"summary.json", "readme.json", "provenance.json"} <= {p.name for p in out.iterdir()}
     readme.fill(study / "README.md", out)
     text = (study / "README.md").read_text(encoding="utf-8")
-    assert text.startswith("# demo-study\n") and "**Status: current.**" in text and "TODO<!-- /out -->" not in text
+    assert text.startswith("# demo-study\n") and "TODO<!-- /out -->" not in text
 
 
 def test_new_study_refuses_a_vehicle_without_a_bundle_id(tree, tmp_path):

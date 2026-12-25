@@ -85,8 +85,8 @@ BobSim only through imports and `make` targets.
     block comes from `simulation/bobsim/vehicle.yml`, not a copy.
 11. **Record what you used.** `make study` writes the BobSim SHA to
     `provenance.json`. Show it in the README Provenance section. List the
-    private names from rule 3 next to it. If the pin changes, run the
-    study again before you use its result.
+    private names from rule 3 next to it. The result is true for that SHA
+    only ([Versions](../../studies.md#versions)).
 
 ## Method
 

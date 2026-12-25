@@ -429,13 +429,6 @@ def test_physics_entries_exist_in_the_pinned_bobsim():
     assert not [entry for entry in invalidation.BOBSIM_PHYSICS if entry.split("/")[0] in excluded]
 
 
-def test_front_ackermann_keys_cover_its_imports_outside_the_physics_folders():
-    files = invalidation.import_closure([REAL.sim / "studies/front-ackermann/run.py"], REAL)
-    names = {path.relative_to(REAL.repo).as_posix() for path in files}
-    assert "simulation/tools/parallel.py" in names
-    assert "simulation/bobsim/app/tire_eval.py" in names
-
-
 def test_tire_files_match_what_bobsim_reads():
     from common.vehicle_io import load_yaml, tire_template_name, tire_templates_root
 

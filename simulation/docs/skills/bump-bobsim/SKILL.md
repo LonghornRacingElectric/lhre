@@ -43,7 +43,7 @@ description: Move the simulation/bobsim submodule to a newer BobSim commit and f
    model-input commits in the PR and in
    [bobsim.md](../../bobsim.md#the-pin). A layout move must not hide them.
 4. If BobSim moved a module or a folder, change lhre to match. Change:
-   - the imports in `tools/` and `studies/`
+   - the imports in `tools/`
    - `paths:` in `vehicle/vehicle.yml`
    - the docs
 
@@ -68,11 +68,10 @@ description: Move the simulation/bobsim submodule to a newer BobSim commit and f
    The build must pass and the status must print nothing. If the
    generator stops on the initialization, read
    [bobsim.md](../../bobsim.md#modelica-initialization).
-7. For each study that uses a BobSim module that changed, fix its imports
-   in the same PR. Then run it again with `make study S=<name>`. If you do
-   not run it again, add a status line to its README. The line says that
-   the result is historical at the old SHA and stale at the new one. `make stale` lists
-   the stale studies.
+7. Do not touch the studies. Each result names the BobSim and BobLib
+   commits that it ran on, so it stays true after the bump. The person who
+   next needs an answer updates that study
+   ([ADR-048](../../../../docs/architecture/048-study-records.md)).
 8. If `simulation/bobsim/vehicle.yml` gained new keys, add them to
    `vehicle/vehicle.yml` with values for our car. Each value needs a named
    source. If there is no source, ask.
@@ -90,7 +89,5 @@ description: Move the simulation/bobsim submodule to a newer BobSim commit and f
 
 - `make test` passes.
 - `git -C simulation/bobsim status --short` prints nothing.
-- Every study you changed imports at the new pin. Its README says if its
-  result is stale.
 - `docs/bobsim.md` is still correct, including the times table and the old
   to new table.

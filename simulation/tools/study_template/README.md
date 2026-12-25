@@ -1,7 +1,5 @@
 # STUDY_NAME
 
-**Status: current.**
-
 ## Question
 
 <!-- out:readme.json#question -->TODO<!-- /out -->

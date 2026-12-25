@@ -39,7 +39,7 @@ description: Answer one vehicle dynamics question about the current car with a n
    - If the study solves many independent cases, run them with
      `tools.parallel.map_cases`. See
      [studies.md](../../studies.md#parallel-cases).
-4. Write `README.md` with a status line and four sections: Question,
+4. Write `README.md` with four sections: Question,
    Method, Result, Provenance. See [studies.md](../../studies.md#readmemd).
    Keep it short and in simple technical English. Start the Result with the
    answer. A variant is a second config file, so it needs no code change.
