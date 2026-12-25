@@ -314,6 +314,7 @@ TEST_F(PursuitShellTest, TurnsMessagesIntoCommandsOnTheTimer)
   odom.pose.pose.orientation.y = 0.3 * scale;
   odom.pose.pose.orientation.z = 0.5 * scale;
   odom.pose.pose.orientation.w = 0.8 * scale;
+  odom.twist.twist.linear.x = 1.7;
   std::vector<Point> arc;
   Path path;
   for (int a = 0; a < 40; ++a) {
@@ -341,7 +342,7 @@ TEST_F(PursuitShellTest, TurnsMessagesIntoCommandsOnTheTimer)
   PursuitCore expected(config);
   expected.centerline(arc, 10'000'000);
   const auto & q = odom.pose.pose.orientation;
-  expected.odom(3.2, -0.9, q.x, q.y, q.z, q.w);
+  expected.odom(3.2, -0.9, q.x, q.y, q.z, q.w, 1.7);
   expected.mission_status("DRIVING");
   const auto want = expected.tick(50'000'000);
   ASSERT_TRUE(want && want->target);
@@ -511,6 +512,39 @@ TEST_F(PursuitShellTest, EachInputTopicStartsAndStopsTheCarAtControlHz)
   EXPECT_EQ(next_speed(), 0.0F);
   send_status("DRIVING");
   EXPECT_FLOAT_EQ(next_speed(), 0.04F);
+}
+
+// The car does not follow the command, so the command waits at the speed of the car plus what
+// max_accel gives in 1.5 s (#617).
+TEST_F(PursuitShellTest, TheCommandWaitsForTheMeasuredForwardSpeed)
+{
+  auto options = io_options();
+  options.append_parameter_override("closed_path", false);
+  options.append_parameter_override("max_accel", 1.0);
+  options.append_parameter_override("path_timeout_sec", 10.0);
+  PursuitShellIo io(options);
+  Path path;
+  for (int x = 0; x < 40; ++x) {
+    path.poses.emplace_back().pose.position.x = x;
+  }
+  Odometry odom;
+  odom.pose.pose.orientation.w = 1.0;
+  odom.twist.twist.linear.x = 0.25;
+  odom.twist.twist.linear.y = 7.0;
+  odom.twist.twist.linear.z = 8.0;
+  odom.twist.twist.angular.z = 9.0;
+  String driving;
+  driving.data = "DRIVING";
+  io.tick(10'000'000);
+  io.path->publish(path);
+  io.odom->publish(odom);
+  io.status->publish(driving);
+  io.spin();
+  for (std::uint32_t k = 1; k <= 60; ++k) {
+    io.tick(k * 50'000'000U);
+  }
+  ASSERT_FALSE(io.commands.empty());
+  EXPECT_FLOAT_EQ(io.commands.back().drive.speed, 1.75F);
 }
 
 // A best-effort subscription can lose the message that stops the car.

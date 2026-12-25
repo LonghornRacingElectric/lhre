@@ -1,0 +1,11 @@
+// Copy this file to Local.xcconfig in the same folder, then enter your values.
+// Never commit Local.xcconfig.
+
+// The 10 characters of your team. Xcode, Settings, Apple Accounts shows your teams.
+// You can also leave this line out and select the team in Xcode, but then the
+// project file changes. Do not commit that change.
+DEVELOPMENT_TEAM = ABCDE12345
+
+// A free personal team needs its own bundle id. If a personal team registers
+// org.lhre.phone-estop, the team of LHR cannot use it.
+BUNDLE_ID = org.lhre.phone-estop.yourname

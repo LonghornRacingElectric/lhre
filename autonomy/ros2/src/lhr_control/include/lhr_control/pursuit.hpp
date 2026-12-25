@@ -111,15 +111,20 @@ public:
   void centerline(std::span<const Point> points, std::int64_t stamp_ns);
   // Swaps buffers, so the caller gets the old path's to reuse.
   void swap_centerline(std::vector<Point> & points, std::int64_t stamp_ns) noexcept;
-  void odom(double x, double y, double qx, double qy, double qz, double qw) noexcept;
+  // speed is the measured forward speed. Without it, the command does not
+  // depend on how the car follows it.
+  void odom(
+    double x, double y, double qx, double qy, double qz, double qw,
+    std::optional<double> speed = std::nullopt) noexcept;
   // The mission manager's state name. The car then moves only on "DRIVING".
   // An empty name means that there is no manager.
   void mission_status(std::string_view status) noexcept;
   // True once the mission is past its finish.
   void mission_complete(bool complete) noexcept;
   // The command for one control period, or nullopt to publish nothing. A
-  // NaN or an infinity in the pose, the path or previous_speed gives nullopt
-  // (#554), except for the stops that do not read them.
+  // NaN or an infinity in the pose, the measured speed, the path or
+  // previous_speed gives nullopt (#554), except for the stops that do not read
+  // them.
   [[nodiscard]] std::optional<PursuitCommand> tick(std::int64_t stamp_ns);
 
   [[nodiscard]] const PursuitConfig & config() const noexcept { return config_; }
@@ -138,13 +143,30 @@ private:
   [[nodiscard]] double lookahead_at(std::size_t closest) const;
   // The steering angle for an arc of this curvature, inside max_steer.
   [[nodiscard]] double steering_angle(double curvature) const noexcept;
+  // Two speed limits for the place where the car is now. plan is for the
+  // command, so it brakes early for a car that follows its command late. car is
+  // for the car: above this speed, max_decel is not enough.
+  struct SpeedLimit
+  {
+    double plan;
+    double car;
+  };
   // The highest speed at which the car can drive on with no more than
   // a_lat_max. This function drives a kinematic car from the pose of the real
   // one along the path, with the steering of tick(). At each step, the car
   // must be able to brake from now with max_decel to sqrt(a_lat_max /
   // |curvature|). The first step is the steering command of this tick, so the
   // car does not accelerate before it steers out of a corner.
-  [[nodiscard]] double corner_speed(std::size_t closest) const;
+  [[nodiscard]] SpeedLimit corner_speed(std::size_t closest) const;
+  // The highest speed from which the car can stop at the end of an open path.
+  [[nodiscard]] SpeedLimit end_speed(std::size_t closest) const;
+  // The speed command of this tick, from the limits, the measured speed and the
+  // last command.
+  [[nodiscard]] double next_speed(std::size_t closest) const;
+  void set_command(double speed) noexcept;
+  // The steering angle, made smaller if the lateral acceleration would be far
+  // above a_lat_max. A very short path can ask for full lock at speed.
+  [[nodiscard]] double lateral_limit(double steer) const noexcept;
   [[nodiscard]] std::string_view first_non_finite_input() const noexcept;
 
   PursuitConfig config_;
@@ -155,10 +177,14 @@ private:
   double x_ = 0.0;
   double y_ = 0.0;
   double yaw_ = 0.0;
+  std::optional<double> speed_;
   bool pose_finite_ = true;
   bool have_odom_ = false;
   double lookahead_;
   double previous_speed_ = 0.0;
+  // The speed that the car can still have from the commands so far, if it slows
+  // with max_decel. After a stop the command is 0, but the car still rolls.
+  double rolling_speed_ = 0.0;
   double last_steering_ = 0.0;
   // No status at all means no mission manager: run freely.
   bool have_status_ = false;

@@ -46,6 +46,7 @@
   <!-- foxglove:=true republishes the camera images compressed. -->
   <exec_depend>image_transport</exec_depend>
   <exec_depend>compressed_image_transport</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>python3-scipy</exec_depend>
   <exec_depend>lhr_safety</exec_depend>

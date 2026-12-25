@@ -15,12 +15,15 @@ from launch.utilities import (
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
 from lhr_gazebo.fault_injector import FaultClock, FaultInjector, FAULTS
+from lhr_safety.parity import lidar_sees
 from lhr_safety_core import Fault
 from nav_msgs.msg import Odometry
+import numpy as np
 import pytest
 import rclpy
 from rclpy.qos import ReliabilityPolicy
-from sensor_msgs.msg import Imu, JointState
+from rclpy.serialization import serialize_message
+from sensor_msgs.msg import Imu, JointState, PointCloud2, PointField
 from std_msgs.msg import String
 
 
@@ -95,6 +98,13 @@ def test_every_fault_names_a_real_safety_check(kind):
     assert is_topic != (fault.process is not None)
 
 
+@pytest.mark.parametrize('kind, expect', [
+    ('planner_kill', 'PATH_STALE'), ('lidar_blind', 'LIDAR_BLIND'), ('lidar_old', 'LIDAR_STALE')])
+def test_a_silent_failure_expects_its_own_check(kind, expect):
+    # The matrix must fail when another check stops the car later (#614).
+    assert FAULTS[kind].expect == expect
+
+
 # ----- corruption ------------------------------------------------------------
 
 @pytest.fixture
@@ -132,6 +142,52 @@ def test_odom_nan(injector):
 @pytest.mark.parametrize('injector', ['lidar_drop'], indirect=True)
 def test_lidar_drop_drops(injector):
     assert injector._corrupt(b'cloud bytes') is None
+
+
+def _cloud(names=('x', 'y', 'z', 'intensity', 'timestamp')):
+    """Return a cloud of 1000 returns at 5 m, with fields of the Livox driver."""
+    kinds = {'timestamp': ('<f8', PointField.FLOAT64)}
+    points = np.zeros(1000, dtype=[(n, kinds.get(n, ('<f4',))[0]) for n in names])
+    points['x'], points['y'], points['z'] = 3.0, 4.0, 0.0
+    if 'intensity' in names:
+        points['intensity'] = 7.0
+    if 'timestamp' in names:
+        points['timestamp'] = 10.0e9 + np.arange(1000)
+    msg = PointCloud2(height=1, width=1000, point_step=points.itemsize,
+                      row_step=points.nbytes, data=points.tobytes())
+    msg.fields = [PointField(name=n, offset=points.dtype.fields[n][1], count=1,
+                             datatype=kinds.get(n, (None, PointField.FLOAT32))[1])
+                  for n in names]
+    msg.header.stamp.sec = 10
+    return msg, points
+
+
+@pytest.mark.parametrize('injector', ['lidar_blind'], indirect=True)
+def test_lidar_blind_keeps_the_cloud_but_no_return(injector):
+    msg, points = _cloud()
+    assert lidar_sees(msg)
+    out = injector._corrupt(serialize_message(msg))
+    # A covered Mid-360 still sends each of its points, at the origin.
+    assert out.width == 1000 and out.header.stamp.sec == 10
+    assert not lidar_sees(out)
+    left = np.frombuffer(bytes(out.data), dtype=points.dtype)
+    for name in ('x', 'y', 'z'):
+        assert not left[name].any()
+    for name in ('intensity', 'timestamp'):
+        np.testing.assert_array_equal(left[name], points[name])
+
+
+@pytest.mark.parametrize('injector', ['lidar_old'], indirect=True)
+@pytest.mark.parametrize('names', [('x', 'y', 'z'), ('x', 'y', 'z', 'timestamp')])
+def test_lidar_old_moves_the_scan_two_seconds_back(injector, names):
+    msg, points = _cloud(names)
+    out = injector._corrupt(serialize_message(msg))
+    assert (out.header.stamp.sec, out.header.stamp.nanosec) == (8, 0)
+    assert lidar_sees(out)
+    old = np.frombuffer(bytes(out.data), dtype=points.dtype)
+    np.testing.assert_array_equal(old['x'], points['x'])
+    if 'timestamp' in names:
+        np.testing.assert_array_equal(old['timestamp'], points['timestamp'] - 2.0e9)
 
 
 @pytest.mark.parametrize('injector, msg', [('imu_drop', Imu()), ('wheel_drop', JointState())],
@@ -308,6 +364,10 @@ def test_no_fault_changes_nothing(monkeypatch):
      ('/lhr/vehicle/odom', '/lhr/vehicle/odom_raw')),
     ('lidar_drop', 'ekf', 'parameter_bridge',
      ('/lhr/lidar/points', '/lhr/lidar/points_raw')),
+    ('lidar_blind', 'ekf', 'parameter_bridge',
+     ('/lhr/lidar/points', '/lhr/lidar/points_raw')),
+    ('lidar_old', 'ekf', 'parameter_bridge',
+     ('/lhr/lidar/points', '/lhr/lidar/points_raw')),
     ('cmd_nan', 'ekf', 'pursuit_node_cpp',
      ('/lhr/vehicle/cmd', '/lhr/vehicle/cmd_raw')),
     ('steer_freeze', 'ekf', 'joint_cmd_adapter',
@@ -352,19 +412,23 @@ def test_speed_gate_reaches_the_injector_on_the_plant_odometry(
     assert type(params['fault_min_speed_mps']) is float
 
 
-@pytest.mark.parametrize('fault', ['ekf_kill', 'mission_kill'])
+@pytest.mark.parametrize('fault', ['ekf_kill', 'mission_kill', 'planner_kill'])
 def test_process_faults_need_no_rewiring(monkeypatch, fault):
     _, nodes, remaps = _launch(monkeypatch, fault=fault, estimator='ekf')
     assert 'fault_injector' in remaps
     assert all('_raw' not in b for rules in remaps.values() for _, b in rules)
 
 
-@pytest.mark.parametrize('fault, package, node_name', [
-    ('mission_kill', 'lhr_mission_manager', 'mission_manager'),
-    ('ekf_kill', 'lhr_state_estimation', 'ekf_node'),
+@pytest.mark.parametrize('fault, package, node_name, track', [
+    ('mission_kill', 'lhr_mission_manager', 'mission_manager', 'autocross'),
+    ('ekf_kill', 'lhr_state_estimation', 'ekf_node', 'autocross'),
+    ('planner_kill', 'lhr_track_builder', 'track_builder', 'autocross'),
+    ('planner_kill', 'lhr_track_builder', 'track_builder', 'acceleration'),
+    ('planner_kill', 'lhr_skidpad_planner', 'skidpad_planner', 'skidpad'),
 ])
-def test_process_faults_find_the_launched_executable(monkeypatch, fault, package, node_name):
-    _, nodes, _ = _launch(monkeypatch, fault=fault, estimator='ekf')
+def test_process_faults_find_the_launched_executable(
+        monkeypatch, fault, package, node_name, track):
+    _, nodes, _ = _launch(monkeypatch, fault=fault, estimator='ekf', track_style=track)
     (node,) = [n for n in nodes if n.node_package == package]
     # pkill -f searches the command line, including the executable path.
     command = (f'/ws/install/{package}/lib/{package}/{node.node_executable} '
@@ -380,6 +444,8 @@ def test_unknown_fault_fails_the_launch(monkeypatch):
 @pytest.mark.parametrize('fault, estimator, perception', [
     ('ekf_kill', 'truth', 'lidar'),   # no ekf_node to kill
     ('lidar_drop', 'ekf', 'sim'),     # safety_node ignores the LiDAR
+    ('lidar_blind', 'ekf', 'sim'),
+    ('lidar_old', 'ekf', 'sim'),
     ('imu_drop', 'truth', 'lidar'),   # nothing reads the IMU, so it is not watched
     ('wheel_drop', 'truth', 'lidar'),  # no wheel speeds without the EKF
 ])

@@ -78,7 +78,7 @@ class PursuitAdapter:
             return path_points(msg)
         if name == 'odom':
             p, q = msg.pose.pose.position, msg.pose.pose.orientation
-            return (p.x, p.y, q.x, q.y, q.z, q.w)
+            return (p.x, p.y, q.x, q.y, q.z, q.w, msg.twist.twist.linear.x)
         if name in ('status', 'complete'):
             return msg.data
         raise ValueError(f'unknown input {name!r}')

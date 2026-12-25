@@ -119,7 +119,7 @@ PursuitShell::PursuitShell(
     "/lhr/vehicle/odom", 10, [this](const Odometry::ConstSharedPtr & msg) {
       const auto & p = msg->pose.pose.position;
       const auto & q = msg->pose.pose.orientation;
-      core_.odom(p.x, p.y, q.x, q.y, q.z, q.w);
+      core_.odom(p.x, p.y, q.x, q.y, q.z, q.w, msg->twist.twist.linear.x);
     });
   status_sub_ = create_subscription<String>(
     "/lhr/mission/status", 10,

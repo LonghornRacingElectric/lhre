@@ -357,8 +357,9 @@ What to know:
   more than 150 ms, Fast DDS deletes the port of the reader, and the reader makes a new one. The
   messages of the stop are lost. In a test with 26 stops of 300 ms while processes joined, this
   occurred 1 time and lost 33 messages at 100 Hz. It did not occur with the default (1000 ms).
-- **A killed process leaves its files**, now 34 MB for each process. `fastdds shm clean` deletes the
-  files of dead processes and leaves the others.
+- **A killed process leaves its files**, now 34 MB for each process.
+  [`shm_clean`](../lhr_jetson/README.md#after-a-crash) deletes them, and the car stack runs it at
+  each start. `fastdds shm clean` is not safe while a node starts.
 
 `test/test_fastdds_profile.py` checks that a shell, a launched process and the start scripts get
 the profile, and that a profile of the user wins. It also starts a node and reads the size of its

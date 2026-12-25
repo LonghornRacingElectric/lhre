@@ -21,7 +21,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning. Runs as `pursuit_node_cpp`. See [its README](src/lhr_control/README.md) |
 | `lhr_mission_manager` | FSAE driverless state machine (Off → Ready → Driving → Finished → Emergency). Runs as `mission_manager_cpp`. See [its README](src/lhr_mission_manager/README.md) |
 | `lhr_metrics` | Cross-track error, off-track count, and lap detection (CSV output) |
-| `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence, steering and system clock checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. Runs as `safety_node_cpp`. Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
+| `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, path, geofence, steering and system clock checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. Runs as `safety_node_cpp`. Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
 | `lhr_gazebo` | Gazebo Harmonic physics simulation: vehicle with direct joint control, ground-truth odometry, LiDAR sensor, Foxglove viewer topics |
 | `lhr_phone_estop` | Draft message format of the phone e-stop: the reference checker for BEVO, fixed test bytes and a test sender. No ROS imports. Gazebo runs it with `phone_estop:=true`. See [its README](src/lhr_phone_estop/README.md) |
 | `lhr_perception` | The perception contract, the launch that loads each perception path into its own component container, and the offline tools: `evaluate_recordings` scores recordings and `mount_check` checks the LiDAR mount. No node. See [its README](src/lhr_perception/README.md) |
@@ -1006,8 +1006,12 @@ previews its own steering along the path and limits the speed for each place
 `s` metres ahead: `v^2 <= a_lat_max / |kappa| + 2 * max_decel * s`
 ([details](src/lhr_control/README.md#speed-in-corners)). `v` stays between
 `v_min` and `v_max`, with acceleration limiting.
-On an open path, `v` is also not more than `sqrt(2 * max_decel * remaining)`,
-so that the car can [stop at the end of the path](src/lhr_control/README.md#stop-at-the-end-of-an-open-path).
+On an open path, `v` is also low enough that the car can
+[stop at the end of the path](src/lhr_control/README.md#stop-at-the-end-of-an-open-path).
+The [measured speed](src/lhr_control/README.md#measured-speed) lowers the command
+of a car that follows it late, and a
+[steering limit](src/lhr_control/README.md#steering-limit-at-speed) keeps the
+lateral acceleration under `1.5 * a_lat_max`.
 
 | Param | Default | Description |
 |-------|---------|-------------|
@@ -1256,8 +1260,8 @@ The executable is `safety_node_cpp`, and its node name is `safety_node`.
 | Param | Default | Description |
 |-------|---------|-------------|
 | `rate_hz` | `20.0` | Check, heartbeat and status rate |
-| `lidar_topic` | `"/lhr/lidar/points"` | Cloud whose age is checked |
-| `monitor_lidar` | `true` | Check LiDAR age (the Gazebo launch sets it from `perception`) |
+| `lidar_topic` | `"/lhr/lidar/points"` | Cloud whose age and returns are checked |
+| `monitor_lidar` | `true` | Check the age and the returns of the clouds (the Gazebo launch sets it from `perception`) |
 | `cone_topic` | `"/lhr/sensor/cones_detected"` | The planner's cone map, whose newest stamp must keep advancing while driving (the Gazebo launch sets it to the planner's input) |
 | `monitor_perception` | `true` | Check the cone map advances (the Gazebo launch sets it from `perception`) |
 | `perception_timeout_s` | `1.0` | Time (s) of arriving clouds with no newer cone map that counts as stale perception |
@@ -1265,12 +1269,13 @@ The executable is `safety_node_cpp`, and its node name is `safety_node`.
 | `wheel_topic` | `"/lhr/sensor/wheel_speeds"` | Wheel speeds whose age is checked |
 | `rear_wheel_names` | `["rl", "rr"]` | The names that a wheel message must have to count as fresh. Give the same names as to `ekf_node` |
 | `monitor_imu`, `monitor_wheels` | `true` | Check the EKF's inputs (the Gazebo launch sets both from `estimator`) |
-| `lidar_timeout_s` | `0.3` | Cloud age (s) that counts as stale, about three missed frames |
+| `lidar_timeout_s` | `0.3` | Time (s) without a fresh cloud, or with only blind clouds, that trips; about three missed frames |
 | `odom_timeout_s` | `0.25` | Odometry age (s) that counts as stale |
 | `imu_timeout_s` | `0.25` | IMU age (s) that counts as stale; 100 Hz in Gazebo |
 | `wheel_timeout_s` | `0.25` | Wheel-speed age (s) that counts as stale; 50 Hz in Gazebo |
 | `mission_timeout_s` | `0.5` | Mission-status age (s) that counts as a dead `mission_manager` while the last state was `READY` or `DRIVING`; it publishes at 10 Hz |
 | `cmd_timeout_s` | `0.25` | Control command age (s) that counts as stale; the controller publishes at 20 Hz once it has a mission status |
+| `path_timeout_s` | `0.6` | Path age (s) that counts as a dead planner; `track_builder` publishes at 5 Hz, `skidpad_planner` at 20 Hz |
 | `max_position_std_m` | `0.0` | Largest pose standard deviation (m) before the EKF counts as diverged; 0 is off, the default until GNSS bounds the EKF's covariance |
 | `max_speed_factor` | `1.5` | Speed above this multiple of `autonomy.yml`'s top speed counts as diverged |
 | `geofence_radius_m` | `300.0` | Distance (m) from where the car armed (entered Ready) that trips the geofence. The fence only exists while armed, so a disarm drops it. Holds every legal sim course (see [lhr_safety](src/lhr_safety/README.md)) |
