@@ -73,6 +73,9 @@ if(BUILD_TESTING)
   lhr_add_gtest(test_node_clock SOURCES test/test_node_clock.cpp LINK node_clock)
   lhr_add_gtest(test_publisher_watch SOURCES test/test_publisher_watch.cpp
     LINK publisher_watch ${std_msgs_TARGETS})
+  find_package(visualization_msgs REQUIRED)
+  lhr_add_gtest(test_cone_map_stamp SOURCES test/test_cone_map_stamp.cpp
+    LINK node_clock ${std_msgs_TARGETS} ${visualization_msgs_TARGETS})
 
   # The core rule is only worth having if it rejects violations, so each case
   # configures a small project and must fail with the rule's message.

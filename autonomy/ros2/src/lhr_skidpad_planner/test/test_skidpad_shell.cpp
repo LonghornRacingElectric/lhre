@@ -736,6 +736,9 @@ public:
     markers_sub_ = peer_->create_subscription<MarkerArray>(
       topic("/lhr/skidpad/layout_markers"), latched,
       [this](const MarkerArray & msg) { layout_markers.push_back(msg); });
+    map_sub_ = peer_->create_subscription<std_msgs::msg::Header>(
+      topic("/lhr/track/centerline/cone_map"), latched,
+      [this](const std_msgs::msg::Header & msg) { maps.push_back(msg.stamp.sec); });
     colors->publish(camera_colors);
     shell_ = std::make_shared<SkidpadShell>(options());
     executor_.add_node(shell_);
@@ -788,7 +791,9 @@ public:
        {"exit_distance_m", kExit},
        {"odom_timeout_s", 0.52}});
     result.use_global_arguments(false).use_intra_process_comms(true).use_clock_thread(false);
-    std::vector<std::string> args{"--ros-args"};
+    const char * cone_map = "/lhr/track/centerline/cone_map";
+    std::vector<std::string> args{
+      "--ros-args", "-r", std::string(cone_map) + ":=" + topic(cone_map)};
     for (const char * name :
          {"/clock", "/lhr/vehicle/odom", "/lhr/sensor/cones_detected",
           "/lhr/perception/cones_fused", "/lhr/track/centerline", "/lhr/skidpad/status",
@@ -805,6 +810,8 @@ public:
   std::vector<geometry_msgs::msg::PoseStamped> layouts;
   std::vector<MarkerArray> layout_markers;
   std::vector<bool> emergencies;
+  // The stamps (s) of the cone maps that the node says it has.
+  std::vector<std::int32_t> maps;
   // Each phase once, in the order of the status messages.
   std::vector<std::string> phases;
   // Not a multiple of the 50 ms period, so the timer fires once for each tick.
@@ -819,6 +826,7 @@ private:
   rclcpp::SubscriptionBase::SharedPtr emergency_sub_;
   rclcpp::SubscriptionBase::SharedPtr layout_sub_;
   rclcpp::SubscriptionBase::SharedPtr markers_sub_;
+  rclcpp::SubscriptionBase::SharedPtr map_sub_;
   std::vector<nav_msgs::msg::Path> paths_;
   std::vector<std::string> status_;
   rclcpp::executors::SingleThreadedExecutor executor_;
@@ -924,6 +932,36 @@ TEST_F(SkidpadShellTest, RefitsTheLayoutWhileTheCarDrivesInAMapThatDrifts)
   // The mission manager counts the laps on the published layout.
   EXPECT_NEAR(io.layouts.back().pose.position.x, kLayout.x + drift, 0.02);
   EXPECT_NEAR(io.layouts.back().pose.position.y, kLayout.y, 0.02);
+}
+
+TEST_F(SkidpadShellTest, SaysWhichConeMapItHas)
+{
+  // #353: safety_node reads this, because it cannot see that the planner gets no new map.
+  const auto map_at = [](std::int32_t sec, double drift) {
+    auto map = figure_eight(false, drift);
+    for (auto & marker : map.markers) {
+      marker.header.stamp.sec = sec;
+    }
+    return map;
+  };
+  SkidpadShellIo io(figure_eight());
+  EXPECT_TRUE(io.tick().poses.empty());
+  EXPECT_TRUE(io.maps.empty());
+  io.send(*io.odom, odometry(to_map(route_at(0.0))));
+  for (const std::int32_t sec : {1, 2, 3}) {
+    io.send(*io.cones, map_at(sec, 0.0));
+  }
+  ASSERT_EQ(io.layouts.size(), 1U);
+  // The planner refuses a step of 2 m in the map and keeps its layout. It still has the new map.
+  io.send(*io.cones, map_at(4, 2.0));
+  EXPECT_EQ(io.layouts.size(), 1U);
+  EXPECT_EQ(io.maps, (std::vector<std::int32_t>{1, 2, 3, 4}));
+  // More paths from the same map are no new map, and a map without cones has no stamp.
+  for (int i = 0; i < 5; ++i) {
+    EXPECT_FALSE(io.tick().poses.empty());
+  }
+  io.send(*io.cones, MarkerArray{});
+  EXPECT_EQ(io.maps.size(), 4U);
 }
 
 TEST_F(SkidpadShellTest, WrongColorsOldOdometryAndAFaultEmptyThePath)

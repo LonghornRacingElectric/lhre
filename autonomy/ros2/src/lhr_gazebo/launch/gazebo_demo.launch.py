@@ -575,14 +575,6 @@ def _launch_setup(context: LaunchContext):
         ))
 
     # ----- Track builder -----
-    # The cone map the planner reads; safety_node watches the same topic.
-    if mission == 'skidpad':
-        planner_cone_topic = context.launch_configurations.get(
-            'skidpad_cone_topic', TOPIC_DEFAULTS['cone_topic'])
-    elif perception == 'lidar' and enable_fusion:
-        planner_cone_topic = '/lhr/perception/cones_classified'
-    else:
-        planner_cone_topic = '/lhr/sensor/cones_detected'
     if mission == 'skidpad':
         # The skidpad follows the rules geometry, not a centerline built from
         # cones, so its planner replaces track_builder in both branches. It
@@ -613,7 +605,8 @@ def _launch_setup(context: LaunchContext):
             name='track_builder',
             parameters=[{
                 'use_sim_time': True,
-                'cone_topic': planner_cone_topic,
+                'cone_topic': ('/lhr/perception/cones_classified' if enable_fusion
+                               else '/lhr/sensor/cones_detected'),
                 # Side inference waits for motion; geometry bootstraps unknown cones.
                 'pairing_strategy': 'boundary',
                 # Geometry-only inferred sides must not stop their own recovery motion.
@@ -821,10 +814,8 @@ def _launch_setup(context: LaunchContext):
                 'monitor_wheels': use_ekf,
                 # The cone map only comes from the LiDAR under
                 # perception:=lidar; sensor_sim sends the cones only when it
-                # sees a new one, with their fixed stamps. The topic follows
-                # the planner, so it is not an argument either.
+                # sees a new one, with their fixed stamps.
                 'monitor_perception': perception == 'lidar',
-                'cone_topic': ParameterValue(planner_cone_topic, value_type=str),
                 'lidar_timeout_s': _float('safety_lidar_timeout_s'),
                 'perception_timeout_s': _float('safety_perception_timeout_s'),
                 'odom_timeout_s': _float('safety_odom_timeout_s'),

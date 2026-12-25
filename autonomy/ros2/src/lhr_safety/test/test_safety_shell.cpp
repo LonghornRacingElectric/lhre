@@ -22,7 +22,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include <visualization_msgs/msg/marker.hpp>
 
 #include "cloud.hpp"
 #include "lhr_cpp/test_clock.hpp"
@@ -84,7 +83,6 @@ TEST_F(SafetyShellTest, DeclaresItsParametersAndNoOthers)
   const std::map<std::string, std::string> strings = {
     {"steering_measured_topic", "/lhr/vehicle/steering_measured"},
     {"lidar_topic", "/lhr/lidar/points"},
-    {"cone_topic", "/lhr/sensor/cones_detected"},
     {"imu_topic", "/lhr/imu/data"},
     {"wheel_topic", "/lhr/sensor/wheel_speeds"},
   };
@@ -106,7 +104,7 @@ TEST_F(SafetyShellTest, DeclaresItsParametersAndNoOthers)
     shell.get_parameter("rear_wheel_names").as_string_array(),
     (std::vector<std::string>{"rl", "rr"}));
   expected.insert("rear_wheel_names");
-  EXPECT_EQ(expected.size(), 30U);
+  EXPECT_EQ(expected.size(), 29U);
   std::set<std::string> declared;
   for (const auto & name : shell.list_parameters({}, 0).names) {
     // Every rclcpp and rclpy node declares these two, and every rclcpp node
@@ -237,7 +235,7 @@ TEST_F(SafetyShellTest, SubscribesToWhatEachCheckReads)
     "/lhr/mission/status", "/lhr/mission/reset", "/lhr/track/centerline"};
   std::set<std::string> all = always;
   all.insert(
-    {"/lhr/lidar/points", "/lhr/sensor/cones_detected", "/lhr/imu/data",
+    {"/lhr/lidar/points", "/lhr/track/centerline/cone_map", "/lhr/imu/data",
      "/lhr/sensor/wheel_speeds"});
   EXPECT_EQ(topics(SafetyShell(sim_time())), all);
   EXPECT_EQ(
@@ -251,7 +249,7 @@ TEST_F(SafetyShellTest, SubscribesToWhatEachCheckReads)
   // One check off removes the topic of that check and no other.
   const std::vector<std::pair<std::string, std::string>> checks = {
     {"monitor_lidar", "/lhr/lidar/points"},
-    {"monitor_perception", "/lhr/sensor/cones_detected"},
+    {"monitor_perception", "/lhr/track/centerline/cone_map"},
     {"monitor_imu", "/lhr/imu/data"},
     {"monitor_wheels", "/lhr/sensor/wheel_speeds"}};
   for (const auto & [flag, removed] : checks) {
@@ -259,34 +257,6 @@ TEST_F(SafetyShellTest, SubscribesToWhatEachCheckReads)
     rest.erase(removed);
     EXPECT_EQ(topics(SafetyShell(sim_time({{flag, false}}))), rest) << flag;
   }
-  // The launch file points the cone check at the planner's topic.
-  const auto fused =
-    topics(SafetyShell(sim_time({{"cone_topic", "/lhr/perception/cones_classified"}})));
-  EXPECT_EQ(fused.count("/lhr/perception/cones_classified"), 1U);
-  EXPECT_EQ(fused.count("/lhr/sensor/cones_detected"), 0U);
-}
-
-visualization_msgs::msg::Marker marker(std::int32_t action, std::int32_t sec, std::uint32_t nanosec)
-{
-  visualization_msgs::msg::Marker cone;
-  cone.action = action;
-  cone.header.stamp.sec = sec;
-  cone.header.stamp.nanosec = nanosec;
-  return cone;
-}
-
-TEST(NewestConeStamp, TakesTheNewestAddMarkerOnly)
-{
-  using visualization_msgs::msg::Marker;
-  visualization_msgs::msg::MarkerArray map;
-  EXPECT_FALSE(newest_cone_stamp(map));
-  map.markers.push_back(marker(Marker::DELETEALL, 9, 0));
-  EXPECT_FALSE(newest_cone_stamp(map));
-  map.markers.push_back(marker(Marker::ADD, 1, 500000000));
-  map.markers.push_back(marker(Marker::ADD, 2, 250000000));
-  map.markers.push_back(marker(Marker::ADD, 2, 0));
-  ASSERT_TRUE(newest_cone_stamp(map));
-  EXPECT_EQ(*newest_cone_stamp(map), 2.0 + 250000000.0 * 1e-9);
 }
 
 TEST(StatusMessage, FillsEveryField)
@@ -345,15 +315,20 @@ sensor_msgs::msg::JointState wheel_speeds()
   return wheels;
 }
 
+// The planner's report of a cone map that the detector built at this time.
+std_msgs::msg::Header cone_map(double seconds)
+{
+  std_msgs::msg::Header map;
+  map.stamp = rclcpp::Time(std::llround(seconds * 1e9));
+  return map;
+}
+
 // Every stream once, all at time zero.
 void feed_healthy(SafetyShell & shell, float steering)
 {
-  using visualization_msgs::msg::Marker;
   shell.on_lidar(std::make_shared<const sensor_msgs::msg::PointCloud2>(make_cloud(0)));
   shell.on_path(std::make_shared<const nav_msgs::msg::Path>());
-  visualization_msgs::msg::MarkerArray map;
-  map.markers.push_back(marker(Marker::ADD, 1, 0));
-  shell.on_cones(map);
+  shell.on_cone_map(cone_map(1.0));
   shell.on_imu(car_imu());
   shell.on_wheels(std::make_shared<const sensor_msgs::msg::JointState>(wheel_speeds()));
   ackermann_msgs::msg::AckermannDriveStamped cmd;
@@ -445,7 +420,6 @@ void feed_driving(
   SafetyShell & shell, double seconds, const std::string & silent,
   const sensor_msgs::msg::Imu & imu = car_imu())
 {
-  using visualization_msgs::msg::Marker;
   if (silent != "lidar") {
     shell.on_lidar(
       std::make_shared<const sensor_msgs::msg::PointCloud2>(make_cloud(to_ns(seconds))));
@@ -455,10 +429,7 @@ void feed_driving(
     shell.on_path(std::make_shared<const nav_msgs::msg::Path>());
   }
   if (silent != "cones") {
-    visualization_msgs::msg::MarkerArray map;
-    map.markers.push_back(
-      marker(Marker::ADD, 1, static_cast<std::uint32_t>(std::llround(seconds * 1e8))));
-    shell.on_cones(map);
+    shell.on_cone_map(cone_map(1.0 + seconds));
   }
   if (silent != "imu") {
     shell.on_imu(imu);
@@ -765,20 +736,15 @@ TEST_F(SafetyShellTest, AStepOfTheSystemClockDoesNotMoveTheTimer)
 TEST_F(SafetyShellTest, ARepublishedMapIsNotAFreshOne)
 {
   // odom_nan_v8_r2: fusion relays the detector's stamp, so the same map again
-  // is not a new one. A snapshot of deletions alone carries no map.
-  using visualization_msgs::msg::Marker;
+  // is not a new one. A header without a stamp is no map.
   SafetyShell shell(sim_time());
   feed_driving(shell, 0.0, "none");
-  visualization_msgs::msg::MarkerArray same;
-  same.markers = {marker(Marker::DELETEALL, 0, 0), marker(Marker::ADD, 1, 0)};
-  visualization_msgs::msg::MarkerArray deletions;
-  deletions.markers = {marker(Marker::DELETE, 21, 0)};
   for (int step = 1; step <= 11; ++step) {
     const double seconds = 0.1 * step;
     set_time(shell, seconds);
     feed_driving(shell, seconds, "cones");
-    shell.on_cones(same);
-    shell.on_cones(deletions);
+    shell.on_cone_map(cone_map(1.0));
+    shell.on_cone_map(std_msgs::msg::Header{});
     EXPECT_EQ(shell.tick().live, step < 11 ? Fault::NONE : Fault::PERCEPTION_STALE) << seconds;
   }
   feed_driving(shell, 1.1, "none");
@@ -808,9 +774,9 @@ TEST_F(SafetyShellTest, TheYawRuleReadsTheGyrosYawAxis)
 
 TEST_F(SafetyShellTest, TheConeMapSubscriptionHasThePlannersQos)
 {
-  // A latched map reaches a late subscriber.
+  // A latched stamp reaches a late subscriber.
   SafetyShell shell(sim_time());
-  const auto info = shell.get_subscriptions_info_by_topic("/lhr/sensor/cones_detected");
+  const auto info = shell.get_subscriptions_info_by_topic("/lhr/track/centerline/cone_map");
   ASSERT_EQ(info.size(), 1U);
   EXPECT_EQ(info[0].qos_profile().durability(), rclcpp::DurabilityPolicy::TransientLocal);
   EXPECT_EQ(info[0].qos_profile().reliability(), rclcpp::ReliabilityPolicy::Reliable);

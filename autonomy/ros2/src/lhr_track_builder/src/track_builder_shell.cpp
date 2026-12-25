@@ -226,6 +226,7 @@ void TrackBuilderShell::on_cones(const MarkerArray::ConstSharedPtr & msg)
   const auto map_stamp_ns = cone_observations(*msg, observations_, trace_replay_lineage_);
   core_.cones(observations_);
   map_stamp_ns_ = map_stamp_ns;
+  cone_map_stamp_.publish(*msg);
   const std::size_t dropped = core_.dropped_cones();
   if (dropped > 0) {
     RCLCPP_WARN_THROTTLE(

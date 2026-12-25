@@ -13,6 +13,7 @@
 #include <vector>
 #include <visualization_msgs/msg/marker_array.hpp>
 
+#include "lhr_cpp/cone_map_stamp.hpp"
 #include "lhr_cpp/node_clock.hpp"
 #include "lhr_track_builder/track_builder.hpp"
 
@@ -68,6 +69,7 @@ private:
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr path_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr marker_pub_;
+  lhr_cpp::ConeMapStamp cone_map_stamp_{*this};
   rclcpp::TimerBase::SharedPtr timer_;
 };
 

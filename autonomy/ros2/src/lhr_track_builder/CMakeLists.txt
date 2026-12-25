@@ -7,6 +7,7 @@ find_package(lhr_cpp REQUIRED)
 find_package(Qhull REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 
 lhr_add_core(track_builder_core
@@ -17,7 +18,8 @@ lhr_add_shell(track_builder_shell
   EXECUTABLE track_builder_cpp
   CORE track_builder_core
   SOURCES src/track_builder_shell.cpp
-  LINK ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS} ${visualization_msgs_TARGETS})
+  LINK ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS} ${std_msgs_TARGETS}
+    ${visualization_msgs_TARGETS})
 # Keep GCC from fusing a multiply and an add into one FMA (aarch64 has them), so the
 # Jetson and the PCs give the same outputs.
 target_compile_options(track_builder_core PRIVATE -ffp-contract=off)

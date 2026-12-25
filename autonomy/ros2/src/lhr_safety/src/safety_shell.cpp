@@ -15,7 +15,6 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
-#include <visualization_msgs/msg/marker.hpp>
 
 namespace lhr_safety
 {
@@ -35,22 +34,6 @@ double seconds(const rclcpp::Time & stamp)
 }
 
 }  // namespace
-
-std::optional<double> newest_cone_stamp(const visualization_msgs::msg::MarkerArray & map)
-{
-  // Only ADD markers are cones; a DELETE or DELETEALL carries no detection.
-  std::optional<double> newest;
-  for (const auto & marker : map.markers) {
-    if (marker.action != visualization_msgs::msg::Marker::ADD) {
-      continue;
-    }
-    const double stamp = seconds(marker.header.stamp);
-    if (!newest || stamp > *newest) {
-      newest = stamp;
-    }
-  }
-  return newest;
-}
 
 bool lidar_sees(const sensor_msgs::msg::PointCloud2 & cloud)
 {
@@ -124,9 +107,6 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options, rclcpp::Clock::Sha
   const auto steering_topic =
     declare_parameter("steering_measured_topic", std::string("/lhr/vehicle/steering_measured"));
   const auto lidar_topic = declare_parameter("lidar_topic", std::string("/lhr/lidar/points"));
-  // The cone map the planner reads (track_builder's cone_topic).
-  const auto cone_topic =
-    declare_parameter("cone_topic", std::string("/lhr/sensor/cones_detected"));
   // The EKF's inputs (lhr_state_estimation's ekf_node defaults).
   const auto imu_topic = declare_parameter("imu_topic", std::string("/lhr/imu/data"));
   const auto wheel_topic =
@@ -197,10 +177,11 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options, rclcpp::Clock::Sha
       [this](const sensor_msgs::msg::PointCloud2::ConstSharedPtr & cloud) { on_lidar(cloud); }));
   }
   if (config_.monitor_perception) {
-    // The planner's own QoS, so the latched map arrives as it would there.
-    subscriptions_.push_back(create_subscription<visualization_msgs::msg::MarkerArray>(
-      cone_topic, rclcpp::QoS(1).reliable().transient_local(),
-      [this](const visualization_msgs::msg::MarkerArray & map) { on_cones(map); }));
+    // From the planner, not from the source of the map: the link between them can stop
+    // while the source goes on (#353). The QoS is the one of lhr_cpp/cone_map_stamp.hpp.
+    subscriptions_.push_back(create_subscription<std_msgs::msg::Header>(
+      "/lhr/track/centerline/cone_map", rclcpp::QoS(1).reliable().transient_local(),
+      [this](const std_msgs::msg::Header & map) { on_cone_map(map); }));
   }
   if (config_.monitor_imu) {
     subscriptions_.push_back(create_subscription<sensor_msgs::msg::Imu>(
@@ -236,8 +217,8 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options, rclcpp::Clock::Sha
   RCLCPP_INFO(
     get_logger(),
     "Safety monitor up (lidar check %s, cone map %s, IMU %s, wheel speeds %s, geofence %.0f m)",
-    on(config_.monitor_lidar), config_.monitor_perception ? cone_topic.c_str() : "off",
-    on(config_.monitor_imu), on(config_.monitor_wheels), config_.geofence_radius_m);
+    on(config_.monitor_lidar), on(config_.monitor_perception), on(config_.monitor_imu),
+    on(config_.monitor_wheels), config_.geofence_radius_m);
 }
 
 std::vector<std::string> SafetyShell::subscribed_topics() const
@@ -259,9 +240,9 @@ void SafetyShell::on_lidar(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &
   core_->monitor().on_lidar(now.elapsed_s(), delay, lidar_sees(*cloud));
 }
 
-void SafetyShell::on_cones(const visualization_msgs::msg::MarkerArray & map)
+void SafetyShell::on_cone_map(const std_msgs::msg::Header & map)
 {
-  core_->monitor().on_cone_map(now_s(), newest_cone_stamp(map));
+  core_->monitor().on_cone_map(now_s(), seconds(map.stamp));
 }
 
 void SafetyShell::on_imu(const sensor_msgs::msg::Imu & imu)

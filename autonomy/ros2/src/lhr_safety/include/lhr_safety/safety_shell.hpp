@@ -9,17 +9,16 @@
 #include <memory>
 #include <nav_msgs/msg/odometry.hpp>
 #include <nav_msgs/msg/path.hpp>
-#include <optional>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <std_msgs/msg/bool.hpp>
+#include <std_msgs/msg/header.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <std_msgs/msg/u_int32.hpp>
 #include <string>
 #include <vector>
-#include <visualization_msgs/msg/marker_array.hpp>
 
 #include "lhr_cpp/node_clock.hpp"
 #include "lhr_cpp/publisher_watch.hpp"
@@ -27,11 +26,6 @@
 
 namespace lhr_safety
 {
-
-// The newest stamp among a cone map's ADD markers, in seconds, or nullopt
-// without one. A DELETEALL marker comes first in every map and carries no
-// cone, so it doesn't count.
-std::optional<double> newest_cone_stamp(const visualization_msgs::msg::MarkerArray & map);
 
 // Whether a cloud has kMinLidarReturns returns from kLidarNearM to kLidarFarM.
 // The Mid-360 puts a beam without a return at the origin. A cloud that the
@@ -56,7 +50,7 @@ public:
   // them directly instead of spinning; the subscriptions and the timer call
   // nothing else.
   void on_lidar(const sensor_msgs::msg::PointCloud2::ConstSharedPtr & cloud);
-  void on_cones(const visualization_msgs::msg::MarkerArray & map);
+  void on_cone_map(const std_msgs::msg::Header & map);
   void on_imu(const sensor_msgs::msg::Imu & imu);
   void on_wheels(const sensor_msgs::msg::JointState::ConstSharedPtr & wheels);
   void on_command(const ackermann_msgs::msg::AckermannDriveStamped & cmd);

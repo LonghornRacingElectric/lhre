@@ -2,7 +2,11 @@
 
 `lhr_track_builder` turns detected cone markers into an ordered centerline on
 `/lhr/track/centerline`. It also publishes green centerline visualization
-markers on `/lhr/track/centerline_markers`. The skidpad event uses the
+markers on `/lhr/track/centerline_markers`. For each cone map that it receives,
+it publishes the newest cone stamp on `/lhr/track/centerline/cone_map`, so that
+`safety_node` can stop the car when the maps stop
+([`PERCEPTION_STALE`](../lhr_safety/README.md#checks)). This does not depend on
+the pairing strategy. The skidpad event uses the
 [C++ skidpad planner](../lhr_skidpad_planner/README.md).
 
 ## Pairing
@@ -479,6 +483,9 @@ in the last bit. That can change only a threshold decision, never a midpoint.
     works out the centerline of a straight track by hand. Each published path
     and marker array must match it: points, frame and stamp. An empty map must
     give an empty path.
+
+  `SaysWhichConeMapItHas` checks the stamp for `safety_node`: one for each map
+  with cones, also for the latched map, and none for a path from an old map.
 
   The file turns DDS discovery off. Two runs on one ROS domain thus do not
   receive the messages of each other.
