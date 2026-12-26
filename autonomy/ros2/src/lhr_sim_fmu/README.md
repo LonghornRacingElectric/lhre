@@ -235,13 +235,14 @@ ROS pose. The adapter does not integrate yaw rate or velocity to invent pose.
 In MVS mode the simulation clock starts at ROS time 1 s, while the FMU starts at 0 s;
 accepted step increments are identical.
 
-The loader rejects altered artifact/vehicle/tire bytes and a different BobSim
-calibration commit. It publishes the complete manifest plus the autonomy
+The loader rejects an altered artifact, and one that this checkout would build
+differently ([when to rebuild](../../../../simulation/docs/fmu.md#when-to-rebuild)).
+It publishes the complete manifest plus the autonomy
 vehicle hash on transient-local `/lhr/sim/provenance`. Keep that message or
 the manifest with study outputs; CSV alone does not carry the FMU hash.
-The commit check trusts only the selected BobSim path for that Git command,
-so a container can read a host-owned mount. It reports Git's diagnostic if
-the checkout is missing or unreadable. It does not change global Git settings.
+`bobsim_sha` in the manifest is the commit at the build. The BobSim checkout can
+be newer, and the plant reads the steering curve from the checkout. So record
+the lhre commit of a run too.
 
 ## Brakes
 

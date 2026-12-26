@@ -13,6 +13,8 @@ study records and their published summaries. Their contracts are in
 in temporary build space and imports the pinned upstream exporter. The wrapper exports rear-axle state,
 chassis IMU readings and four wheel hub speeds. Source
 checkout, nested record bindings, package-order staging, artifact identity and native test steps are in [FMU](../docs/fmu.md).
-It uses `tools.invalidation.git` and `sha256_file` for source checks and
+`fmu_model.py` has the wrapper and names the inputs of an FMU. The autonomy plant
+loads it to refuse an old FMU, so it imports only the standard library.
+`build_fmu.py` uses `tools.invalidation.git` and `sha256_file` for source checks and
 hashes. The shared Git helper handles container mounts owned by another
 user and preserves Git's diagnostic when a checkout cannot be read.

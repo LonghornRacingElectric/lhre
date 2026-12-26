@@ -169,7 +169,7 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 | `viewer` | Telemetry viewer | `apps/telemetry/`, `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, including viewer files |
 | `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules`, `tools/ci/init_bobsim.sh`. The BeamNG generator tests read `vehicle/autonomy.yml` through `vehicle/loader/`, so a change to either runs this job |
 | `car` | FourPost | `vehicle/` except `vehicle/autonomy.yml` and `vehicle/loader/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`, `tools/ci/init_bobsim.sh`; never on the weekly run |
-| `autonomy` | Autonomy (colcon), Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/` except `autonomy/ios/`, the BobSim pin, `vehicle/`, `tools/ci/autonomy_image/install_deps.sh`, `tools/ci/init_bobsim.sh` |
+| `autonomy` | Autonomy (colcon), Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/` except `autonomy/ios/`, the BobSim pin, `simulation/tools/fmu_model.py`, `vehicle/`, `tools/ci/autonomy_image/install_deps.sh`, `tools/ci/init_bobsim.sh` |
 | `ios` | Phone e-stop app (iOS) | `autonomy/ios/` and `autonomy/ros2/src/lhr_phone_estop/`, except their `.md` files. Also `lhr_safety`'s `monitors.hpp`, which has the list of faults |
 | `bevo` | BEVO Pi binaries, BEVO dash frontend | `apps/BEVO/`, `apps/telemetry/schema_registry/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, `platforms/`, `toolchains/`, `MODULE.bazel(.lock)` |
 | `docs` | Docs | any `.md`, `docs/`, `tools/docs/`, `mkdocs.yml`, `pyproject.toml`, `uv.lock` |

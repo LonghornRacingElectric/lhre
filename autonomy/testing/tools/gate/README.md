@@ -169,12 +169,12 @@ Orion's FMU. Without these the plant exits at startup and every run fails:
 - The artifact `simulation/out/fmu/OrionFMI.fmu` and its `provenance.json`,
   built by `make -C simulation fmu` (see the
   [FMU artifact](../../../../simulation/docs/fmu.md)). It is ignored by git,
-  so each machine builds its own. The loader refuses one built from another
-  `vehicle/vehicle.yml`, other tire files or another BobSim commit, so rebuild
-  it after any of them change.
+  so each machine builds its own. The loader refuses one that this checkout
+  would build differently, and says what changed
+  ([when to rebuild](../../../../simulation/docs/fmu.md#when-to-rebuild)).
 - BobSim checked out at its pin with its submodules:
   `git submodule update --init --recursive simulation/bobsim` from the repo
-  root. The loader reads the pin from that checkout's Git metadata.
+  root. The loader generates the car's record with it.
 - `fmpy==0.3.32`. The autonomy Docker image has it; native Ubuntu installs it
   with pip.
 

@@ -6,8 +6,9 @@ steps, resource release, map transforms, bounded driver pedals, provenance
 mismatches and incompatible FMI versions/types/units. A ROS failure case
 checks that rejected physics cannot publish time or odometry. External-clock
 cases check fixed-step timestamps, pauses, duplicate samples and rewind rejection.
-Provenance tests force Git's different-owner check and verify that the
-selected checkout remains readable. Failed Git reads retain their diagnostic.
+Provenance tests build the identity of the real car with BobSim. An FMU from
+another BobSim commit loads when the car is the same. A changed car, tire,
+damper, wrapper, BobLib commit or compiler is refused.
 
 `test_car.py` pins the size and the steering curve that `FmuPlant` reads from
 BobSim, on `vehicle.yml`. It needs the BobSim checkout and no FMU. A change of

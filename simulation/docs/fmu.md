@@ -69,8 +69,27 @@ took 576 s after the image was built
 Output includes:
 
 - `OrionFMI.fmu`, compiled for the build container's Linux CPU architecture.
-- `provenance.json`, schema `lhre.fmu.v1`, with artifact, canonical vehicle,
-  tire, generated-record and wrapper hashes plus BobSim and BobLib commits.
+- `provenance.json`, schema `lhre.fmu.v1`. It names the [inputs](#when-to-rebuild)
+  that the plant checks. For information, it also has the BobSim commit and the
+  hashes of `vehicle.yml` and the tire files at the build.
+
+### When to rebuild
+
+The plant compares the FMU with the one that your checkout would build now
+([`fmu_model.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/simulation/tools/fmu_model.py)).
+Rebuild when it refuses the FMU. It checks these inputs:
+
+| Input | In `provenance.json` | It changes when |
+| --- | --- | --- |
+| The car's record, which BobSim generates | `record_sha256` | A number for the model changes in `vehicle.yml`, a tire file or a damper table, or BobSim writes the record differently |
+| The wrapper, with the front brake bias | `model_sha256` | `model_text` or `brake.front_bias` changes |
+| BobLib and its exporter | `boblib_sha` | The BobLib pin moves |
+| OpenModelica | Not there. The FMU names its compiler | BobSim's image has another version. Run `make build` before `make fmu` |
+
+A BobSim pin that changes none of these needs no rebuild. Neither does a
+comment or a path in `vehicle.yml`. For example, `provenance.json` names BobSim
+`d89184e` for an FMU that still runs on `c3af773`, because both write the same
+record.
 
 ### Build for ARM (the Orin)
 
@@ -103,12 +122,11 @@ BobLib `2935955`). It passed 109 of 110 `lhr_sim_fmu` tests. The one failure
 is the known pull-away failure, the same as on x86. The gate with
 `plant:=fmu` passed 21 of 21 runs on the Orin at MAXN, at 0.10x real time
 ([Orin benchmark](../../autonomy/testing/2026-12-02-jetson-orin-benchmark/README.md)).
-After a pin change, rebuild the Orin's artifact on the Orin, as on x86.
+When the plant asks for a rebuild, build the Orin's artifact on the Orin.
 
 The loader checks identities before executing native code. An old
 `VehicleSim.fmu` cannot be substituted: it has a different public interface
-and may retain the built-in controller. Rebuild after vehicle, tire or
-calibration-pin changes. Rebuild older artifacts to add the modeled sensor outputs.
+and may retain the built-in controller.
 See the [FMU sensor contract](../../autonomy/ros2/src/lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds).
 The source checkout and installed nested dependency
 remain clean; generated records never reach the submodule for this target.

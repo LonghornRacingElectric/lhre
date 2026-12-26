@@ -1,5 +1,6 @@
 """Read the car that the FMU was built from, and its steering curve, from BobSim."""
 
+from importlib.util import module_from_spec, spec_from_file_location
 import os
 from pathlib import Path
 import sys
@@ -36,6 +37,23 @@ def read_car(bobsim_root, vehicle_file):
         tracks_m=(2*abs(front[1]), 2*abs(rear[1])),
         wheel_radii_m=tuple(axle['wheel']['radius_m'] for axle in axles),
         rack_from_steering=CornerGeometry.from_vehicle(data, 'front').rack_from_steering)
+
+
+def current_build(bobsim_root, vehicle_file):
+    """Return the inputs and the compiler of an FMU that this checkout would build now."""
+    source = Path(bobsim_root).resolve().parent/'tools/fmu_model.py'
+    sys.path.insert(0, str(bobsim_root))
+    try:
+        spec = spec_from_file_location('fmu_model', source)
+        fmu_model = module_from_spec(spec)
+        spec.loader.exec_module(fmu_model)
+        from bobsim.build.modelica_generator import plan_modelica_stack
+    except (ImportError, OSError) as exc:
+        raise ValueError(
+            f'Cannot read what this checkout builds the FMU from: {exc}. '
+            'Initialize simulation/bobsim with its submodules and check BOBSIM_ROOT') from exc
+    plan = plan_modelica_stack(Path(vehicle_file).resolve(), root=bobsim_root)
+    return fmu_model.identity(plan), fmu_model.OPENMODELICA
 
 
 def rack_table(rack_from_steering, limit_rad):

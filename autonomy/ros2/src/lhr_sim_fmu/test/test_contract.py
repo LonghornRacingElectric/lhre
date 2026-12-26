@@ -4,11 +4,12 @@ import hashlib
 import json
 import math
 from pathlib import Path
-import subprocess
+import shutil
 from types import SimpleNamespace
+import zipfile
 
 from lhr_sim_fmu.brakes import FmuBrakes
-from lhr_sim_fmu.car import Car
+from lhr_sim_fmu.car import Car, current_build, dependency_paths
 from lhr_sim_fmu.plant import (
     ACCELERATION, ANGULAR_RATE, FmiSession, FmuPlant, IMU_MOUNT, INPUTS,
     interface_references, load_provenance, OUTPUTS, REFERENCE, SensorState, WHEEL_SPEED)
@@ -93,23 +94,88 @@ def test_driver_pedals_are_bounded_exclusive_and_do_not_set_vehicle_speed(
     assert requested == [plant.controls]
 
 
-def test_modified_artifact_and_vehicle_are_rejected_before_loading_native_code(tmp_path):
-    artifact, vehicle = tmp_path/'OrionFMI.fmu', tmp_path/'vehicle.yml'
-    artifact.write_bytes(b'compiled artifact')
-    vehicle.write_bytes(b'canonical vehicle')
+@pytest.fixture
+def built(tmp_path):
+    """
+    Return a car, its BobSim and an FMU that this checkout built from them.
 
-    def fingerprint(path):
-        return hashlib.sha256(path.read_bytes()).hexdigest()
-    metadata = {'schema': 'lhre.fmu.v1', 'fmu_sha256': fingerprint(artifact),
-                'vehicle_sha256': fingerprint(vehicle), 'tires': {}, 'bobsim_sha': 'unused'}
-    (tmp_path/'provenance.json').write_text(json.dumps(metadata))
-    artifact.write_bytes(b'changed artifact')
-    with pytest.raises(ValueError, match='Stale or modified'):
-        load_provenance(artifact, vehicle, tmp_path)
-    artifact.write_bytes(b'compiled artifact')
-    vehicle.write_bytes(b'changed car')
-    with pytest.raises(ValueError, match='Stale or modified'):
-        load_provenance(artifact, vehicle, tmp_path)
+    The FMU has the current inputs and no model. Its BobSim commit and the bytes of its
+    vehicle.yml are old, as after a pin that changes nothing in the car.
+    """
+    bobsim, source = dependency_paths()
+    (tmp_path/'tires').mkdir()
+    for tire in (source.parent/'tires').glob('*.tir'):
+        shutil.copy(tire, tmp_path/'tires')
+    vehicle = tmp_path/'vehicle.yml'
+    vehicle.write_text(source.read_text().replace(
+        'tire_templates: ../../vehicle/tires', f'tire_templates: {tmp_path/"tires"}'))
+    inputs, openmodelica = current_build(bobsim, source)
+    artifact = tmp_path/'OrionFMI.fmu'
+    write_fmu(artifact, f'OpenModelica Compiler {openmodelica}', bobsim_sha='d89184e',
+              vehicle_sha256='before the pin', tires={}, **inputs)
+    return SimpleNamespace(artifact=artifact, vehicle=vehicle, bobsim=bobsim, inputs=inputs)
+
+
+def write_fmu(artifact, tool, **manifest):
+    with zipfile.ZipFile(artifact, 'w') as fmu:
+        fmu.writestr('modelDescription.xml', f'<fmiModelDescription generationTool="{tool}"/>')
+    digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    artifact.with_name('provenance.json').write_text(json.dumps(
+        {'schema': 'lhre.fmu.v1', 'fmu_sha256': digest, **manifest}))
+
+
+def test_a_bobsim_commit_that_leaves_the_car_alone_needs_no_rebuild(built):
+    manifest = load_provenance(built.artifact, built.vehicle, built.bobsim)
+    assert manifest['bobsim_sha'] == 'd89184e'
+    assert {key: manifest[key] for key in built.inputs} == built.inputs
+
+
+def test_a_comment_in_the_vehicle_file_needs_no_rebuild(built):
+    built.vehicle.write_text('# A note\n' + built.vehicle.read_text())
+    load_provenance(built.artifact, built.vehicle, built.bobsim)
+
+
+@pytest.mark.parametrize('file,old,new', [
+    ('vehicle.yml', 'mass_kg: 160.64', 'mass_kg: 160.65'),
+    ('vehicle.yml', 'front_bias: 0.84', 'front_bias: 0.85'),
+    ('vehicle.yml', 'low_speed_clicks_from_closed: 6', 'low_speed_clicks_from_closed: 7'),
+    ('tires/16x7p5_10_12psi.tir', '=  650 ', '=  651 '),
+])
+def test_a_changed_car_needs_a_rebuild(built, file, old, new):
+    path = built.vehicle.parent/file
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new))
+    with pytest.raises(ValueError, match='another (car|wrapper).*make -C simulation fmu'):
+        load_provenance(built.artifact, built.vehicle, built.bobsim)
+
+
+@pytest.mark.parametrize('key,name', [
+    ('boblib_sha', 'BobLib commit'), ('model_sha256', 'wrapper'), ('record_sha256', 'car')])
+@pytest.mark.parametrize('value', ['0'*40, None])
+def test_an_fmu_with_another_input_or_none_named_is_refused(built, key, name, value):
+    path = built.artifact.with_name('provenance.json')
+    path.write_text(json.dumps({**json.loads(path.read_text()), key: value}))
+    with pytest.raises(ValueError, match=f'built from another {name}'):
+        load_provenance(built.artifact, built.vehicle, built.bobsim)
+
+
+@pytest.mark.parametrize('tool', ['OpenModelica Compiler OpenModelica 1.26.3', ''])
+def test_an_fmu_from_another_compiler_is_refused(built, tool):
+    write_fmu(built.artifact, tool, **built.inputs)
+    with pytest.raises(ValueError, match='not OpenModelica.*build fmu'):
+        load_provenance(built.artifact, built.vehicle, built.bobsim)
+
+
+def test_a_modified_artifact_is_rejected_before_loading_native_code(built):
+    built.artifact.write_bytes(built.artifact.read_bytes() + b'changed')
+    with pytest.raises(ValueError, match='not the FMU that provenance.json names'):
+        load_provenance(built.artifact, built.vehicle, built.bobsim)
+
+
+def test_a_missing_bobsim_checkout_has_an_actionable_error(built, tmp_path):
+    with pytest.raises(ValueError, match='Initialize simulation/bobsim.*BOBSIM_ROOT'):
+        load_provenance(built.artifact, built.vehicle, tmp_path/'simulation/bobsim')
 
 
 def test_ros_step_failure_cannot_publish_new_time_or_odometry(monkeypatch):
@@ -170,52 +236,6 @@ def test_incompatible_fmi_interface_is_rejected_before_instantiation(defect):
         variables[0].type = 'Integer'
     with pytest.raises(ValueError):
         interface_references(description)
-
-
-@pytest.mark.parametrize('error', [
-    OSError('git unavailable'),
-    subprocess.CalledProcessError(128, ['git'], stderr='fatal: fixture checkout unavailable'),
-])
-def test_missing_bobsim_checkout_has_an_actionable_error(tmp_path, monkeypatch, error):
-    artifact, vehicle = tmp_path/'OrionFMI.fmu', tmp_path/'vehicle.yml'
-    artifact.write_bytes(b'compiled artifact')
-    vehicle.write_bytes(b'canonical vehicle')
-    manifest = {'schema': 'lhre.fmu.v1',
-                'fmu_sha256': hashlib.sha256(artifact.read_bytes()).hexdigest(),
-                'vehicle_sha256': hashlib.sha256(vehicle.read_bytes()).hexdigest(),
-                'tires': {}, 'bobsim_sha': 'unused'}
-    (tmp_path/'provenance.json').write_text(json.dumps(manifest))
-
-    def fail(*args, **kwargs):
-        raise error
-    monkeypatch.setattr('lhr_sim_fmu.plant.subprocess.check_output', fail)
-    with pytest.raises(ValueError, match='initialized Git checkout.*BOBSIM_ROOT') as caught:
-        load_provenance(artifact, vehicle, tmp_path)
-    assert (getattr(error, 'stderr', None) or str(error)) in str(caught.value)
-
-
-def test_provenance_accepts_a_differently_owned_checkout(tmp_path, monkeypatch):
-    subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)
-    subprocess.run(['git', '-C', str(tmp_path), '-c', 'user.name=Fixture',
-                    '-c', 'user.email=fixture@example.invalid',
-                    'commit', '--allow-empty', '-qm', 'fixture'], check=True)
-    sha = subprocess.check_output(
-        ['git', '-C', str(tmp_path), 'rev-parse', 'HEAD'], text=True).strip()
-    artifact, vehicle = tmp_path/'OrionFMI.fmu', tmp_path/'vehicle.yml'
-    artifact.write_bytes(b'compiled artifact')
-    vehicle.write_bytes(b'canonical vehicle')
-    manifest = {'schema': 'lhre.fmu.v1',
-                'fmu_sha256': hashlib.sha256(artifact.read_bytes()).hexdigest(),
-                'vehicle_sha256': hashlib.sha256(vehicle.read_bytes()).hexdigest(),
-                'tires': {}, 'bobsim_sha': sha}
-    (tmp_path/'provenance.json').write_text(json.dumps(manifest))
-    monkeypatch.setenv('GIT_CONFIG_GLOBAL', '/dev/null')
-    monkeypatch.setenv('GIT_CONFIG_SYSTEM', '/dev/null')
-    monkeypatch.setenv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1')
-    unsafe = subprocess.run(['git', '-C', str(tmp_path), 'rev-parse', 'HEAD'],
-                            capture_output=True, text=True)
-    assert unsafe.returncode != 0 and 'dubious ownership' in unsafe.stderr
-    assert load_provenance(artifact, vehicle, tmp_path) == manifest
 
 
 def test_external_clock_steps_only_accepted_intervals(monkeypatch):
