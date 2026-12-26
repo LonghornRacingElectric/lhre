@@ -1,0 +1,75 @@
+name: Repin crates
+
+# MODULE.bazel.lock records the crates of apps/BEVO/Cargo.lock. Dependabot
+# updates Cargo.lock only, so this commits the matching MODULE.bazel.lock to
+# its PR. GitHub holds the CI of a commit that this token pushes until a person
+# clicks "Approve workflows to run" on the PR (apps/BEVO/README.md).
+on:
+  push:
+    branches: [tmp/repin-crates-e2e]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Bazel runs code of the updated dependencies' tools, so this job cannot
+  # write to the repo. The next job writes, and runs no code of the PR.
+  lock:
+    name: Update MODULE.bazel.lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      changed: ${{ steps.lock.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # Analysis writes the lock file. It does not compile anything.
+      - name: Analyze the BEVO binaries
+        run: bash tools/ci/retry_fetch.sh bazel build --config=local --nobuild --lockfile_mode=update //apps/BEVO:pi_core_binaries
+
+      - name: Look for a change
+        id: lock
+        run: git diff --quiet -- MODULE.bazel.lock || echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.lock.outputs.changed == 'true'
+        with:
+          name: module-bazel-lock
+          path: MODULE.bazel.lock
+          retention-days: 1
+
+  push:
+    name: Commit it to the PR
+    needs: lock
+    if: needs.lock.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: module-bazel-lock
+
+      # With [dependabot skip], Dependabot can still rebase its PR over this
+      # commit. This workflow then runs again. The push fails if the branch
+      # moved, and the run for the newer commit does the work.
+      - name: Commit and push
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Repin the BEVO crates in MODULE.bazel.lock [dependabot skip]" -- MODULE.bazel.lock
+          git push origin "HEAD:refs/heads/$BRANCH"
