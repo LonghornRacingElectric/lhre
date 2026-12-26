@@ -59,6 +59,38 @@ clean_shm() {  # delete what the killed nodes of the last run left in /dev/shm
     python3 "$(dirname "${BASH_SOURCE[0]}")/../../../ros2/src/lhr_jetson/lhr_jetson/shm_clean.py"
 }
 
+# The phone of a run with phone_estop:=true. In a run without it, PHONE_ARGS is
+# empty and no phone starts.
+PHONE='' PHONE_KEYS='' PHONE_PORT='' PHONE_LOG='' PHONE_ARGS=()
+
+new_phone() {  # start of the names of its logs, then the run's launch arguments
+    local logs=$1
+    shift
+    PHONE_ARGS=()
+    [[ " $* " == *" phone_estop:=true "* ]] || return 0
+    # A key for this run only. Each run on a machine has its own ROS domain, so
+    # the domain gives each phone its own port too.
+    PHONE_PORT=$((47396 + ${ROS_DOMAIN_ID:-0}))
+    PHONE_LOG=${logs}phone.log
+    PHONE_KEYS=$(mktemp -d) || return 1
+    ros2 run lhr_phone_estop phone_estop_sender new-key "$PHONE_KEYS" gate > "$PHONE_LOG" 2>&1
+    PHONE_ARGS=("phone_estop_keys:=$PHONE_KEYS/phones.txt" "phone_estop_port:=$PHONE_PORT"
+        "phone_estop_log:=${logs}phone_estop.jsonl")
+}
+
+start_phone() {
+    [ "${#PHONE_ARGS[@]}" = 0 ] && return
+    python3 "$(dirname "${BASH_SOURCE[0]}")/phone_go.py" "$PHONE_KEYS" gate "$PHONE_PORT" \
+        >> "$PHONE_LOG" 2>&1 &
+    PHONE=$!
+}
+
+stop_phone() {  # after the recorder: a car that loses its phone stops, and the bag would show it
+    [ -n "$PHONE" ] && kill -TERM "$PHONE" 2>/dev/null && wait "$PHONE" 2>/dev/null
+    [ -n "$PHONE_KEYS" ] && rm -rf "$PHONE_KEYS"
+    PHONE='' PHONE_KEYS=''
+}
+
 gate_stack() {  # print stack.args as one line of launch arguments
     local file=${GATE_STACK_FILE:-$(dirname "${BASH_SOURCE[0]}")/stack.args}
     local line args=''

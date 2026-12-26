@@ -22,7 +22,7 @@ and how to split them across machines.
 | `stack.args` | The gate stack: the launch arguments every gated run of this runner and `run_faults.sh` adds, one per line |
 | `stack.sh` | Reads `stack.args` for both runners, and refuses a line that is not one `name:=value` argument. Its `checked_plan` makes both runners read their whole run plan before starting and refuse to run if planning fails part way, writes anything to stderr (an unset name inside a `$(...)` only kills that subshell) or plans nothing, so a stale variable after a merge cannot quietly drop runs from a campaign that still scores PASS |
 | `score_gate.py` | Reads every run folder and writes `results.csv` (one row per run) and `summary.md` (the pass/fail table). Rerunnable, it only reads |
-| `phone_go.py` | Plays the phone e-stop in the [lap that the phone starts](#the-lap-that-the-phone-starts) |
+| `phone_go.py` | Plays the phone e-stop in the [lap that the phone starts](#the-lap-that-the-phone-starts) and in two cases of the [fault matrix](../fault_injection/README.md) |
 | `watch_run.py` | Ends each run in sim time and writes how it ended to `end.txt`. The fault tools use it too |
 
 The gate stack is `plant:=fmu perception:=lidar estimator:=ekf safety:=true

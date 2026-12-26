@@ -247,7 +247,7 @@ def test_spawn_is_the_saved_world_pose():
 ])
 @pytest.mark.parametrize('lidar_source', ['gazebo', 'mid360'])
 def test_fmu_fault_routing_preserves_truth_and_rendered_sensor_stream(
-        fault, estimator, lidar_source, monkeypatch):
+        fault, estimator, lidar_source, monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location(
         'fault_launch', PKG/'launch/gazebo_demo.launch.py')
     module = importlib.util.module_from_spec(spec)
@@ -261,6 +261,12 @@ def test_fmu_fault_routing_preserves_truth_and_rendered_sensor_stream(
         plant='fmu', perception='lidar', estimator=estimator, fault=fault,
         lidar_source=lidar_source, enable_stereo_camera='true',
         enable_camera_lidar_fusion='true', safety='true')
+    if fault.startswith('phone_'):
+        keys = tmp_path/'phones.txt'
+        keys.touch()
+        context.launch_configurations.update(
+            phone_estop='true', phone_estop_max_age_ms='1000', phone_estop_keys=str(keys),
+            auto_go='false')
     actions = module._launch_setup(context)
     nodes = {n._Node__node_name: n for n in actions if isinstance(n, Node)}
 
@@ -284,6 +290,8 @@ def test_fmu_fault_routing_preserves_truth_and_rendered_sensor_stream(
         assert 'joint_cmd_adapter' not in nodes
     elif fault.startswith('odom_'):
         assert remaps('ekf_node' if estimator == 'ekf' else 'sim_fmu')[kind.dst] == kind.src
+    elif fault.startswith('phone_'):
+        assert (kind.src, kind.dst) == (None, None)  # nothing to reroute
     else:
         lidar = 'lidar_sim' if lidar_source == 'mid360' else 'ros_gz_bridge'
         producer = {

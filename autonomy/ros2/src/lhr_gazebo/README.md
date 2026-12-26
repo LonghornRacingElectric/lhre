@@ -934,11 +934,13 @@ launch log. The injector exists to test `lhr_safety`
 | `planner_kill` | `pkill -9` the planner of the course: `track_builder` or `skidpad_planner` |
 | `detector_kill` | `pkill -9` `lidar_cone_detector`. The planner still sends a path, from the last cone map that it got. |
 | `fusion_kill` | `pkill -9` `camera_lidar_fusion`, the last node of the cone chain |
+| `phone_stop`, `phone_lost` | The injector only sends the event. [`phone_go.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/tools/gate/phone_go.py), which plays the phone in the matrix, then presses STOP or goes silent |
 
 `ekf_kill`, `imu_drop` and `wheel_drop` need `estimator:=ekf` (there is no
 `ekf_node` otherwise, and `safety_node` only watches its inputs under it) and
 `lidar_drop`, `lidar_blind`, `lidar_old` and `detector_kill` need `perception:=lidar` (`safety_node` only watches the LiDAR
-there). `fusion_kill` also needs `enable_camera_lidar_fusion:=true`. The launch refuses any other combination rather than run a fault
+there). `fusion_kill` also needs `enable_camera_lidar_fusion:=true`. The two phone faults need
+[`phone_estop:=true`](#phone-e-stop). The launch refuses any other combination rather than run a fault
 that cannot trip. The `/lhr/sim/fault` event goes out before the signal, and the
 injector logs an error if `pkill` finds no process.
 
