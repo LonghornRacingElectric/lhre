@@ -67,7 +67,7 @@ class ServerTest(unittest.TestCase):
         )
         subprocess.run([sys.executable, "-c", seed, json.dumps(JOB)], cwd=HERE, env=env, check=True)
 
-        cls.log = open(root / "server.log", "w+", encoding="utf-8")  # noqa: SIM115 the server writes to it until the class ends
+        cls.log = open(root / "server.log", "w+", encoding="utf-8")
         cls.addClassCleanup(cls.log.close)
         cls.base = f"http://127.0.0.1:{port}"
         server = subprocess.Popen(
