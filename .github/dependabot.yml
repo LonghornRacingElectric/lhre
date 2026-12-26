@@ -42,8 +42,8 @@ updates:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 
-  # MODULE.bazel.lock also records these crates. Before you merge, repin on the
-  # PR branch (apps/BEVO/README.md) and commit both lock files.
+  # MODULE.bazel.lock also records these crates, and Dependabot does not update
+  # it. apps/BEVO/README.md says how to repin.
   - package-ecosystem: cargo
     directory: /apps/BEVO
     schedule:
