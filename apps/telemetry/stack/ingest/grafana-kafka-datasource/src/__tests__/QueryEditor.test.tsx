@@ -43,6 +43,7 @@ jest.mock('@grafana/ui', () => ({
       ))}
     </select>
   ),
+  MultiSelect: ({ placeholder }: any) => <div data-testid="multi-select">{placeholder}</div>,
   Button: ({ children, onClick, disabled }: any) => (
     <button onClick={onClick} disabled={disabled}>
       {children}
