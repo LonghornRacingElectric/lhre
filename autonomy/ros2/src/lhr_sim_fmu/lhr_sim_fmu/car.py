@@ -3,6 +3,7 @@
 from importlib.util import module_from_spec, spec_from_file_location
 import os
 from pathlib import Path
+import subprocess
 import sys
 from typing import Callable, NamedTuple
 
@@ -39,9 +40,22 @@ def read_car(bobsim_root, vehicle_file):
         rack_from_steering=CornerGeometry.from_vehicle(data, 'front').rack_from_steering)
 
 
+def boblib_commit(bobsim_root):
+    """Read the BobLib commit of the checkout, also one that another user owns."""
+    boblib = Path(bobsim_root).resolve()/'external/BobLib'
+    try:
+        return subprocess.check_output(
+            ['git', '-c', f'safe.directory={boblib}', '-C', str(boblib), 'rev-parse', 'HEAD'],
+            text=True, stderr=subprocess.PIPE).strip()
+    except (OSError, subprocess.CalledProcessError) as exc:
+        detail = (getattr(exc, 'stderr', None) or str(exc)).strip()
+        raise ValueError(f'Cannot read the BobLib commit at {boblib}: {detail}; '
+                         'use an initialized Git checkout and check BOBSIM_ROOT') from exc
+
+
 def current_build(bobsim_root, vehicle_file):
     """Return the inputs and the compiler of an FMU that this checkout would build now."""
-    source = Path(bobsim_root).resolve().parent/'tools/fmu_model.py'
+    source = Path(os.path.abspath(bobsim_root)).parent/'tools/fmu_model.py'
     sys.path.insert(0, str(bobsim_root))
     try:
         spec = spec_from_file_location('fmu_model', source)
@@ -53,6 +67,11 @@ def current_build(bobsim_root, vehicle_file):
             f'Cannot read what this checkout builds the FMU from: {exc}. '
             'Initialize simulation/bobsim with its submodules and check BOBSIM_ROOT') from exc
     plan = plan_modelica_stack(Path(vehicle_file).resolve(), root=bobsim_root)
+    boblib = boblib_commit(bobsim_root)
+    if boblib != fmu_model.BOBLIB_SHA:
+        raise ValueError(
+            f'BobSim has BobLib {boblib[:7]}, but make fmu builds {fmu_model.BOBLIB_SHA[:7]}. '
+            'Update the submodules, or move the pin in fmu_model.py and the Makefile')
     return fmu_model.identity(plan), fmu_model.OPENMODELICA
 
 

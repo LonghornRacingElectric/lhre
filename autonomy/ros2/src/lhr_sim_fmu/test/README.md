@@ -8,7 +8,8 @@ checks that rejected physics cannot publish time or odometry. External-clock
 cases check fixed-step timestamps, pauses, duplicate samples and rewind rejection.
 Provenance tests build the identity of the real car with BobSim. An FMU from
 another BobSim commit loads when the car is the same. A changed car, tire,
-damper, wrapper, BobLib commit or compiler is refused.
+damper, wrapper, BobLib commit or compiler is refused. They force Git's
+different-owner check, and a failed Git read keeps its diagnostic.
 
 `test_car.py` pins the size and the steering curve that `FmuPlant` reads from
 BobSim, on `vehicle.yml`. It needs the BobSim checkout and no FMU. A change of

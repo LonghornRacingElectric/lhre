@@ -240,9 +240,11 @@ differently ([when to rebuild](../../../../simulation/docs/fmu.md#when-to-rebuil
 It publishes the complete manifest plus the autonomy
 vehicle hash on transient-local `/lhr/sim/provenance`. Keep that message or
 the manifest with study outputs; CSV alone does not carry the FMU hash.
-`bobsim_sha` in the manifest is the commit at the build. The BobSim checkout can
-be newer, and the plant reads the steering curve from the checkout. So record
-the lhre commit of a run too.
+`bobsim_sha`, `vehicle_sha256` and `tires` in the manifest are from the build.
+The checkout can be newer, and the plant reads the steering curve from it. So
+`autonomy_vehicle_sha256` and the lhre commit name the inputs of a run.
+The plant reads the BobLib commit with Git. It trusts only that path for the
+command, so a container can read a host-owned mount.
 
 ## Brakes
 

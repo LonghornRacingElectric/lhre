@@ -191,8 +191,10 @@ def test_vehicle_fmi_uses_only_the_record_of_the_generated_files(plan):
     """If this fails after a BobSim pin, the identity must also hold the file that VehicleFMI now uses."""
     (record, _), *others = plan.contents
     assert record == plan.result.files[0].path and plan.result.files[0].kind == 'vehicle_record'
-    standards = BOBLIB/'BobLib/Experiments/Standards'
-    assert all(path.is_relative_to(standards) for path, _ in others)
+    car = plan.result.vehicle_name
+    assert {str(path.relative_to(BOBLIB/'BobLib/Experiments/Standards')) for path, _ in others} == {
+        'BobSimTemplates/package.mo', f'BobSimTemplates/VehicleSim_{car}.mo',
+        f'BobSimTemplates/FourPostSim_{car}.mo', 'VehicleSim.mo', 'FourPostSim.mo'}
     text = ''.join(_class_text(f'BobLib.Experiments.Standards.{name}')
                    for name in ('VehicleFMI', 'BaseClasses.PartialVehicleFMI'))
     assert not re.search(r'VehicleSim|FourPostSim|BobSimTemplates', text)

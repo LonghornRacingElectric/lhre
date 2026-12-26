@@ -3,13 +3,16 @@
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 from types import SimpleNamespace
 import zipfile
 
 from lhr_sim_fmu.brakes import FmuBrakes
-from lhr_sim_fmu.car import Car, current_build, dependency_paths
+from lhr_sim_fmu.car import boblib_commit, Car, current_build, dependency_paths
 from lhr_sim_fmu.plant import (
     ACCELERATION, ANGULAR_RATE, FmiSession, FmuPlant, IMU_MOUNT, INPUTS,
     interface_references, load_provenance, OUTPUTS, REFERENCE, SensorState, WHEEL_SPEED)
@@ -135,18 +138,18 @@ def test_a_comment_in_the_vehicle_file_needs_no_rebuild(built):
     load_provenance(built.artifact, built.vehicle, built.bobsim)
 
 
-@pytest.mark.parametrize('file,old,new', [
-    ('vehicle.yml', 'mass_kg: 160.64', 'mass_kg: 160.65'),
-    ('vehicle.yml', 'front_bias: 0.84', 'front_bias: 0.85'),
-    ('vehicle.yml', 'low_speed_clicks_from_closed: 6', 'low_speed_clicks_from_closed: 7'),
-    ('tires/16x7p5_10_12psi.tir', '=  650 ', '=  651 '),
+@pytest.mark.parametrize('file,old,new,name', [
+    ('vehicle.yml', 'mass_kg: 160.64', 'mass_kg: 160.65', 'car'),
+    ('vehicle.yml', 'front_bias: 0.84', 'front_bias: 0.85', 'wrapper'),
+    ('vehicle.yml', 'low_speed_clicks_from_closed: 6', 'low_speed_clicks_from_closed: 7', 'car'),
+    ('tires/16x7p5_10_12psi.tir', '=  650 ', '=  651 ', 'car'),
 ])
-def test_a_changed_car_needs_a_rebuild(built, file, old, new):
+def test_a_changed_car_needs_a_rebuild(built, file, old, new, name):
     path = built.vehicle.parent/file
     text = path.read_text()
     assert old in text
     path.write_text(text.replace(old, new))
-    with pytest.raises(ValueError, match='another (car|wrapper).*make -C simulation fmu'):
+    with pytest.raises(ValueError, match=f'from another {name}.*make -C simulation fmu'):
         load_provenance(built.artifact, built.vehicle, built.bobsim)
 
 
@@ -173,9 +176,59 @@ def test_a_modified_artifact_is_rejected_before_loading_native_code(built):
         load_provenance(built.artifact, built.vehicle, built.bobsim)
 
 
-def test_a_missing_bobsim_checkout_has_an_actionable_error(built, tmp_path):
+def test_a_missing_checkout_has_an_actionable_error(built, tmp_path):
     with pytest.raises(ValueError, match='Initialize simulation/bobsim.*BOBSIM_ROOT'):
         load_provenance(built.artifact, built.vehicle, tmp_path/'simulation/bobsim')
+
+
+def test_an_empty_bobsim_submodule_has_an_actionable_error(built, tmp_path):
+    """Use a new process, because this one has imported BobSim."""
+    root = tmp_path/'simulation/bobsim'
+    root.mkdir(parents=True)
+    shutil.copytree(built.bobsim.parent/'tools', tmp_path/'simulation/tools')
+    code = f'from lhr_sim_fmu.car import current_build; current_build({str(root)!r}, "")'
+    path = os.pathsep.join(p for p in sys.path if Path(p).resolve() != built.bobsim.resolve())
+    run = subprocess.run([sys.executable, '-c', code], env={**os.environ, 'PYTHONPATH': path},
+                         capture_output=True, text=True)
+    assert "No module named 'bobsim'" in run.stderr
+    assert 'Initialize simulation/bobsim with its submodules' in run.stderr
+
+
+def test_a_moved_boblib_checkout_is_refused(built, monkeypatch):
+    """A BobSim pin can bring another BobLib before the FMU pin moves."""
+    monkeypatch.setattr('lhr_sim_fmu.car.boblib_commit', lambda _: 'f'*40)
+    with pytest.raises(ValueError, match='BobSim has BobLib fffffff, but make fmu builds'):
+        load_provenance(built.artifact, built.vehicle, built.bobsim)
+
+
+@pytest.mark.parametrize('error', [
+    OSError('git unavailable'),
+    subprocess.CalledProcessError(128, ['git'], stderr='fatal: fixture checkout unavailable'),
+])
+def test_an_unreadable_boblib_commit_has_an_actionable_error(built, monkeypatch, error):
+    def fail(*args, **kwargs):
+        raise error
+    monkeypatch.setattr('lhr_sim_fmu.car.subprocess.check_output', fail)
+    with pytest.raises(ValueError, match='initialized Git checkout.*BOBSIM_ROOT') as caught:
+        load_provenance(built.artifact, built.vehicle, built.bobsim)
+    assert (getattr(error, 'stderr', None) or str(error)) in str(caught.value)
+
+
+def test_the_boblib_commit_reads_from_a_differently_owned_checkout(tmp_path, monkeypatch):
+    boblib = tmp_path/'external/BobLib'
+    subprocess.run(['git', 'init', '-q', str(boblib)], check=True)
+    subprocess.run(['git', '-C', str(boblib), '-c', 'user.name=Fixture',
+                    '-c', 'user.email=fixture@example.invalid',
+                    'commit', '--allow-empty', '-qm', 'fixture'], check=True)
+    sha = subprocess.check_output(
+        ['git', '-C', str(boblib), 'rev-parse', 'HEAD'], text=True).strip()
+    monkeypatch.setenv('GIT_CONFIG_GLOBAL', '/dev/null')
+    monkeypatch.setenv('GIT_CONFIG_SYSTEM', '/dev/null')
+    monkeypatch.setenv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1')
+    unsafe = subprocess.run(['git', '-C', str(boblib), 'rev-parse', 'HEAD'],
+                            capture_output=True, text=True)
+    assert unsafe.returncode != 0 and 'dubious ownership' in unsafe.stderr
+    assert boblib_commit(tmp_path) == sha
 
 
 def test_ros_step_failure_cannot_publish_new_time_or_odometry(monkeypatch):

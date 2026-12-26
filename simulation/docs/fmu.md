@@ -83,7 +83,7 @@ Rebuild when it refuses the FMU. It checks these inputs:
 | --- | --- | --- |
 | The car's record, which BobSim generates | `record_sha256` | A number for the model changes in `vehicle.yml`, a tire file or a damper table, or BobSim writes the record differently |
 | The wrapper, with the front brake bias | `model_sha256` | `model_text` or `brake.front_bias` changes |
-| BobLib and its exporter | `boblib_sha` | The BobLib pin moves |
+| BobLib and its exporter | `boblib_sha` | The BobLib pin moves. The plant also refuses a BobSim checkout with another BobLib |
 | OpenModelica | Not there. The FMU names its compiler | BobSim's image has another version. Run `make build` before `make fmu` |
 
 A BobSim pin that changes none of these needs no rebuild. Neither does a
