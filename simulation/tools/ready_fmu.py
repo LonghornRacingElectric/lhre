@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import platform
 import re
@@ -27,6 +28,8 @@ RELEASE = 'https://github.com/LonghornRacingElectric/lhre/releases/download/lite
 FILES = ('OrionFMI.fmu', 'provenance.json')
 BUILDERS = ('tools/build_fmu.py', 'tools/fmu_tires.py')
 MACHINES = {'amd64': 'x86_64', 'x86_64': 'x86_64', 'arm64': 'aarch64', 'aarch64': 'aarch64'}
+# The owner of a mounted checkout can differ from the user in the container.
+SAFE_DIRECTORY = {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'safe.directory', 'GIT_CONFIG_VALUE_0': '*'}
 LARGEST_BYTES = 200_000_000
 TIMEOUT_S = 60
 
@@ -51,9 +54,11 @@ def identity(simulation, cpu):
                          'Set git config core.autocrlf false and check the file out again')
     pin = re.search(r'^FMU_BOBLIB_SHA := (\w+)$', (simulation/'Makefile').read_text(), re.MULTILINE)
     bobsim = subprocess.run(['git', '-C', str(simulation/'bobsim'), 'rev-parse', '--show-prefix', 'HEAD'],
-                            capture_output=True, text=True, check=False)
+                            capture_output=True, text=True, check=False, env={**os.environ, **SAFE_DIRECTORY})
     prefix, _, sha = bobsim.stdout.partition('\n')
-    if bobsim.returncode or prefix:
+    if bobsim.returncode:
+        raise ValueError(f'git cannot read simulation/bobsim: {bobsim.stderr.strip()}')
+    if prefix:
         raise ValueError('simulation/bobsim is empty. Run git submodule update --init --recursive simulation/bobsim')
     return {'schema': 'lhre.fmu.v1', 'vehicle_model': 'lite', 'machine': cpu, 'vehicle_sha256': sha256(car),
             'bobsim_sha': sha.strip(), 'boblib_sha': pin[1],
