@@ -31,13 +31,15 @@ def test_fmu_launch_startup_types_and_estimator_remapping(
             action.execute(context)
     context.launch_configurations.update(plant='fmu', perception=perception, estimator=estimator)
     if override:
-        context.launch_configurations.update(fmu_path='123', fmu_pedal_gain='1')
+        context.launch_configurations.update(fmu_path='123', fmu_pedal_gain='1',
+                                             fmu_input_ramp='true')
     simulator = next(action for action in module._launch_sim(context)
                      if isinstance(action, Node) and action.node_package == 'lhr_sim_fmu')
     params = evaluate_parameters(context, simulator._Node__parameters)[0]
     assert params['fmu_path'] == ('123' if override else '')
     assert type(params['pedal_gain']) is float
     assert params['pedal_gain'] == (1. if override else .1)
+    assert params['input_ramp'] is override
     simulator._perform_substitutions(context)
     if estimator == 'ekf':
         assert ('/lhr/vehicle/odom', '/lhr/vehicle/odom_truth') in (
@@ -45,8 +47,8 @@ def test_fmu_launch_startup_types_and_estimator_remapping(
     captured = {}
 
     class Plant:
-        def __init__(self, geometry, pose, path, *, pedal_gain):
-            captured.update(path=path, gain=pedal_gain, pose=pose)
+        def __init__(self, geometry, pose, path, *, pedal_gain, input_ramp):
+            captured.update(path=path, gain=pedal_gain, pose=pose, ramp=input_ramp)
             self.provenance = {}
 
         def close(self):
@@ -61,6 +63,7 @@ def test_fmu_launch_startup_types_and_estimator_remapping(
     try:
         node = SimFmu()
         assert captured['gain'] == params['pedal_gain']
+        assert captured['ramp'] is params['input_ramp']
         if override:
             assert captured['path'] == Path('123')
     finally:
