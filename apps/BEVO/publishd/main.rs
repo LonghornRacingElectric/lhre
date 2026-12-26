@@ -12,7 +12,7 @@ const BATCH_DELAY: Duration = Duration::from_millis(5);
 const BATCH_COUNT: usize = 64;
 const OUTBOUND_CAPACITY: usize = 2048;
 
-fn mqtt_sender() -> SyncSender<Vec<u8>> {
+fn mqtt_sender(topic: String) -> SyncSender<Vec<u8>> {
     let host = std::env::var("PUBLISHD_MQTT_HOST").unwrap_or_else(|_| "100.88.194.126".into());
     let port = std::env::var("PUBLISHD_MQTT_PORT")
         .ok()
@@ -33,7 +33,7 @@ fn mqtt_sender() -> SyncSender<Vec<u8>> {
     let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(OUTBOUND_CAPACITY);
     thread::spawn(move || {
         while let Ok(bytes) = rx.recv() {
-            if let Err(error) = client.publish("artemis/data", QoS::AtLeastOnce, false, bytes) {
+            if let Err(error) = client.publish(&topic, QoS::AtLeastOnce, false, bytes) {
                 eprintln!("[PUBLISHD] MQTT publish: {error}");
             }
         }
@@ -62,7 +62,7 @@ fn main() -> Result<()> {
     })?;
     let projection = sensor_proto::projection::Projection::from_release(Path::new(&release))
         .map_err(anyhow::Error::msg)?;
-    let sender = mqtt_sender();
+    let sender = mqtt_sender(format!("artemis/data/{}", projection.server_schema_id()));
     let (tx, rx) = mpsc::sync_channel::<TelemetryUpdate>(native::QUEUE_CAPACITY);
     thread::spawn(move || loop {
         match UnixStream::connect(native::PUBLISH_SOCKET) {

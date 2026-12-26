@@ -10,7 +10,7 @@ from lib.codegen.telemetry import catalog
 from lib.spec.ir import loader, validator, wire
 from lib.codegen.telemetry import storage
 from lib.spec.proto import can_spec_pb2
-from lib.telemetry.contract import canonical_json, seal_manifest
+from lib.telemetry.contract import Manifest, canonical_json, seal_manifest
 
 
 SQL_TYPES = {
@@ -204,9 +204,12 @@ def render_artemis_orm(spec):
 
 
 def render_artemis_prisma(spec, common_sql):
+    return render_storage_prisma(storage.contract(spec), common_sql)
+
+
+def render_storage_prisma(value, common_sql):
     from apps.telemetry.scripts.generate_schema import PG_TO_PRISMA_TYPES, parse_sql_schema
 
-    value = storage.contract(spec)
     lines = [
         'generator client {', '  provider = "prisma-client-js"',
         '  output = env("ARTEMIS_PRISMA_OUTPUT")', '}', '',
@@ -500,14 +503,84 @@ def native_policy(spec):
     return {"schema_id": manifest["schema_id"], "fields": fields}
 
 
+def render_union_proto(manifest):
+    """Render the Artemis wire contract with the standard update envelope."""
+    groups = {group["id"]: group for group in manifest["groups"]}
+    fields = {group_id: [] for group_id in groups}
+    enum_values = {}
+    for field in manifest["fields"]:
+        if len(field["path"]) == 1:
+            continue
+        group_id, number = field["path"]
+        prefix = "repeated " if field["repeated"] else ""
+        fields[group_id].append(f"  {prefix}{field['type']} {field['names'][1]} = {number};")
+        if field["enum"]:
+            previous = enum_values.setdefault(field["type"], field["enum"])
+            if previous != field["enum"]:
+                raise ValueError("Conflicting values in shared Artemis enum")
+    lines = [
+        'syntax = "proto3";',
+        "package artemis;",
+        "message ArtemisSensorData {",
+        "  int64 time = 1;",
+    ]
+    lines.extend(reserved_lines(manifest["reserved_root_ids"], manifest["reserved_root_names"]))
+    for group_id, group in sorted(groups.items()):
+        lines.append(f"  {group['name']} {snake_case(group['name'])} = {group_id};")
+    lines.append("}")
+    for group_id, group in sorted(groups.items()):
+        lines.append(f"message {group['name']} {{")
+        lines.extend(reserved_lines(group["reserved_ids"], group["reserved_names"]))
+        lines.extend(fields[group_id])
+        lines.append("}")
+    for definition in manifest["enums"]:
+        name = definition["name"]
+        if name not in enum_values:
+            continue
+        lines.append(f"enum {name} {{")
+        lines.extend(reserved_lines(definition["reserved_numbers"], definition["reserved_names"]))
+        for number, value in sorted(enum_values[name].items(), key=lambda item: int(item[0])):
+            lines.append(f"  {value} = {number};")
+        lines.append("}")
+    lines.extend([
+        "message FieldPath { uint32 group = 1; uint32 field = 2; }",
+        "message TelemetryUpdate { int64 sample_time_ns = 1; ArtemisSensorData values = 2; repeated FieldPath updated_fields = 3; }",
+        "message TelemetryBatch { uint32 format_version = 1; repeated TelemetryUpdate updates = 2; }",
+    ])
+    return "\n".join(lines) + "\n"
+
+
+def render_union(kind, union, common_sql=None):
+    manifest = Manifest(union["schema"]).manifest
+    if manifest["root"] != "artemis.ArtemisSensorData":
+        raise ValueError("Server union requires the Artemis schema")
+    value = union["storage"]
+    if kind == "proto":
+        return render_union_proto(manifest)
+    if kind == "orm":
+        return storage.render_orm(value)
+    if kind == "storage_sql":
+        return storage.update_sql(value)
+    if kind == "sql":
+        return storage.SESSION_SQL + storage.common_schema(common_sql) + "\n" + storage.update_sql(value)
+    if kind == "prisma":
+        return render_storage_prisma(value, common_sql)
+    return canonical_json({"contract": manifest, "storage": value, "signals_json": union["signals"]}[kind]) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--kind", choices=("proto", "json", "can_json", "signals_json", "sql", "contract", "orm", "prisma", "storage", "storage_sql", "native_policy"), required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--car", choices=("Orion", "Artemis"), default="Orion")
     parser.add_argument("--common-sql", type=Path)
+    parser.add_argument("--server-union", type=Path)
     parser.add_argument("spec", nargs="+")
     args = parser.parse_args()
+    if args.server_union:
+        common_sql = args.common_sql.read_text() if args.common_sql else None
+        args.out.write_text(render_union(args.kind, json.loads(args.server_union.read_text()), common_sql))
+        return
     spec = checked_spec(args.spec)
     digest = provenance(args.spec)
     if args.kind == "proto":

@@ -24,11 +24,11 @@ class SafeRedirect(urllib.request.HTTPRedirectHandler):
         return redirected
 
 
-def fetch(url, limit, headers=None, timeout=30):
+def fetch(url, limit, headers=None, timeout=30, *, data=None):
     parsed = urllib.parse.urlsplit(url)
     if parsed.username or parsed.password or (parsed.scheme != "https" and not (parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost", "::1"))):
         raise ValueError("remote downloads require HTTPS")
-    request = urllib.request.Request(url, headers=headers or {})
+    request = urllib.request.Request(url, data=data, headers=headers or {})
     with urllib.request.build_opener(SafeRedirect()).open(request, timeout=timeout) as response:
         final = urllib.parse.urlsplit(response.url)
         if parsed.scheme == "https" and final.scheme != "https":

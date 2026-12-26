@@ -327,3 +327,7 @@ markdown_extensions:
 
 extra_css:
   - docs/stylesheets/extra.css
+  - docs/stylesheets/schema-union.css
+
+extra_javascript:
+  - docs/javascripts/schema-union.js
