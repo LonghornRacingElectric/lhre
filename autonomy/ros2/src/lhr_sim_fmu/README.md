@@ -219,10 +219,11 @@ fades as speed approaches zero. Stops can take longer than in the kinematic
 plant; do not reuse its stopping-distance baseline.
 The driver uses the model longitudinal velocity as ideal speed feedback, as
 in the DynPy adapter. Speed-sensor errors in this actuation loop are not modeled.
-Road-wheel steering uses the canonical vehicle's public KinPy rack mapping
-and rack travel per handwheel revolution. YAML steering angle/rate and speed
-limits bound requests. Actuator response remains inside Modelica. No state
-is clamped to zero at rest, so settling and small creep remain observable.
+Road-wheel steering uses the rack travel that BobSim gives for the canonical
+vehicle (`car.py`), and the rack travel per handwheel revolution. YAML
+steering angle/rate and speed limits bound requests. Actuator response remains
+inside Modelica. No state is clamped to zero at rest, so settling and small
+creep remain observable.
 
 The wrapper uses the rear axle midpoint (y=0 at the nominal wheel-center
 height), projected into XY. It exports heading and twist from the chassis

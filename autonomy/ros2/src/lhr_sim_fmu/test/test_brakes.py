@@ -43,7 +43,7 @@ def point_mass_plant(speed, mass=MASS):
     plant.geometry, plant.pose = load_vehicle(), (0., 0., 0.)
     plant.origin, plant.native = (0., 0., 0.), (0., 0., 0., speed, 0., 0.)
     plant.steering, plant.time, plant.gain, plant.rack_travel = 0., 0., .1, .1
-    plant.kinematics = SimpleNamespace(rack_from_steering=lambda steer: 0.)
+    plant.rack_from_steering = lambda steer: 0.
     plant.session = PointMass(speed, mass)
     plant.brakes = FmuBrakes(plant.geometry.brakes, MASS*RADIUS/TORQUE)
     return plant

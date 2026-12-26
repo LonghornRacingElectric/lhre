@@ -9,6 +9,10 @@ cases check fixed-step timestamps, pauses, duplicate samples and rewind rejectio
 Provenance tests force Git's different-owner check and verify that the
 selected checkout remains readable. Failed Git reads retain their diagnostic.
 
+`test_car.py` pins the size and the steering curve that `FmuPlant` reads from
+BobSim, on `vehicle.yml`. It needs the BobSim checkout and no FMU. A change of
+more than 1 µm of rack travel at any of its angles fails it.
+
 `test_brakes.py` pins the brake model
 ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199)). A
 point mass that obeys only the FMU's pedal contract shows that an 8 m/s
