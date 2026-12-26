@@ -103,21 +103,36 @@ class Browser:
         Path(path).write_bytes(base64.b64decode(data['data']))
 
 
+async def debug_port(process, profile, output):
+    """Wait until Chrome runs, and return the port of its DevTools."""
+    begin, file = time.monotonic(), Path(profile, 'DevToolsActivePort')
+    try:
+        # The first start on a new machine is slow, because its disk cache is empty.
+        await until(lambda: process.returncode is not None or (
+            file.exists() and file.read_text().count('\n')), 90)
+        assert process.returncode is None, f'It ended with {process.returncode}'
+    except (TimeoutError, AssertionError) as error:
+        said = output.read_text(errors='replace')[-3000:]
+        raise RuntimeError(f'Chrome did not start. {error}. It said:\n{said}') from error
+    print(f'Chrome started after {time.monotonic() - begin:.1f} s', flush=True)
+    return file.read_text().split()[0]
+
+
 @asynccontextmanager
 async def chrome(url, size=(1440, 900)):
     program = next(filter(None, map(shutil.which, CHROME)), None)
     assert program, 'Install Chrome'
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
-        process = await asyncio.create_subprocess_exec(
-            program, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run',
-            '--remote-debugging-port=0', f'--user-data-dir={profile}',
-            f'--window-size={size[0]},{size[1]}', '--hide-scrollbars', 'about:blank',
-            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        output = Path(profile, 'output.txt')
+        with output.open('wb') as file:
+            process = await asyncio.create_subprocess_exec(
+                program, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run',
+                '--remote-debugging-port=0', f'--user-data-dir={profile}',
+                f'--window-size={size[0]},{size[1]}', '--hide-scrollbars', 'about:blank',
+                stdout=file, stderr=asyncio.subprocess.STDOUT)
         reader = None
         try:
-            port_file = Path(profile, 'DevToolsActivePort')
-            await until(lambda: port_file.exists() and port_file.read_text().count('\n'), 30)
-            port = port_file.read_text().split()[0]
+            port = await debug_port(process, profile, output)
             async with ClientSession() as http:
                 async with http.get(f'http://127.0.0.1:{port}/json') as response:
                     tabs = await response.json()
@@ -136,8 +151,9 @@ async def chrome(url, size=(1440, 900)):
         finally:
             if reader:
                 reader.cancel()
-            process.terminate()
-            await process.wait()
+            if process.returncode is None:
+                process.terminate()
+                await process.wait()
 
 
 class FakeCar:
