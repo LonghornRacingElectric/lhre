@@ -75,7 +75,12 @@ Once first-time setup is done, the day-to-day cycle is:
 bash ~/Documents/lhre/apps/BEVO/dashd/deploy/deploy.sh
 ```
 
-That pulls, rebuilds frontend JS, and restarts both services. Deploy updated
+If the last build on the Pi used Create React App, first run
+`git -C ~/Documents/lhre pull --ff-only`, one time only. Otherwise the old
+`deploy.sh` keeps running after its own pull. It does not install Vite, and
+the build fails.
+
+`deploy.sh` pulls, rebuilds frontend JS, and restarts both services. Deploy updated
 core executables separately through the Bazel flow. To pick up new frontend
 bits in the kiosk that's already running, hit Ctrl+R in the browser or:
 
