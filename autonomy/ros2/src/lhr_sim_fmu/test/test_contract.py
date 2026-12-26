@@ -263,6 +263,26 @@ def test_a_bobsim_commit_that_leaves_the_car_alone_needs_no_rebuild(built):
     assert {key: manifest[key] for key in built.inputs} == built.inputs
 
 
+def test_the_lite_fmu_is_checked_as_the_lite_model(built):
+    """Both FMUs come from one car, so only the model that they extend tells them apart."""
+    inputs, openmodelica = current_build(built.bobsim, built.vehicle, 'lite')
+    assert inputs['record_sha256'] == built.inputs['record_sha256']
+    assert inputs['model_sha256'] != built.inputs['model_sha256']
+    tool = f'OpenModelica Compiler {openmodelica}'
+    write_fmu(built.artifact, tool, vehicle_model='lite', **inputs)
+    assert load_provenance(built.artifact, built.vehicle, built.bobsim)['vehicle_model'] == 'lite'
+    write_fmu(built.artifact, tool, vehicle_model='lite', **built.inputs)
+    with pytest.raises(ValueError, match='another wrapper.*fmu-lite'):
+        load_provenance(built.artifact, built.vehicle, built.bobsim)
+
+
+def test_an_unknown_vehicle_model_names_the_ones_that_this_checkout_has(built):
+    path = built.artifact.with_name('provenance.json')
+    path.write_text(json.dumps({**json.loads(path.read_text()), 'vehicle_model': 'other'}))
+    with pytest.raises(ValueError, match='no other vehicle model, only assembled and lite'):
+        load_provenance(built.artifact, built.vehicle, built.bobsim)
+
+
 def test_a_comment_in_the_vehicle_file_needs_no_rebuild(built):
     built.vehicle.write_text('# A note\n' + built.vehicle.read_text())
     load_provenance(built.artifact, built.vehicle, built.bobsim)

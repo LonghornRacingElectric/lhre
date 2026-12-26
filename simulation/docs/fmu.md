@@ -52,7 +52,8 @@ lengths are not in the interface, so the wrapper reads them from the bus.
 The wrapper measures the rear-axle point and the IMU mount from the sprung CG,
 `pVehicle.chassis.frame.mass.rCM`, because `chassisFrame` sits there. Do not
 use `chassisReferencePosition` for this. It only places the car at the start,
-lower than the design position by the static tire deflection.
+lower than the design position by the static tire deflection, about 6 mm on
+our car.
 
 The wrapper exports spring length, not travel. Travel needs a reference
 length, and the length at rest depends on where the solver settles the car.
@@ -82,7 +83,7 @@ Rebuild when it refuses the FMU. It checks these inputs:
 | Input | In `provenance.json` | It changes when |
 | --- | --- | --- |
 | The car's record, which BobSim generates | `record_sha256` | A number for the model changes in `vehicle.yml`, a tire file or a damper table, or BobSim writes the record differently |
-| The wrapper, with the front brake bias | `model_sha256` | `model_text` or `brake.front_bias` changes |
+| The wrapper, with the front brake bias and the vehicle model, `assembled` or `lite` | `model_sha256` | `model_text` or `brake.front_bias` changes |
 | BobLib and its exporter | `boblib_sha` | The BobLib pin moves. The plant also refuses a BobSim checkout with another BobLib |
 | OpenModelica | Not there. The FMU names its compiler | BobSim's image has another version. Run `make build` before `make fmu` |
 
@@ -90,6 +91,56 @@ A BobSim pin that changes none of these needs no rebuild. Neither does a
 comment or a path in `vehicle.yml`. For example, `provenance.json` names BobSim
 `d89184e` for an FMU that still runs on `c3af773`, because both write the same
 record.
+
+### Lite FMU
+
+`make fmu-lite` builds the same car with BobLib's compact chassis
+(`VehicleFMICompact`) and writes it to `out/fmu-lite/`. `out/fmu/` does not
+change. The Lite FMU has the same file name, inputs, outputs, units and
+provenance as the Orion FMU, so `FmuPlant` loads either one from its path.
+`provenance.json` records the choice in `vehicle_model`: `assembled` or `lite`.
+
+Both FMUs have the same masses, geometry, tires, aero, driveline and controls,
+from `vehicle/vehicle.yml`. The Orion FMU solves every suspension joint. The
+Lite FMU computes the suspension from four arm angles and the frame twist. The
+Orion FMU stays the default and the reference.
+
+`make fmu-compare` drives both FMUs with the same commands and fails when any
+output differs by more than the limits in `tools/compare_fmu.py`. The maneuvers are a
+slalom, two hard stops with a relaunch, an emergency stop in a corner, a
+full-pedal launch and a spin. The comparison refuses two FMUs that are not the
+two models of one car, a car that hardly moves, and an output that is not a
+number. It uses a solver tolerance of 1e-8, so that it compares the models and
+not the solver errors. `FmuPlant` uses 1e-6. CI runs it in the job
+**Lite FMU** when the car, BobSim or the FMU tools change.
+
+The Lite FMU stops with an error when a lower arm leaves -0.14 to 0.18 rad,
+because BobLib fits the bellcrank and bar geometry over that range. The
+comparison fails when a maneuver uses more than 90% of the range. The road in
+both FMUs is flat, so no curb or bump adds to the travel.
+
+### Numbers that the FMUs do not use
+
+These numbers in `vehicle/vehicle.yml` change nothing in either FMU. A test
+finds the first group. The second group reaches the generated records, but no
+BobLib model reads it there.
+
+| Number | Why |
+| ------ | --- |
+| `pDriveline.diff_T_capacity_max`, `diff_clutchEffectiveRadius`, `diff_w_transition`, `diff_c_viscous` | BobLib's clutch differential has no field for them. It uses the preload, the two lock fractions and the friction ratio. |
+| `pDriveline.halfshaftLeftJEquivalent`, `halfshaftRightJEquivalent` | BobLib's record has no field for them. The halfshafts keep BobLib's 0.02 kg m², which is also our value. |
+| `pMotor.rpm_max_peak`, `pMotor.Vdc_max` | The motor model has no speed limit and no voltage limit. Above 6500 rpm (about 41 m/s), the FMUs still give torque and our motor does not. |
+| `pVCU.regenTorqueLimit` | The VCU in the FMUs does not use regenerative braking. |
+| `rear.steering.rack_travel_per_rev_m` | The rear rack does not move. |
+| `front` and `rear` `rim_radius_ratio`, `rim_width_ratio` | They only set the size of the drawn rim. |
+
+The aero map also does not change with ride height, because our reference
+points are above its grids. The FMUs then use the corner of the map: 304 N of
+downforce at 15 m/s. See
+[aero ride-height references](bobsim.md#aero-ride-height-references).
+
+The tire file sets the relaxation length (`PTX1`, `PTY1`) to 0. The FMUs then
+use BobLib's default relaxation length.
 
 ### Build for ARM (the Orin)
 

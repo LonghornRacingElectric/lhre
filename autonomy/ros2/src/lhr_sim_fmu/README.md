@@ -30,6 +30,35 @@ The standard Docker mount resolves the artifact at
 `BOBSIM_VEHICLE` to the absolute `vehicle/vehicle.yml`. An empty `fmu_path`
 resolves from `BOBSIM_ROOT` to the adjacent `out/fmu/OrionFMI.fmu`.
 
+The [Lite FMU](../../../../simulation/docs/fmu.md#lite-fmu) is the same car
+with a faster suspension solution. Build it with `make -C simulation fmu-lite`
+and select it with
+`fmu_path:=/opt/lhr/simulation/out/fmu-lite/OrionFMI.fmu`. The Orion FMU stays
+the default. To run the gate on the Lite FMU, put the same argument in `EXTRA`:
+
+```bash
+EXTRA="fmu_path:=/opt/lhr/simulation/out/fmu-lite/OrionFMI.fmu" ../testing/tools/gate/run_gate.sh
+```
+
+`run_faults.sh` marks every run with `EXTRA` as diagnostic, so it cannot pass
+acceptance. For an accepted fault matrix, add the argument as a line of
+[`stack.args`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/tools/gate/stack.args)
+instead.
+
+With BobLib `b4a4621`, the Lite FMU passed the same gate as the Orion FMU on
+`hil`: 22 of 22 default runs and 71 of 71 fault runs with each FMU
+([results](https://github.com/LonghornRacingElectric/lhre/pull/589#issuecomment-8161301719)).
+A 20 ms step took a mean of 20 ms with the Lite FMU and 59 ms with the Orion FMU.
+The gate drives at 5 m/s, so it does not compare them near the grip limit.
+These results are from the tire that the car had before #799. Run the gate again on the
+synthetic tire, which has less than half of that grip.
+With BobLib `c0ec9bd`, both FMUs gave the same outputs as the FMUs of that gate, in the
+five maneuvers of `make fmu-compare`
+([check](https://github.com/LonghornRacingElectric/lhre/pull/589#issuecomment-8142425333)).
+BobLib `9568ab8` adds the faster event check (BobLib #138). On a cloud machine, a mean
+step of each FMU then takes about a third less time. In the five maneuvers, each FMU
+stays within 0.8 mm of the same FMU at `c0ec9bd`.
+
 | Node parameter | Default | Meaning |
 | --- | --- | --- |
 | `external_clock` | false | Subscribe to Gazebo time instead of using the MVS timer |

@@ -53,7 +53,7 @@ def boblib_commit(bobsim_root):
                          'use an initialized Git checkout and check BOBSIM_ROOT') from exc
 
 
-def current_build(bobsim_root, vehicle_file):
+def current_build(bobsim_root, vehicle_file, model='assembled'):
     """Return the inputs and the compiler of an FMU that this checkout would build now."""
     source = Path(os.path.abspath(bobsim_root)).parent/'tools/fmu_model.py'
     sys.path.insert(0, str(bobsim_root))
@@ -72,7 +72,7 @@ def current_build(bobsim_root, vehicle_file):
         raise ValueError(
             f'BobSim has BobLib {boblib[:7]}, but make fmu builds {fmu_model.BOBLIB_SHA[:7]}. '
             'Update the submodules, or move the pin in fmu_model.py and the Makefile')
-    return fmu_model.identity(plan), fmu_model.OPENMODELICA
+    return fmu_model.identity(plan, model), fmu_model.OPENMODELICA
 
 
 def rack_table(rack_from_steering, limit_rad):
