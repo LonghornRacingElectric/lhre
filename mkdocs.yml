@@ -186,6 +186,7 @@ nav:
           - Replay Viewer: apps/telemetry/analysis/replay_viewer/README.md
           - Cone Map: apps/telemetry/analysis/cone_map/README.md
           - Car Status: apps/telemetry/docs/car_status_design.md
+          - LAPDOG Prod Rollout: apps/telemetry/docs/lapdog-prod-rollout-plan.md
           - Grafana Dashboards: apps/telemetry/GRAFANA.md
           - Ingest Protobuf: apps/telemetry/stack/ingest/protobuf/README.md
           - Kafka Processor Template: apps/telemetry/stack/processors/kafka_base/README.md
