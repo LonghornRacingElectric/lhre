@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>lhr_teleop_page</name>
+  <version>0.0.0</version>
+  <description>The web page of the remote operator: the picture of the car, and commands from a wheel and pedals.</description>
+  <maintainer email="gray@todo.todo">gray</maintainer>
+  <license>MIT</license>
+
+  <exec_depend>ackermann_msgs</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>diagnostic_msgs</exec_depend>
+  <exec_depend>lhr_vehicle</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>python3-aiohttp</exec_depend>
+  <!-- It brings python3-av, which rosdep does not know. -->
+  <exec_depend>python3-aiortc</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

@@ -172,8 +172,8 @@ run. The other nodes are the same for each mission.
 
 ### Teleop
 
-With `teleop:=true`, the launch also starts `teleop_bridge`. Then select the mission
-`teleop`:
+With `teleop:=true`, the launch also starts `teleop_bridge` and
+[the page of the operator](../lhr_teleop_page/README.md). Then select the mission `teleop`:
 
 ```bash
 ros2 run lhr_mission_manager mission_command select teleop
@@ -184,10 +184,11 @@ ros2 run lhr_mission_manager mission_command select teleop
 - **Off by default**, because the rules do not allow teleop at a competition (DO.2.2). Without
   the argument, a car with the mission `teleop` stays in `OFF`.
 - **One speed cap.** `TELEOP_MAX_SPEED` in `car.launch.py` goes to `teleop_bridge` and to
-  `safety_node`.
-- **The operator's page does not exist yet**
-  ([#437](https://github.com/LonghornRacingElectric/lhre/issues/437)). Until it does, nothing
-  sends `/lhr/teleop/command`.
+  `safety_node`. The page gets it too.
+- **The page listens only on the car computer**, on port 8790. The operator connects with
+  `ssh -L 8790:localhost:8790 <car>` ([the steps](../lhr_teleop_page/README.md#use)).
+- **No camera, no teleop.** The page gives nobody control without a picture, and the driver of
+  the ZED 2i is [missing](#what-is-missing).
 
 ### What is missing
 

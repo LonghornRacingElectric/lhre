@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orion teleop</title>
+  <link rel="icon" href="logo.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main>
+    <section class="view">
+      <video id="video" muted autoplay playsinline></video>
+      <div id="empty">
+        <img src="logo.png" alt="Longhorn Racing" width="180">
+        <p>Waiting for the camera of the car</p>
+      </div>
+      <p id="alarm" hidden></p>
+      <p id="key" hidden><b></b>Your wheel <i></i>The car</p>
+      <div id="setup" role="dialog" aria-labelledby="ask" hidden>
+        <p id="step"></p>
+        <h2 id="ask"></h2>
+        <p id="how"></p>
+        <div class="travel"><i id="travel"></i></div>
+        <p id="error" role="alert"></p>
+        <div class="choices">
+          <button id="next">Next</button>
+          <button id="cancel" class="quiet">Cancel</button>
+        </div>
+      </div>
+    </section>
+    <section class="steer" aria-hidden="true" title="Bar: the car. White line: your wheel.">
+      <span>Left</span><span>Right</span>
+      <div id="turned"></div>
+      <div class="middle"></div>
+      <div id="wheel"></div>
+    </section>
+    <section id="dash" data-tone="off">
+      <div class="say">
+        <h1 id="title" role="status">Connecting</h1>
+        <p id="hint"></p>
+      </div>
+      <div class="speed">
+        <output id="speed">–</output>
+        <p>km/h<br><span id="cap"></span></p>
+      </div>
+      <div class="side">
+        <div class="pedals">
+          <div><b><i id="brake"></i></b>Brake<em id="brake-good" hidden> &#10003;</em></div>
+          <div><b><i id="throttle"></i></b>Throttle<em id="throttle-good" hidden> &#10003;</em></div>
+        </div>
+        <dl>
+          <div><dt>Round trip</dt><dd id="trip">–</dd></div>
+          <div><dt>Pictures</dt><dd id="rate">–</dd></div>
+        </dl>
+        <div class="buttons">
+          <button id="control" hidden>Take control</button>
+          <button id="again" class="link" hidden>Set up the wheel again</button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <noscript>This page needs JavaScript.</noscript>
+</body>
+</html>

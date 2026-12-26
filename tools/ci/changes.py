@@ -35,6 +35,8 @@ AREAS = {
     # compare the fault names with the list in lhr_safety. The Mac job is slow,
     # and no test reads a page, so a page skips it.
     "ios": r"autonomy/(?:ios|ros2/src/lhr_phone_estop)/(?!.*\.md$)|autonomy/ros2/src/lhr_safety/include/lhr_safety/monitors\.hpp$",
+    # The drive in Chrome needs a browser, which the autonomy image does not have.
+    "teleop": r"autonomy/ros2/src/lhr_teleop_page/(?!.*\.md$)",
     "bevo": r"apps/BEVO/|apps/telemetry/schema_registry/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/|platforms/|toolchains/|MODULE\.bazel$|MODULE\.bazel\.lock$",
     "docs": r".*\.md$|docs/|tools/docs/|mkdocs\.yml$|pyproject\.toml$|uv\.lock$",
     "telemetry": r"apps/telemetry/|apps/BEVO/|boards/VCU/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/",

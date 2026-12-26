@@ -16,7 +16,7 @@ except ImportError:  # python3 -m unittest from the repo root, without Bazel
     Runfiles = None
 
 VIEWER = "apps/telemetry/analysis/database/viewer_tool/"
-ALL_AREAS = {"bazel", "sim", "runner", "car", "autonomy", "ios", "bevo", "docs", "telemetry", "viewer"}
+ALL_AREAS = {"bazel", "sim", "runner", "car", "autonomy", "ios", "teleop", "bevo", "docs", "telemetry", "viewer"}
 # Triggers whose Changes run passes --everything, so they skip no job.
 EVERYTHING_EVENTS = {"schedule", "workflow_dispatch"}
 
@@ -120,6 +120,14 @@ class AreasTest(unittest.TestCase):
                 self.assertEqual(on([package + path]), {"autonomy", "ios"})
         self.assertEqual(on([package + "README.md"]), {"autonomy", "docs"})
         self.assertEqual(on(["autonomy/ros2/src/lhr_phone_estop_old/x.py"]), {"autonomy"})
+
+    def test_teleop_page_also_runs_its_browser_test(self):
+        package = "autonomy/ros2/src/lhr_teleop_page/"
+        for path in ("web/drive.js", "lhr_teleop_page/server.py", "e2e/browser.py"):
+            with self.subTest(path=path):
+                self.assertEqual(on([package + path]), {"autonomy", "teleop"})
+        self.assertEqual(on([package + "README.md"]), {"autonomy", "docs"})
+        self.assertEqual(on(["autonomy/ros2/src/lhr_teleop/src/teleop.cpp"]), {"autonomy"})
 
     def test_fault_list_also_runs_the_phone_app(self):
         # The app has a sentence for each fault. A new fault without one must

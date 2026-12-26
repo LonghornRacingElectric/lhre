@@ -61,6 +61,7 @@ jobs:
       car: ${{ steps.check.outputs.car }}
       autonomy: ${{ steps.check.outputs.autonomy }}
       ios: ${{ steps.check.outputs.ios }}
+      teleop: ${{ steps.check.outputs.teleop }}
       bevo: ${{ steps.check.outputs.bevo }}
       docs: ${{ steps.check.outputs.docs }}
       telemetry: ${{ steps.check.outputs.telemetry }}
@@ -1073,6 +1074,31 @@ jobs:
       - name: Test dashboard API
         run: node --test apps/job_runner/*.test.mjs
 
+  # The page in a real Chrome, with a scripted wheel and a car without ROS. The runner has Chrome
+  # and Node. aiortc and aiohttp come from Ubuntu 24.04, as on the car.
+  teleop-page:
+    name: Teleop page
+    timeout-minutes: 10
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.teleop != 'false' }}
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: autonomy/ros2/src/lhr_teleop_page
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test the rules of the page
+        run: node --test test/*.test.mjs
+      - name: Install the server's packages
+        run: sudo apt-get update && sudo apt-get install -y python3-aiohttp python3-aiortc python3-numpy
+      - name: Drive in Chrome
+        run: PYTHONPATH=. /usr/bin/python3 e2e/browser.py --pictures "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: teleop-page-pictures
+          path: ${{ runner.temp }}/pictures
+
   docs:
     name: Docs
     needs: changes
@@ -1283,7 +1309,7 @@ jobs:
   # run never publishes or moves the deployment channel.
   publish:
     name: Publish telemetry releases to GHCR
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, phone-estop-app, teleop-page, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'workflow_dispatch' && inputs.publish
@@ -1361,7 +1387,7 @@ jobs:
   # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner, publish]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, phone-estop-app, teleop-page, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner, publish]
     if: always()
     runs-on: ubuntu-latest
     steps:

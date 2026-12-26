@@ -21,6 +21,7 @@
   <exec_depend>lhr_skidpad_planner</exec_depend>
   <exec_depend>lhr_state_estimation</exec_depend>
   <exec_depend>lhr_teleop</exec_depend>
+  <exec_depend>lhr_teleop_page</exec_depend>
   <exec_depend>lhr_track_builder</exec_depend>
 
   <test_depend>ament_flake8</test_depend>
