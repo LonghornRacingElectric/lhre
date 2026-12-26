@@ -7,13 +7,14 @@ name: PR conflicts
 # A push to main is what usually makes a PR conflict. A push to the PR, or a
 # new base, is what usually fixes it. The schedule catches the rest.
 #
-# pull_request_target, not pull_request: it also runs on a PR that conflicts,
-# and its token can write on a PR from a fork. That is safe only because the
-# job runs the script from the default branch and never code of the PR.
+# GitHub blocks pull_request_target in public repos, so this uses
+# pull_request. GitHub starts no pull_request run while a PR conflicts, but it
+# does for the push that fixes the conflict. The token cannot write on a PR
+# from a fork, so the schedule and the pushes to main do those.
 on:
   push:
     branches: [main]
-  pull_request_target:
+  pull_request:
     types: [synchronize, edited, closed]
   schedule:
     - cron: "41 */6 * * *"
@@ -33,8 +34,9 @@ jobs:
     name: Label conflicted PRs
     # On a PR, there is work only if the PR has the label.
     if: >-
-      github.event_name != 'pull_request_target' ||
+      github.event_name != 'pull_request' ||
       (contains(github.event.pull_request.labels.*.name, 'merge-conflict') &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.action != 'closed' || github.event.pull_request.merged))
     runs-on: ubuntu-latest
     steps:
