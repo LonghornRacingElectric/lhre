@@ -100,6 +100,48 @@ because BobLib fits the bellcrank and bar geometry over that range. The
 comparison fails when a maneuver uses more than 90% of the range. The road in
 both FMUs is flat, so no curb or bump adds to the travel.
 
+### Ready-made Lite FMU
+
+`make fmu-lite-download` puts the Lite FMU of our car in `out/fmu-lite/`, with
+no build and no image. Then set `fmu_path` as for a local build. The Orion FMU
+stays the default.
+
+The workflow
+[`ready-lite-fmu.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ready-lite-fmu.yml)
+builds it for Intel (`x86_64`) and ARM (`aarch64`) Linux when a build input
+changes on `main`. The files are in the
+[`lite-fmu` release](https://github.com/LonghornRacingElectric/lhre/releases/tag/lite-fmu).
+The release is public, so a download needs no account. A person makes the
+release once, named `lite-fmu`, and then starts the workflow by hand on `main`
+to add the first files. Until then, the workflow builds and checks the FMU, and
+shares nothing.
+
+**The match.** The file name holds a hash of `vehicle.yml`, the BobSim and
+BobLib commits, the wrapper, the build tools and the CPU. A checkout asks only
+for its own name, so it never gets the FMU of another car. With a local change
+to one of them there is no file, and the command tells you to run
+`make fmu-lite`. The command also checks the FMU against its
+`provenance.json`. `FmuPlant` checks both again before it loads the FMU.
+
+**The tires.** The license of our tire data is unknown, so nobody may upload it
+([tire data](../../vehicle/README.md#tire-data)). A normal FMU holds every
+number of the `.tir` file. The ready-made FMU holds placeholders instead.
+`provenance.json` lists each tire parameter and its key in the `.tir` file, and
+`FmuPlant` sets them from `vehicle/tires/` before the FMU initializes. So this
+FMU also takes a new `.tir` file with no new build. The build deletes the FMU
+and fails when a number from the `.tir` file is in it.
+
+**The check.** Before it shares an FMU, the workflow also builds the normal Lite
+FMU and drives both through the maneuvers of `make fmu-compare`. Every output
+must be equal, bit for bit. To do the same on your machine:
+
+```bash
+make fmu-lite fmu-lite-ready fmu-ready-compare
+```
+
+The FMU holds C code that OpenModelica generates from BobLib, which is
+GPL-3.0. The sources are in the FMU, in `sources/`.
+
 ### Numbers that the FMUs do not use
 
 These numbers in `vehicle/vehicle.yml` change nothing in either FMU. A test
@@ -138,8 +180,8 @@ make -C simulation fmu
 
 An x86 and an aarch64 artifact with the same pins differ only in the native
 library. FMI 2.0 has no platform name for 64-bit ARM, so both keep it at
-`binaries/linux64/OrionFMI.so`, and `provenance.json` does not record the
-architecture. Keep the two in directories named for their architecture, for
+`binaries/linux64/OrionFMI.so`. `provenance.json` records the CPU as
+`machine`. Keep the two in directories named for their architecture, for
 example `fmu-artifacts/<date>-aarch64` and `fmu-artifacts/<date>-x86_64`.
 Check the library before you use an artifact:
 

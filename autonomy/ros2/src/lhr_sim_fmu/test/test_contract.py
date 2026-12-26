@@ -11,7 +11,7 @@ from lhr_sim_fmu.brakes import FmuBrakes
 from lhr_sim_fmu.plant import (
     ACCELERATION, ANGULAR_RATE, applies_input_derivatives, CVODE_SOURCE, FmiSession, FmuPlant,
     IMU_MOUNT, INPUT_RAMP_HOOK, INPUTS, interface_references, load_provenance, OUTPUTS,
-    PEDALS, REFERENCE, SensorState, WHEEL_SPEED)
+    PEDALS, REFERENCE, SensorState, start_references, tires_at_start, WHEEL_SPEED)
 from lhr_sim_fmu.sim_node import SimFmu
 from lhr_vehicle import load_vehicle
 from lhr_vehicle.articulation import JOINTS, TRAVEL
@@ -369,6 +369,93 @@ def test_a_missing_wrapper_names_the_path_and_the_setting(tmp_path):
         load_provenance(artifact, vehicle, bobsim)
 
 
+def test_a_missing_fmu_says_how_to_get_one(tmp_path):
+    with pytest.raises(ValueError, match='fmu-lite-download.*or build one'):
+        load_provenance(tmp_path/'OrionFMI.fmu', tmp_path/'vehicle.yml', tmp_path)
+
+
+TIRE_SOURCES = {'front.PDY1': ['tires/a.tir', 'PDY1'], 'rear.PDY1': ['tires/b.tir', 'PDY1'],
+                'rear.Vref': ['tires/b.tir', 'LONGVL']}
+
+
+def tire_folder(root):
+    (root/'tires').mkdir()
+    for name in 'ab':
+        (root/f'tires/{name}.tir').write_text(name)
+    values = {'a.tir': {'PDY1': -2.4}, 'b.tir': {'PDY1': -2.1, 'LONGVL': 12.}}
+    return lambda path: values[path.name]
+
+
+def test_a_ready_made_fmu_takes_each_tire_number_from_the_local_file(tmp_path):
+    parse_tir = tire_folder(tmp_path)
+    values, hashes = tires_at_start(
+        {'tires': {}, 'tires_at_start': TIRE_SOURCES}, tmp_path/'vehicle.yml', parse_tir)
+    assert values == {'front.PDY1': -2.4, 'rear.PDY1': -2.1, 'rear.Vref': 12.}
+    assert hashes == {f'tires/{name}.tir': hashlib.sha256(name.encode()).hexdigest()
+                      for name in 'ab'}
+    # A normal FMU has its tires inside.
+    assert tires_at_start({'tires': {'tires/a.tir': 'hash'}}, tmp_path/'vehicle.yml',
+                          parse_tir) == ({}, {})
+
+
+@pytest.mark.parametrize('source, message', [
+    (['tires/a.tir', 'PDY9'], 'no number for PDY9'),
+    (['tires/a.tir', 'TEXT'], 'no number for TEXT'),
+    (['tires/a.tir', 'NAN'], 'no number for NAN'),
+    (['../a.tir', 'PDY1'], 'escapes'),
+])
+def test_a_bad_tire_number_never_reaches_the_fmu(tmp_path, source, message):
+    tire_folder(tmp_path)
+    with pytest.raises(ValueError, match=message):
+        tires_at_start({'tires_at_start': {'front.PDY1': source}}, tmp_path/'vehicle.yml',
+                       lambda _: {'PDY1': 1., 'TEXT': 'none', 'NAN': math.nan})
+
+
+def test_only_a_real_parameter_can_be_set_at_the_start():
+    description = SimpleNamespace(modelVariables=[
+        SimpleNamespace(name='PDY1', type='Real', causality='parameter', valueReference=5),
+        SimpleNamespace(name='speed', type='Real', causality='output', valueReference=6)])
+    assert start_references(description, ['PDY1']) == [5]
+    for name in ('speed', 'PDY2'):
+        with pytest.raises(ValueError, match=f'cannot take {name}'):
+            start_references(description, [name])
+
+
+def test_a_session_sets_the_start_values_before_the_fmu_initializes(tmp_path, monkeypatch):
+    """After initialization the FMU ignores them, so the car would drive on placeholders."""
+    import sys
+    import types
+    calls = []
+
+    class Slave:
+        def __init__(self, **_):
+            pass
+
+        def __getattr__(self, name):
+            return lambda *args, **_: calls.append((name, *args))
+
+        def getReal(self, references):
+            return [0.]*len(references)
+
+    fmpy, fmi2 = types.ModuleType('fmpy'), types.ModuleType('fmpy.fmi2')
+    fmpy.read_model_description = lambda _: SimpleNamespace(
+        guid='g', coSimulation=SimpleNamespace(modelIdentifier='OrionFMI'), modelVariables=[
+            SimpleNamespace(name='PDY1', type='Real', causality='parameter', valueReference=5)])
+    fmpy.extract = lambda _: str(tmp_path/'extract')
+    fmi2.FMU2Slave = Slave
+    monkeypatch.setitem(sys.modules, 'fmpy', fmpy)
+    monkeypatch.setitem(sys.modules, 'fmpy.fmi2', fmi2)
+    monkeypatch.setattr('lhr_sim_fmu.plant.interface_references',
+                        lambda _: dict.fromkeys((*INPUTS, *OUTPUTS, *ACCELERATION, *ANGULAR_RATE,
+                                                 *WHEEL_SPEED, *IMU_MOUNT, *REFERENCE), 0))
+    monkeypatch.setattr('lhr_sim_fmu.plant.brake_parameters', lambda _: (1., .5))
+    monkeypatch.setattr('lhr_sim_fmu.plant.visual_references', lambda _: {})
+    FmiSession(tmp_path/'OrionFMI.fmu', start={'PDY1': -2.4}).close()
+    names = [call[0] for call in calls]
+    assert names.index('setupExperiment') < calls.index(('setReal', [5], [-2.4]))
+    assert calls.index(('setReal', [5], [-2.4])) < names.index('enterInitializationMode')
+
+
 def test_provenance_accepts_a_differently_owned_checkout(tmp_path, monkeypatch):
     artifact, vehicle, bobsim, _, manifest = built_fmu(tmp_path)
     monkeypatch.setenv('GIT_CONFIG_GLOBAL', '/dev/null')
@@ -686,6 +773,7 @@ def test_plant_sets_the_fmu_imu_mount_from_the_rear_wheel_center(monkeypatch, tm
     dynpy.Vehicle = SimpleNamespace(from_yaml=lambda _: SimpleNamespace(
         parameters=parameters, kinematics=None))
     vehicle_io = types.ModuleType('common.vehicle_io')
+    vehicle_io.parse_tir = tire_folder(tmp_path)
     vehicle_io.load_yaml = lambda _: {
         'front': {'steering': {'rack_travel_per_rev_m': .1}},
         'rear': {'suspension': {'wheel_center_m': [0., .6, .2045]}},
@@ -697,14 +785,16 @@ def test_plant_sets_the_fmu_imu_mount_from_the_rear_wheel_center(monkeypatch, tm
     monkeypatch.setattr(sys, 'path', list(sys.path))
     monkeypatch.setattr('lhr_sim_fmu.plant.dependency_paths',
                         lambda: (tmp_path, tmp_path/'vehicle.yml'))
-    monkeypatch.setattr('lhr_sim_fmu.plant.load_provenance', lambda *a: {})
+    manifest = {}
+    monkeypatch.setattr('lhr_sim_fmu.plant.load_provenance', lambda *a: manifest)
     monkeypatch.setattr('lhr_sim_fmu.plant.equivalent_mass_kg', lambda *a: 300.)
     monkeypatch.setattr('lhr_sim_fmu.plant.FmuBrakes', lambda *a: SimpleNamespace(
         EBS_SIZING_MARGIN=1., service_pedal=1., ebs_pedal=1.))
-    mounts = []
+    mounts, starts = [], []
 
-    def session(path, *, imu_mount, input_ramp):
+    def session(path, *, imu_mount, input_ramp, start):
         mounts.append(imu_mount)
+        starts.append(start)
         return SimpleNamespace(reference=(0., 0., .2045), front_brake_bias=.6,
                                brake_torque_limit=1000., input_ramp=input_ramp,
                                initial=(0.,)*6, close=lambda: None)
@@ -718,6 +808,12 @@ def test_plant_sets_the_fmu_imu_mount_from_the_rear_wheel_center(monkeypatch, tm
     assert held.provenance['input_ramp'] is False
     ramped = FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu', input_ramp=True)
     assert ramped.provenance['input_ramp'] is True
+    # A ready-made FMU gets the local tires, and the run records which ones.
+    manifest.update(tires={}, tires_at_start=TIRE_SOURCES)
+    ready = FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu')
+    assert starts == [{}, {}, {'front.PDY1': -2.4, 'rear.PDY1': -2.1, 'rear.Vref': 12.}]
+    assert set(ready.provenance['tires']) == {'tires/a.tir', 'tires/b.tir'}
+    assert ready.provenance['tires_at_start'] is True
 
 
 @pytest.mark.parametrize('pitch, speed, warned', [

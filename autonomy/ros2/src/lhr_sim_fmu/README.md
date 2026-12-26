@@ -37,8 +37,10 @@ An FMU from before the wrapper check is also refused. Build the FMU again
 when it says so.
 
 The [Lite FMU](../../../../simulation/docs/fmu.md#lite-fmu) is the same car
-with a faster suspension solution. Build it with `make -C simulation fmu-lite`
-and select it with
+with a faster suspension solution. Get the
+[ready-made one](../../../../simulation/docs/fmu.md#ready-made-lite-fmu) with
+`make -C simulation fmu-lite-download`, or build it with
+`make -C simulation fmu-lite`. Select it with
 `fmu_path:=/opt/lhr/simulation/out/fmu-lite/OrionFMI.fmu`. The Orion FMU stays
 the default. To run the gate on the Lite FMU, put the same argument in `EXTRA`:
 

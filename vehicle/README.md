@@ -113,6 +113,10 @@ A tire is restricted unless its license is `public` with status `measured`,
 `python tools/bundle.py restricted` in the container to list the restricted
 files. Do not upload them as CI artifacts. Record their hashes instead.
 
+An FMU of the car holds the tire numbers too. Only the
+[ready-made Lite FMU](../simulation/docs/fmu.md#ready-made-lite-fmu) can be
+shared, because its build leaves them out and checks that.
+
 ### The current bundle
 
 `orion-baseline-3` is a `candidate`. `vehicle.yml` equals the BobSim
