@@ -22,6 +22,7 @@ import threading
 
 from lhr_phone_estop.sender import run
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from rclpy.signals import SignalHandlerOptions
@@ -81,6 +82,13 @@ def steps(ready_s, fault):
         yield None
 
 
+def spin(node):
+    try:
+        rclpy.spin(node)
+    except ExternalShutdownException:
+        pass
+
+
 def main():
     folder, name, port = sys.argv[1:]
     # The runner stops this with TERM. The handler of rclpy would only stop the node.
@@ -95,8 +103,13 @@ def main():
     node.create_subscription(
         String, '/lhr/sim/fault', lambda msg: fault.on_event(msg.data),
         QoSProfile(depth=10, durability=DurabilityPolicy.TRANSIENT_LOCAL))
-    threading.Thread(target=rclpy.spin, args=(node,), daemon=True).start()
-    return run(Path(folder), name, int(port), steps(ready.seconds, lambda: fault.kind))
+    spinner = threading.Thread(target=spin, args=(node,), daemon=True)
+    spinner.start()
+    code = run(Path(folder), name, int(port), steps(ready.seconds, lambda: fault.kind))
+    # A thread that still spins at the end of the program aborts it.
+    rclpy.shutdown()
+    spinner.join()
+    return code
 
 
 if __name__ == '__main__':

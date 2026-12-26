@@ -8,8 +8,11 @@ import importlib.util
 from itertools import islice
 import os
 import subprocess
+import sys
 
+from domain_coordinator import domain_id
 from lhr_gazebo.fault_injector import FAULTS
+from lhr_phone_estop.sender import new_key
 import pytest
 from test_gate_runner import fault_prefix, runner_env, runner_prefix, TOOLS
 
@@ -56,6 +59,22 @@ def test_the_phone_does_its_fault_when_the_injector_says_so(kind, end):
     assert [*islice(steps, 6)][-3:] == [('go', None), None, None]
     fault.on_event(f'start {kind} X')
     assert [*islice(steps, 3)] == end
+
+
+def test_a_lost_phone_leaves_no_thread_that_aborts_it(tmp_path):
+    new_key(tmp_path, 'gate')
+    # The steps end at once, as after the fault. A thread of rclpy that gets a message
+    # while Python ends aborts the program.
+    code = ('import sys, threading, phone_go\n'
+            'phone_go.steps = lambda *_: iter(())\n'
+            f'sys.argv = ["phone_go.py", {str(tmp_path)!r}, "gate", "47396"]\n'
+            'assert phone_go.main() == 0\n'
+            'assert threading.active_count() == 1')
+    with domain_id() as domain:
+        result = subprocess.run(
+            [sys.executable, '-c', code], cwd=TOOLS, text=True, capture_output=True,
+            env={**os.environ, 'ROS_DOMAIN_ID': str(domain)}, check=False, timeout=60)
+    assert (result.returncode, result.stderr) == (0, '')
 
 
 def test_the_injector_knows_the_faults_of_the_phone():
