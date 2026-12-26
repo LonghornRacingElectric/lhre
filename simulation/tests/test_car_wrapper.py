@@ -148,6 +148,10 @@ envelope-ymd:
 \tprintf 'log\\n' > $(BOBSIM_OUT)/bobsim/analyses/envelope/Build/native/ymd-1a2b/v15/solve.log
 \tprintf 'npz\\n' > $(BOBSIM_OUT)/bobsim/analyses/envelope/Build/native/.ymd-cache/sweep.npz
 
+lap-eval-transient:
+\tmkdir -p $(BOBSIM_OUT)/bobsim/analyses/envelope/Build/native/driver-3c4d/stint
+\tprintf 't\\n' > $(BOBSIM_OUT)/bobsim/analyses/envelope/Build/native/driver-3c4d/driver.csv
+
 odd-name:
 \t$(write_run)
 \tmkdir -p bobsim/analyses/mbd/generated_results
@@ -960,6 +964,12 @@ def test_make_car_copies_the_solve_and_ymd_results_but_not_their_build_trees(lhr
     assert sorted(p.relative_to(ymd_dir).as_posix() for p in ymd_dir.rglob("*") if p.is_file()) == [
         "ymd-1a2b/summary.json", "ymd-1a2b/ymd.csv",
     ]
+
+
+def test_make_car_copies_the_driver_lap(lhre):
+    assert _make_car(lhre, "lap-eval-transient").returncode == 0
+    runs = _out(lhre, "lap-eval-transient") / "bobsim" / "analyses" / "envelope" / "Build" / "native"
+    assert [p.relative_to(runs).as_posix() for p in runs.rglob("*.csv")] == ["driver-3c4d/driver.csv"]
 
 
 def test_make_car_fails_a_write_to_a_file_name_that_git_quotes(lhre):

@@ -2348,8 +2348,8 @@ The game's AI can drive a line with a speed profile. `--ai-line` takes:
   `docker compose run --rm -T sim python -m beamng.course.bobsim_lap <course>`.
   It writes `out/beamng/course/<course>/` with the gates (`boundary.csv`),
   `qss_lap.csv`, the GGV that it used (`ggv.csv`), `summary.json` and
-  `identity.json`. The first run of a car compiles its model, which takes
-  minutes.
+  `identity.json`. It does not run on our car yet, see
+  [The Lite tier](../docs/bobsim.md#the-lite-tier).
 - `fallback`: a minimum-curvature line through the gates, with cone
   clearance, and a point-mass speed profile (1.2 g lateral, 0.8 g drive,
   1.2 g braking, 30 m/s), made on the host. It needs no BobSim. See

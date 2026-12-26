@@ -57,6 +57,6 @@ Fix the doc, then delete the entry.
 
 ## Copies
 
-[BobSim](https://github.com/BobDyn/BobSim/blob/main/common/docs_check.py) and
+[BobSim](https://github.com/BobDyn/BobSim/blob/main/bobsim/build/docs_check.py) and
 [BobLib](https://github.com/BobDyn/BobLib/blob/main/Tools/docs_check.py) run
 the same script. Keep the copies the same.

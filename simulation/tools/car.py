@@ -47,10 +47,10 @@ RESULT_CSV_LIMIT = 1024 * 1024
 RESULT_DIRS = ("bobsim/analyses/envelope/results", "bobsim/analyses/lap/results", "bobsim/optimization/results")
 # Results that BobSim keeps only beside its build trees, copied by name so that
 # the variant trees, the compiled cars and the solver caches stay behind. Each
-# GGV, YMD and lap run has a folder such as ggv-<id> in Build/native.
+# GGV, YMD, lap and driver run has a folder such as ggv-<id> in Build/native.
 RESULT_FILES = (
     "bobsim/optimization/Build/StandardSens/solve/last_result.json",
-    *(f"bobsim/analyses/envelope/Build/native/{study}-*/{name}" for study in ("ggv", "ymd", "lap") for name in ("*.csv", "summary.json")),
+    *(f"bobsim/analyses/envelope/Build/native/{study}-*/{name}" for study in ("ggv", "ymd", "lap", "driver") for name in ("*.csv", "summary.json")),
 )
 # Seconds that an interrupted target gets to stop before SIGKILL. GitHub Actions
 # sends SIGTERM 7.5 s after a cancel's SIGINT, and docker stop sends SIGKILL

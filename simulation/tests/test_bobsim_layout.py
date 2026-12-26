@@ -16,7 +16,7 @@ MAP_HINT = "See the old to new map in docs/bobsim.md."
 
 OLD_LAYOUT = re.compile(
     r"\b_[0-5]_(Utils|VisualSim|EnvelopeSim|StandardSim|OptSim|App)\b"
-    r"|\bengines[/.](boblib|dynpy|kinpy)\b|(?<!bobsim/)\bsimulations/|\bcommon[/.](vehicle_io|damper_curves)\b"
+    r"|\bengines[/.](boblib|dynpy|kinpy)\b|(?<!bobsim/)\bsimulations/|\bcommon[/.](vehicle_io|damper_curves|yaml_io)\b|\bapp[/.]tire_eval\b|\bapp\.modelica_generator\b|(?<!bobsim/)\boptimization/(Build|results)\b"
     r"|\bTemplates[/.](Vehicle|FourPost)\b|\bp(Fr|Rr)AxleDW\b|\bpVehicle\.p(Fr|Rr)Stabar\b|\bvcu\.[a-z]"
 )
 LAYOUT_MAP = SIM / "docs" / "bobsim.md"

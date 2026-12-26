@@ -63,7 +63,7 @@ COVERAGE ?=
 ifeq ($(COVERAGE),1)
 UNIT_RUN = \
   rm -f out/coverage.md out/coverage.md.tmp; \
-  if pip install -q --no-index --find-links out/wheels coverage; then \
+  if uv pip install -q --offline --no-index --find-links out/wheels coverage; then \
     rm -rf out/coverage; \
     python -m coverage run --rcfile=.coveragerc -m $(PYTEST_ARGS); status=$$?; \
     { python -m coverage combine --rcfile=.coveragerc -q \
