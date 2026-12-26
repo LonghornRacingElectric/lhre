@@ -1440,6 +1440,14 @@ startup bias now come from `sensors.imu` in autonomy.yml. See the
 The estimator, wheel-speed source, sensor cadence, actuator model and gate
 thresholds retain their existing behavior.
 
+**With `plant:=gazebo`, the default, the IMU does not show when the car speeds up**
+([#719](https://github.com/LonghornRacingElectric/lhre/issues/719)). The wheel controllers set
+the wheel speed in steps, so the acceleration is one pulse of 1 ms, and the IMU reads one
+physics step out of ten. In a recorded lap, the car went from 0 to 4.5 m/s, and the sum of the
+forward acceleration gave 0.17 m/s. The yaw rate and the lateral acceleration are correct, and
+hard braking shows. So use `plant:=fmu`, as the gate does, for each test that needs the forward
+acceleration.
+
 - `imu_noise:=false` is the Gazebo default and zeros native
   nominal noise and startup bias for a clean control. Use `imu_noise:=true`
   to opt into the configured errors. The noisy EKF gate failures on the
