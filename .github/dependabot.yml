@@ -1,0 +1,99 @@
+# Monthly version updates, with at most one open PR for each ecosystem.
+#
+# Major versions are left out, because each one needs its own PR and its own
+# test. For Cargo, 0.12 to 0.13 also counts as major. Each `ignore` rule here
+# uses `update-types`, which applies to version updates only. Security updates
+# keep their own schedule and can still change a major version.
+#
+# Dependabot cannot update these folders correctly, so no entry lists them:
+#
+# - apps/telemetry/stack and apps/telemetry/analysis (Python). Dependabot
+#   recompiles a lock only from a `.in` file. Here it edits each pin alone, so
+#   the lock can hold versions that do not work together. Change
+#   requirements.txt, then run the `.update` target that the lock file names.
+# - apps/telemetry/stack/kafka (Go). `go mod tidy` fails, because Bazel
+#   generates the proto packages and they are not in the repo.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directories:
+      - /apps/BEVO/dashd/frontend
+      - /apps/telemetry/analysis/database/viewer_tool
+      - /apps/telemetry/stack/ingest/grafana-kafka-datasource
+      - /autonomy/website
+    schedule:
+      interval: monthly
+    groups:
+      npm:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: gomod
+    directory: /apps/telemetry/stack/ingest/grafana-kafka-datasource
+    schedule:
+      interval: monthly
+    groups:
+      go:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # MODULE.bazel.lock also records these crates. Before you merge, repin on the
+  # PR branch (apps/BEVO/README.md) and commit both lock files.
+  - package-ecosystem: cargo
+    directory: /apps/BEVO
+    schedule:
+      interval: monthly
+    groups:
+      cargo:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # The lint, docs and coverage tools in pyproject.toml and uv.lock.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      python-tools:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Bazel reads these three from requirements_lock.txt, which Dependabot
+      # does not recompile. protobuf must also match MODULE.bazel.
+      - dependency-name: bazel-runfiles
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: protobuf
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: pyserial
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+
+  # The requirements.txt files that pip installs directly, with no lock.
+  - package-ecosystem: pip
+    directories:
+      - /apps/telemetry/stack/logsync
+      - /autonomy/website
+    schedule:
+      interval: monthly
+    groups:
+      python-services:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # Major versions stay in, because most workflows pin only a major tag.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      github-actions:
+        patterns: ["*"]
