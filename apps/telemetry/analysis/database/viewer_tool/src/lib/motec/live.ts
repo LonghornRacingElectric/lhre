@@ -146,6 +146,13 @@ export function normalizeLivePayload(raw: string | Record<string, unknown>, sour
   if (hvC !== null && values.hv_c === undefined) values.hv_c = hvC;
   if (powerKw !== null && values.power_kw === undefined) values.power_kw = powerKw;
 
+  // The live lap energy reads the VCU counters by their bare names. In a native
+  // frame they are in the `controls` group, so flattenNumeric adds a prefix.
+  const netEnergy = num(first(payload, ["net_energy", "controls_net_energy", "controls.net_energy", "controls.netEnergy"]));
+  const regenEnergy = num(first(payload, ["regen_energy", "controls_regen_energy", "controls.regen_energy", "controls.regenEnergy"]));
+  if (netEnergy !== null && values.net_energy === undefined) values.net_energy = netEnergy;
+  if (regenEnergy !== null && values.regen_energy === undefined) values.regen_energy = regenEnergy;
+
   // Per-cell temps: top-level `cells_temps` in the derived feed, `pack.cells_temps`
   // in the raw sensor_data frames. flattenNumeric drops arrays, so pull it here.
   const cellTemps = numArray(first(payload, ["cells_temps", "pack.cells_temps", "pack.cellsTemps", "pack_cells_temps"]));
