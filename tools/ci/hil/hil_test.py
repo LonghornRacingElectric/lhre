@@ -288,39 +288,6 @@ class SanitizerJobsTest(unittest.TestCase):
         self.assertIn('colcon build --packages-up-to "${packages[@]}"', build)
 
 
-class BobSimJobTest(unittest.TestCase):
-    """The lhr_sim_bobsim job: the autonomy job's GitHub container and BobSim, never hil."""
-
-    def setUp(self):
-        self.autonomy = job("autonomy")
-        self.bobsim = job("autonomy-bobsim")
-
-    def test_it_never_takes_hils_runner(self):
-        # As for the sanitizer jobs: hil's runner takes one job at a time.
-        self.assertEqual(value(self.bobsim, "runs-on"), "ubuntu-latest")
-        self.assertNotIn("autonomy_hil", self.bobsim)
-        self.assertNotIn("hil", value(self.bobsim, "image"))
-
-    def test_it_uses_the_autonomy_jobs_image(self):
-        self.assertEqual(value(self.bobsim, "image"), value(self.autonomy, "image"))
-
-    def test_it_installs_like_the_autonomy_job(self):
-        name = "Install dependencies"
-        self.assertEqual(value(step(self.bobsim, name), "run"), value(step(self.autonomy, name), "run"))
-
-    def test_it_fetches_bobsim_like_the_autonomy_job(self):
-        # The solver tests read BOBSIM_ROOT and BOBSIM_VEHICLE.
-        name = "Initialize dynamics dependency"
-        self.assertEqual(without_comments(step(self.bobsim, name)), without_comments(step(self.autonomy, name)))
-        self.assertIn("BOBSIM_ROOT=", step(self.bobsim, name))
-        self.assertIn("BOBSIM_VEHICLE=", step(self.bobsim, name))
-
-    def test_it_builds_what_it_tests(self):
-        self.assertIn("colcon build --packages-up-to lhr_sim_bobsim\n", step(self.bobsim, "Build"))
-        self.assertIn("colcon test --packages-select lhr_sim_bobsim \\\n", step(self.bobsim, "Test"))
-        self.assertIn("colcon test-result --verbose", step(self.bobsim, "Report test results"))
-
-
 class ClangTidyJobTest(unittest.TestCase):
     """The clang-tidy job: the autonomy job's GitHub container, never hil."""
 

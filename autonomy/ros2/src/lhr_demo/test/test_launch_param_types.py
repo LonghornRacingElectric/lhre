@@ -75,7 +75,7 @@ PLANT = {'truth': ['sim_node'],
 CONFIGS = [
     {},
     {'perception': 'lidar', 'estimator': 'ekf'},
-    {'plant': 'bobsim', 'estimator': 'ekf'},
+    {'plant': 'fmu', 'estimator': 'ekf'},
 ]
 
 

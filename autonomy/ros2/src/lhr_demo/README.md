@@ -30,7 +30,7 @@ Beyond the node parameters listed in
 
 | Argument | Default | What it does |
 | --- | --- | --- |
-| `use_sim_time` | `true` | Every node but the plant (`sim_kinematic` or `sim_bobsim`) follows `/clock`. Off means wall time, and averaged metrics wander |
+| `use_sim_time` | `true` | Every node but the plant (`sim_kinematic` or `sim_fmu`) follows `/clock`. Off means wall time, and averaged metrics wander |
 | `timeout_sec` | `0.0` | Optional metrics watchdog in sim seconds, with a wall-time hang guard; disabled by default. `run_headless.sh` sets 120 s |
 | `output_csv` | `data/metrics.csv` | Where the metrics row goes |
 | `run_id` | timestamp | Shared by the metrics row and the bag directory |
@@ -42,7 +42,7 @@ Beyond the node parameters listed in
 | `show_driver` | `false` | With `plant:=fmu`, add the seated driver to `vehicle_scene`'s car ([#449](https://github.com/LonghornRacingElectric/lhre/issues/449)) |
 | `scenario` | `mvs_demo` | Name recorded on the row |
 
-`use_sim_time` reaches the plant (`sim_kinematic` or `sim_bobsim`) as
+`use_sim_time` reaches the plant (`sim_kinematic` or `sim_fmu`) as
 `publish_clock` instead, because a clock source that waits on its own
 clock never ticks.
 
@@ -316,21 +316,13 @@ small-cone return-density profile. `baseline` is the default. The selection
 is recorded in CSV and bag metadata; see
 [the measured fit and limits](../lhr_lidar_sim/README.md#recorded-overcast-return-profile).
 
-## BobSim vehicle dynamics
-
-Select `plant:=bobsim` to replace the kinematic vehicle with
-[BobSim 3 DOF](../lhr_sim_bobsim/README.md). The default is `plant:=kinematic`.
-Both use the same perception, planning and command topics. In BobSim mode,
-`max_accel` and `max_decel` also limit the plant's speed-to-torque controller.
-Bags record `/lhr/sim/provenance`; metrics record the selected `plant`.
-
 ## Repeatable driving studies
 
 Build the workspace, source it, and run in the ROS environment:
 
 ```bash
 ros2 run lhr_demo driving_study --output data/studies/run-001 \
-  --seeds 1 7 --speeds 4 6 --plants kinematic bobsim \
+  --seeds 1 7 --speeds 4 6 --plants kinematic fmu \
   --conditions clean motion clutter outdoor
 ```
 
@@ -376,9 +368,8 @@ precision. Truth never enters LiDAR detection or path planning.
 
 `estimator:=truth` keeps simulator odometry. `estimator:=ekf` sends simulator
 odometry to `/lhr/vehicle/odom_truth`, synthesizes IMU and wheel-speed inputs,
-and lets the EKF publish `/lhr/vehicle/odom`. Both `plant:=kinematic` and
-`plant:=bobsim` use this route. The EKF starts at the same resolved track pose
-as the simulator. LiDAR rendering uses truth motion; detection uses estimated
+and lets the EKF publish `/lhr/vehicle/odom`. Both plants use this route. The
+EKF starts at the same resolved track pose as the simulator. LiDAR rendering uses truth motion; detection uses estimated
 motion. This allows pose drift to affect mapping without moving the physical
 scene. The simplified cone sensor still uses estimated visibility with truth
 cone locations; it is not a realistic sensing model under drift.
@@ -411,15 +402,17 @@ uses its existing point-based diagnostics.
 ## Full-vehicle FMU plant
 
 Select `plant:=fmu` for the [BobLib co-simulation plant](../lhr_sim_fmu/README.md).
-It shares the snapped spawn, clock and truth/EKF remappings of the other
-plants. `fmu_path` is a typed string (empty resolves the standard build
+The default is `plant:=kinematic`. Both share the snapped spawn, clock,
+truth/EKF remappings and command topics, and metrics record the selected
+`plant`. `fmu_path` is a typed string (empty resolves the standard build
 artifact). `fmu_pedal_gain` is a typed double (0.1), recorded in metrics.
-It maps speed error to driver pedals; it does not impose the DynPy plant
-acceleration clamps. The handwheel command follows the canonical KinPy rack
-calibration. Build the artifact before launching. A missing, stale or failed
-FMU stops the plant and shuts down the launch. Gazebo remains a separate plant.
+It maps speed error to driver pedals. The planner's `max_accel` and
+`max_decel` do not limit it. The handwheel command follows the rack travel
+that BobSim gives for the car. Build the artifact before launching. A
+missing, stale or failed FMU stops the plant and shuts down the launch.
+Gazebo remains a separate plant.
 
 The study matrix accepts `--plants fmu` after building the standard artifact.
-Its default plant list stays `kinematic bobsim`. Each case retains the FMU
+Its default plant list is `kinematic`. Each FMU case retains the FMU
 manifest from `/lhr/sim/provenance` in `result.json`. The study probe remains
 a separate point-based diagnostic, not the MVP acceptance scorer.

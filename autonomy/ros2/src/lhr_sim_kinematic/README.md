@@ -58,8 +58,8 @@ of heading, and lateral velocity is zero in this bicycle model. The Foxglove
 speed plot therefore compares forward speed to the command instead of the
 vehicle's map-axis velocity component.
 
-The shared node exposes a state-advance hook used by the optional
-[BobSim plant](../lhr_sim_bobsim/README.md). Clock, odometry and TF publication
+The shared node exposes a state-advance hook that the
+[FMU plant](../lhr_sim_fmu/README.md) uses. Clock, odometry and TF publication
 stay shared; the kinematic equations and default launch behavior stay the same.
 
 Node cleanup tolerates an already-stopped ROS context after launch shutdown.

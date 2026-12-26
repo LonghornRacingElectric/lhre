@@ -17,7 +17,6 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_track_builder` | Builds an ordered centerline using nearest-neighbor, one-to-one classified, or Delaunay boundary pairing. Runs as `track_builder_cpp`. See [its README](src/lhr_track_builder/README.md) |
 | [`lhr_skidpad_planner`](src/lhr_skidpad_planner/README.md) | Fits the skidpad cone layout and plans the four timed laps in C++ |
 | `lhr_sim_kinematic` | Kinematic bicycle-model vehicle simulator (lightweight, no Gazebo needed) |
-| `lhr_sim_bobsim` | BobSim's 3 DOF dynamics as the optional kinematic-stack plant (`plant:=bobsim`), behind the same odometry, TF and clock interface as `lhr_sim_kinematic`. See [its README](src/lhr_sim_bobsim/README.md) |
 | `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning. Runs as `pursuit_node_cpp`. See [its README](src/lhr_control/README.md) |
 | `lhr_teleop` | `teleop_bridge`: takes the commands of a remote operator, with a speed cap, a steering rate limit and a stop for old commands. Only for tests. Runs as `teleop_bridge_cpp`. See [its README](src/lhr_teleop/README.md) |
 | `lhr_mission_manager` | FSAE driverless state machine (Off → Ready → Driving → Finished → Emergency). Runs as `mission_manager_cpp`. See [its README](src/lhr_mission_manager/README.md) |
@@ -239,13 +238,9 @@ part of the required `All checks passed` check. Dependencies come from each
 package's `package.xml` through `rosdep`, so declare new ones there. Gazebo
 (`ros_gz_*`) is skipped in CI since nothing there launches a simulator.
 
-`Autonomy (colcon)` tests every package but `lhr_sim_bobsim`, whose three
-BobSim solver tests are the slowest in the workspace. A separate job,
-`Autonomy BobSim tests`, builds `lhr_sim_bobsim` and its dependencies and
-runs its tests. It runs at the same time as `Autonomy (colcon)`, always on
-GitHub's runner, and `All checks passed` needs it too. In the same way,
-`Autonomy (colcon)` leaves out the C++ packages' clang-tidy tests, and
-`Autonomy clang-tidy` runs them (see below).
+`Autonomy (colcon)` tests every package but leaves out the C++ packages'
+clang-tidy tests. `Autonomy clang-tidy` runs them at the same time, always on
+GitHub's runner, and `All checks passed` needs it too (see below).
 `tools/ci/changes_test.py` checks that each package's tests, and the
 clang-tidy tests, run in exactly one of these jobs
 ([tools/ci](../../tools/ci/README.md#the-autonomy-jobs)).
@@ -766,8 +761,7 @@ flowchart LR
 ```
 
 `map -> base_link` is broadcast by the kinematic stack's plant
-(`sim_kinematic`, `sim_bobsim` under `plant:=bobsim`, or `sim_fmu` under
-`plant:=fmu`). The default Gazebo plant instead uses `OdometryPublisher`,
+(`sim_kinematic`, or `sim_fmu` under `plant:=fmu`). The default Gazebo plant instead uses `OdometryPublisher`,
 bridged from `/model/fsae_vehicle/tf` to `/tf`; Gazebo FMU mode uses FMU truth.
 Under `estimator:=ekf`, `ekf_node` broadcasts it from the estimate and the
 simulator's copy is remapped to `/tf_truth`, so tf never holds two
@@ -1270,11 +1264,6 @@ Gazebo exposes `path_timeout_sec` as a typed launch argument in both modes.
 The three `boundary_graph` path limits do not apply to its current planners. See
 [Gazebo](src/lhr_gazebo/README.md#local-path-control) and
 [control](src/lhr_control/README.md).
-
-The MVS launcher also accepts `plant:=bobsim` for the optional
-[BobSim 3 DOF plant](src/lhr_sim_bobsim/README.md). CI initializes the pinned
-BobSim submodule and exercises its acceleration, braking and frame conversion,
-in the `Autonomy BobSim tests` job.
 
 Use the [driving study runner](src/lhr_demo/README.md#repeatable-driving-studies)
 to compare vehicle plants and perception conditions across seeds and speeds.

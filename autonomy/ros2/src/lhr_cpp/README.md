@@ -281,8 +281,7 @@ its bug and pass a clean run, so the flags can't silently stop working.
   jobs. GitHub's runner randomizes mmap highly, and with the default profile
   the start check got TSan running only 0 to 3 times in 10 (12/3). The jobs
   already have root on a throwaway VM, so the profile protected little there.
-  `Autonomy BobSim tests` and `Autonomy clang-tidy` run no sanitizer, so
-  they keep the default profile.
+  `Autonomy clang-tidy` runs no sanitizer, so it keeps the default profile.
 
 ## Second publisher warning
 
