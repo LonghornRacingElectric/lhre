@@ -12,7 +12,7 @@ import pytest
 
 SIM = Path(__file__).resolve().parents[1]
 NAME = "TestCar"
-BOBLIB = "engines/boblib/BobLib"
+BOBLIB = "external/BobLib/BobLib"
 METRICS = "four_post_eval_report_metrics.csv"
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "test",
@@ -40,7 +40,7 @@ rear:
     template: fake_tire
 """
 BOBSIM_VEHICLE = OUR_VEHICLE.replace("mass_kg: 160.0", "mass_kg: 999.0")
-FOUR_POST_CONFIG = "simulations/response/mbd/four_post/four_post_eval_config.yml"
+FOUR_POST_CONFIG = "bobsim/analyses/four_post/four_post_eval_config.yml"
 BUNDLE = """\
 schema: lhre.vehicle-bundle.v1
 bundle_id: test-car-1
@@ -58,7 +58,7 @@ import yaml
 
 
 def repo_root():
-    return Path(__file__).resolve().parents[1]
+    return Path(__file__).resolve().parents[2]
 
 
 def load_yaml(path):
@@ -77,7 +77,7 @@ def tire_templates_root(data):
     return repo_root() / data["paths"]["tire_templates"]
 '''
 
-# Stands in for BobSim's makefile: it reads the car from BOBSIM_VEHICLE and
+# Stands in for BobSim's Makefile: it reads the car from BOBSIM_VEHICLE and
 # writes only under BOBSIM_OUT, as BobSim does. A build is skipped when its
 # executable exists, so a test can see that make car keeps the build cache.
 FAKE_MAKEFILE = f"""\
@@ -112,8 +112,8 @@ dirty:
 
 checkout-results:
 \t$(write_run)
-\tmkdir -p simulations/mbd/generated_results
-\tprintf 'metric,value\\n' > simulations/mbd/generated_results/{METRICS}
+\tmkdir -p bobsim/analyses/mbd/generated_results
+\tprintf 'metric,value\\n' > bobsim/analyses/mbd/generated_results/{METRICS}
 
 seed-configs:
 \ttest "$$BOBSIM_SEED_CONFIGS" = 1
@@ -125,42 +125,37 @@ nested-results:
 
 lap-results:
 \t$(write_run)
-\tmkdir -p $(BOBSIM_OUT)/simulations/lap/results/sweep
-\tprintf 'lap,time\\n1,62.1\\n' > $(BOBSIM_OUT)/simulations/lap/results/sweep/laps.csv
-\thead -c 1048576 /dev/zero > $(BOBSIM_OUT)/simulations/lap/results/big.csv
-\tprintf 'tire\\n' > $(BOBSIM_OUT)/simulations/lap/results/car.tir
-\tmkdir -p $(BOBSIM_OUT)/simulations/envelope/Build/GGV
-\tprintf 'v,ax,ay\\n' > $(BOBSIM_OUT)/simulations/envelope/Build/GGV/ggv.csv
+\tmkdir -p $(BOBSIM_OUT)/bobsim/analyses/lap/results/sweep
+\tprintf 'lap,time\\n1,62.1\\n' > $(BOBSIM_OUT)/bobsim/analyses/lap/results/sweep/laps.csv
+\thead -c 1048576 /dev/zero > $(BOBSIM_OUT)/bobsim/analyses/lap/results/big.csv
+\tprintf 'tire\\n' > $(BOBSIM_OUT)/bobsim/analyses/lap/results/car.tir
 
 opt-standard:
 \t$(write_run)
-\tmkdir -p $(BOBSIM_OUT)/optimization/results
-\tprintf 'variant,metric\\n0,1.0\\n' > $(BOBSIM_OUT)/optimization/results/standard_sensitivity_results.csv
-
-standard-eval-four-post:
-\t$(write_run)
-\tprintf 'four post\\n' >> $(BOBSIM_OUT)/goals.log
-
-lap-eval-qss:
-\ttest -f $(RESULTS)/{METRICS}
-\tprintf 'lap\\n' >> $(BOBSIM_OUT)/goals.log
+\tmkdir -p $(BOBSIM_OUT)/bobsim/optimization/results
+\tprintf 'variant,metric\\n0,1.0\\n' > $(BOBSIM_OUT)/bobsim/optimization/results/standard_sensitivity_results.csv
 
 opt-solve:
 \t$(write_run)
-\tmkdir -p $(BOBSIM_OUT)/optimization/Build/StandardSens/solve/variants
-\tprintf '{{}}\\n' > $(BOBSIM_OUT)/optimization/Build/StandardSens/solve/last_result.json
-\tprintf 'variant\\n' > $(BOBSIM_OUT)/optimization/Build/StandardSens/solve/variants/v0.csv
+\tmkdir -p $(BOBSIM_OUT)/bobsim/optimization/Build/StandardSens/solve/variants
+\tprintf '{{}}\\n' > $(BOBSIM_OUT)/bobsim/optimization/Build/StandardSens/solve/last_result.json
+\tprintf 'variant\\n' > $(BOBSIM_OUT)/bobsim/optimization/Build/StandardSens/solve/variants/v0.csv
 
 envelope-ymd:
-\tmkdir -p $(BOBSIM_OUT)/simulations/envelope/Build/YMD/cache
-\tprintf 'trim\\n' > $(BOBSIM_OUT)/simulations/envelope/Build/YMD/ymd_trim_curve.csv
-\tprintf 'limit\\n' > $(BOBSIM_OUT)/simulations/envelope/Build/YMD/ymd_limit_surface.csv
-\tprintf 'npz\\n' > $(BOBSIM_OUT)/simulations/envelope/Build/YMD/cache/sweep.npz
+\tmkdir -p $(BOBSIM_OUT)/bobsim/analyses/envelope/Build/native/ymd-1a2b/v15 $(BOBSIM_OUT)/bobsim/analyses/envelope/Build/native/.ymd-cache
+\tprintf 'speed\\n' > $(BOBSIM_OUT)/bobsim/analyses/envelope/Build/native/ymd-1a2b/ymd.csv
+\tprintf '{{}}\\n' > $(BOBSIM_OUT)/bobsim/analyses/envelope/Build/native/ymd-1a2b/summary.json
+\tprintf 'log\\n' > $(BOBSIM_OUT)/bobsim/analyses/envelope/Build/native/ymd-1a2b/v15/solve.log
+\tprintf 'npz\\n' > $(BOBSIM_OUT)/bobsim/analyses/envelope/Build/native/.ymd-cache/sweep.npz
+
+lap-eval-transient:
+\tmkdir -p $(BOBSIM_OUT)/bobsim/analyses/envelope/Build/native/driver-3c4d/stint
+\tprintf 't\\n' > $(BOBSIM_OUT)/bobsim/analyses/envelope/Build/native/driver-3c4d/driver.csv
 
 odd-name:
 \t$(write_run)
-\tmkdir -p simulations/mbd/generated_results
-\tprintf 'x\\n' > 'simulations/mbd/generated_results/café "q".csv'
+\tmkdir -p bobsim/analyses/mbd/generated_results
+\tprintf 'x\\n' > 'bobsim/analyses/mbd/generated_results/café "q".csv'
 
 empty-folder:
 \t$(write_run)
@@ -176,7 +171,7 @@ nested-link:
 
 pycache:
 \t$(write_run)
-\tprintf 'new bytecode\\n' > common/__pycache__/vehicle_io.cpython-311.pyc
+\tprintf 'new bytecode\\n' > bobsim/vehicle/__pycache__/vehicle_io.cpython-311.pyc
 
 hang:
 \t$(write_run)
@@ -269,14 +264,15 @@ def lhre(tmp_path):
     bobsim = sim / "bobsim"
     _write(bobsim / "vehicle.yml", BOBSIM_VEHICLE)
     _write(bobsim / "README.md", "fake BobSim\n")
-    _write(bobsim / "makefile", FAKE_MAKEFILE)
+    _write(bobsim / "Makefile", FAKE_MAKEFILE)
     # The result folder is ignored as in BobSim's own .gitignore.
     _write(
         bobsim / ".gitignore",
-        "__pycache__/\n.cache/\n/results/\nsimulations/mbd/generated_results/**\n!simulations/mbd/generated_results/\n",
+        "__pycache__/\n.cache/\n/results/\nbobsim/analyses/mbd/generated_results/**\n!bobsim/analyses/mbd/generated_results/\n",
     )
-    _write(bobsim / "common" / "__init__.py", "")
-    _write(bobsim / "common" / "vehicle_io.py", FAKE_VEHICLE_IO)
+    _write(bobsim / "bobsim" / "__init__.py", "")
+    _write(bobsim / "bobsim" / "vehicle" / "__init__.py", "")
+    _write(bobsim / "bobsim" / "vehicle" / "vehicle_io.py", FAKE_VEHICLE_IO)
     _write(bobsim / FOUR_POST_CONFIG, "procedure:\n  heaveMagnitude: 0.03\n")
     _git(bobsim, "init", "-q")
     _git(bobsim, "add", "-A")
@@ -903,7 +899,7 @@ def test_make_car_fails_a_target_that_writes_results_into_bobsim(lhre):
     # a target writes there and not under BOBSIM_OUT.
     result = _make_car(lhre, "checkout-results")
     assert result.returncode != 0
-    assert f"simulations/mbd/generated_results/{METRICS}" in result.stderr
+    assert f"bobsim/analyses/mbd/generated_results/{METRICS}" in result.stderr
     identity = _identity(lhre, "checkout-results")
     assert identity["status"] != "ok"
     assert "The target wrote into bobsim/, not BOBSIM_OUT." in identity["failures"]
@@ -912,7 +908,7 @@ def test_make_car_fails_a_target_that_writes_results_into_bobsim(lhre):
 
 def test_make_car_fails_a_target_that_overwrites_a_result_file_in_bobsim(lhre):
     # The file exists before the run, so only its size or mtime shows the write.
-    old = lhre / "simulation" / "bobsim" / "simulations" / "mbd" / "generated_results" / METRICS
+    old = lhre / "simulation" / "bobsim" / "bobsim" / "analyses" / "mbd" / "generated_results" / METRICS
     _write(old, "metric,value\n")
     os.utime(old, ns=(1_000_000_000, 1_000_000_000))
     result = _make_car(lhre, "checkout-results")
@@ -923,8 +919,8 @@ def test_make_car_fails_a_target_that_overwrites_a_result_file_in_bobsim(lhre):
 def test_make_car_runs_with_result_files_from_an_earlier_bobsim_run(lhre):
     # Since BobSim #191, a target with BOBSIM_OUT set reads its results there,
     # so files that make bobsim left in the checkout do not stop make car.
-    _write(lhre / "simulation" / "bobsim" / "simulations" / "mbd" / "generated_results" / "stale.csv", "metric,value\n")
-    _write(lhre / "simulation" / "bobsim" / "common" / "__pycache__" / "x.pyc", "")
+    _write(lhre / "simulation" / "bobsim" / "bobsim" / "analyses" / "mbd" / "generated_results" / "stale.csv", "metric,value\n")
+    _write(lhre / "simulation" / "bobsim" / "bobsim" / "vehicle" / "__pycache__" / "x.pyc", "")
     result = _make_car(lhre, "ok")
     assert result.returncode == 0, result.stdout + result.stderr
     assert _identity(lhre, "ok")["bobsim"]["clean_after"] is True
@@ -948,57 +944,32 @@ def test_make_car_reads_the_committed_study_configs(lhre):
 def test_make_car_copies_the_lap_results_out_of_the_bobsim_output_folder(lhre):
     result = _make_car(lhre, "lap-results")
     assert result.returncode == 0, result.stdout + result.stderr
-    laps = _out(lhre, "lap-results") / "simulations" / "lap" / "results" / "sweep" / "laps.csv"
+    laps = _out(lhre, "lap-results") / "bobsim" / "analyses" / "lap" / "results" / "sweep" / "laps.csv"
     assert laps.read_text(encoding="utf-8") == "lap,time\n1,62.1\n"
     # A CSV of 1 MiB or more stays in the cache, like a run's result CSV.
-    assert not (_out(lhre, "lap-results") / "simulations" / "lap" / "results" / "big.csv").exists()
-    assert not (_out(lhre, "lap-results") / "simulations" / "lap" / "results" / "car.tir").exists()
-    assert (_out(lhre, "lap-results") / "simulations" / "envelope" / "Build" / "GGV" / "ggv.csv").is_file()
+    assert not (_out(lhre, "lap-results") / "bobsim" / "analyses" / "lap" / "results" / "big.csv").exists()
+    assert not (_out(lhre, "lap-results") / "bobsim" / "analyses" / "lap" / "results" / "car.tir").exists()
 
 
-def test_make_car_runs_four_post_before_a_target_that_reads_its_metrics(lhre):
-    # BobSim's lap and envelope targets fall back to its own roll stiffness
-    # when the FourPost metrics are missing, and they still pass.
-    result = _make_car(lhre, "lap-eval-qss")
-    assert result.returncode == 0, result.stdout + result.stderr
-    goals = _out(lhre, "lap-eval-qss") / ".bobsim" / "goals.log"
-    assert goals.read_text(encoding="utf-8") == "four post\nlap\n"
-    assert "make -C bobsim standard-eval-four-post lap-eval-qss" in result.stdout
-
-
-@pytest.mark.parametrize(
-    ("target", "goals"),
-    [
-        ("lap-eval", ["standard-eval-four-post", "lap-eval"]),
-        ("lap-eval-all-dof", ["standard-eval-four-post", "lap-eval-all-dof"]),
-        ("envelope-ggv", ["standard-eval-four-post", "envelope-ggv"]),
-        ("envelope-ymd", ["standard-eval-four-post", "envelope-ymd"]),
-        ("envelope-all", ["standard-eval-four-post", "envelope-all"]),
-        ("opt-envelope", ["standard-eval-four-post", "opt-envelope"]),
-        ("reduced-suspension-correlation", ["standard-eval-four-post", "reduced-suspension-correlation"]),
-        ("standard-eval-four-post", ["standard-eval-four-post"]),
-        ("opt-solve", ["opt-solve"]),
-        ("lap-evaluation", ["lap-evaluation"]),
-        ("envelope-ggv-extra", ["envelope-ggv-extra"]),
-    ],
-)
-def test_make_goals_puts_four_post_first_only_for_targets_that_read_its_metrics(target, goals):
-    from tools import car
-
-    assert car.make_goals(target) == goals
-
-
-def test_make_car_copies_the_solve_result_and_ymd_csvs_but_not_their_build_trees(lhre):
+def test_make_car_copies_the_solve_and_ymd_results_but_not_their_build_trees(lhre):
     solve = _make_car(lhre, "opt-solve")
     assert solve.returncode == 0, solve.stdout + solve.stderr
-    solve_dir = _out(lhre, "opt-solve") / "optimization" / "Build" / "StandardSens" / "solve"
+    solve_dir = _out(lhre, "opt-solve") / "bobsim" / "optimization" / "Build" / "StandardSens" / "solve"
     assert (solve_dir / "last_result.json").read_text(encoding="utf-8") == "{}\n"
     assert not (solve_dir / "variants").exists()
 
     ymd = _make_car(lhre, "envelope-ymd")
     assert ymd.returncode == 0, ymd.stdout + ymd.stderr
-    ymd_dir = _out(lhre, "envelope-ymd") / "simulations" / "envelope" / "Build" / "YMD"
-    assert sorted(p.name for p in ymd_dir.iterdir()) == ["ymd_limit_surface.csv", "ymd_trim_curve.csv"]
+    ymd_dir = _out(lhre, "envelope-ymd") / "bobsim" / "analyses" / "envelope" / "Build" / "native"
+    assert sorted(p.relative_to(ymd_dir).as_posix() for p in ymd_dir.rglob("*") if p.is_file()) == [
+        "ymd-1a2b/summary.json", "ymd-1a2b/ymd.csv",
+    ]
+
+
+def test_make_car_copies_the_driver_lap(lhre):
+    assert _make_car(lhre, "lap-eval-transient").returncode == 0
+    runs = _out(lhre, "lap-eval-transient") / "bobsim" / "analyses" / "envelope" / "Build" / "native"
+    assert [p.relative_to(runs).as_posix() for p in runs.rglob("*.csv")] == ["driver-3c4d/driver.csv"]
 
 
 def test_make_car_fails_a_write_to_a_file_name_that_git_quotes(lhre):
@@ -1050,7 +1021,7 @@ def test_make_car_runs_an_opt_target_and_keeps_its_results(lhre):
     # Since BobSim #221, the opt-* targets sweep the car in BOBSIM_VEHICLE.
     result = _make_car(lhre, "opt-standard")
     assert result.returncode == 0, result.stdout + result.stderr
-    table = _out(lhre, "opt-standard") / "optimization" / "results" / "standard_sensitivity_results.csv"
+    table = _out(lhre, "opt-standard") / "bobsim" / "optimization" / "results" / "standard_sensitivity_results.csv"
     assert table.read_text(encoding="utf-8") == "variant,metric\n0,1.0\n"
 
 
@@ -1068,7 +1039,7 @@ def test_make_car_does_not_walk_node_modules_in_bobsim(lhre, monkeypatch):
 
 
 def test_make_car_ignores_bytecode_that_python_writes_into_bobsim(lhre):
-    pyc = lhre / "simulation" / "bobsim" / "common" / "__pycache__" / "vehicle_io.cpython-311.pyc"
+    pyc = lhre / "simulation" / "bobsim" / "bobsim" / "vehicle" / "__pycache__" / "vehicle_io.cpython-311.pyc"
     _write(pyc, "old\n")
     result = _make_car(lhre, "pycache")
     assert result.returncode == 0, result.stdout + result.stderr

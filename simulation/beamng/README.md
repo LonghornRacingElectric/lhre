@@ -442,8 +442,8 @@ the loader needs no install and no ROS. The loader also checks the
   stays at 3478 rad/s. That of the `frame` model goes from 3540 to
   3610 rad/s, which we did not try in the game.
 - **Ackermann.** Orion's front geometry is anti-Ackermann: 0.513 rad inner
-  and 0.587 rad outer at lock. BobSim's rack kinematics (kinpy, a sliding
-  rack with fixed tie rods) give the same angles to 0.001 rad. This is the
+  and 0.587 rad outer at lock. BobSim's rack kinematics (a sliding rack
+  with fixed tie rods) give the same angles to 0.001 rad. This is the
   car's geometry, not a generator error. The tie-rod outer point is 57 mm
   ahead of the axle and about 10 mm inboard of the kingpin.
 - **Tires.** BeamNG pressure wheels with 16 rays. The friction comes from
@@ -2343,11 +2343,13 @@ and the slide above. To go back to the real mass, set `MASS_SCALE` to 1 in
 
 The game's AI can drive a line with a speed profile. `--ai-line` takes:
 
-- `bobsim`: the line and speeds from BobSim's lap sim. Make them first in
-  the simulation container:
-  `docker compose run --rm -T sim python -m beamng.course.bobsim_lap <course> --scenario qss`.
+- `bobsim`: the line and speeds from BobSim's Lite lap study. Make them
+  first in the simulation container:
+  `docker compose run --rm -T sim python -m beamng.course.bobsim_lap <course>`.
   It writes `out/beamng/course/<course>/` with the gates (`boundary.csv`),
-  the lap config, `qss_lap.csv`, `summary.json` and `identity.json`.
+  `qss_lap.csv`, the GGV that it used (`ggv.csv`), `summary.json` and
+  `identity.json`. It does not run on our car yet, see
+  [The Lite tier](../docs/bobsim.md#the-lite-tier).
 - `fallback`: a minimum-curvature line through the gates, with cone
   clearance, and a point-mass speed profile (1.2 g lateral, 0.8 g drive,
   1.2 g braking, 30 m/s), made on the host. It needs no BobSim. See
@@ -2435,7 +2437,9 @@ The tire rig puts the base config's Fy peak within 3 % of PAC2002 on
 `ASPHALT` (see [Fit results](#fit-results)), and the paddock and the drag
 block of Hirochi Raceway use `ASPHALT`. The car's own limits are lower than
 BobSim's GGV. We measured them on BeamNG.tech on `smallgrid` (`ASPHALT`),
-with the base config of lhre `0946254c` (air tires):
+with the base config of lhre `0946254c` (air tires). The BobSim GGV on this
+page is from its old 3 DOF model (BobSim `eed0aba`), which BobSim `f8a35b7`
+removed:
 
 | Speed | Lateral | Traction | Braking, pedal 0.7 | BobSim GGV: lateral, traction, braking |
 | ----- | ------- | -------- | ------------------ | -------------------------------------- |
@@ -2690,8 +2694,8 @@ and the cornering stiffness, and 15% for the Mz peak and the trail.
 ### PAC2002 reference
 
 The tire is `vehicle/tires/16x7p5_10_12psi.tir` at 12 m/s, with zero
-camber and zero longitudinal slip. BobSim `eed0aba` computes it with
-`engines/dynpy/tire.py`. The cornering stiffness and the trail are the
+camber and zero longitudinal slip. BobSim computes it with
+`bobsim/vehicle/mf52.py`. The cornering stiffness and the trail are the
 derivatives at zero slip.
 
 | Load (N) | Fy peak (N) | Cornering stiffness (N/deg) | Mz peak (N m) | Trail at zero slip (mm) |

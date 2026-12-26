@@ -1,8 +1,8 @@
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
 
-# CI's `Changes` job runs changes.py and tested_tree.py, and
-# cloudflare-deploys.yml runs cloudflare_deploy.py, with the runner's python3,
-# outside Bazel; these libraries are only here so the tests can import them.
+# CI's `Changes` job runs changes.py and tested_tree.py,
+# cloudflare-deploys.yml runs cloudflare_deploy.py, and pr-conflicts.yml runs
+# pr_conflicts.py, with the runner's python3, outside Bazel; these libraries are only here so the tests can import them.
 py_library(
     name = "changes",
     srcs = ["changes.py"],
@@ -26,6 +26,19 @@ py_test(
     size = "small",
     srcs = ["cloudflare_deploy_test.py"],
     deps = [":cloudflare_deploy"],
+)
+
+py_library(
+    name = "pr_conflicts",
+    srcs = ["pr_conflicts.py"],
+    visibility = ["//visibility:private"],
+)
+
+py_test(
+    name = "pr_conflicts_test",
+    size = "small",
+    srcs = ["pr_conflicts_test.py"],
+    deps = [":pr_conflicts"],
 )
 
 py_test(

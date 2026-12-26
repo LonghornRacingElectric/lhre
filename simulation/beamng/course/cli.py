@@ -186,7 +186,7 @@ def ai_line(args, course):
     line = course_line.read_line(path)
     factors = grip_factors(args)
     if factors is not None:
-        ggv = args.ggv or OUT / "ggv" / "ggv_3dof.csv"
+        ggv = args.ggv or OUT / course.name / "ggv.csv"
         if not ggv.is_file():
             raise CourseError(f"{ggv} does not exist. Run python -m beamng.course.bobsim_lap in the simulation "
                               "container first, or give --ggv")

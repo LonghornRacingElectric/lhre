@@ -37,6 +37,12 @@ dependencies in `Cargo.toml`, repin with
 `CARGO_BAZEL_REPIN=1 bazel build //apps/BEVO:pi_core_binaries` and commit both lockfiles
 (`Cargo.lock` and `MODULE.bazel.lock`).
 
+On a Dependabot PR, the
+[`Repin crates`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/repin-crates.yml)
+workflow commits `MODULE.bazel.lock` for you. Then click **Approve workflows
+to run** on the PR, because GitHub holds the CI of a commit that a workflow
+pushes.
+
 On Windows every Rust target here is skipped (rules_rust expects the MSVC
 triple, our hermetic clang is MinGW); `bazel build //...` still passes,
 it just builds nothing from BEVO. Use Linux, macOS, or the Linux CI job.

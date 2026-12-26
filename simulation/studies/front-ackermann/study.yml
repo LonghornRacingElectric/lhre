@@ -100,7 +100,24 @@ rules:
       Radius of the skidpad driven line. It is half of 18.25 m: the 15.25 m inner circle plus the
       3 m lane. FSAE skidpad layout. The rule number was not checked on 2026-10-24.
 
-lap_config: simulations/lap/lap_time_eval_config.yml
+lap:
+  boundary_csv: bobsim/tracks/endurance_michigan_2019.csv
+  vehicle_width_m:
+    value: 1.35
+    status: assumed
+    source: BobSim's lap config at 4da577a. BobSim no longer has this input.
+  safety_margin_m:
+    value: 0.15
+    status: assumed
+    source: BobSim's lap config at 4da577a.
+  sample_step_m:
+    value: 1.0
+    status: assumed
+    source: BobSim's lap config at 4da577a.
+  drive_power_limit_w:
+    value: 32000
+    status: assumed
+    source: BobSim's lap config at 4da577a. A constant power cap for endurance.
 
 sweep:
   radii_m: [3.5, 4.5, 6.0, 8.0, 15.0]

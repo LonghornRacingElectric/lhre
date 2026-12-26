@@ -17,8 +17,8 @@ took about 7 s on the host. We did not time them in the container.
 
 - `test_fmu_source.py`: matching exporter pins and Modelica trees, clean and readable dependency
   checkouts, and staging the current public generation plan without duplicate
-  package-order entries. Native FMU checks run separately in the autonomy
-  container; see the [FMU guide](fmu.md).
+  package-order entries. It also checks that `provenance.json` names what the
+  exporter got. Native FMU checks run separately in the autonomy container; see the [FMU guide](fmu.md).
 
 - `test_bobsim_layout.py`: lhre code and docs use the BobSim names at the
   pin. Every import in `tools/` and `tests/` resolves. `studies/` is not
@@ -153,7 +153,7 @@ The `Simulation fast checks` job runs when a change touches
 `simulation/`, `vehicle/`, `.gitmodules`, `ci.yml` or `tools/ci/changes.py`.
 
 1. Build the image with the GitHub Actions layer cache. A layer is built
-   again only when the BobSim `Dockerfile` or `requirements.txt` changes.
+   again only when the BobSim `Dockerfile`, `pyproject.toml` or `uv.lock` changes.
    Only then does CI download from the OpenModelica servers, so an
    OpenModelica outage blocks only a run that changes the image.
 2. Check that BobSim loads the vehicle: `make smoke`.

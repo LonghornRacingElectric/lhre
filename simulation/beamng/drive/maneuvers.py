@@ -8,11 +8,11 @@ import yaml
 from beamng.drive.backend import MANEUVER_DIR, VEHICLE_CONE, VEHICLE_CONE_CONFIG_DIR
 
 CONFIGS = {
-    "steady-state": "simulations/response/mbd/steady_state/steady_state_eval_config.yml",
-    "step-steer": "simulations/response/mbd/transient/transient_eval_config.yml",
-    "ramp-steer": "simulations/response/mbd/ramp_steer/ramp_steer_eval_config.yml",
+    "steady-state": "bobsim/analyses/response/mbd/steady_state/steady_state_eval_config.yml",
+    "step-steer": "bobsim/analyses/response/mbd/transient/transient_eval_config.yml",
+    "ramp-steer": "bobsim/analyses/response/mbd/ramp_steer/ramp_steer_eval_config.yml",
 }
-TRANSIENT_CODE = "simulations/response/mbd/transient/transient_eval_sim.py"
+TRANSIENT_CODE = "bobsim/analyses/response/mbd/transient/transient_eval_sim.py"
 # TransientEvalSim._step_stop_time ends a step case 5 s after stepTime.
 STEP_STOP_AFTER_S = 5.0
 ACCEL_METRIC_KMH = 60.0
