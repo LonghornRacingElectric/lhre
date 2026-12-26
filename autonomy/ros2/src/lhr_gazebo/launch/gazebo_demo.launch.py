@@ -280,7 +280,10 @@ def _launch_setup(context: LaunchContext):
         '/lhr/vehicle/odom_raw' if fault in ('odom_nan', 'odom_spike')
         else '/lhr/vehicle/odom')
 
-    enable_stereo = context.launch_configurations.get(
+    teleop_page = mission == 'teleop' and context.launch_configurations.get(
+        'teleop_page', 'true').lower() == 'true'
+    # Without a picture, the page of the operator gives nobody control.
+    enable_stereo = teleop_page or context.launch_configurations.get(
         'enable_stereo_camera', 'false').lower() == 'true'
     camera_nodes = []
     enable_color = context.launch_configurations.get(
@@ -699,7 +702,7 @@ def _launch_setup(context: LaunchContext):
     )
 
     # ----- Teleop (#438) -----
-    # A person drives. What sends /lhr/teleop/command is not part of this launch.
+    # A person drives.
     teleop_nodes = []
     if mission == 'teleop':
         teleop_nodes.append(Node(
@@ -710,6 +713,19 @@ def _launch_setup(context: LaunchContext):
                 **{name: _float(f'teleop_{name}') for name in (
                     'max_speed', 'max_accel', 'max_steer_rate', 'command_timeout_s',
                     'max_extra_delay_s')},
+                'use_sim_time': True,
+            }],
+            output='screen',
+        ))
+    # Without the page, another program sends /lhr/teleop/command.
+    if teleop_page:
+        teleop_nodes.append(Node(
+            package='lhr_teleop_page',
+            executable='teleop_page',
+            name='teleop_page',
+            parameters=[{
+                'port': ParameterValue(LaunchConfiguration('teleop_page_port'), value_type=int),
+                'max_speed': _float('teleop_max_speed'),
                 'use_sim_time': True,
             }],
             output='screen',
@@ -864,7 +880,7 @@ def _launch_setup(context: LaunchContext):
                 # One argument for both nodes: teleop_bridge keeps the cap, and this one checks it.
                 'teleop_max_speed_mps': _float('teleop_max_speed'),
                 # pure_pursuit, and teleop_bridge in its mission.
-                'command_publishers': 1 + len(teleop_nodes),
+                'command_publishers': 2 if mission == 'teleop' else 1,
                 'use_sim_time': True,
             }],
             remappings=([('/lhr/safety/heartbeat', '/lhr/safety/heartbeat_raw')]
@@ -1188,7 +1204,7 @@ def generate_launch_description():
         # Mission
         DeclareLaunchArgument(
             'mission', default_value='autocross',
-            description='In teleop, a person drives with /lhr/teleop/command'),
+            description='In teleop, a person drives from the page on port 8790'),
         DeclareLaunchArgument(
             'reference_closed', default_value=PythonExpression([
                 "'false' if '", LaunchConfiguration('track_style'),
@@ -1253,6 +1269,10 @@ def generate_launch_description():
         DeclareLaunchArgument('teleop_max_steer_rate', default_value='0.5'),
         DeclareLaunchArgument('teleop_command_timeout_s', default_value='0.25'),
         DeclareLaunchArgument('teleop_max_extra_delay_s', default_value='0.25'),
+        DeclareLaunchArgument(
+            'teleop_page', default_value='true', choices=['true', 'false'],
+            description='Serve the page of the operator, and turn the ZED camera on for it'),
+        DeclareLaunchArgument('teleop_page_port', default_value='8790'),
         # Phone e-stop on localhost, for tests of the message format (#396).
         DeclareLaunchArgument(
             'phone_estop', default_value='false', choices=['true', 'false'],

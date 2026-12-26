@@ -5,6 +5,7 @@ The live tests start the real launch file and a fake car, on the wall clock and 
 of the car. They do not leave this computer.
 """
 
+import asyncio
 import importlib.util
 import os
 from pathlib import Path
@@ -13,7 +14,9 @@ import shlex
 import signal
 import socket
 import subprocess
+import threading
 import time
+from types import SimpleNamespace
 
 from ackermann_msgs.msg import AckermannDriveStamped
 from ament_index_python.packages import get_package_share_directory
@@ -23,10 +26,13 @@ from launch.actions import DeclareLaunchArgument
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
 from lhr_cpp import component
+from lhr_teleop_page.client import PageClient
+from lhr_teleop_page.teleop_page import TeleopPage
 from nav_msgs.msg import Path as PathMessage
 import pytest
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
+from rclpy.parameter import Parameter
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool, String, UInt32
 from visualization_msgs.msg import MarkerArray
@@ -68,6 +74,24 @@ def evaluate(launch, setup, **arguments):
             nodes[node._Node__node_name] = (
                 node.node_package, node.node_executable, parameters)
     return nodes
+
+
+def start(package, parameters):
+    """Do what component.start does, also for the one node that is not in C++."""
+    if package != 'lhr_teleop_page':
+        return component.start(package, parameters)
+    context = rclpy.Context()
+    rclpy.init(context=context)
+    # On any port, because the test needs no page.
+    node = TeleopPage(context=context, parameter_overrides=[
+        Parameter(name, value=value) for name, value in {**parameters, 'port': 0}.items()])
+    started = SimpleNamespace(
+        parameters={name: value.value for name, value in node._parameters.items()},
+        publishers={publisher.topic_name for publisher in node.publishers},
+        subscriptions={subscription.topic_name for subscription in node.subscriptions})
+    node.destroy_node()
+    rclpy.shutdown(context=context)
+    return started
 
 
 def car_nodes(mission, **arguments):
@@ -145,16 +169,22 @@ def test_the_launch_knows_each_topic_that_nobody_sends(teleop, no_source):
     read, sent = set(), {'/lhr/mission/go', '/lhr/mission/reset'}  # by a person
     for mission in CAR.DRIVE:
         for package, _, parameters in car_nodes(mission, teleop=teleop).values():
-            started = component.start(package, parameters)
+            started = start(package, parameters)
             read.update(started.subscriptions)
             sent.update(started.publishers)
     assert read - sent == set(no_source)
 
 
-def test_teleop_adds_one_node_and_changes_only_what_safety_node_knows_of_it():
+def test_teleop_adds_two_nodes_and_changes_only_what_safety_node_knows_of_them():
     without, teleop = car_nodes('manual'), car_nodes('manual', teleop='true')
     package, executable, bridge = teleop.pop('teleop_bridge')
     assert (package, executable) == ('lhr_teleop', 'teleop_bridge_cpp')
+    page_package, page_executable, page = teleop.pop('teleop_page')
+    assert (page_package, page_executable) == ('lhr_teleop_page', 'teleop_page')
+    # The full pedal is the cap, and not a part of it.
+    assert page['max_speed'] == bridge['max_speed']
+    assert not {'/lhr/vehicle/cmd', '/lhr/mission/go', '/lhr/mission/select'} & start(
+        page_package, page).publishers
     changed = {name for name in teleop if teleop[name] != without[name]}
     assert set(teleop) == set(without) and changed == {'safety_node'}
     safety = teleop['safety_node'][2]
@@ -170,7 +200,8 @@ def test_teleop_adds_one_node_and_changes_only_what_safety_node_knows_of_it():
 def test_the_nodes_have_the_same_default_of_the_teleop_speed():
     # Another launch file can start them without a value.
     assert component.start('lhr_teleop', {}).parameters['max_speed'] == component.start(
-        'lhr_safety', {}).parameters['teleop_max_speed_mps'] == CAR.TELEOP_MAX_SPEED
+        'lhr_safety', {}).parameters['teleop_max_speed_mps'] == start(
+        'lhr_teleop_page', {}).parameters['max_speed'] == CAR.TELEOP_MAX_SPEED
 
 
 class Watch:
@@ -215,9 +246,6 @@ class Watch:
         self.brake_applied = self.node.create_publisher(Bool, '/lhr/vehicle/brake_applied', 10)
         # The crew closes the shutdown circuit 1 s after the stack shows its state.
         self.circuit_closed, self.crew = False, 1.0
-        self.operator = self.node.create_publisher(
-            AckermannDriveStamped, '/lhr/teleop/command', 1)
-        self.pedal, self.operator_timer = 0.0, None
 
     @staticmethod
     def note(log, value):
@@ -286,15 +314,6 @@ class Watch:
                 + '\n'.join(log.read_text() for log in self.folder.glob('*.log')))
             self.executor.spin_once(timeout_sec=0.05)
 
-    def operate(self):
-        """Start the page of the operator. It sends 20 commands each second."""
-        def send():
-            message = AckermannDriveStamped()
-            message.header.stamp = self.node.get_clock().now().to_msg()
-            message.drive.speed = self.pedal
-            self.operator.publish(message)
-        self.operator_timer = self.node.create_timer(0.05, send)
-
     def state(self):
         return self.states[-1][1] if self.states else None
 
@@ -318,6 +337,36 @@ class Watch:
         self.executor.shutdown()
         self.node.destroy_node()
         rclpy.shutdown(context=self.context)
+
+
+class Operator:
+    """The page of the operator, as a browser runs it. It sends 30 commands each second."""
+
+    def __init__(self):
+        self.pedal, self.sends, self.stays = 0.0, True, True
+        self.page = None
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(target=self._loop.run_forever)
+        self._thread.start()
+        self._work = asyncio.run_coroutine_threadsafe(self._drive(), self._loop)
+
+    async def _drive(self):
+        page = PageClient(8790)
+        assert await page.connect() == 200
+        self.page = page
+        try:
+            while self.stays:
+                if self.sends:
+                    page.send(time.monotonic() * 1000, self.pedal, 0.0)
+                await asyncio.sleep(1 / 30)
+        finally:
+            await page.close()
+
+    def close(self):
+        self.stays = False
+        self._work.result(timeout=10)
+        self._loop.call_soon_threadsafe(self._loop.stop)
+        self._thread.join()
 
 
 @pytest.fixture
@@ -443,11 +492,13 @@ def test_two_missions_one_after_the_other_with_one_launch(watch):
     assert 'process has died' not in text and 'process has finished' not in text
 
 
-def test_a_person_drives_in_teleop_and_then_the_car_drives(watch):
+def test_a_person_drives_in_teleop_and_then_the_car_drives(watch, request):
     log = watch.car('teleop:=true')
     watch.fake_car()
-    watch.operate()
     watch.wait(lambda: watch.faults and watch.faults[-1][1] == 'PATH_STALE', 60)
+    watch.wait(lambda: 'Operator page on' in log.read_text(), 20)
+    operator = Operator()
+    request.addfinalizer(operator.close)
     watch.select('teleop')
     # No path and no cone map belong to this mission.
     watch.wait(lambda: watch.state() == 'READY', 20)
@@ -459,25 +510,28 @@ def test_a_person_drives_in_teleop_and_then_the_car_drives(watch):
     # The bridge must see the released pedal after the go. Then the operator wants 8 m/s and
     # gets the cap.
     watch.spin(0.5)
-    watch.pedal = 8.0
+    operator.pedal = 8.0
     watch.wait(lambda: watch.commands[-1][1] > 1.39, 5)
     watch.spin(2)
     assert max(speed for _, speed in watch.commands) == pytest.approx(CAR.TELEOP_MAX_SPEED)
+    shown = operator.page.states[-1]
+    assert (shown['selected'], shown['mission'], shown['bridge'], shown['fault']) == (
+        'teleop', 'DRIVING', 'DRIVING', 'NONE')
 
     # The page stops. The car stands, and it waits for the operator.
-    watch.operator_timer.cancel()
+    operator.sends = False
     silent = time.monotonic()
     watch.wait(lambda: watch.commands[-1][1] == 0.0, 2)
     stop = watch.commands[-1][0] - silent
     print(f'command 0 m/s {stop:.2f} s after the last command of the operator')
     assert stop < 0.5
     # It comes back with the pedal down.
-    watch.operate()
+    operator.sends = True
     watch.spin(2)
     assert watch.commands[-1][1] == 0.0
-    watch.pedal = 0.0
+    operator.pedal = 0.0
     watch.spin(0.5)
-    watch.pedal = 1.0
+    operator.pedal = 1.0
     watch.wait(lambda: watch.commands[-1][1] == 1.0, 5)
     assert watch.state() == 'DRIVING' and not watch.paths
     # Two nodes send commands, but never in the same mission. safety_node expects the two.
@@ -487,7 +541,8 @@ def test_a_person_drives_in_teleop_and_then_the_car_drives(watch):
     watch.wait(lambda: watch.state() == 'EMERGENCY', 2)
     assert watch.faults[-1][1] == 'CMD_STALE'
 
-    # The same nodes drive the next mission, without teleop_bridge.
+    # The same nodes drive the next mission, without teleop_bridge. The page is still there, and
+    # its pedal does nothing.
     watch.reset.publish(Bool(data=True))
     watch.wait(lambda: watch.state() == 'OFF', 5)
     watch.select('acceleration')

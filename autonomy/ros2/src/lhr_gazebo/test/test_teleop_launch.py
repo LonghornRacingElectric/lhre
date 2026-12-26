@@ -1,4 +1,4 @@
-"""mission:=teleop runs teleop_bridge, with one speed cap for it and safety_node."""
+"""mission:=teleop runs teleop_bridge and the page, with one speed cap for all."""
 
 import importlib.util
 from pathlib import Path
@@ -63,6 +63,19 @@ def test_overrides_reach_the_nodes_as_floats(monkeypatch):
         assert type(params[param]) is float
         assert params[param] == started[param] == float(overrides[arg])
     assert nodes['safety_node'][1]['teleop_max_speed_mps'] == params['max_speed']
+    assert nodes['teleop_page'][1]['max_speed'] == params['max_speed']
+
+
+def test_the_page_comes_with_a_camera(monkeypatch):
+    """Without a picture, the page gives nobody control."""
+    nodes = _launch(monkeypatch, mission='teleop', teleop_page_port='1234')
+    package, params = nodes['teleop_page']
+    assert package == 'lhr_teleop_page' and params['port'] == 1234
+    without = _launch(monkeypatch, mission='teleop', teleop_page='false')
+    camera = {name for name in nodes if name not in without} - {'teleop_page'}
+    assert camera
+    assert camera <= set(_launch(monkeypatch, mission='autocross', enable_stereo_camera='true'))
+    assert set(without) - {'teleop_bridge'} == set(_launch(monkeypatch, mission='autocross'))
 
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])

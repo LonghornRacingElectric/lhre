@@ -19,6 +19,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_sim_kinematic` | Kinematic bicycle-model vehicle simulator (lightweight, no Gazebo needed) |
 | `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning. Runs as `pursuit_node_cpp`. See [its README](src/lhr_control/README.md) |
 | `lhr_teleop` | `teleop_bridge`: takes the commands of a remote operator, with a speed cap, a steering rate limit and a stop for old commands. Only for tests. Runs as `teleop_bridge_cpp`. See [its README](src/lhr_teleop/README.md) |
+| `lhr_teleop_page` | `teleop_page`: the web page of the remote operator, with the picture of the car, a wheel and pedals. Only for tests. See [its README](src/lhr_teleop_page/README.md) |
 | `lhr_mission_manager` | FSAE driverless state machine (Off → Ready → Driving → Finished → Emergency). Runs as `mission_manager_cpp`. See [its README](src/lhr_mission_manager/README.md) |
 | `lhr_metrics` | Cross-track error, off-track count, and lap detection (CSV output) |
 | `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, path, geofence, steering and system clock checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. Runs as `safety_node_cpp`. Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
@@ -700,7 +701,7 @@ The stack needs this from it:
 | `/lhr/track/centerline/cone_map` | `std_msgs/Header` | Latched: the newest cone stamp of the map that the planner has, or 0 for a map without cones. `safety_node` trips on `PERCEPTION_STALE` when it stops |
 | `/lhr/track/centerline_markers` | `visualization_msgs/MarkerArray` | Debug: green spheres + line strip |
 | `/lhr/vehicle/cmd` | `ackermann_msgs/AckermannDriveStamped` | Steering + speed command, from `pure_pursuit` or, in the teleop mission, from `teleop_bridge` |
-| `/lhr/teleop/command` | `ackermann_msgs/AckermannDriveStamped` | Command of the remote operator, with the time on their clock ([teleop](src/lhr_teleop/README.md)) |
+| `/lhr/teleop/command` | `ackermann_msgs/AckermannDriveStamped` | Command of the remote operator from `teleop_page`, with the time on their clock ([teleop](src/lhr_teleop/README.md)) |
 | `/lhr/teleop/ready` | `std_msgs/Bool` | The operator is there, with the pedal released. The teleop mission needs it for Ready |
 | `/lhr/teleop/state` | `std_msgs/String` | What `teleop_bridge` does with the commands ([states](src/lhr_teleop/README.md#states)) |
 | `/lhr/vehicle/odom` | `nav_msgs/Odometry` | Vehicle pose and twist — ground truth, or the EKF estimate under `estimator:=ekf` |

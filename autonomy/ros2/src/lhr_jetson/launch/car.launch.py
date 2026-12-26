@@ -65,7 +65,6 @@ NO_READER = {
 }
 # The same with teleop:=true.
 TELEOP_NO_SOURCE = {topic: who for topic, who in NO_SOURCE.items() if topic != '/lhr/teleop/ready'}
-TELEOP_NO_SOURCE['/lhr/teleop/command'] = 'page of the operator (#437)'
 
 
 # The name of a socket that one car stack holds. The kernel frees it when the launch ends, also
@@ -140,7 +139,8 @@ def _stack(context):
               # pure_pursuit and teleop_bridge. Only one of them commands in a mission.
               **({'command_publishers': 2, 'teleop_max_speed_mps': TELEOP_MAX_SPEED}
                  if teleop else {})),
-        *([_node('lhr_teleop', 'teleop_bridge_cpp', 'teleop_bridge', max_speed=TELEOP_MAX_SPEED)]
+        *([_node('lhr_teleop', 'teleop_bridge_cpp', 'teleop_bridge', max_speed=TELEOP_MAX_SPEED),
+           _node('lhr_teleop_page', 'teleop_page', 'teleop_page', max_speed=TELEOP_MAX_SPEED)]
           if teleop else []),
     ]
 
@@ -153,8 +153,8 @@ def generate_launch_description():
                         'car stays in OFF until another one is selected'),
         DeclareLaunchArgument(
             'teleop', default_value='false', choices=['true', 'false'],
-            description='Run teleop_bridge, so that a person can drive the car from the pits '
-                        'after the selection of teleop'),
+            description='Run teleop_bridge and the page of the operator, so that a person can '
+                        'drive the car from the pits after the selection of teleop'),
         OpaqueFunction(function=_only_one_stack),
         # Before the first node, because a node that starts earlier is not in the car's network.
         IncludeLaunchDescription(
