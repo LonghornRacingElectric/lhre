@@ -246,6 +246,7 @@ private:
   std::optional<double> last_imu_;
   std::optional<double> last_wheels_;
   std::optional<double> last_mission_;
+  std::optional<double> speed_cap_;  // only in the missions that do not use the LiDAR
   bool mission_armed_ = false;
   bool driving_ = false;
   // Whether the planner's last cone map had cones, when a map last advanced, and
@@ -266,7 +267,6 @@ private:
   bool outside_seen_ = false;
   bool cmd_invalid_ = false;
   bool cmd_invalid_seen_ = false;
-  std::optional<double> speed_cap_;  // only in the missions that do not use the LiDAR
   bool too_fast_seen_ = false;
   std::optional<double> steer_cmd_;
   std::optional<double> mismatch_since_;

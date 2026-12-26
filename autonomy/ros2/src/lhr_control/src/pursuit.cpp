@@ -528,9 +528,9 @@ PursuitCommand PursuitCore::stop_in_gap() noexcept
   return command;
 }
 
-PursuitCommand PursuitCore::inspect(std::int64_t stamp_ns) noexcept
+PursuitCommand PursuitCore::inspect(std::int64_t driving_ns) noexcept
 {
-  const double moving_s = static_cast<double>(stamp_ns - *driving_since_ns_ - kStartHoldNs) * 1e-9;
+  const double moving_s = static_cast<double>(driving_ns - kStartHoldNs) * 1e-9;
   set_command(std::min(kInspectionMps, previous_speed_ + config_.max_accel * dt_));
   last_steering_ =
     kInspectionSteerRad * std::sin(2.0 * std::numbers::pi * moving_s / kInspectionPeriodS);
@@ -712,7 +712,10 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
   }
   if (inspection_) {
     // Never a path, also with cones in view: the car stands on supports.
-    return complete_ || !driving_since_ns_ ? stop() : inspect(stamp_ns);
+    if (complete_ || !driving_since_ns_) {
+      return stop();
+    }
+    return inspect(stamp_ns - *driving_since_ns_);
   }
   // The mission stays DRIVING past the finish, so completion is what brakes.
   const bool braking = complete_;

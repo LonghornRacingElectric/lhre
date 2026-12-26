@@ -486,7 +486,7 @@ def test_a_person_drives_in_teleop_and_then_the_car_drives(watch):
 
 
 def test_the_inspection_turns_the_wheels_of_a_car_on_supports(watch):
-    """No cone, no path and no LiDAR. The car does not move, and it can do it again (DI.4)."""
+    """No cone, no path and no LiDAR. The wheels turn, and it can do it again (DI.4)."""
     log = watch.car()
     watch.fake_car('supports')
 

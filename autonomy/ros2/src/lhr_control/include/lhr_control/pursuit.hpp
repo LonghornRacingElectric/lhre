@@ -161,7 +161,7 @@ private:
   // A stop because there is no path or no mission state now. It keeps resume_speed_.
   PursuitCommand stop_in_gap() noexcept;
   // The motion of the inspection mission.
-  PursuitCommand inspect(std::int64_t stamp_ns) noexcept;
+  PursuitCommand inspect(std::int64_t driving_ns) noexcept;
   // True in DRIVING until the car has stood still for the first 3 s.
   bool start_hold(std::int64_t stamp_ns) noexcept;
   // The adaptive lookahead distance with the car near path_[closest].
