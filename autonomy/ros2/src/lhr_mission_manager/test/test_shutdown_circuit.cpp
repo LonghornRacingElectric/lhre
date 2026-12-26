@@ -3,7 +3,6 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -244,8 +243,18 @@ TEST_F(ShutdownCircuit, ASilentCarEndsTheDrive)
 {
   drive();
   const std::int64_t last = now;
-  EXPECT_EQ(core.tick(last + std::llround(kVehicleGapS * kS)).state, State::DRIVING);
-  EXPECT_EQ(core.tick(last + std::llround(kVehicleGapS * kS) + 1).state, State::EMERGENCY);
+  // 0.25 s, the limit of the heartbeat.
+  EXPECT_EQ(core.tick(last + kS / 4).state, State::DRIVING);
+  EXPECT_EQ(core.tick(last + kS / 4 + 1).state, State::EMERGENCY);
+}
+
+TEST_F(ShutdownCircuit, ACircuitThatNobodyMeasuresEndsTheDriveToo)
+{
+  drive();
+  brake = false;
+  closed.reset();
+  EXPECT_EQ(steps(2), State::DRIVING);
+  EXPECT_EQ(step(), State::EMERGENCY);
 }
 
 TEST_F(ShutdownCircuit, ASilentBrakeSensorEndsTheDriveToo)
@@ -270,6 +279,8 @@ TEST_F(ShutdownCircuit, FinishedNeedsTheBrakeThatHolds)
   steps(100);
   EXPECT_TRUE(core.hold_brake());
   EXPECT_EQ(core.state(), State::DRIVING);
+  // The stack asked for the brake, and the brake did not come on.
+  EXPECT_FALSE(core.brake_works());
   brake.reset();
   EXPECT_EQ(steps(7), State::FINISHED);
 }
@@ -330,6 +341,15 @@ TEST_F(ShutdownCircuit, ABrakeThatTheStackAsksForPassesTheCheckToo)
   EXPECT_EQ(step(), State::EMERGENCY);
   EXPECT_EQ(steps(30), State::EMERGENCY);
   EXPECT_TRUE(core.brake_works());
+}
+
+TEST_F(ShutdownCircuit, ABrakeThatDoesNotComeOnInAnEmergencyOfTheStackFailsTheCheck)
+{
+  drive();
+  brake = false;
+  core.on_emergency(true);
+  EXPECT_EQ(steps(30), State::EMERGENCY);
+  EXPECT_FALSE(core.brake_works());
 }
 
 }  // namespace
