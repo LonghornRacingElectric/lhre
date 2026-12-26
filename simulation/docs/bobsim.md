@@ -285,7 +285,9 @@ make init
 ```
 
 The first command removes the nested submodules of the old pin. Without
-it, a nested submodule that BobSim moved stays as an untracked folder.
+it, a nested submodule that BobSim moved stays as an untracked folder, and
+`make car` and `make fmu` refuse the checkout. If you ran `make init` first,
+it names the folder and says how to recover.
 `make init` gets the new submodules and builds the image again. The image
 tag does not change with the pin, so an old image stays in use until you
 build again.

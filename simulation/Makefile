@@ -40,6 +40,10 @@ init:
 	git -C bobsim config core.longpaths true
 	git -C bobsim submodule foreach --recursive 'git config core.autocrlf false && git config core.longpaths true'
 	$(COMPOSE) build
+	@changes="$$(git -C bobsim status --short)"; test -z "$$changes" || { \
+		echo "bobsim/ has local changes, so make car and make fmu will refuse it:"; echo "$$changes"; \
+		echo "If they are not yours, the old pin left them. Run 'git submodule deinit -f bobsim', then 'make init'."; \
+		echo "The first command deletes uncommitted work in bobsim/."; }
 
 build:
 	$(COMPOSE) build
