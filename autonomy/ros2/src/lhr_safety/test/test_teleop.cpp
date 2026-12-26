@@ -153,8 +153,11 @@ TEST_F(TeleopSafety, ACommandAboveTheCapTrips)
   EXPECT_EQ(tick({.command_speed = 0.0}), Fault::NONE);
   EXPECT_EQ(
     tick({.command_speed = static_cast<double>(std::nextafter(cap, 2.0F))}), Fault::SPEED_CAP);
-  for (const double speed : {15.0, kInf, kNan}) {
-    EXPECT_EQ(tick({.command_speed = speed}), Fault::SPEED_CAP) << speed;
+  EXPECT_EQ(tick({.command_speed = 15.0}), Fault::SPEED_CAP);
+  EXPECT_EQ(tick(), Fault::NONE);
+  // A speed that is not a number is a bad command, as in each other mission.
+  for (const double speed : {kInf, kNan}) {
+    EXPECT_EQ(tick({.command_speed = speed}), Fault::CMD_INVALID) << speed;
     EXPECT_EQ(tick(), Fault::NONE);
   }
 }

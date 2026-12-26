@@ -150,12 +150,12 @@ void SafetyMonitor::on_selected(std::string_view mission)
 void SafetyMonitor::on_command(double now, double steering_angle, double speed)
 {
   last_cmd_ = now;
-  // The message has a 32-bit speed, and the nearest one to the cap can be above
-  // it. !(a <= b) also refuses NaN.
-  too_fast_seen_ = too_fast_seen_ ||
-                   (speed_cap_ && !(speed <= static_cast<double>(static_cast<float>(*speed_cap_))));
-  // A NaN steering angle clamps to full lock in the actuator adapter.
-  cmd_invalid_ = !std::isfinite(steering_angle);
+  // The message has a 32-bit speed, and the nearest one to the cap can be above it.
+  too_fast_seen_ =
+    too_fast_seen_ || (speed_cap_ && speed > static_cast<double>(static_cast<float>(*speed_cap_)));
+  // A NaN steering angle clamps to full lock in the actuator adapter. No limit
+  // of a speed works on a NaN speed, because each comparison with it is false.
+  cmd_invalid_ = !std::isfinite(steering_angle) || !std::isfinite(speed);
   cmd_invalid_seen_ = cmd_invalid_seen_ || cmd_invalid_;
   if (cmd_invalid_) {
     steer_cmd_.reset();
