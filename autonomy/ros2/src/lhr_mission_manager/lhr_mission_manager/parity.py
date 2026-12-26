@@ -69,6 +69,8 @@ class _Node:
             'cones': lambda data, _: [(n.level, n.text) for n in on_cones(data)],
             'layout': lambda data, _: on_layout(*data),
             'heartbeat': lambda _, stamp_ns: on_heartbeat(stamp_ns),
+            'shutdown_closed': core.on_shutdown_closed,
+            'brake_applied': core.on_brake_applied,
         }
 
     def feed(self, name, data, stamp_ns):
@@ -108,6 +110,9 @@ class MissionAdapter:
         }
         if self.config.require_safety_heartbeat:
             self.inputs['heartbeat'] = '/lhr/safety/heartbeat'
+        if self.config.require_shutdown_circuit:
+            self.inputs['shutdown_closed'] = '/lhr/vehicle/shutdown_closed'
+            self.inputs['brake_applied'] = '/lhr/vehicle/brake_applied'
         if self.config.mission == 'skidpad':
             self.inputs['layout'] = '/lhr/skidpad/layout'
         self.optional_inputs = ()
@@ -119,7 +124,7 @@ class MissionAdapter:
         self.tick_period_ns = int(1.0 / float(params.get('status_hz', 10.0)) * 1e9)
 
     def decode(self, name, msg):
-        if name in ('go', 'emergency', 'reset'):
+        if name in ('go', 'emergency', 'reset', 'shutdown_closed', 'brake_applied'):
             return msg.data
         if name == 'centerline':
             return len(msg.poses)

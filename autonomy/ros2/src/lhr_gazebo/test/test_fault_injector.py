@@ -108,6 +108,10 @@ def test_every_fault_names_a_real_safety_check(kind):
         # The phone does it, and its checker catches it. This node only says when.
         assert (fault.expect, fault.src, fault.process) == ('PHONE_ESTOP', None, None)
         return
+    if kind == 'remote_stop':
+        # The plant does it, and mission_manager catches it.
+        assert (fault.expect, fault.src, fault.process) == ('SHUTDOWN_OPEN', None, None)
+        return
     assert fault.expect in Fault.__members__
     is_topic = fault.src is not None
     assert is_topic == (fault.dst is not None) == (fault.msg is not None)
@@ -354,6 +358,28 @@ def test_a_phone_fault_is_only_announced(monkeypatch):
         rclpy.shutdown()
 
 
+def test_a_remote_stop_opens_the_relay_and_closes_it_again(monkeypatch):
+    rclpy.init(args=['--ros-args', '-p', 'fault:=remote_stop', '-p', 'fault_after_s:=1.0',
+                     '-p', 'fault_duration_s:=1.0'])
+    try:
+        node = FaultInjector()
+        try:
+            now, relay = [0.0], []
+            assert node._relay_pub.topic_name == '/lhr/sim/remote_stop'
+            monkeypatch.setattr(node, '_now', lambda: now[0])
+            monkeypatch.setattr(node, '_relay_pub', SimpleNamespace(
+                publish=lambda msg: relay.append((now[0], msg.data))))
+            monkeypatch.setattr(node, '_signal', lambda sig: pytest.fail('it signals a process'))
+            node._status_cb(String(data='DRIVING'))
+            for now[0] in (0.0, 0.9, 1.0, 1.5, 2.0, 2.5):
+                node._tick()
+            assert relay == [(1.0, True), (2.0, False)]
+        finally:
+            node.destroy_node()
+    finally:
+        rclpy.shutdown()
+
+
 @pytest.mark.parametrize('gate', ['fault_min_speed_mps', 'fault_min_curvature'])
 @pytest.mark.parametrize('value', ['-1.0', 'nan', 'inf'])
 def test_bad_gate_is_rejected(gate, value):
@@ -536,6 +562,7 @@ def test_unknown_fault_fails_the_launch(monkeypatch):
     ('wheel_drop', 'truth', 'lidar'),  # no wheel speeds without the EKF
     ('phone_stop', 'ekf', 'lidar'),   # no phone in this launch
     ('phone_lost', 'ekf', 'lidar'),
+    ('remote_stop', 'ekf', 'lidar'),  # only the FMU plant has a shutdown circuit
 ])
 def test_fault_that_cannot_trip_fails_the_launch(monkeypatch, fault,
                                                  estimator, perception):

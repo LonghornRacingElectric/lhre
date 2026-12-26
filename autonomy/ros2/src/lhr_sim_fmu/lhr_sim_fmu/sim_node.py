@@ -9,7 +9,7 @@ import time
 from geometry_msgs.msg import TransformStamped
 from lhr_sim_bobsim.plant import dependency_paths
 from lhr_sim_fmu.body_pose import body_motion, BODY_OUTPUTS, body_pose
-from lhr_sim_fmu.brakes import ShutdownLoop
+from lhr_sim_fmu.brakes import POWER_ON, ShutdownLoop
 from lhr_sim_fmu.joints import JointTracker
 from lhr_sim_fmu.plant import FmuPlant, VISUAL
 from lhr_sim_fmu.sensors import IMU_FRAME, imu_mount_m, SensorModel
@@ -62,6 +62,9 @@ class SimFmu(SimKinematic):
         self.declare_parameter('command_timeout_sec', .5)
         # mission_manager's arming gap: five missed 20 Hz beats.
         self.declare_parameter('ebs_heartbeat_timeout_s', .25)
+        # For a mission_manager with require_shutdown_circuit, which must see
+        # the brake work. Without one, nobody would close the loop.
+        self.declare_parameter('shutdown_open_at_start', False)
         # Gazebo's sensor rig and the Mid-360 caster follow the body's roll,
         # pitch and heave (#460); false keeps them planar for comparisons.
         self.declare_parameter('body_motion', True)
@@ -73,7 +76,8 @@ class SimFmu(SimKinematic):
         self._stuck_tilt = StuckTilt(self.get_parameter('stuck_tilt_deg').value,
                                      self.get_parameter('stuck_tilt_speed_mps').value,
                                      self.get_parameter('stuck_tilt_hold_s').value)
-        self._loop = ShutdownLoop(self.get_parameter('ebs_heartbeat_timeout_s').value)
+        self._loop = ShutdownLoop(self.get_parameter('ebs_heartbeat_timeout_s').value,
+                                  self.get_parameter('shutdown_open_at_start').value)
         self._ebs_reason = None
         self._clock_origin_ns = None
         self._last_clock_ns = None
@@ -159,6 +163,10 @@ class SimFmu(SimKinematic):
         self.create_subscription(Bool, '/lhr/mission/emergency', self._emergency_cb, 10)
         self.create_subscription(String, '/lhr/mission/status', self._mission_cb, 10)
         self.create_subscription(Bool, '/lhr/mission/hold_brake', self._hold_brake_cb, 10)
+        self.create_subscription(Bool, '/lhr/sim/remote_stop', self._remote_stop_cb, 10)
+        # What vehicle_interface measures on the car (#649).
+        self._closed_pub = self.create_publisher(Bool, '/lhr/vehicle/shutdown_closed', 10)
+        self._brake_pub = self.create_publisher(Bool, '/lhr/vehicle/brake_applied', 10)
         self.get_logger().info('BobLib co-simulation ready: '+json.dumps(provenance))
 
     def _heartbeat_cb(self, _message):
@@ -174,6 +182,15 @@ class SimFmu(SimKinematic):
             self._loop.hold()
             self._sync_ebs()
 
+    def _remote_stop_cb(self, message):
+        self._loop.remote(message.data)
+        self._sync_ebs()
+        self._publish_circuit()
+
+    def _publish_circuit(self):
+        self._closed_pub.publish(Bool(data=self._loop.others_closed))
+        self._brake_pub.publish(Bool(data=self._plant.brakes.applied(self._plant.time)))
+
     def _mission_cb(self, message):
         self._loop.mission(message.data)
         self._sync_ebs()
@@ -181,15 +198,17 @@ class SimFmu(SimKinematic):
     def _sync_ebs(self):
         """Apply and report a change in the safety loop before the next step."""
         reason = self._loop.poll(self._plant.time)
-        if reason == self._ebs_reason:
+        before, self._ebs_reason = self._ebs_reason, reason
+        if reason == before:
             return
-        self._ebs_reason = reason
         if reason is None:
             self._plant.release_ebs()
             self.get_logger().info('Safety loop re-armed, spring brake released')
         else:
             self._plant.engage_ebs()
             self.get_logger().warning(f'Safety loop open ({reason}), spring brake applied')
+        if POWER_ON in (before, reason):
+            return  # the record is about a car that was stopped
         self._ebs_pub.publish(String(data=json.dumps({
             'engaged': reason is not None, 'reason': reason,
             'fmu_time_sec': self._plant.time, 'speed_mps': self._v})))
@@ -311,6 +330,7 @@ class SimFmu(SimKinematic):
         (self._x, self._y, self._yaw, self._v, self._vy,
          self._yaw_rate) = self._plant.step(self._dt, target, self._target_steer)
         elapsed = time.perf_counter()-start
+        self._publish_circuit()
         self._timing_count += 1
         self._timing_sum += elapsed
         self._timing_max = max(self._timing_max, elapsed)

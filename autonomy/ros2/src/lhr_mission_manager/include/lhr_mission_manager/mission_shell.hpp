@@ -55,6 +55,8 @@ public:
   void on_layout(const geometry_msgs::msg::PoseStamped::ConstSharedPtr & layout);
   void on_cones(const visualization_msgs::msg::MarkerArray::ConstSharedPtr & markers);
   void on_heartbeat(const std_msgs::msg::UInt32::ConstSharedPtr & heartbeat);
+  void on_shutdown_closed(const std_msgs::msg::Bool::ConstSharedPtr & msg);
+  void on_brake_applied(const std_msgs::msg::Bool::ConstSharedPtr & msg);
   Tick tick();
 
 private:

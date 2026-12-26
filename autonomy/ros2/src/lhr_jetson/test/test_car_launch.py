@@ -85,15 +85,13 @@ def car_nodes_as_gate(mission):
 
 
 def gate_nodes(mission, monkeypatch):
-    """Evaluate gazebo_demo.launch.py as run_gate.sh starts it, without the FMU."""
+    """Evaluate gazebo_demo.launch.py as run_gate.sh starts it."""
     share = Path(get_package_share_directory('lhr_gazebo'))
     demo = load(share / 'launch' / 'gazebo_demo.launch.py')
     monkeypatch.setattr(
         demo, '_find_world', lambda _: str(share / 'worlds' / 'autocross_seed1.sdf'))
     lines = [line.strip() for line in STACK_ARGS.read_text().splitlines()]
     arguments = dict(line.split(':=', 1) for line in lines if line and not line.startswith('#'))
-    # The plant is not part of the stack, and its FMU is not here.
-    del arguments['plant']
     return evaluate(demo, demo._launch_setup, track_style=mission, mission=mission, **arguments)
 
 
@@ -137,6 +135,7 @@ def test_only_a_person_starts_the_car(mission):
     values = component.start(package, parameters).parameters
     assert values['auto_go'] is False
     assert values['require_safety_heartbeat'] is True
+    assert values['require_shutdown_circuit'] is True
     assert values['mission'] == mission
 
 
@@ -211,7 +210,11 @@ class Watch:
         self.selector = self.node.create_publisher(String, '/lhr/mission/select', 10)
         self.measured = self.node.create_publisher(
             JointState, '/lhr/vehicle/steering_measured', 10)
-        self.motor = None
+        self.vehicle = None
+        self.shutdown_closed = self.node.create_publisher(Bool, '/lhr/vehicle/shutdown_closed', 10)
+        self.brake_applied = self.node.create_publisher(Bool, '/lhr/vehicle/brake_applied', 10)
+        # The crew closes the shutdown circuit 1 s after the stack shows its state.
+        self.circuit_closed, self.crew = False, 1.0
         self.operator = self.node.create_publisher(
             AckermannDriveStamped, '/lhr/teleop/command', 1)
         self.pedal, self.operator_timer = 0.0, None
@@ -237,10 +240,19 @@ class Watch:
         return self.start('ros2', 'launch', str(CAR_LAUNCH), 'foxglove:=false', *arguments)
 
     def fake_car(self, course='acceleration'):
-        """Start the sensors. The steering motor is exact: it is where the command wants it."""
+        """Start the sensors and what vehicle_interface will send."""
         self.start('ros2', 'launch', str(FAKE_CAR), f'course:={course}', ROS_DOMAIN_ID=DOMAIN)
-        self.motor = self.motor or self.node.create_timer(0.02, lambda: self.measured.publish(
-            JointState(name=['steering'], position=[self.steering])))
+        self.vehicle = self.vehicle or self.node.create_timer(0.02, self.report)
+
+    def report(self):
+        """Send what the car measures. The motor is where the command wants it."""
+        if self.crew is not None and self.states and (
+                time.monotonic() > self.states[0][0] + self.crew):
+            self.circuit_closed, self.crew = True, None
+        self.measured.publish(JointState(name=['steering'], position=[self.steering]))
+        self.shutdown_closed.publish(Bool(data=self.circuit_closed))
+        stack_brakes = self.state() == 'EMERGENCY' or bool(self.brakes and self.brakes[-1][1])
+        self.brake_applied.publish(Bool(data=not self.circuit_closed or stack_brakes))
 
     def turn_selector(self, mission):
         """Turn the selector away and to this mission."""
@@ -520,6 +532,34 @@ def test_the_inspection_turns_the_wheels_of_a_car_on_supports(watch):
     watch.reset.publish(Bool(data=True))
     watch.wait(lambda: watch.state() == 'OFF', 5)
     ready()
+
+
+def test_an_open_shutdown_circuit_stops_the_car_until_a_new_go(watch):
+    """The relay of the remote stop opens and closes. No node of the stack sends an emergency."""
+    log = watch.car('mission:=acceleration')
+    watch.fake_car()
+    watch.wait(lambda: watch.state() == 'READY', 60)
+    watch.spin(5.5)
+    watch.go.publish(Bool(data=True))
+    watch.wait(lambda: watch.commands[-1][1] > 1.5, 15)
+
+    watch.circuit_closed = False
+    opened = time.monotonic()
+    watch.wait(lambda: watch.state() == 'EMERGENCY', 2)
+    watch.wait(lambda: watch.commands[-1][1] == 0.0, 2)
+    print(f'EMERGENCY {watch.states[-1][0] - opened:.2f} s after the circuit opened, '
+          f'command 0 m/s after {watch.commands[-1][0] - opened:.2f} s')
+    assert watch.commands[-1][0] - opened < 0.5
+    assert watch.faults[-1][1] == 'NONE'
+    assert 'The shutdown circuit opened in DRIVING' in log.read_text()
+
+    # A phone gets its signal back. Neither that nor a go starts the car.
+    watch.circuit_closed = True
+    for _ in range(3):
+        watch.spin(1)
+        watch.go.publish(Bool(data=True))
+    assert watch.state() == 'EMERGENCY'
+    assert {speed for at, speed in watch.commands if at > opened + 0.5} == {0.0}
 
 
 def test_a_second_car_stack_does_not_start(watch):

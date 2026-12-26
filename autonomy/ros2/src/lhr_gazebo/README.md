@@ -935,12 +935,13 @@ launch log. The injector exists to test `lhr_safety`
 | `detector_kill` | `pkill -9` `lidar_cone_detector`. The planner still sends a path, from the last cone map that it got. |
 | `fusion_kill` | `pkill -9` `camera_lidar_fusion`, the last node of the cone chain |
 | `phone_stop`, `phone_lost` | The injector only sends the event. [`phone_go.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/tools/gate/phone_go.py), which plays the phone in the matrix, then presses STOP or goes silent |
+| `remote_stop` | The injector tells the FMU plant on `/lhr/sim/remote_stop` to open the relay of the remote stop, and to close it after `fault_duration_s`. The stack gets no emergency message ([the shutdown circuit](../lhr_sim_fmu/README.md#the-shutdown-circuit)) |
 
 `ekf_kill`, `imu_drop` and `wheel_drop` need `estimator:=ekf` (there is no
 `ekf_node` otherwise, and `safety_node` only watches its inputs under it) and
 `lidar_drop`, `lidar_blind`, `lidar_old` and `detector_kill` need `perception:=lidar` (`safety_node` only watches the LiDAR
 there). `fusion_kill` also needs `enable_camera_lidar_fusion:=true`. The two phone faults need
-[`phone_estop:=true`](#phone-e-stop). The launch refuses any other combination rather than run a fault
+[`phone_estop:=true`](#phone-e-stop), and `remote_stop` needs `plant:=fmu` and `safety:=true`. The launch refuses any other combination rather than run a fault
 that cannot trip. The `/lhr/sim/fault` event goes out before the signal, and the
 injector logs an error if `pkill` finds no process.
 
@@ -960,6 +961,12 @@ With safety on, the mission manager also waits for the safety heartbeat to
 be steady for `safety_settle_s` (2.0) before READY, so safety only arms
 once every stream it watches is flowing. That follows `safety:=` rather
 than being its own argument: without `safety_node` there is no heartbeat.
+
+With safety on and `plant:=fmu`, the mission manager also follows the shutdown circuit and the
+brake of the plant (`require_shutdown_circuit`). READY then needs a brake that was seen to work,
+so the plant starts with the brake on
+([the shutdown circuit](../lhr_sim_fmu/README.md#the-shutdown-circuit)). The Gazebo plant has
+no such circuit.
 
 ## Teleop
 

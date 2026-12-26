@@ -120,7 +120,10 @@ ros2 launch lhr_jetson car.launch.py
 The car stays in `OFF`. One launch is enough for all the runs of a day
 ([#653](https://github.com/LonghornRacingElectric/lhre/issues/653)):
 
-1. Put the car at the start.
+1. Put the car at the start. Close the shutdown circuit after the stack started. The mission
+   manager must see that the brake is on while the circuit is open
+   ([why](../lhr_mission_manager/README.md#the-shutdown-circuit-and-the-brake)). If the circuit
+   was closed before, press a shutdown button, wait 1 s, and close the circuit again.
 2. Select the mission. Until the car has a selector, do it from a shell on the car
    computer: `ros2 run lhr_mission_manager mission_command select autocross`. The car goes
    to `READY` alone, and stays there.
@@ -194,13 +197,15 @@ These sources do not exist yet. The launch prints each one at the start:
 | --- | --- | --- |
 | Driver of the Mid-360 ([#358](https://github.com/LonghornRacingElectric/lhre/issues/358)) | `/lhr/lidar/points`, `/lhr/imu/data` | `OFF` |
 | `vehicle_interface` ([#429](https://github.com/LonghornRacingElectric/lhre/issues/429)) | `/lhr/sensor/wheel_speeds`, `/lhr/vehicle/steering_measured` | `OFF` |
+| The same, from the sense lines and the front brake pressure ([what they mean](../lhr_mission_manager/README.md#the-shutdown-circuit-and-the-brake)) | `/lhr/vehicle/shutdown_closed`, `/lhr/vehicle/brake_applied` | `OFF` |
 | The same, from the mission selector ([#653](https://github.com/LonghornRacingElectric/lhre/issues/653)) | `/lhr/mission/select` | One run with the mission of the launch argument. For the next one, use a shell |
 | The same | Nothing reads `/lhr/vehicle/cmd` and `/lhr/safety/heartbeat` | No actuator moves |
 | Driver of the ZED 2i ([#359](https://github.com/LonghornRacingElectric/lhre/issues/359)) and its position on the car ([#435](https://github.com/LonghornRacingElectric/lhre/issues/435)) | `/lhr/sensor/zed2i/left/*`, `/tf_static` | The sides of the cones come from the LiDAR |
 
 Without the data, `safety_node` sends no heartbeat, and the car cannot leave `OFF`. The reason
 is in `/lhr/safety/status`. It names one fault at a time, for example `IMU_STALE` when no
-sensor sends. When you add a source, start it in `car.launch.py` and delete its line in
+sensor sends. For the shutdown circuit and the brake, the reason is in the log of
+`mission_manager`. When you add a source, start it in `car.launch.py` and delete its line in
 `NO_SOURCE`.
 
 **The driver of the Mid-360 must send 10 scans each second** (`publish_freq: 10.0`), as in the

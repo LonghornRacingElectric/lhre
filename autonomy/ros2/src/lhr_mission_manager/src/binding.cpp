@@ -40,6 +40,8 @@ MissionConfig make_config(const py::kwargs & kwargs)
       config.require_safety_heartbeat = py::cast<bool>(value);
     } else if (name == "safety_settle_s") {
       config.safety_settle_s = py::cast<double>(value);
+    } else if (name == "require_shutdown_circuit") {
+      config.require_shutdown_circuit = py::cast<bool>(value);
     } else if (name == "autocross_finish_m") {
       config.autocross_finish_m = py::cast<double>(value);
     } else if (name == "keep_lapping") {
@@ -104,6 +106,7 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
     .def_readonly("ready_hold_sec", &MissionConfig::ready_hold_sec)
     .def_readonly("require_safety_heartbeat", &MissionConfig::require_safety_heartbeat)
     .def_readonly("safety_settle_s", &MissionConfig::safety_settle_s)
+    .def_readonly("require_shutdown_circuit", &MissionConfig::require_shutdown_circuit)
     .def_readonly("autocross_finish_m", &MissionConfig::autocross_finish_m)
     .def_readonly("keep_lapping", &MissionConfig::keep_lapping);
 
@@ -208,6 +211,8 @@ PYBIND11_MODULE(lhr_mission_manager_core, m)
       py::arg("qy"), py::arg("qz"), py::arg("qw"))
     .def("on_cones", &MissionCore::on_cones, py::arg("cones"))
     .def("on_heartbeat", &MissionCore::on_heartbeat, py::arg("now_ns"))
+    .def("on_shutdown_closed", &MissionCore::on_shutdown_closed, py::arg("data"), py::arg("now_ns"))
+    .def("on_brake_applied", &MissionCore::on_brake_applied, py::arg("data"), py::arg("now_ns"))
     .def("safety_settled", &MissionCore::safety_settled, py::arg("now_ns"))
     .def("safety_lost", &MissionCore::safety_lost, py::arg("now_ns"))
     .def("tick", &MissionCore::tick, py::arg("now_ns"))

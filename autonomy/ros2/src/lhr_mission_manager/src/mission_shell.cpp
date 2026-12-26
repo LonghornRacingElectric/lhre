@@ -68,6 +68,8 @@ MissionShell::MissionShell(
   config.require_safety_heartbeat =
     declare_parameter("require_safety_heartbeat", defaults.require_safety_heartbeat);
   config.safety_settle_s = declare_parameter("safety_settle_s", defaults.safety_settle_s);
+  config.require_shutdown_circuit =
+    declare_parameter("require_shutdown_circuit", defaults.require_shutdown_circuit);
   // The core refuses a finish that the car could not stop after.
   config.autocross_finish_m = declare_parameter("autocross_finish_m", defaults.autocross_finish_m);
   config.keep_lapping = declare_parameter("keep_lapping", defaults.keep_lapping);
@@ -131,6 +133,17 @@ MissionShell::MissionShell(
       "/lhr/safety/heartbeat", 10,
       [this](const std_msgs::msg::UInt32::ConstSharedPtr & beat) { on_heartbeat(beat); },
       publisher_watch_.watch("/lhr/safety/heartbeat")));
+  }
+  if (config.require_shutdown_circuit) {
+    // A second publisher could hide an open circuit.
+    subscriptions_.push_back(create_subscription<Bool>(
+      "/lhr/vehicle/shutdown_closed", 10,
+      [this](const Bool::ConstSharedPtr & msg) { on_shutdown_closed(msg); },
+      publisher_watch_.watch("/lhr/vehicle/shutdown_closed")));
+    subscriptions_.push_back(create_subscription<Bool>(
+      "/lhr/vehicle/brake_applied", 10,
+      [this](const Bool::ConstSharedPtr & msg) { on_brake_applied(msg); },
+      publisher_watch_.watch("/lhr/vehicle/brake_applied")));
   }
   // Latched: the planner publishes the layout once it has a fit. In each
   // mission, because skidpad can be the next one.
@@ -246,6 +259,16 @@ void MissionShell::on_layout(const geometry_msgs::msg::PoseStamped::ConstSharedP
 void MissionShell::on_heartbeat(const std_msgs::msg::UInt32::ConstSharedPtr & /*heartbeat*/)
 {
   core_->on_heartbeat(now_ns());
+}
+
+void MissionShell::on_shutdown_closed(const std_msgs::msg::Bool::ConstSharedPtr & msg)
+{
+  core_->on_shutdown_closed(msg->data, now_ns());
+}
+
+void MissionShell::on_brake_applied(const std_msgs::msg::Bool::ConstSharedPtr & msg)
+{
+  core_->on_brake_applied(msg->data, now_ns());
 }
 
 Tick MissionShell::tick()

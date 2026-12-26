@@ -56,6 +56,11 @@ STALE_TIMERS = {
 # answers a STOP at once, and a silent phone after phone_estop_max_age_ms.
 PHONE_CASES = ('phone_stop', 'phone_lost')
 PHONE_TRIP = 'PHONE_ESTOP'
+# The relay of the remote stop opens the shutdown circuit. Only mission_manager sees
+# it, and answers with EMERGENCY at its next tick (10 Hz).
+CIRCUIT_CASE = 'remote_stop'
+CIRCUIT_TRIP = 'SHUTDOWN_OPEN'
+CIRCUIT_LIMIT_S = 0.2
 # safety_node sends its status and its emergency in one tick.
 SAME_TICK_S = 0.1
 # What safety_node runs with when a launch changes nothing.
@@ -173,13 +178,17 @@ def phone_limit(case, launch_args):
     return float(dict(parse_launch_arguments(launch_args))['phone_estop_max_age_ms']) / 1000 + .2
 
 
-def phone_trip(emergencies, driving, trip):
-    """Return what stopped the car first: the phone, or a check of safety_node."""
-    first = next((t for t, m in emergencies if m.data and driving is not None and t >= driving),
-                 None)
-    if first is None or (trip is not None and trip[0] <= first + SAME_TICK_S):
+def phone_time(emergencies, driving):
+    """Return when the checker of the phone sent its emergency, or None."""
+    return next((t for t, m in emergencies if m.data and driving is not None and t >= driving),
+                None)
+
+
+def first_trip(time, check, trip):
+    """Return what stopped the car first: check at time, or a check of safety_node."""
+    if time is None or (trip is not None and trip[0] <= time + SAME_TICK_S):
         return trip
-    return first, PHONE_TRIP
+    return time, check
 
 
 def overrides(launch_args, extra=()):
@@ -213,7 +222,11 @@ def score(data, case, fence, launch_args=(), course=None):
     driving = next((t for t, s in mission if s == 'DRIVING'), None)
     if case in PHONE_CASES:
         limits[PHONE_TRIP] = phone_limit(case, launch_args)
-        trip = phone_trip(data.get('/lhr/mission/emergency', []), driving, trip)
+        trip = first_trip(phone_time(data.get('/lhr/mission/emergency', []), driving),
+                          PHONE_TRIP, trip)
+    elif case == CIRCUIT_CASE:
+        limits[CIRCUIT_TRIP] = CIRCUIT_LIMIT_S
+        trip = first_trip(emergency, CIRCUIT_TRIP, trip)
 
     fault_t, expected = None, ''
     for t, m in data.get('/lhr/sim/fault', []):

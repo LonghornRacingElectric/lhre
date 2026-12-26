@@ -37,6 +37,7 @@ The standard Docker mount resolves the artifact at
 | `pedal_gain` | 0.1 | Pedal demand per m/s of speed error |
 | `command_timeout_sec` | 0.5 | Brake toward zero speed after commands expire |
 | `ebs_heartbeat_timeout_s` | 0.25 | Heartbeat silence, once armed, that fires the spring brake; see [Brakes](#brakes) |
+| `shutdown_open_at_start` | `false` | Start with an open shutdown circuit and the brake on; see [the shutdown circuit](#the-shutdown-circuit). Gazebo sets it with `safety:=true` |
 | `publish_sensors` | `false` | Gazebo enables this in EKF mode |
 | `imu_noise` | `false` | Enable configured gyro and accelerometer noise and startup bias |
 | `imu_startup_bias` | `true` | With `imu_noise`, draw the startup bias; `false` keeps the white noise only |
@@ -328,6 +329,7 @@ It reads what the stack publishes, and the reason goes on the report:
 | `mission_emergency` | `EMERGENCY` on `/lhr/mission/status` | The emergency state is the EBS state |
 | `heartbeat_lost` | No `/lhr/safety/heartbeat` for `ebs_heartbeat_timeout_s` | The watchdog catches a dead or hung `safety_node` |
 | `mission_finished` | `true` on `/lhr/mission/hold_brake` | A finished car stands still, and the EBS must hold it (DO.1.1.1) |
+| `remote_stop` | `true` on `/lhr/sim/remote_stop` | The relay of the remote stop opens the circuit, and the stack sends nothing ([below](#the-shutdown-circuit)) |
 
 A lost heartbeat brakes with everything the car has, the spring brake
 included. That is the intended design (Gray, 11/29), not a stand-in. The
@@ -367,6 +369,27 @@ heartbeat that comes back does not close the loop. Each change goes
 to the log and to transient-local `/lhr/sim/ebs` as JSON (`engaged`,
 `reason`, `fmu_time_sec`, `speed_mps`). Each record on
 `/lhr/sim/fmu_step_timing` also carries `ebs`, the reason or null.
+
+#### The shutdown circuit
+
+The plant reports what the car will measure
+([#649](https://github.com/LonghornRacingElectric/lhre/issues/649)), after each step:
+
+- `/lhr/vehicle/shutdown_closed` is `false` while a contact is open that the stack
+  does not open itself. The reasons in the table above do not change it, but for
+  `remote_stop`.
+- `/lhr/vehicle/brake_applied` is `true` while the spring brake holds, so 0.2 s after the
+  circuit opens (`ebs_reaction_s`).
+
+[`mission_manager`](../lhr_mission_manager/README.md#the-shutdown-circuit-and-the-brake)
+wants to see the brake work before `READY`. So with `shutdown_open_at_start`, the plant
+starts as a car after power on, with the circuit open and the brake on. It closes the
+circuit 2 s after the first mission status, as the crew does. This opening makes no record
+on `/lhr/sim/ebs`, because it does not stop a car that drives.
+
+When the relay of the remote stop closes again, the brake releases only if
+`mission_manager` did not go to `EMERGENCY`. The fault case
+[`remote_stop`](../../../testing/tools/fault_injection/README.md) tests that it did.
 
 The watchdog counts plant time, as the command timeout does. In lockstep
 mode the plant reads each heartbeat before the next step. With

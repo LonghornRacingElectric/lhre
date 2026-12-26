@@ -142,7 +142,8 @@ heartbeats alive, and the `mode` that `safety_node` sends to
 goes back to OFF and DRIVING goes to EMERGENCY, which needs a reset and
 [a new selection of the mission](../../ros2/src/lhr_mission_manager/README.md#select-a-mission-and-run-again)
 ([lost heartbeat](../../ros2/src/lhr_mission_manager/README.md#lost-safety-heartbeat)).
-It does not read the remote heartbeat yet. A go counts only after 5 s in READY,
+It does not read the remote heartbeat. It reads what the relay chain does, so a remote
+stop ends the drive for each cause (below). A go counts only after 5 s in READY,
 the car stands still for the
 [first 3 s of DRIVING](../../ros2/src/lhr_control/README.md#the-first-3-s-of-driving),
 and a car that stands still in DRIVING for 30 s goes to EMERGENCY
@@ -151,6 +152,21 @@ and a car that stands still in DRIVING for 30 s goes to EMERGENCY
 
 Power loss or a de-energized chain removes torque enable and opens the front
 line valve, so the spring-preloaded pedal applies the front brakes.
+
+`vehicle_interface` tells the stack about the chain, with two values that it gets from the
+CAN bus of the car ([#429](https://github.com/LonghornRacingElectric/lhre/issues/429)):
+
+| Topic | Value |
+| --- | --- |
+| `/lhr/vehicle/shutdown_closed` | `false` while a contact of the shutdown circuit is open. The contact that the stack opens itself does not count |
+| `/lhr/vehicle/brake_applied` | `true` while the front brake pressure is above a limit. The limit is not chosen yet |
+
+`mission_manager` counts a value that is older than 0.25 s as an open chain in DRIVING.
+An open chain gives EMERGENCY, and the car drives again only after a reset and a new go, also
+if the chain closes by itself. READY needs a closed chain and a brake that came on the last
+time that the chain opened. So the stack starts first, and the crew closes the chain after
+that ([the rules of the manager](../../ros2/src/lhr_mission_manager/README.md#the-shutdown-circuit-and-the-brake),
+[#649](https://github.com/LonghornRacingElectric/lhre/issues/649)).
 
 The stack also opens the chain at the end of a good run. The rules want a car in
 FINISHED that its emergency brake holds (DO.1.1.1). `mission_manager` sends

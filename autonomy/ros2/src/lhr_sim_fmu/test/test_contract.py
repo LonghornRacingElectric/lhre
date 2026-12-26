@@ -227,6 +227,7 @@ def test_external_clock_steps_only_accepted_intervals(monkeypatch):
         def __init__(self, *args, **kwargs):
             self.time, self.provenance = 0., {}
             self.steering = 0.
+            self.brakes = SimpleNamespace(applied=lambda _: False)
             self.sensors = SensorState((1., 2., 3.), (4., 5., 6.), (7., 8., 9., 10.))
             # An artifact from before #454: VehicleFMI's roll, none of the wrapper's.
             self.visual = {'roll': .02}
@@ -301,6 +302,7 @@ def test_the_body_pose_goes_out_with_every_odometry_stamp(monkeypatch, visual, e
     class Plant:
         def __init__(self, *args, **kwargs):
             self.time, self.provenance, self.steering = 0., {}, 0.
+            self.brakes = SimpleNamespace(applied=lambda _: False)
             self.sensors = SensorState((0., 0., 0.), (0., 0., 0.), (0., 0., 0., 0.))
             self.visual = dict(visual)
 
@@ -559,6 +561,7 @@ def test_a_tilt_held_at_standstill_is_warned_once_and_counted_but_kept(
     class Plant:
         def __init__(self, *args, **kwargs):
             self.time, self.provenance, self.steering = 0., {}, 0.
+            self.brakes = SimpleNamespace(applied=lambda _: False)
             self.sensors = SensorState((0., 0., 0.), (0., 0., 0.), (0., 0., 0., 0.))
             self.visual = {'roll': 0., 'pitch': pitch, 'heave': 0.}
 

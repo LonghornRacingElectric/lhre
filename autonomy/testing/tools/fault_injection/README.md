@@ -53,6 +53,7 @@ The faults themselves come from `lhr_gazebo`'s `fault_injector`
 | `geofence` | No injection: the fence shrinks to `FENCE` m (20) | `GEOFENCE` |
 | `phone_stop` | A person presses STOP on the [phone e-stop](../../../ros2/src/lhr_gazebo/README.md#phone-e-stop) | `PHONE_ESTOP` |
 | `phone_lost` | The phone goes silent, as after a crash of the app | `PHONE_ESTOP` |
+| `remote_stop` | The relay of the remote stop opens the shutdown circuit for 1 s, and no node of the stack sends an emergency ([#649](https://github.com/LonghornRacingElectric/lhre/issues/649)) | `SHUTDOWN_OPEN` |
 | `clean` | None, on `CLEAN_TRACK` seeds, `rules_autocross` by default (a seed with no committed world gets one generated into `$OUT/worlds`) | Nothing |
 
 In the two phone cases, `phone_go.py` of the gate plays the phone and gives the go, as in the
@@ -64,6 +65,12 @@ is 0.2 s after a STOP, and the age limit of the link plus 0.2 s after the phone 
 age limit is 1 s of real time. That is less sim time in a slow simulation, so do not use the
 latency or the stop distance of `phone_lost` to pick the limit for the car
 ([#200](https://github.com/LonghornRacingElectric/lhre/issues/200)).
+
+`SHUTDOWN_OPEN` is not a check of `safety_node` either. The plant's brake stops the car at once,
+also when the stack does not know why. So the scorer counts the `EMERGENCY` of `mission_manager`,
+which [reads the circuit](../../../ros2/src/lhr_mission_manager/README.md#the-shutdown-circuit-and-the-brake),
+unless `safety_node` latched before it. The deadline is 0.2 s. After 1 s the relay closes again,
+and the state must stay `EMERGENCY`.
 
 After `mission_kill` no `EMERGENCY` comes, because the node that would go
 there is dead. The stop comes from the plant's stand-in for the car's
@@ -93,9 +100,9 @@ If you set `ROS_DOMAIN_ID`, the next row can reuse that domain after the
 previous row finishes. If a run stops early, wait for its remaining processes
 to exit before you reuse its domain.
 
-With no variables set this is the Sim v2 fault matrix: 19 cases at 3, 5
+With no variables set this is the Sim v2 fault matrix: 20 cases at 3, 5
 and 8 m/s and 3 corner cases at 3 and 5 m/s, twice each on the oval, plus clean laps on `rules_autocross` seeds 1
-to 5, 131 runs on the stack in `stack.args`, `plant:=fmu` included. A test
+to 5, 137 runs on the stack in `stack.args`, `plant:=fmu` included. A test
 pins that plan (`test_default_fault_plan_is_the_sim_v2_matrix` in
 `lhr_gazebo`), and `test_gate_stack_is_the_sim_v2_stack` pins the stack.
 Every run loads Orion's FMU, so it needs the artifact, BobSim at its pin and
@@ -121,7 +128,7 @@ long ends as `hung` (the gate's
 [`watch_run.py`](../gate/README.md#sim-time-not-wall-time) does this for
 both tools, and writes `bags/<id>.end.txt`). `RECORD_TOPICS` adds topics to
 every bag, each once, as the [gate runner](../gate/README.md#running) does;
-it changes no run, so the campaign still counts. The full matrix is 131 runs. The
+it changes no run, so the campaign still counts. The full matrix is 137 runs. The
 59 it had on 11/1 took 71 minutes in the Mac container. A quick check:
 
 ```bash

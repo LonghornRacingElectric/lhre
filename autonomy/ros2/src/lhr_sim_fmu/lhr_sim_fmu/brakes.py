@@ -27,6 +27,10 @@ ARMED = ('READY', 'DRIVING')
 # request comes just before FINISHED. In OFF it is the tail of a reset run.
 HOLDABLE = ('DRIVING', 'FINISHED')
 FINISH_REASON = 'mission_finished'
+# Why the loop is open without the stack: before the crew closes it at the start
+# of the day, and when the relay of the remote stop opens.
+POWER_ON = 'power_on'
+REMOTE_STOP = 'remote_stop'
 
 
 def brake_parameters(description):
@@ -131,15 +135,26 @@ class ShutdownLoop:
     still and mission_manager asks for the brake. It stays open until
     mission_manager reports OFF: after a reset, or when the heartbeat stops in
     READY.
+
+    Two contacts are not the stack's (#649). The relay of the remote stop opens
+    and closes on its own. With start_open, the loop is open until the crew
+    closes it, CREW_S after the first mission status, so that the stack sees the
+    brake work.
     """
 
-    def __init__(self, heartbeat_timeout_s):
+    CREW_S = 2.
+
+    def __init__(self, heartbeat_timeout_s, start_open=False):
         if not math.isfinite(heartbeat_timeout_s) or heartbeat_timeout_s <= 0:
             raise ValueError('ebs_heartbeat_timeout_s must be finite and positive')
         self.heartbeat_timeout_s = heartbeat_timeout_s
         self.state = None
         self.last_heartbeat = None
-        self.reason = None
+        self.reason = None  # what the stack did
+        self.remote_open = False
+        self.start_open = start_open
+        self.crew_closes_at = None
+        self.first_reason = None  # of the current opening
 
     def heartbeat(self, time):
         """Record a heartbeat; only its arrival time matters."""
@@ -163,13 +178,29 @@ class ShutdownLoop:
         elif state == 'OFF':
             self.reason = None
 
+    def remote(self, is_open):
+        """Open or close the relay of the remote stop. No message of the stack does this."""
+        self.remote_open = is_open
+
+    @property
+    def others_closed(self):
+        """Return whether every contact is closed that the stack does not open itself."""
+        return not (self.remote_open or self.start_open)
+
     def poll(self, time):
-        """Return why the loop is open at plant time, or None."""
+        """Return the first reason of the current opening at plant time, or None."""
+        if self.start_open and self.state is not None:
+            if self.crew_closes_at is None:
+                self.crew_closes_at = time + self.CREW_S
+            self.start_open = time < self.crew_closes_at
         # The last state persists, so a dead mission_manager still counts as armed.
         if (self.state in ARMED and self.last_heartbeat is not None
                 and time - self.last_heartbeat > self.heartbeat_timeout_s):
             self._open('heartbeat_lost')
-        return self.reason
+        now = (self.reason or (REMOTE_STOP if self.remote_open else None)
+               or (POWER_ON if self.start_open else None))
+        self.first_reason = now and (self.first_reason or now)
+        return self.first_reason
 
     def _open(self, reason):
         if self.reason is None:

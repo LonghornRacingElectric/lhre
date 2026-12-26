@@ -68,6 +68,9 @@ if(BUILD_TESTING)
   lhr_add_gtest(test_inspection_mission
     SOURCES test/test_inspection_mission.cpp
     LINK mission_core)
+  lhr_add_gtest(test_shutdown_circuit
+    SOURCES test/test_shutdown_circuit.cpp
+    LINK mission_core)
   lhr_add_gtest(test_mission_shell
     SOURCES test/test_mission_shell.cpp
     LINK mission_shell)

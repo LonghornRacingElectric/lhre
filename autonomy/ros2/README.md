@@ -719,6 +719,9 @@ The stack needs this from it:
 | `/lhr/mission/go` | `std_msgs/Bool` | Go signal: triggers Ready → Driving after `ready_hold_sec` in Ready. Ignored at every other time |
 | `/lhr/mission/complete` | `std_msgs/Bool` | Every tick: the mission is complete. The car brakes in Driving until it stops, then goes Finished |
 | `/lhr/mission/hold_brake` | `std_msgs/Bool` | Every tick: open the shutdown circuit, so that the emergency brake holds the finished car. From the standstill after the finish until a reset ([the finish](src/lhr_mission_manager/README.md#the-finish)) |
+| `/lhr/vehicle/shutdown_closed` | `std_msgs/Bool` | Whether each contact of the shutdown circuit is closed that the stack does not open itself. The car measures it, and in simulation the FMU plant sends it ([what the mission does with it](src/lhr_mission_manager/README.md#the-shutdown-circuit-and-the-brake)) |
+| `/lhr/vehicle/brake_applied` | `std_msgs/Bool` | Whether the brakes hold the car. From the same senders |
+| `/lhr/sim/remote_stop` | `std_msgs/Bool` | `true` opens the relay of the remote stop in the shutdown circuit of the FMU plant, `false` closes it |
 | `/lhr/mission/emergency` | `std_msgs/Bool` | Emergency stop: triggers Ready/Driving/Finished → Emergency. `safety_node` publishes it every tick while tripped. `phone_estop` does the same while the phone does not hold the car |
 | `/lhr/safety/heartbeat` | `std_msgs/UInt32` | Counter that advances only while every safety check passes and no trip is latched |
 | `/lhr/safety/heartbeat_raw` | `std_msgs/UInt32` | `safety_node`'s own heartbeat under `phone_estop:=true` (Gazebo). The `phone_estop` node passes it on to `/lhr/safety/heartbeat` while the phone holds the car |
@@ -937,6 +940,7 @@ Both demo launches run it as `mission_manager_cpp`.
 | `status_hz` | `10.0` | Status publish rate (Hz) |
 | `require_safety_heartbeat` | `false` | Wait for a steady `/lhr/safety/heartbeat` before Ready, and end Ready and Driving when it stops for more than 0.25 s (Gazebo sets it with `safety:=true`) |
 | `safety_settle_s` | `2.0` | Seconds the heartbeat must arrive without a gap |
+| `require_shutdown_circuit` | `false` | Follow the shutdown circuit and the brake that the car measures ([how](src/lhr_mission_manager/README.md#the-shutdown-circuit-and-the-brake)). Gazebo sets it with `safety:=true plant:=fmu` |
 | `autocross_finish_m` | `10.0` | Autocross ends this far ahead of the start pose, after one lap |
 | `keep_lapping` | `false` | Never end an autocross run. For fault trials and a viewer |
 
@@ -949,22 +953,22 @@ stateDiagram-v2
     READY --> DRIVING: go signal or auto_go, after ready_hold_sec
     DRIVING --> FINISHED: mission complete + emergency brake holds the stopped car
     READY --> OFF: safety heartbeat lost
-    READY --> EMERGENCY: emergency signal
-    DRIVING --> EMERGENCY: emergency signal, safety heartbeat lost, or 30 s standing still
+    READY --> EMERGENCY: emergency signal or open shutdown circuit
+    DRIVING --> EMERGENCY: emergency signal, open shutdown circuit, safety heartbeat lost, or 30 s standing still
     EMERGENCY --> OFF: reset signal
-    FINISHED --> EMERGENCY: emergency signal
+    FINISHED --> EMERGENCY: emergency signal or open shutdown circuit
     FINISHED --> OFF: reset signal
 ```
 
 | Transition | Trigger |
 |------------|---------|
-| Off → Ready | A mission is selected and a centerline path becomes available, for a mission that drives (`manual` and `ebs_test` stay in Off). In `teleop`, a ready operator counts and not a path. `inspection` needs neither. With `require_safety_heartbeat`, the safety heartbeat must also have been steady for `safety_settle_s`, so a sensor that never comes up holds the car in Off rather than tripping it from Ready |
+| Off → Ready | A mission is selected and a centerline path becomes available, for a mission that drives (`manual` and `ebs_test` stay in Off). In `teleop`, a ready operator counts and not a path. `inspection` needs neither. With `require_safety_heartbeat`, the safety heartbeat must also have been steady for `safety_settle_s`, so a sensor that never comes up holds the car in Off rather than tripping it from Ready. With `require_shutdown_circuit`, the shutdown circuit must be closed and the brake must have passed [its check](src/lhr_mission_manager/README.md#the-shutdown-circuit-and-the-brake) |
 | Ready → Driving | `ready_hold_sec` in Ready are over, and a go signal arrives or `auto_go` is set. A go before that is ignored |
-| Ready → Off | With `require_safety_heartbeat`: no safety heartbeat for more than 0.25 s, or the clock went back. A go on the same tick is lost |
+| Ready → Off | With `require_safety_heartbeat`: no safety heartbeat for more than 0.25 s, or the clock went back. With `require_shutdown_circuit`: the car reports nothing about the circuit or the brake for as long. A go on the same tick is lost |
 | Driving → Finished | Mission complete. The controller brakes while `/lhr/mission/complete` is true. After 3 s below 0.5 m/s, `/lhr/mission/hold_brake` asks for the emergency brake. Finished follows after 0.5 s below 0.1 m/s ([the limits](src/lhr_mission_manager/README.md#why-these-limits)) |
-| Ready → Emergency | Emergency signal received (straight there, without a tick of Driving) |
-| Driving → Emergency | Emergency signal received. With `require_safety_heartbeat`, also a safety heartbeat lost as above, so a dead `safety_node` ends the drive ([why](src/lhr_mission_manager/README.md#lost-safety-heartbeat)). Also 30 s with no motion, so a path that comes back late does not start the car ([why](src/lhr_mission_manager/README.md#standstill-in-driving)) |
-| Finished → Emergency | Emergency signal received. The emergency brake stays on. A lost safety heartbeat changes nothing here |
+| Ready → Emergency | Emergency signal received (straight there, without a tick of Driving). With `require_shutdown_circuit`, also an open shutdown circuit |
+| Driving → Emergency | Emergency signal received. With `require_safety_heartbeat`, also a safety heartbeat lost as above, so a dead `safety_node` ends the drive ([why](src/lhr_mission_manager/README.md#lost-safety-heartbeat)). With `require_shutdown_circuit`, also an open shutdown circuit, or no news of it or of the brake for 0.25 s. Also 30 s with no motion, so a path that comes back late does not start the car ([why](src/lhr_mission_manager/README.md#standstill-in-driving)) |
+| Finished → Emergency | Emergency signal received. With `require_shutdown_circuit`, also an open shutdown circuit. The emergency brake stays on. A lost safety heartbeat changes nothing here |
 | Emergency → Off, Finished → Off | Reset signal received. The run is over. The car stays in Off until a person [selects a mission](src/lhr_mission_manager/README.md#select-a-mission-and-run-again) again |
 
 An emergency that arrives while Off is dropped, and a reset only counts in
