@@ -260,7 +260,7 @@ def ready_differs(built, ready, maneuvers):
     own, shared = (json.loads((path.parent/'provenance.json').read_text()) for path in (built, ready))
     if own.get('tires_at_start') or not shared.get('tires_at_start') or own['vehicle_model'] != 'lite':
         raise ValueError(f'{built} must be a Lite FMU with our tires, and {ready} one without')
-    different = [key for key in SAME_BUILD if own[key] != shared[key]]
+    different = [key for key in SAME_BUILD if own.get(key) != shared.get(key)]
     if different:
         raise ValueError(f'The FMUs have a different {", ".join(different)}; build both again')
     failed = []

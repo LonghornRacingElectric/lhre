@@ -112,8 +112,9 @@ builds it for Intel (`x86_64`) and ARM (`aarch64`) Linux when a build input
 changes on `main`. The files are in the
 [`lite-fmu` release](https://github.com/LonghornRacingElectric/lhre/releases/tag/lite-fmu).
 The release is public, so a download needs no account. A person makes the
-release once. Until then, the workflow builds and checks the FMU, and shares
-nothing.
+release once, named `lite-fmu`, and then starts the workflow by hand on `main`
+to add the first files. Until then, the workflow builds and checks the FMU, and
+shares nothing.
 
 **The match.** The file name holds a hash of `vehicle.yml`, the BobSim and
 BobLib commits, the wrapper, the build tools and the CPU. A checkout asks only
