@@ -313,6 +313,10 @@ elif [ "$mode" = changed ] || [ "$mode" = all ]; then
     run "HIL dashboard tests" node --test apps/job_runner/*.test.mjs
   fi
 
+  if on logsync && need "logsync" uv "Install uv: https://docs.astral.sh/uv/"; then
+    run "logsync" uv run --directory apps/telemetry/stack/logsync --no-project --python 3.11 --with-requirements requirements.txt python -m unittest logsync_test
+  fi
+
   if on sim; then
     if [ -e simulation/bobsim/.git ] && command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
       # make test is make smoke, then make unit: what the CI job runs.
@@ -326,6 +330,8 @@ elif [ "$mode" = changed ] || [ "$mode" = all ]; then
   on ios && leave_to_ci "phone e-stop app" "Phone e-stop app (iOS)" "needs a Mac with Xcode, see autonomy/ios/phone_estop/README.md"
   on bevo && leave_to_ci "BEVO" "BEVO Pi binaries, BEVO dash frontend" "Bazel covers its host tests; the verify skill has the npm steps"
   on telemetry && leave_to_ci "telemetry stack" "Telemetry" "Docker Compose integration tests"
+  on kafka_plugin && leave_to_ci "Grafana Kafka plugin" "Grafana Kafka plugin" "npm and Go steps, see docs/testing.md"
+  on website && leave_to_ci "autonomous website" "Autonomous website" "python build.py, see autonomy/website/README.md"
   on viewer && leave_to_ci "telemetry viewer" "Telemetry viewer" "npm run typecheck, lint and build in its folder"
 fi
 

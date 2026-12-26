@@ -66,6 +66,9 @@ jobs:
       telemetry: ${{ steps.check.outputs.telemetry }}
       viewer: ${{ steps.check.outputs.viewer }}
       runner: ${{ steps.check.outputs.runner }}
+      kafka_plugin: ${{ steps.check.outputs.kafka_plugin }}
+      logsync: ${{ steps.check.outputs.logsync }}
+      website: ${{ steps.check.outputs.website }}
       # Whether the autonomy job runs on hil's self-hosted runner: when hil's
       # runner is online, for pushes, schedules, manual runs, merge queue
       # runs and PRs from branches of this repo. Fork PRs, whose code nobody
@@ -995,6 +998,99 @@ jobs:
       - name: Run the video helper test
         run: npm run test:video-helper
 
+  # Bazel reads none of these three. Without the jobs, a package update for
+  # them passes CI with no build and no test.
+  grafana-kafka-plugin:
+    name: Grafana Kafka plugin
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.kafka_plugin != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/telemetry/stack/ingest/grafana-kafka-datasource
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/telemetry/stack/ingest/grafana-kafka-datasource/package-lock.json
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: apps/telemetry/stack/ingest/grafana-kafka-datasource/go.mod
+          cache-dependency-path: apps/telemetry/stack/ingest/grafana-kafka-datasource/go.sum
+
+      - name: Install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Run the jest tests
+        run: npm run test:ci
+
+      - name: Build the frontend
+        run: npm run build
+
+      - name: Run the Go tests
+        run: go test ./pkg/...
+
+      # Through mage, as build.sh does, because the Magefile imports the
+      # Grafana SDK and an SDK update can break it.
+      - name: Build the backend
+        run: go run github.com/magefile/mage -v build:linux
+
+  logsync:
+    name: logsync
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.logsync != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: apps/telemetry/stack/logsync
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v9.0.0
+
+      # The Python version of the Dockerfile.
+      - name: Run the server and call it
+        run: uv run --no-project --python 3.11 --with-requirements requirements.txt python -m unittest logsync_test
+
+  autonomy-website:
+    name: Autonomous website
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.website != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: autonomy/website
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v9.0.0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: autonomy/website/package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      # Cloudflare runs the same build after a merge, and only then.
+      - name: Build all pages
+        run: uv run --no-project --python 3.12 --with-requirements requirements.txt python build.py
+
   job-runner:
     name: HIL dashboard
     timeout-minutes: 5
@@ -1219,7 +1315,7 @@ jobs:
   # run never publishes or moves the deployment channel.
   publish:
     name: Publish telemetry releases to GHCR
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, grafana-kafka-plugin, logsync, autonomy-website, job-runner]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'workflow_dispatch' && inputs.publish
@@ -1297,7 +1393,7 @@ jobs:
   # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner, publish]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, grafana-kafka-plugin, logsync, autonomy-website, job-runner, publish]
     if: always()
     runs-on: ubuntu-latest
     steps:
