@@ -11,10 +11,10 @@ consumer reads them through this package:
   uses: the body box, wheel width, steering limits, speed limit, brakes and
   sensor mounts.
 
-The two files are separate because the FMU and `vehicle/bundle.yml` hash
-the bytes of `vehicle.yml`. An autonomy edit in that file would change the
-bundle id and force an FMU rebuild. The loader reads both files and gives
-one `Vehicle`, so a consumer does not see the split.
+The two files are separate because `vehicle/bundle.yml` hashes the bytes of
+`vehicle.yml`. An autonomy edit in that file would change the bundle id. The
+loader reads both files and gives one `Vehicle`, so a consumer does not see
+the split.
 
 The parsing itself lives in the repo's shared
 [`vehicle/loader/`](../../../../vehicle/loader/README.md), which has no ROS.
