@@ -1,9 +1,10 @@
 # Monthly version updates, with at most one open PR for each ecosystem.
 #
 # Major versions are left out, because each one needs its own PR and its own
-# test. For Cargo, 0.12 to 0.13 also counts as major. Each `ignore` rule here
-# uses `update-types`, which applies to version updates only. Security updates
-# keep their own schedule and can still change a major version.
+# test. For Cargo, 0.12 to 0.13 also counts as major. These rules
+# use `update-types`, which applies to version updates only. Security updates
+# keep their own schedule and can still change a major version. A rule that
+# uses `versions` applies to security updates too.
 #
 # Dependabot cannot update these folders correctly, so no entry lists them:
 #
@@ -30,6 +31,13 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # Two packages of the Grafana Kafka plugin. From 0.17, plugin-ui needs
+      # Grafana 13. From 2.1, tsconfig breaks the plugin's webpack config.
+      # Remove these when the plugin moves to Grafana 13.
+      - dependency-name: "@grafana/plugin-ui"
+        versions: [">=0.17"]
+      - dependency-name: "@grafana/tsconfig"
+        versions: [">=2.1"]
 
   - package-ecosystem: gomod
     directory: /apps/telemetry/stack/ingest/grafana-kafka-datasource
