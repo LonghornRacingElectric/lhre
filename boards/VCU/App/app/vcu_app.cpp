@@ -29,8 +29,8 @@ App::App(const Peripherals& peripherals, const Params* initial_params)
   if (p_.board != nullptr) {
     brake_latch_.Restore(p_.board->LoadFaultLatch());
   }
-  critical_inbox_.Attach(p_.critical_can);
-  data_inbox_.Attach(p_.data_can);
+  critical_inbox_.Attach(p_.critical_can, &VehicleRx::Accepts);
+  data_inbox_.Attach(p_.data_can, &WheelRx::Accepts);
   live_.event_mode = params_->event_mode;
   published_ = live_;
 

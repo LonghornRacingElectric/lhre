@@ -14,8 +14,10 @@ namespace longhorn {
 class CanInbox {
  public:
   static constexpr size_t kDepth = 64;  // power of two
+  using AcceptFn = bool (*)(uint32_t);
 
-  void Attach(lhal::CanBus* bus) {
+  void Attach(lhal::CanBus* bus, AcceptFn accept_fn = nullptr) {
+    accept_fn_ = accept_fn;
     if (bus != nullptr) {
       bus->SetRxCallback(&CanInbox::OnFrame, this);
     }
@@ -52,6 +54,9 @@ class CanInbox {
   }
 
   void Push(const lhal::CanFrame& frame) {
+    if (accept_fn_ != nullptr && (frame.extended_id || !accept_fn_(frame.id))) {
+      return;
+    }
     const size_t head = head_.load(std::memory_order_relaxed);
     if (frame.len > 8 ||
         head - tail_.load(std::memory_order_acquire) >= kDepth) {
@@ -66,6 +71,7 @@ class CanInbox {
     head_.store(head + 1, std::memory_order_release);
   }
 
+  AcceptFn accept_fn_ = nullptr;
   Slot slots_[kDepth] = {};
   std::atomic<size_t> head_{0};
   std::atomic<size_t> tail_{0};
