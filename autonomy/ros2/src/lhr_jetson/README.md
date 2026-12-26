@@ -120,7 +120,10 @@ ros2 launch lhr_jetson car.launch.py
 The car stays in `OFF`. One launch is enough for all the runs of a day
 ([#653](https://github.com/LonghornRacingElectric/lhre/issues/653)):
 
-1. Put the car at the start.
+1. Put the car at the start. Close the shutdown circuit after the stack started. The mission
+   manager must see that the brake is on while the circuit is open
+   ([why](../lhr_mission_manager/README.md#the-shutdown-circuit-and-the-brake)). If the circuit
+   was closed before, press a shutdown button, wait 1 s, and close the circuit again.
 2. Select the mission. Until the car has a selector, do it from a shell on the car
    computer: `ros2 run lhr_mission_manager mission_command select autocross`. The car goes
    to `READY` alone, and stays there.
