@@ -958,7 +958,7 @@ stateDiagram-v2
 
 | Transition | Trigger |
 |------------|---------|
-| Off → Ready | A mission is selected and a centerline path becomes available, for a mission that drives (`inspection`, `manual` and `ebs_test` stay in Off). In `teleop`, a ready operator counts and not a path. With `require_safety_heartbeat`, the safety heartbeat must also have been steady for `safety_settle_s`, so a sensor that never comes up holds the car in Off rather than tripping it from Ready |
+| Off → Ready | A mission is selected and a centerline path becomes available, for a mission that drives (`manual` and `ebs_test` stay in Off). In `teleop`, a ready operator counts and not a path. `inspection` needs neither. With `require_safety_heartbeat`, the safety heartbeat must also have been steady for `safety_settle_s`, so a sensor that never comes up holds the car in Off rather than tripping it from Ready |
 | Ready → Driving | `ready_hold_sec` in Ready are over, and a go signal arrives or `auto_go` is set. A go before that is ignored |
 | Ready → Off | With `require_safety_heartbeat`: no safety heartbeat for more than 0.25 s, or the clock went back. A go on the same tick is lost |
 | Driving → Finished | Mission complete. The controller brakes while `/lhr/mission/complete` is true. After 3 s below 0.5 m/s, `/lhr/mission/hold_brake` asks for the emergency brake. Finished follows after 0.5 s below 0.1 m/s ([the limits](src/lhr_mission_manager/README.md#why-these-limits)) |
@@ -977,7 +977,8 @@ Mission completion triggers:
 - **skidpad**: the manager's own count of laps, from odometry in the layout the skidpad planner fitted, reaches 2 right then 2 left; the crossing that ends the fourth lap is the finish line. A reset clears the count and the planner's route together, so the next run starts from the staging spot ([lhr_mission_manager](src/lhr_mission_manager/README.md#skidpad))
 - **acceleration**: odometry says the car has gone 75.30 m along the heading it had when it began Driving. The staged nose is 0.30 m behind the start line and the finish is 75 m past it, so that's the moment the nose crosses the finish, whatever the overhang
 - **teleop**: none. An emergency or 30 s of standing still ends the run ([teleop](src/lhr_mission_manager/README.md#teleop))
-- **inspection, ebs_test, manual**: none, because they never start ([why](src/lhr_mission_manager/README.md#missions-that-do-not-drive))
+- **inspection**: 24.5 s after the go, so that Finished comes 25 s to 30 s after it ([inspection](src/lhr_mission_manager/README.md#inspection))
+- **ebs_test, manual**: none, because they never start ([why](src/lhr_mission_manager/README.md#missions-that-do-not-drive))
 
 The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/mission/complete`. It sends drive commands only while status is `DRIVING` and the mission is not complete; otherwise it commands speed 0. It also commands speed 0 for the [first 3 s of `DRIVING`](src/lhr_control/README.md#the-first-3-s-of-driving), because the rules want a car that stands still then. A stop [holds the last steering angle](src/lhr_control/README.md#steering-while-the-car-stops) until the car stands still in Off. Finished means that the emergency brake holds the car, so the braking after the finish happens in Driving. With no mission manager it drives freely, but only while `wait_for_mission` is false (the node default); both demo launches and `run_control.sh` set it true, so there the car stays stopped until the manager says `DRIVING`.
 

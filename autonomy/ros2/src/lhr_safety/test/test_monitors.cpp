@@ -517,7 +517,7 @@ TEST(SafetyMonitor, FaultCodesAreStable)
     Fault::NONE,       Fault::ODOM_STALE,     Fault::EKF_DIVERGED,  Fault::LIDAR_STALE,
     Fault::GEOFENCE,   Fault::STEER_TRACKING, Fault::CMD_STALE,     Fault::CMD_INVALID,
     Fault::IMU_STALE,  Fault::WHEEL_STALE,    Fault::MISSION_STALE, Fault::PERCEPTION_STALE,
-    Fault::CLOCK_STEP, Fault::PATH_STALE,     Fault::LIDAR_BLIND,   Fault::TELEOP_SPEED};
+    Fault::CLOCK_STEP, Fault::PATH_STALE,     Fault::LIDAR_BLIND,   Fault::SPEED_CAP};
   std::vector<int> values;
   std::vector<std::string_view> names;
   for (const Fault fault : faults) {
@@ -529,7 +529,7 @@ TEST(SafetyMonitor, FaultCodesAreStable)
     names, (std::vector<std::string_view>{
              "NONE", "ODOM_STALE", "EKF_DIVERGED", "LIDAR_STALE", "GEOFENCE", "STEER_TRACKING",
              "CMD_STALE", "CMD_INVALID", "IMU_STALE", "WHEEL_STALE", "MISSION_STALE",
-             "PERCEPTION_STALE", "CLOCK_STEP", "PATH_STALE", "LIDAR_BLIND", "TELEOP_SPEED"}));
+             "PERCEPTION_STALE", "CLOCK_STEP", "PATH_STALE", "LIDAR_BLIND", "SPEED_CAP"}));
   // Python lists every member; here a name past the last code would be a
   // fault the list above misses.
   EXPECT_EQ(kFaultNames.size(), faults.size());

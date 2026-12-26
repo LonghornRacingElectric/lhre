@@ -21,8 +21,10 @@ from launch.logging import get_logger
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-# The missions of mission_manager. In the first group, it never leaves OFF.
-STAY_OFF = ('manual', 'inspection', 'ebs_test')
+# The missions of mission_manager. In the first group, it never leaves OFF. In inspection, the
+# car stands on supports and needs no planner.
+STAY_OFF = ('manual', 'ebs_test')
+INSPECTION = ('inspection',)
 DRIVE = ('acceleration', 'skidpad', 'autocross')
 
 # The speed cap of teleop, 5 km/h. teleop_bridge keeps it, and safety_node checks it.
@@ -98,8 +100,8 @@ def _stack(context):
     for topic, who in NO_READER.items():
         log(f'NOTHING READS {topic}: {who}')
     log(f'Mission {mission}. ' + (
-        'The car drives only after a go in READY.' if mission in DRIVE
-        else 'The car stays in OFF. To drive, select a mission on /lhr/mission/select.'))
+        'The car stays in OFF. To drive, select a mission on /lhr/mission/select.'
+        if mission in STAY_OFF else 'The wheels turn only after a go in READY.'))
     if teleop:
         log('A person can drive the car in the teleop mission. Not at a competition (DO.2.2).')
 
@@ -143,9 +145,9 @@ def _stack(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument(
-            'mission', default_value='manual', choices=STAY_OFF + DRIVE,
-            description='The mission that is selected at the start. In manual, inspection and '
-                        'ebs_test the car stays in OFF until another one is selected'),
+            'mission', default_value='manual', choices=STAY_OFF + INSPECTION + DRIVE,
+            description='The mission that is selected at the start. In manual and ebs_test the '
+                        'car stays in OFF until another one is selected'),
         DeclareLaunchArgument(
             'teleop', default_value='false', choices=['true', 'false'],
             description='Run teleop_bridge, so that a person can drive the car from the pits '

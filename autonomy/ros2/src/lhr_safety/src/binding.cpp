@@ -192,7 +192,7 @@ PYBIND11_MODULE(lhr_safety_core, m)
       "on_mission", &SafetyMonitor::on_mission, py::arg("now"), py::arg("armed"),
       py::arg("driving") = false)
     .def("on_cone_map", &SafetyMonitor::on_cone_map, py::arg("now"), py::arg("stamp"))
-    .def("on_selected", &SafetyMonitor::on_selected, py::arg("teleop"))
+    .def("on_selected", &SafetyMonitor::on_selected, py::arg("mission"))
     .def(
       "on_command", &SafetyMonitor::on_command, py::arg("now"), py::arg("steering_angle"),
       py::arg("speed") = 0.0)

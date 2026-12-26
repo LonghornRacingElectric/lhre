@@ -597,7 +597,7 @@ TEST_F(MissionShellTest, AHeartbeatThatStopsEndsTheDriveOnTheNodesClock)
 
 TEST_F(MissionShellTest, TheMissionsWithoutADriveStillStartTheNode)
 {
-  for (const char * mission : {"manual", "ebs_test", "inspection"}) {
+  for (const char * mission : {"manual", "ebs_test"}) {
     MissionShell shell(
       sim_time({{"mission", mission}, {"auto_go", true}, {"ready_hold_sec", 0.0}}));
     shell.on_centerline(path(1));

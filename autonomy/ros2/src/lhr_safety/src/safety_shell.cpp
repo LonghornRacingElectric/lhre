@@ -217,9 +217,8 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options, rclcpp::Clock::Sha
     "/lhr/mission/status", 10, [this](const std_msgs::msg::String & status) { on_status(status); },
     publisher_watch_.watch("/lhr/mission/status")));
   subscriptions_.push_back(create_subscription<std_msgs::msg::String>(
-    "/lhr/mission/selected", 10, [this](const std_msgs::msg::String & mission) {
-      core_->monitor().on_selected(mission.data == "teleop");
-    }));
+    "/lhr/mission/selected", 10,
+    [this](const std_msgs::msg::String & mission) { core_->monitor().on_selected(mission.data); }));
   subscriptions_.push_back(create_subscription<std_msgs::msg::Bool>(
     "/lhr/mission/reset", 10, [this](const std_msgs::msg::Bool & reset) { on_reset(reset); }));
 

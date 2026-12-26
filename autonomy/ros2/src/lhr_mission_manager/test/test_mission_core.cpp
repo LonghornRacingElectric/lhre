@@ -588,9 +588,9 @@ TEST(MissionComplete, ResetClearsCompletion)
   EXPECT_FALSE(mm.path_available());
 }
 
-TEST(MissionComplete, EbsTestManualAndInspectionNeverDriveOrComplete)
+TEST(MissionComplete, EbsTestAndManualNeverDriveOrComplete)
 {
-  for (const char * mission : {"ebs_test", "manual", "inspection"}) {
+  for (const char * mission : {"ebs_test", "manual"}) {
     MissionCore mm = make(mission);
     mm.on_centerline(1);
     mm.tick(0);

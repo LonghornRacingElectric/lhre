@@ -48,7 +48,7 @@ The node stops at startup for a value that is not finite and more than 0. No par
 changes while it runs.
 
 `safety_node` checks the speed cap a second time, on the command and on the measured speed
-([`TELEOP_SPEED`](../lhr_safety/README.md#teleop)). `car.launch.py` and
+([`SPEED_CAP`](../lhr_safety/README.md#teleop-and-inspection)). `car.launch.py` and
 `gazebo_demo.launch.py` give the same cap to both nodes.
 
 ## When the car moves

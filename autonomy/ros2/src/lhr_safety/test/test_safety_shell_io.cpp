@@ -474,7 +474,7 @@ TEST_F(SafetyShellIoTest, InTeleopACommandAboveTheCapTrips)
   feed.speed = 1.11;
   io.step(feed);
   io.step(feed);
-  EXPECT_EQ(io.faults.back(), "TELEOP_SPEED");
+  EXPECT_EQ(io.faults.back(), "SPEED_CAP");
   EXPECT_EQ(io.emergencies, std::vector<bool>(1, true));
 }
 

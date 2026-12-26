@@ -397,7 +397,7 @@ def test_fault_codes_are_stable():
         'NONE', 'ODOM_STALE', 'EKF_DIVERGED', 'LIDAR_STALE', 'GEOFENCE',
         'STEER_TRACKING', 'CMD_STALE', 'CMD_INVALID', 'IMU_STALE', 'WHEEL_STALE',
         'MISSION_STALE', 'PERCEPTION_STALE', 'CLOCK_STEP', 'PATH_STALE', 'LIDAR_BLIND',
-        'TELEOP_SPEED']
+        'SPEED_CAP']
 
 
 # --- Measured steering angle (#208) ---

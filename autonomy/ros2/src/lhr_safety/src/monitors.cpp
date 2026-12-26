@@ -134,10 +134,16 @@ void SafetyMonitor::on_cone_map(double now, std::optional<double> stamp)
   last_cone_map_ = now;
 }
 
-void SafetyMonitor::on_selected(bool teleop)
+void SafetyMonitor::on_selected(std::string_view mission)
 {
-  if (!mission_armed_) {
-    teleop_ = teleop;
+  if (mission_armed_) {
+    return;
+  }
+  speed_cap_.reset();
+  if (mission == "teleop") {
+    speed_cap_ = config_.teleop_max_speed_mps;
+  } else if (mission == "inspection") {
+    speed_cap_ = kInspectionMaxSpeedMps;
   }
 }
 
@@ -146,8 +152,8 @@ void SafetyMonitor::on_command(double now, double steering_angle, double speed)
   last_cmd_ = now;
   // The message has a 32-bit speed, and the nearest one to the cap can be above
   // it. !(a <= b) also refuses NaN.
-  const auto cap = static_cast<double>(static_cast<float>(config_.teleop_max_speed_mps));
-  too_fast_seen_ = too_fast_seen_ || (teleop_ && !(speed <= cap));
+  too_fast_seen_ = too_fast_seen_ ||
+                   (speed_cap_ && !(speed <= static_cast<double>(static_cast<float>(*speed_cap_))));
   // A NaN steering angle clamps to full lock in the actuator adapter.
   cmd_invalid_ = !std::isfinite(steering_angle);
   cmd_invalid_seen_ = cmd_invalid_seen_ || cmd_invalid_;
@@ -177,8 +183,7 @@ void SafetyMonitor::on_odom(
   diverged_ = too_uncertain || speed > config_.max_speed_factor * config_.max_speed_mps;
   diverged_seen_ = diverged_seen_ || diverged_;
   // A car that rolls downhill or does not follow its command.
-  const double teleop_limit = config_.max_speed_factor * config_.teleop_max_speed_mps;
-  too_fast_seen_ = too_fast_seen_ || (teleop_ && speed > teleop_limit);
+  too_fast_seen_ = too_fast_seen_ || (speed_cap_ && speed > config_.max_speed_factor * *speed_cap_);
 
   // The fence is centred where the car arms, the way a surveyed fence is
   // anchored to the start box, not wherever the stack booted.
@@ -328,25 +333,27 @@ Fault SafetyMonitor::check(double now)
     return Fault::CMD_INVALID;
   }
   if (too_fast) {
-    return Fault::TELEOP_SPEED;
+    return Fault::SPEED_CAP;
   }
-  if (config_.monitor_lidar && !teleop_ && age(last_lidar_, now) > config_.lidar_timeout_s) {
+  // The missions with a speed cap do not drive by the LiDAR.
+  const bool drives_by_lidar = !speed_cap_;
+  if (config_.monitor_lidar && drives_by_lidar && age(last_lidar_, now) > config_.lidar_timeout_s) {
     return Fault::LIDAR_STALE;
   }
   // The detector sends its old map again for a cloud without returns, so
   // PERCEPTION_STALE does not see this.
-  if (config_.monitor_lidar && !teleop_ && age(last_seen_, now) > config_.lidar_timeout_s) {
+  if (config_.monitor_lidar && drives_by_lidar && age(last_seen_, now) > config_.lidar_timeout_s) {
     return Fault::LIDAR_BLIND;
   }
   // Before the map, because a dead planner sends no path and no stamp of its map.
-  if (!teleop_ && age(last_path_, now) > config_.path_timeout_s) {
+  if (drives_by_lidar && age(last_path_, now) > config_.path_timeout_s) {
     return Fault::PATH_STALE;
   }
   // DRIVING always needs a map. Before it, a course with no cones in view is no
   // fault, and with no path the car does not get to READY. But a map that came and
   // then stopped is a fault in each state: the planner still sends its old path (#684).
   if (
-    config_.monitor_perception && !teleop_ && (driving_ || cone_map_seen_) &&
+    config_.monitor_perception && drives_by_lidar && (driving_ || cone_map_seen_) &&
     perception_lag(now) > config_.perception_timeout_s) {
     return Fault::PERCEPTION_STALE;
   }

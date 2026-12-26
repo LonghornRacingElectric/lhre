@@ -364,7 +364,7 @@ def generate_launch_description():
     mission_arg = DeclareLaunchArgument(
         'mission', default_value='autocross',
         description='Mission: acceleration | autocross (skidpad is Gazebo-only; '
-                    'inspection, manual and ebs_test stay in OFF)')
+                    'manual and ebs_test stay in OFF)')
     auto_go_arg = DeclareLaunchArgument(
         'auto_go', default_value='true',
         description='Auto-transition READY -> DRIVING after hold time')

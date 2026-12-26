@@ -648,7 +648,7 @@ TEST(Standstill, ReadyMayLastLonger)
 
 TEST(UndrivenMission, StaysOffAndSaysSoOnce)
 {
-  for (const std::string mission : {"manual", "ebs_test", "inspection"}) {
+  for (const std::string mission : {"manual", "ebs_test"}) {
     MissionConfig config;
     config.mission = mission;
     config.auto_go = true;

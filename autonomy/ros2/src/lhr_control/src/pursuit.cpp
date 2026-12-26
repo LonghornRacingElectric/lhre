@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 
@@ -483,6 +484,7 @@ void PursuitCore::mission_status(
 void PursuitCore::mission_selected(std::string_view mission) noexcept
 {
   teleop_ = mission == "teleop";
+  inspection_ = mission == "inspection";
 }
 
 void PursuitCore::mission_complete(bool complete) noexcept { complete_ = complete; }
@@ -524,6 +526,15 @@ PursuitCommand PursuitCore::stop_in_gap() noexcept
   const auto command = stop();
   resume_speed_ = resume;
   return command;
+}
+
+PursuitCommand PursuitCore::inspect(std::int64_t driving_ns) noexcept
+{
+  const double moving_s = static_cast<double>(driving_ns - kStartHoldNs) * 1e-9;
+  set_command(std::min(kInspectionMps, previous_speed_ + config_.max_accel * dt_));
+  last_steering_ =
+    kInspectionSteerRad * std::sin(2.0 * std::numbers::pi * moving_s / kInspectionPeriodS);
+  return {previous_speed_, last_steering_, std::nullopt};
 }
 
 void PursuitCore::set_command(double speed) noexcept
@@ -698,6 +709,13 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
       }
       resumed_ns_.reset();
     }
+  }
+  if (inspection_) {
+    // Never a path, also with cones in view: the car stands on supports.
+    if (complete_ || !driving_since_ns_) {
+      return stop();
+    }
+    return inspect(stamp_ns - *driving_since_ns_);
   }
   // The mission stays DRIVING past the finish, so completion is what brakes.
   const bool braking = complete_;

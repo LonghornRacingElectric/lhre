@@ -25,16 +25,24 @@ def _car(context):
         'skidpad': (0.0, staging_y(nose), math.pi / 2),
         # A lap of 128 m. The start is on the middle line.
         'oval': (25.0, 0.0, math.pi / 2),
+        'supports': (0.0, 0.0, 0.0),
     }[course]
-    return [
-        Node(package='lhr_trackgen', executable='publish_cones',
-             parameters=[{'track_style': course}]),
+    on_supports = course == 'supports'
+    car = [
         ExecuteProcess(cmd=[
             sys.executable, str(Path(__file__).with_name('fake_plant.py')), '--ros-args',
             *(part for topics in TRUTH for part in ('-r', ':='.join(topics))),
-            *(part for name, value in (('init_x', x), ('init_y', y), ('init_yaw', yaw))
+            *(part for name, value in (
+                  ('init_x', x), ('init_y', y), ('init_yaw', yaw), ('on_supports', on_supports))
               for part in ('-p', f'{name}:={value}'))]),
         Node(package='lhr_sensor_sim', executable='inertial_sim'),
+    ]
+    if on_supports:
+        # In the garage there are no cones, and the inspection needs no LiDAR.
+        return car
+    return car + [
+        Node(package='lhr_trackgen', executable='publish_cones',
+             parameters=[{'track_style': course}]),
         # The points and the scans per second are those of the sensor. The detector uses each scan
         # alone, so with smaller scans it does not see most of the cones in some runs. safety_node
         # trips after 0.3 s without a scan, also when it is this simulator that is late. So the

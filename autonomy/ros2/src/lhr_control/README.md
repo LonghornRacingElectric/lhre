@@ -106,6 +106,26 @@ Some other times also count from the start of Driving:
 | The lap time ([`lhr_metrics`](../lhr_metrics/README.md)) | Nothing. A lap starts at the first motion of the car. Only the run is 3 s longer |
 | `fault_after_s` of the [fault injector](../../../testing/tools/fault_injection/README.md#what-each-tier-tests) | The car drives for 3 s less before the fault. So the fault trials now wait 28 s and not 25 s |
 
+## The motion of the inspection
+
+In the mission [`inspection`](../lhr_mission_manager/README.md#inspection), the car stands on
+supports. After the first 3 s, `pure_pursuit` sends a fixed motion (DO.1.3):
+
+| What | Value |
+| --- | --- |
+| Speed of the wheels | 1.0 m/s, reached with `max_accel` |
+| Steering | A sine wave of 0.2 rad (11.5°) with a period of 10.75 s. It moves at most 0.12 rad/s |
+
+- **It ends when `/lhr/mission/complete` is true**, 21.5 s after the first motion. That is two
+  waves, so the wheels end straight.
+- **It reads no path and no pose.** With cones in view, the planner is quiet, and this node does
+  not follow a path in this mission.
+- **The values are small on purpose.** A person can start the mission by mistake with the car on
+  the ground. `safety_node` trips above 1.0 m/s
+  ([`SPEED_CAP`](../lhr_safety/README.md#teleop-and-inspection)).
+- **They are constants and not parameters**, because one motion is enough for each car. Nobody
+  has tried them on Orion yet.
+
 ## A mission status that is too old
 
 `mission_manager` sends its status at 10 Hz. When the last status is more than 0.6 s

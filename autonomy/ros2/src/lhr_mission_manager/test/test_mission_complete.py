@@ -223,8 +223,8 @@ def test_reset_clears_completion():
     assert mm.state == 'OFF' and not mm.complete
 
 
-def test_ebs_test_manual_and_inspection_never_drive_or_complete():
-    for mission in ('ebs_test', 'manual', 'inspection'):
+def test_ebs_test_and_manual_never_drive_or_complete():
+    for mission in ('ebs_test', 'manual'):
         mm = make(mission)
         mm.on_centerline(1)
         mm.tick(0)

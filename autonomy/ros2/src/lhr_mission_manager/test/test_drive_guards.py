@@ -413,7 +413,7 @@ def test_ready_may_last_longer_than_30_s():
 
 
 def test_the_missions_without_a_drive_stay_off_and_say_so_once():
-    for mission in ('manual', 'ebs_test', 'inspection'):
+    for mission in ('manual', 'ebs_test'):
         mm = MissionCore(MissionConfig(mission=mission, auto_go=True, ready_hold_sec=0.0))
         assert mm.known_mission and not mm.driven_mission
         # The line comes at once, not only when a path is there.

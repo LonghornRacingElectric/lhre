@@ -21,6 +21,15 @@ struct Point
   double y;
 };
 
+// The motion of the inspection mission (DO.1.3): a slow sine wave of the steering
+// (amplitude and period), with the wheels at a slow constant speed. A person can start
+// it by mistake with the car on the ground, so both are small. safety_node trips
+// above the same speed.
+inline constexpr double kInspectionMps = 1.0;
+inline constexpr double kInspectionSteerRad = 0.2;
+// Two waves in the 21.5 s that mission_manager gives, so the wheels end straight.
+inline constexpr double kInspectionPeriodS = 10.75;
+
 // The node's parameters, with its defaults.
 struct PursuitConfig
 {
@@ -126,7 +135,8 @@ public:
   void mission_status(
     std::string_view status, std::optional<std::int64_t> stamp_ns = std::nullopt) noexcept;
   // The selected mission. In "teleop" a person drives, and tick() gives no
-  // command.
+  // command. In "inspection" the car stands on supports, and tick() gives a slow
+  // fixed motion that reads no path and no pose.
   void mission_selected(std::string_view mission) noexcept;
   // True once the mission is past its finish.
   void mission_complete(bool complete) noexcept;
@@ -150,6 +160,8 @@ private:
   PursuitCommand stop() noexcept;
   // A stop because there is no path or no mission state now. It keeps resume_speed_.
   PursuitCommand stop_in_gap() noexcept;
+  // The motion of the inspection mission.
+  PursuitCommand inspect(std::int64_t driving_ns) noexcept;
   // True in DRIVING until the car has stood still for the first 3 s.
   bool start_hold(std::int64_t stamp_ns) noexcept;
   // The adaptive lookahead distance with the car near path_[closest].
@@ -217,6 +229,7 @@ private:
   bool hold_over_ = false;
   bool complete_ = false;
   bool teleop_ = false;
+  bool inspection_ = false;
   std::string_view non_finite_input_;
 };
 
