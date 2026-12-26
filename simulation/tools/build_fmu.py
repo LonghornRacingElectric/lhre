@@ -7,8 +7,8 @@ import shutil
 import sys
 import tempfile
 
-from app.modelica_generator import plan_modelica_stack
-from common.vehicle_io import load_yaml
+from bobsim.build.modelica_generator import plan_modelica_stack
+from bobsim.vehicle.vehicle_io import load_yaml
 from tools.invalidation import git, sha256_file
 
 
@@ -22,7 +22,7 @@ def git_sha(path):
 def require_matching_models(source, bobsim_root):
     def tree(root):
         return git(root, 'rev-parse', 'HEAD:BobLib').strip()
-    if tree(source) != tree(bobsim_root/'engines/boblib'):
+    if tree(source) != tree(bobsim_root/'external/BobLib'):
         raise ValueError('FMU source and pinned BobLib model trees differ; review the dependency update')
     if git(bobsim_root, 'status', '--porcelain', '--ignore-submodules=none'):
         raise ValueError('BobSim has local changes; restore it before building the FMU')
@@ -142,7 +142,7 @@ def build(source, output, vehicle_path, bobsim_root):
     plan = plan_modelica_stack(vehicle_path, root=bobsim_root)
     if plan.initialization_error:
         raise ValueError(plan.initialization_error)
-    original = bobsim_root / 'engines/boblib/BobLib'
+    original = bobsim_root / 'external/BobLib/BobLib'
     output.mkdir(parents=True, exist_ok=True)
     spec = importlib.util.spec_from_file_location('boblib_fmu_export', source/'Tests/modelica_fmu_export.py')
     exporter = importlib.util.module_from_spec(spec)

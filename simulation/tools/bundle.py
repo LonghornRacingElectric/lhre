@@ -14,8 +14,8 @@ from typing import Any, TypeGuard
 
 import yaml
 
-from common.vehicle_io import load_yaml, tire_template_name, tire_templates_root
-from simulations.envelope.vehicle_loader import load_active_envelope_inputs
+from bobsim.analyses.envelope.vehicle_loader import load_active_envelope_inputs
+from bobsim.vehicle.vehicle_io import load_yaml, tire_template_name, tire_templates_root
 from tools import vehicle_checks
 
 REPO = Path(__file__).resolve().parents[2]

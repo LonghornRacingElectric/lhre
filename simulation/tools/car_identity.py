@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import yaml
-from common.vehicle_io import load_yaml, require_side, tire_template_name, tire_templates_root
+from bobsim.vehicle.vehicle_io import load_yaml, require_side, tire_template_name, tire_templates_root
 
 # v2: BobSim stages the records itself (BOBSIM_VEHICLE), so the v1 records
 # block and its per-executable staleness check are gone.

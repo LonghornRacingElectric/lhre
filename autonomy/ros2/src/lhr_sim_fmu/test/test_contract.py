@@ -517,7 +517,7 @@ def test_plant_sets_the_fmu_imu_mount_from_the_rear_wheel_center(monkeypatch, tm
     """The wrapper's mount parameters are measured from the rear wheel center."""
     vehicle = load_vehicle()
     car = Car({'front': {'steering': {'rack_travel_per_rev_m': .1}}}, vehicle.wheelbase_m,
-              (vehicle.track_m,)*2, (vehicle.wheel_radius_m,)*2, None)
+              (vehicle.track_m,)*2, (vehicle.wheel_radius_m,)*2, float)
     monkeypatch.setattr('lhr_sim_fmu.plant.read_car', lambda *_: car)
     monkeypatch.setattr('lhr_sim_fmu.plant.dependency_paths',
                         lambda: (tmp_path, tmp_path/'vehicle.yml'))

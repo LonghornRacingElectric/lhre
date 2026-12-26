@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-from common import damper_curves
+from bobsim.vehicle import damper_curves
 
 AXLES = ("front", "rear")
 NEAR_MISS = 0.85

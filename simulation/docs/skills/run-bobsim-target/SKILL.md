@@ -14,6 +14,8 @@ description: Run a BobSim make target (standard evaluation, envelope, lap sim, s
    ```
 
 2. Pick the target. See the tier table in [bobsim.md](../../bobsim.md#tiers).
+   The GGV, YMD and lap targets do not run on our car yet. See
+   [The Lite tier](../../bobsim.md#the-lite-tier).
 3. Run the target on our car:
 
    ```bash
@@ -22,8 +24,8 @@ description: Run a BobSim make target (standard evaluation, envelope, lap sim, s
 
    `make car` hands BobSim `vehicle/vehicle.yml` and an output folder
    under `out/car/<target>/`, so `bobsim/` is never written. See
-   [bobsim.md](../../bobsim.md#run-a-bobsim-target-on-our-car). Some
-   targets take up to two hours. Run them in the background. To run a
+   [bobsim.md](../../bobsim.md#run-a-bobsim-target-on-our-car). Run a
+   long target in the background. To run a
    candidate copy, add `VEHICLE=out/<name>/vehicle.yml`. See
    [bobsim.md](../../bobsim.md#run-a-bobsim-target-on-a-candidate).
 4. For FourPost, check the outputs. For a candidate, add the same
@@ -38,7 +40,7 @@ description: Run a BobSim make target (standard evaluation, envelope, lap sim, s
 5. Find the outputs in `out/car/<target>/`, or `out/car/<target>--<name>/`
    for a candidate. The metrics are in `generated_results/`. Lap, envelope
    and optimization results keep their BobSim path, for example
-   `simulations/lap/results/`. A CSV file of 1 MiB or more is not copied.
+   `bobsim/optimization/results/`. A CSV file of 1 MiB or more is not copied.
    Find it under `.bobsim/` in that output folder. `identity.json` names the
    commits, the vehicle sha256 and the image. Do not commit them.
 

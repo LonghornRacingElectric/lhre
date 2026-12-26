@@ -9,7 +9,7 @@ import subprocess
 from typing import NamedTuple
 
 from lhr_sim_fmu.brakes import brake_parameters, equivalent_mass_kg, FmuBrakes
-from lhr_sim_fmu.car import dependency_paths, read_car
+from lhr_sim_fmu.car import dependency_paths, rack_table, read_car
 from lhr_sim_fmu.sensors import imu_mount_m
 
 INPUTS = ('steeringAngleCommand', 'acceleratorPedalCommand', 'brakePedalCommand')
@@ -213,7 +213,7 @@ class FmuPlant:
             raise ValueError('FMU and autonomy tracks differ')
         if not math.isfinite(pedal_gain) or pedal_gain <= 0:
             raise ValueError('pedal_gain must be finite and positive')
-        self.rack_from_steering = car.rack_from_steering
+        self.rack_from_steering = rack_table(car.rack_from_steering, geometry.max_steer_rad)
         data = car.data
         self.rack_travel = data['front']['steering']['rack_travel_per_rev_m']
         self.geometry, self.pose, self.gain = geometry, pose, pedal_gain

@@ -4,7 +4,7 @@ COMPOSE ?= docker compose
 RUN := $(COMPOSE) run --rm -T
 BOBSIM_SHA = $(shell git -C bobsim rev-parse HEAD)
 # With no .git of its own, git would answer with the BobSim commit.
-BOBLIB_SHA = $(if $(wildcard bobsim/engines/boblib/.git),$(shell git -C bobsim/engines/boblib rev-parse HEAD))
+BOBLIB_SHA = $(if $(wildcard bobsim/external/BobLib/.git),$(shell git -C bobsim/external/BobLib rev-parse HEAD))
 STUDY_WORKERS ?=
 ARGS ?=
 V ?=
@@ -40,6 +40,10 @@ init:
 	git -C bobsim config core.longpaths true
 	git -C bobsim submodule foreach --recursive 'git config core.autocrlf false && git config core.longpaths true'
 	$(COMPOSE) build
+	@changes="$$(git -C bobsim status --short)"; test -z "$$changes" || { \
+		echo "bobsim/ has local changes, so make car and make fmu will refuse it:"; echo "$$changes"; \
+		echo "If they are not yours, the old pin left them. Run 'git submodule deinit -f bobsim', then 'make init'."; \
+		echo "The first command deletes uncommitted work in bobsim/."; }
 
 build:
 	$(COMPOSE) build
@@ -63,7 +67,7 @@ COVERAGE ?=
 ifeq ($(COVERAGE),1)
 UNIT_RUN = \
   rm -f out/coverage.md out/coverage.md.tmp; \
-  if pip install -q --no-index --find-links out/wheels coverage; then \
+  if uv pip install -q --offline --no-index --find-links out/wheels coverage; then \
     rm -rf out/coverage; \
     python -m coverage run --rcfile=.coveragerc -m $(PYTEST_ARGS); status=$$?; \
     { python -m coverage combine --rcfile=.coveragerc -q \

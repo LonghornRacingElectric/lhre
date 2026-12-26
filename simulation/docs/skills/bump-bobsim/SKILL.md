@@ -29,7 +29,7 @@ description: Move the simulation/bobsim submodule to a newer BobSim commit and f
    (`git submodule deinit -f --all`). Then it checks out `<ref>` and gets
    the submodules of that commit. Without the first step, a nested
    submodule that BobSim moved stays behind as an untracked folder. BobSim
-   `6629ab8` (#82) moved BobLib to `engines/boblib` in this way.
+   `e2edc4a` (#229) moved BobLib to `external/BobLib` in this way.
 2. Read what changed:
 
    ```bash

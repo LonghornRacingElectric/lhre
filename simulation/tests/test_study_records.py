@@ -72,7 +72,7 @@ def test_a_bobsim_boblib_or_vehicle_change_only_makes_a_study_stale(tree, tmp_pa
     found = study_gate.problems(study)
     assert "study.yml has a TODO." in found
     shutil.rmtree(tree / "simulation/bobsim/app")
-    (tree / "simulation/bobsim/engines/boblib/BobLib/package.mo").write_text("package BobLib\n  type T = Real;\nend BobLib;\n")
+    (tree / "simulation/bobsim/external/BobLib/BobLib/package.mo").write_text("package BobLib\n  type T = Real;\nend BobLib;\n")
     _change_vehicle(tree)
     code, out, _ = _stale(tree, capsys, "demo")
     assert (code, out.splitlines()[0]) == (1, "STALE demo")

@@ -24,14 +24,13 @@ BobSim only through imports and `make` targets.
    GPL-3.0 folder ([ADR-040](../../../../docs/architecture/040-gpl-beamng-folder.md)).
    Code in it may adapt BobSim code. MIT code must not import from it.
 3. **Use public names.** In BobSim, a module, class or function name that
-   starts with `_` is private. Package names such as `_1_elements` in
-   `engines/kinpy` also start with `_`. They are not private.
+   starts with `_` is private.
     - Import a private name only when no public name does the job. List
       each private import in the study README. Expect it to break on a pin
       bump.
     - Example: the front-ackermann study imports `_mf52_fx_pure` and
-      `_mf52_fy_pure` from `app.tire_eval`. At `fe03bab`, the public
-      `engines.dynpy.tire.MF52Tire.forces` also gives MF5.2 force. It is
+      `_mf52_fy_pure` from `app.server.tire_eval`. The public
+      `bobsim.vehicle.mf52.MF52Tire.forces` also gives MF5.2 force. It is
       not the same function. It fades force below `FZMIN`, and its lateral
       force has the opposite sign (see its docstring). A switch changes the
       study numbers. Check the sign and the values with a fixture first.
@@ -43,13 +42,10 @@ BobSim only through imports and `make` targets.
     - Example: at `4da577a`, DynPy `ModelInputs.steering_rad` was one
       angle for both front wheels. The reduced-order models, the transient
       lap and the GGV and YMD envelopes could not see Ackermann.
-    - At `fe03bab`, DynPy turns the steer angle into rack travel through
-      KinPy (`engines/dynpy/models.py`, `ModelInputs.rack_displacement_m`).
-      So DynPy and the GGV envelope see the Ackermann of the linkage.
-      BobSim PR #84 says the hardpoints stay mirrored left to right and the
-      motion ratios stay nominal. Run a case where a linkage change must
-      move the output before you trust it.
-    - The Modelica tier runs fixed maneuvers only: steady state, ramp
+    - At `c3af773`, the GGV, YMD and lap run BobLib's compact vehicle, not
+      DynPy. Run a case where a linkage change must move the output before
+      you trust it.
+    - The multibody tier runs fixed maneuvers only: steady state, ramp
       steer, step and sine steer, and four-post. It does not run a lap.
 5. **Fill a gap on the lhre side.** In the study, compute what BobSim
    cannot. Then pass the result to a public BobSim tool. Example: compute a
@@ -72,16 +68,15 @@ BobSim only through imports and `make` targets.
    host Python.
 9. **Make silent failures stop the run.** Some BobSim paths drop an input
    and continue. Check that a changed input changed the output.
-    - At `fe03bab`, `simulations/response/mbd/_modelica_runner.py` drops
-      a run-time override whose name is not in the build's `_init.xml`. It
-      logs nothing.
     - The compiled Modelica model ignores an override of a calculated
       parameter. It writes only a warning to `run.log`: "It is not possible
-      to override". Stop the run when `run.log` has that text.
+      to override". Since BobSim `fa62abc` (#153), BobSim's runner stops the
+      run for that and for an unknown name. Code that starts the model itself
+      must do this check.
 10. **Let BobSim validate its own schema.** Do not copy BobSim's key lists
     or table shapes into lhre checks or tests. Check only what lhre reads.
     For a BobSim-owned block, call BobSim's public validator, for example
-    `common.damper_curves.resolve_damper_curve`. A test fixture for such a
+    `bobsim.vehicle.damper_curves.resolve_damper_curve`. A test fixture for such a
     block comes from `simulation/bobsim/vehicle.yml`, not a copy.
 11. **Record what you used.** `make study` writes the BobSim SHA to
     `provenance.json`, and the record shows it. List the private names from
