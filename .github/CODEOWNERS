@@ -8,20 +8,18 @@
 /vehicle/autonomy.yml @LonghornRacingElectric/autonomous @LonghornRacingElectric/vehicle-modeling
 /vehicle/loader/      @LonghornRacingElectric/autonomous @LonghornRacingElectric/vehicle-modeling
 
-# The CI gates and the testing contract. A change here changes what a green
-# PR means, so a ci-owners member reviews it even when everything passes.
-# A team instead of names keeps the list short and the review off one person.
-# AGENTS.md is not on this list. It changes often for reasons that are not CI,
-# and docs/testing.md holds the full testing contract.
-/.github/CODEOWNERS                         @LonghornRacingElectric/ci-owners
-/.github/workflows/                         @LonghornRacingElectric/ci-owners
-/.bazelrc                                   @LonghornRacingElectric/ci-owners
-/.coderabbit.yaml                           @LonghornRacingElectric/ci-owners
-/ruff.toml                                  @LonghornRacingElectric/ci-owners
-/tools/lint/                                @LonghornRacingElectric/ci-owners
-/tools/coverage/                            @LonghornRacingElectric/ci-owners
-/docs/testing.md                            @LonghornRacingElectric/ci-owners
-/docs/architecture/017-tests-gate-merges.md @LonghornRacingElectric/ci-owners
+# The files that set what CI runs and what fails it. A change here can hide a
+# failure, so a ci-owners member reviews it even when everything passes.
+# Docs, tests and helper scripts are left out on purpose, so that the team gets
+# no request for them.
+/.github/CODEOWNERS        @LonghornRacingElectric/ci-owners
+/.github/dependabot.yml    @LonghornRacingElectric/ci-owners
+/.github/workflows/*.yml   @LonghornRacingElectric/ci-owners
+/.bazelrc                  @LonghornRacingElectric/ci-owners
+/ruff.toml                 @LonghornRacingElectric/ci-owners
+/tools/ci/changes.py       @LonghornRacingElectric/ci-owners
+/tools/ci/tested_tree.py   @LonghornRacingElectric/ci-owners
+/tools/lint/*.sh           @LonghornRacingElectric/ci-owners
 
 # LAPDOG (Trackside Retro): the drive-day viewer, its API route and the local
 # video helper.
