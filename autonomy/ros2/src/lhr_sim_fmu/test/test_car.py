@@ -2,7 +2,9 @@
 
 import math
 
-from lhr_sim_fmu.car import dependency_paths, read_car
+from lhr_sim_fmu.car import dependency_paths, rack_table, read_car
+from lhr_vehicle import load_vehicle
+import numpy as np
 import pytest
 
 # Road-wheel angle (rad) to rack travel (m) of vehicle.yml, from the steering
@@ -40,3 +42,15 @@ def test_no_steer_is_no_rack_travel(car):
 def test_an_angle_that_the_linkage_cannot_reach_is_an_error(car, steer):
     with pytest.raises(ValueError):
         car.rack_from_steering(steer)
+
+
+def test_the_plants_table_follows_the_linkage_to_full_lock(car):
+    limit = load_vehicle().max_steer_rad
+    table = rack_table(car.rack_from_steering, limit)
+    for steer in np.linspace(-limit, limit, 88):
+        assert table(steer) == pytest.approx(car.rack_from_steering(float(steer)), abs=1e-7)
+
+
+def test_a_car_that_cannot_reach_full_lock_stops_before_it_drives(car):
+    with pytest.raises(ValueError):
+        rack_table(car.rack_from_steering, .8)
