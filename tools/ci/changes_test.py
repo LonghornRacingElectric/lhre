@@ -345,12 +345,11 @@ class JobsTest(unittest.TestCase):
         self.assertEqual(needs(self.jobs["publish"]), set(self.jobs) - {"publish", "all-checks"})
 
     def test_split_out_jobs_run_exactly_when_the_autonomy_job_runs(self):
-        # The sanitizers, lhr_sim_bobsim's tests and clang-tidy moved out of
-        # the autonomy job. A different gate would skip them on a change that
-        # runs it.
+        # The sanitizers and clang-tidy moved out of the autonomy job. A
+        # different gate would skip them on a change that runs it.
         autonomy = self.jobs["autonomy"]
         gate = re.compile(r"^    if: (.+)$", re.MULTILINE)
-        for name in ("autonomy-sanitizers", "autonomy-bobsim", "autonomy-clang-tidy"):
+        for name in ("autonomy-sanitizers", "autonomy-clang-tidy"):
             with self.subTest(name):
                 split = self.jobs[name]
                 self.assertEqual(needs(split), {"changes"})
@@ -437,20 +436,12 @@ class JobsTest(unittest.TestCase):
         self.assertTrue(root.startswith("D:/"), root)
         self.assertIn(f"tars {root};", bazel)
 
-    def test_lhr_sim_bobsim_is_tested_in_its_own_job(self):
-        (whole,) = colcon_tests(self.jobs["autonomy"])
-        self.assertEqual(whole["--packages-skip"], {"lhr_sim_bobsim"})
-        self.assertEqual(colcon_tests(self.jobs["autonomy-bobsim"]), [{"--packages-select": {"lhr_sim_bobsim"}}])
-
     def test_clang_tidy_runs_in_its_own_job(self):
         # ament_clang_tidy labels its test clang_tidy (lhr_cpp's lint_labels
         # test checks it). The autonomy job leaves that label out, and the
         # clang-tidy job runs it alone in the C++ packages, which it takes
         # from sanitize.sh --list (//tools/ci/hil:hil_test checks).
-        self.assertEqual(
-            colcon_tests(self.jobs["autonomy"]),
-            [{"--packages-skip": {"lhr_sim_bobsim"}, "-LE": {"clang_tidy"}}],
-        )
+        self.assertEqual(colcon_tests(self.jobs["autonomy"]), [{"-LE": {"clang_tidy"}}])
         self.assertEqual(
             colcon_tests(self.jobs["autonomy-clang-tidy"]),
             [{"--packages-select": {'"${packages[@]}"'}, "-L": {"clang_tidy"}}],

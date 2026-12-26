@@ -8,6 +8,7 @@ import subprocess
 from types import SimpleNamespace
 
 from lhr_sim_fmu.brakes import FmuBrakes
+from lhr_sim_fmu.car import Car
 from lhr_sim_fmu.plant import (
     ACCELERATION, ANGULAR_RATE, FmiSession, FmuPlant, IMU_MOUNT, INPUTS,
     interface_references, load_provenance, OUTPUTS, REFERENCE, SensorState, WHEEL_SPEED)
@@ -79,7 +80,7 @@ def test_driver_pedals_are_bounded_exclusive_and_do_not_set_vehicle_speed(
     plant.geometry, plant.pose = load_vehicle(), (0., 0., 0.)
     plant.origin, plant.native = (0., 0., 0.), (0., 0., 0., 4., 0., 0.)
     plant.steering, plant.time, plant.gain, plant.rack_travel = 0., 0., .1, .1
-    plant.kinematics = SimpleNamespace(rack_from_steering=lambda steer: steer*.01)
+    plant.rack_from_steering = lambda steer: steer*.01
     # A regen cap above this demand; test_brakes.py covers the cap itself.
     plant.brakes = FmuBrakes(plant.geometry.brakes, .15)
     requested = []
@@ -514,23 +515,10 @@ def test_wheel_noise_reaches_the_published_speeds_from_imu_seed(monkeypatch):
 
 def test_plant_sets_the_fmu_imu_mount_from_the_rear_wheel_center(monkeypatch, tmp_path):
     """The wrapper's mount parameters are measured from the rear wheel center."""
-    import sys
-    import types
     vehicle = load_vehicle()
-    wheelbase, radius, track = vehicle.wheelbase_m, vehicle.wheel_radius_m, vehicle.track_m
-    parameters = SimpleNamespace(
-        corner_positions_m=[(wheelbase, 0.), (wheelbase, 0.), (0., 0.), (0., 0.)],
-        wheel_radius_m=[radius]*4, track_front_m=track, track_rear_m=track)
-    dynpy = types.ModuleType('engines.dynpy')
-    dynpy.Vehicle = SimpleNamespace(from_yaml=lambda _: SimpleNamespace(
-        parameters=parameters, kinematics=None))
-    vehicle_io = types.ModuleType('common.vehicle_io')
-    vehicle_io.load_yaml = lambda _: {'front': {'steering': {'rack_travel_per_rev_m': .1}}}
-    for name, module in (('engines', types.ModuleType('engines')), ('engines.dynpy', dynpy),
-                         ('common', types.ModuleType('common')),
-                         ('common.vehicle_io', vehicle_io)):
-        monkeypatch.setitem(sys.modules, name, module)
-    monkeypatch.setattr(sys, 'path', list(sys.path))
+    car = Car({'front': {'steering': {'rack_travel_per_rev_m': .1}}}, vehicle.wheelbase_m,
+              (vehicle.track_m,)*2, (vehicle.wheel_radius_m,)*2, None)
+    monkeypatch.setattr('lhr_sim_fmu.plant.read_car', lambda *_: car)
     monkeypatch.setattr('lhr_sim_fmu.plant.dependency_paths',
                         lambda: (tmp_path, tmp_path/'vehicle.yml'))
     monkeypatch.setattr('lhr_sim_fmu.plant.load_provenance', lambda *a: {})

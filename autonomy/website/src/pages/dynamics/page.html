@@ -1,7 +1,7 @@
 <section id="plant" data-toc="Plant requirements">
 <h2>What the stack needs from a plant</h2>
 <p>The autonomy software meets the chassis in more places than the steering angle. The design mount of the LiDAR is 1.06&nbsp;m above the ground on the roll hoop, so one degree of body pitch moves the beam that should meet the ground at 10&nbsp;m by 0.17&nbsp;m in height. The speed estimate comes from wheels that slip under braking. The accelerometer reads gravity through body roll and centripetal terms through its lever arm. A kinematic bicycle model returns zero for each of these effects, and an estimator tuned against it learns nothing about them.</p>
-<p>We therefore set five requirements for the plant behind our acceptance runs: wheel speeds from hubs that spin against a tire force law, specific force at the IMU mount, a six-degree-of-freedom body pose for the sensors, the same parameter file that the suspension group designs with, and a step that gives the same trajectory for the same inputs. Three plants share one ROS 2 interface. Gazebo's own dynamics and a 3-DOF planar model serve quick work on a laptop, and the multibody model serves the acceptance runs.</p>
+<p>We therefore set five requirements for the plant behind our acceptance runs: wheel speeds from hubs that spin against a tire force law, specific force at the IMU mount, a six-degree-of-freedom body pose for the sensors, the same parameter file that the suspension group designs with, and a step that gives the same trajectory for the same inputs. Three plants share one ROS 2 interface. Gazebo's own dynamics and a kinematic bicycle model serve quick work on a laptop, and the multibody model serves the acceptance runs.</p>
 </section>
 
 <section id="bobsim" data-toc="BobSim and BobLib">

@@ -125,8 +125,8 @@ recording (3.54 MB with the driver), and the parts move by plain TF, which
 every viewer and `tf2` understand. A URDF could not close the suspension's
 loops anyway: the rocker, pushrod and arm form a four-bar that joint states
 alone do not solve. The cost is that the scene is Foxglove-only: RViz does
-not read `foxglove_msgs`, and the kinematic and BobSim plants, which
-publish no joints, keep `vehicle_viz`. The plant's joints are on their own
+not read `foxglove_msgs`, and the kinematic plant, which
+publishes no joints, keeps `vehicle_viz`. The plant's joints are on their own
 topic rather than its TF because the FMU node's `/tf` becomes `/tf_truth`
 in EKF mode, which recordings drop.
 

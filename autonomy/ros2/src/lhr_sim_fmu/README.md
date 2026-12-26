@@ -26,9 +26,9 @@ Docker image includes it after rebuilding. Building the artifact needs
 OpenModelica 1.27.1 and CMake from the simulation image; running it does not.
 The standard Docker mount resolves the artifact at
 `/opt/lhr/simulation/out/fmu/OrionFMI.fmu`. With a native checkout, set
-`BOBSIM_ROOT` and `BOBSIM_VEHICLE` as described for the
-[DynPy plant](../lhr_sim_bobsim/README.md). An empty `fmu_path` resolves from
-`BOBSIM_ROOT` to the adjacent `out/fmu/OrionFMI.fmu`.
+`BOBSIM_ROOT` to the absolute `simulation/bobsim` checkout and
+`BOBSIM_VEHICLE` to the absolute `vehicle/vehicle.yml`. An empty `fmu_path`
+resolves from `BOBSIM_ROOT` to the adjacent `out/fmu/OrionFMI.fmu`.
 
 | Node parameter | Default | Meaning |
 | --- | --- | --- |
@@ -217,12 +217,13 @@ pedals; see [Brakes](#brakes).
 The P-only driver can settle below the requested speed, and brake demand
 fades as speed approaches zero. Stops can take longer than in the kinematic
 plant; do not reuse its stopping-distance baseline.
-The driver uses the model longitudinal velocity as ideal speed feedback, as
-in the DynPy adapter. Speed-sensor errors in this actuation loop are not modeled.
-Road-wheel steering uses the canonical vehicle's public KinPy rack mapping
-and rack travel per handwheel revolution. YAML steering angle/rate and speed
-limits bound requests. Actuator response remains inside Modelica. No state
-is clamped to zero at rest, so settling and small creep remain observable.
+The driver uses the model longitudinal velocity as ideal speed feedback.
+Speed-sensor errors in this actuation loop are not modeled.
+Road-wheel steering uses the rack travel that BobSim gives for the canonical
+vehicle (`car.py`), and the rack travel per handwheel revolution. YAML
+steering angle/rate and speed limits bound requests. Actuator response remains
+inside Modelica. No state is clamped to zero at rest, so settling and small
+creep remain observable.
 
 The wrapper uses the rear axle midpoint (y=0 at the nominal wheel-center
 height), projected into XY. It exports heading and twist from the chassis

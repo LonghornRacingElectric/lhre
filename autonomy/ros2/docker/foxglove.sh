@@ -66,17 +66,6 @@ if ! docker exec "$CONTAINER" \
     rebuild
 fi
 
-if [[ "$*" == *plant:=bobsim* ]]; then
-    if ! docker exec "$CONTAINER" test -d /opt/lhr/simulation/bobsim/engines/dynpy; then
-        echo "BobSim is not mounted. Initialize simulation/bobsim and recreate the container:" >&2
-        rebuild
-    fi
-    if ! docker exec "$CONTAINER" python3 -c 'import pandas' >/dev/null 2>&1; then
-        echo "BobSim dependencies are missing. Rebuild the container:" >&2
-        rebuild
-    fi
-fi
-
 # A normal run ends after one lap: metrics exits, which stops the launch after
 # about 17 s, and the viewer drops its connection. That is right for a scored
 # run and useless for looking at the car. So turn metrics off, and tell the

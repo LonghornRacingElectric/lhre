@@ -186,10 +186,9 @@ def _launch_sim(context):
         tangent = centers[(index + 1) % len(centers)] - centers[index - 1]
         yaw = math.atan2(float(tangent[1]), float(tangent[0]))
     plant = value('plant')
-    if plant not in ('kinematic', 'bobsim', 'fmu'):
-        raise ValueError('plant must be kinematic, bobsim or fmu')
-    extra = ({'max_accel': float(value('max_accel')),
-              'max_decel': float(value('max_decel'))} if plant == 'bobsim' else {})
+    if plant not in ('kinematic', 'fmu'):
+        raise ValueError('plant must be kinematic or fmu')
+    extra = {}
     if plant == 'fmu':
         extra = {'fmu_path': ParameterValue(value('fmu_path'), value_type=str),
                  'pedal_gain': float(value('fmu_pedal_gain'))}
@@ -405,7 +404,7 @@ def generate_launch_description():
         DeclareLaunchArgument('clutter_profile', default_value='none',
                               choices=['none', 'trackside']),
         DeclareLaunchArgument(
-            'plant', default_value='kinematic', choices=['kinematic', 'bobsim', 'fmu']),
+            'plant', default_value='kinematic', choices=['kinematic', 'fmu']),
         DeclareLaunchArgument('fmu_path', default_value=''),
         DeclareLaunchArgument('fmu_pedal_gain', default_value='0.1'),
         perception_arg,

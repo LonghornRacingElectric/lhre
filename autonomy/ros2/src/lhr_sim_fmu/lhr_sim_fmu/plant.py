@@ -8,8 +8,8 @@ import shutil
 import subprocess
 from typing import NamedTuple
 
-from lhr_sim_bobsim.plant import dependency_paths
 from lhr_sim_fmu.brakes import brake_parameters, equivalent_mass_kg, FmuBrakes
+from lhr_sim_fmu.car import dependency_paths, read_car
 from lhr_sim_fmu.sensors import imu_mount_m
 
 INPUTS = ('steeringAngleCommand', 'acceleratorPedalCommand', 'brakePedalCommand')
@@ -200,27 +200,21 @@ class FmuPlant:
     """Convert speed/road-wheel requests to the public driver interface."""
 
     def __init__(self, geometry, pose, path, *, pedal_gain=.1):
-        import sys
         root, vehicle_file = dependency_paths()
         self.provenance = load_provenance(path, vehicle_file, root)
-        sys.path.insert(0, str(root))
-        from common.vehicle_io import load_yaml
-        from engines.dynpy import Vehicle
-        vehicle = Vehicle.from_yaml(vehicle_file)
-        p = vehicle.parameters
-        if not math.isclose(p.corner_positions_m[0][0]-p.corner_positions_m[2][0],
-                            geometry.wheelbase_m, abs_tol=.001):
+        car = read_car(root, vehicle_file)
+        if not math.isclose(car.wheelbase_m, geometry.wheelbase_m, abs_tol=.001):
             raise ValueError('FMU and autonomy wheelbases differ')
         if not all(math.isclose(r, geometry.wheel_radius_m, abs_tol=.001)
-                   for r in p.wheel_radius_m):
+                   for r in car.wheel_radii_m):
             raise ValueError('FMU and autonomy wheel radii differ')
         if not all(math.isclose(track, geometry.track_m, abs_tol=.001)
-                   for track in (p.track_front_m, p.track_rear_m)):
+                   for track in car.tracks_m):
             raise ValueError('FMU and autonomy tracks differ')
         if not math.isfinite(pedal_gain) or pedal_gain <= 0:
             raise ValueError('pedal_gain must be finite and positive')
-        self.kinematics = vehicle.kinematics
-        data = load_yaml(vehicle_file)
+        self.rack_from_steering = car.rack_from_steering
+        data = car.data
         self.rack_travel = data['front']['steering']['rack_travel_per_rev_m']
         self.geometry, self.pose, self.gain = geometry, pose, pedal_gain
         self.steering, self.time = 0., 0.
@@ -271,7 +265,7 @@ class FmuPlant:
                            min(self.geometry.max_steer_rad, target_steer))
         delta = self.geometry.max_steer_rate_rad_s*dt
         self.steering += max(-delta, min(delta, target_steer-self.steering))
-        rack = self.kinematics.rack_from_steering(self.steering)
+        rack = self.rack_from_steering(self.steering)
         handwheel = 2*math.pi*rack/self.rack_travel
         error = self.gain*(target_speed-self.native[3])
         self.controls = (handwheel, *self.brakes.pedals(self.session.time, error))
