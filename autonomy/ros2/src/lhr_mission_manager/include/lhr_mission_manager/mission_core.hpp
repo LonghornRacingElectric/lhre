@@ -97,6 +97,12 @@ inline constexpr double kStandstillS = 30.0;
 // brake at the same limit and hold it until OFF, so a longer limit here
 // would leave the mission in DRIVING with the brake on.
 inline constexpr double kHeartbeatGapS = 0.25;
+// The state of the shutdown circuit and of the brake must also be this new. An
+// older one says nothing about the car.
+inline constexpr double kVehicleGapS = 0.25;
+// The brake must be on this long after the shutdown circuit opens. The rules
+// allow 0.2 s (DT.3.2.5), and the pressure sensor adds its own delay.
+inline constexpr double kBrakeOnS = 1.0;
 // For this long after a selection, no path counts for READY. The planner of
 // the old mission stops when it hears the selection, at the next tick of
 // status_hz. A path from it must not take the car to READY.
@@ -124,6 +130,10 @@ struct MissionConfig
   // stale and latches an emergency.
   bool require_safety_heartbeat = false;
   double safety_settle_s = 2.0;
+  // Follow the real shutdown circuit and brake of the car (#649):
+  // READY needs a closed circuit and a brake that was seen to work, and an open
+  // circuit ends the run. For a vehicle that reports both.
+  bool require_shutdown_circuit = false;
   // Where the autocross run ends: metres ahead of the start pose, along the
   // start heading.
   double autocross_finish_m = kAutocrossFinishM;
@@ -199,11 +209,23 @@ public:
   std::vector<Note> on_cones(const std::vector<StartCones::Point> & cones);
   // One /lhr/safety/heartbeat, received at now_ns.
   void on_heartbeat(std::int64_t now_ns);
+  // One /lhr/vehicle/shutdown_closed, received at now_ns: whether each contact of
+  // the shutdown circuit is closed, but for the one that the stack opens itself.
+  // Both this and the brake count only with require_shutdown_circuit.
+  void on_shutdown_closed(bool data, std::int64_t now_ns);
+  // One /lhr/vehicle/brake_applied, received at now_ns: whether the brakes
+  // hold the car.
+  void on_brake_applied(bool data, std::int64_t now_ns);
 
   // Whether safety_node has said all is well, unbroken, for the settle time.
   bool safety_settled(std::int64_t now_ns) const;
   // Whether that heartbeat has stopped since READY began, also if it is back.
   bool safety_lost(std::int64_t now_ns) const;
+  // What READY still waits for on the car itself, or empty.
+  std::string_view vehicle_wait(std::int64_t now_ns) const;
+  // Whether the last time that the brake had to come on, it did. False until
+  // the first time.
+  bool brake_works() const { return brake_works_; }
   // Evaluate transitions as the shell's timer does; return what it publishes.
   Tick tick(std::int64_t now_ns);
   // Distance along the heading the car had when DRIVING began.
@@ -232,14 +254,29 @@ public:
   const std::optional<double> & last_heartbeat() const { return last_heartbeat_; }
 
 private:
+  // A value that the car reports at a steady rate, and when it came.
+  struct Reading
+  {
+    bool value = false;
+    std::int64_t at_ns = 0;
+  };
+  // Whether the car reported this in the last kVehicleGapS.
+  static bool known(const std::optional<Reading> & reading, std::int64_t now_ns);
+  bool brake_on(std::int64_t now_ns) const;
+
   bool heartbeat_alive(double now) const;
+  // Whether the car says that its shutdown circuit is open, or was since the last tick.
+  bool circuit_open(std::int64_t now_ns) const;
+  void check_brake(std::int64_t now_ns, std::vector<Note> & notes);
+  // Log once what the car waits for in OFF.
+  void wait_for(std::string text, std::vector<Note> & notes);
   std::vector<Note> count_skidpad(const Pose & pose, const Pose & layout);
   std::vector<Note> follow_autocross(const Pose & pose);
   void tick_off(std::int64_t now_ns, std::vector<Note> & notes);
   void tick_ready(std::int64_t now_ns, std::vector<Note> & notes);
   void start_driving(std::int64_t now_ns, std::vector<Note> & notes);
   void tick_driving(std::int64_t now_ns, std::vector<Note> & notes);
-  void tick_finished(std::vector<Note> & notes);
+  void tick_finished(std::int64_t now_ns, std::vector<Note> & notes);
   void tick_emergency(std::vector<Note> & notes);
   // What a reset does: forgets the run, releases the brake and waits in OFF
   // for a selection. So the next run starts as after a new launch.
@@ -280,7 +317,13 @@ private:
   std::optional<double> last_heartbeat_;  // seconds
   double healthy_since_ = 0.0;            // start of the current unbroken run
   bool heartbeat_broken_ = false;         // a run ended since READY began
-  bool waiting_logged_ = false;           // why the car waits in OFF
+  std::string waiting_;                   // why the car waits in OFF, as logged
+  std::optional<Reading> circuit_closed_;
+  std::optional<Reading> brake_applied_;
+  // Stays until the next tick, so that a contact that opens for a moment counts.
+  bool circuit_opened_ = false;
+  bool brake_works_ = false;
+  std::optional<std::int64_t> brake_due_ns_;  // since when the brake must be on
 };
 
 }  // namespace lhr_mission_manager

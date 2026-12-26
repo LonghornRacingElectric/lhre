@@ -22,7 +22,7 @@ source "$HERE/../gate/stack.sh"
 STACK=$(gate_stack) || exit 2
 
 # Empty means none, like CLEAN_SEEDS: CASES= runs only the clean laps.
-CASES=${CASES-"ekf_kill controller_kill controller_pause odom_nan odom_spike lidar_drop cmd_nan steer_freeze imu_drop wheel_drop mission_kill planner_kill lidar_blind lidar_old detector_kill fusion_kill detector_kill_corner fusion_kill_corner planner_kill_corner geofence phone_stop phone_lost"}
+CASES=${CASES-"ekf_kill controller_kill controller_pause odom_nan odom_spike lidar_drop cmd_nan steer_freeze imu_drop wheel_drop mission_kill planner_kill lidar_blind lidar_old detector_kill fusion_kill detector_kill_corner fusion_kill_corner planner_kill_corner geofence phone_stop phone_lost remote_stop"}
 SPEEDS=${SPEEDS:-"3 5 8"}
 REPEATS=${REPEATS:-2}
 CLEAN_SEEDS=${CLEAN_SEEDS-"1 2 3 4 5"}   # clean laps: false trips
@@ -54,6 +54,7 @@ TOPICS="/clock /lhr/safety/status /lhr/safety/heartbeat /lhr/mission/status
 /lhr/vehicle/odom /lhr/vehicle/odom_truth /lhr/vehicle/cmd /lhr/sim/fault
 /lhr/vehicle/steering_measured /lhr/metrics/lap_complete /lhr/sim/ebs
 /lhr/sensor/cones_detected /lhr/perception/cones_classified /lhr/track/centerline
+/lhr/vehicle/shutdown_closed /lhr/vehicle/brake_applied
 /lhr/mission/emergency /lhr/sim/fmu_pose_lag /tf /lhr/vehicle/joint_states /lhr/vehicle/scene"
 TOPICS=$(recorded_topics "$TOPICS") || exit 2
 RECORD_QOS=$(record_qos) || exit 2
@@ -175,6 +176,9 @@ plan() {  # one line per run: id kind track seed v_max seconds, then launch argu
                     geofence) args="safety_geofence_radius_m:=$FENCE" ;;
                     controller_pause)
                         args="fault:=$kind fault_after_s:=$AFTER $gate fault_duration_s:=3" ;;
+                    # The relay closes again, and the car must stay where it is.
+                    remote_stop)
+                        args="fault:=$kind fault_after_s:=$AFTER $gate fault_duration_s:=1" ;;
                     # The phone gives the go too: it can only stop a car that it holds.
                     phone_*)
                         args="fault:=$kind fault_after_s:=$AFTER $gate auto_go:=false phone_estop:=true phone_estop_max_age_ms:=1000" ;;

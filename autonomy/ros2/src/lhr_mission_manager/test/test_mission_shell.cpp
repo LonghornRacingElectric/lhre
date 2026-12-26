@@ -74,7 +74,10 @@ TEST_F(MissionShellTest, DeclaresItsParametersAndNoOthers)
     {"safety_settle_s", 2.0},
     {"autocross_finish_m", 10.0}};
   const std::map<std::string, bool> bools = {
-    {"auto_go", false}, {"require_safety_heartbeat", false}, {"keep_lapping", false}};
+    {"auto_go", false},
+    {"require_safety_heartbeat", false},
+    {"require_shutdown_circuit", false},
+    {"keep_lapping", false}};
   std::set<std::string> expected = {"mission"};
   // as_double() and the others throw on the wrong type, so these check it.
   EXPECT_EQ(shell.get_parameter("mission").as_string(), "autocross");
@@ -86,7 +89,7 @@ TEST_F(MissionShellTest, DeclaresItsParametersAndNoOthers)
     EXPECT_EQ(shell.get_parameter(name).as_bool(), value) << name;
     expected.insert(name);
   }
-  EXPECT_EQ(expected.size(), 8U);
+  EXPECT_EQ(expected.size(), 9U);
   std::set<std::string> declared;
   for (const auto & name : shell.list_parameters({}, 0).names) {
     // Every rclcpp node declares these two, and the QoS overrides of its own
@@ -105,6 +108,7 @@ TEST_F(MissionShellTest, DeclaresItsParametersAndNoOthers)
   EXPECT_EQ(shell.core().config().ready_hold_sec, defaults.ready_hold_sec);
   EXPECT_EQ(shell.core().config().require_safety_heartbeat, defaults.require_safety_heartbeat);
   EXPECT_EQ(shell.core().config().safety_settle_s, defaults.safety_settle_s);
+  EXPECT_EQ(shell.core().config().require_shutdown_circuit, defaults.require_shutdown_circuit);
   EXPECT_EQ(shell.core().config().autocross_finish_m, defaults.autocross_finish_m);
   EXPECT_EQ(shell.core().config().keep_lapping, defaults.keep_lapping);
 }
@@ -117,6 +121,7 @@ TEST_F(MissionShellTest, TakesParameterOverrides)
     {"ready_hold_sec", 0.0},
     {"require_safety_heartbeat", true},
     {"safety_settle_s", 3.5},
+    {"require_shutdown_circuit", true},
     {"autocross_finish_m", 8.5},
     {"keep_lapping", true},
   }));
@@ -125,6 +130,7 @@ TEST_F(MissionShellTest, TakesParameterOverrides)
   EXPECT_EQ(shell.core().config().ready_hold_sec, 0.0);
   EXPECT_TRUE(shell.core().config().require_safety_heartbeat);
   EXPECT_EQ(shell.core().config().safety_settle_s, 3.5);
+  EXPECT_TRUE(shell.core().config().require_shutdown_circuit);
   EXPECT_EQ(shell.core().config().autocross_finish_m, 8.5);
   EXPECT_TRUE(shell.core().config().keep_lapping);
 }
@@ -221,6 +227,9 @@ TEST_F(MissionShellTest, SubscribesToTheHeartbeatAndConesOnlyWhenTheyMatter)
   std::set<std::string> safety = with_cones;
   safety.insert("/lhr/safety/heartbeat");
   EXPECT_EQ(topics(MissionShell(sim_time({{"require_safety_heartbeat", true}}))), safety);
+  std::set<std::string> circuit = with_cones;
+  circuit.insert({"/lhr/vehicle/shutdown_closed", "/lhr/vehicle/brake_applied"});
+  EXPECT_EQ(topics(MissionShell(sim_time({{"require_shutdown_circuit", true}}))), circuit);
   // The cones too, because autocross can be the next mission.
   EXPECT_EQ(topics(MissionShell(sim_time({{"mission", "skidpad"}}))), with_cones);
 }
@@ -229,7 +238,10 @@ TEST_F(MissionShellTest, SubscribesReliably)
 {
   // The operator sends a go or a reset once. A best-effort subscription can lose it.
   for (const std::string mission : {"skidpad", "autocross"}) {
-    const MissionShell shell(sim_time({{"mission", mission}, {"require_safety_heartbeat", true}}));
+    const MissionShell shell(sim_time(
+      {{"mission", mission},
+       {"require_safety_heartbeat", true},
+       {"require_shutdown_circuit", true}}));
     for (const auto & name : shell.subscribed_topics()) {
       int found = 0;
       for (const auto & endpoint : shell.get_subscriptions_info_by_topic(name)) {
@@ -586,6 +598,28 @@ TEST_F(MissionShellTest, AHeartbeatThatStopsEndsTheDriveOnTheNodesClock)
   ASSERT_TRUE(set_time(2'000'000'000));
   shell.on_centerline(path(1));
   shell.on_heartbeat(std::make_shared<std_msgs::msg::UInt32>());
+  EXPECT_EQ(shell.tick().state, State::READY);
+  shell.on_go(flag(true));
+  EXPECT_EQ(shell.tick().state, State::DRIVING);
+  ASSERT_TRUE(set_time(2'250'000'000));
+  EXPECT_EQ(shell.tick().state, State::DRIVING);
+  ASSERT_TRUE(set_time(2'250'000'001));
+  EXPECT_EQ(shell.tick().state, State::EMERGENCY);
+}
+
+TEST_F(MissionShellTest, TheShutdownCircuitAndTheBrakeAreReadOnTheNodesClock)
+{
+  MissionShell shell(sim_time({{"ready_hold_sec", 0.0}, {"require_shutdown_circuit", true}}));
+  const auto set_time = [&shell](std::int64_t ns) {
+    return rcl_set_ros_time_override(shell.get_clock()->get_clock_handle(), ns) == RCL_RET_OK;
+  };
+  ASSERT_TRUE(set_time(2'000'000'000));
+  shell.on_centerline(path(1));
+  shell.on_shutdown_closed(flag(false));
+  shell.on_brake_applied(flag(true));
+  EXPECT_EQ(shell.tick().state, State::OFF);
+  shell.on_shutdown_closed(flag(true));
+  shell.on_brake_applied(flag(false));
   EXPECT_EQ(shell.tick().state, State::READY);
   shell.on_go(flag(true));
   EXPECT_EQ(shell.tick().state, State::DRIVING);

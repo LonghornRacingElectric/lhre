@@ -155,6 +155,45 @@ def test_a_phone_that_stops_nothing_is_missed():
     assert _phone_run('phone_lost', 1.5)['result'] == 'missed'
 
 
+def _circuit_run(emergency_t, safety=(), end='EMERGENCY'):
+    """Drive at 5 m/s until the relay opens at 5 s. Only the mission says so."""
+    data = {
+        '/lhr/mission/status': [
+            (1., NS(data='READY')), (2., NS(data='DRIVING')), (7., NS(data=end))],
+        '/lhr/vehicle/odom_truth': [
+            (2., _odom(0., 5.)), (5., _odom(15., 5.)),
+            (6.5, _odom(17.5, 0.)), (7., _odom(17.5, 0.))],
+        '/lhr/vehicle/cmd': [(5., _cmd(5.)), (5.1, _cmd(5.)), (6., _cmd(0.)), (6.9, _cmd(0.))],
+        '/lhr/sim/fault': [(5., NS(data='start remote_stop SHUTDOWN_OPEN'))],
+        '/lhr/safety/status': [(t, NS(
+            message=name, values=[NS(key='latched', value='True')])) for t, name in safety],
+    }
+    if emergency_t is not None:
+        data['/lhr/mission/status'].insert(2, (emergency_t, NS(data='EMERGENCY')))
+    return analyze.score(data, 'remote_stop', 20.)
+
+
+@pytest.mark.parametrize(('emergency_t', 'within'), [(5.1, 'True'), (5.3, 'False')])
+def test_the_mission_catches_an_open_shutdown_circuit(emergency_t, within):
+    row = _circuit_run(emergency_t)
+    assert (row['result'], row['tripped']) == ('caught', 'SHUTDOWN_OPEN')
+    assert (row['within_trip_limit'], row['trip_limit_s']) == (within, '0.200')
+    assert row['trip_latency_s'] == f'{emergency_t - 5.:.3f}'
+    assert (row['within_pdr'], row['mission_stops'], row['commands_stop']) == ('True',) * 3
+
+
+def test_only_the_open_circuit_counts_as_the_open_circuit():
+    # The plant brakes, and a check of safety_node sees a slow car first.
+    row = _circuit_run(5.5, [(5.4, 'EKF_DIVERGED')])
+    assert (row['result'], row['tripped']) == ('wrong_check', 'EKF_DIVERGED')
+    # The brake holds the car while the relay is open, and the mission does not know why.
+    assert _circuit_run(None, end='DRIVING')['result'] == 'missed'
+
+
+def test_a_car_that_leaves_the_emergency_when_the_relay_closes_fails():
+    assert _circuit_run(5.1, end='DRIVING')['mission_stops'] == 'False'
+
+
 @pytest.mark.parametrize(('timeout', 'limit', 'within_time', 'allowance'), [
     ('0.1', '0.300', 'False', '4.58'),
     ('1.5', '1.700', 'True', '11.58'),

@@ -45,6 +45,9 @@ NO_SOURCE = {
     '/lhr/imu/data': 'IMU of the Mid-360, in m/s2 and not in g (#358)',
     '/lhr/sensor/wheel_speeds': 'vehicle_interface (#429)',
     '/lhr/vehicle/steering_measured': 'vehicle_interface (#429)',
+    # Without these two, the car stays in OFF.
+    '/lhr/vehicle/shutdown_closed': 'vehicle_interface (#429)',
+    '/lhr/vehicle/brake_applied': 'vehicle_interface (#429)',
     # Without it, the car keeps the mission of the launch argument for one run.
     '/lhr/mission/select': 'vehicle_interface (#429), from the mission selector on the car (#653)',
     # Without these three, the sides of the cones come from the LiDAR.
@@ -131,7 +134,7 @@ def _stack(context):
               a_lat_max=3.0, v_min=1.0, v_max=5.0, max_accel=1.0, max_decel=2.0,
               closed_path=False, wait_for_mission=True),
         _node('lhr_mission_manager', 'mission_manager_cpp', 'mission_manager', mission=mission,
-              auto_go=False, require_safety_heartbeat=True),
+              auto_go=False, require_safety_heartbeat=True, require_shutdown_circuit=True),
         _node('lhr_safety', 'safety_node_cpp', 'safety_node',
               monitor_lidar=True, monitor_imu=True, monitor_wheels=True, monitor_perception=True,
               # pure_pursuit and teleop_bridge. Only one of them commands in a mission.

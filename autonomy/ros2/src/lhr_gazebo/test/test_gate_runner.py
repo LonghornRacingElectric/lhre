@@ -293,7 +293,7 @@ def test_default_fault_matrix_is_the_sim_v2_cases(tmp_path):
                      'wheel_drop', 'mission_kill', 'planner_kill', 'lidar_blind', 'lidar_old',
                      'detector_kill', 'fusion_kill', 'detector_kill_corner',
                      'fusion_kill_corner', 'planner_kill_corner', 'geofence',
-                     'phone_stop', 'phone_lost'}
+                     'phone_stop', 'phone_lost', 'remote_stop'}
 
 
 def test_a_corner_case_waits_for_the_turn_and_has_no_fast_tier(tmp_path):
@@ -768,7 +768,7 @@ def test_real_gate_plan_with_a_bad_repeat_count_is_refused(tmp_path, repeats):
 
 
 def test_default_fault_plan_is_the_sim_v2_matrix(tmp_path):
-    """The repo's defaults are the criteria's 131 runs, with no run's own settings."""
+    """The repo's defaults are the criteria's 137 runs, with no run's own settings."""
     result = subprocess.run(['bash', '-c', fault_prefix() + '\nchecked_plan'],
                             env=runner_env(tmp_path), text=True, capture_output=True, check=True)
     rows = {}
@@ -778,7 +778,7 @@ def test_default_fault_plan_is_the_sim_v2_matrix(tmp_path):
     cases = ('ekf_kill', 'controller_kill', 'controller_pause', 'odom_nan', 'odom_spike',
              'lidar_drop', 'cmd_nan', 'steer_freeze', 'imu_drop', 'wheel_drop', 'mission_kill',
              'planner_kill', 'lidar_blind', 'lidar_old', 'detector_kill', 'fusion_kill',
-             'geofence', 'phone_stop', 'phone_lost')
+             'geofence', 'phone_stop', 'phone_lost', 'remote_stop')
     corners = ('detector_kill', 'fusion_kill', 'planner_kill')
     faults = {f'{kind}_v{v}_r{r}' for kind in cases for v in (3, 5, 8) for r in (1, 2)}
     faults |= {f'{kind}_corner_v{v}_r{r}' for kind in corners for v in (3, 5) for r in (1, 2)}
@@ -800,5 +800,5 @@ def test_real_fault_plan_passes_the_check(tmp_path):
     result = subprocess.run(['bash', '-c', fault_prefix() + '\nchecked_plan'],
                             env=runner_env(tmp_path), text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
-    # 17 cases at 3 speeds and 3 corner cases at 2 speeds, twice each, plus 5 clean laps.
-    assert len(result.stdout.splitlines()) == 131
+    # 20 cases at 3 speeds and 3 corner cases at 2 speeds, twice each, plus 5 clean laps.
+    assert len(result.stdout.splitlines()) == 137

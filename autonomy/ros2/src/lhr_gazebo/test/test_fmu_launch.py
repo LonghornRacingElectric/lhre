@@ -48,7 +48,7 @@ def test_fmu_launch_owns_truth_and_sensor_model(
                                              imu_noise='true', imu_seed='23', gyro_bias='-0.03',
                                              wheel_scale_error='1.1',
                                              wheel_speed_noise_std='1',
-                                             imu_startup_bias='false',
+                                             imu_startup_bias='false', safety='true',
                                              fmu_body_motion='false',
                                              fmu_stuck_tilt_deg='1',
                                              fmu_stuck_tilt_speed_mps='0.2',
@@ -85,6 +85,9 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     # A whole number must still arrive as the double the node declares.
     assert plant['ebs_heartbeat_timeout_s'] == (1. if override else .25)
     assert type(plant['ebs_heartbeat_timeout_s']) is float
+    # The plant opens the circuit at the start only for a mission_manager that closes the check.
+    mission = evaluate_parameters(context, nodes['mission_manager']._Node__parameters)[0]
+    assert plant['shutdown_open_at_start'] is mission['require_shutdown_circuit'] is override
     assert plant['fmu_path'] == ('/tmp/a.fmu' if override else '')
     # The rig rides the body unless asked not to (#460), as the node's own bool.
     assert plant['body_motion'] is (not override)
@@ -109,7 +112,7 @@ def test_fmu_launch_owns_truth_and_sensor_model(
                      'ebs_heartbeat_timeout_s', 'publish_sensors', 'wheel_scale_error',
                      'imu_noise', 'imu_seed', 'gyro_bias', 'wheel_speed_noise_std',
                      'imu_startup_bias', 'body_motion', 'stuck_tilt_deg',
-                     'stuck_tilt_speed_mps', 'stuck_tilt_hold_s'):
+                     'stuck_tilt_speed_mps', 'stuck_tilt_hold_s', 'shutdown_open_at_start'):
             assert node.get_parameter(name).value == plant[name]
         assert node._body_motion is plant['body_motion']
         watch = node._stuck_tilt

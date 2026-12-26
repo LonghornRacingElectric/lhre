@@ -69,6 +69,9 @@ def fmu_actions(context, world_path, truth_topic, use_ekf, fault_remaps):
                 LaunchConfiguration('fmu_command_timeout_sec'), value_type=float),
             'ebs_heartbeat_timeout_s': ParameterValue(
                 LaunchConfiguration('fmu_ebs_heartbeat_timeout_s'), value_type=float),
+            # mission_manager then wants to see the brake work before READY.
+            'shutdown_open_at_start':
+                context.launch_configurations.get('safety', 'false').lower() == 'true',
             'body_motion': ParameterValue(LaunchConfiguration('fmu_body_motion'), value_type=bool),
             'stuck_tilt_deg': ParameterValue(
                 LaunchConfiguration('fmu_stuck_tilt_deg'), value_type=float),

@@ -795,6 +795,8 @@ def _launch_setup(context: LaunchContext):
             # safety_node there is no heartbeat to wait for.
             'require_safety_heartbeat': safety_on,
             'safety_settle_s': _float('safety_settle_s'),
+            # Only this plant has a shutdown circuit and a brake to report.
+            'require_shutdown_circuit': safety_on and external_plant,
             'use_sim_time': True,
         }],
         output='screen',

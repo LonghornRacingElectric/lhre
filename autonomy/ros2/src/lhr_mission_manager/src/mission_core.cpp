@@ -83,7 +83,7 @@ std::vector<Note> MissionCore::on_select(const std::string & mission, std::int64
   selected_ns_ = now_ns;
   path_available_ = false;
   teleop_ready_ = false;
-  waiting_logged_ = false;
+  waiting_.clear();
   if (!mission.empty() && !known_mission()) {
     // Not the old mission: the person who turned the switch expects another one.
     mission_.clear();
@@ -186,6 +186,17 @@ std::vector<Note> MissionCore::on_cones(const std::vector<StartCones::Point> & c
                           std::to_string(std::lround(*correction)) + " m, so the finish moved"}};
 }
 
+void MissionCore::on_shutdown_closed(bool data, std::int64_t now_ns)
+{
+  circuit_closed_ = Reading{data, now_ns};
+  circuit_opened_ = circuit_opened_ || !data;
+}
+
+void MissionCore::on_brake_applied(bool data, std::int64_t now_ns)
+{
+  brake_applied_ = Reading{data, now_ns};
+}
+
 void MissionCore::on_heartbeat(std::int64_t now_ns)
 {
   const double now = static_cast<double>(now_ns) * 1e-9;
@@ -250,6 +261,71 @@ std::vector<Note> MissionCore::follow_autocross(const Pose & pose)
                           whole(std::abs(autocross_lap_.place().y)) + " m beside the start pose"}};
 }
 
+bool MissionCore::known(const std::optional<Reading> & reading, std::int64_t now_ns)
+{
+  // A clock that goes back makes the age negative, and the reading is then unknown.
+  return reading && now_ns >= reading->at_ns &&
+         static_cast<double>(now_ns - reading->at_ns) / 1e9 <= kVehicleGapS;
+}
+
+bool MissionCore::brake_on(std::int64_t now_ns) const
+{
+  return known(brake_applied_, now_ns) && brake_applied_->value;
+}
+
+bool MissionCore::circuit_open(std::int64_t now_ns) const
+{
+  return config_.require_shutdown_circuit &&
+         (circuit_opened_ || (known(circuit_closed_, now_ns) && !circuit_closed_->value));
+}
+
+std::string_view MissionCore::vehicle_wait(std::int64_t now_ns) const
+{
+  if (!config_.require_shutdown_circuit) {
+    return {};
+  }
+  if (circuit_open(now_ns)) {
+    return "the shutdown circuit to close";
+  }
+  if (!known(circuit_closed_, now_ns)) {
+    return "the state of the shutdown circuit";
+  }
+  if (!known(brake_applied_, now_ns)) {
+    return "the state of the brake";
+  }
+  // Not whether the brake is off now: the rules want a brake that holds the car
+  // in Ready (DO.1.1.1).
+  return brake_works_ ? "" : "a brake check: open the shutdown circuit for 1 s, then close it";
+}
+
+void MissionCore::check_brake(std::int64_t now_ns, std::vector<Note> & notes)
+{
+  // The stack opens the circuit itself in EMERGENCY and with hold_brake_.
+  if (!circuit_open(now_ns) && !hold_brake_ && state_ != State::EMERGENCY) {
+    brake_due_ns_.reset();
+    return;
+  }
+  if (!brake_due_ns_) {
+    brake_due_ns_ = now_ns;
+  }
+  // A brake that comes on later than this does not count for this opening.
+  const bool late = static_cast<double>(now_ns - *brake_due_ns_) / 1e9 >= kBrakeOnS;
+  if (brake_on(now_ns)) {
+    brake_works_ = brake_works_ || !late;
+  } else if (brake_works_ && late) {
+    brake_works_ = false;
+    notes.push_back({Note::Level::ERROR, "The shutdown circuit is open, but the brake is not on"});
+  }
+}
+
+void MissionCore::wait_for(std::string text, std::vector<Note> & notes)
+{
+  if (text != waiting_) {
+    notes.push_back({Note::Level::INFO, text});
+    waiting_ = std::move(text);
+  }
+}
+
 bool MissionCore::safety_settled(std::int64_t now_ns) const
 {
   if (!config_.require_safety_heartbeat) {
@@ -270,6 +346,9 @@ bool MissionCore::safety_lost(std::int64_t now_ns) const
 Tick MissionCore::tick(std::int64_t now_ns)
 {
   std::vector<Note> notes;
+  if (config_.require_shutdown_circuit) {
+    check_brake(now_ns, notes);
+  }
   switch (state_) {
     case State::OFF:
       tick_off(now_ns, notes);
@@ -284,9 +363,10 @@ Tick MissionCore::tick(std::int64_t now_ns)
       tick_emergency(notes);
       break;
     case State::FINISHED:
-      tick_finished(notes);
+      tick_finished(now_ns, notes);
       break;
   }
+  circuit_opened_ = false;
   return Tick{state_, complete_, hold_brake_, state_number(state_), std::move(notes)};
 }
 
@@ -297,17 +377,20 @@ void MissionCore::tick_off(std::int64_t now_ns, std::vector<Note> & notes)
   // safety_node, keeps sending it and trips READY again.
   emergency_received_ = false;
   if (!driven_mission()) {
-    if (!waiting_logged_) {
-      notes.push_back(
-        {Note::Level::INFO, (mission_.empty() ? "No mission is selected"
-                                              : "The " + mission_ + " mission commands no motion") +
-                              ": staying in OFF"});
-      waiting_logged_ = true;
-    }
+    wait_for(
+      (mission_.empty() ? "No mission is selected"
+                        : "The " + mission_ + " mission commands no motion") +
+        ": staying in OFF",
+      notes);
     return;
   }
   if (selected_ns_ && static_cast<double>(now_ns - *selected_ns_) / 1e9 < kPlannerChangeS) {
     path_available_ = false;
+  }
+  // First, because a person must act on it.
+  if (const auto wait = vehicle_wait(now_ns); !wait.empty()) {
+    wait_for("Waiting for " + std::string(wait), notes);
+    return;
   }
   if (!can_drive()) {
     return;
@@ -315,13 +398,10 @@ void MissionCore::tick_off(std::int64_t now_ns, std::vector<Note> & notes)
   if (!safety_settled(now_ns)) {
     // A sensor that never comes up keeps the car here, in OFF, rather than
     // arming safety and latching an emergency.
-    if (!waiting_logged_) {
-      notes.push_back({Note::Level::INFO, "Waiting for a steady safety heartbeat before READY"});
-      waiting_logged_ = true;
-    }
+    wait_for("Waiting for a steady safety heartbeat before READY", notes);
     return;
   }
-  waiting_logged_ = false;
+  waiting_.clear();
   // An e-stop on the same tick as a go wins and leaves that go unused.
   go_received_ = false;
   heartbeat_broken_ = false;
@@ -336,6 +416,18 @@ void MissionCore::tick_ready(std::int64_t now_ns, std::vector<Note> & notes)
     // Going via DRIVING would command one tick of motion first.
     emergency_received_ = false;
     transition(State::EMERGENCY, notes);
+    return;
+  }
+  if (circuit_open(now_ns)) {
+    // A person or a fault opened it. The brake is on (DO.1.1.1).
+    notes.push_back({Note::Level::INFO, "The shutdown circuit opened in READY"});
+    transition(State::EMERGENCY, notes);
+    return;
+  }
+  if (const auto wait = vehicle_wait(now_ns); !wait.empty()) {
+    // Like a lost heartbeat below: nobody has to reset a car that stands still.
+    notes.push_back({Note::Level::INFO, "READY ends, waiting for " + std::string(wait)});
+    transition(State::OFF, notes);
     return;
   }
   if (safety_lost(now_ns)) {
@@ -390,6 +482,21 @@ void MissionCore::tick_driving(std::int64_t now_ns, std::vector<Note> & notes)
     transition(State::EMERGENCY, notes);
     return;
   }
+  // Latched, so the car does not start again by itself when the circuit
+  // closes, for example with a phone that gets its signal back.
+  if (circuit_open(now_ns)) {
+    notes.push_back({Note::Level::ERROR, "The shutdown circuit opened in DRIVING"});
+    transition(State::EMERGENCY, notes);
+    return;
+  }
+  if (
+    config_.require_shutdown_circuit &&
+    !(known(circuit_closed_, now_ns) && known(brake_applied_, now_ns))) {
+    notes.push_back(
+      {Note::Level::ERROR, "No news of the shutdown circuit or the brake in DRIVING"});
+    transition(State::EMERGENCY, notes);
+    return;
+  }
   if (safety_lost(now_ns)) {
     // Latched like any other trip, so the car does not start again by itself
     // when safety_node comes back.
@@ -422,7 +529,8 @@ void MissionCore::tick_driving(std::int64_t now_ns, std::vector<Note> & notes)
     notes.push_back({Note::Level::INFO, "Standing still after the finish, emergency brake on"});
   }
   if (hold_brake_) {
-    if (current_speed_ >= kHeldMps) {
+    const bool brake_missing = config_.require_shutdown_circuit && !brake_on(now_ns);
+    if (current_speed_ >= kHeldMps || brake_missing) {
       held_since_ns_ = now_ns;
     } else if (since(held_since_ns_) >= kHeldS) {
       transition(State::FINISHED, notes);
@@ -440,13 +548,13 @@ void MissionCore::tick_driving(std::int64_t now_ns, std::vector<Note> & notes)
   }
 }
 
-void MissionCore::tick_finished(std::vector<Note> & notes)
+void MissionCore::tick_finished(std::int64_t now_ns, std::vector<Note> & notes)
 {
   // An emergency gives EMERGENCY, and a person's reset gives OFF (DO.1.1.1: a
   // remote stop in Finished gives Emergency, a released brake gives Off). A
-  // lost safety heartbeat changes nothing: the brake already holds the car,
-  // and the crew may switch the stack off.
-  if (emergency_received_) {
+  // lost safety heartbeat or a silent car changes nothing: the brake already
+  // holds the car, and the crew may switch the stack off.
+  if (emergency_received_ || circuit_open(now_ns)) {
     emergency_received_ = false;
     // The emergency wins, and it needs a reset that comes after it.
     reset_received_ = false;

@@ -6,7 +6,8 @@ Sim only, and only started when the launch sets fault:=<kind>. A topic
 fault works by relaying: the launch remaps the producer onto an input topic
 and this node republishes it, dropping, freezing or corrupting it once the
 fault starts. A process fault kills or pauses a node instead. A phone fault is
-done by the phone of the run (testing/tools/gate/phone_go.py). In each case
+done by the phone of the run (testing/tools/gate/phone_go.py), and remote_stop
+by the plant. In each case
 the node publishes one event on /lhr/sim/fault at the moment the fault
 starts (and another when a timed fault ends), which the analysis measures
 from.
@@ -37,12 +38,12 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.serialization import deserialize_message
 from rclpy.time import Time
 from sensor_msgs.msg import Imu, JointState, PointCloud2
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 
 
 @dataclass(frozen=True)
 class FaultKind:
-    """What one fault kind does and what should catch it: a safety check, or PHONE_ESTOP."""
+    """What one fault kind does and what catches it: a safety check, the phone or the mission."""
 
     expect: str
     # Topic faults: relay in -> out. The launch remaps the producer to `src`
@@ -126,6 +127,9 @@ FAULTS = {
     # phone catches both, not safety_node.
     'phone_stop': FaultKind('PHONE_ESTOP', needs=(('phone_estop', 'true'),)),
     'phone_lost': FaultKind('PHONE_ESTOP', needs=(('phone_estop', 'true'),)),
+    # The relay of the remote stop opens the shutdown circuit, and no node of the
+    # stack says so. Only mission_manager can see it (#649).
+    'remote_stop': FaultKind('SHUTDOWN_OPEN', needs=(('plant', 'fmu'), ('safety', 'true'))),
 }
 
 
@@ -249,6 +253,9 @@ class FaultInjector(Node):
             self.create_subscription(f.msg, f.src, self._relay_cb, 10,
                                      raw=f.msg is PointCloud2)
 
+        if self._kind == 'remote_stop':
+            self._relay_pub = self.create_publisher(Bool, '/lhr/sim/remote_stop', latched)
+
         self.create_timer(0.02, self._tick)
         self.get_logger().warning(
             f'Fault injector armed: {self._kind} (expect {f.expect}), '
@@ -289,6 +296,8 @@ class FaultInjector(Node):
         # Announce first: pkill blocks, and the scorer times from this event.
         self._event_pub.publish(String(data=f'{edge} {self._kind} {f.expect}'))
         self.get_logger().warning(f'Fault {edge}: {self._kind}')
+        if self._kind == 'remote_stop':
+            self._relay_pub.publish(Bool(data=edge == 'start'))
         if f.process is not None:
             if edge == 'start':
                 self._signal(f.sig)
