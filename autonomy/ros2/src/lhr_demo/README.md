@@ -225,7 +225,7 @@ to sit in. The car itself comes from `vehicle_viz`, which runs whether or
 not the lidar was on, except with `plant:=fmu`, where `vehicle_scene`
 draws the moving CAD parts instead.
 
-On the kinematic and BobSim plants, what the car looks like depends on
+On the kinematic plant, what the car looks like depends on
 `vehicle_mesh`, and it matters more
 for a bag than for a live run. The default, `true`, draws Orion's CAD as
 a `MESH_RESOURCE` marker, which names an asset the viewer **fetches**:
