@@ -680,6 +680,13 @@ fn repeated_field_span(config: &PacketConfig) -> usize {
         .unwrap_or(0)
 }
 
+// reads one bit of a little-endian bitfield, which may span several bytes
+fn bit_is_set(payload: &[u8], start_byte: usize, bit_index: u8) -> bool {
+    let byte = start_byte + usize::from(bit_index / 8);
+    let bit = bit_index % 8;
+    (payload[byte] >> bit) & 1 != 0
+}
+
 fn process_raw_data(
     data: &mut ArtemisSensorData,
     payload: &[u8],
@@ -693,7 +700,7 @@ fn process_raw_data(
         if signal.conv_type == "bitfield" {
             if let Some(mappings) = &signal.bitfield_encoding {
                 for m in mappings {
-                    let is_set = ((payload[signal.start_byte] >> m.bit_index) & 1) != 0;
+                    let is_set = bit_is_set(payload, signal.start_byte, m.bit_index);
                     generated_mapping::update_proto_bool_generated(data, &m.protobuf_field, is_set);
                 }
             }
@@ -805,6 +812,17 @@ fn ipc_server_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bitfield_reads_past_the_first_byte() {
+        // Bits 0 and 10 are set.
+        let payload = [0b0000_0001, 0b0000_0100, 0, 0];
+        assert!(bit_is_set(&payload, 0, 0));
+        assert!(bit_is_set(&payload, 0, 10));
+        // The old code read these two from the first byte.
+        assert!(!bit_is_set(&payload, 0, 2));
+        assert!(!bit_is_set(&payload, 0, 8));
+    }
 
     #[test]
     fn ppos_keeps_full_precision_through_the_frame() {
