@@ -9,10 +9,22 @@ course, seed, minutes = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
 end = time.monotonic() + 60 * minutes
 runs = trips = pauses = 0
 MGR = here.parent / 'install/lhr_teleop/lib/lhr_teleop/teleop_bridge_cpp'
+def orphan(out):
+    """Name each process that has a deleted port file open."""
+    for p in pathlib.Path('/proc').glob('[0-9]*'):
+        try:
+            gone = sorted(set(re.findall(r'fastrtps_port(\d+) \(deleted\)', (p / 'maps').read_text())))
+            if gone: out.append(f'ORPHAN {(p / "cmdline").read_text().split(chr(0))[1 if "python" in (p / "cmdline").read_text() else 0][-40:]} pid {p.name}: {" ".join(gone)}')
+        except OSError: pass
+
 while time.monotonic() < end:
-    for _ in range(seed):  # the files of a killed node, as the test before leaves them
-        p = subprocess.Popen([MGR], env={**os.environ, 'ROS_DOMAIN_ID': '227'}, stdout=-3, stderr=-3)
-        time.sleep(1.0); p.kill(); p.wait()
+    if seed:  # what a test that kills a node leaves: the port files of all of its nodes
+        env = {**os.environ, 'ROS_DOMAIN_ID': '227'}
+        ps = [subprocess.Popen([MGR], env=env, stdout=-3, stderr=-3) for _ in range(13)]
+        time.sleep(2.0); ps[-1].kill(); time.sleep(0.2)
+        for p in ps[:-1]: p.send_signal(signal.SIGINT)
+        for p in ps: p.wait()
+    left = len([f for f in os.listdir('/dev/shm') if re.fullmatch(r'fastrtps_port\d+', f)])
     d = pathlib.Path(tempfile.mkdtemp())
     os.environ.update(ROS_LOG_DIR=str(d / 'ros'), PUBLOG=str(d / 'pub'), SLEEPLOG=str(d / 'sleep'))
     w = T.Watch(d); live = []
@@ -24,6 +36,7 @@ while time.monotonic() < end:
             w.select({'supports': 'inspection'}.get(course, course))
             w.wait(lambda: w.state() == 'READY', 60)
             ready = time.monotonic() - t0
+            orphan(out)
             w.spin(5.5)
         except AssertionError as e:
             ready = -1; out.append('ASSERT ' + str(e).splitlines()[0])
@@ -55,8 +68,8 @@ while time.monotonic() < end:
     finally:
         w.close()
     runs += 1; trips += tripped
-    n = len(long_sleep); worst = max([float(x.split()[-1]) for x in out if x.strip().startswith('SLOW')] or [0])
-    print(f'start {runs}: ready {ready:.1f}{" TRIPPED" if tripped else ""}, checks {n}, slowest publish {worst:.3f}, {re.search("shm_clean.*", text)[0] if "shm_clean" in text else ""}', flush=True)
-    if tripped or worst > 0.09 or any(o.startswith('GAP') for o in out):
+    n = len(long_sleep); worst = max([float(x.split()[-1]) for x in out if False] or [0])
+    print(f'start {runs}: ready {ready:.1f}{" TRIPPED" if tripped else ""}, left {left}, checks {n}, orphans {sum(o.startswith('ORPHAN') for o in out)}, slowest publish {worst:.3f}, {re.search("shm_clean.*", text)[0] if "shm_clean" in text else ""}', flush=True)
+    if tripped or os.environ.get('ALL') or worst > 0.09 or any(o.startswith('GAP') for o in out):
         print('\n'.join('    ' + o for o in out), flush=True)
 print(f'TOTAL {course} seed {seed}: {trips} of {runs} starts tripped')

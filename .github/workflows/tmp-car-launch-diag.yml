@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     container:
       image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:28f4cd90bce771e884e0f83345d355ceb4a519d56bf288e8ec6bda8976da0d60
       credentials:
@@ -29,14 +29,14 @@ jobs:
       - name: Build
         run: |
           source /opt/ros/jazzy/setup.bash
-          colcon build --cmake-args -DBUILD_TESTING=OFF
+          colcon build
           gcc -shared -fPIC -o diag/shim.so diag/shim.c -ldl
       - name: Probe
         run: |
           source /opt/ros/jazzy/setup.bash
-          source install/setup.bash
-          cd src/lhr_jetson
-          for i in 1 2 3; do
-            LD_PRELOAD=$GITHUB_WORKSPACE/autonomy/ros2/diag/shim.so PYTHONPATH=$GITHUB_WORKSPACE/autonomy/ros2/diag:$PYTHONPATH \
-              python3 -m pytest -s -p diag_plugin --tb=line test/test_car_base.py test/test_car_launch.py | cut -c1-400 || true
-          done
+          export SHIM=$GITHUB_WORKSPACE/autonomy/ros2/diag/shim.so
+          export PYTHONPATH=$GITHUB_WORKSPACE/autonomy/ros2/diag:$PYTHONPATH PYTEST_ADDOPTS="-p diag_plugin"
+          colcon test --ctest-args -LE clang_tidy --return-code-on-test-failure --event-handlers console_cohesion+ > /tmp/test.log 2>&1 || true
+          grep -E "^FAILED|Starting >>>|Finished <<<" /tmp/test.log | cut -c1-300
+          sed -n '/_ test_.*\(car\|mission\|inspection\|teleop\)/,$p' /tmp/test.log | cut -c1-260 | head -150
+          cat /tmp/diag.txt | cut -c1-400
