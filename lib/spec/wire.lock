@@ -252,6 +252,7 @@ Enum:EventMode.ACCELERATION 1 enum
 Enum:EventMode.SKIDPAD 2 enum
 Enum:EventMode.AUTOCROSS 3 enum
 Enum:EventMode.ENDURANCE 4 enum
+Enum:EventMode.MOTOR_SPIN 5 enum
 
 [Enum:HvcState]
 Enum:HvcState.NOT_ENERGIZED 0 enum
