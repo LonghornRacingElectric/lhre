@@ -303,6 +303,13 @@ newest commit of `main`, which can be a later one. To add a site, add the
 name of its Cloudflare check to `SITES`, and a case to
 `cloudflare_deploy_test.py`.
 
+## `pr_conflicts.py`: keep the `merge-conflict` label true
+
+[`pr-conflicts.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/pr-conflicts.yml)
+runs this script. After a push to `main` it looks at each open PR. After a
+push to a PR that has the label, it looks at that PR only. If GitHub has no
+answer after 50 seconds, the label stays as it is until the next run.
+
 ## `failed_tests_summary.sh`
 
 Run by the Bazel job when a step fails: reads the test step's console log
