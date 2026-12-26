@@ -261,22 +261,21 @@ std::vector<Note> MissionCore::follow_autocross(const Pose & pose)
                           whole(std::abs(autocross_lap_.place().y)) + " m beside the start pose"}};
 }
 
-bool MissionCore::known(const std::optional<Reading> & reading, std::int64_t now_ns)
+std::optional<bool> MissionCore::latest(const std::optional<Reading> & reading, std::int64_t now_ns)
 {
   // A clock that goes back makes the age negative, and the reading is then unknown.
-  return reading && now_ns >= reading->at_ns &&
-         static_cast<double>(now_ns - reading->at_ns) / 1e9 <= kVehicleGapS;
-}
-
-bool MissionCore::brake_on(std::int64_t now_ns) const
-{
-  return known(brake_applied_, now_ns) && brake_applied_->value;
+  if (
+    !reading || now_ns < reading->at_ns ||
+    static_cast<double>(now_ns - reading->at_ns) / 1e9 > kVehicleGapS) {
+    return std::nullopt;
+  }
+  return reading->value;
 }
 
 bool MissionCore::circuit_open(std::int64_t now_ns) const
 {
   return config_.require_shutdown_circuit &&
-         (circuit_opened_ || (known(circuit_closed_, now_ns) && !circuit_closed_->value));
+         (circuit_opened_ || latest(circuit_closed_, now_ns) == false);
 }
 
 std::string_view MissionCore::vehicle_wait(std::int64_t now_ns) const
@@ -287,10 +286,10 @@ std::string_view MissionCore::vehicle_wait(std::int64_t now_ns) const
   if (circuit_open(now_ns)) {
     return "the shutdown circuit to close";
   }
-  if (!known(circuit_closed_, now_ns)) {
+  if (!latest(circuit_closed_, now_ns)) {
     return "the state of the shutdown circuit";
   }
-  if (!known(brake_applied_, now_ns)) {
+  if (!latest(brake_applied_, now_ns)) {
     return "the state of the brake";
   }
   // Not whether the brake is off now: the rules want a brake that holds the car
@@ -310,8 +309,13 @@ void MissionCore::check_brake(std::int64_t now_ns, std::vector<Note> & notes)
   }
   // A brake that comes on later than this does not count for this opening.
   const bool late = static_cast<double>(now_ns - *brake_due_ns_) / 1e9 >= kBrakeOnS;
-  if (brake_on(now_ns)) {
+  if (latest(brake_applied_, now_ns) == true) {
     brake_works_ = brake_works_ || !late;
+    if (brake_works_) {
+      // The circuit and the brake arrive in two messages. When the circuit closes, the
+      // brake can be off at a tick that still counts the circuit as open.
+      brake_due_ns_ = now_ns;
+    }
   } else if (brake_works_ && late) {
     brake_works_ = false;
     notes.push_back({Note::Level::ERROR, "The shutdown circuit is open, but the brake is not on"});
@@ -491,7 +495,7 @@ void MissionCore::tick_driving(std::int64_t now_ns, std::vector<Note> & notes)
   }
   if (
     config_.require_shutdown_circuit &&
-    !(known(circuit_closed_, now_ns) && known(brake_applied_, now_ns))) {
+    !(latest(circuit_closed_, now_ns) && latest(brake_applied_, now_ns))) {
     notes.push_back(
       {Note::Level::ERROR, "No news of the shutdown circuit or the brake in DRIVING"});
     transition(State::EMERGENCY, notes);
@@ -529,7 +533,8 @@ void MissionCore::tick_driving(std::int64_t now_ns, std::vector<Note> & notes)
     notes.push_back({Note::Level::INFO, "Standing still after the finish, emergency brake on"});
   }
   if (hold_brake_) {
-    const bool brake_missing = config_.require_shutdown_circuit && !brake_on(now_ns);
+    const bool brake_missing =
+      config_.require_shutdown_circuit && latest(brake_applied_, now_ns) != true;
     if (current_speed_ >= kHeldMps || brake_missing) {
       held_since_ns_ = now_ns;
     } else if (since(held_since_ns_) >= kHeldS) {

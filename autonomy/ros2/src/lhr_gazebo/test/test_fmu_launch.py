@@ -293,7 +293,7 @@ def test_fmu_fault_routing_preserves_truth_and_rendered_sensor_stream(
         assert 'joint_cmd_adapter' not in nodes
     elif fault.startswith('odom_'):
         assert remaps('ekf_node' if estimator == 'ekf' else 'sim_fmu')[kind.dst] == kind.src
-    elif fault.startswith('phone_'):
+    elif fault.startswith('phone_') or fault == 'remote_stop':
         assert (kind.src, kind.dst) == (None, None)  # nothing to reroute
     else:
         lidar = 'lidar_sim' if lidar_source == 'mid360' else 'ros_gz_bridge'

@@ -162,6 +162,27 @@ TEST_F(ShutdownCircuit, ABrakeThatComesOnLateFailsTheCheckUntilTheNextOpening)
   power_on();
 }
 
+TEST_F(ShutdownCircuit, ABrakeThatReleasesWhenTheCircuitClosesPassesTheCheck)
+{
+  closed = false;
+  ASSERT_EQ(steps(20), State::OFF);
+  // The circuit closes and the brake releases between two ticks. The next tick still
+  // counts the circuit as open.
+  report();
+  closed = true;
+  EXPECT_EQ(step(), State::OFF);
+  EXPECT_EQ(step(), State::READY);
+  // The message of the brake can also come first, a tick before that of the circuit.
+  core.on_shutdown_closed(false, now);
+  ASSERT_EQ(step(), State::EMERGENCY);
+  closed = false;
+  steps(20);
+  brake = false;
+  step();
+  EXPECT_TRUE(core.brake_works());
+  EXPECT_FALSE(logged("the brake is not on"));
+}
+
 TEST_F(ShutdownCircuit, ABrakeThatHoldsTheCarInReadyIsAllowed)
 {
   // DO.1.1.1 and DO.2.3.1.b.

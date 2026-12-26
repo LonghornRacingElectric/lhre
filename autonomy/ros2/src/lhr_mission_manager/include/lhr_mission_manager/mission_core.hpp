@@ -260,9 +260,8 @@ private:
     bool value = false;
     std::int64_t at_ns = 0;
   };
-  // Whether the car reported this in the last kVehicleGapS.
-  static bool known(const std::optional<Reading> & reading, std::int64_t now_ns);
-  bool brake_on(std::int64_t now_ns) const;
+  // What the car reported in the last kVehicleGapS, or nothing.
+  static std::optional<bool> latest(const std::optional<Reading> & reading, std::int64_t now_ns);
 
   bool heartbeat_alive(double now) const;
   // Whether the car says that its shutdown circuit is open, or was since the last tick.
