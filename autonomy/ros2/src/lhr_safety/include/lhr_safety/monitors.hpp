@@ -191,8 +191,8 @@ public:
   // the detector built the map, which fusion keeps when it relays it, so only a
   // new map advances it: fusion's timer republishing the same map does not.
   void on_cone_map(double now, std::optional<double> stamp);
-  // speed counts only in a mission with a speed cap. There, one that is not finite
-  // is too fast.
+  // Both values must be finite. The size of speed counts only in a mission with a
+  // speed cap.
   void on_command(double now, double steering_angle, double speed = 0.0);
   // The selected mission. It counts only while the car is not armed, so a message in
   // a run cannot switch checks off. In "teleop" a person drives, and in "inspection"

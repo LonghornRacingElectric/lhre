@@ -501,13 +501,31 @@ TEST(SafetyMonitor, AStepOfTheStampClockRanksAboveEveryOtherFault)
 
 TEST(SafetyMonitor, NonFiniteCommandIsAFault)
 {
-  SafetyMonitor m(kCfg, 0.0);
-  drive(m, 0.0, 1.0);
-  m.on_command(1.02, kNan);
-  m.on_command(1.04, 0.0);
-  EXPECT_EQ(m.check(1.05), Fault::CMD_INVALID);
-  healthy(m, 1.1);
-  EXPECT_EQ(m.check(1.1), Fault::NONE);
+  // {steering angle, speed}. A good command after the bad one does not hide it.
+  const std::vector<std::pair<double, double>> bad = {
+    {kNan, 0.0}, {kInf, 0.0}, {-kInf, 0.0}, {0.0, kNan}, {0.0, kInf}, {0.0, -kInf}, {kNan, kNan}};
+  for (const auto & [steering, speed] : bad) {
+    SCOPED_TRACE(testing::Message() << steering << " rad, " << speed << " m/s");
+    SafetyMonitor m(kCfg, 0.0);
+    drive(m, 0.0, 1.0);
+    m.on_command(1.02, steering, speed);
+    m.on_command(1.04, 0.0, 5.0);
+    EXPECT_EQ(m.check(1.05), Fault::CMD_INVALID);
+    healthy(m, 1.1);
+    EXPECT_EQ(m.check(1.1), Fault::NONE);
+  }
+}
+
+TEST(SafetyMonitor, AFiniteSpeedCommandOfAnySizeIsValid)
+{
+  // The controller limits the speed. Only teleop and inspection have a cap here.
+  for (const double speed : {0.0, -1.0, 15.0, 1e6}) {
+    SCOPED_TRACE(speed);
+    SafetyMonitor m(kCfg, 0.0);
+    drive(m, 0.0, 1.0);
+    m.on_command(1.02, 0.0, speed);
+    EXPECT_EQ(m.check(1.05), Fault::NONE);
+  }
 }
 
 TEST(SafetyMonitor, FaultCodesAreStable)
