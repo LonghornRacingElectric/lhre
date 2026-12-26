@@ -18,13 +18,13 @@ import yaml
 from scipy.constants import g as G, inch as IN_TO_M, lb as LB_TO_KG
 from scipy.optimize import brentq, least_squares, minimize_scalar
 
-from app.tire_eval import _mf52_fx_pure, _mf52_fy_pure
-from common.vehicle_io import load_yaml, parse_tir, repo_root, tire_templates_root
-from engines.kinpy.kinematics import CornerKinematics
-from simulations.envelope.vehicle_yaml import project_vehicle_yaml
-from simulations.lap.core.qss import GGVMap, solve_qss_lap
-from simulations.lap.core.racing_line import optimize_racing_line
-from simulations.lap.core.track import RacingLine, TrackCorridor
+from app.server.tire_eval import _mf52_fx_pure, _mf52_fy_pure
+from bobsim.analyses.envelope.vehicle_yaml import project_vehicle_yaml
+from bobsim.analyses.lap.core.qss import GGVMap, solve_qss_lap
+from bobsim.analyses.lap.core.racing_line import optimize_racing_line
+from bobsim.analyses.lap.core.track import RacingLine, TrackCorridor
+from bobsim.vehicle.vehicle_io import load_yaml, parse_tir, repo_root, tire_templates_root
+from bobsim.vehicle.wishbone import CornerGeometry
 from tools.parallel import map_cases
 
 CHECKS = (
@@ -87,7 +87,7 @@ def load_inputs(path, vehicle, quick=False):
     method["report_rack_mm"] = tuple(sorted({*method["report_rack_mm"], rack_travel_mm}))
     return Inputs(
         **sweep, **value(study["policy"]), **value(study["rules"]), **method,
-        question=study["question"], lap_config=study["lap_config"], design=front["name"],
+        question=study["question"], lap=value(study["lap"]), design=front["name"],
         front_m={k: [c / 1000.0 for c in v] for k, v in value(front["hardpoints_mm"]).items()},
         rack_pickup_m=[c / 1000.0 for c in value(front["rack_pickup_mm"])],
         rack_travel_mm=rack_travel_mm,
@@ -188,25 +188,29 @@ def with_front(vehicle, inputs, tie_o_dy_m=0.0, tie_o_dx_m=0.0, rack_dy_m=0.0, r
     return base
 
 
+def toe_deg(points):
+    forward = points.tire_front - points.wheel_center
+    return math.degrees(math.atan2(forward[1], forward[0]))
+
+
 def steer_table(vehicle, rack_mm):
-    corner = CornerKinematics.from_vehicle(vehicle, "front")
+    corner = CornerGeometry.from_vehicle(vehicle, "front")
     toe = {}
     for sign in (1.0, -1.0):
         guess = np.zeros(3)
         for rack in rack_mm:
             try:
-                x, points, residual = corner.solve_jounce(0.0, guess, rack_displacement_m=sign * rack / 1000.0)
+                x, points, _ = corner.solve_jounce(0.0, guess, rack_displacement_m=sign * rack / 1000.0)
             except ValueError:
                 break
-            toe[sign * rack] = math.radians(corner.curve_values(points, x, residual)["toe_deg"])
+            toe[sign * rack] = math.radians(toe_deg(points))
             guess = x
     rows = [(r, toe[r], -toe[-r]) for r in rack_mm if r in toe and -r in toe]
     return np.array(rows), corner
 
 
 def bump_toe_deg(corner, jounce_mm):
-    x, points, residual = corner.solve_jounce(jounce_mm / 1000.0, np.zeros(3))
-    return corner.curve_values(points, x, residual)["toe_deg"]
+    return toe_deg(corner.solve_jounce(jounce_mm / 1000.0, np.zeros(3))[1])
 
 
 def ackermann_pct(inner, outer, track, wheelbase):
@@ -434,7 +438,7 @@ def build_cases(inputs, ggv, tir, curves, outer_max, biases, orion, steer_target
                 "kind": "mass", "car": car, "curves": mass_curves, "outer_max": outer_max, "radius": radius,
                 "lon": None, "labels": {"variant": name, "radius_m": radius},
             })
-    cases.append({"kind": "track", "lap_config": inputs.lap_config})
+    cases.append({"kind": "track", "lap": inputs.lap})
     for target, target_deg in steer_targets.items():
         cases.append({
             "kind": "fix", "vehicle": orion, "target_deg": target_deg, "target_pct": target,
@@ -455,7 +459,7 @@ def solve_case(case):
     if case["kind"] in ("braking", "toe", "mass"):
         return solve_braking_case(case)
     if case["kind"] == "track":
-        return minimum_curvature_line(case["lap_config"])
+        return minimum_curvature_line(case["lap"])
     if case["kind"] == "map":
         return solve_map_case(case)
     if case["kind"] == "qss":
@@ -530,18 +534,17 @@ def solve_braking_case(case):
     return rows
 
 
-def minimum_curvature_line(lap_config):
-    config = load_yaml(repo_root() / lap_config)["track"]
-    corridor = TrackCorridor.from_csv(repo_root() / config["boundary_csv"])
+def minimum_curvature_line(lap):
+    corridor = TrackCorridor.from_csv(repo_root() / lap["boundary_csv"])
     ay = np.linspace(0.0, 15.0, 16)
     ax = np.sqrt(np.maximum(15.0**2 - ay**2, 0.0))
     ggv = GGVMap.from_arrays((5.0, 40.0), ay, np.vstack([ax, ax]), np.vstack([-ax, -ax]))
     result = optimize_racing_line(
-        corridor, ggv, mode="minimum_curvature", vehicle_width_m=config["vehicle_width_m"],
-        safety_margin_m=config["safety_margin_m"], sample_step_m=config["sample_step_m"],
+        corridor, ggv, mode="minimum_curvature", vehicle_width_m=lap["vehicle_width_m"],
+        safety_margin_m=lap["safety_margin_m"], sample_step_m=lap["sample_step_m"],
     )
     return {
-        "track": config["boundary_csv"], "curvature": result.line.curvature_per_m,
+        "track": lap["boundary_csv"], "curvature": result.line.curvature_per_m,
         "segment": result.line.segment_length_m, "length_m": float(result.line.track_length_m), "line": result.line,
     }
 
@@ -612,7 +615,7 @@ def arm_offset_mm(vehicle):
 
 
 def lock_geometry(vehicle, rack_mm, bump_mm):
-    corner = CornerKinematics.from_vehicle(vehicle, "front")
+    corner = CornerGeometry.from_vehicle(vehicle, "front")
     guess = np.zeros(3)
     for rack in np.append(np.arange(0.0, rack_mm, 0.5), rack_mm):
         x, points, _ = corner.solve_jounce(0.0, guess, rack_displacement_m=rack / 1000.0)
@@ -625,8 +628,7 @@ def lock_geometry(vehicle, rack_mm, bump_mm):
     angle = math.degrees(math.acos(np.clip(np.dot(arm, rod) / (np.linalg.norm(arm) * np.linalg.norm(rod)), -1.0, 1.0)))
     toe = {}
     for jounce in (-bump_mm, 0.0, bump_mm):
-        xj, pj, rj = corner.solve_jounce(jounce / 1000.0, guess, rack_displacement_m=rack_mm / 1000.0)
-        toe[jounce] = corner.curve_values(pj, xj, rj)["toe_deg"]
+        toe[jounce] = toe_deg(corner.solve_jounce(jounce / 1000.0, guess, rack_displacement_m=rack_mm / 1000.0)[1])
     return {
         "arm_to_tie_rod_angle_deg": round(angle, 1),
         "toggle_margin_deg": round(min(angle, 180.0 - angle), 1),
@@ -1466,7 +1468,7 @@ def main():
         "all": robust_region(design_rows, inputs.robust_tol_pct),
         "beyond_3p5": robust_region([r for r in design_rows if r["radius_m"] > inputs.radii_m[0]], inputs.robust_tol_pct),
     }
-    power_w = float(load_yaml(repo_root() / inputs.lap_config)["event"]["drive_power_limit_w"])
+    power_w = float(inputs.lap["drive_power_limit_w"])
 
     def lap_limits(car, bias):
         return {"brake_g": braking_limit_g(car, bias)["limit_g"], "drive_g": exit_accel_g(car, ggv.max_drive_force),

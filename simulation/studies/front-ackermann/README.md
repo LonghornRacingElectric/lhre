@@ -13,9 +13,8 @@ the lock again on the new front.
 The study did not run again on Front V43 or on a newer BobSim, which changed
 the corner solver and other modules that it uses
 ([the changes](../../docs/bobsim.md#what-changed-in-bobsim-from-4da577a-to-fe03bab)).
-`run.py` stops on the current BobSim pin, because the lap config no longer has
-`vehicle_width_m` (it was 1.35 m). BobSim now calculates the width in
-`racing_line_sim.vehicle_width_m()`.
+`run.py` works on BobSim `c3af773`. Its lap inputs are now in `study.yml`, with
+the values of this run, because BobSim removed one of them.
 
 ## Why
 
