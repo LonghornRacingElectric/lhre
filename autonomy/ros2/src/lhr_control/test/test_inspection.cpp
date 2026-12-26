@@ -68,14 +68,15 @@ TEST_F(Inspection, TurnsTheWheelsAndTheSteeringSlowlyAfterTheHold)
     }
     ASSERT_LE(command.speed - last_speed, 0.05 + 1e-9) << t;
     ASSERT_GE(command.speed, last_speed) << t;
-    // Slower than half the slowest rate that a person drives with in teleop.
+    // At most 0.25 rad/s, which is half of the limit for a person in teleop.
     ASSERT_LE(std::abs(command.steering_angle - last_angle), 0.25 * 0.05) << t;
     ASSERT_FALSE(command.target);
     last_speed = command.speed;
     last_angle = command.steering_angle;
     angles.push_back(command.steering_angle);
   }
-  EXPECT_EQ(last_speed, kInspectionMps);
+  // safety_node trips above 1.0 m/s.
+  EXPECT_EQ(last_speed, 1.0);
   const auto [low, high] = std::ranges::minmax(angles);
   EXPECT_NEAR(high, kInspectionSteerRad, 1e-3);
   EXPECT_NEAR(low, -kInspectionSteerRad, 1e-3);
