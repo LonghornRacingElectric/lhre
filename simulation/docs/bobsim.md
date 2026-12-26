@@ -254,15 +254,12 @@ BobLib work. Until it exists, keep `legacy`.
 ## The Lite tier
 
 BobSim `f8a35b7` (#228) replaced the DynPy lap, GGV and YMD models with
-BobLib's compact vehicle. Three things to know:
+BobLib's compact vehicle. Two things to know:
 
 - **Our car stops it.** The Lite vehicle needs
   `native.halfshaft_inertia_kg_m2`, and our `vehicle.yml` does not have it.
   BobSim's own car uses 0.02 kg m^2, with no source. Add a value to our car
   only with a named source.
-- **The build stops in our image.** At this pin, the Lite build needs
-  SUNDIALS 7 and looks for OpenModelica's runtime in a folder that Ubuntu
-  does not use. The fix is in BobSim and BobLib.
 - **The numbers change.** It is another model, so a GGV or a lap from DynPy
   does not compare with one from Lite. Name the BobSim commit with each
   result.
@@ -291,6 +288,27 @@ it names the folder and says how to recover.
 `make init` gets the new submodules and builds the image again. The image
 tag does not change with the pin, so an old image stays in use until you
 build again.
+
+### BobSim `00cddf3` and BobLib `b4a4621`
+
+This PR moves the pin from `c3af773` to `00cddf3`
+([BobSim #224](https://github.com/BobDyn/BobSim/pull/224)). BobLib moves
+from `7870671` to `b4a4621`. These commits can change a result for our car:
+
+| Commit | Class | Effect |
+| ------ | ----- | ------ |
+| BobLib #134 | Model input | The road contact uses `tire.vertical_stiffness_n_per_m` and `tire.vertical_damping_n_s_per_m`. Before, it used 100,000 N/m and 750 N s/m for every car. Our car has 98,947 N/m and 115.844 N s/m, so the tires deflect about 1% more and damp roll and heave less. |
+| BobLib #127 | Physics | The aero load acts at the design position of the aero reference. Before, it sat 41 mm to one side on our car. The default start pose has loaded tires. |
+| BobLib #125 | Numerics | The FMU applies input derivatives inside each CVODE call. An importer that sets none gets bit-identical results. |
+| BobLib #129 | Numerics | Every exported FMU starts its solver again at a jump of a held input. An input that triggers an event keeps its state reset. |
+| BobLib #128, #130, #132, #133 | Numerics | Faster corner kinematics and event checks for the FMUs, and the Lite FMU. The assembled vehicle keeps its equations. |
+| BobLib #122 | Model check | A push/pullrod or drop link that can no longer reach its bellcrank or bar arm stops the run with a named assertion. In the FMU the step returns `fmi2Error`. |
+| BobSim #224 | Numerics | The GGV retry solves two boundary points that it lost before. It does not change a point that solved. |
+
+BobLib #115 lets a gearbox change the drive ratio. Our car has a fixed ratio,
+so no number moves. BobSim #233 and BobLib #143 let the Lite build run in our
+image, which now has SUNDIALS 7. Run `make build` to get it. The other
+commits move files, tests and docs.
 
 ### BobSim `c3af773`
 

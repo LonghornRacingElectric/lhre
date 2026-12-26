@@ -147,7 +147,7 @@ clean:
 check-vehicle:
 	$(RUN) sim python tools/bundle.py check $(if $(BUNDLE),--bundle $(BUNDLE)) $(if $(VEHICLE),--vehicle $(VEHICLE)) $(if $(BASE),--base $(BASE))
 
-FMU_BOBLIB_SHA := 7870671fe919b0bb3cf78dcbe6d8568400e3c713
+FMU_BOBLIB_SHA := b4a46214de0266fefe4bc9b424796dd090ceb6be
 FMU_SOURCE := out/fmu/boblib-source
 
 .PHONY: fmu-source fmu
