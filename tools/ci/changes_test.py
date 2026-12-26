@@ -16,7 +16,7 @@ except ImportError:  # python3 -m unittest from the repo root, without Bazel
     Runfiles = None
 
 VIEWER = "apps/telemetry/analysis/database/viewer_tool/"
-ALL_AREAS = {"bazel", "sim", "runner", "car", "autonomy", "ios", "bevo", "docs", "telemetry", "viewer"}
+ALL_AREAS = {"bazel", "sim", "runner", "car", "autonomy", "ios", "bevo", "docs", "telemetry", "viewer", "kafka_plugin", "logsync", "website"}
 # Triggers whose Changes run passes --everything, so they skip no job.
 EVERYTHING_EVENTS = {"schedule", "workflow_dispatch"}
 
@@ -205,6 +205,18 @@ class AreasTest(unittest.TestCase):
 
     def test_job_runner(self):
         self.assertEqual(on(["apps/job_runner/server.mjs"]), {"bazel", "runner"})
+
+    def test_kafka_plugin_and_logsync_run_their_own_jobs(self):
+        for path, area in (
+            ("apps/telemetry/stack/ingest/grafana-kafka-datasource/package-lock.json", "kafka_plugin"),
+            ("apps/telemetry/stack/logsync/requirements.txt", "logsync"),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(on([path]), {"bazel", "telemetry", "viewer", area})
+
+    def test_website_runs_only_its_own_job(self):
+        # No colcon package reads the website.
+        self.assertEqual(on(["autonomy/website/package-lock.json"]), {"website"})
 
     def test_workflow_and_classifier_run_everything(self):
         for path in (".github/workflows/ci.yml", "tools/ci/changes.py"):

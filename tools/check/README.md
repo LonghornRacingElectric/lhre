@@ -49,6 +49,7 @@ failures. It exits 1 if a check failed. On Windows, run it from Git Bash.
 | Default, `--all` | `bazel run //tools/format:check` and `bazel test //...` | `Format`, `Bazel` |
 | Default, `--all` | `mkdocs build --strict` and the nav hook test | `Docs` |
 | Default, `--all` | `node --test` on the HIL dashboard | `HIL dashboard` |
+| Default, `--all` | `logsync_test.py`, which starts the logsync server and calls it | `logsync` |
 | Default, `--all` | `make -C simulation test` (smoke, then unit), if Docker runs and `simulation/bobsim` is checked out | `Simulation fast checks` |
 
 `--fast` takes a few seconds once `uv` has installed the lint tools. The
