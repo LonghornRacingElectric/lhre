@@ -230,7 +230,7 @@ drop does not stop it, and write `OUT` under `/home/ubuntu/autonomy/ros2/data`
 (the read-only `/opt/lhr` mount keeps the rest of the checkout as tested).
 Use a full clone for `$checkout`, or clone BobSim standalone into
 `simulation/bobsim`: a submodule in a Git worktree keeps its Git directory
-outside the mount, and the FMU loader then cannot read the BobSim commit.
+outside the mount, and the FMU loader then cannot read the BobLib commit.
 How to split the matrix so each run keeps its unsharded arguments, and how
 to score the shards as one campaign, is in the
 [Sim v2 gate](../../testing/tools/gate/README.md#the-sim-v2-gate).

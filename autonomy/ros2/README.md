@@ -233,7 +233,8 @@ vehicle numbers through ([its README](src/lhr_vehicle/README.md#c)).
 
 CI runs the same build and test (the `Autonomy (colcon)` job in
 [`.github/workflows/ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml))
-for every PR that touches `autonomy/`, `vehicle/` or the BobSim pin. It is
+for every PR that touches `autonomy/`, `vehicle/`, the BobSim pin or
+`simulation/tools/fmu_model.py`. It is
 part of the required `All checks passed` check. Dependencies come from each
 package's `package.xml` through `rosdep`, so declare new ones there. Gazebo
 (`ros_gz_*`) is skipped in CI since nothing there launches a simulator.

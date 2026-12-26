@@ -5,11 +5,12 @@ import json
 import math
 from pathlib import Path
 import shutil
-import subprocess
 from typing import NamedTuple
+from xml.etree import ElementTree
+import zipfile
 
 from lhr_sim_fmu.brakes import brake_parameters, equivalent_mass_kg, FmuBrakes
-from lhr_sim_fmu.car import dependency_paths, rack_table, read_car
+from lhr_sim_fmu.car import current_build, dependency_paths, rack_table, read_car
 from lhr_sim_fmu.sensors import imu_mount_m
 
 INPUTS = ('steeringAngleCommand', 'acceleratorPedalCommand', 'brakePedalCommand')
@@ -29,6 +30,12 @@ VISUAL = {
     **{f'wheelSpinAngle{corner}': 'rad' for corner in ('FL', 'FR', 'RL', 'RR')},
     **{f'springLength{corner}': 'm' for corner in ('FL', 'FR', 'RL', 'RR')},
 }
+# What the FMU is built from: the names in provenance.json, and in an error.
+BUILD_INPUTS = {
+    'boblib_sha': 'BobLib commit',
+    'model_sha256': 'wrapper (simulation/tools/fmu_model.py)',
+    'record_sha256': 'car (vehicle.yml, tires, dampers or how BobSim reads them)',
+}
 
 
 class SensorState(NamedTuple):
@@ -38,33 +45,23 @@ class SensorState(NamedTuple):
 
 
 def load_provenance(path, vehicle_file, bobsim_root):
-    """Refuse an artifact whose bytes or canonical vehicle identity changed."""
+    """Refuse an artifact with other bytes, or one that this checkout would build differently."""
     path = Path(path)
     manifest = json.loads(path.with_name('provenance.json').read_text())
     if manifest.get('schema') != 'lhre.fmu.v1':
         raise ValueError('Unsupported FMU provenance schema; rebuild with make -C simulation fmu')
-    for source, expected in ((path, manifest['fmu_sha256']),
-                             (vehicle_file, manifest['vehicle_sha256'])):
-        if hashlib.sha256(Path(source).read_bytes()).hexdigest() != expected:
-            raise ValueError(f'Stale or modified FMU input: {source}; rebuild the FMU')
-    for relative, expected in manifest['tires'].items():
-        tire = (vehicle_file.parent/relative).resolve()
-        if not tire.is_relative_to(vehicle_file.parent.resolve()):
-            raise ValueError('Tire provenance escapes the canonical vehicle directory')
-        if hashlib.sha256(tire.read_bytes()).hexdigest() != expected:
-            raise ValueError(f'Stale FMU tire: {tire}; rebuild the FMU')
-    try:
-        sha = subprocess.check_output(
-            ['git', '-c', f'safe.directory={Path(bobsim_root).resolve()}',
-             '-C', str(bobsim_root), 'rev-parse', 'HEAD'],
-            text=True, stderr=subprocess.PIPE).strip()
-    except (OSError, subprocess.CalledProcessError) as exc:
-        detail = (getattr(exc, 'stderr', None) or str(exc)).strip()
-        raise ValueError(
-            f'Cannot read BobSim calibration commit at {bobsim_root}: {detail}; '
-            'use an initialized Git checkout and check BOBSIM_ROOT') from exc
-    if sha != manifest['bobsim_sha']:
-        raise ValueError('BobSim calibration differs from the FMU build; rebuild the FMU')
+    if hashlib.sha256(path.read_bytes()).hexdigest() != manifest['fmu_sha256']:
+        raise ValueError(f'{path} is not the FMU that provenance.json names; rebuild the FMU')
+    inputs, openmodelica = current_build(bobsim_root, vehicle_file)
+    changed = [BUILD_INPUTS[key] for key in inputs if manifest.get(key) != inputs[key]]
+    if changed:
+        raise ValueError(f'The FMU was built from another {" and another ".join(changed)}. '
+                         'Rebuild it with make -C simulation fmu')
+    with zipfile.ZipFile(path) as fmu:
+        tool = ElementTree.fromstring(fmu.read('modelDescription.xml')).get('generationTool', '')
+    if not tool.endswith(openmodelica):
+        raise ValueError(f'The FMU is from {tool or "an unknown tool"}, not {openmodelica}. '
+                         'Rebuild it with make -C simulation build fmu')
     return manifest
 
 
