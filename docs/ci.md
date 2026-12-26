@@ -13,6 +13,14 @@ and it gates no merge. A PR moves the digest that `ci.yml` pins
 ([tools/ci/autonomy_image](../tools/ci/autonomy_image/README.md),
 [ADR-039](architecture/039-autonomy-ci-image.md)).
 
+## Ready-made Lite FMU
+
+`ready-lite-fmu.yml` builds the Lite FMU of our car for Intel and ARM Linux
+when a build input changes on `main`. It gates no merge. It adds the files to
+the `lite-fmu` release, but only after a person makes that release. A PR run
+builds and checks the FMU and shares nothing
+([how it works](../simulation/docs/fmu.md#ready-made-lite-fmu)).
+
 ## Deployment releases
 
 Publication requires an explicit **Run workflow → publish** selection. After

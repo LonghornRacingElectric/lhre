@@ -46,6 +46,10 @@ class SensorState(NamedTuple):
 def load_provenance(path, vehicle_file, bobsim_root):
     """Refuse an artifact if its bytes, the car, BobSim or the wrapper changed."""
     path = Path(path)
+    if not path.with_name('provenance.json').is_file():
+        raise ValueError(f'There is no FMU at {path}. Get the ready-made Lite FMU with '
+                         'make -C simulation fmu-lite-download and set fmu_path, '
+                         'or build one with make -C simulation fmu or fmu-lite.')
     manifest = json.loads(path.with_name('provenance.json').read_text())
     if manifest.get('schema') != 'lhre.fmu.v1':
         raise ValueError('Unsupported FMU provenance schema; rebuild with make -C simulation fmu')
@@ -82,6 +86,30 @@ def load_provenance(path, vehicle_file, bobsim_root):
     return manifest
 
 
+def tires_at_start(manifest, vehicle_file, parse_tir):
+    """
+    Return the start values and the tire hashes of a ready-made FMU.
+
+    That FMU holds placeholders, because the tire files may not be shared
+    (simulation/docs/fmu.md). A normal FMU has its tires inside and needs none.
+    """
+    sources = manifest.get('tires_at_start') or {}
+    tires, hashes = {}, {}
+    for relative in sorted({relative for relative, _ in sources.values()}):
+        tire = (vehicle_file.parent/relative).resolve()
+        if not tire.is_relative_to(vehicle_file.parent.resolve()):
+            raise ValueError('Tire provenance escapes the canonical vehicle directory')
+        tires[relative] = parse_tir(tire)
+        hashes[relative] = hashlib.sha256(tire.read_bytes()).hexdigest()
+    values = {}
+    for parameter, (relative, key) in sources.items():
+        value = tires[relative].get(key)
+        if not isinstance(value, float) or not math.isfinite(value):
+            raise ValueError(f'{relative} has no number for {key}')
+        values[parameter] = value
+    return values, hashes
+
+
 def interface_references(description):
     """Require the FMI driver, odometry and sensor interfaces in SI units."""
     inputs = dict(zip(INPUTS, ('rad', '1', '1')))
@@ -105,6 +133,17 @@ def interface_references(description):
                                  'Rebuild it with make -C simulation fmu or fmu-lite.')
             references[name] = variable.valueReference
     return references
+
+
+def start_references(description, names):
+    """Return the references of the parameters to set before the FMU initializes."""
+    variables = {v.name: v for v in description.modelVariables}
+    for name in names:
+        variable = variables.get(name)
+        if variable is None or variable.type != 'Real' or variable.causality != 'parameter':
+            raise ValueError(f'The FMU cannot take {name} at the start. '
+                             'Build it with make -C simulation fmu-lite.')
+    return [variables[name].valueReference for name in names]
 
 
 def applies_input_derivatives(directory):
@@ -136,11 +175,13 @@ class FmiSession:
     # Defaults: a session holds each command over its step, from rest.
     input_ramp, applied = False, (0., 0., 0.)
 
-    def __init__(self, path, *, imu_mount=(0., 0.), input_ramp=False):
+    def __init__(self, path, *, imu_mount=(0., 0.), input_ramp=False, start=None):
         from fmpy import extract, read_model_description
         from fmpy.fmi2 import FMU2Slave
         description = read_model_description(str(path))
         references = interface_references(description)
+        start = start or {}
+        start_values = start_references(description, start) if start else []
         self.brake_torque_limit, self.front_brake_bias = brake_parameters(description)
         self.inputs = [references[name] for name in INPUTS]
         self.outputs = [references[name] for name in OUTPUTS]
@@ -164,6 +205,8 @@ class FmiSession:
             self.instantiated = True
             self.slave.setupExperiment(startTime=0., tolerance=1e-6)
             self.slave.setReal([references[name] for name in IMU_MOUNT], imu_mount)
+            if start:
+                self.slave.setReal(start_values, list(start.values()))
             self.slave.enterInitializationMode()
             self.slave.setReal(self.inputs, [0., 0., 0.])
             self.slave.exitInitializationMode()
@@ -252,7 +295,7 @@ class FmuPlant:
         root, vehicle_file = dependency_paths()
         self.provenance = load_provenance(path, vehicle_file, root)
         sys.path.insert(0, str(root))
-        from common.vehicle_io import load_yaml
+        from common.vehicle_io import load_yaml, parse_tir
         from engines.dynpy import Vehicle
         vehicle = Vehicle.from_yaml(vehicle_file)
         p = vehicle.parameters
@@ -267,6 +310,10 @@ class FmuPlant:
             raise ValueError('FMU and autonomy tracks differ')
         if not math.isfinite(pedal_gain) or pedal_gain <= 0:
             raise ValueError('pedal_gain must be finite and positive')
+        start, tires = tires_at_start(self.provenance, vehicle_file, parse_tir)
+        if start:
+            # Each run records this, so give the tire files and not the 276 sources.
+            self.provenance = {**self.provenance, 'tires': tires, 'tires_at_start': True}
         self.kinematics = vehicle.kinematics
         data = load_yaml(vehicle_file)
         self.rack_travel = data['front']['steering']['rack_travel_per_rev_m']
@@ -276,7 +323,7 @@ class FmuPlant:
         # base_link is the rear axle on the ground.
         forward, up = imu_mount_m(geometry)
         self.session = FmiSession(path, imu_mount=(forward, up - geometry.wheel_radius_m),
-                                  input_ramp=input_ramp)
+                                  input_ramp=input_ramp, start=start)
         rear = data['rear']['suspension']['wheel_center_m']
         expected = (rear[0], 0., rear[2])
         if not all(math.isclose(a, b, abs_tol=1e-8)

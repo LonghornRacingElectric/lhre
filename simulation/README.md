@@ -38,6 +38,9 @@ make test    # check that BobSim loads //vehicle, then run the fast tests
 | `make unit` | Run the fast unit and contract tests in `tests/`. Then check that `bobsim/` has no local changes. `COVERAGE=1` also writes a coverage report of `tools/` ([how](docs/tests.md#coverage)). See [docs/tests.md](docs/tests.md). |
 | `make fmu` | Build the identified Orion FMU with the exporter matching the pinned nested BobLib; see [FMU](docs/fmu.md) |
 | `make fmu-lite` | Build the Lite FMU, the same car with a faster suspension solution, into `out/fmu-lite/`; see [FMU](docs/fmu.md#lite-fmu) |
+| `make fmu-lite-download` | Get the ready-made Lite FMU of this car with no build; see [FMU](docs/fmu.md#ready-made-lite-fmu) |
+| `make fmu-lite-ready` | Build the Lite FMU that CI shares, with no tire numbers in it, into `out/fmu-lite-ready/` |
+| `make fmu-ready-compare` | Fail when that FMU does not drive exactly like the one in `out/fmu-lite/` |
 | `make fmu-compare` | Drive both FMUs with the same commands and fail when they differ. `ARGS="--tolerance 1e-6"` times them at the tolerance of the plant. The differences then hold solver error too, and can fail the limits |
 | `make fmu-source` | Fetch the separately pinned exporter source into ignored build space |
 | `make bobsim T=<target>` | Run a BobSim make target on BobSim's own car. `T=help` lists them. |

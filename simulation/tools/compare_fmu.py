@@ -11,8 +11,11 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 
+from common.vehicle_io import parse_tir
+
 from tools.invalidation import sha256_file
 
+VEHICLE = Path(__file__).resolve().parents[2]/'vehicle'
 DT = .02
 INPUTS = ('steeringAngleCommand', 'acceleratorPedalCommand', 'brakePedalCommand')
 CORNERS = ('FL', 'FR', 'RL', 'RR')
@@ -59,6 +62,9 @@ ARMS = {f'chassis.core.suspension[{i}].phi': side
 MIN_FREE_TRAVEL = .1
 
 SAME_CAR = ('vehicle_sha256', 'tires', 'record_sha256', 'bobsim_sha', 'boblib_sha')
+# The ready-made FMU has other tires and so another record.
+SAME_BUILD = ('vehicle_sha256', 'model_sha256', 'bobsim_sha', 'boblib_sha', 'machine')
+PLANT_TOLERANCE = 1e-6
 
 
 def ramp(t, start, end, before, after):
@@ -110,7 +116,7 @@ class Callbacks(ctypes.Structure):
 class Fmu:
     """One FMI 2.0 co-simulation instance. The simulation image has no FMI package."""
 
-    def __init__(self, path, folder, tolerance):
+    def __init__(self, path, folder, tolerance, start=None):
         with zipfile.ZipFile(path) as archive:
             archive.extractall(folder)
         root = ET.parse(Path(folder)/'modelDescription.xml').getroot()
@@ -130,6 +136,8 @@ class Fmu:
         if not self.component:
             raise RuntimeError(f'{path} cannot start')
         self.call('SetupExperiment', c_int(1), c_double(tolerance), c_double(0.), c_int(0), c_double(0.))
+        if start:
+            self.set(list(start), start.values())
         self.call('EnterInitializationMode')
         self.call('ExitInitializationMode')
 
@@ -156,10 +164,17 @@ class Fmu:
         self.library.fmi2FreeInstance(self.component)
 
 
+def tires_at_start(path, vehicle=VEHICLE):
+    """Return the tire numbers that a ready-made FMU needs, as `FmuPlant` sets them."""
+    sources = json.loads((path.parent/'provenance.json').read_text()).get('tires_at_start', {})
+    tires = {name: parse_tir(vehicle/name) for name in {name for name, _ in sources.values()}}
+    return {parameter: tires[name][key] for parameter, (name, key) in sources.items()}
+
+
 def drive(path, command, seconds, tolerance):
     rows, walls, angles = [], [], []
     with tempfile.TemporaryDirectory() as folder:
-        car = Fmu(path, folder, tolerance)
+        car = Fmu(path, folder, tolerance, tires_at_start(path))
         try:
             arms = [name for name in ARMS if name in car.references]
             for step in range(round(seconds/DT)):
@@ -240,6 +255,25 @@ def check_identity(reference, candidate):
     return loaded
 
 
+def ready_differs(built, ready, maneuvers):
+    """Return the maneuvers in which a ready-made Lite FMU is not bit for bit the one built with our tires."""
+    own, shared = (json.loads((path.parent/'provenance.json').read_text()) for path in (built, ready))
+    if own.get('tires_at_start') or not shared.get('tires_at_start') or own['vehicle_model'] != 'lite':
+        raise ValueError(f'{built} must be a Lite FMU with our tires, and {ready} one without')
+    different = [key for key in SAME_BUILD if own[key] != shared[key]]
+    if different:
+        raise ValueError(f'The FMUs have a different {", ".join(different)}; build both again')
+    failed = []
+    for name in maneuvers:
+        command, seconds, least = MANEUVERS[name]
+        rows, _, _ = drive(built, command, seconds, PLANT_TOLERANCE)
+        same = rows == drive(ready, command, seconds, PLANT_TOLERANCE)[0]
+        if not same or too_gentle(peaks(rows), least):
+            failed.append(name)
+        print(f'{name}: {"equal" if same else "FAIL, different"}', flush=True)
+    return failed
+
+
 def compare(name, reference, candidate, tolerance):
     command, seconds, least = MANEUVERS[name]
     rows, walls, _ = drive(reference, command, seconds, tolerance)
@@ -259,7 +293,10 @@ def main(argv=None):
     parser.add_argument('--maneuver', nargs='+', choices=MANEUVERS, default=list(MANEUVERS))
     parser.add_argument('--tolerance', type=float, default=1e-8)
     parser.add_argument('--report', type=Path)
+    parser.add_argument('--ready', type=Path, help='Check that this ready-made FMU drives exactly like --candidate')
     args = parser.parse_args(argv)
+    if args.ready:
+        return int(bool(ready_differs(args.candidate, args.ready, args.maneuver)))
     report = {'tolerance': args.tolerance, 'provenance': check_identity(args.reference, args.candidate),
               'maneuvers': {}}
     for name in args.maneuver:

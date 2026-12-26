@@ -1,0 +1,175 @@
+name: Ready-made Lite FMU
+
+# Builds the Lite FMU of our car for Intel and ARM Linux, so that people can
+# drive it with no build of their own (simulation/docs/fmu.md). The file holds
+# no tire numbers.
+#
+# A run on main shares the FMU as a file of the `lite-fmu` release. Only a
+# person makes that release. Until then, a run builds and checks the FMU and
+# shares nothing. A PR run never shares anything.
+#
+# This workflow gates no merge. People without a ready-made FMU can build one.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/ready-lite-fmu.yml
+      - simulation/tools/ready_fmu.py
+      - simulation/tools/fmu_tires.py
+      - simulation/tools/build_fmu.py
+  push:
+    branches: [main]
+    # Each input that is in the file name (simulation/tools/ready_fmu.py).
+    paths:
+      - .github/workflows/ready-lite-fmu.yml
+      - simulation/bobsim
+      - simulation/Makefile
+      - simulation/tools/build_fmu.py
+      - simulation/tools/fmu_model.py
+      - simulation/tools/fmu_tires.py
+      - vehicle/vehicle.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Find the missing FMUs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      share: ${{ steps.release.outputs.share }}
+    steps:
+      - name: Look for the release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ON_MAIN: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        run: |
+          share=false
+          if [ "$ON_MAIN" = true ]; then
+            if tags=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name'); then
+              if grep -qx lite-fmu <<< "$tags"; then share=true; fi
+            fi
+          fi
+          echo "share=$share" >> "$GITHUB_OUTPUT"
+          echo "Share the FMUs: $share" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build for ${{ matrix.cpu }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cpu: x86_64
+            runner: ubuntu-latest
+          - cpu: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: simulation
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Fetch BobSim
+        working-directory: .
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
+        run: tools/ci/init_bobsim.sh
+
+      - name: Name the FMU, and look if it is there
+        id: fmu
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHARE: ${{ needs.plan.outputs.share }}
+        run: |
+          name=$(python3 tools/ready_fmu.py name)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "\`$name\`" >> "$GITHUB_STEP_SUMMARY"
+          there=false
+          if [ "$SHARE" = true ]; then
+            files=$(gh release view lite-fmu --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+            if grep -qx "$name" <<< "$files"; then there=true; fi
+          fi
+          echo "there=$there" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.fmu.outputs.there != 'true'
+
+      - name: Build the image
+        if: steps.fmu.outputs.there != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: simulation/bobsim
+          file: simulation/bobsim/Dockerfile
+          tags: lhre-simulation:local
+          load: true
+          cache-from: type=gha,scope=lhre-simulation
+
+      - name: Fetch the FMU exporter
+        if: steps.fmu.outputs.there != 'true'
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
+        run: ../tools/ci/init_bobsim.sh make fmu-source
+
+      # The build fails when a tire number is in the FMU.
+      - name: Build the ready-made FMU
+        if: steps.fmu.outputs.there != 'true'
+        run: make fmu-lite-ready
+
+      - name: Build the FMU with our tires inside
+        if: steps.fmu.outputs.there != 'true'
+        run: make fmu-lite
+
+      - name: Check that both drive exactly the same
+        if: steps.fmu.outputs.there != 'true'
+        run: make fmu-ready-compare
+
+      - name: Pack the FMU
+        if: steps.fmu.outputs.there != 'true'
+        run: python3 tools/ready_fmu.py pack
+
+      # Anyone with a GitHub account can download an artifact of a public
+      # repo, so this step also waits for the release.
+      - name: Hand the FMU to the next job
+        if: steps.fmu.outputs.there != 'true' && needs.plan.outputs.share == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ready-lite-fmu-${{ matrix.cpu }}
+          path: simulation/out/${{ steps.fmu.outputs.name }}
+          if-no-files-found: error
+          retention-days: 1
+
+  # Only this job can write to the repo, and it runs no code of the repo.
+  share:
+    name: Share the FMUs
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.outputs.share == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ready-lite-fmu-*
+          path: fmus
+          merge-multiple: true
+
+      # No --clobber: a name stands for one set of inputs, so a file that is
+      # there never changes.
+      - name: Add the files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(fmus/*.zip)
+          [ "${#files[@]}" -gt 0 ] || { echo "Nothing new"; exit 0; }
+          gh release upload lite-fmu "${files[@]}" --repo "$GITHUB_REPOSITORY"

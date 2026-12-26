@@ -31,6 +31,7 @@ help:
 	@echo "make bump-bobsim REF=<ref> Move the BobSim pin"
 	@echo "make fmu                   Build the identified Orion FMU (fetches pinned exporter)"
 	@echo "make fmu-lite              Build the Lite FMU, the same car with a faster suspension solution"
+	@echo "make fmu-lite-download     Get the ready-made Lite FMU of this car, with no build"
 	@echo "make fmu-compare           Drive both FMUs with the same commands and compare them"
 	@echo "make fmu-source            Fetch the pinned BobLib exporter into out/fmu/"
 	@echo "make clean                 Delete out/"
@@ -149,7 +150,7 @@ check-vehicle:
 FMU_BOBLIB_SHA := 2feedc9f8ed83c06be7afc75b3b90d94001d8406
 FMU_SOURCE := out/fmu/boblib-source
 
-.PHONY: fmu-source fmu fmu-lite fmu-compare
+.PHONY: fmu-source fmu fmu-lite fmu-lite-download fmu-lite-ready fmu-compare fmu-ready-compare
 fmu-source:
 	@test -d $(FMU_SOURCE)/.git || $(GIT_LF) clone https://github.com/BobDyn/BobLib.git $(FMU_SOURCE)
 	@test -z "$$(git -C $(FMU_SOURCE) status --porcelain)" || { echo "FMU source checkout has local changes"; exit 1; }
@@ -163,6 +164,16 @@ fmu: fmu-source
 
 fmu-lite: fmu-source
 	$(RUN) sim python tools/build_fmu.py --source $(FMU_SOURCE) --vehicle lite
+
+# The FMU that CI shares: the same car with no tire numbers in the file.
+fmu-lite-ready: fmu-source
+	$(RUN) sim python tools/build_fmu.py --source $(FMU_SOURCE) --vehicle lite --ready
+
+fmu-lite-download:
+	python3 tools/ready_fmu.py download
+
+fmu-ready-compare:
+	$(RUN) sim python tools/compare_fmu.py --ready out/fmu-lite-ready/OrionFMI.fmu $(ARGS)
 
 fmu-compare:
 	$(RUN) sim python tools/compare_fmu.py $(ARGS)
