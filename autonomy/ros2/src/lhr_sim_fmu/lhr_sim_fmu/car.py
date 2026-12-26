@@ -23,13 +23,14 @@ def dependency_paths():
 def read_car(bobsim_root, vehicle_file):
     """Return the vehicle file, its size and its road-wheel to rack function."""
     sys.path.insert(0, str(bobsim_root))
-    from common.vehicle_io import load_yaml
-    from engines.dynpy import Vehicle
-    vehicle = Vehicle.from_yaml(vehicle_file)
-    p = vehicle.parameters
+    from bobsim.vehicle.vehicle_io import load_yaml
+    from bobsim.vehicle.wishbone import CornerGeometry
+    data = load_yaml(vehicle_file)
+    axles = data['front'], data['rear']
+    front, rear = (axle['suspension']['wheel_center_m'] for axle in axles)
     return Car(
-        data=load_yaml(vehicle_file),
-        wheelbase_m=p.corner_positions_m[0][0]-p.corner_positions_m[2][0],
-        tracks_m=(p.track_front_m, p.track_rear_m),
-        wheel_radii_m=(p.wheel_radius_m[0], p.wheel_radius_m[2]),
-        rack_from_steering=vehicle.kinematics.rack_from_steering)
+        data=data,
+        wheelbase_m=front[0]-rear[0],
+        tracks_m=(2*abs(front[1]), 2*abs(rear[1])),
+        wheel_radii_m=tuple(axle['wheel']['radius_m'] for axle in axles),
+        rack_from_steering=CornerGeometry.from_vehicle(data, 'front').rack_from_steering)

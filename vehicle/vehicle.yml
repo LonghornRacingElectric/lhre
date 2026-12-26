@@ -6,7 +6,7 @@ architecture:
   front: bellcrank_stabar
   rear: bellcrank_stabar
 paths:
-  boblib: engines/boblib/BobLib
+  boblib: external/BobLib/BobLib
   tire_templates: ../../vehicle/tires
 modelica_initialization: legacy
 sprung_mass:

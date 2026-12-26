@@ -5,12 +5,12 @@ import math
 from lhr_sim_fmu.car import dependency_paths, read_car
 import pytest
 
-# Road-wheel angle (rad) to rack travel (m) of vehicle.yml, from BobSim d89184e
-# through its DynPy steering lookup.
+# Road-wheel angle (rad) to rack travel (m) of vehicle.yml, from the steering
+# lookup of BobSim d89184e, which no longer exists.
 RACK = {.05: .0029025922, .15: .0086705690, .25: .0143266409,
         .35: .0197946125, .45: .0249953761, .55: .0298414308}
-# The lookup interpolated. An exact solve differs by up to 0.55 um, which is
-# 0.002 deg at the handwheel.
+# That lookup interpolated. BobSim now solves the linkage for each angle, which
+# differs by up to 0.55 um (0.002 deg at the handwheel).
 RACK_TOLERANCE_M = 1e-6
 
 

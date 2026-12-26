@@ -4,7 +4,7 @@ COMPOSE ?= docker compose
 RUN := $(COMPOSE) run --rm -T
 BOBSIM_SHA = $(shell git -C bobsim rev-parse HEAD)
 # With no .git of its own, git would answer with the BobSim commit.
-BOBLIB_SHA = $(if $(wildcard bobsim/engines/boblib/.git),$(shell git -C bobsim/engines/boblib rev-parse HEAD))
+BOBLIB_SHA = $(if $(wildcard bobsim/external/BobLib/.git),$(shell git -C bobsim/external/BobLib rev-parse HEAD))
 STUDY_WORKERS ?=
 ARGS ?=
 V ?=

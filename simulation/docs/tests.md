@@ -153,7 +153,7 @@ The `Simulation fast checks` job runs when a change touches
 `simulation/`, `vehicle/`, `.gitmodules`, `ci.yml` or `tools/ci/changes.py`.
 
 1. Build the image with the GitHub Actions layer cache. A layer is built
-   again only when the BobSim `Dockerfile` or `requirements.txt` changes.
+   again only when the BobSim `Dockerfile`, `pyproject.toml` or `uv.lock` changes.
    Only then does CI download from the OpenModelica servers, so an
    OpenModelica outage blocks only a run that changes the image.
 2. Check that BobSim loads the vehicle: `make smoke`.

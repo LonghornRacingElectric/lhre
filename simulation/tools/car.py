@@ -39,19 +39,18 @@ IMAGE_STAMP = "image_id"
 # build stamp, so a run that stops between them leaves a build that looks
 # current. A marker left by such a run makes the next run rebuild.
 UNFINISHED = "unfinished"
-FOUR_POST_CONFIG = BOBSIM / "simulations/response/mbd/four_post/four_post_eval_config.yml"
+FOUR_POST_CONFIG = BOBSIM / "bobsim/analyses/four_post/four_post_eval_config.yml"
 RUN_FILES = ("manifest.json", "overrides.txt", "run.log")
 RESULT_CSV_LIMIT = 1024 * 1024
-# Since BobSim #191, the lap, envelope and optimization targets write their
-# results to these folders under BOBSIM_OUT, by their path in the checkout.
-# Build/GGV holds the GGV CSVs that envelope-ggv and lap-eval make.
-RESULT_DIRS = (
-    "simulations/envelope/Build/GGV", "simulations/envelope/results", "simulations/lap/results", "optimization/results",
-)
+# The lap, envelope and optimization targets write their results to these
+# folders under BOBSIM_OUT, by their path in the checkout.
+RESULT_DIRS = ("bobsim/analyses/envelope/results", "bobsim/analyses/lap/results", "bobsim/optimization/results")
 # Results that BobSim keeps only beside its build trees, copied by name so that
-# the variant trees and the YMD cache stay behind.
+# the variant trees, the compiled cars and the solver caches stay behind. Each
+# GGV, YMD and lap run has a folder such as ggv-<id> in Build/native.
 RESULT_FILES = (
-    "optimization/Build/StandardSens/solve/last_result.json", "simulations/envelope/Build/YMD/ymd_*.csv",
+    "bobsim/optimization/Build/StandardSens/solve/last_result.json",
+    *(f"bobsim/analyses/envelope/Build/native/{study}-*/{name}" for study in ("ggv", "ymd", "lap") for name in ("*.csv", "summary.json")),
 )
 # Seconds that an interrupted target gets to stop before SIGKILL. GitHub Actions
 # sends SIGTERM 7.5 s after a cancel's SIGINT, and docker stop sends SIGKILL
@@ -249,25 +248,10 @@ def _remove(path):
         path.unlink()
 
 
-# These targets read roll stiffness and motion ratios from the FourPost
-# metrics in BOBSIM_OUT, but BobSim's makefile does not build the metrics for
-# them. Without the metrics, BobSim uses constants of its own car and the run
-# still passes. make car empties BOBSIM_OUT, so it runs FourPost first.
-FOUR_POST_GOAL = "standard-eval-four-post"
-NEEDS_FOUR_POST = ("lap-eval", "envelope-ggv", "envelope-ymd", "envelope-all", "opt-envelope", "reduced-suspension-correlation")
-
-
-def make_goals(target):
-    """Return the make goals that run target on our car, FourPost first when the target reads its metrics."""
-    if target == FOUR_POST_GOAL or not (target in NEEDS_FOUR_POST or target.startswith("lap-eval-")):
-        return [target]
-    return [FOUR_POST_GOAL, target]
-
-
 def run_target(target, vehicle, out):
     """Run make -C bobsim <target> with our car and output folder. Return its exit status."""
     command = [
-        "make", "-C", str(BOBSIM), *make_goals(target), "RUN=",
+        "make", "-C", str(BOBSIM), target, "RUN=",
         f"BOBSIM_VEHICLE={vehicle.resolve()}", f"BOBSIM_OUT={(out / CACHE).resolve()}",
     ]
     env = {
@@ -433,7 +417,7 @@ def main(argv):
         "lhre_commit": _git("-C", "..", "rev-parse", "HEAD"),
         "lhre_dirty": None if lhre_changes is None else bool(lhre_changes),
         "bobsim_commit": _git("-C", str(BOBSIM), "rev-parse", "HEAD"),
-        "boblib_commit": _git("-C", str(BOBSIM / "engines/boblib"), "rev-parse", "HEAD"),
+        "boblib_commit": _git("-C", str(BOBSIM / "external/BobLib"), "rev-parse", "HEAD"),
         "image_name": os.environ.get("LHRE_IMAGE"),
         "image_id": os.environ.get("LHRE_IMAGE_ID"),
     }
@@ -449,7 +433,7 @@ def main(argv):
         (out / CACHE).mkdir(exist_ok=True)
         (out / CACHE / UNFINISHED).touch()
         shutil.copy(vehicle, out / "vehicle.yml")
-        print(f"\n== make car: Run make -C bobsim {' '.join(make_goals(target))} on {vehicle}")
+        print(f"\n== make car: Run make -C bobsim {target} on {vehicle}")
         facts["target_status"] = run_target(target, out / "vehicle.yml", out)
         if facts["target_status"] != 0:
             failures.append(f"make -C bobsim {target} failed with exit status {facts['target_status']}.")

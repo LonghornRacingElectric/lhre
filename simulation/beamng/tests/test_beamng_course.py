@@ -1,7 +1,9 @@
+import hashlib
 import io
 import json
 import math
 import re
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -469,18 +471,42 @@ def test_ai_code_closes_the_loop_and_sets_the_laps():
     assert "ai.driveUsingPath({script = s, noOfLaps = 3, aggression = 1.0})" in code and "z = 25.0" in code
 
 
-def test_the_lap_config_keeps_bobsim_defaults_and_drops_the_event_power_cap(tmp_path):
-    default = {"vehicle": "vehicle.yml", "model_dof": 3, "event": {"name": "endurance", "drive_power_limit_w": 32000},
-               "track": {"boundary_csv": "x.csv", "safety_margin_m": 0.15, "sample_step_m": 1.0},
-               "racing_line": {"mode": "minimum_curvature", "curvature_max_iterations": 10000},
-               "qss": {"ggv_csv": "g.csv", "speeds_mps": [5.0]}, "transient": {"lookahead_m": 5.0},
-               "output": {"directory": "results"}}
-    c = bobsim_lap.lap_config(default, Path("/v.yml"), Path("/o/b.csv"), Path("/o"), Path("/g"), "centerline", 6)
-    assert c["event"] == {"name": "autocross"} and c["model_dof"] == 6 and c["vehicle"] == str(Path("/v.yml"))
-    assert c["track"] == {"boundary_csv": str(Path("/o/b.csv")), "safety_margin_m": 0.15, "sample_step_m": 0.5}
-    assert c["racing_line"]["mode"] == "centerline" and c["racing_line"]["curvature_max_iterations"] == 10000
-    assert c["qss"]["speeds_mps"] == [5.0] and c["qss"]["ggv_csv"] == str(Path("/g") / "ggv_{model_dof}dof.csv")
-    assert c["transient"] == {"lookahead_m": 5.0} and default["event"]["drive_power_limit_w"] == 32000
+def fake_lap_study(status, calls):
+    """Stands in for BobSim: writes one lap run where the command says."""
+    def run(command, check):
+        calls.append(command)
+        if status == 0:
+            folder = Path(command[command.index("--out") + 1]) / "lap-new"
+            folder.mkdir(parents=True)
+            (folder / "lap.csv").write_text("x_m,y_m,speed_mps\n")
+            (folder / "ggv.csv").write_text("speed_mps,ay_mps2,ax_accel_mps2,ax_brake_mps2\n")
+            (folder / "summary.json").write_text('{"model": "LiteDirect", "lap_time_s": 61.5}')
+        return subprocess.CompletedProcess(command, status)
+    return run
+
+
+def test_the_bobsim_lap_runs_our_car_on_the_course_and_copies_the_line_and_its_limits(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(bobsim_lap, "OUT", tmp_path / "course")
+    monkeypatch.setattr(bobsim_lap.subprocess, "run", fake_lap_study(0, calls))
+    car = tmp_path / "vehicle.yml"
+    car.write_text("vehicle: {}\n")
+    assert bobsim_lap.main([str(COTA), "--vehicle", str(car), "--mode", "centerline", "--out", str(tmp_path / "out")]) == 0
+    (command,) = calls
+    option = dict(zip(command, command[1:], strict=False))
+    assert option["--vehicle"] == str(car) and option["--track"] == str(tmp_path / "out" / "boundary.csv")
+    assert option["--line"] == "centerline" and option["--step"] == "0.5"
+    files = {p.name for p in (tmp_path / "out").iterdir()}
+    assert files == {"boundary.csv", "qss_lap.csv", "ggv.csv", "summary.json", "identity.json"}
+    identity = json.loads((tmp_path / "out" / "identity.json").read_text())
+    assert identity["model"] == "LiteDirect" and identity["vehicle_sha256"] == hashlib.sha256(car.read_bytes()).hexdigest()
+
+
+def test_a_failed_bobsim_lap_keeps_its_status_and_writes_no_line(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(bobsim_lap, "OUT", tmp_path / "course")
+    monkeypatch.setattr(bobsim_lap.subprocess, "run", fake_lap_study(2, []))
+    assert bobsim_lap.main([str(COTA), "--out", str(tmp_path / "out")]) == 2
+    assert "status 2" in capsys.readouterr().err and not (tmp_path / "out" / "qss_lap.csv").exists()
 
 
 # Scoring: the reference model of course.lua
@@ -762,7 +788,7 @@ def test_less_grip_lowers_the_traction_limit_but_not_the_power_limit():
 def test_grip_needs_the_ggv(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "OUT", tmp_path)
     code, _ = run([str(COTA), "--ai-line", "fallback", "--grip", "1.0", "--dry-run"])
-    assert code == 2 and "ggv_3dof.csv" in capsys.readouterr().err
+    assert code == 2 and "ggv.csv" in capsys.readouterr().err
     code, _ = run([str(COTA), "--ai-line", "fallback", "--ggv", str(tmp_path / "car.csv"), "--dry-run"])
     assert code == 2
 
@@ -783,10 +809,10 @@ def test_a_bad_line_or_ggv_file_ends_with_a_message_and_exit_code_2(text, tmp_pa
 
 def test_grip_replaces_the_line_speeds(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "OUT", tmp_path)
-    (tmp_path / "ggv").mkdir()
-    (tmp_path / "ggv" / "ggv_3dof.csv").write_text(GGV_ROWS, encoding="utf-8")
     args = cli.parse_args([str(COTA), "--ai-line", "fallback", "--grip", "0.5"])
     course = load_course(COTA)
+    (tmp_path / course.name).mkdir()
+    (tmp_path / course.name / "ggv.csv").write_text(GGV_ROWS, encoding="utf-8")
     slow, _, slow_s = cli.ai_line(args, course)
     args.grip = 1.0
     fast, _, fast_s = cli.ai_line(args, course)

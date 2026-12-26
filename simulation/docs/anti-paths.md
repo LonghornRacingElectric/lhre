@@ -8,7 +8,7 @@ car from `vehicle/vehicle.yml` and the torque topology from
 ```python
 from tools.anti_paths import anti_records
 from tools.bundle import load_bundle
-from common.vehicle_io import load_yaml
+from bobsim.vehicle.vehicle_io import load_yaml
 
 records = anti_records(load_yaml(vehicle_path), load_bundle(bundle_path).data)
 ```

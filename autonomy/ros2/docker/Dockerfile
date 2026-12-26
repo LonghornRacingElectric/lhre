@@ -18,7 +18,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-numpy \
     python3-scipy \
     python3-opencv \
-    python3-pandas \
     python3-pytest-xdist \
     && rm -rf /var/lib/apt/lists/*
 
@@ -26,4 +25,4 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # breaking apt's scipy and OpenCV (built against numpy 1.x). Shadow both with
 # wheels that support the base image's NumPy ABI.
 RUN pip install --no-cache-dir --break-system-packages --ignore-installed \
-    "fmpy==0.3.32" "scipy>=1.14" "pandas>=2.2" "opencv-python-headless>=4.10,<5"
+    "fmpy==0.3.32" "scipy>=1.14" "opencv-python-headless>=4.10,<5"

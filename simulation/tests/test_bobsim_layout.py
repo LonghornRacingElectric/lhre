@@ -15,7 +15,8 @@ VEHICLE = Path(os.environ.get("BOBSIM_VEHICLE", REPO / "vehicle" / "vehicle.yml"
 MAP_HINT = "See the old to new map in docs/bobsim.md."
 
 OLD_LAYOUT = re.compile(
-    r"\b_[0-5]_(Utils|VisualSim|EnvelopeSim|StandardSim|OptSim|App)\b|external/BobLib"
+    r"\b_[0-5]_(Utils|VisualSim|EnvelopeSim|StandardSim|OptSim|App)\b"
+    r"|\bengines[/.](boblib|dynpy|kinpy)\b|(?<!bobsim/)\bsimulations/|\bcommon[/.](vehicle_io|damper_curves)\b"
     r"|\bTemplates[/.](Vehicle|FourPost)\b|\bp(Fr|Rr)AxleDW\b|\bpVehicle\.p(Fr|Rr)Stabar\b|\bvcu\.[a-z]"
 )
 LAYOUT_MAP = SIM / "docs" / "bobsim.md"
@@ -69,7 +70,8 @@ def test_no_old_bobsim_layout_names():
     assert not found, f"Old BobSim layout names. {MAP_HINT}\n" + "\n".join(found)
 
 
-BOBSIM_PACKAGES = {"app", "common", "engines", "optimization", "simulations", "visualization"}
+# The last five are old packages, so that an import of one fails here.
+BOBSIM_PACKAGES = {"app", "bobsim", "common", "engines", "optimization", "simulations", "visualization"}
 
 
 def test_every_bobsim_import_resolves():
@@ -103,7 +105,7 @@ def test_our_car_stages_into_a_copy_of_the_pinned_boblib(tmp_path):
     # make car hands our car to BobSim (BOBSIM_VEHICLE), and BobSim writes its
     # records into a staged BobLib. This is the step that would fail first if
     # a pin or a vehicle change broke the Modelica tier for our car.
-    from app.modelica_generator import stage_modelica_stack
+    from bobsim.build.modelica_generator import stage_modelica_stack
 
     boblib = BOBSIM / _boblib_submodule()
     staged = stage_modelica_stack(VEHICLE, tmp_path / "BobLib", root=BOBSIM)

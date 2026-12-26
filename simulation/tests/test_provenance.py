@@ -45,7 +45,7 @@ def test_record_has_every_v2_field(tree):
     assert record["lhre"] == {"sha": git(tree, "rev-parse", "HEAD"), "dirty": False, "source": "git"}
     assert record["bobsim"]["sha"] == git(tree / "simulation/bobsim", "rev-parse", "HEAD")
     assert record["bobsim"]["dirty"] is False
-    boblib = tree / "simulation/bobsim/engines/boblib"
+    boblib = tree / "simulation/bobsim/external/BobLib"
     assert record["boblib"]["sha"] == git(boblib, "rev-parse", "HEAD")
     assert record["boblib"]["gitlink"] == record["boblib"]["sha"]
     assert record["boblib"]["dirty"] is False
@@ -77,8 +77,8 @@ def test_record_never_contains_tire_content(tree):
 
 
 def test_dirty_trees_are_recorded(tree):
-    (tree / "simulation/bobsim/common/vehicle_io.py").write_text("def load():\n    return 2\n")
-    (tree / "simulation/bobsim/engines/boblib/BobLib/Records/DemoRecord.mo").write_text("record R end R;\n")
+    (tree / "simulation/bobsim/bobsim/vehicle/vehicle_io.py").write_text("def load():\n    return 2\n")
+    (tree / "simulation/bobsim/external/BobLib/BobLib/Records/DemoRecord.mo").write_text("record R end R;\n")
     (tree / "simulation/tools/helper.py").write_text("def scale(x):\n    return 4 * x\n")
     record = _build(tree)
     assert record["bobsim"]["dirty"] is True
@@ -103,8 +103,8 @@ def test_git_failure_is_recorded_as_null_never_guessed(tree):
     assert record["bobsim"]["source"] == "env:BOBSIM_SHA"
     assert record["bobsim"]["dirty"] is None
     assert record["bobsim"]["error"]
-    assert record["invalidation"]["keys"]["bobsim:engines"] is None
-    assert "bobsim:engines" in record["invalidation"]["unavailable"]
+    assert record["invalidation"]["keys"]["bobsim:bobsim/vehicle"] is None
+    assert "bobsim:bobsim/vehicle" in record["invalidation"]["unavailable"]
 
 
 def test_missing_image_id_is_null(tree):
@@ -169,13 +169,13 @@ def test_main_fails_when_git_is_required_and_unavailable(tree, tmp_path, monkeyp
 
 
 def test_main_stops_before_a_run_that_could_not_name_its_versions(tree, tmp_path, monkeypatch, capsys):
-    shutil.rmtree(tree / "simulation/bobsim/engines/boblib/.git")
+    shutil.rmtree(tree / "simulation/bobsim/external/BobLib/.git")
     code, err = _run_main(tree, tmp_path / "out", monkeypatch, capsys)
     assert code == 1 and "no commit for boblib" in err and "BOBLIB_SHA" in err
 
 
 def test_a_worktree_record_names_the_commits_that_the_host_gives(tree, tmp_path, monkeypatch, capsys):
-    for repo in ("", "simulation/bobsim", "simulation/bobsim/engines/boblib"):
+    for repo in ("", "simulation/bobsim", "simulation/bobsim/external/BobLib"):
         shutil.rmtree(tree / repo / ".git")
     shas = {"LHRE_SHA": "a" * 40, "BOBSIM_SHA": "b" * 40, "BOBLIB_SHA": "c" * 40}
     for name, value in shas.items():
@@ -208,7 +208,7 @@ def test_make_study_records_argv_variant_image_and_git_policy():
 
 def test_make_study_gives_no_boblib_commit_when_boblib_is_not_checked_out(tree):
     shutil.copy(SIM / "Makefile", tree / "simulation/Makefile")
-    boblib = tree / "simulation/bobsim/engines/boblib"
+    boblib = tree / "simulation/bobsim/external/BobLib"
 
     def commands():
         result = subprocess.run(

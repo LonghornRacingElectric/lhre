@@ -31,7 +31,10 @@ METHOD = (
     "could not be read."
 )
 
-BOBSIM_PHYSICS = ("common", "engines", "simulations", "optimization", "Dockerfile", "requirements.txt")
+BOBSIM_PHYSICS = (
+    "bobsim/vehicle", "bobsim/analyses", "bobsim/interfaces", "bobsim/optimization", "bobsim/build", "bobsim/results",
+    "bobsim/tracks", "Dockerfile", "uv.lock", ".python-version",
+)
 BOBLIB_PACKAGE = "BobLib"
 BUNDLE_KEY, BUNDLE_UNREADABLE = "bundle:", "bundle:*"
 # The "vehicle" key holds the parsed vehicle file, so the byte hash of the bundle member does not count again.
@@ -278,7 +281,7 @@ def tire_files(vehicle: Mapping, layout: Layout) -> dict[str, Path]:
         names.append(str(aero["tire_template"]))
     paths = vehicle.get("paths")
     raw = paths.get("tire_templates") if isinstance(paths, Mapping) else None
-    root = Path(str(raw or "common/tire_templates"))
+    root = Path(str(raw or "bobsim/vehicle/tires"))
     root = root if root.is_absolute() else layout.bobsim / root
     return {name: Path(os.path.normpath(root / f"{name}.tir")) for name in names}
 
