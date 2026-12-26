@@ -274,7 +274,7 @@ public struct Screen: Equatable, Sendable {
         ("CLOCK_STEP", "The computer's clock jumped"),
         ("PATH_STALE", "The path planner is silent"),
         ("LIDAR_BLIND", "The LiDAR sees almost nothing"),
-        ("TELEOP_SPEED", "Orion is too fast for teleop"),
+        ("SPEED_CAP", "Orion is too fast for this mission"),
     ]
 
     static func faultName(_ code: UInt8) -> String {

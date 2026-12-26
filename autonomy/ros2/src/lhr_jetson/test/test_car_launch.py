@@ -48,6 +48,7 @@ def load(path):
 
 
 CAR = load(CAR_LAUNCH)
+MISSIONS = CAR.STAY_OFF + CAR.INSPECTION + CAR.DRIVE
 
 
 def evaluate(launch, setup, **arguments):
@@ -116,7 +117,7 @@ def test_each_difference_from_the_gate_has_a_reason(mission, monkeypatch):
 
 def test_the_launch_argument_changes_only_the_first_selection():
     """So a person can select each mission later, and get the same nodes."""
-    stacks = {mission: car_nodes(mission) for mission in CAR.STAY_OFF + CAR.DRIVE}
+    stacks = {mission: car_nodes(mission) for mission in MISSIONS}
     for mission, stack in stacks.items():
         assert stack['mission_manager'][2].pop('mission') == mission
     assert all(stack == stacks['manual'] for stack in stacks.values())
@@ -129,7 +130,7 @@ def test_each_mission_that_drives_has_one_planner():
     assert sorted(planners) == sorted(CAR.DRIVE)
 
 
-@pytest.mark.parametrize('mission', CAR.STAY_OFF + CAR.DRIVE)
+@pytest.mark.parametrize('mission', MISSIONS)
 def test_only_a_person_starts_the_car(mission):
     """auto_go does not matter to the gate comparison, which wants a difference and no value."""
     package, _, parameters = car_nodes(mission)['mission_manager']
@@ -183,6 +184,7 @@ class Watch:
         self.brakes, self.selections = [], []
         # Only track_builder sends the markers, and only skidpad_planner sends the status.
         self.paths, self.track_builder, self.skidpad_planner = [], [], []
+        self.angles = []
         self.steering = 0.0
         self.context = rclpy.Context()
         rclpy.init(context=self.context, domain_id=int(DOMAIN))
@@ -221,6 +223,7 @@ class Watch:
     def command(self, message):
         self.note(self.commands, message.drive.speed)
         self.steering = message.drive.steering_angle
+        self.note(self.angles, self.steering)
 
     def start(self, *command, **environment):
         log = self.folder / f'{len(self.processes)}.log'
@@ -480,6 +483,43 @@ def test_a_person_drives_in_teleop_and_then_the_car_drives(watch):
     watch.spin(5.5)
     watch.go.publish(Bool(data=True))
     watch.wait(lambda: watch.commands[-1][1] > 2.0, 15)
+
+
+def test_the_inspection_turns_the_wheels_of_a_car_on_supports(watch):
+    """No cone, no path and no LiDAR. The car does not move, and it can do it again (DI.4)."""
+    log = watch.car()
+    watch.fake_car('supports')
+
+    def ready():
+        watch.select('inspection')
+        watch.wait(lambda: watch.state() == 'READY', 60)
+
+    ready()
+    watch.spin(5.5)
+    assert {speed for _, speed in watch.commands} == {0.0}
+    watch.go.publish(Bool(data=True))
+    watch.wait(lambda: watch.state() == 'DRIVING', 5)
+    start = next(at for at, state in reversed(watch.states) if state != 'DRIVING')
+    watch.wait(lambda: watch.state() != 'DRIVING', 40)
+    end = watch.states[-1][0]
+    assert watch.state() == 'FINISHED', watch.faults[-1][1]
+    assert watch.brakes[-1][1] is True
+    moving = [at for at, speed in watch.commands if speed > 0.0]
+    print(f'FINISHED {end - start:.1f} s after the go, {end - moving[0]:.1f} s after the motion')
+    # DO.1.3.2, whether the 3 s after the go count or not.
+    assert end - moving[0] > 25.0 and end - start < 30.0
+    assert max(speed for _, speed in watch.commands) == 1.0
+    angles = [angle for _, angle in watch.angles]
+    assert (min(angles), max(angles)) == pytest.approx((-0.2, 0.2), abs=0.01)
+    # The wheels end straight.
+    assert watch.steering == pytest.approx(0.0, abs=0.02)
+    assert not watch.paths
+    assert {fault for at, fault in watch.faults if at > start} == {'NONE'}
+    assert 'process has died' not in log.read_text()
+
+    watch.reset.publish(Bool(data=True))
+    watch.wait(lambda: watch.state() == 'OFF', 5)
+    ready()
 
 
 def test_a_second_car_stack_does_not_start(watch):

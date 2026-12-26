@@ -75,8 +75,9 @@ def test_safety_node_knows_how_many_nodes_command(monkeypatch, perception, missi
     assert component.start(package, params).parameters['command_publishers'] == publishers
 
 
+@pytest.mark.parametrize('mission', ['teleop', 'inspection'])
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
-def test_the_planner_is_quiet_while_a_person_drives(monkeypatch, perception):
-    nodes = _launch(monkeypatch, mission='teleop', perception=perception)
-    assert nodes['mission_manager'][1]['mission'] == 'teleop'
+def test_the_planner_is_quiet_in_a_mission_without_a_path(monkeypatch, perception, mission):
+    nodes = _launch(monkeypatch, mission=mission, perception=perception)
+    assert nodes['mission_manager'][1]['mission'] == mission
     assert nodes['track_builder'][1]['mission'] == 'autocross'

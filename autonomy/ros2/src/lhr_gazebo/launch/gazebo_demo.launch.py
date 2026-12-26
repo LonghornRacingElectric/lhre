@@ -239,8 +239,8 @@ def _launch_setup(context: LaunchContext):
         mission = 'skidpad'
     elif mission == 'skidpad':
         raise RuntimeError('mission:=skidpad needs track_style:=skidpad')
-    # As on the car, the planner still runs while a person drives, and it is quiet.
-    planner_mission = 'autocross' if mission == 'teleop' else mission
+    # As on the car, the planner still runs in the missions without a path, and it is quiet.
+    planner_mission = 'autocross' if mission in ('teleop', 'inspection') else mission
     from lhr_trackgen.publish_cones import pairing_width_m
     track_width = pairing_width_m(
         track_style, float(context.launch_configurations.get('width_m', '3.5')))

@@ -34,20 +34,24 @@ enum class Fault : std::uint8_t
   CLOCK_STEP = 12,
   PATH_STALE = 13,
   LIDAR_BLIND = 14,
-  TELEOP_SPEED = 15,
+  SPEED_CAP = 15,
 };
 
 // Every fault's name, indexed by its code.
 inline constexpr std::array<std::string_view, 16> kFaultNames = {
   "NONE",       "ODOM_STALE",  "EKF_DIVERGED", "LIDAR_STALE", "GEOFENCE",      "STEER_TRACKING",
   "CMD_STALE",  "CMD_INVALID", "IMU_STALE",    "WHEEL_STALE", "MISSION_STALE", "PERCEPTION_STALE",
-  "CLOCK_STEP", "PATH_STALE",  "LIDAR_BLIND",  "TELEOP_SPEED"};
+  "CLOCK_STEP", "PATH_STALE",  "LIDAR_BLIND",  "SPEED_CAP"};
 
 // The fault's name as the status message gives it, such as "ODOM_STALE".
 constexpr std::string_view fault_name(Fault fault)
 {
   return kFaultNames.at(static_cast<std::size_t>(fault));
 }
+
+// The speed cap in inspection, where pure_pursuit turns the wheels of a car on
+// supports. The same trip as in teleop, for a car that a person starts on the ground.
+inline constexpr double kInspectionMaxSpeedMps = 1.0;
 
 // The system clock may move this much (s) against the steady clock between two
 // checks. A correction that slews moves it far less: 4 ms at chrony's fastest
@@ -187,12 +191,14 @@ public:
   // the detector built the map, which fusion keeps when it relays it, so only a
   // new map advances it: fusion's timer republishing the same map does not.
   void on_cone_map(double now, std::optional<double> stamp);
-  // speed counts only in teleop. There, one that is not finite is too fast.
+  // speed counts only in a mission with a speed cap. There, one that is not finite
+  // is too fast.
   void on_command(double now, double steering_angle, double speed = 0.0);
-  // The selected mission: teleop or another one. It counts only while the car is
-  // not armed, so a message in a run cannot switch checks off. In teleop a
-  // person drives, and nothing reads the LiDAR, the cone map or the path.
-  void on_selected(bool teleop);
+  // The selected mission. It counts only while the car is not armed, so a message in
+  // a run cannot switch checks off. In "teleop" a person drives, and in "inspection"
+  // the car stands on supports. Nothing reads the LiDAR, the cone map or the path
+  // then, and the car has a speed cap.
+  void on_selected(std::string_view mission);
   // One path of the planner, also an empty one.
   void on_path(double now);
   // One odometry sample, twist in the body frame (REP-105).
@@ -260,7 +266,7 @@ private:
   bool outside_seen_ = false;
   bool cmd_invalid_ = false;
   bool cmd_invalid_seen_ = false;
-  bool teleop_ = false;
+  std::optional<double> speed_cap_;  // only in the missions that do not use the LiDAR
   bool too_fast_seen_ = false;
   std::optional<double> steer_cmd_;
   std::optional<double> mismatch_since_;

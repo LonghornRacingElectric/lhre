@@ -40,6 +40,7 @@ if(BUILD_TESTING)
   lhr_add_gtest(test_measured_speed SOURCES test/test_measured_speed.cpp LINK pursuit_core)
   lhr_add_gtest(test_start_hold SOURCES test/test_start_hold.cpp LINK pursuit_core)
   lhr_add_gtest(test_teleop SOURCES test/test_teleop.cpp LINK pursuit_core)
+  lhr_add_gtest(test_inspection SOURCES test/test_inspection.cpp LINK pursuit_core)
   lhr_add_gtest(test_path_gap SOURCES test/test_path_gap.cpp LINK pursuit_core)
   lhr_add_gtest(
     test_mission_timeout SOURCES test/test_mission_timeout.cpp LINK pursuit_core)

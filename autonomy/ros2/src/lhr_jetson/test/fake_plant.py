@@ -14,13 +14,19 @@ class WallClockPlant(SimKinematic):
 
     def __init__(self):
         super().__init__()
+        self._on_supports = self.declare_parameter('on_supports', False).value
         self._last = self.get_clock().now()
 
     def _step(self):
         now = self.get_clock().now()
         self._dt = (now - self._last).nanoseconds * 1e-9
         self._last = now
+        start = self._x, self._y, self._yaw
         self._advance()
+        if self._on_supports:
+            # The wheels turn, and the car does not move.
+            self._x, self._y, self._yaw = start
+            self._yaw_rate = 0.0
         self._publish_state(now.to_msg())
 
 

@@ -1,6 +1,6 @@
-// Teleop, where a person drives through teleop_bridge (#438, #439): which
-// checks end, which ones stay, and the speed cap that this node checks on its
-// own.
+// Teleop, where a person drives through teleop_bridge (#438, #439), and
+// inspection, where the car stands on supports (#655): which checks end, which
+// ones stay, and the speed cap that this node checks on its own.
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -76,12 +76,13 @@ protected:
 
   void drive()
   {
-    monitor.on_selected(true);
+    monitor.on_selected(mission);
     armed = true;
     ASSERT_EQ(after_2_s(), Fault::NONE);
   }
 
   SafetyMonitor monitor{kConfig, 0.0};
+  std::string_view mission = "teleop";
   double now = 0.0;
   bool armed = false;
 };
@@ -123,13 +124,13 @@ TEST_F(TeleopSafety, TheLastModeBeforeTheStartCounts)
 {
   drive();
   // Another mission in the run would need the LiDAR, which is silent.
-  monitor.on_selected(false);
+  monitor.on_selected("autocross");
   EXPECT_EQ(after_2_s(), Fault::NONE);
-  EXPECT_EQ(tick({.command_speed = 2.0}), Fault::TELEOP_SPEED);
+  EXPECT_EQ(tick({.command_speed = 2.0}), Fault::SPEED_CAP);
   // The next run is not in teleop.
   armed = false;
   monitor.on_mission(now, false, false);
-  monitor.on_selected(false);
+  monitor.on_selected("autocross");
   armed = true;
   EXPECT_EQ(after_2_s(), Fault::LIDAR_STALE);
 }
@@ -138,7 +139,7 @@ TEST_F(TeleopSafety, NoSelectionInARunSwitchesACheckOff)
 {
   armed = true;
   ASSERT_EQ(after_2_s(), Fault::LIDAR_STALE);
-  monitor.on_selected(true);
+  monitor.on_selected("teleop");
   EXPECT_EQ(after_2_s(), Fault::LIDAR_STALE);
 }
 
@@ -151,9 +152,9 @@ TEST_F(TeleopSafety, ACommandAboveTheCapTrips)
   EXPECT_EQ(tick({.command_speed = static_cast<double>(cap)}), Fault::NONE);
   EXPECT_EQ(tick({.command_speed = 0.0}), Fault::NONE);
   EXPECT_EQ(
-    tick({.command_speed = static_cast<double>(std::nextafter(cap, 2.0F))}), Fault::TELEOP_SPEED);
+    tick({.command_speed = static_cast<double>(std::nextafter(cap, 2.0F))}), Fault::SPEED_CAP);
   for (const double speed : {15.0, kInf, kNan}) {
-    EXPECT_EQ(tick({.command_speed = speed}), Fault::TELEOP_SPEED) << speed;
+    EXPECT_EQ(tick({.command_speed = speed}), Fault::SPEED_CAP) << speed;
     EXPECT_EQ(tick(), Fault::NONE);
   }
 }
@@ -166,7 +167,7 @@ TEST_F(TeleopSafety, ACapThatA32BitNumberRoundsUpIsNoFault)
     config.teleop_max_speed_mps = cap;
     monitor = SafetyMonitor(config, now);
     armed = false;
-    monitor.on_selected(true);
+    monitor.on_selected("teleop");
     armed = true;
     EXPECT_EQ(
       after_2_s({.command_speed = static_cast<double>(static_cast<float>(cap))}), Fault::NONE)
@@ -179,22 +180,41 @@ TEST_F(TeleopSafety, ACarFasterThanOneAndAHalfTimesTheCapTrips)
   drive();
   const double limit = kConfig.max_speed_factor * kConfig.teleop_max_speed_mps;
   EXPECT_EQ(tick({.speed = limit}), Fault::NONE);
-  EXPECT_EQ(tick({.speed = std::nextafter(limit, 3.0)}), Fault::TELEOP_SPEED);
+  EXPECT_EQ(tick({.speed = std::nextafter(limit, 3.0)}), Fault::SPEED_CAP);
   EXPECT_EQ(tick(), Fault::NONE);
-  EXPECT_EQ(tick({.speed = std::nextafter(-limit, -3.0)}), Fault::TELEOP_SPEED);
+  EXPECT_EQ(tick({.speed = std::nextafter(-limit, -3.0)}), Fault::SPEED_CAP);
+}
+
+// On supports, the car sees no course (DO.1.3).
+TEST_F(TeleopSafety, InspectionHasTheSameRulesWithItsOwnCap)
+{
+  mission = "inspection";
+  drive();
+  EXPECT_EQ(tick({.command_speed = kInspectionMaxSpeedMps}), Fault::NONE);
+  EXPECT_EQ(
+    tick({.command_speed = static_cast<double>(std::nextafter(1.0F, 2.0F))}), Fault::SPEED_CAP);
+  const double limit = kConfig.max_speed_factor * kInspectionMaxSpeedMps;
+  EXPECT_EQ(tick({.speed = limit}), Fault::NONE);
+  EXPECT_EQ(tick({.speed = std::nextafter(limit, 3.0)}), Fault::SPEED_CAP);
+  // The next mission has no cap, and it needs the LiDAR again.
+  armed = false;
+  tick();
+  monitor.on_selected("autocross");
+  armed = true;
+  EXPECT_EQ(after_2_s({.command_speed = 12.0, .speed = 12.0}), Fault::LIDAR_STALE);
 }
 
 TEST_F(TeleopSafety, OneSampleBetweenTwoTicksCounts)
 {
   drive();
   monitor.on_command(now, 0.0, 5.0);
-  EXPECT_EQ(tick(), Fault::TELEOP_SPEED);
+  EXPECT_EQ(tick(), Fault::SPEED_CAP);
   monitor.on_odom(now, 0.0, 0.0, 5.0, 0.0, 0.0, 0.01, 0.01);
-  EXPECT_EQ(tick(), Fault::TELEOP_SPEED);
+  EXPECT_EQ(tick(), Fault::SPEED_CAP);
   EXPECT_EQ(tick(), Fault::NONE);
 }
 
-TEST_F(TeleopSafety, TheCapIsOnlyForTeleop)
+TEST_F(TeleopSafety, AnotherMissionHasNoCap)
 {
   armed = true;
   for (int i = 0; i < 40; ++i) {

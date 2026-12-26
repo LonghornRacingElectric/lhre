@@ -55,19 +55,26 @@ double state_number(State state);
 
 // In this mission a person drives from the pits, through teleop_bridge.
 inline constexpr std::string_view kTeleop = "teleop";
+// In this mission the car stands on supports, and pure_pursuit turns the wheels and
+// the steering slowly (DO.1.3).
+inline constexpr std::string_view kInspection = "inspection";
 inline constexpr std::array<std::string_view, 7> kMissions = {
-  "inspection", "manual", "ebs_test", "acceleration", "skidpad", "autocross", kTeleop};
-// The missions that may leave OFF, because the planner or teleop_bridge drives
-// them. In manual a person in the car drives. Nothing sends the fixed motion that
-// inspection needs or plans the EBS test's run yet, so in DRIVING they would
-// follow the cones.
-inline constexpr std::array<std::string_view, 4> kDrivenMissions = {
-  "acceleration", "skidpad", "autocross", kTeleop};
+  kInspection, "manual", "ebs_test", "acceleration", "skidpad", "autocross", kTeleop};
+// The missions that may leave OFF, because a node commands the car in them. In
+// manual a person in the car drives. Nothing plans the run of the EBS test yet, so
+// in DRIVING it would follow the cones.
+inline constexpr std::array<std::string_view, 5> kDrivenMissions = {
+  kInspection, "acceleration", "skidpad", "autocross", kTeleop};
 
 // Acceleration finishes when the nose crosses the finish line: 75 m from
 // the start line (FSAE D.9.1) plus the 0.30 m the nose is staged behind it
 // (DD.4.2.2). That is also how far base_link travels, whatever the overhang.
 inline constexpr double kAccelFinishM = 75.0 + 0.30;
+// How long inspection drives. The rules want FINISHED after 25 s to 30 s
+// (DO.1.3.2). They do not say if the 3 s of standstill after the go count. With
+// this time and 4 s for the stop, FINISHED comes 28.5 s after the go and 25.5 s
+// after the first motion.
+inline constexpr double kInspectionS = 24.5;
 // At this speed or above, the car moves. Below it, the car stands still or is
 // about to.
 inline constexpr double kStoppedMps = 0.5;
@@ -207,8 +214,11 @@ public:
   bool hold_brake() const { return hold_brake_; }
   bool path_available() const { return path_available_; }
   // Whether something can drive the selected mission now: a path, or the
-  // operator in teleop.
-  bool can_drive() const { return mission_ == kTeleop ? teleop_ready_ : path_available_; }
+  // operator in teleop. Inspection has a fixed motion and needs nothing.
+  bool can_drive() const
+  {
+    return mission_ == kInspection || (mission_ == kTeleop ? teleop_ready_ : path_available_);
+  }
   // The last finite speed, or 0 before the first one.
   double current_speed() const { return current_speed_; }
   // Whether the last odometry sample was finite.
@@ -234,7 +244,7 @@ private:
   // What a reset does: forgets the run, releases the brake and waits in OFF
   // for a selection. So the next run starts as after a new launch.
   void end_run(std::vector<Note> & notes);
-  bool mission_complete() const;
+  bool mission_complete(std::int64_t now_ns) const;
   void transition(State new_state, std::vector<Note> & notes);
 
   MissionConfig config_;
@@ -244,6 +254,7 @@ private:
   State state_ = State::OFF;
   std::int64_t ready_enter_ns_ = 0;
   std::optional<std::int64_t> no_path_since_ns_;  // in READY, the first tick without can_drive()
+  std::int64_t driving_since_ns_ = 0;             // the first tick of DRIVING
   std::int64_t last_motion_ns_ = 0;               // in DRIVING, from its first tick
   std::int64_t held_since_ns_ = 0;                // with hold_brake_, the start of the standstill
 

@@ -377,6 +377,7 @@ void MissionCore::tick_ready(std::int64_t now_ns, std::vector<Note> & notes)
 void MissionCore::start_driving(std::int64_t now_ns, std::vector<Note> & notes)
 {
   transition(State::DRIVING, notes);
+  driving_since_ns_ = now_ns;
   last_motion_ns_ = now_ns;
   moved_ = false;
   start_pose_ = pose_;
@@ -399,7 +400,7 @@ void MissionCore::tick_driving(std::int64_t now_ns, std::vector<Note> & notes)
   if (!start_pose_) {
     start_pose_ = pose_;  // odometry arrived after the go
   }
-  if (!complete_ && mission_complete()) {
+  if (!complete_ && mission_complete(now_ns)) {
     complete_ = true;
     notes.push_back({Note::Level::INFO, "Mission complete, braking"});
   }
@@ -484,8 +485,11 @@ void MissionCore::end_run(std::vector<Note> & notes)
   transition(State::OFF, notes);
 }
 
-bool MissionCore::mission_complete() const
+bool MissionCore::mission_complete(std::int64_t now_ns) const
 {
+  if (mission_ == kInspection) {
+    return static_cast<double>(now_ns - driving_since_ns_) / 1e9 >= kInspectionS;
+  }
   if (mission_ == "autocross") {
     return autocross_lap_.end().has_value();
   }
