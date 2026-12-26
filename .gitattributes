@@ -1,4 +1,5 @@
 MODULE.bazel.lock linguist-generated=true
+boards/VCU/sil/scenarios/*.yml text eol=lf
 
 # Shell scripts and git hooks run in bash, which fails on CRLF line endings.
 *.sh text eol=lf
