@@ -2,10 +2,10 @@
 
 import os
 from pathlib import Path
+import secrets
 import subprocess
 
 import pytest
-from ros2launch.api.api import parse_launch_arguments
 import yaml
 
 
@@ -101,6 +101,13 @@ def test_every_bag_records_the_moving_car(tmp_path, runner):
     assert {'/tf', '/lhr/vehicle/joint_states', '/lhr/vehicle/scene'} <= set(own)
 
 
+def test_every_gate_bag_records_the_colors_of_the_camera(tmp_path):
+    """The camera check fails without them (#619), and a stop needs the map that it judged."""
+    own = recorded('gate', tmp_path).stdout.split()
+    assert {'/lhr/perception/cones_fused', '/lhr/track/centerline/cone_map',
+            '/lhr/mission/hold_brake'} <= set(own)
+
+
 @pytest.mark.parametrize('runner', ['gate', 'faults'])
 def test_every_bag_asks_for_the_latched_scene(tmp_path, runner):
     """The scene is sent once, so the recorder asks for transient local, not by inference."""
@@ -149,7 +156,7 @@ def test_gate_plan_selects_fusion_without_changing_truth_baselines(
             for line in result.stdout.splitlines()}
     expected = {f'{style}_s{s}_r{r}' for s in (1, 2) for r in (1, 2)}
     expected |= {'acceleration_r1', 'skidpad_r1'}
-    expected |= {f'{name}_s1_r1' for name in imports.split()}
+    expected |= {f'{name}_s1_r1' for name in imports.split()} | {f'phone_{style}_s1_r1'}
     if baseline == '1':
         expected |= {f'baseline_{style}_s{s}' for s in (1, 2)}
         expected |= {f'baseline_{name}_s1' for name in imports.split()}
@@ -182,7 +189,7 @@ def test_gate_draws_are_distinct_recorded_and_independent_of_track(tmp_path, bas
     rows = {line.split()[0]: dict(arg.split(':=', 1) for arg in line.split()[1:])
             for line in result.stdout.splitlines() if not line.startswith('baseline_')}
     assert [int(args['imu_seed']) for args in rows.values()] == list(
-        range(int(first), int(first) + 8))
+        range(int(first), int(first) + 9))
     assert rows['autocross_s7_r1']['seed'] == rows['autocross_s7_r2']['seed'] == '7'
     assert rows['autocross_s9_r1']['seed'] == rows['autocross_s9_r2']['seed'] == '9'
 
@@ -234,14 +241,48 @@ def test_fault_plan_runs_every_case_and_clean_lap_on_the_gate_stack(tmp_path):
             assert 'fault_min_speed_mps' not in args
         else:
             assert (track, seed) == ('oval', '1')
-            assert args['fault'] == kind and args['fault_after_s'] == '25'
+            # 25 s of driving, after the 3 s in which the car stands still (DD.3.2.3).
+            assert args['fault'] == kind and args['fault_after_s'] == '28'
             # Every injected fault waits for its tier's speed (#207).
             assert float(args['fault_min_speed_mps']) == pytest.approx(0.92 * float(v_max))
     assert rows['controller_pause_v3_r1'][5]['fault_duration_s'] == '3'
 
 
+@pytest.mark.parametrize('kind, metrics, laps', [
+    ('lidar_drop', 'false', 'true'), ('geofence', 'false', 'true'), ('clean', 'true', 'false')])
+def test_only_fault_trials_keep_lapping(tmp_path, kind, metrics, laps):
+    """
+    A fault can start after the first lap, so its car must still be driving then.
+
+    A clean run ends its own lap, as the gate's runs and the car do.
+    """
+    stubs = r"""
+cleanup() { :; }
+stop_launch() { :; }
+python3() { :; }
+setsid() { "$@"; }
+ros2() { :; }
+one_run "$1_r1" "$1" oval 1 5 60
+"""
+    subprocess.run(['bash', '-c', fault_prefix() + stubs, 'test', kind],
+                   env=runner_env(tmp_path), text=True, capture_output=True, check=True)
+    saved = (tmp_path / f'bags/{kind}_r1.args.txt').read_text().splitlines()
+    args = dict(line.split(':=', 1) for line in saved)
+    assert (args['enable_metrics'], args['keep_lapping']) == (metrics, laps)
+
+
+def test_the_gate_drives_what_the_car_drives(tmp_path):
+    """No planned run changes where its lap ends, so the gate tests the mission's own finish."""
+    env = runner_env(tmp_path, SEEDS='1', REPEATS='1', ACCEL_REPEATS='1', SKIDPAD_REPEATS='0')
+    result = subprocess.run(['bash', '-c', runner_prefix() + '\nSKIDPAD_WORLD=/missing\nplan'],
+                            env=env, text=True, capture_output=True, check=True)
+    assert 'autocross_s1_r1' in result.stdout
+    assert not {'keep_lapping', 'autocross_finish_m'} & {
+        arg.split(':=', 1)[0] for arg in result.stdout.split()}
+
+
 def test_default_fault_matrix_is_the_sim_v2_cases(tmp_path):
-    """The Sim v2 criteria's fault cases, mission_kill included (#290)."""
+    """The Sim v2 criteria's fault cases, and those of the silent failures (#614)."""
     env = dict(os.environ, SPEEDS='3', REPEATS='1', CLEAN_SEEDS='', OUT=str(tmp_path))
     env.pop('CASES', None)
     result = subprocess.run(['bash', '-c', fault_prefix() + '\nplan'],
@@ -249,7 +290,29 @@ def test_default_fault_matrix_is_the_sim_v2_cases(tmp_path):
     kinds = {line.split()[1] for line in result.stdout.splitlines()}
     assert kinds == {'ekf_kill', 'controller_kill', 'controller_pause', 'odom_nan',
                      'odom_spike', 'lidar_drop', 'cmd_nan', 'steer_freeze', 'imu_drop',
-                     'wheel_drop', 'mission_kill', 'geofence'}
+                     'wheel_drop', 'mission_kill', 'planner_kill', 'lidar_blind', 'lidar_old',
+                     'detector_kill', 'fusion_kill', 'detector_kill_corner',
+                     'fusion_kill_corner', 'planner_kill_corner', 'geofence',
+                     'phone_stop', 'phone_lost', 'remote_stop'}
+
+
+def test_a_corner_case_waits_for_the_turn_and_has_no_fast_tier(tmp_path):
+    """The car cannot drive 8 m/s in the tight end of the oval, so that fault would never start."""
+    env = dict(os.environ, CASES='planner_kill planner_kill_corner', SPEEDS='3 5 8', REPEATS='1',
+               CLEAN_SEEDS='', OUT=str(tmp_path))
+    result = subprocess.run(['bash', '-c', fault_prefix() + '\nplan'],
+                            env=env, text=True, capture_output=True, check=True)
+    rows = {line.split()[0]: line.split() for line in result.stdout.splitlines()}
+    assert set(rows) == {'planner_kill_v3_r1', 'planner_kill_v5_r1', 'planner_kill_v8_r1',
+                         'planner_kill_corner_v3_r1', 'planner_kill_corner_v5_r1'}
+    for run_id, row in rows.items():
+        args = dict(a.split(':=', 1) for a in row[6:])
+        assert args['fault'] == 'planner_kill'
+        assert float(args['fault_min_speed_mps']) == pytest.approx(0.92 * float(row[4]))
+        assert row[1] == run_id.rsplit('_v', 1)[0]
+        # The oval turns with a radius of 9 m at its ends and 42 m on its sides.
+        assert ('_corner_' in run_id) == ('fault_min_curvature' in args)
+        assert 1 / 42 < float(args.get('fault_min_curvature', '0.1')) < 1 / 9
 
 
 @pytest.mark.parametrize('share, gate', [('0.5', 4.0), ('1', 8.0), ('0', 0.0)])
@@ -356,16 +419,19 @@ one_run() { echo "$1" >> "$OUT/ran.txt"; }
 """
 # The runners' own settings: a stray one in the caller's environment must not
 # change what a test plans.
-RUNNER_VARS = ('SEEDS', 'REPEATS', 'ACCEL_REPEATS', 'SKIDPAD_REPEATS', 'BASELINE',
-               'TRACK_STYLE', 'EXTRA', 'GATE_STACK_FILE', 'CASES', 'SPEEDS',
+RUNNER_VARS = ('SEEDS', 'REPEATS', 'ACCEL_REPEATS', 'SKIDPAD_REPEATS', 'PHONE_REPEATS',
+               'BASELINE', 'TRACK_STYLE', 'EXTRA', 'GATE_STACK_FILE', 'CASES', 'SPEEDS',
                'CLEAN_SEEDS', 'TRACK', 'CLEAN_TRACK', 'AT_SPEED', 'AFTER', 'RUN_S',
-               'CLEAN_S', 'FENCE', 'STALE_NAME')
+               'CLEAN_S', 'FENCE', 'STALE_NAME', 'LHR_RUN_LOCK_DIR',
+               'ROS_DOMAIN_ID', 'ROS_AUTOMATIC_DISCOVERY_RANGE', 'GZ_PARTITION', 'GZ_IP')
 
 
 def runner_env(tmp_path, **settings):
     """Return a clean environment for one runner, writing only under tmp_path."""
     env = {k: v for k, v in os.environ.items() if k not in RUNNER_VARS}
-    env.update(OUT=str(tmp_path), TMPDIR=str(tmp_path), **settings)
+    env.update(OUT=str(tmp_path), TMPDIR=str(tmp_path),
+               LHR_RUN_LOCK_DIR=str(tmp_path / 'domains'))
+    env.update(settings)
     return env
 
 
@@ -409,6 +475,132 @@ def test_runners_run_every_planned_row_in_order(tmp_path, runner):
         assert (tmp_path / 'expected.txt').read_text().split() == ['first_r1', 'second_r1']
 
 
+ISOLATION_PLAN = 'plan() { echo "first_r1 x:=1"; echo "second_r1 x:=2"; }\n'
+ISOLATION_PROBE = r"""
+cleanup() { echo cleanup >> "$OUT/cleanup.txt"; }
+one_run() {
+    for name in ROS_DOMAIN_ID GZ_PARTITION ROS_AUTOMATIC_DISCOVERY_RANGE GZ_IP; do
+        command printenv "$name"
+    done >> "$OUT/isolation.txt"
+}
+"""
+
+
+@pytest.mark.parametrize('runner', ['gate', 'faults'])
+# The setup file of ROS sets SUBNET when the variable is empty.
+@pytest.mark.parametrize('sourced', [{}, {'ROS_AUTOMATIC_DISCOVERY_RANGE': 'SUBNET'}])
+def test_runners_default_to_separate_run_domains_and_partitions(tmp_path, runner, sourced):
+    script = campaign(runner, ISOLATION_PLAN + ISOLATION_PROBE)
+    result = subprocess.run(['bash', '-c', script], env=runner_env(tmp_path, **sourced),
+                            text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    first_domain, first_partition, discovery, ip, second_domain, second_partition, \
+        second_discovery, second_ip = (tmp_path / 'isolation.txt').read_text().splitlines()
+    assert 1 <= int(first_domain) <= 101
+    assert 1 <= int(second_domain) <= 101
+    assert first_domain != second_domain
+    assert first_partition and second_partition and first_partition != second_partition
+    assert discovery == second_discovery == 'LOCALHOST'
+    assert ip == second_ip == '127.0.0.1'
+
+
+@pytest.mark.parametrize('runner', ['gate', 'faults'])
+def test_runners_preserve_isolation_overrides(tmp_path, runner):
+    overrides = {'ROS_DOMAIN_ID': '74', 'GZ_PARTITION': 'review',
+                 'ROS_AUTOMATIC_DISCOVERY_RANGE': 'SYSTEM_DEFAULT', 'GZ_IP': '192.0.2.1'}
+    script = campaign(runner, ISOLATION_PLAN + ISOLATION_PROBE)
+    result = subprocess.run(['bash', '-c', script], env=runner_env(tmp_path, **overrides),
+                            text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / 'isolation.txt').read_text().splitlines() == list(overrides.values()) * 2
+
+
+@pytest.mark.parametrize('holder, contender', [('gate', 'faults'), ('faults', 'gate')])
+@pytest.mark.parametrize('requested_domain', ['037', ''])
+def test_runners_share_domain_reservations(tmp_path, holder, contender, requested_domain):
+    lock_dir = tmp_path / 'domains'
+    outer_out = tmp_path / 'outer'
+    inner_out = tmp_path / 'inner'
+    outer_out.mkdir()
+    inner_out.mkdir()
+    inner = inner_out / 'contender.sh'
+    inner.write_text(campaign(contender, ISOLATION_PLAN + ISOLATION_PROBE +
+                              'NEXT_RUN_DOMAIN=37\n'))
+    holder_plan = ISOLATION_PLAN + r"""
+one_run() {
+    OUT="$CONTENDER_OUT" ROS_DOMAIN_ID="$CONTENDER_DOMAIN" bash "$CONTENDER" \
+        > "$OUT/contender.stdout" 2> "$OUT/contender.stderr"
+    echo "$?" >> "$OUT/contender-status.txt"
+}
+"""
+    env = runner_env(outer_out, ROS_DOMAIN_ID='37', LHR_RUN_LOCK_DIR=str(lock_dir),
+                     CONTENDER=str(inner), CONTENDER_OUT=str(inner_out),
+                     CONTENDER_DOMAIN=requested_domain)
+    result = subprocess.run(['bash', '-c', campaign(holder, holder_plan)], env=env,
+                            text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    statuses = (outer_out / 'contender-status.txt').read_text().splitlines()
+    if requested_domain:
+        assert statuses == ['2', '2']
+        assert 'already in use' in (outer_out / 'contender.stderr').read_text()
+        assert not (inner_out / 'cleanup.txt').exists()
+        assert not (inner_out / 'isolation.txt').exists()
+    else:
+        assert statuses == ['0', '0']
+        values = (inner_out / 'isolation.txt').read_text().splitlines()
+        assert values[::4] == ['38', '39', '38', '39']
+
+    env = runner_env(inner_out, ROS_DOMAIN_ID='37', LHR_RUN_LOCK_DIR=str(lock_dir))
+    result = subprocess.run(['bash', str(inner)], env=env, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert (inner_out / 'cleanup.txt').exists()
+
+
+def test_fault_runner_reuses_explicit_domain_after_stopping_launch(tmp_path):
+    # Exercise both rows with the real shutdown function. Replace ROS commands
+    # and scoring so the test needs no simulator or bag.
+    stubs = r"""
+mkfifo "$OUT/guard-ready" || exit 1
+exec 8<>"$OUT/guard-ready"
+sleepers=()
+trap 'for pid in ${sleepers[@]}; do builtin kill "$pid" 2>/dev/null; done' EXIT
+ros2() { :; }
+setsid() { :; }
+pkill() { :; }
+sleep() {
+    if [ "$1" = 15 ]; then
+        bash -c 'printf "%s\n" "$$" >&8; exec sleep "$1"' bash "$1" </dev/null >/dev/null
+    fi
+}
+kill() {
+    if [ "$#" = 1 ]; then
+        # Wait until the guard's child has inherited its descriptors.
+        local pid
+        read -r -t 5 pid <&8 || exit 1
+        sleepers+=("$pid")
+        builtin kill "$1"
+    fi
+}
+python3() {
+    case "$1" in
+        */analyze_run.py) printf '%s %s\n' "$4" "$ROS_DOMAIN_ID" >> "$OUT/scored.txt" ;;
+        */summarize.py) cat "$OUT/scored.txt" ;;
+    esac
+    return 0
+}
+"""
+    path, marker, here = RUNNERS['faults']
+    script = path.read_text().replace(HERE_LINE, f'HERE="{here}"')
+    assert marker in script
+    script = script.replace(marker, stubs + marker, 1)
+    env = runner_env(tmp_path, CASES='', CLEAN_SEEDS='1 2', ROS_DOMAIN_ID='74')
+    result = subprocess.run(['bash', '-c', script], env=env, text=True, capture_output=True,
+                            timeout=20, check=False)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / 'summary.md').read_text().splitlines() == [
+        'clean_s1 74', 'clean_s2 74']
+
+
 def test_fault_runner_fails_when_a_run_cannot_be_analyzed(tmp_path):
     stubs = ('plan() { echo "lidar_drop_v5_r1 lidar_drop oval 1 5 60"; }\n'
              'one_run() { failed="$failed $1"; }\n')
@@ -446,6 +638,22 @@ one_run lidar_drop_v5_r1 lidar_drop oval 1 5 60 safety_lidar_timeout_s:=0.2
     assert timers == ['safety_lidar_timeout_s:=1.5', 'safety_lidar_timeout_s:=0.2']
     analysis = (tmp_path / 'analysis.txt').read_text().splitlines()
     assert analysis[analysis.index('--launch-args') + 1] == str(args_file)
+
+
+@pytest.mark.parametrize('prefix', [runner_prefix, fault_prefix])
+def test_cleanup_deletes_the_shared_memory_of_killed_nodes(tmp_path, prefix):
+    """Otherwise the nodes of the fourth run get none in a container with 2 GB."""
+    name = f'fastrtps_{secrets.token_hex(8)}'
+    left = [Path('/dev/shm') / file for file in (name, f'sem.{name}_mutex', f'{name}_el')]
+    stubs = 'pkill() { :; }\npgrep() { return 1; }\nsleep() { :; }\ncleanup\n'
+    try:
+        for file in left:
+            file.touch()
+        subprocess.run(['bash', '-c', prefix() + stubs], env=runner_env(tmp_path), check=True)
+        assert [file for file in left if file.exists()] == []
+    finally:
+        for file in left:
+            file.unlink(missing_ok=True)
 
 
 @pytest.mark.parametrize('extra', ['', 'safety_lidar_timeout_s:=1.5 a_lat_max:=2.0'])
@@ -524,6 +732,8 @@ def test_extra_cannot_take_a_gated_run_off_the_fmu(tmp_path, runner, drop_plant,
         assert launched[:4] == ['ros2', 'launch', 'lhr_gazebo', 'gazebo_demo.launch.py']
         launched = launched[4:]
     assert launched.count('plant:=gazebo') == 1
+    from ros2launch.api.api import parse_launch_arguments
+
     # ros2 launch's own parser, so a repeated argument resolves as it does at launch.
     assert dict(parse_launch_arguments(launched))['plant'] == plant
     if runner == 'faults':
@@ -533,7 +743,7 @@ def test_extra_cannot_take_a_gated_run_off_the_fmu(tmp_path, runner, drop_plant,
         assert 'diagnostic' in result.stderr
 
 
-@pytest.mark.parametrize('skidpad, rows', [(False, 18), (True, 21)])
+@pytest.mark.parametrize('skidpad, rows', [(False, 19), (True, 22)])
 def test_real_gate_plan_passes_the_check(tmp_path, skidpad, rows):
     """Skidpad's world is still missing on main: a complete plan without it is not refused."""
     world = tmp_path / 'skidpad.sdf'
@@ -558,7 +768,7 @@ def test_real_gate_plan_with_a_bad_repeat_count_is_refused(tmp_path, repeats):
 
 
 def test_default_fault_plan_is_the_sim_v2_matrix(tmp_path):
-    """The repo's defaults are the criteria's 77 runs, with no run's own settings."""
+    """The repo's defaults are the criteria's 137 runs, with no run's own settings."""
     result = subprocess.run(['bash', '-c', fault_prefix() + '\nchecked_plan'],
                             env=runner_env(tmp_path), text=True, capture_output=True, check=True)
     rows = {}
@@ -567,8 +777,11 @@ def test_default_fault_plan_is_the_sim_v2_matrix(tmp_path):
         rows[run_id] = (kind, track, seed, v_max, secs, launch)
     cases = ('ekf_kill', 'controller_kill', 'controller_pause', 'odom_nan', 'odom_spike',
              'lidar_drop', 'cmd_nan', 'steer_freeze', 'imu_drop', 'wheel_drop', 'mission_kill',
-             'geofence')
+             'planner_kill', 'lidar_blind', 'lidar_old', 'detector_kill', 'fusion_kill',
+             'geofence', 'phone_stop', 'phone_lost', 'remote_stop')
+    corners = ('detector_kill', 'fusion_kill', 'planner_kill')
     faults = {f'{kind}_v{v}_r{r}' for kind in cases for v in (3, 5, 8) for r in (1, 2)}
+    faults |= {f'{kind}_corner_v{v}_r{r}' for kind in corners for v in (3, 5) for r in (1, 2)}
     assert set(rows) == faults | {f'clean_s{s}' for s in range(1, 6)}
     stack = gate_stack()
     for run_id, (kind, track, seed, v_max, secs, launch) in rows.items():
@@ -579,12 +792,13 @@ def test_default_fault_plan_is_the_sim_v2_matrix(tmp_path):
             # The criteria's clean laps, under the gate's 180 s cap for these courses.
             assert (track, seed, v_max, secs) == ('rules_autocross', run_id[-1], '5', '180')
         else:
-            assert (track, seed, secs) == ('oval', '1', '60')
+            # 60 s, and the 3 s in which the car stands still (DD.3.2.3).
+            assert (track, seed, secs) == ('oval', '1', '63')
 
 
 def test_real_fault_plan_passes_the_check(tmp_path):
     result = subprocess.run(['bash', '-c', fault_prefix() + '\nchecked_plan'],
                             env=runner_env(tmp_path), text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
-    # 12 cases at 3 speeds twice each, plus 5 clean laps.
-    assert len(result.stdout.splitlines()) == 77
+    # 20 cases at 3 speeds and 3 corner cases at 2 speeds, twice each, plus 5 clean laps.
+    assert len(result.stdout.splitlines()) == 137

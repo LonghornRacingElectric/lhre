@@ -6,6 +6,7 @@
 #include <functional>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -20,6 +21,7 @@ using lhr_lidar_cone_detector::fit_ground_plane;
 using lhr_lidar_cone_detector::GroundFitConfig;
 using lhr_lidar_cone_detector::GroundFitReason;
 using lhr_lidar_cone_detector::GroundPlane;
+using lhr_lidar_cone_detector::ReliefPeak;
 using Point = std::array<double, 3>;
 
 namespace
@@ -64,6 +66,13 @@ TEST(GroundPlane, RecoversSlopesAndOffset)
   EXPECT_NEAR(plane.height_above({4.0, 1.0, 0.08 - 0.01 + 0.05 + 0.3}), 0.3, 1e-3);
 }
 
+TEST(GroundPlane, HeightsAreNormalToThePlane)
+{
+  // A slope of 3 in 4: a point 1 m above it is 0.8 m from it.
+  const GroundPlane slope{0.75, 0.0, 0.0, 3, 3, GroundFitReason::ok};
+  EXPECT_NEAR(slope.height_above({4.0, 9.0, 4.0}), 0.8, 1e-12);
+}
+
 TEST(GroundPlane, EmptyAndSparseScansHaveNoCoefficients)
 {
   const auto empty = fit({});
@@ -75,13 +84,17 @@ TEST(GroundPlane, EmptyAndSparseScansHaveNoCoefficients)
   EXPECT_EQ(fit(ground(0.0, 0.0, 0.0, 5)).reason, GroundFitReason::too_few_points);
 }
 
-TEST(GroundPlane, CandidatesOnOneLineAreDegenerate)
+TEST(GroundPlane, CandidatesOnOneLineOrANarrowStripAreDegenerate)
 {
-  std::vector<Point> line;
-  for (int i = 0; i < 400; ++i) {
-    line.push_back({3.0 + 0.025 * i, 2.0, 0.0});
+  // A strip 0.2 m wide has a least-squares plane, but a few centimeters of noise can tilt it.
+  for (const double width : {0.0, 0.2}) {
+    SCOPED_TRACE(width);
+    std::vector<Point> strip;
+    for (int i = 0; i < 400; ++i) {
+      strip.push_back({3.0 + 0.025 * i, 2.0 + width * (i % 2), 0.0});
+    }
+    EXPECT_EQ(fit(strip).reason, GroundFitReason::degenerate);
   }
-  EXPECT_EQ(fit(line).reason, GroundFitReason::degenerate);
 }
 
 TEST(GroundPlane, TrimsLeaveTooFewInliersOnTwoLevels)
@@ -94,6 +107,24 @@ TEST(GroundPlane, TrimsLeaveTooFewInliersOnTwoLevels)
   EXPECT_EQ(fit(points).reason, GroundFitReason::too_few_inliers);
 }
 
+TEST(GroundPlane, OneTrimPassRemovesTheReturnsOfAWall)
+{
+  // The wall is at 10 m on one side. Its returns tilt the first fit, but not the second.
+  auto points = ground(0.0, 0.0, 0.0);
+  const auto on_ground = static_cast<std::int64_t>(points.size());
+  for (int i = 0; i < 40; ++i) {
+    points.push_back({10.0, -2.0 + 0.1 * i, 0.25});
+  }
+  GroundFitConfig config;
+  config.trim_passes = 1;
+  const auto plane = fit(points, config, kNoCar);
+  EXPECT_EQ(plane.reason, GroundFitReason::ok);
+  EXPECT_EQ(plane.candidates, on_ground + 40);
+  EXPECT_EQ(plane.inliers, on_ground);
+  EXPECT_NEAR(plane.slope_x, 0.0, 1e-12);
+  EXPECT_NEAR(plane.height, 0.0, 1e-12);
+}
+
 TEST(GroundPlane, RejectsImplausibleTiltAndOffsetAtTheirLimits)
 {
   GroundFitConfig wide;
@@ -102,6 +133,7 @@ TEST(GroundPlane, RejectsImplausibleTiltAndOffsetAtTheirLimits)
   EXPECT_EQ(tilted.reason, GroundFitReason::tilt);
   EXPECT_NEAR(tilted.pitch(), 8.0 * std::numbers::pi / 180.0, 1e-9);
   EXPECT_EQ(fit(ground(0.0, 0.0, 0.2)).reason, GroundFitReason::offset);
+  EXPECT_EQ(fit(ground(0.0, 0.0, -0.2)).reason, GroundFitReason::offset);
   EXPECT_EQ(fit(ground(0.0, 0.0, 0.14)).reason, GroundFitReason::ok);
   EXPECT_EQ(fit(ground(0.0, 0.0, -0.14)).reason, GroundFitReason::ok);
 }
@@ -165,14 +197,16 @@ TEST(GroundPlane, RecordIsJsonWithNullForMissingValues)
   const GroundPlane empty{
     std::nan(""), std::nan(""), std::nan(""), 2, 0, GroundFitReason::too_few_points};
   EXPECT_EQ(
-    lhr_lidar_cone_detector::ground_record_json(empty, 7, 1, 1),
+    lhr_lidar_cone_detector::ground_record_json(empty, std::nullopt, 7, 1, 1),
     "{\"stamp_ns\": 7, \"reason\": \"too_few_points\", \"roll_rad\": null, \"pitch_rad\": null, "
-    "\"offset_m\": null, \"candidates\": 2, \"inliers\": 0, \"frames\": 1, \"fallbacks\": 1}");
+    "\"offset_m\": null, \"relief_m\": null, \"relief_x_m\": null, \"relief_y_m\": null, "
+    "\"candidates\": 2, \"inliers\": 0, \"frames\": 1, \"fallbacks\": 1}");
   const GroundPlane level{0.0, -0.0, 0.0, 300, 300, GroundFitReason::ok};
   EXPECT_EQ(
-    lhr_lidar_cone_detector::ground_record_json(level, 1, 2, 0),
+    lhr_lidar_cone_detector::ground_record_json(level, ReliefPeak{-0.25, 12.5, -3.0}, 1, 2, 0),
     "{\"stamp_ns\": 1, \"reason\": \"ok\", \"roll_rad\": 0.0, \"pitch_rad\": 0.0, "
-    "\"offset_m\": 0.0, \"candidates\": 300, \"inliers\": 300, \"frames\": 2, \"fallbacks\": 0}");
+    "\"offset_m\": 0.0, \"relief_m\": -0.25, \"relief_x_m\": 12.5, \"relief_y_m\": -3.0, "
+    "\"candidates\": 300, \"inliers\": 300, \"frames\": 2, \"fallbacks\": 0}");
 }
 
 TEST(DetectorGround, PlaneDropsTiltedGroundThatTheBandKeeps)
@@ -189,6 +223,7 @@ TEST(DetectorGround, PlaneDropsTiltedGroundThatTheBandKeeps)
   DetectorConfig config;
   config.classify_sides = false;
   config.min_cluster_points = 1;
+  config.min_cone_sightings = 1;
   DetectorCore plane(config);
   plane.process(xyz, 1, identity, identity);
   ASSERT_TRUE(plane.last_ground.has_value());
@@ -208,6 +243,7 @@ TEST(DetectorGround, RejectedPlaneFallsBackToTheBandAndCounts)
 {
   DetectorConfig config;
   config.min_cluster_points = 1;
+  config.min_cone_sightings = 1;
   config.classify_sides = false;
   config.min_range = 0.0;
   DetectorCore core(config);

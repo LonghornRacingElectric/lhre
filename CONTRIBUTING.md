@@ -41,11 +41,10 @@ everywhere.
   `autonomous` can approve `vehicle/autonomy.yml` and `vehicle/loader/`.
   `@LonghornRacingElectric/telemetry` owns `apps/telemetry/` and
   `apps/BEVO/`. LAPDOG (Trackside Retro) has its own owners, and they
-  share Trackside Live with the telemetry team. The CI gates and the
-  testing contract (workflows, lint and coverage tooling, `.bazelrc`,
-  `docs/testing.md`) are owned by
-  `@LonghornRacingElectric/ci-owners`. Paths without an owner can be
-  approved by anyone with write access.
+  share Trackside Live with the telemetry team.
+  `@LonghornRacingElectric/ci-owners` owns only the files that set what CI
+  runs and what fails it, not their docs or tests. Paths without an owner
+  can be approved by anyone with write access.
 - GitHub requests code owners from the PR's diff at the time of the
   request. A stale diff requests teams for files that the PR does not
   change. Two cases cause most of these false requests:
@@ -57,13 +56,12 @@ everywhere.
     mark the PR ready for review.
   - A branch that is far behind its base. Merge or rebase its base in
     before you open the PR or mark it ready.
-- Repository admins can bypass these rules (the ruleset lists the admin
-  role as a bypass actor); every bypass is logged and shown on the PR, so
-  use it for stalled reviews, not as the normal path. A bypass cannot put
-  an unapproved PR in the merge queue. An admin merges it directly with
-  `gh pr merge <number> --squash --admin`, which skips the queue and its
-  CI run. Members of the `autonomous` team can bypass the review rule, but
-  not the queue, so they cannot merge an unapproved PR.
+- Repository admins and members of the `autonomous` team are exempt from the
+  review rule. They can queue a PR that has no approval, and GitHub does not
+  log it as a bypass. The queue and its checks still apply.
+- Only an admin can skip the queue and the checks, with
+  `gh pr merge <number> --squash --admin`. It merges directly to `main` and
+  GitHub logs it. Use it for a stalled PR, not as the normal path.
 - CodeRabbit reviews every PR automatically, but no review covers a file in
   `autonomy/`. Its repo settings live in
   [`.coderabbit.yaml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.coderabbit.yaml);

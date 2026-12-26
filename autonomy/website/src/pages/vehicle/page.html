@@ -1,0 +1,192 @@
+<section id="car" data-toc="The car">
+<h2>The car</h2>
+<aside class="side"><p>The electronics that telemetry and autonomy build on are the work of the whole electric team. {{ref:firmware}} describes the firmware side, and the <a href="{{to:telemetry}}">telemetry report</a> follows the data off the car.</p></aside>
+<p>Orion is a tubular steel Formula SAE car with one motor, a chain drive to a limited-slip differential, and double wishbones with bellcranks and anti-roll bars on both axles. It has driven more than 275 miles of testing with human drivers {{cite:lhre}}. {{ref:tab-car}} has the figures that matter to an autonomy stack. Every one comes from {{code:vehicle/vehicle.yml|vehicle.yml}}, the file that the multibody model, the Gazebo plant and the controllers all read.</p>
+<figure id="tab-car"><figcaption>Orion in numbers. Mass, center of mass and inertia are for the sprung body without the driver.</figcaption><div class="scroll"><table>
+<thead><tr><th>Quantity</th><th class="n">Value</th><th>Why the stack needs it</th></tr></thead><tbody>
+<tr><td>Wheelbase</td><td class="n">1.5494&nbsp;m</td><td>Bicycle model, pure pursuit gain</td></tr>
+<tr><td>Track</td><td class="n">1.2122&nbsp;m</td><td>Ackermann geometry, cone clearance</td></tr>
+<tr><td>Tire radius</td><td class="n">0.2045&nbsp;m</td><td>Wheel speed to ground speed</td></tr>
+<tr><td>Sprung mass</td><td class="n">160.6&nbsp;kg</td><td>Acceleration and brake limits</td></tr>
+<tr><td>Center of mass behind the front axle</td><td class="n">0.92&nbsp;m</td><td>Axle loads</td></tr>
+<tr><td>Center of mass height</td><td class="n">0.25&nbsp;m</td><td>Load transfer, regenerative brake limit</td></tr>
+<tr><td>Yaw inertia</td><td class="n">56.8&nbsp;kg&nbsp;m²</td><td>Transient steering response</td></tr>
+<tr><td>Motor torque, peak</td><td class="n">220&nbsp;N m</td><td>Drive and regenerative brake torque</td></tr>
+<tr><td>Final drive</td><td class="n">3.31</td><td>Motor speed to wheel speed</td></tr>
+<tr><td>Power limit</td><td class="n">80&nbsp;kW</td><td>Speed above which torque falls</td></tr>
+<tr><td>Downforce at 15&nbsp;m/s</td><td class="n">about 320&nbsp;N</td><td>Grip that grows with speed</td></tr>
+</tbody></table></div></figure>
+<p>{{ref:fig-side}} shows the car with the positions of the driverless kit. The main hoop is high, stiff and clear of the driver, so it carries both perception sensors. Steering acts on the column. Braking in normal driving is a negative torque request to the rear motor, and the front friction circuit is kept for the emergency brake.</p>
+<figure class="wide" id="fig-side"><div class="plate diagram" style="padding:0"><svg viewBox="0 0 900 600" role="img" aria-label="Side photo of Orion with labels: Livox Mid-360 and ZED 2i at the top of the main hoop, motor and regenerative braking at the rear axle, steering actuation at the front axle, wheelbase 1.5494 meters">
+<image href="{{site}}orion-side.webp" x="0" y="0" width="900" height="600"/>
+<g style="stroke:#fff;stroke-width:2;fill:none">
+<g style="stroke:#00202e"><path d="M323 156L388 66"/><path d="M320 180L388 124"/><path d="M309 170L246 118"/></g>
+<path d="M115.6 440V556M598.5 440V556" style="stroke-dasharray:4 4"/><path d="M115.6 527H598.5"/>
+<path d="M122 522L115.6 527L122 532M592 522L598.5 527L592 532"/></g>
+<rect x="311" y="154" width="12" height="8" style="fill:#f7941d;stroke:#fff;stroke-width:1.5"/>
+<rect x="306" y="177" width="14" height="13" rx="2" style="fill:#2f9bd0;stroke:#fff;stroke-width:1.5"/>
+<g style="fill:#00202e;fill-opacity:.88"><rect x="388" y="40" width="268" height="50" rx="4"/><rect x="388" y="98" width="268" height="50" rx="4"/><rect x="58" y="92" width="188" height="50" rx="4"/><rect x="292" y="514" width="130" height="26" rx="4"/><rect x="18" y="548" width="268" height="44" rx="4"/><rect x="482" y="548" width="262" height="44" rx="4"/></g>
+<g style="font:600 15px var(--sans)"><text style="fill:#fff" x="400" y="61">ZED 2i stereo camera</text><text style="fill:#cfe2ec;font-weight:500;font-size:14px" x="400" y="81">x 0.625 m, z 1.150 m, 5° nose down</text>
+<text style="fill:#fff" x="400" y="119">Livox Mid-360 LiDAR</text><text style="fill:#cfe2ec;font-weight:500;font-size:14px" x="400" y="139">x 0.609 m, z 1.060 m, 7° nose down</text>
+<text style="fill:#fff" x="70" y="113">Main hoop</text><text style="fill:#cfe2ec;font-weight:500;font-size:14px" x="70" y="133">top at z 1.115 m</text>
+<text style="fill:#fff" x="357" y="532" text-anchor="middle">1.5494 m</text>
+<text style="fill:#fff" x="30" y="567">Rear axle: origin of base_link</text><text style="fill:#cfe2ec;font-weight:500;font-size:14px" x="30" y="585">motor torque, regenerative braking</text>
+<text style="fill:#fff" x="494" y="567">Front axle: steering column</text><text style="fill:#cfe2ec;font-weight:500;font-size:14px" x="494" y="585">friction circuit for emergency braking</text></g></svg></div>
+<figcaption>Orion from the side, with the design positions of the sensors drawn at the scale of the photo. Positions are from {{code:vehicle/autonomy.yml|autonomy.yml}}, relative to the center of the rear axle on the ground, x forward and z up. The two markers show the mount design.</figcaption></figure>
+</section>
+
+<section id="system" data-toc="Sensors and compute">
+<h2>Sensors, computer and links</h2>
+<p>Three sensors with independent failure modes give the stack geometry, color and position. The Livox Mid-360 measures 200,000&nbsp;points/s over 360° by 59° {{cite:livoxspecs}} and has an IMU that we read at 200&nbsp;Hz. The ZED 2i has a 120&nbsp;mm baseline {{cite:zed2i}}, and we chose its 2.1&nbsp;mm lens because the inside cones of a hairpin are far off the axis. An RTK GNSS receiver bounds the drift that the other two accumulate. {{ref:fig-arch}} shows how they reach the computer and how the computer reaches the car.</p>
+<figure class="wide" id="fig-arch"><div class="plate diagram"><svg viewBox="0 0 900 430" role="img" aria-label="Sensors on the left connect to the Jetson AGX Orin over Ethernet, USB 3 and a serial link. The Jetson connects to the steering motor, the vehicle controller and the telemetry gateway over CAN.">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="tip" d="M0 0L10 5L0 10z"/></marker></defs>
+<text class="t2" x="34" y="20">Sensors</text><text class="t2" x="340" y="20">Compute</text><text class="t2" x="694" y="20">Vehicle</text>
+<rect class="box" x="34" y="40" width="186" height="88" rx="4"/><text class="th" x="48" y="68">Livox Mid-360</text><text class="t2" x="48" y="91">scans at 10 Hz</text><text class="t2" x="48" y="112">IMU at 200 Hz</text>
+<rect class="box b" x="34" y="172" width="186" height="88" rx="4"/><text class="th" x="48" y="200">ZED 2i</text><text class="t2" x="48" y="223">1280 x 720 stereo</text><text class="t2" x="48" y="244">bus powered</text>
+<rect class="box c" x="34" y="304" width="186" height="88" rx="4"/><text class="th" x="48" y="332">RTK GNSS</text><text class="t2" x="48" y="355">position, velocity</text><text class="t2" x="48" y="376">pulse per second</text>
+<path class="ln c dash" d="M34 348H14V84H30" marker-end="url(#ah)"/>
+<rect class="zone" x="340" y="34" width="230" height="376" rx="6"/><text class="th" x="356" y="62">Jetson AGX Orin 64 GB</text><text class="t2" x="356" y="82">ROS 2 Jazzy</text>
+<rect class="box m" x="356" y="98" width="198" height="52" rx="4"/><text x="370" y="120">Drivers</text><text class="t2" x="370" y="139">points, images, fixes</text>
+<rect class="box m" x="356" y="162" width="198" height="52" rx="4"/><text x="370" y="184">Perception</text><text class="t2" x="370" y="203">detector, fusion</text>
+<rect class="box m" x="356" y="226" width="198" height="52" rx="4"/><text x="370" y="248">State estimation</text><text class="t2" x="370" y="267">EKF at 50 Hz</text>
+<rect class="box m" x="356" y="290" width="198" height="52" rx="4"/><text x="370" y="312">Planning and control</text><text class="t2" x="370" y="331">path, speed, safety</text>
+<rect class="box m" x="356" y="354" width="198" height="44" rx="4"/><text x="370" y="381">Vehicle interface</text>
+<path class="ln a" d="M220 84H280V112H354" marker-end="url(#ah)"/><text class="t2" x="226" y="76">Ethernet</text>
+<path class="ln b" d="M220 216H298V124H354" marker-end="url(#ah)"/><text class="t2" x="226" y="208">USB 3</text>
+<path class="ln c" d="M220 348H316V136H354" marker-end="url(#ah)"/><text class="t2" x="226" y="340">serial</text>
+<rect class="box d" x="694" y="98" width="196" height="74" rx="4"/><text class="th" x="708" y="126">Steering motor</text><text class="t2" x="708" y="149">column angle</text>
+<rect class="box d" x="694" y="202" width="196" height="88" rx="4"/><text class="th" x="708" y="230">Vehicle controller</text><text class="t2" x="708" y="253">signed torque in,</text><text class="t2" x="708" y="274">wheel speeds out</text>
+<rect class="box d" x="694" y="320" width="196" height="74" rx="4"/><text class="th" x="708" y="348">Telemetry gateway</text><text class="t2" x="708" y="371">status, cellular uplink</text>
+<path class="ln d" d="M554 376H632V135H690" marker-end="url(#ah)"/><path class="ln d" d="M632 246H690" marker-end="url(#ah)"/><path class="ln d" d="M632 357H690" marker-end="url(#ah)"/><circle class="fill-d" cx="632" cy="246" r="4"/><circle class="fill-d" cx="632" cy="357" r="4"/>
+<text class="t2" x="588" y="122">CAN, 1 Mbit/s</text></svg></div>
+<figcaption>Sensor and compute architecture. The dashed line is the time pulse from the GNSS receiver to the LiDAR. Perception, estimation, planning and control are the same nodes that drive the car in simulation. Only the drivers and the vehicle interface change between the simulator and the car.</figcaption></figure>
+<p>Each link follows from its load and from how it fails ({{ref:tab-links}}). The LiDAR has Ethernet, whose packets carry counters, so a lost packet is a counted event. Stereo images need USB 3 or a coaxial camera link. All actuation goes over CAN {{cite:can}}: arbitration makes the worst-case delay of a high-priority frame computable, the vehicle electronics already speak it, and one tap on the bus records every command that the computer sent.</p>
+<figure id="tab-links"><figcaption>Link budget. The CAN rows are measured on Orion with a human driver. The LiDAR load is the measured packet rate times the packet size, and the camera row is computed from the image format.</figcaption><div class="scroll"><table>
+<thead><tr><th>Link</th><th>Content</th><th class="n">Load</th><th class="n">Capacity</th><th class="n">Use</th></tr></thead><tbody>
+<tr><td>LiDAR,<br>Ethernet</td><td>200,000&nbsp;points/s in 2,083&nbsp;packets/s, IMU at 200&nbsp;Hz</td><td class="n">23&nbsp;Mbit/s</td><td class="n">1&nbsp;Gbit/s</td><td class="n">2%</td></tr>
+<tr><td>Camera,<br>USB 3</td><td>2 x 1280 x 720 at 30&nbsp;Hz, 16 bits per pixel</td><td class="n">885&nbsp;Mbit/s</td><td class="n">5&nbsp;Gbit/s</td><td class="n">18%</td></tr>
+<tr><td>Critical CAN bus</td><td>93 identifiers, 4,166&nbsp;frames/s</td><td class="n">468&nbsp;kbit/s</td><td class="n">1&nbsp;Mbit/s</td><td class="n">47%</td></tr>
+<tr><td>Data CAN bus</td><td>4 identifiers, 1,336&nbsp;frames/s</td><td class="n">170&nbsp;kbit/s</td><td class="n">1&nbsp;Mbit/s</td><td class="n">17%</td></tr>
+</tbody></table></div></figure>
+<p>The camera row explains a failure from the first live session. On one USB-A port the camera enumerated at 480&nbsp;Mbit/s, the speed of USB 2, and the wrapper reported only a detection timeout. 885&nbsp;Mbit/s cannot fit in 480, but nothing in the message said so. Another port gave 5&nbsp;Gbit/s and the camera ran at once. The negotiated link speed is now the first thing that we check.</p>
+</section>
+
+<section id="mount" data-toc="Sensor placement">
+<h2>Where the sensors sit, and at what angle</h2>
+<p>A LiDAR on the hoop sees over the nose, and its beams are not uniform. The Mid-360 covers 7° below to 52° above its own horizon. A capture of our real sensor shows a dense band near 3.5° below that horizon, 21% denser than the published scan table. We mount the sensor upside down. The wide side of the field of view then covers the ground beside and in front of the car, and the dense band leaves the sensor just below the true horizon, where the far cones are.</p>
+<p>With the sensor center at height \(h\), pitched nose down by \(\theta\), the dense band at \(\varepsilon = 3.5°\) meets the ground at the distance of {{ref:eq-land}} past the nose tip, which is \(\ell = 1.895\) m ahead of the sensor.</p>
+<div class="eq" id="eq-land">\[d(\theta) = \frac{h}{\tan(\theta - \varepsilon)} - \ell, \qquad \frac{\partial d}{\partial \theta} = -\frac{h}{\sin^2(\theta - \varepsilon)}\]</div>
+<p>The derivative decides the design. At 6° one degree of pitch moves the band by about 10&nbsp;m, at 7° by about 5&nbsp;m. A race car pitches under braking and power, so an angle that is optimal on a flat stand can lose the band in the first brake zone. {{ref:fig-pitch}} shows the sweep with the measured beam profile. At 7° the band lands 15.4&nbsp;m past the nose, and it stays between 11.6 and 22.4&nbsp;m for ±1° of body pitch. Above 7.5° the upper edge of the field of view starts to cut the tops off far cones.</p>
+<figure class="wide" id="fig-pitch"><div style="--mute:var(--ink-2)" data-chart="pitch" data-alt="Distance where the dense beam band meets the ground against mount pitch, with the range for one degree of body pitch"></div><figcaption>Landing distance of the dense band against mount pitch, with the sensor 1.06&nbsp;m high. The bars are ±1° of body pitch: at 5° they run from 22 to 120&nbsp;m, at 7° from 12 to 22&nbsp;m. The grey line is the farthest range at which a 325&nbsp;mm cone still gets 0.3 points per frame. Computed from the beam profile that we measured on the real sensor.</figcaption></figure>
+<p>A closed-loop simulation with the scan pattern of the sensor then tested the angle: four mounts, each on five autocross courses and one acceleration run. All 24 runs passed with no false cone. The difference is in how early the map fills. At 7° the car had mapped 68% of the autocross cones by the time they were 12&nbsp;m past the nose, and at 8° only 27%. The bracket design adjusts from 4° to 10° in steps of 1°, so a measurement on the car can correct the model. The <a href="{{to:perception}}">perception report</a> has the ranges at which the real sensor sees real cones.</p>
+<p>The camera sits 90&nbsp;mm above and 16&nbsp;mm ahead of the LiDAR, pitched 5° down. The housings keep a gap of at least 38&nbsp;mm, and the short lever arm keeps parallax small when the fusion node projects a LiDAR cluster into the image. With a focal length of 448&nbsp;pixels, a cone covers about 256&nbsp;pixels at 4&nbsp;m, 90 at 8&nbsp;m and 45 at 12&nbsp;m. In a rendered comparison the hoop position raised the share of cones with a color label from 71.7% to 77.6%, and no label was wrong.</p>
+</section>
+
+<section id="bench" data-toc="Real sensors on the Orin">
+<h2>The real sensors on the Orin</h2>
+<p>On the bench both sensors run into the car computer through the same drivers and nodes that go on the car. The LiDAR delivered scans at 10.0&nbsp;Hz, 98 to 101&nbsp;ms apart, and its IMU 200&nbsp;Hz. A single orange cone about 4&nbsp;m ahead appeared in the fused map at (4.25, 0.15) m with the right color.</p>
+<p>We then measured each hand-off from a driver to the node that uses the data. The two can share a process and pass a pointer, share a process and go through the middleware, or run in two processes over shared memory. {{ref:fig-hand}} compares them on live data. In one process a scan arrives in 0.41&nbsp;ms and an image in 1.45&nbsp;ms. Two processes add about 1&nbsp;ms for a scan, 3&nbsp;ms for an image, and 4&nbsp;ms of CPU time for each image.</p>
+<figure class="wide" id="fig-hand"><div data-chart="hand" data-alt="Median hand-off delay for LiDAR scans and camera images in four process layouts"></div><figcaption>Delay from the driver to the consumer node, with the live Mid-360 and ZED 2i on the Jetson AGX Orin in its 12-core mode. Each bar is the median of three captures of 30&nbsp;s. Two processes with the default shared memory segment are the only layout that loses data.</figcaption></figure>
+<p>The third layout hides a trap. The default shared memory segment of the middleware is 512&nbsp;kB {{cite:fastdds}}, and one 1280 by 720 image is 2.76&nbsp;MB. A sample larger than the segment overwrites its own start while it is written. The effect is a slightly lower frame rate, which is easy to miss. Our probe compares the messages that were sent with the messages that arrived: 49 of 1,349 images and 7 of 900 scans were gone. A 32&nbsp;MB segment brings the loss to zero. The layout for the car avoids the segment. The LiDAR driver and the detector are components in one container, the camera driver and the fusion node in another.</p>
+<h3>Clocks and power modes</h3>
+<p>A paced workload shows the second trap. A 30&nbsp;Hz camera leaves the GPU idle most of the time, so the clock governor keeps it at 306&nbsp;MHz, and a network that needs 1.25&nbsp;ms at full clock takes 4.91&nbsp;ms ({{ref:fig-clocks}}). A clock floor of 918&nbsp;MHz cuts the median to 2.19&nbsp;ms for 0.76&nbsp;W more under load and nothing at idle, because the GPU still powers off between bursts. Holding every clock at its maximum gains another 0.65&nbsp;ms and costs 3.9&nbsp;W all the time.</p>
+<figure class="wide" id="fig-clocks"><div class="multi"><div data-chart="clockms" data-alt="Median detector latency for six clock settings"></div><div data-chart="clockw" data-alt="Module power at idle and at 30 Hz for six clock settings"></div></div><figcaption>What each clock policy buys and costs. A TensorRT FP16 detector of the size of YOLO-nano on the Jetson AGX Orin, paced at 30&nbsp;Hz, 30&nbsp;s for each setting.</figcaption></figure>
+<p>We wrapped this in {{code:autonomy/ros2/src/lhr_jetson|jetperf}}, a small tool that pins clocks only while a command runs. It counts overlapping holds, applies the strongest, keeps a snapshot of the stock state for each power mode in volatile memory, and undoes a pin that failed halfway. Its tests run against fake sysfs files, so they need no Jetson.</p>
+<p>The 30&nbsp;W mode taught us not to trust a status command. After a software update the board reported 30&nbsp;W and ran 12 cores at full speed. The 30&nbsp;W mode gates half of the GPU's processing clusters, and that mask can be set only once, before the GPU is in use {{cite:nvpmodel}}. A new container service queried the GPU earlier in the boot, so the mask could not be set. The mode tool gave up and still printed the mode that somebody had asked for. One ordering line in a service file fixed it. The rule that came out of it is general: compare the configured value with the value read back from the hardware, never with the request.</p>
+<p>With the mode really applied, the stack passed 21 of 21 simulated acceptance runs at 30&nbsp;W, the same as in the unrestricted mode. The C++ port then cut the load of the car stack from 3.26 to 1.35 cores. The <a href="{{to:architecture}}">architecture report</a> follows that path from scan to command.</p>
+</section>
+
+<section id="power" data-toc="Power and endurance">
+<h2>Power and endurance</h2>
+<p>Two long measurements anchor the electrical design. The first is a one-hour run of the LiDAR on the bench, sampled every second ({{ref:fig-soak}}). The rate stayed between 198,528 and 201,216&nbsp;points/s, 7.5 million packets arrived and none were lost, and the core temperature reached 65.6&nbsp;°C.</p>
+<figure id="fig-soak"><div data-chart="soak" data-alt="LiDAR core temperature over one hour"></div><figcaption>Core temperature of the real Mid-360 over one hour indoors. It starts at 46&nbsp;°C and is within 1.5&nbsp;°C of its final value after 40&nbsp;minutes. Over the same hour no packet was lost and the IMU held 200&nbsp;Hz.</figcaption></figure>
+<p>The second is module power from the on-board monitors, sampled once a second for 3.9&nbsp;h while the Orin ran acceptance campaigns back to back, with the physics simulator and the full autonomy stack on the same machine ({{ref:fig-power}}). The simulator makes this load heavier than the car stack alone. The mean is 15.5&nbsp;W, the 95th percentile 17.8&nbsp;W and the maximum 19.9&nbsp;W. Three rails are summed: GPU and SoC 3.1&nbsp;W, CPU 7.2&nbsp;W, 5&nbsp;V system 5.2&nbsp;W. A fourth rail, the memory supply, is already inside the 5&nbsp;V reading {{cite:nvpmodel}}, and adding it would count 1.4&nbsp;W twice.</p>
+<figure id="fig-power"><div data-chart="power" data-alt="Compute module power over 3.9 hours"></div><figcaption>Power of the Jetson AGX Orin module, one-minute means over 3.9&nbsp;h at stock clocks. The spells near 9&nbsp;W are the light last stage of each campaign. The module limit is 60&nbsp;W.</figcaption></figure>
+<p>{{ref:tab-budget}} turns this into a 12&nbsp;V budget. The peak column is pessimistic on purpose. Module maximum and LiDAR startup rarely coincide, because the LiDAR finishes its 8&nbsp;s start while the Orin still boots.</p>
+<figure id="tab-budget"><figcaption>12&nbsp;V budget of the sensor and compute kit, with 90% converter efficiency for the Orin and all 5&nbsp;V loads. Module power is measured. The other rows are from data sheets and an estimate of the carrier board.</figcaption><div class="scroll"><table>
+<thead><tr><th>Load</th><th class="n">Typical</th><th class="n">Peak</th><th>Basis</th></tr></thead><tbody>
+<tr><td>Orin module and carrier</td><td class="n">22.6&nbsp;W</td><td class="n">77.8&nbsp;W</td><td>15.5&nbsp;W measured, 60&nbsp;W module limit</td></tr>
+<tr><td>Livox Mid-360</td><td class="n">6.5&nbsp;W</td><td class="n">18&nbsp;W</td><td>peak for about 8&nbsp;s at startup</td></tr>
+<tr><td>GNSS receiver and host</td><td class="n">6.1&nbsp;W</td><td class="n">9.3&nbsp;W</td><td>data sheet and estimate</td></tr>
+<tr><td>Ethernet switch</td><td class="n">2.2&nbsp;W</td><td class="n">2.2&nbsp;W</td><td>data sheet maximum</td></tr>
+<tr><td>ZED 2i</td><td class="n">2.1&nbsp;W</td><td class="n">2.1&nbsp;W</td><td>380&nbsp;mA at 5&nbsp;V</td></tr>
+<tr class="best"><td>Total without steering</td><td class="n">39.5&nbsp;W</td><td class="n">109&nbsp;W</td><td>3.3&nbsp;A and 9.1&nbsp;A at 12&nbsp;V</td></tr>
+</tbody></table></div></figure>
+<p>A one-hour session with a margin of 1.5 needs 59&nbsp;Wh, or 4.9&nbsp;Ah at 12&nbsp;V. Energy is the easy part. The hard part is a steering motor on the same battery. Its stall current is 366&nbsp;A {{cite:kraken}}, and one hard reversal could pull the bus down and reboot the computer in the middle of a corner. The budget therefore assumes a supply current limit of about 40&nbsp;A in the motor controller, and a boost converter at 19 to 20&nbsp;V for the Orin. The converter solves a second problem at the same time. The carrier board takes 7 to 20&nbsp;V at up to 5&nbsp;A, so at 12&nbsp;V it could draw only 60&nbsp;W, less than the peak in the table.</p>
+</section>
+
+<section id="time" data-toc="Time">
+<h2>One time base</h2>
+<p>A LiDAR scan takes 100&nbsp;ms, and the car moves while it is recorded. At 8&nbsp;m/s that is 0.8&nbsp;m of travel. Yaw is worse. When the car turns at yaw rate \(r\), a time error \(\delta t\) displaces a point at range \(R\) sideways by</p>
+<div class="eq" id="eq-smear">\[\delta_\perp = R \, r \, \delta t\]</div>
+<p>By {{ref:eq-smear}}, a stamp error of 50&nbsp;ms puts a cone at 10&nbsp;m half a meter to the side when the car turns at 1&nbsp;rad/s. On a 3&nbsp;m wide course that is a third of the half-width. The detector therefore moves each point by the pose at its own time, and the whole chain depends on stamps that agree.</p>
+<p>The sensor does not agree by default. Without a time source, the packet header carries the time since the sensor was switched on, and a type field says so {{cite:livoxproto}}. We read 338,316&nbsp;s from a sensor that had been on the bench for almost four days. The driver replaces that value with the arrival time of the first packet, and the last point of a cloud then lies 99 to 102&nbsp;ms later, which is one scan. The detector drops a cloud with a point time more than 1&nbsp;s from its header, so a scan with a power-on clock can never enter the map by accident.</p>
+<p>The design for the car disciplines everything to GNSS time. The time pulse goes to the LiDAR, and the computer follows through the Precision Time Protocol {{cite:ptp}} and a clock daemon that may step the system clock only at boot. After that it may slew, never step. Software enforces the rule: the safety node compares the system clock with the steady clock in every tick and trips on a step of more than 0.05&nbsp;s. Timers and ages use the steady clock, and only message headers use the system clock. Before that split, a backward step of 5&nbsp;s stopped every node for 5&nbsp;s while the simulated car drove on. The <a href="{{to:safety}}">safety report</a> covers the fault.</p>
+</section>
+
+<section id="act" data-toc="Steering and brakes">
+<h2>Steering and brakes</h2>
+<p>The interface to the car is small on purpose: a column angle to the steering motor and one signed torque to the vehicle controller. {{ref:fig-act}} shows both paths and the emergency brake, which has no software in it.</p>
+<figure class="wide" id="fig-act"><div class="plate diagram"><svg viewBox="0 0 900 372" role="img" aria-label="Actuation design: steering path from column angle to the rack, torque path from signed torque request to the rear axle, and an emergency brake path of relay chain, valve, spring and front brakes">
+<text class="t2" x="10" y="20">Normal driving, over CAN</text>
+<rect class="box m" x="10" y="34" width="150" height="196" rx="4"/><text class="th" x="24" y="122">Controller</text><text class="t2" x="24" y="146">path and speed</text>
+<rect class="box d" x="250" y="40" width="180" height="76" rx="4"/><text class="th" x="264" y="70">Steering motor</text><text class="t2" x="264" y="94">closed loop on angle</text>
+<rect class="box d" x="510" y="40" width="150" height="76" rx="4"/><text class="th" x="524" y="70">Reduction</text><text class="t2" x="524" y="94">motor to column</text>
+<rect class="box m" x="740" y="40" width="150" height="76" rx="4"/><text class="th" x="754" y="70">Rack</text><text class="t2" x="754" y="94">front wheels</text>
+<rect class="box d" x="250" y="150" width="180" height="76" rx="4"/><text class="th" x="264" y="180">Vehicle controller</text><text class="t2" x="264" y="204">limits and faults</text>
+<rect class="box d" x="510" y="150" width="150" height="76" rx="4"/><text class="th" x="524" y="180">Inverter</text><text class="t2" x="524" y="204">drive or regen</text>
+<rect class="box m" x="740" y="150" width="150" height="76" rx="4"/><text class="th" x="754" y="180">Rear axle</text><text class="t2" x="754" y="204">3.31 final drive</text>
+<path class="ln d" d="M160 78H246" marker-end="url(#ah)"/><text class="t2" x="180" y="68">angle</text><path class="ln d" d="M430 78H506" marker-end="url(#ah)"/><path class="ln d" d="M660 78H736" marker-end="url(#ah)"/>
+<path class="ln d" d="M160 188H246" marker-end="url(#ah)"/><text class="t2" x="170" y="178">± torque</text><path class="ln d" d="M430 188H506" marker-end="url(#ah)"/><path class="ln d" d="M660 188H736" marker-end="url(#ah)"/>
+<text class="t2" x="10" y="264">Emergency brake, hardware only</text>
+<rect class="box b" x="10" y="280" width="190" height="76" rx="4"/><text class="th" x="24" y="310">Relay chain</text><text class="t2" x="24" y="334">energized when healthy</text>
+<rect class="box b" x="250" y="280" width="180" height="76" rx="4"/><text class="th" x="264" y="310">Front line valve</text><text class="t2" x="264" y="334">opens without power</text>
+<rect class="box b" x="510" y="280" width="150" height="76" rx="4"/><text class="th" x="524" y="310">Spring</text><text class="t2" x="524" y="334">preloads the pedal</text>
+<rect class="box m" x="740" y="280" width="150" height="76" rx="4"/><text class="th" x="754" y="310">Front brakes</text><text class="t2" x="754" y="334">friction circuit</text>
+<path class="ln b" d="M200 318H246" marker-end="url(#ah)"/><path class="ln b" d="M430 318H506" marker-end="url(#ah)"/><path class="ln b" d="M660 318H736" marker-end="url(#ah)"/>
+<path class="ln b dash" d="M225 318V256H340V230" marker-end="url(#ah)"/><text class="t2" x="350" y="258">torque enable</text></svg></div>
+<figcaption>Actuation design. The emergency brake is the state of the car without power. When the relay chain drops, the valve opens, the spring applies the front brakes and the torque enable goes away.</figcaption></figure>
+<h3>Steering torque</h3>
+<p>The first design drove the column with a Kraken X60 brushless motor through a 2.5:1 reduction. Speed is no constraint. At the free speed of 6,000&nbsp;rpm {{cite:kraken}} that reduction would cross the full travel of 242° at the handwheel in under 20&nbsp;ms. Torque is the constraint. The vehicle model puts about 19&nbsp;N m on the column, and the motor gives about 17&nbsp;N m at its peak through that reduction.</p>
+<div class="eq" id="eq-steer">\[T_\mathrm{col} = N\,T_\mathrm{m}, \qquad \dot\delta_\mathrm{col} = \omega_\mathrm{m} / N, \qquad N \ge T_\mathrm{col}/T_\mathrm{m}\]</div>
+<p>{{ref:eq-steer}} trades one against the other, and with so much speed in reserve a larger \(N\) costs little. The model moved the ratio back to the design table before a motor was ordered. The travel in this argument is measured. Telemetry shows 242° to 246° of handwheel between the stops, against 241.6° in the vehicle file. The <a href="{{to:telemetry}}#steer">telemetry report</a> shows how.</p>
+<h3>Braking with the rear motor</h3>
+<p>Regenerative braking is the service brake. It needs no added hydraulics, it uses the same signed torque message as the drive command, and its response is that of the motor controller. The limit is grip. Under deceleration the load moves forward, and with friction coefficient \(\mu\) the rear axle alone locks at</p>
+<div class="eq" id="eq-rear">\[\frac{a_\mathrm{max}}{g} = \frac{\mu\, l_f}{L + \mu\, h_g}\]</div>
+<p>where \(L\) is the wheelbase, \(l_f\) the distance from the front axle to the center of mass and \(h_g\) its height. For the whole car without a driver, 195&nbsp;kg with its center of mass 0.89&nbsp;m behind the front axle and 0.24&nbsp;m high, {{ref:eq-rear}} gives 0.34&nbsp;g at \(\mu = 0.65\) and 0.50&nbsp;g at \(\mu = 1\). The design cap of 3&nbsp;m/s², or 0.31&nbsp;g, stays below lockup over that range. The multibody plant brakes at the same cap, so a speed profile that asks for more than the rear axle can give fails in simulation first.</p>
+<p>The emergency brake has a different job, so it uses the other axle. Its requirement is at least 6&nbsp;m/s², from the front friction circuit that a spring applies. The chain that holds it off is normally energized. A broken wire, a dead computer and a stop command all have the same result.</p>
+</section>
+
+<section id="firmware" data-toc="Firmware">
+<h2>Firmware that runs without a car</h2>
+<p>The autonomy computer is a guest on a car whose own controllers must keep working. The team writes that firmware in C++ against {{code:drivers/lhal|LHAL}}, a layer of pure virtual interfaces for GPIO, UART, I2C, CAN and CAN FD, PWM, ADC scans, waveforms, clocks and watchdogs. {{ref:fig-lhal}} shows why. The same application library links against adapters over the vendor drivers on the microcontroller, and against in-memory fakes on a laptop.</p>
+<figure class="wide" id="fig-lhal"><div class="plate diagram"><svg viewBox="0 0 900 300" role="img" aria-label="Application code depends on LHAL interfaces. LHAL has an STM32 backend for firmware and a host backend for unit tests and the integration harness.">
+<rect class="box d" x="10" y="100" width="190" height="92" rx="4"/><text class="th" x="24" y="130">Board application</text><text class="t2" x="24" y="153">control, faults, CAN</text><text class="t2" x="24" y="174">no vendor headers</text>
+<rect class="box c" x="270" y="100" width="170" height="92" rx="4"/><text class="th" x="284" y="130">LHAL</text><text class="t2" x="284" y="153">virtual interfaces</text><text class="t2" x="284" y="174">no heap, no throw</text>
+<rect class="box m" x="520" y="20" width="170" height="80" rx="4"/><text class="th" x="534" y="50">STM32 backend</text><text class="t2" x="534" y="74">G4, H7, F4, F0</text>
+<rect class="box m" x="520" y="190" width="170" height="80" rx="4"/><text class="th" x="534" y="220">Host backend</text><text class="t2" x="534" y="244">in-memory fakes</text>
+<rect class="box m" x="750" y="20" width="140" height="80" rx="4"/><text class="th" x="764" y="50">Firmware</text><text class="t2" x="764" y="74">flash image</text>
+<rect class="box m" x="750" y="140" width="140" height="70" rx="4"/><text class="th" x="764" y="168">Unit tests</text><text class="t2" x="764" y="191">real FreeRTOS</text>
+<rect class="box m" x="750" y="224" width="140" height="70" rx="4"/><text class="th" x="764" y="252">Multi-board</text><text class="t2" x="764" y="275">1 ms lockstep</text>
+<path class="ln" d="M200 146H266" marker-end="url(#ah)"/><path class="ln" d="M440 146H480V60H516" marker-end="url(#ah)"/><path class="ln" d="M480 146V230H516" marker-end="url(#ah)"/><path class="ln" d="M690 60H746" marker-end="url(#ah)"/><path class="ln" d="M690 230H718V175H746" marker-end="url(#ah)"/><path class="ln" d="M718 230V259H746" marker-end="url(#ah)"/></svg></div>
+<figcaption>One application library, two backends. Bazel builds both sides from one dependency graph with pinned toolchains.</figcaption></figure>
+<p>A build rule keeps this honest. The vendor packages are not visible to application code, so a direct dependency on them is a build error and never a review comment. The interface below is all that a control loop knows about CAN. On the target, the transmit side puts a 32-frame software queue behind a hardware FIFO that is three frames deep, and the FIFO-empty interrupt drains it in order.</p>
+{{excerpt:drivers/lhal/include/lhal/can.hpp:33-51|The CAN interface. The statistics count bus-off events, dropped and lost frames, because a bus that loses frames silently is hard to debug from the outside.}}
+<p>The controller of the team's 2026-27 car, an STM32G474 with two 1&nbsp;Mbit/s CAN buses, is the largest user. Its application has 176 unit test cases in 28 files, from pedal plausibility to the state machine and stalled tasks. The control task runs every 3&nbsp;ms and telemetry every 10&nbsp;ms, and a supervisor feeds the hardware watchdog only while both make progress. The torque path ends in a power limiter:</p>
+<div class="eq" id="eq-plim">\[T \le \frac{P_\mathrm{lim} - P_\mathrm{trim}}{\rho\,\omega}, \qquad P_\mathrm{trim} \leftarrow P_\mathrm{trim} + k_i\,(P_\mathrm{meas} - P_\mathrm{lim})\,\Delta t\]</div>
+<p>In {{ref:eq-plim}}, \(\omega\) is the motor speed and \(\rho = 0.95\) the assumed ratio of bus power to mechanical power. The cap acts at once, and the integral removes the error of the assumption. It moves once for each new current sample and only while the cap limits the torque, so the loop gain does not depend on the task rate and the integral cannot wind up ({{code:boards/VCU/App/control/torque.cpp#L36-L71|torque.cpp}}).</p>
+<p>Above the unit tests is a harness that runs several boards together. Each board is its own host process. An orchestrator steps them in lockstep on a virtual clock of 1&nbsp;ms, routes frames between named CAN buses, drives GPIO and ADC inputs, and can drop or rewrite a frame on purpose. Separate processes made it work: two board applications in one binary collide in their headers and share one FreeRTOS scheduler. The harness encodes and decodes frames from the same CAN specification that generates the firmware code, which is the subject of the <a href="{{to:telemetry}}#spec">telemetry report</a>.</p>
+</section>
+
+<section id="single" data-toc="One vehicle description">
+<h2>One description of the car</h2>
+<p>A number that lives in two places will differ. Before we unified them, the steering limit existed in four places with four values: 0.45, 0.55, 0.69 and 0.70&nbsp;rad. The controller planned for one car and the simulator moved another.</p>
+<p>All vehicle numbers now live in two files, {{code:vehicle/vehicle.yml|vehicle.yml}} for the physics and {{code:vehicle/autonomy.yml|autonomy.yml}} for sensors and limits. The multibody model, the Gazebo plant and the ROS nodes read them. Four rules keep them true:</p>
+<ul>
+<li><b>Provenance.</b> A number in the autonomy file carries its origin: CAD for a measurement on the assembly, ASSUMED for a placeholder, REQUIRED for a value that the design must meet. A reader can tell a fact from a target.</li>
+<li><b>Hashes.</b> {{code:vehicle/bundle.yml|bundle.yml}} pins each member by SHA-256, and simulation results record the hash of the vehicle that they used. A result from an old car cannot pass for a new one.</li>
+<li><b>Generation.</b> Four simulator models are generated from the two files. A test fails when a committed model is stale, so nobody can edit the simulated car by hand.</li>
+<li><b>Two loaders, one behavior.</b> C++ and Python each have a parser. A test feeds both the real files and about 230 edited copies, and requires the same numbers bit for bit or the same refusal.</li>
+</ul>
+<p>The same description closes the loop with the real car. Telemetry from drive days measures the steering curve, the brake calibration and the understeer that a model built from these files predicts, and the reports on <a href="{{to:dynamics}}">vehicle dynamics</a> and the <a href="{{to:twin}}">digital twin</a> compare them.</p>
+</section>

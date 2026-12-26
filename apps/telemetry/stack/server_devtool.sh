@@ -451,22 +451,41 @@ restore_previous_build() {  # restore_previous_build <.next> <.next.prev>
         && warn "Restored the previous viewer build. The running viewer is unchanged."
 }
 
-# `npm ci` deletes node_modules first, while pm2 still serves from it. The old
-# packages stay in .node_modules.prev until the new build is complete.
-# Rename a folder before the delete. After a stop, .node_modules.prev and
-# node_modules are then each complete or gone, never half deleted.
-restore_previous_packages() {  # restore_previous_packages <dir>
-    local current="$1/node_modules" prev="$1/.node_modules.prev" trash="$1/.node_modules.trash"
-    [[ -d "$prev" ]] || return 0
-    rm -rf "$trash"
-    if [[ -e "$current" ]]; then mv "$current" "$trash" || return 1; fi
-    mv "$prev" "$current" && warn "Restored the previous packages."
-    rm -rf "$trash"
+# `npm ci` deletes node_modules first, while pm2 still serves from it. Its
+# postinstall then generates the Prisma clients in .prisma again, for the new
+# Prisma version. The old copy of each folder stays in .<folder>.prev until the
+# new build is complete.
+# Rename a folder before the delete. After a stop, a folder and its .prev copy
+# are then each complete or gone, never half deleted.
+keep_previous_packages() {  # keep_previous_packages <dir>
+    local folder
+    for folder in node_modules .prisma; do
+        [[ -d "$1/$folder" ]] || continue
+        mv "$1/$folder" "$1/.${folder#.}.prev" || return 1
+    done
 }
+restore_previous_packages() {  # restore_previous_packages <dir>
+    local folder current prev trash
+    for folder in node_modules .prisma; do
+        current="$1/$folder" prev="$1/.${folder#.}.prev" trash="$1/.${folder#.}.trash"
+        [[ -d "$prev" ]] || continue
+        rm -rf "$trash"
+        if [[ -e "$current" ]]; then mv "$current" "$trash" || return 1; fi
+        mv "$prev" "$current" && warn "Restored the previous packages ($folder)."
+        rm -rf "$trash"
+    done
+}
+# A stop here must not leave old Prisma clients for the next build to put over
+# the new ones. So first rename both folders, then do the slow delete. .prisma
+# is first: if only node_modules is left, the next build installs again.
 delete_previous_packages() {  # delete_previous_packages <dir>
-    local prev="$1/.node_modules.prev" trash="$1/.node_modules.trash"
-    rm -rf "$trash"
-    if [[ -d "$prev" ]]; then mv "$prev" "$trash" && rm -rf "$trash"; fi
+    local folder
+    rm -rf "$1/.prisma.trash" "$1/.node_modules.trash"
+    for folder in prisma node_modules; do
+        [[ -d "$1/.$folder.prev" ]] || continue
+        mv "$1/.$folder.prev" "$1/.$folder.trash"
+    done
+    rm -rf "$1/.prisma.trash" "$1/.node_modules.trash"
 }
 
 build_pm2_component() {  # build_pm2_component <name> <dir>
@@ -475,10 +494,10 @@ build_pm2_component() {  # build_pm2_component <name> <dir>
     # without a warning. `installed` is a copy of the lock file from the install.
     if ! cmp -s "$lock" "$installed"; then
         info "Installing $name dependencies (npm ci). The running $name can fail until the build ends ..."
-        if [[ -d "$dir/node_modules" ]]; then
-            mv "$dir/node_modules" "$dir/.node_modules.prev" || { err "Cannot keep the previous $name packages"; return 1; }
-        fi
-        ( cd "$dir" && { npm ci || npm install; } ) && cp "$lock" "$installed" \
+        keep_previous_packages "$dir" || { err "Cannot keep the previous $name packages"; return 1; }
+        # No `npm install` as a fallback: it can change the lock file, and then
+        # the server runs versions that CI never tested.
+        ( cd "$dir" && npm ci ) && cp "$lock" "$installed" \
             || { err "$name dependency install failed"; return 1; }
     fi
     # `next build` deletes the live build before it runs lint and the type
@@ -509,12 +528,16 @@ up_pm2_component() {  # up_pm2_component <name> <dir> <build>
     if [[ "$name" == "viewer" ]]; then ensure_viewer_schema || return 1; fi
     ensure_node || return 1
     if [[ "$build" == "1" ]]; then
-        # A `kill -9` during an earlier build leaves .node_modules.prev there.
+        # A `kill -9` during an earlier build leaves the .prev folders there.
         restore_previous_packages "$dir"
         # Ctrl-C or a dropped SSH session also puts the old packages back. The
         # EXIT trap can run outside this function, so its variable is global.
         PACKAGES_DIR="$dir"
-        trap 'restore_previous_packages "$PACKAGES_DIR"' EXIT
+        # A second signal would stop the restore between the two folders, so
+        # this trap ignores more signals. With `| tee`, Ctrl-C also stops tee,
+        # and then each message sends PIPE. This trap also completes the
+        # restore below.
+        trap 'trap "" INT TERM HUP PIPE; restore_previous_packages "$PACKAGES_DIR"' EXIT
         trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
         if ! build_pm2_component "$name" "$dir"; then
             restore_previous_packages "$dir"

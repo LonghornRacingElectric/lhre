@@ -1,0 +1,11 @@
+{
+  "title": "Example: what each component looks like",
+  "menu": "Example",
+  "summary": "One or two sentences for search engines and link previews.",
+  "abstract": "Four to six sentences: the problem, the method, the main result with its number, and where the method is used. An engineer must be able to stop here and still know what is on the page.",
+  "results": [["42 ms", "median time from scan to command"], ["0.05 m", "RMS cone position error at 8 m/s"], ["35 / 35", "acceptance runs passed in simulation"], ["750 / 769", "injected code faults caught by the tests"]],
+  "code": [["lhr_state_estimation", "autonomy/ros2/src/lhr_state_estimation"], ["lhr_cpp", "autonomy/ros2/src/lhr_cpp"]],
+  "refs": {
+    "macenski2022": "S. Macenski, T. Foote, B. Gerkey, C. Lalancette, W. Woodall. Robot Operating System 2: Design, architecture, and uses in the wild. Science Robotics 7(66), 2022. https://doi.org/10.1126/scirobotics.abm6074"
+  }
+}

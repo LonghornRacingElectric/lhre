@@ -4,6 +4,7 @@ import importlib.util
 import math
 from pathlib import Path
 import re
+from types import SimpleNamespace
 
 from ackermann_msgs.msg import AckermannDriveStamped
 from launch import LaunchContext
@@ -15,12 +16,15 @@ from launch.utilities import (
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
 from lhr_gazebo.fault_injector import FaultClock, FaultInjector, FAULTS
-from lhr_safety.monitors import Fault
+from lhr_safety.parity import lidar_sees
+from lhr_safety_core import Fault
 from nav_msgs.msg import Odometry
+import numpy as np
 import pytest
 import rclpy
 from rclpy.qos import ReliabilityPolicy
-from sensor_msgs.msg import Imu, JointState
+from rclpy.serialization import serialize_message
+from sensor_msgs.msg import Imu, JointState, PointCloud2, PointField
 from std_msgs.msg import String
 
 
@@ -67,11 +71,22 @@ def test_clock_says_when_only_the_speed_holds_the_fault():
     clock = FaultClock(after_s=25.0, duration_s=0.0, min_speed_mps=7.6)
     clock.update(0.0, driving=True, speed=8.0)
     clock.update(10.0, driving=True, speed=8.0)
-    assert not clock.waiting_for_speed, 'still inside the delay'
+    assert not clock.waiting, 'still inside the delay'
     clock.update(25.0, driving=True, speed=5.3)
-    assert clock.waiting_for_speed
+    assert clock.waiting
     assert clock.update(30.0, driving=True, speed=7.6) == 'start'
-    assert not clock.waiting_for_speed
+    assert not clock.waiting
+
+
+def test_fault_waits_for_a_turn_too():
+    clock = FaultClock(after_s=25.0, duration_s=0.0, min_speed_mps=4.6, min_curvature=0.1)
+    clock.update(0.0, driving=True, speed=5.0, curvature=0.11)
+    assert clock.update(25.0, driving=True, speed=5.0, curvature=0.024) == ''  # flat side
+    assert clock.waiting
+    assert clock.update(26.0, driving=True, speed=4.5, curvature=0.11) == ''   # too slow
+    assert clock.update(27.0, driving=True, speed=5.0, curvature=math.nan) == ''
+    assert clock.update(28.0, driving=True, speed=5.0, curvature=0.1) == 'start'
+    assert not clock.waiting
 
 
 def test_timed_fault_ends_once():
@@ -89,10 +104,26 @@ def test_timed_fault_ends_once():
 @pytest.mark.parametrize('kind', sorted(FAULTS))
 def test_every_fault_names_a_real_safety_check(kind):
     fault = FAULTS[kind]
+    if kind.startswith('phone_'):
+        # The phone does it, and its checker catches it. This node only says when.
+        assert (fault.expect, fault.src, fault.process) == ('PHONE_ESTOP', None, None)
+        return
+    if kind == 'remote_stop':
+        # The plant does it, and mission_manager catches it.
+        assert (fault.expect, fault.src, fault.process) == ('SHUTDOWN_OPEN', None, None)
+        return
     assert fault.expect in Fault.__members__
     is_topic = fault.src is not None
     assert is_topic == (fault.dst is not None) == (fault.msg is not None)
     assert is_topic != (fault.process is not None)
+
+
+@pytest.mark.parametrize('kind, expect', [
+    ('planner_kill', 'PATH_STALE'), ('lidar_blind', 'LIDAR_BLIND'), ('lidar_old', 'LIDAR_STALE'),
+    ('detector_kill', 'PERCEPTION_STALE'), ('fusion_kill', 'PERCEPTION_STALE')])
+def test_a_silent_failure_expects_its_own_check(kind, expect):
+    # The matrix must fail when another check stops the car later (#614, #619).
+    assert FAULTS[kind].expect == expect
 
 
 # ----- corruption ------------------------------------------------------------
@@ -132,6 +163,52 @@ def test_odom_nan(injector):
 @pytest.mark.parametrize('injector', ['lidar_drop'], indirect=True)
 def test_lidar_drop_drops(injector):
     assert injector._corrupt(b'cloud bytes') is None
+
+
+def _cloud(names=('x', 'y', 'z', 'intensity', 'timestamp')):
+    """Return a cloud of 1000 returns at 5 m, with fields of the Livox driver."""
+    kinds = {'timestamp': ('<f8', PointField.FLOAT64)}
+    points = np.zeros(1000, dtype=[(n, kinds.get(n, ('<f4',))[0]) for n in names])
+    points['x'], points['y'], points['z'] = 3.0, 4.0, 0.0
+    if 'intensity' in names:
+        points['intensity'] = 7.0
+    if 'timestamp' in names:
+        points['timestamp'] = 10.0e9 + np.arange(1000)
+    msg = PointCloud2(height=1, width=1000, point_step=points.itemsize,
+                      row_step=points.nbytes, data=points.tobytes())
+    msg.fields = [PointField(name=n, offset=points.dtype.fields[n][1], count=1,
+                             datatype=kinds.get(n, (None, PointField.FLOAT32))[1])
+                  for n in names]
+    msg.header.stamp.sec = 10
+    return msg, points
+
+
+@pytest.mark.parametrize('injector', ['lidar_blind'], indirect=True)
+def test_lidar_blind_keeps_the_cloud_but_no_return(injector):
+    msg, points = _cloud()
+    assert lidar_sees(msg)
+    out = injector._corrupt(serialize_message(msg))
+    # A covered Mid-360 still sends each of its points, at the origin.
+    assert out.width == 1000 and out.header.stamp.sec == 10
+    assert not lidar_sees(out)
+    left = np.frombuffer(bytes(out.data), dtype=points.dtype)
+    for name in ('x', 'y', 'z'):
+        assert not left[name].any()
+    for name in ('intensity', 'timestamp'):
+        np.testing.assert_array_equal(left[name], points[name])
+
+
+@pytest.mark.parametrize('injector', ['lidar_old'], indirect=True)
+@pytest.mark.parametrize('names', [('x', 'y', 'z'), ('x', 'y', 'z', 'timestamp')])
+def test_lidar_old_moves_the_scan_two_seconds_back(injector, names):
+    msg, points = _cloud(names)
+    out = injector._corrupt(serialize_message(msg))
+    assert (out.header.stamp.sec, out.header.stamp.nanosec) == (8, 0)
+    assert lidar_sees(out)
+    old = np.frombuffer(bytes(out.data), dtype=points.dtype)
+    np.testing.assert_array_equal(old['x'], points['x'])
+    if 'timestamp' in names:
+        np.testing.assert_array_equal(old['timestamp'], points['timestamp'] - 2.0e9)
 
 
 @pytest.mark.parametrize('injector, msg', [('imu_drop', Imu()), ('wheel_drop', JointState())],
@@ -234,12 +311,81 @@ def test_tick_holds_the_fault_until_the_plant_is_at_speed(monkeypatch):
         rclpy.shutdown()
 
 
-@pytest.mark.parametrize('speed', ['-1.0', 'nan', 'inf'])
-def test_bad_speed_gate_is_rejected(speed):
-    rclpy.init(args=['--ros-args', '-p', 'fault:=ekf_kill',
-                     '-p', f'fault_min_speed_mps:={speed}'])
+@pytest.mark.parametrize('v, yaw_rate, starts', [
+    (5.0, 0.5, True), (5.0, -0.5, True),   # a right turn is a turn too
+    (5.0, 0.49, False), (0.4, 0.4, False)])  # near standstill, the yaw rate is only noise
+def test_tick_holds_the_fault_until_the_plant_turns(monkeypatch, v, yaw_rate, starts):
+    rclpy.init(args=['--ros-args', '-p', 'fault:=cmd_nan', '-p', 'fault_after_s:=1.0',
+                     '-p', 'fault_min_curvature:=0.1'])
     try:
-        with pytest.raises(ValueError, match='fault_min_speed_mps'):
+        node = FaultInjector()
+        try:
+            now = [0.0]
+            monkeypatch.setattr(node, '_now', lambda: now[0])
+            node._status_cb(String(data='DRIVING'))
+            node._tick()
+            now[0] = 2.0
+            node._tick()
+            assert node._fault_clock.started_at is None, 'no odometry must hold the fault'
+            odom = Odometry()
+            odom.twist.twist.linear.x, odom.twist.twist.angular.z = v, yaw_rate
+            node._plant_cb(odom)
+            node._tick()
+            assert (node._fault_clock.started_at is not None) == starts
+        finally:
+            node.destroy_node()
+    finally:
+        rclpy.shutdown()
+
+
+def test_a_phone_fault_is_only_announced(monkeypatch):
+    rclpy.init(args=['--ros-args', '-p', 'fault:=phone_stop', '-p', 'fault_after_s:=1.0'])
+    try:
+        node = FaultInjector()
+        try:
+            now, events = [0.0], []
+            monkeypatch.setattr(node, '_now', lambda: now[0])
+            monkeypatch.setattr(node, '_event_pub', SimpleNamespace(
+                publish=lambda msg: events.append(msg.data)))
+            monkeypatch.setattr(node, '_signal', lambda sig: pytest.fail('it signals a process'))
+            node._status_cb(String(data='DRIVING'))
+            for now[0] in (0.0, 0.9, 1.0, 1.1):
+                node._tick()
+            assert events == ['start phone_stop PHONE_ESTOP']
+        finally:
+            node.destroy_node()
+    finally:
+        rclpy.shutdown()
+
+
+def test_a_remote_stop_opens_the_relay_and_closes_it_again(monkeypatch):
+    rclpy.init(args=['--ros-args', '-p', 'fault:=remote_stop', '-p', 'fault_after_s:=1.0',
+                     '-p', 'fault_duration_s:=1.0'])
+    try:
+        node = FaultInjector()
+        try:
+            now, relay = [0.0], []
+            assert node._relay_pub.topic_name == '/lhr/sim/remote_stop'
+            monkeypatch.setattr(node, '_now', lambda: now[0])
+            monkeypatch.setattr(node, '_relay_pub', SimpleNamespace(
+                publish=lambda msg: relay.append((now[0], msg.data))))
+            monkeypatch.setattr(node, '_signal', lambda sig: pytest.fail('it signals a process'))
+            node._status_cb(String(data='DRIVING'))
+            for now[0] in (0.0, 0.9, 1.0, 1.5, 2.0, 2.5):
+                node._tick()
+            assert relay == [(1.0, True), (2.0, False)]
+        finally:
+            node.destroy_node()
+    finally:
+        rclpy.shutdown()
+
+
+@pytest.mark.parametrize('gate', ['fault_min_speed_mps', 'fault_min_curvature'])
+@pytest.mark.parametrize('value', ['-1.0', 'nan', 'inf'])
+def test_bad_gate_is_rejected(gate, value):
+    rclpy.init(args=['--ros-args', '-p', 'fault:=ekf_kill', '-p', f'{gate}:={value}'])
+    try:
+        with pytest.raises(ValueError, match=gate):
             FaultInjector()
     finally:
         rclpy.shutdown()
@@ -276,25 +422,21 @@ def _launch(monkeypatch, **overrides):
 
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
-@pytest.mark.parametrize('impl, executable', [
-    (None, 'ekf_node_cpp'), ('python', 'ekf_node'), ('cpp', 'ekf_node_cpp'),
-])
-def test_ekf_impl_keeps_the_seed_topic_and_fault_remap(monkeypatch, perception, impl, executable):
-    overrides = {'ekf_impl': impl} if impl else {}
+def test_ekf_gets_the_seed_topic_and_fault_remap(monkeypatch, perception):
     context, nodes, remaps = _launch(
-        monkeypatch, estimator='ekf', perception=perception, fault='odom_nan', **overrides)
+        monkeypatch, estimator='ekf', perception=perception, fault='odom_nan')
     (node,) = [n for n in nodes if n.node_package == 'lhr_state_estimation']
-    assert node.node_executable == executable
+    assert node.node_executable == 'ekf_node_cpp'
     assert node._Node__node_name == 'ekf_node'
     params = evaluate_parameters(context, node._Node__parameters)[0]
     assert params['use_sim_time'] is True
     assert params['init_pose_topic'] == '/lhr/vehicle/odom_truth'
-    assert remaps[executable] == [('/lhr/vehicle/odom', '/lhr/vehicle/odom_raw')]
+    assert remaps['ekf_node_cpp'] == [('/lhr/vehicle/odom', '/lhr/vehicle/odom_raw')]
 
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
-def test_ekf_impl_does_not_select_the_estimator(monkeypatch, perception):
-    _, nodes, _ = _launch(monkeypatch, estimator='truth', perception=perception, ekf_impl='cpp')
+def test_truth_estimator_starts_no_ekf(monkeypatch, perception):
+    _, nodes, _ = _launch(monkeypatch, estimator='truth', perception=perception)
     assert all(n.node_package != 'lhr_state_estimation' for n in nodes)
 
 
@@ -311,6 +453,10 @@ def test_no_fault_changes_nothing(monkeypatch):
     ('odom_spike', 'truth', 'parameter_bridge',
      ('/lhr/vehicle/odom', '/lhr/vehicle/odom_raw')),
     ('lidar_drop', 'ekf', 'parameter_bridge',
+     ('/lhr/lidar/points', '/lhr/lidar/points_raw')),
+    ('lidar_blind', 'ekf', 'parameter_bridge',
+     ('/lhr/lidar/points', '/lhr/lidar/points_raw')),
+    ('lidar_old', 'ekf', 'parameter_bridge',
      ('/lhr/lidar/points', '/lhr/lidar/points_raw')),
     ('cmd_nan', 'ekf', 'pursuit_node_cpp',
      ('/lhr/vehicle/cmd', '/lhr/vehicle/cmd_raw')),
@@ -334,6 +480,7 @@ def test_topic_faults_splice_the_injector_in(monkeypatch, fault, estimator,
     assert type(params['fault_after_s']) is float
     assert params['fault_duration_s'] == 2.0
     assert params['fault_min_speed_mps'] == 0.0
+    assert params['fault_min_curvature'] == 0.0
     assert type(params['fault_min_speed_mps']) is float
 
 
@@ -348,31 +495,56 @@ def test_speed_gate_reaches_the_injector_on_the_plant_odometry(
         monkeypatch, fault, estimator, plant):
     context, nodes, remaps = _launch(
         monkeypatch, fault=fault, estimator=estimator, perception='lidar',
-        fault_min_speed_mps='8')
+        fault_min_speed_mps='8', fault_min_curvature='1')
     assert ('/lhr/sim/plant_odom', plant) in remaps['fault_injector']
     (inj,) = [n for n in nodes if n.node_executable == 'fault_injector']
     params = evaluate_parameters(context, inj._Node__parameters)[0]
     assert params['fault_min_speed_mps'] == 8.0
+    assert params['fault_min_curvature'] == 1.0
+    assert type(params['fault_min_curvature']) is float
     assert type(params['fault_min_speed_mps']) is float
 
 
-@pytest.mark.parametrize('fault', ['ekf_kill', 'mission_kill'])
+@pytest.mark.parametrize('fault', ['ekf_kill', 'mission_kill', 'planner_kill'])
 def test_process_faults_need_no_rewiring(monkeypatch, fault):
     _, nodes, remaps = _launch(monkeypatch, fault=fault, estimator='ekf')
     assert 'fault_injector' in remaps
     assert all('_raw' not in b for rules in remaps.values() for _, b in rules)
 
 
-@pytest.mark.parametrize('fault, package, node_name', [
-    ('mission_kill', 'lhr_mission_manager', 'mission_manager'),
-    ('ekf_kill', 'lhr_state_estimation', 'ekf_node'),
+@pytest.mark.parametrize('fault, package, node_name, track', [
+    ('mission_kill', 'lhr_mission_manager', 'mission_manager', 'autocross'),
+    ('ekf_kill', 'lhr_state_estimation', 'ekf_node', 'autocross'),
+    ('planner_kill', 'lhr_track_builder', 'track_builder', 'autocross'),
+    ('planner_kill', 'lhr_track_builder', 'track_builder', 'acceleration'),
+    ('planner_kill', 'lhr_skidpad_planner', 'skidpad_planner', 'skidpad'),
 ])
-@pytest.mark.parametrize('suffix', ['', '_cpp'])
-def test_process_faults_find_either_implementation(fault, package, node_name, suffix):
+def test_process_faults_find_the_launched_executable(
+        monkeypatch, fault, package, node_name, track):
+    _, nodes, _ = _launch(monkeypatch, fault=fault, estimator='ekf', track_style=track)
+    (node,) = [n for n in nodes if n.node_package == package]
     # pkill -f searches the command line, including the executable path.
-    command = (f'/ws/install/{package}/lib/{package}/{node_name}{suffix} '
+    command = (f'/ws/install/{package}/lib/{package}/{node.node_executable} '
                f'--ros-args -r __node:={node_name}')
     assert re.search(FAULTS[fault].process, command)
+
+
+@pytest.mark.parametrize('fault, package, node_name', [
+    ('detector_kill', 'lhr_lidar_cone_detector', 'lidar_cone_detector'),
+    ('fusion_kill', 'lhr_camera_lidar_fusion', 'camera_lidar_fusion')])
+def test_perception_faults_find_the_launched_executable(monkeypatch, fault, package, node_name):
+    gate = {'perception': 'lidar', 'enable_stereo_camera': 'true',
+            'enable_camera_lidar_fusion': 'true'}
+    _, nodes, _ = _launch(monkeypatch, fault=fault, estimator='ekf', **gate)
+    commands = [f'/ws/install/{n.node_package}/lib/{n.node_package}/{n.node_executable}'
+                for n in nodes]
+    assert [c for c in commands if re.search(FAULTS[fault].process, c)] == [
+        f'/ws/install/{package}/lib/{package}/{node_name}_cpp']
+
+
+def test_no_fusion_node_means_no_fusion_fault(monkeypatch):
+    with pytest.raises(RuntimeError, match='enable_camera_lidar_fusion:=true'):
+        _launch(monkeypatch, fault='fusion_kill', estimator='ekf', perception='lidar')
 
 
 def test_unknown_fault_fails_the_launch(monkeypatch):
@@ -383,8 +555,14 @@ def test_unknown_fault_fails_the_launch(monkeypatch):
 @pytest.mark.parametrize('fault, estimator, perception', [
     ('ekf_kill', 'truth', 'lidar'),   # no ekf_node to kill
     ('lidar_drop', 'ekf', 'sim'),     # safety_node ignores the LiDAR
+    ('lidar_blind', 'ekf', 'sim'),
+    ('lidar_old', 'ekf', 'sim'),
+    ('detector_kill', 'ekf', 'sim'),  # no detector to kill
     ('imu_drop', 'truth', 'lidar'),   # nothing reads the IMU, so it is not watched
     ('wheel_drop', 'truth', 'lidar'),  # no wheel speeds without the EKF
+    ('phone_stop', 'ekf', 'lidar'),   # no phone in this launch
+    ('phone_lost', 'ekf', 'lidar'),
+    ('remote_stop', 'ekf', 'lidar'),  # only the FMU plant has a shutdown circuit
 ])
 def test_fault_that_cannot_trip_fails_the_launch(monkeypatch, fault,
                                                  estimator, perception):

@@ -53,6 +53,10 @@ failure. A new shebang-only script has to be added to the list in CI.
 reference missing jobs, steps or contexts, and shellcheck on every `run:`
 block.
 
+actionlint has a fixed list of runner labels, and a new label of GitHub is an
+error until it knows it. Add such a label to
+[`.github/actionlint.yaml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/actionlint.yaml).
+
 ## Suppressions
 
 There is no baseline file ([ADR-017](../../docs/architecture/017-tests-gate-merges.md)).

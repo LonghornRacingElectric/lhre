@@ -1,8 +1,8 @@
-"""Unit tests for the EKF math. No ROS environment needed."""
+"""Unit tests for the EKF math, on the C++ core through its binding."""
 
 import math
 
-from lhr_state_estimation.ekf import IDX_V, IDX_X, STATE_DIM, VehicleEkf, wrap_angle
+from lhr_state_estimation_core import IDX_V, IDX_X, STATE_DIM, VehicleEkf, wrap_angle
 import numpy as np
 
 TIGHT = 1e-6

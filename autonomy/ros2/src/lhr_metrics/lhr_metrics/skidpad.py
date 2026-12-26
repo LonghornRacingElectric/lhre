@@ -134,7 +134,7 @@ class SkidpadTruthLaps:
     Count the laps the scored odometry drove, apart from the stack's count.
 
     The planner and the mission manager both count with
-    skidpad_geometry.SkidpadLaps, so a bug there would pass both of them.
+    lhr_mission_manager's SkidpadLaps, so a bug there would pass both of them.
     This counts another way and from positions only. A lap is a forward
     crossing of the timing line (y = 0, inside the 3.0 m lane) to the next,
     and its circle is the one whose center the car went once round in

@@ -15,11 +15,12 @@ VEHICLE = Path(os.environ.get("BOBSIM_VEHICLE", REPO / "vehicle" / "vehicle.yml"
 MAP_HINT = "See the old to new map in docs/bobsim.md."
 
 OLD_LAYOUT = re.compile(
-    r"\b_[0-5]_(Utils|VisualSim|EnvelopeSim|StandardSim|OptSim|App)\b|external/BobLib"
+    r"\b_[0-5]_(Utils|VisualSim|EnvelopeSim|StandardSim|OptSim|App)\b"
+    r"|\bengines[/.](boblib|dynpy|kinpy)\b|(?<!bobsim/)\bsimulations/|\bcommon[/.](vehicle_io|damper_curves|yaml_io)\b|\bapp[/.]tire_eval\b|\bapp\.modelica_generator\b|(?<!bobsim/)\boptimization/(Build|results)\b"
     r"|\bTemplates[/.](Vehicle|FourPost)\b|\bp(Fr|Rr)AxleDW\b|\bpVehicle\.p(Fr|Rr)Stabar\b|\bvcu\.[a-z]"
 )
 LAYOUT_MAP = SIM / "docs" / "bobsim.md"
-SKIP_DIRS = {"bobsim", "out", "__pycache__", ".pytest_cache"}
+SKIP_DIRS = {"bobsim", "out", "studies", "__pycache__", ".pytest_cache"}
 
 
 def _lhre_files(root):
@@ -29,7 +30,7 @@ def _lhre_files(root):
 
 
 def _python_files():
-    for folder in ("tools", "studies", "tests"):
+    for folder in ("tools", "tests"):
         yield from (p for p in _lhre_files(SIM / folder) if p.suffix == ".py")
 
 
@@ -41,6 +42,14 @@ def _absolute_imports():
             elif isinstance(node, ast.Import):
                 for alias in node.names:
                     yield path, alias.name, ()
+
+
+def test_a_study_may_keep_old_bobsim_names(tmp_path):
+    for name in ("studies/demo/run.py", "tools/run.py"):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True)
+        path.write_text("import old_bobsim_name\n")
+    assert list(_lhre_files(tmp_path)) == [tmp_path / "tools" / "run.py"]
 
 
 def test_no_old_bobsim_layout_names():
@@ -61,7 +70,8 @@ def test_no_old_bobsim_layout_names():
     assert not found, f"Old BobSim layout names. {MAP_HINT}\n" + "\n".join(found)
 
 
-BOBSIM_PACKAGES = {"app", "common", "engines", "optimization", "simulations", "visualization"}
+# The last five are old packages, so that an import of one fails here.
+BOBSIM_PACKAGES = {"app", "bobsim", "common", "engines", "optimization", "simulations", "visualization"}
 
 
 def test_every_bobsim_import_resolves():
@@ -95,7 +105,7 @@ def test_our_car_stages_into_a_copy_of_the_pinned_boblib(tmp_path):
     # make car hands our car to BobSim (BOBSIM_VEHICLE), and BobSim writes its
     # records into a staged BobLib. This is the step that would fail first if
     # a pin or a vehicle change broke the Modelica tier for our car.
-    from app.modelica_generator import stage_modelica_stack
+    from bobsim.build.modelica_generator import stage_modelica_stack
 
     boblib = BOBSIM / _boblib_submodule()
     staged = stage_modelica_stack(VEHICLE, tmp_path / "BobLib", root=BOBSIM)

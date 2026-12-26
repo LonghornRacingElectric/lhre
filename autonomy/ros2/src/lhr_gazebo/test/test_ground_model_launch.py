@@ -1,17 +1,15 @@
 """Forward the detector's ground model arguments with the node's defaults and types."""
 
 import importlib.util
-import json
 from pathlib import Path
 
 from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
-from lhr_perception.ground_plane import GROUND_FIT_DEFAULTS
-from lhr_perception.lidar_cone_detector import LidarConeDetector
+from lhr_cpp import component
+from lhr_lidar_cone_detector.ground_plane import GROUND_FIT_DEFAULTS
 import pytest
-import rclpy
 
 # Each value differs from the default, and every double is a whole number on
 # the command line, which an untyped argument would turn into an integer.
@@ -51,24 +49,9 @@ def _launch(monkeypatch, perception, overrides):
     return context, detectors
 
 
-def _start(params):
-    args = ['--ros-args']
-    # Do not bind the node to a simulated clock that is not running.
-    for name, value in dict(params, use_sim_time=False).items():
-        args += ['-p', f'{name}:={json.dumps(value)}']
-    rclpy.init(args=args)
-    return LidarConeDetector()
-
-
 def _node_defaults():
-    rclpy.init(args=[])
-    detector = LidarConeDetector()
-    try:
-        return {name: detector.get_parameter(name).value
-                for name in ('ground_model', *GROUND_FIT_DEFAULTS)}
-    finally:
-        detector.destroy_node()
-        rclpy.shutdown()
+    started = component.start('lhr_lidar_cone_detector').parameters
+    return {name: started[name] for name in ('ground_model', *GROUND_FIT_DEFAULTS)}
 
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
@@ -87,16 +70,12 @@ def test_ground_arguments_reach_the_detector(monkeypatch, perception, override):
     for name, value in expected.items():
         assert params[name] == value, name
         assert type(params[name]) is type(value), name
-    detector = _start(params)
-    try:
-        for name, value in expected.items():
-            assert detector.get_parameter(name).value == value, name
-        assert detector._ground_model == expected['ground_model']
-        assert detector._ground_fit.window == expected['ground_fit_window']
-        assert (detector._ground_pub is not None) == (expected['ground_model'] == 'plane')
-    finally:
-        detector.destroy_node()
-        rclpy.shutdown()
+    detector = component.start('lhr_lidar_cone_detector', params)
+    for name, value in expected.items():
+        assert detector.parameters[name] == value, name
+    # Only the plane model has a fit to report.
+    assert ('/lhr/perception/ground_plane' in detector.publishers) == (
+        expected['ground_model'] == 'plane')
 
 
 def test_every_override_differs_from_the_default():

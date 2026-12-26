@@ -28,12 +28,21 @@ AREAS = {
     "sim": r"simulation/|vehicle/|\.gitmodules$|tools/ci/init_bobsim\.sh$",
     "runner": r"apps/job_runner/",
     "car": r"vehicle/(?!autonomy\.yml$|loader/)|simulation/bobsim$|simulation/tools/|simulation/Makefile$|simulation/docker-compose\.yml$|tools/ci/init_bobsim\.sh$",
-    # Every autonomy job runs the image's install script.
-    "autonomy": r"autonomy/|simulation/bobsim$|vehicle/|tools/ci/autonomy_image/install_deps\.sh$|tools/ci/init_bobsim\.sh$",
+    # The FMU plant loads fmu_model.py when it starts.
+    # Every autonomy job runs the image's install script. No autonomy job reads
+    # the iPhone app or the website.
+    "autonomy": r"autonomy/(?!ios/|website/)|simulation/bobsim$|simulation/tools/fmu_model\.py$|vehicle/|tools/ci/autonomy_image/install_deps\.sh$|tools/ci/init_bobsim\.sh$",
+    # The app's tests also run the Python reference checker and its vectors, and
+    # compare the fault names with the list in lhr_safety. The Mac job is slow,
+    # and no test reads a page, so a page skips it.
+    "ios": r"autonomy/(?:ios|ros2/src/lhr_phone_estop)/(?!.*\.md$)|autonomy/ros2/src/lhr_safety/include/lhr_safety/monitors\.hpp$",
     "bevo": r"apps/BEVO/|apps/telemetry/schema_registry/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/|platforms/|toolchains/|MODULE\.bazel$|MODULE\.bazel\.lock$",
     "docs": r".*\.md$|docs/|tools/docs/|mkdocs\.yml$|pyproject\.toml$|uv\.lock$",
     "telemetry": r"apps/telemetry/|apps/BEVO/|boards/VCU/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/",
     "viewer": r"apps/telemetry/|apps/BEVO/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/",
+    "kafka_plugin": r"apps/telemetry/stack/ingest/grafana-kafka-datasource/",
+    "logsync": r"apps/telemetry/stack/logsync/",
+    "website": r"autonomy/website/",
 }
 
 # Areas built by Bazel, which never reads the viewer's npm app.

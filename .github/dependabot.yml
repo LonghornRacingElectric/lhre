@@ -1,13 +1,96 @@
-# Monthly version updates for the actions that the workflows pin by commit.
-# One PR holds all of them.
+# Monthly version updates, with at most one open PR for each ecosystem.
 #
-# pip, uv, npm and Go are not here. GitHub's Dependabot security updates
-# already open PRs for them, and that setting does not need this file.
-# Docker is not here either. The one base image that CI pins by digest
-# (tools/ci/autonomy_image/Dockerfile) moves together with its README and the
-# pin in ci.yml, and a Dependabot PR would change only the first of the three.
+# Major versions are left out, because each one needs its own PR and its own
+# test. For Cargo, 0.12 to 0.13 also counts as major. Each `ignore` rule here
+# uses `update-types`, which applies to version updates only. Security updates
+# keep their own schedule and can still change a major version.
+#
+# Dependabot cannot update these folders correctly, so no entry lists them:
+#
+# - apps/telemetry/stack and apps/telemetry/analysis (Python). Dependabot
+#   recompiles a lock only from a `.in` file. Here it edits each pin alone, so
+#   the lock can hold versions that do not work together. Change
+#   requirements.txt, then run the `.update` target that the lock file names.
+# - apps/telemetry/stack/kafka (Go). `go mod tidy` fails, because Bazel
+#   generates the proto packages and they are not in the repo.
 version: 2
+
 updates:
+  - package-ecosystem: npm
+    directories:
+      - /apps/BEVO/dashd/frontend
+      - /apps/telemetry/analysis/database/viewer_tool
+      - /apps/telemetry/stack/ingest/grafana-kafka-datasource
+      - /autonomy/website
+    schedule:
+      interval: monthly
+    groups:
+      npm:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: gomod
+    directory: /apps/telemetry/stack/ingest/grafana-kafka-datasource
+    schedule:
+      interval: monthly
+    groups:
+      go:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # MODULE.bazel.lock also records these crates, and Dependabot does not update
+  # it. apps/BEVO/README.md says how to repin.
+  - package-ecosystem: cargo
+    directory: /apps/BEVO
+    schedule:
+      interval: monthly
+    groups:
+      cargo:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # The lint, docs and coverage tools in pyproject.toml and uv.lock.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      python-tools:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Bazel reads these three from requirements_lock.txt, which Dependabot
+      # does not recompile. protobuf must also match MODULE.bazel.
+      - dependency-name: bazel-runfiles
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: protobuf
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: pyserial
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+
+  # The requirements.txt files that pip installs directly, with no lock.
+  - package-ecosystem: pip
+    directories:
+      - /apps/telemetry/stack/logsync
+      - /autonomy/website
+    schedule:
+      interval: monthly
+    groups:
+      python-services:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # Major versions stay in. Each workflow pins an action to a commit, and this
+  # entry moves all of the pins in one PR (docs/ci.md).
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -16,7 +99,7 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      actions:
+      github-actions:
         patterns: ["*"]
     commit-message:
       prefix: CI

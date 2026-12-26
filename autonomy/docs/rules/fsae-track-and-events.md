@@ -1,106 +1,129 @@
-# FSAE Driverless 2026 — Track & Dynamic Events Reference
+# FSAE Driverless 2027: Track and Dynamic Events
 
-> Source: *2026 FSAE Driverless Supplement v1.0 (29 Sept 2025)* — sections DD and DI.2.
-> Covers everything the autonomy software needs to know: cone specs, track geometry, event rules, penalties, and scoring.
+These are our notes on sections DD and DI.2 of the
+*2027 FSAE Driverless Rules Supplement*, version 1.0, 7 October 2026. The
+base layouts come from the *Formula SAE Rules 2027*, version 1.0,
+1 September 2026. The [list of documents](fsae-competition-checklist.md#documents)
+has all versions. The notes are in our own words. Read the rule itself before
+you make a decision.
+
+"New in 2027" marks what version 4.0 of the 2026 supplement did not have.
 
 ---
 
-## DD.1 — Track Marking
+## Track marking (DD.1)
 
-### Cone Color Convention
+### Cone colors (DD.1.1, DD.1.3.1)
 
 | Marker | Color | Stripe | Use |
 |--------|-------|--------|-----|
-| **Left boundary** | Small Blue | Single White | Track left edge |
-| **Right boundary** | Small Yellow | Single Black | Track right edge |
-| **Entry/Exit lanes** | Small Orange | Single White | Lane marking |
-| **Start/Finish/Timing gates** | Large Orange | Dual White | Before and after lines |
+| **Left boundary** | Small blue | One white | Left edge of the track |
+| **Right boundary** | Small yellow | One black | Right edge of the track |
+| **Entry and exit lanes** | Small orange | One white | Edge of the lane |
+| **Start, finish and timing lines** | Large orange | Two white | Before and after each line |
 
-### Cone Sizes
+More cones can stand around the timing equipment, outside the track.
 
-| Type | Dimensions (W x W x H) |
-|------|------------------------|
-| Small (blue, yellow, orange) | 228 mm x 228 mm x 325 mm |
-| Large (orange) | 285 mm x 285 mm x 505 mm |
+### Cone sizes (DD.1.3.2)
 
-### Cone Part Numbers (WEMAS)
+| Type | Base | Height |
+|------|------|--------|
+| Small (blue, yellow, orange) | 228 mm x 228 mm | 325 mm |
+| Large (orange) | 285 mm x 285 mm | 505 mm |
 
-| Type | Part Number |
+### Cone part numbers (WEMAS)
+
+| Type | Part number |
 |------|-------------|
-| Small Blue | 400.000043.00.00 |
-| Small Yellow | 400.000013.01.10 |
-| Small Orange | 400.000013.00.00 |
-| Large Orange | 307.610500.00.00 |
+| Small blue | 400.000043.00.00 |
+| Small yellow | 400.000013.01.10 |
+| Small orange | 400.000013.00.00 |
+| Large orange | 307.610500.00.00 |
 
-### Marking Limitations (DD.1.2)
+### What the track does not promise (DD.1.2)
 
-Expect real-world imperfections:
-- Track lines may not be perfectly/continuously drawn
-- Extra markings may exist (pavement lines, cone position marks, other event lines, surface color changes) — these are **not removed**
-- Spare cones near the track or cones from other events at distinguishable distance
-- Timekeeping equipment may be adjacent to track
-- **No artificial landmarks** provided
-- **No map data** given
-- Teams **must not** place additional landmarks, beacons, or equipment on/inside the Dynamic Area
+- A painted line can have gaps or errors.
+- The ground can show other marks: old lines, cone outlines, lines of
+  another event, or a change of surface. Nobody removes them.
+- Spare cones can stand near the track. Cones of another event can stand
+  farther away.
+- Timing equipment can stand beside the track.
+- The organizers give no map and no special landmarks.
+- A team must not put its own landmarks, beacons or equipment in the
+  Dynamic Area.
 
 ---
 
-## DD.2 — Dynamic Penalties
+## Penalties (DD.2)
 
 | Penalty | Definition |
 |---------|-----------|
-| **DOO** (Down or Out) | Cone knocked down or displaced per D.8.1.1. Not replaced during run; missing cones don't cause rerun. |
-| **OC** (Off Course) | All four wheels outside track boundary |
-| **USS** (Unsafe Stop) | Vehicle fails to: stop in specified area, **or** reach Finished status within 30 sec of stopping |
+| **DOO** (Down or Out) | The car knocks a cone over, or moves its full base out of its marked box (D.8.1.1). Nobody replaces the cone during the run. A missing cone gives no rerun. |
+| **OC** (Off Course) | All four wheels are outside the track edge |
+| **USS** (Unsafe Stop) | One or more of three: the car stops outside the permitted area, it does not keep the expected orientation (new in 2027), or it needs more than 30 s after the stop to show Finished |
+
+DNF means that the run does not count as finished. DQ means that the run is
+disqualified.
 
 ---
 
-## DD.3 — Dynamic Operations
+## Operation of a run (DD.3)
 
-### Startup Procedure (DD.3.1)
+### Start (DD.3.1)
 
-1. Team members move vehicle to starting location
-2. Vehicle staged with steering straight ahead
-3. **No additional equipment** permitted at staging/start line (no laptop, jack, pressure tank, etc.)
-4. DSMS switched on by DSO only after official approval
-5. Vehicle must enter **Ready** within **1 min** of staging or may be sent back
+1. Team members push the car to the start position.
+2. They point the steering straight ahead.
+3. They use no laptop, jack, pressure tank or other equipment at the line.
+4. After an official approves, the Driverless System Officer (DSO) turns on
+   the master switch of the system (DSMS).
+5. The car must show **Ready** in **1 min** or less after staging. If not,
+   the officials may send the team back.
 
 ### Driving (DD.3.2)
 
-- DSO at designated location with Remote Stop Control Box
-- Vehicle enters Ready to Drive only via "Go" signal, after ≥ 5 sec in Ready state
+1. The DSO stands at the assigned place with the Remote Stop Control Box.
+2. The car must be in Ready for at least **5 s** before a Go can make it
+   Ready to Drive. Only the Go button of the control box can do this.
+3. The car must then stand still until it has been in Driving for at least
+   **3 s** (DD.3.2.3, new in 2027).
+4. The car must start the run in **30 s** or less after the Go. If not, the
+   run is a DNF (DD.3.2.4).
 
-### Run Completion (DD.3.3)
+### End of a run (DD.3.3)
 
-- Vehicle at standstill → 30 sec to attempt to continue
-- After official approval, DSO deactivates via Remote Stop
-- DSO + one team member collect vehicle immediately after official approval
+- A car that stands still for any reason has 30 s to continue.
+- After an official approves, the DSO turns the car off with the control box.
+- The DSO and one more team member then collect the car immediately.
 
 ---
 
-## DD.4 — Dynamic Events
+## Dynamic events (DD.4)
 
 ### Acceleration (DD.4.2)
 
 | Parameter | Value |
 |-----------|-------|
-| Layout | Per D.9.1 + DD.1 |
-| Staging | Foremost part 0.30 m from starting line |
+| Length | 75 m from the start line to the finish line (D.9.1.1) |
+| Width | At least 4.9 m between the inner edges of the cone bases (D.9.1.2) |
+| Cone interval | About **6 m** along each edge (D.9.1.3) |
+| Staging | The front of the car is 0.30 m behind the start line |
 | Attempts | Up to 4 runs |
-| Finish | Full stop within **75 m** past finish line, in marked exit lane, go to Finished |
+| Finish | Full stop in the exit lane, at most **75 m** after the finish line, then Finished |
 
 **Penalties:**
+
 | Type | Penalty |
 |------|---------|
-| DOO | **+2 sec** per cone (incl. entry/exit gate cones) |
+| DOO | **+2 s** for each cone, also at the entry and exit gates |
 | OC | **DNF** for that run |
 | USS | **DQ** for that run |
 
-**Scoring (75 pts max):**
-- **Starting Points** = 25 pts (vehicle crosses start line on ≥ 1 run)
-- **Completion Points** = 25 pts (completes ≥ 1 run)
-- **Performance Points** = 25 × (Teams Finishing + 1 - Place) / Teams Finishing
-- Score = Starting + Completion + Performance
+**Scoring (75 points):**
+
+- **Starting:** 25 points. All four wheels cross the start line in one run
+  or more.
+- **Completion:** 25 points. The team completes one run or more.
+- **Performance:** 25 x (teams that finish + 1 - place) / teams that finish.
 
 ---
 
@@ -108,106 +131,121 @@ Expect real-world imperfections:
 
 | Parameter | Value |
 |-----------|-------|
-| Layout | Per D.10.1 + DD.1; 17 pylons around inside of each inner circle |
-| Staging | Foremost part **15 m** from starting line |
+| Circles | Centers 18.25 m apart. Inner circles 15.25 m across, outer circles 21.25 m across (D.10.1.1) |
+| Path | 3.0 m wide. The entry and exit gates are also on a 3.0 m path (D.10.1.3) |
+| Cones | 17 on the inner side of both inner circles (DD.4.3.1), 13 on the outer side of both outer circles (D.10.1.2) |
+| Exit gate | Before the last lap, a cone may block the center of the exit (D.10.1.2.d) |
+| Timing line | The line between the two centers. A lap goes once around a circle, from this line back to it (D.10.1.3) |
+| Laps | Two around the right circle, then two around the left circle, then exit straight ahead. The second and the fourth lap are timed (D.10.2.3) |
+| Staging | The front of the car is **15 m** before the start line |
 | Attempts | Up to 4 runs |
-| Finish | Full stop within **25 m** past finish line, in marked exit lane, go to Finished |
+| Finish | Full stop in the exit lane, at most **25 m** after the finish line, then Finished |
 
 **Penalties:**
+
 | Type | Penalty |
 |------|---------|
-| DOO | **+0.125 sec** per cone (incl. entry/exit gate cones) |
+| DOO | **+0.125 s** for each cone, also at the entry and exit gates |
 | OC | **DNF** for that run |
-| Incorrect Laps | **DNF** (wrong count or wrong sequence) |
+| Incorrect laps | **DNF** for a wrong count or a wrong order |
 | USS | **DQ** for that run |
 
-**Scoring (75 pts max):**
-- Same structure as Acceleration (25 + 25 + 25)
+**Scoring (75 points):** the same three parts as Acceleration, 25 points each.
 
 ---
 
-### Autocross (DD.4.5)
+### Autocross (DD.4.4, DD.4.5)
 
 | Parameter | Value |
 |-----------|-------|
-| Laps | **1 lap** per run |
+| Laps | **1 lap** in each run |
 | Attempts | Up to 4 runs |
-| Finish | Full stop within **30 m** on track, go to Finished |
+| Staging | The front wheels are **6 m** behind the start line (DD.4.4.3) |
+| Finish | Full stop on the track, at most **30 m** after the finish line, then Finished (DD.4.4.4) |
 
-**Track Specifications (DD.4.4.1):**
+**Track (DD.4.4.1):**
+
 | Constraint | Value |
 |------------|-------|
-| Max straight length | **80 m** |
-| Min track width | **3 m** |
-| Min turning diameter | **9 m** |
-| Lap length | **200–500 m** |
-| Features | Chicanes, multiple turns, decreasing radius turns, hairpin turns |
+| Longest straight | **80 m** |
+| Smallest track width | **3 m** |
+| Smallest turning diameter | **9 m** |
+| Length of a lap | Should be **200 m to 500 m** |
+| Features | Chicanes, sequences of turns, turns with a decreasing radius, hairpins |
 
-**Course Walk (DD.4.4.2):**
-- At specified time before event
-- Only non-electronic measurement devices (measuring wheel, tape measure)
-- **No** antennas, sensors, cameras, GPS
+**Course walk (DD.4.4.2):**
 
-**Staging:** Front wheels **6 m** behind starting line
+- It has a fixed time before the event.
+- A team may use a measuring wheel or a tape measure.
+- Electronic devices such as antennas, sensors, cameras and GPS are not
+  permitted.
 
-**Penalties:**
+**Penalties (DD.4.5.3):**
+
 | Type | Penalty |
 |------|---------|
-| DOO | **+2 sec** per cone (incl. cones after finish line) |
-| OC | **+10 sec** per occurrence |
+| DOO | **+2 s** for each cone, also after the finish line |
+| OC | **+10 s** each time |
 | USS | **DQ** for that run |
 
-**Scoring (100 pts max):**
-- **Starting Points** = 25 pts
-- **Completion Points** = 25 pts
-- **Performance Points** = 25 × (Teams Finishing + 1 - Place) / Teams Finishing
-- *Note: 25 pts unaccounted in the formula vs 100 total — the remaining 25 likely from an additional category or the performance formula scaling differently. Verify against official score sheets.*
+**Scoring (100 points, DD.4.5.4):**
+
+- **Starting:** 25 points, as in Acceleration.
+- **Completion:** 25 points, as in Acceleration.
+- **Performance:** 50 x (teams that finish + 1 - place) / teams that finish.
 
 ---
 
-### Trackdrive (DD.4.6) — NOT RUN IN 2026
+### Trackdrive (DD.4.6): not run in 2027
 
-Included for future reference:
-- 10 laps, vehicle must determine when run is complete (no external signal)
-- Same track as Autocross
-- Same penalties as Autocross
-- Scoring TBD
+The rules plan this event for later years.
+
+- It has 10 laps on the Autocross track. The car counts the laps. Nobody
+  signals the end.
+- The staging, the finish and the penalties are those of Autocross.
+- Two minimum speeds apply (DD.4.6.3). A slower car is disqualified.
+    - The average of the first three laps together: 2.5 m/s.
+    - The average of each later lap: 3.5 m/s.
+- The scoring is not published yet.
 
 ---
 
-## EBS Dynamic Test (DI.2)
+## Emergency Brake System test (DI.2)
 
-This test is part of Technical Inspection, not a scored event.
+This test is a part of the inspection. It gives no points.
 
 | Parameter | Value |
 |-----------|-------|
-| Layout | Straight line marked with cones (similar to Acceleration) |
-| Requirement | Accelerate in Driverless Mode to **≥ 40 km/h** within **20 m** |
-| Trigger | Remote Stop at a specific point |
-| Stopping distance | **≤ 8.5 m** |
-| Wet conditions | Stopping distance may be scaled by officials |
-| Timing | Done after other Technical Inspection items are completed |
+| Layout | A straight line with cones, similar to Acceleration |
+| Speed | At least **40 km/h** in at most **20 m**, in Driverless Mode |
+| Trigger | The officials choose the point for the Remote Stop |
+| Stopping distance | At most **8.5 m** |
+| Wet track | The officials may change the stopping distance |
+| Time | After the other parts of Technical Inspection |
 
 ---
 
-## Key Numbers for Autonomy Software
+## Key numbers for the autonomy software
 
-Quick reference of values that directly parameterize the autonomy stack:
-
-| Parameter | Value | Relevance |
-|-----------|-------|-----------|
-| Min track width | 3 m | Path planning corridor |
-| Min turn diameter | 9 m → 4.5 m radius | Max curvature constraint |
-| Max straight | 80 m | Speed planning horizon |
-| Lap length | 200–500 m | Lap detection / mission planning |
-| Small cone height | 325 mm | Perception / detection |
-| Large cone height | 505 mm | Gate detection |
-| Blue = left, Yellow = right | — | Cone classification |
-| Orange = entry/exit/gates | — | Lane / timing detection |
-| Staging distance (autocross) | 6 m behind start | Initial acceleration planning |
-| Stop distance (autocross) | ≤ 30 m after finish | Braking planning |
-| EBS reaction time | ≤ 200 ms | Safety system latency budget |
-| EBS deceleration | > 10 m/s² | Emergency braking calibration |
-| Ready → Go delay | ≥ 5 sec | Startup sequence timing |
-| Standstill resume window | 30 sec | Recovery logic |
-| Ready timeout at staging | 1 min | Startup reliability |
+| Parameter | Value | Use |
+|-----------|-------|-----|
+| Smallest track width | 3 m | Corridor of the planner |
+| Smallest turning diameter | 9 m, a radius of 4.5 m | Curvature limit |
+| Longest straight | 80 m | Horizon of the speed plan |
+| Length of a lap | 200 m to 500 m | Lap detection |
+| Acceleration cone interval | About 6 m | Range of the detector, step of the planner |
+| Acceleration width | At least 4.9 m | Pairing of the two edges |
+| Small cone height | 325 mm | Detection |
+| Large cone height | 505 mm | Detection of the start and finish lines |
+| Blue is left, yellow is right | - | Side of a cone |
+| Orange is a lane or a line | - | Detection of lanes and lines |
+| Autocross staging | 6 m behind the line | Start of the lap |
+| Stop after the finish | Acceleration 75 m, Skidpad 25 m, Autocross 30 m | Brake plan |
+| Reaction of the emergency brake | At most 200 ms | Latency budget |
+| Deceleration of the emergency brake | More than 10 m/s² | Brake design |
+| Staging to Ready | At most 1 min | Start time of the software |
+| Ready before Go | At least 5 s | Start sequence |
+| Driving before the first motion | At least 3 s | Start sequence |
+| Go to the start of the run | At most 30 s | Start sequence |
+| Standstill in a run | At most 30 s | Recovery |
+| Stop to Finished | At most 30 s | End of the run |

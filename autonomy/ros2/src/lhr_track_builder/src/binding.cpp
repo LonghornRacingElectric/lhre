@@ -1,5 +1,5 @@
-// The track builder's C++ core for the Python tests and the parity adapter.
-// Its names match lhr_track_builder.track_builder_core.
+// The track builder's C++ core for the Python tests, the parity adapter and the pipeline
+// tests of lhr_gazebo and lhr_demo.
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
@@ -96,19 +96,20 @@ PYBIND11_MODULE(lhr_track_builder_core, m)
   py::class_<ConePair>(m, "ConePair")
     .def(
       py::init([](
-                 const std::pair<double, double> & axis, bool wide, bool confirmed,
-                 const std::optional<std::pair<double, double>> & forward) {
+                 const std::pair<double, double> & axis, double width,
+                 const std::optional<std::pair<double, double>> & forward, bool colored) {
         ConePair pair{
-          .axis = {axis.first, axis.second}, .wide = wide, .confirmed = confirmed, .forward = {}};
+          .axis = {axis.first, axis.second}, .width = width, .forward = {}, .colored = colored};
         if (forward) {
           pair.forward = Point{forward->first, forward->second};
         }
         return pair;
       }),
-      py::arg("axis"), py::arg("wide"), py::arg("confirmed"), py::arg("forward") = py::none())
+      py::arg("axis"), py::arg("width"), py::arg("forward") = py::none(),
+      py::arg("colored") = false)
     .def_property_readonly("axis", [](const ConePair & pair) { return to_tuple(pair.axis); })
-    .def_readonly("wide", &ConePair::wide)
-    .def_readonly("confirmed", &ConePair::confirmed)
+    .def_readonly("width", &ConePair::width)
+    .def_readonly("colored", &ConePair::colored)
     .def_property_readonly("forward", [](const ConePair & pair) -> py::object {
       if (!pair.forward) {
         return py::none();
@@ -143,6 +144,7 @@ PYBIND11_MODULE(lhr_track_builder_core, m)
     .def_property_readonly(
       "unknown_cones", [](const TrackBuilderCore & core) { return to_dict(core.unknown_cones()); })
     .def_property_readonly("dropped_cones", &TrackBuilderCore::dropped_cones)
+    .def_property_readonly("odom_finite", &TrackBuilderCore::odom_finite)
     .def(
       "boundary_candidates",
       [](TrackBuilderCore & core) {

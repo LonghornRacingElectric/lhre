@@ -6,13 +6,13 @@ run. They live here, not inline in the workflow, so they can be tested.
 The self-hosted runner on hil that runs the autonomy job has its own
 runbook: [hil/README.md](hil/README.md). `Changes` also runs
 `hil/route.py`, which sets its `autonomy_hil` output: whether that runner
-takes the job (runbook, "Automatic fallback"). The other four autonomy
-jobs never use hil. The image that all five autonomy jobs run in has its
+takes the job (runbook, "Automatic fallback"). The other three autonomy
+jobs never use hil. The image that all four autonomy jobs run in has its
 own page: [autonomy_image/README.md](autonomy_image/README.md).
 
 ## The autonomy jobs
 
-An autonomy change runs five jobs at the same time. All five run in the
+An autonomy change runs four jobs at the same time. All four run in the
 [autonomy CI image](autonomy_image/README.md), on either runner. `ci.yml`
 pins it by digest, and the image already has every `rosdep` dependency. Each job still runs its install step,
 `autonomy_image/install_deps.sh`, which installs only what a PR added
@@ -21,16 +21,14 @@ BobSim.
 
 | Job | Runner | Steps |
 | --- | ------ | ----- |
-| Autonomy (colcon) | hil or `ubuntu-latest`, from `autonomy_hil` | `colcon build`, then `colcon test` of every package but `lhr_sim_bobsim`, less the tests labeled `clang_tidy` |
-| Autonomy BobSim tests | `ubuntu-latest` | `colcon build --packages-up-to lhr_sim_bobsim`, then `colcon test` of `lhr_sim_bobsim` only |
+| Autonomy (colcon) | hil or `ubuntu-latest`, from `autonomy_hil` | `colcon build`, then `colcon test` of every package, less the tests labeled `clang_tidy`. Then one lap of the kinematic demo with `run_headless.sh` |
 | Autonomy sanitizers (address,undefined) | `ubuntu-latest` | builds what `sanitize.sh` needs, then runs `scripts/sanitize.sh address,undefined` |
 | Autonomy sanitizers (thread) | `ubuntu-latest` | the same, with `scripts/sanitize.sh thread` |
 | Autonomy clang-tidy | `ubuntu-latest` | builds what `sanitize.sh` needs, then runs only the tests labeled `clang_tidy` in the packages that `sanitize.sh --list` prints |
 
-A run waits only for the slowest of the five jobs. Each test that a plain
-`colcon test` runs is in exactly one job. Autonomy (colcon) skips the
-packages that another job selects, and leaves out the `clang_tidy` label
-that Autonomy clang-tidy runs alone. `changes_test.py` checks that no
+A run waits only for the slowest of the four jobs. Each test that a plain
+`colcon test` runs is in exactly one job. Autonomy (colcon) leaves out the
+`clang_tidy` label that Autonomy clang-tidy runs alone. `changes_test.py` checks that no
 package or label is dropped and none runs twice. The sanitizer jobs run
 the gtests again, in their own builds.
 
@@ -39,15 +37,6 @@ In the 38 passing runs on GitHub's runner on 12/7 and 12/8, that step took
 5.7 to 10 minutes (median 7.5) of the job's 14.9 to 28.1 minutes (median
 19.6). Now they run beside the build and test. The sanitizer jobs set
 `fail-fast: false`, so a failure in one mode does not cancel the other.
-
-`lhr_sim_bobsim` has the slowest tests in the workspace, its three BobSim
-solver tests. On 12/8 they took 315 s of the 537 s Test step of
-Autonomy (colcon) on GitHub's runner. colcon tests a package only after
-the packages it depends on, so `lhr_sim_fmu`, `lhr_demo` and `lhr_gazebo`
-waited for them. Now Autonomy BobSim tests runs them. It builds only
-`lhr_sim_bobsim` and its dependencies, 4 packages. The package is Python
-and runs no sanitizer, so this job does not need `seccomp=unconfined` or
-`LHR_REQUIRE_SANITIZERS`.
 
 `sanitize.sh` rebuilds `lhr_cpp` and the CMake packages that depend on it
 directly, on top of a normal install. `scripts/sanitize.sh --list` prints
@@ -86,6 +75,38 @@ clang-tidy runs those tests:
 
 The runbook says why the four jobs other than Autonomy (colcon) never use
 hil.
+
+## The phone e-stop app job
+
+Phone e-stop app (iOS) builds and tests the
+[iPhone app](../../autonomy/ios/phone_estop/README.md) on `xcode-27`,
+GitHub's Mac runner with Xcode 27. It is a standard runner, so it is free
+for this public repo. The job does these steps:
+
+1. It runs the logic tests (`swift test`), also against the Python
+   reference checker in `lhr_phone_estop`. A change to that package runs
+   this job too. So does a change to the list of faults in `lhr_safety`,
+   because the app must have a sentence for each fault.
+2. It builds the app for a phone, with no signing.
+3. It builds the screen tests, but does not run them.
+
+The workflow `phone-estop-screens.yml` runs the screen tests in the
+simulator, when a PR changes the app or when a person starts it. It takes
+about 30 minutes and **gates no merge**. GitHub's Mac is slow, and the tests
+need answers within seconds. In two runs on 2026-12-25, different tests
+failed there, and all of them passed on a faster Mac. So a failed test runs
+again, at most three times in total. If the run is still red, look at the
+failed test before you merge. The run keeps the result bundle for 7 days,
+with a picture of each failure. To be sure, run the tests
+[on your own Mac](../../autonomy/ios/phone_estop/README.md#test-it).
+
+Both workflows pin the Xcode version, and the second one also pins the
+simulator. The runner image removes old Xcode versions. If a job says that
+Xcode or the simulator is missing, read the [image's list](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
+and move all pins together.
+
+No job installs the app on a phone, sign it or send it to
+TestFlight.
 
 ## `init_bobsim.sh`: fetch BobSim in CI
 
@@ -141,8 +162,7 @@ path-gated nor in its run-everything list (`schedule`,
 set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 
 - A job is missing from the `needs` of `all-checks` or `publish`.
-- The sanitizer jobs, Autonomy BobSim tests or Autonomy clang-tidy gate
-  on a different condition than Autonomy (colcon).
+- The sanitizer jobs or Autonomy clang-tidy gate on a different condition than Autonomy (colcon).
 - An autonomy package's `colcon test` runs in no job, or in two jobs.
 - The tests labeled `clang_tidy` run in no job, or in two jobs.
 - `publish` is not behind the `release` environment, or another job in
@@ -159,10 +179,14 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 | `viewer` | Telemetry viewer | `apps/telemetry/`, `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, including viewer files |
 | `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules`, `tools/ci/init_bobsim.sh`. The BeamNG generator tests read `vehicle/autonomy.yml` through `vehicle/loader/`, so a change to either runs this job |
 | `car` | FourPost | `vehicle/` except `vehicle/autonomy.yml` and `vehicle/loader/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`, `tools/ci/init_bobsim.sh`; never on the weekly run |
-| `autonomy` | Autonomy (colcon), Autonomy BobSim tests, Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/`, the BobSim pin, `vehicle/`, `tools/ci/autonomy_image/install_deps.sh`, `tools/ci/init_bobsim.sh` |
+| `autonomy` | Autonomy (colcon), Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/` except `autonomy/ios/` and `autonomy/website/`, the BobSim pin, `simulation/tools/fmu_model.py`, `vehicle/`, `tools/ci/autonomy_image/install_deps.sh`, `tools/ci/init_bobsim.sh` |
+| `ios` | Phone e-stop app (iOS) | `autonomy/ios/` and `autonomy/ros2/src/lhr_phone_estop/`, except their `.md` files. Also `lhr_safety`'s `monitors.hpp`, which has the list of faults |
 | `bevo` | BEVO Pi binaries, BEVO dash frontend | `apps/BEVO/`, `apps/telemetry/schema_registry/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, `platforms/`, `toolchains/`, `MODULE.bazel(.lock)` |
 | `docs` | Docs | any `.md`, `docs/`, `tools/docs/`, `mkdocs.yml`, `pyproject.toml`, `uv.lock` |
 | `runner` | HIL dashboard | `apps/job_runner/` |
+| `kafka_plugin` | Grafana Kafka plugin | `apps/telemetry/stack/ingest/grafana-kafka-datasource/` |
+| `logsync` | logsync | `apps/telemetry/stack/logsync/` |
+| `website` | Autonomous website | `autonomy/website/` |
 
 Every autonomy job runs `install_deps.sh`, so a change to it runs them.
 Every job that fetches BobSim runs `init_bobsim.sh`, so a change to it
@@ -264,14 +288,37 @@ ruleset settings and who can queue a PR.
   120 minutes, GitHub removes the PR from the queue. The queue builds the
   PRs behind it again without it.
 - **Leave the queue.** Click **Remove from queue** on the PR.
-- **Bypass.** An unapproved PR cannot enter the queue, even with a
-  bypass. An admin can merge it with
+- **Bypass.** An admin can merge with
   `gh pr merge <number> --squash --admin`. That skips the queue and its
-  CI run.
+  CI run. [CONTRIBUTING.md](../../CONTRIBUTING.md) says who can queue a PR
+  with no approval.
 
 Ultron's verdict does not gate the queue yet. ADR-037 says how to add it.
 Do not add an Ultron check to the ruleset's required checks: it does not
 report on merge group commits, so every queued PR would time out.
+
+## `cloudflare_deploy.py`: post website deploys in Slack
+
+Cloudflare publishes the
+[autonomous website](../../autonomy/website/README.md) after a merge, and
+reports the build to GitHub only as a check. The GitHub app posts
+deployments in Slack, but not checks. So
+[`cloudflare-deploys.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/cloudflare-deploys.yml)
+runs this script when a Cloudflare check ends. The script creates a GitHub
+deployment on the commit that Cloudflare built, with the result and a link
+to the build log. It ignores cancelled builds and builds of other branches.
+
+A job with an `environment` would also create a deployment, but on the
+newest commit of `main`, which can be a later one. To add a site, add the
+name of its Cloudflare check to `SITES`, and a case to
+`cloudflare_deploy_test.py`.
+
+## `pr_conflicts.py`: keep the `merge-conflict` label true
+
+[`pr-conflicts.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/pr-conflicts.yml)
+runs this script. After a push to `main` it looks at each open PR. After a
+push to a PR that has the label, it looks at that PR only. If GitHub has no
+answer after 50 seconds, the label stays as it is until the next run.
 
 ## `failed_tests_summary.sh`
 

@@ -3,7 +3,7 @@
 <package format="3">
   <name>lhr_cpp_example</name>
   <version>0.0.0</version>
-  <description>The template node package for C++ ports: core, component shell, binding and their tests (ADR-020).</description>
+  <description>The template node package for C++ nodes: core, component shell, binding and their tests (ADR-020).</description>
   <maintainer email="gray@todo.todo">gray</maintainer>
   <license>MIT</license>
 
@@ -19,20 +19,19 @@
   <depend>sensor_msgs</depend>
   <depend>std_msgs</depend>
 
-  <!-- The Python node, the launch switch and the parity adapter. -->
+  <!-- The launch file and the parity adapter. -->
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
-  <exec_depend>lhr_cpp</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
-  <exec_depend>rclpy</exec_depend>
-  <exec_depend>sensor_msgs_py</exec_depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
+  <test_depend>lhr_cpp</test_depend>
   <test_depend>python3-numpy</test_depend>
   <test_depend>python3-pytest</test_depend>
+  <test_depend>sensor_msgs_py</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

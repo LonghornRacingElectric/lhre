@@ -52,8 +52,8 @@ import os
 import statistics
 import struct
 
-from lhr_perception.camera_lidar_geometry import FUSION_DEFAULTS
-from lhr_perception.lidar_cone_detector import car_box
+from lhr_camera_lidar_fusion.defaults import FUSION_DEFAULTS
+from lhr_lidar_cone_detector.config import car_box
 from lhr_perception.mount_check import check_mount, DEFAULT_LIMIT_RAD
 from lhr_vehicle import load_vehicle
 import numpy as np

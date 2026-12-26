@@ -10,7 +10,7 @@ vehicle:
   name: Demo
   mass_kg: 280.0
 paths:
-  boblib: engines/boblib/BobLib
+  boblib: external/BobLib/BobLib
   tire_templates: ../../vehicle/tires
 front:
   tire:
@@ -43,8 +43,8 @@ torque_topology:
 RUN_PY = """\
 import os
 
-from app.tire_eval import force
-from engines.dynpy.tire import MF52
+from app.server.tire_eval import force
+from bobsim.vehicle.mf52 import MF52
 from tools.helper import scale
 
 # Demo study.
@@ -65,23 +65,27 @@ FILES = {
 
 BOBSIM_FILES = {
     ".gitignore": "__pycache__/\n*.pyc\nBuild/\n",
-    ".gitmodules": '[submodule "engines/boblib"]\n\tpath = engines/boblib\n\turl = https://example.invalid/BobLib.git\n',
+    ".gitmodules": '[submodule "external/BobLib"]\n\tpath = external/BobLib\n\turl = https://example.invalid/BobLib.git\n',
     "Dockerfile": "FROM python:3.11\n",
-    "requirements.txt": "numpy==2.0.0\n",
+    "uv.lock": 'name = "numpy"\nversion = "2.0.0"\n',
+    ".python-version": "3.11\n",
     "README.md": "# BobSim\n",
-    "common/__init__.py": "",
-    "common/vehicle_io.py": "def load():\n    return 1\n",
-    "engines/__init__.py": "",
-    "engines/dynpy/__init__.py": "",
-    "engines/dynpy/tire.py": "class MF52:\n    mu = 1.0\n",
-    "engines/dynpy/README.md": "# dynpy\n",
-    "simulations/__init__.py": "",
-    "simulations/lap/config.yml": "power_w: 32000\n",
-    "optimization/__init__.py": "",
+    "bobsim/__init__.py": "",
+    "bobsim/vehicle/__init__.py": "",
+    "bobsim/vehicle/vehicle_io.py": "def load():\n    return 1\n",
+    "bobsim/vehicle/mf52.py": "class MF52:\n    mu = 1.0\n",
+    "bobsim/analyses/README.md": "# Analyses\n",
+    "bobsim/analyses/lap/config.yml": "power_w: 32000\n",
+    "bobsim/interfaces/__init__.py": "",
+    "bobsim/optimization/__init__.py": "",
+    "bobsim/build/__init__.py": "",
+    "bobsim/results/__init__.py": "",
+    "bobsim/tracks/oval.csv": "x,y\n0,0\n",
+    "bobsim/visualization/plot.py": "COLOR = 'red'\n",
     "app/__init__.py": "",
-    "app/tire_eval.py": "from engines.dynpy.tire import MF52\n\n\ndef force(tire, x):\n    return tire.mu * float(x)\n",
-    "app/server.py": "PORT = 8000\n",
-    "visualization/plot.py": "COLOR = 'red'\n",
+    "app/server/__init__.py": "",
+    "app/server/tire_eval.py": "from bobsim.vehicle.mf52 import MF52\n\n\ndef force(tire, x):\n    return tire.mu * float(x)\n",
+    "app/server/app.py": "PORT = 8000\n",
     "docs/guide.md": "# Guide\n",
     "tests/test_tire.py": "def test_mu():\n    assert True\n",
 }
@@ -122,7 +126,7 @@ def build_tree(base: Path, *, bundle: bool = False) -> Path:
     """Return the lhre repo root. BobSim and BobLib are separate git repos inside it."""
     repo = base / "lhre"
     bobsim = repo / "simulation" / "bobsim"
-    boblib = bobsim / "engines" / "boblib"
+    boblib = bobsim / "external" / "BobLib"
     _write(boblib, BOBLIB_FILES)
     _commit_repo(boblib)
     _write(bobsim, BOBSIM_FILES)

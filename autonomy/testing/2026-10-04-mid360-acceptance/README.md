@@ -71,7 +71,7 @@ run, so the verdict is not final.
   everything within 15 cm of the ground, which held 31 to 71% of the hits on
   a small cone here, and it accepts 1-point clusters. Retune both on this
   test's ROS 2 bags (see
-  [ros2/README.md](../../ros2/README.md#lhr_perception-lidar_cone_detector)).
+  [ros2/README.md](../../ros2/README.md#lhr_lidar_cone_detector-lidar_cone_detector)).
 
 ### Results by range
 

@@ -101,6 +101,16 @@ The copied CSVs are large — the current log set is ~40 GB, individual files up
 to ~4 GB — so keep it on roomy storage, not the root disk. The worker refuses a
 job that wouldn't fit in free space.
 
+## Test
+
+```bash
+uv run --no-project --python 3.11 --with-requirements requirements.txt python -m unittest logsync_test
+```
+
+This starts the server and calls it over HTTP. It needs no car, database or
+Docker. It does not test the transfer from the car. CI runs it in the
+`logsync` job.
+
 ## Networking note (host mode)
 
 The container uses `network_mode: host` so it can reach **both** the Pi over the

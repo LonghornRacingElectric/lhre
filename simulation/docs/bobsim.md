@@ -12,9 +12,9 @@ copy BobSim code into lhre.
 
 | Tier | What it is | Typical targets | Needs OpenModelica |
 | ---- | ---------- | --------------- | ------------------ |
-| Geometry | KinPy kinematics (`engines/kinpy`) | `shark-overlay` | No |
-| Reduced order | DynPy, 3 to 14 DOF (`engines/dynpy`) | `reduced-eval`, `lap-eval`, `envelope-ggv`, `envelope-ymd` | No |
-| High fidelity | BobLib Modelica, compiled | `standard-build`, `standard-eval-*` | Yes |
+| Geometry | Corner solver (`bobsim/vehicle/corner_solver.py`, `wishbone.py`) | `shark-overlay` | No |
+| Lite | BobLib's compact vehicle, compiled to an FMU | `lap-eval`, `envelope-ggv`, `envelope-ymd` | Yes |
+| High fidelity | BobLib multibody vehicle, compiled | `standard-build`, `standard-eval-*` | Yes |
 
 Run any target with `make bobsim T=<target>`. `make bobsim T=help` lists
 all of them.
@@ -28,7 +28,6 @@ Measured on a Windows laptop with Docker Desktop, BobSim `7ff5191`:
 | `make init` on a fresh clone (image cached) | 1 min 35 s |
 | `make test` | about 40 s at BobSim `fe03bab` (see [tests.md](tests.md)) |
 | `make bobsim T=standard-build` | 2 min 20 s to 2 min 35 s |
-| `make bobsim T=envelope-ggv` | 1 h 55 min, one core |
 
 Start long targets in the background. CI runs only the standard
 evaluations, through `make car`. See [tests.md](tests.md#ci).
@@ -41,7 +40,7 @@ evaluations, through `make car`. See [tests.md](tests.md#ci).
   `BOBSIM_OUT` when they are set, and both of its Modelica builds compile
   a staged copy of BobLib that holds that car's records. Nothing about our
   car lives in BobSim. See
-  [Bring your own car and output folder](https://github.com/BobDyn/BobSim/blob/f2073e62fe60dc707ebad5f330a619cfc5fc07fa/docs/workflows.md#bring-your-own-car-and-output-folder)
+  [Bring your own car and output folder](https://github.com/BobDyn/BobSim/blob/35e7c243a86a017ad86e0b3eefaf5a7a26d94ce1/docs/workflows.md#bring-your-own-car-and-output-folder)
   in BobSim's workflows doc.
 - compose sets `BOBSIM_VEHICLE` to our car for our tools. `make bobsim T=...`
   empties it, so that target runs BobSim's own `vehicle.yml`. To run a
@@ -54,37 +53,55 @@ evaluations, through `make car`. See [tests.md](tests.md#ci).
 ### Run a BobSim target on our car
 
 `make car` runs one BobSim target on one car file and keeps what it made
-with a record of what ran. For the FourPost targets, the Python and
-Modelica steps read the same file and write only under `BOBSIM_OUT`, so a
-run cannot mix two cars. CI checks only those targets.
+with a record of what ran. CI checks only the FourPost targets.
 
-At BobSim `f2073e6`, some other targets used paths in the checkout, not
-`BOBSIM_OUT`, so `make car` could not give an `ok` result for them. The list
-below describes that pin. At the current pin, BobSim #191 sends the lap,
-envelope, vehicle review and optimization results through `BOBSIM_OUT`
-([BobSim `35e7c24`](#bobsim-35e7c24-and-boblib-7870671)). The `opt-*`
-targets still sample BobSim's own car at this pin. `car.py` keeps the checks
-below until it is updated for the new pin:
+Since BobSim `d89184e` (#221), these targets read the car from
+`BOBSIM_VEHICLE`, write under `BOBSIM_OUT` and read their generated
+inputs, such as the FourPost metrics CSV, from `BOBSIM_OUT`:
 
-- `opt-standard`, `opt-solve`, `opt-trade` and
-  `reduced-suspension-correlation` read the FourPost metrics CSV from
-  `bobsim/simulations/mbd/generated_results/`. A CSV from an earlier
-  `make bobsim` run is BobSim's own car.
-- The lap-time sim, the optimization pipeline and the vehicle review read
-  `simulations/mbd/generated_results/` or `simulations/mbd/results/` in
-  the checkout.
-- `envelope-ggv` writes its reports to
-  `bobsim/simulations/envelope/results/`, so `make car` does not keep them.
+- `standard-build`, `standard-build-four-post` and `standard-eval-*`
+- `lap-eval`, `lap-eval-qss` and `lap-eval-transient`
+- `envelope-ggv`, `envelope-ymd` and `envelope-all`, which runs both
+- `opt-standard`, `opt-standard-setup`, `opt-standard-architecture`,
+  `opt-solve` and `opt-trade`. They sample and compile our car from a
+  staged BobLib copy under `BOBSIM_OUT`. `opt-standard*` write the sweep
+  config to `bobsim/optimization/Build/_doe_config.yaml` there. `opt-solve` and
+  `opt-trade` write their own config under
+  `bobsim/optimization/Build/StandardSens/solve/` and `.../trade/` there.
+- `opt-envelope`. It uses no sweep config. It sweeps the GGV and the YMD of
+  our car.
 
-`.gitignore` hides these files from `git status`. So `car.py` also looks
-for ignored files in a `results` or `generated_results` folder of
-`bobsim/`. Before the run, such a file stops `make car`, because a target
-can read it back as this car's result. To delete them, run
-`make bobsim T=clean`. It runs in the container, so it can also
-delete the root-owned files that `make bobsim` leaves on a Linux host.
-After the run, such a file makes the run fail. At the current pin, BobSim
-#191 sends these paths through `BOBSIM_OUT`, so such a file means that a
-target still writes into the checkout.
+BobSim's makefile makes the FourPost metrics before each target that reads
+them.
+
+So a run of one of them cannot mix two cars, and files that `make bobsim`
+left in the checkout do not change it. CI runs only the FourPost targets,
+so the others have no end-to-end run with our car yet. Other targets have
+these gaps:
+
+- `shark-overlay`, `knc-catalog` and the `visual-*` targets write into the
+  checkout. `shark-overlay` also swaps BobSim's `vehicle.yml` in place.
+  `make car` fails them (see below).
+- The lap and envelope targets and `opt-envelope` do not run on our car yet. See
+  [The Lite tier](#the-lite-tier).
+- `opt-search` and `opt-refined` read results of an earlier run. `make car` empties `BOBSIM_OUT` before each
+  run, so they do not find them.
+
+The fix for each gap is in BobSim.
+
+`car.py` checks that a target writes nothing into `bobsim/`.
+`.gitignore` hides BobSim's output folders from `git status`. So before
+the run, `car.py` records the size and mtime of each ignored file in
+`bobsim/`, and after the run it compares them. A new, changed or deleted
+file or folder makes the run fail and lists it. `__pycache__/` and
+`node_modules/` are not checked. The check reads every other file in the
+ignored folders, so a large leftover tree, such as an old `BuildBobLib/`,
+makes it slower. `make bobsim T=clean` deletes BobSim's generated folders.
+
+BobSim's app keeps edited study configs in
+`bobsim/app/user_data/config/active/`, and BobSim reads such a copy in
+place of the committed config. `make car` sets `BOBSIM_SEED_CONFIGS=1`,
+so a run reads only the committed configs.
 
 ```bash
 make car T=standard-eval-four-post
@@ -94,12 +111,12 @@ make four-post-acceptance T=standard-eval-four-post
 `make car T=<target>` runs [`tools/car.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/simulation/tools/car.py)
 in the container. It does these steps:
 
-1. It stops if `bobsim/` has local changes or result files (see above),
-   or if a candidate copy fails `bundle.py check`. Nothing is written
-   then.
+1. It stops if `bobsim/` has local changes, or if a candidate copy fails
+   `bundle.py check`. Nothing is written then.
 2. It clears `out/car/<target>/`, except the Modelica builds in
-   `out/car/<target>/.bobsim/BuildBobLib/`, so an unchanged car does not
-   recompile. It keeps those builds only for the same sim image. A new
+   `out/car/<target>/.bobsim/BuildBobLib/` and BobSim's compiled
+   simulator cache in `out/car/<target>/.bobsim/model-cache/`, so an
+   unchanged car does not recompile. It keeps those builds only for the same sim image. A new
    image can have another OpenModelica, so `car.py` deletes the builds
    when the image id differs from `.bobsim/image_id`, or when docker
    cannot give the id. It also deletes the builds when the last run did
@@ -111,14 +128,25 @@ in the container. It does these steps:
    the metrics CSV of the previous run (`four_post_eval_sim.py`,
    `_metrics_csv_value`). A CSV from another car would change this run.
 3. It copies the car to `out/car/<target>/vehicle.yml` and runs
-   `make -C bobsim <target>` with `BOBSIM_VEHICLE` set to that copy and
-   `BOBSIM_OUT` set to `out/car/<target>/.bobsim/`. BobSim stages our
+   `make -C bobsim <target>` with `BOBSIM_VEHICLE` set to that copy,
+   `BOBSIM_OUT` set to `out/car/<target>/.bobsim/`,
+   `BOBSIM_MODEL_CACHE` set to `out/car/<target>/.bobsim/model-cache/` and
+   `BOBSIM_SEED_CONFIGS=1`. BobSim stages our
    records in its own BobLib copy there and rebuilds only what changed.
-4. It copies the outputs out of `.bobsim/`: the metrics, and the manifest,
-   overrides, `run.log` and result CSV (under 1 MiB) of each Modelica run.
-   It never copies a `.tir` file.
-5. It fails if `git -C bobsim status --short --ignore-submodules=none`
-   prints anything after the run.
+4. It copies the outputs out of `.bobsim/`: the metrics, the manifest,
+   overrides, `run.log` and result CSV (under 1 MiB) of each Modelica run,
+   and the files in `bobsim/analyses/envelope/results/`,
+   `bobsim/analyses/lap/results/` and `bobsim/optimization/results/` (a CSV
+   only under 1 MiB). It also copies
+   `bobsim/optimization/Build/StandardSens/solve/last_result.json` from
+   `opt-solve`, and the CSV files and `summary.json` of each GGV, YMD and lap
+   run in `bobsim/analyses/envelope/Build/native/`. It does not copy the
+   builds or the solver caches beside them. These keep their path, for example
+   `out/car/<target>/bobsim/analyses/lap/results/`. It never copies a `.tir`
+   file, from the metrics folder or from these folders. Those stay under
+   `.bobsim/`.
+5. It fails if `bobsim/` has local changes after the run, or if the target
+   wrote into an ignored file of `bobsim/` (see above).
 6. It writes `out/car/<target>/identity.json` (schema `lhre.car-run.v2`):
    the lhre commit and dirty state, the BobSim and BobLib commits, the
    vehicle and tire sha256, the image id, the target, its exit status and
@@ -223,6 +251,26 @@ Our `vehicle/vehicle.yml` sets `legacy`. The reasons:
 A solved pose for our car needs a recalibrated BobLib record. That is
 BobLib work. Until it exists, keep `legacy`.
 
+## The Lite tier
+
+BobSim `f8a35b7` (#228) replaced the DynPy lap, GGV and YMD models with
+BobLib's compact vehicle. Three things to know:
+
+- **Our car stops it.** The Lite vehicle needs
+  `native.halfshaft_inertia_kg_m2`, and our `vehicle.yml` does not have it.
+  BobSim's own car uses 0.02 kg m^2, with no source. Add a value to our car
+  only with a named source.
+- **The build stops in our image.** At this pin, the Lite build needs
+  SUNDIALS 7 and looks for OpenModelica's runtime in a folder that Ubuntu
+  does not use. The fix is in BobSim and BobLib.
+- **The numbers change.** It is another model, so a GGV or a lap from DynPy
+  does not compare with one from Lite. Name the BobSim commit with each
+  result.
+
+These need Lite: the `lap-eval*` and `envelope-*` targets, `opt-envelope` and
+`python -m beamng.course.bobsim_lap`. The standard evaluations, the other
+`opt-*` targets, the studies and the FMU for the autonomy stack do not.
+
 ## The pin
 
 The pin is the submodule commit. To move it, follow
@@ -237,16 +285,45 @@ make init
 ```
 
 The first command removes the nested submodules of the old pin. Without
-it, a nested submodule that BobSim moved stays as an untracked folder.
+it, a nested submodule that BobSim moved stays as an untracked folder, and
+`make car` and `make fmu` refuse the checkout. If you ran `make init` first,
+it names the folder and says how to recover.
 `make init` gets the new submodules and builds the image again. The image
 tag does not change with the pin, so an old image stays in use until you
 build again.
 
+### BobSim `c3af773`
+
+This PR moves the pin from `d89184e` to `c3af773` (BobSim main). BobLib
+stays at `7870671`. Its folder is now `external/BobLib`.
+
+| Commit | Class | Effect |
+| ------ | ----- | ------ |
+| `f8a35b7` (#228) | Physics/model | KinPy and DynPy are gone. Lap, GGV and YMD targets run on [Lite](#the-lite-tier). The corner solver moves to `bobsim/vehicle/`. |
+| `12c824b` (#226) | Model input | BobSim's own car loses six driveline fields that nothing reads. Our car still has them, and the generator still lists each one as unbound. |
+
+#222 locks the Python packages with uv. #225, #227 and #229 to #232 move
+files and docs. The table in [Old to new names](#old-to-new-names) maps
+the names that lhre used.
+
+We compared the parts that lhre uses, on our car, at both pins:
+
+| Part | Poses or points | Largest difference |
+| ---- | --------------- | ------------------ |
+| Modelica records of our car | every record | 0 (same bytes) |
+| Front corner geometry | 429 (wheel travel of 30 mm, rack travel of 40 mm, both ways) | 0 |
+| MF5.2 tire forces | loads of 100 N to 1600 N, slip of 0.25 rad and 0.2, camber of 0.05 rad, both ways | 0 |
+| GGV vehicle projection | each field | 0 |
+| Road-wheel angle to rack travel | 1101 angles, 0.55 rad both ways | 0.55 um |
+
+DynPy interpolated the rack travel from a table. BobSim now solves the
+linkage for each angle, which gives the 0.55 um. That is 0.002 deg at the
+handwheel.
+
 ### BobSim `22c5056` (autonomy, #91)
 
 PR #91 advances `fe03bab` to `22c5056` (BobSim main). BobLib remains at
-`1bd6d78`. No vehicle numbers change. The autonomy adapter now imports
-the public `engines.dynpy` package.
+`1bd6d78`. No vehicle numbers change.
 
 The following commits change physics or numerics since `fe03bab`:
 
@@ -266,6 +343,17 @@ workspace. `1acfe2d` (#139) changes the default lap reference to a fixed
 minimum-curvature line. Old lap, envelope and autonomy study results are
 historical until rerun at this pin. The ROS plant uses direct transient
 stepping; it does not use BobSim's QSS lap planner.
+
+### BobSim `d89184e`
+
+This PR moves the pin from `35e7c24` to `d89184e` (BobSim main), the merge
+of BobSim #221. BobLib stays at `7870671`.
+
+#221 makes the `opt-*` targets sweep the car in `BOBSIM_VEHICLE` and
+compile it from a staged BobLib copy. Before, they swept BobSim's own car and took only the
+FourPost metrics from ours. It also keeps the `envelope-ymd` slice cache
+under `BOBSIM_OUT`. A study that runs again in the same process stages the
+car again when its vehicle file changes. No standard evaluation changes.
 
 ### BobSim `35e7c24` and BobLib `7870671`
 
@@ -295,8 +383,7 @@ These commits change where outputs go and how BobSim builds:
   `.cache/bobsim/models`, relative to the folder that runs `make`.
   `BOBSIM_MODEL_CACHE` moves it.
 - `30048d9` (#214) folds every `clean-*` target into one `make clean`.
-  `clean-all` no longer exists. `make bobsim T=clean` deletes the result
-  files that stop `make car`.
+  `clean-all` no longer exists.
 
 The other commits add the native and DAE vehicle builds, the study runner
 in the app, the autonomous lap driver, DOE tools, docs and CI. They do not
@@ -412,6 +499,26 @@ you use it.
 
 ### Old to new names
 
+BobSim `d446535` (#227) to `b9d385b` (#230) put the source in one package.
+This table maps the names that lhre used.
+
+| At `d89184e` | At `c3af773` |
+| ------------ | ------------ |
+| `common.{vehicle_io,damper_curves,yaml_io}` | `bobsim.vehicle.{vehicle_io,damper_curves,yaml_io}` |
+| `common/tire_templates/` | `bobsim/vehicle/tires/` |
+| `engines.kinpy.kinematics.CornerKinematics` | `bobsim.vehicle.wishbone.CornerGeometry` (no `curve_values`) |
+| `engines.dynpy.tire.MF52Tire` | `bobsim.vehicle.mf52.MF52Tire` |
+| `engines.dynpy.Vehicle`, `ModelInputs` | None. Use an FMU. |
+| `app.tire_eval` | `app.server.tire_eval` |
+| `app.modelica_generator` | `bobsim.build.modelica_generator` |
+| `simulations.lap.core.*` | `bobsim.analyses.lap.core.*` |
+| `simulations.envelope.{vehicle_loader,vehicle_yaml}` | `bobsim.analyses.envelope.{vehicle_loader,vehicle_yaml}` |
+| `simulations/response/mbd/four_post/` | `bobsim/analyses/four_post/` |
+| `simulations/response/mbd/` | `bobsim/analyses/response/mbd/` |
+| `optimization/` | `bobsim/optimization/` |
+| `requirements.txt` | `pyproject.toml` and `uv.lock` |
+| BobLib at `engines/boblib` | BobLib at `external/BobLib` |
+
 BobSim `6629ab8` (#82) and `6329270` (#97) moved its source. The pin moved
 from `4da577a` to `fe03bab` in two steps. This table maps the names that
 lhre used.
@@ -444,7 +551,8 @@ the BobLib names that lhre used. BobLib `MIGRATION.md` has the full map.
 FourPost still sends its bar rates to the rig bars `pFrStabar.barRate` and
 `pRrStabar.barRate`.
 
-`make test` fails if lhre code or docs use a name from the left column.
+`make test` fails if lhre code or docs outside `studies/` use a name from
+the left column.
 
 ### What changed in BobSim from `4da577a` to `fe03bab`
 

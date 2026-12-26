@@ -14,7 +14,10 @@ namespace lhr_skidpad_planner
 namespace
 {
 
+// How far past the end of a segment the search may look before the timing line has
+// moved the car to the next segment.
 constexpr double kLookPastM = 1.5;
+// How far past that end the car may get without the crossing before it counts as lost.
 constexpr double kMissedLineM = 1.0;
 
 int intervals(double length, double spacing)
@@ -110,6 +113,7 @@ void SkidpadRoute::update(const lhr_mission_manager::Pose & pose)
     const double dx = points_[i + 1].x - a.x;
     const double dy = points_[i + 1].y - a.y;
     if (dx * heading_x + dy * heading_y <= 0.0) {
+      // The car is never on a piece of the route that points against it.
       continue;
     }
     const double fraction =

@@ -26,9 +26,9 @@ Docker image includes it after rebuilding. Building the artifact needs
 OpenModelica 1.27.1 and CMake from the simulation image; running it does not.
 The standard Docker mount resolves the artifact at
 `/opt/lhr/simulation/out/fmu/OrionFMI.fmu`. With a native checkout, set
-`BOBSIM_ROOT` and `BOBSIM_VEHICLE` as described for the
-[DynPy plant](../lhr_sim_bobsim/README.md). An empty `fmu_path` resolves from
-`BOBSIM_ROOT` to the adjacent `out/fmu/OrionFMI.fmu`.
+`BOBSIM_ROOT` to the absolute `simulation/bobsim` checkout and
+`BOBSIM_VEHICLE` to the absolute `vehicle/vehicle.yml`. An empty `fmu_path`
+resolves from `BOBSIM_ROOT` to the adjacent `out/fmu/OrionFMI.fmu`.
 
 | Node parameter | Default | Meaning |
 | --- | --- | --- |
@@ -37,6 +37,7 @@ The standard Docker mount resolves the artifact at
 | `pedal_gain` | 0.1 | Pedal demand per m/s of speed error |
 | `command_timeout_sec` | 0.5 | Brake toward zero speed after commands expire |
 | `ebs_heartbeat_timeout_s` | 0.25 | Heartbeat silence, once armed, that fires the spring brake; see [Brakes](#brakes) |
+| `shutdown_open_at_start` | `false` | Start with an open shutdown circuit and the brake on; see [the shutdown circuit](#the-shutdown-circuit). Gazebo sets it with `safety:=true` |
 | `publish_sensors` | `false` | Gazebo enables this in EKF mode |
 | `imu_noise` | `false` | Enable configured gyro and accelerometer noise and startup bias |
 | `imu_startup_bias` | `true` | With `imu_noise`, draw the startup bias; `false` keeps the white noise only |
@@ -95,7 +96,7 @@ ros2 run lhr_sim_fmu timing_report --seconds 135 \
 # Other terminal, with a display available to the renderer:
 timeout -s INT -k 15 130 ros2 launch lhr_gazebo gazebo_demo.launch.py \
   plant:=fmu perception:=lidar estimator:=ekf safety:=true \
-  safety_lidar_timeout_s:=1.5 gui:=false enable_metrics:=false
+  safety_lidar_timeout_s:=1.5 gui:=false enable_metrics:=false keep_lapping:=true
 ```
 
 The 1.5 s LiDAR watchdog is the existing CPU-rendering diagnostic setting;
@@ -216,12 +217,13 @@ pedals; see [Brakes](#brakes).
 The P-only driver can settle below the requested speed, and brake demand
 fades as speed approaches zero. Stops can take longer than in the kinematic
 plant; do not reuse its stopping-distance baseline.
-The driver uses the model longitudinal velocity as ideal speed feedback, as
-in the DynPy adapter. Speed-sensor errors in this actuation loop are not modeled.
-Road-wheel steering uses the canonical vehicle's public KinPy rack mapping
-and rack travel per handwheel revolution. YAML steering angle/rate and speed
-limits bound requests. Actuator response remains inside Modelica. No state
-is clamped to zero at rest, so settling and small creep remain observable.
+The driver uses the model longitudinal velocity as ideal speed feedback.
+Speed-sensor errors in this actuation loop are not modeled.
+Road-wheel steering uses the rack travel that BobSim gives for the canonical
+vehicle (`car.py`), and the rack travel per handwheel revolution. YAML
+steering angle/rate and speed limits bound requests. Actuator response remains
+inside Modelica. No state is clamped to zero at rest, so settling and small
+creep remain observable.
 
 The wrapper uses the rear axle midpoint (y=0 at the nominal wheel-center
 height), projected into XY. It exports heading and twist from the chassis
@@ -233,13 +235,16 @@ ROS pose. The adapter does not integrate yaw rate or velocity to invent pose.
 In MVS mode the simulation clock starts at ROS time 1 s, while the FMU starts at 0 s;
 accepted step increments are identical.
 
-The loader rejects altered artifact/vehicle/tire bytes and a different BobSim
-calibration commit. It publishes the complete manifest plus the autonomy
+The loader rejects an altered artifact, and one that this checkout would build
+differently ([when to rebuild](../../../../simulation/docs/fmu.md#when-to-rebuild)).
+It publishes the complete manifest plus the autonomy
 vehicle hash on transient-local `/lhr/sim/provenance`. Keep that message or
 the manifest with study outputs; CSV alone does not carry the FMU hash.
-The commit check trusts only the selected BobSim path for that Git command,
-so a container can read a host-owned mount. It reports Git's diagnostic if
-the checkout is missing or unreadable. It does not change global Git settings.
+`bobsim_sha`, `vehicle_sha256` and `tires` in the manifest are from the build.
+The checkout can be newer, and the plant reads the steering curve from it. So
+`autonomy_vehicle_sha256` and the lhre commit name the inputs of a run.
+The plant reads the BobLib commit with Git. It trusts only that path for the
+command, so a container can read a host-owned mount.
 
 ## Brakes
 
@@ -327,6 +332,8 @@ It reads what the stack publishes, and the reason goes on the report:
 | `safety_latch` | `true` on `/lhr/mission/emergency` | `safety_node` maps a latched fault onto the loop |
 | `mission_emergency` | `EMERGENCY` on `/lhr/mission/status` | The emergency state is the EBS state |
 | `heartbeat_lost` | No `/lhr/safety/heartbeat` for `ebs_heartbeat_timeout_s` | The watchdog catches a dead or hung `safety_node` |
+| `mission_finished` | `true` on `/lhr/mission/hold_brake` | A finished car stands still, and the EBS must hold it (DO.1.1.1) |
+| `remote_stop` | `true` on `/lhr/sim/remote_stop` | The relay of the remote stop opens the circuit, and the stack sends nothing ([below](#the-shutdown-circuit)) |
 
 A lost heartbeat brakes with everything the car has, the spring brake
 included. That is the intended design (Gray, 11/29), not a stand-in. The
@@ -347,13 +354,46 @@ the same watchdog
 ([heartbeat stop](../lhr_gazebo/README.md#heartbeat-stop),
 [#290](https://github.com/LonghornRacingElectric/lhre/issues/290)). The
 watchdog arms on the first heartbeat. Without `safety:=true`, only an
-`EMERGENCY` status fires the EBS, and nothing does in normal running.
+`EMERGENCY` status or a finished run fires the EBS.
 
-The loop stays open until `mission_manager` goes from `EMERGENCY` to `OFF`
-on a reset. A heartbeat that comes back does not close it. Each change goes
+A clean run fires the EBS one time, with the reason `mission_finished`, after
+the car stops at the end. The request counts only in `DRIVING` and `FINISHED`.
+With speed 0 as the only command, the pedal fades to zero near standstill, and
+the stopped car rolled up to 1.0 m in 30 s. With the EBS on, the pedal holds the
+car. If an emergency then ends `FINISHED`, the EBS stays on and the reason stays
+`mission_finished`, because the plant reports the first reason. The
+[gate](../../../testing/tools/gate/README.md) fails a clean run without this
+record, and a run with any other record.
+
+The loop stays open until `mission_manager` goes to `OFF`: from `EMERGENCY` or
+`FINISHED` on a reset, or from `READY` when the heartbeat stops there. A lost heartbeat
+in `DRIVING` also sends `mission_manager` to `EMERGENCY`, at the same 0.25 s
+limit, so the reason can be `heartbeat_lost` or `mission_emergency`. A
+heartbeat that comes back does not close the loop. Each change goes
 to the log and to transient-local `/lhr/sim/ebs` as JSON (`engaged`,
 `reason`, `fmu_time_sec`, `speed_mps`). Each record on
 `/lhr/sim/fmu_step_timing` also carries `ebs`, the reason or null.
+
+#### The shutdown circuit
+
+The plant reports what the car will measure
+([#649](https://github.com/LonghornRacingElectric/lhre/issues/649)), after each step:
+
+- `/lhr/vehicle/shutdown_closed` is `false` while a contact is open that the stack
+  does not open itself. The reasons in the table above do not change it, but for
+  `remote_stop`.
+- `/lhr/vehicle/brake_applied` is `true` while the spring brake holds, so 0.2 s after the
+  circuit opens (`ebs_reaction_s`).
+
+[`mission_manager`](../lhr_mission_manager/README.md#the-shutdown-circuit-and-the-brake)
+wants to see the brake work before `READY`. So with `shutdown_open_at_start`, the plant
+starts as a car after power on, with the circuit open and the brake on. It closes the
+circuit 2 s after the first mission status, as the crew does. This opening makes no record
+on `/lhr/sim/ebs`, because it does not stop a car that drives.
+
+When the relay of the remote stop closes again, the brake releases only if
+`mission_manager` did not go to `EMERGENCY`. The fault case
+[`remote_stop`](../../../testing/tools/fault_injection/README.md) tests that it did.
 
 The watchdog counts plant time, as the command timeout does. In lockstep
 mode the plant reads each heartbeat before the next step. With
@@ -412,7 +452,7 @@ at every accepted step and at the initial state, stamped like odometry, in
 every mode. `vehicle_scene` turns it into one TF frame per CAD part, so
 Foxglove shows the body roll, pitch and heave, the suspension follow the
 springs, and the wheels steer and spin
-([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)). It is
+([moving parts](../lhr_vehicle_viz/README.md#moving-parts-in-foxglove)). It is
 its own topic, not TF, because this node's `/tf` becomes `/tf_truth` in EKF
 mode, and recordings drop `/tf_truth`. Every value is at true scale.
 Nothing in the driving stack reads it.
@@ -590,7 +630,7 @@ CI runs interface/error/provenance tests without building a large native FMU.
 `test_brakes.py` drives the real pedal mapping against a point mass that
 obeys only the FMU's pedal contract, and the real ROS node with an injected
 plant. It covers the regen cap, the EBS reaction and floor, each trigger,
-the reset, and a clean run that never fires the EBS.
+the reset, and a clean run that fires the EBS only at the finish.
 The native test skips unless `LHR_TEST_FMU` is set; if set, a missing or stale
 artifact fails. It covers waiting, launch, both steering directions, stopping and
 relaunch. It also checks that compiled aero references and front brake bias match our

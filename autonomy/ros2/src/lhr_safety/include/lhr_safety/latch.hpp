@@ -1,5 +1,5 @@
-// What the safety node does with a fault: arm, latch, heartbeat, reset. A
-// line-for-line port of latch.py (#380), free of ROS like monitors.hpp.
+// What the safety node does with a fault: arm, latch, heartbeat, reset. Free
+// of ROS like monitors.hpp, so the shell only publishes what step() decides.
 #pragma once
 
 #include <array>

@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>lhr_vehicle_viz</name>
+  <version>0.0.0</version>
+  <description>Viewer nodes that draw Orion in Foxglove: a marker view, and the moving CAD parts.</description>
+  <maintainer email="gray@todo.todo">gray</maintainer>
+  <license>MIT</license>
+
+  <!-- The vehicle numbers, the meshes and the linkage. -->
+  <exec_depend>lhr_vehicle</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>visualization_msgs</exec_depend>
+  <!-- vehicle_scene: the parts as a Foxglove scene, moved over /tf. -->
+  <exec_depend>builtin_interfaces</exec_depend>
+  <exec_depend>foxglove_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+  <test_depend>python3-yaml</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

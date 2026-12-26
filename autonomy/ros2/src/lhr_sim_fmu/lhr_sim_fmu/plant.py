@@ -5,11 +5,12 @@ import json
 import math
 from pathlib import Path
 import shutil
-import subprocess
 from typing import NamedTuple
+from xml.etree import ElementTree
+import zipfile
 
-from lhr_sim_bobsim.plant import dependency_paths
 from lhr_sim_fmu.brakes import brake_parameters, equivalent_mass_kg, FmuBrakes
+from lhr_sim_fmu.car import current_build, dependency_paths, rack_table, read_car
 from lhr_sim_fmu.sensors import imu_mount_m
 
 INPUTS = ('steeringAngleCommand', 'acceleratorPedalCommand', 'brakePedalCommand')
@@ -29,6 +30,12 @@ VISUAL = {
     **{f'wheelSpinAngle{corner}': 'rad' for corner in ('FL', 'FR', 'RL', 'RR')},
     **{f'springLength{corner}': 'm' for corner in ('FL', 'FR', 'RL', 'RR')},
 }
+# What the FMU is built from: the names in provenance.json, and in an error.
+BUILD_INPUTS = {
+    'boblib_sha': 'BobLib commit',
+    'model_sha256': 'wrapper (simulation/tools/fmu_model.py)',
+    'record_sha256': 'car (vehicle.yml, tires, dampers or how BobSim reads them)',
+}
 
 
 class SensorState(NamedTuple):
@@ -38,33 +45,23 @@ class SensorState(NamedTuple):
 
 
 def load_provenance(path, vehicle_file, bobsim_root):
-    """Refuse an artifact whose bytes or canonical vehicle identity changed."""
+    """Refuse an artifact with other bytes, or one that this checkout would build differently."""
     path = Path(path)
     manifest = json.loads(path.with_name('provenance.json').read_text())
     if manifest.get('schema') != 'lhre.fmu.v1':
         raise ValueError('Unsupported FMU provenance schema; rebuild with make -C simulation fmu')
-    for source, expected in ((path, manifest['fmu_sha256']),
-                             (vehicle_file, manifest['vehicle_sha256'])):
-        if hashlib.sha256(Path(source).read_bytes()).hexdigest() != expected:
-            raise ValueError(f'Stale or modified FMU input: {source}; rebuild the FMU')
-    for relative, expected in manifest['tires'].items():
-        tire = (vehicle_file.parent/relative).resolve()
-        if not tire.is_relative_to(vehicle_file.parent.resolve()):
-            raise ValueError('Tire provenance escapes the canonical vehicle directory')
-        if hashlib.sha256(tire.read_bytes()).hexdigest() != expected:
-            raise ValueError(f'Stale FMU tire: {tire}; rebuild the FMU')
-    try:
-        sha = subprocess.check_output(
-            ['git', '-c', f'safe.directory={Path(bobsim_root).resolve()}',
-             '-C', str(bobsim_root), 'rev-parse', 'HEAD'],
-            text=True, stderr=subprocess.PIPE).strip()
-    except (OSError, subprocess.CalledProcessError) as exc:
-        detail = (getattr(exc, 'stderr', None) or str(exc)).strip()
-        raise ValueError(
-            f'Cannot read BobSim calibration commit at {bobsim_root}: {detail}; '
-            'use an initialized Git checkout and check BOBSIM_ROOT') from exc
-    if sha != manifest['bobsim_sha']:
-        raise ValueError('BobSim calibration differs from the FMU build; rebuild the FMU')
+    if hashlib.sha256(path.read_bytes()).hexdigest() != manifest['fmu_sha256']:
+        raise ValueError(f'{path} is not the FMU that provenance.json names; rebuild the FMU')
+    inputs, openmodelica = current_build(bobsim_root, vehicle_file)
+    changed = [BUILD_INPUTS[key] for key in inputs if manifest.get(key) != inputs[key]]
+    if changed:
+        raise ValueError(f'The FMU was built from another {" and another ".join(changed)}. '
+                         'Rebuild it with make -C simulation fmu')
+    with zipfile.ZipFile(path) as fmu:
+        tool = ElementTree.fromstring(fmu.read('modelDescription.xml')).get('generationTool', '')
+    if not tool.endswith(openmodelica):
+        raise ValueError(f'The FMU is from {tool or "an unknown tool"}, not {openmodelica}. '
+                         'Rebuild it with make -C simulation build fmu')
     return manifest
 
 
@@ -200,27 +197,21 @@ class FmuPlant:
     """Convert speed/road-wheel requests to the public driver interface."""
 
     def __init__(self, geometry, pose, path, *, pedal_gain=.1):
-        import sys
         root, vehicle_file = dependency_paths()
         self.provenance = load_provenance(path, vehicle_file, root)
-        sys.path.insert(0, str(root))
-        from common.vehicle_io import load_yaml
-        from engines.dynpy import Vehicle
-        vehicle = Vehicle.from_yaml(vehicle_file)
-        p = vehicle.parameters
-        if not math.isclose(p.corner_positions_m[0][0]-p.corner_positions_m[2][0],
-                            geometry.wheelbase_m, abs_tol=.001):
+        car = read_car(root, vehicle_file)
+        if not math.isclose(car.wheelbase_m, geometry.wheelbase_m, abs_tol=.001):
             raise ValueError('FMU and autonomy wheelbases differ')
         if not all(math.isclose(r, geometry.wheel_radius_m, abs_tol=.001)
-                   for r in p.wheel_radius_m):
+                   for r in car.wheel_radii_m):
             raise ValueError('FMU and autonomy wheel radii differ')
         if not all(math.isclose(track, geometry.track_m, abs_tol=.001)
-                   for track in (p.track_front_m, p.track_rear_m)):
+                   for track in car.tracks_m):
             raise ValueError('FMU and autonomy tracks differ')
         if not math.isfinite(pedal_gain) or pedal_gain <= 0:
             raise ValueError('pedal_gain must be finite and positive')
-        self.kinematics = vehicle.kinematics
-        data = load_yaml(vehicle_file)
+        self.rack_from_steering = rack_table(car.rack_from_steering, geometry.max_steer_rad)
+        data = car.data
         self.rack_travel = data['front']['steering']['rack_travel_per_rev_m']
         self.geometry, self.pose, self.gain = geometry, pose, pedal_gain
         self.steering, self.time = 0., 0.
@@ -271,7 +262,7 @@ class FmuPlant:
                            min(self.geometry.max_steer_rad, target_steer))
         delta = self.geometry.max_steer_rate_rad_s*dt
         self.steering += max(-delta, min(delta, target_steer-self.steering))
-        rack = self.kinematics.rack_from_steering(self.steering)
+        rack = self.rack_from_steering(self.steering)
         handwheel = 2*math.pi*rack/self.rack_travel
         error = self.gain*(target_speed-self.native[3])
         self.controls = (handwheel, *self.brakes.pedals(self.session.time, error))

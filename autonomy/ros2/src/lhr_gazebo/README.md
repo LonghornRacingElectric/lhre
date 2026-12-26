@@ -280,27 +280,16 @@ LiDAR perception, and name no plant, so they run the Gazebo plant.
 Combined-source launch tests check both truth/EKF modes, the caster's clean
 plant pose, single cloud ownership, classified planner input and side fallback.
 
-With `estimator:=ekf`, both perception modes use the C++ EKF by default.
-Set `ekf_impl:=python` to select the Python EKF. See
-[the estimator README](../lhr_state_estimation/README.md) for parity and timing.
+With `estimator:=ekf`, both perception modes run
+[the EKF](../lhr_state_estimation/README.md).
 
-## Detector implementation
+## Detector
 
-`detector_impl:=cpp` is the default. It runs
-[lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md).
-Select `detector_impl:=python` to run the Python node.
-Both implementations use the same node name, parameters, topics and quality of service (QoS).
-The switch applies to both cloud sources in `perception:=lidar`.
-`perception:=sim` starts no detector.
+`perception:=lidar` runs
+[lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md) with both
+cloud sources. `perception:=sim` starts no detector.
 
-```bash
-ros2 launch lhr_gazebo gazebo_demo.launch.py perception:=lidar detector_impl:=python
-```
-
-C++ became the default after it passed the gate and the Jetson AGX Orin checks
-([acceptance](../lhr_lidar_cone_detector/README.md#acceptance)).
-
-Set `trace_replay_lineage:=true` to log source stamps from the C++ detector,
+Set `trace_replay_lineage:=true` to log source stamps from the detector,
 track builder, skidpad planner, and pursuit during a replay. The default
 leaves tracing disabled.
 
@@ -325,6 +314,8 @@ in `perception:=sim`.
 | `lidar_ground_z_max` | `1.05` |
 | `lidar_min_cluster_points` | `1` |
 | `lidar_dedup_radius` | `1.5` |
+| `lidar_min_cone_sightings` | `2` |
+| `lidar_max_empty_scans` | `10` |
 | `lidar_max_cluster_points` | `50` |
 | `lidar_stack_window_sec` | `0.0` |
 | `lidar_stack_max_frames` | `10` |
@@ -495,19 +486,13 @@ unless told `foxglove:=false`. The launch file's own default stays `false`,
 so the gate and fault runners stay off the bridge. See the workspace
 [README](../../README.md) for all launch arguments and topic diagrams.
 
-`mission_impl` picks the mission manager's implementation in both perception
-branches: `cpp` (the default, the C++ port from #379) or `python`, with the
-same node name, topics and parameters. See
-[lhr_mission_manager](../lhr_mission_manager/README.md).
-
-`track_builder_impl` does the same for the track builder in both perception
-branches: `cpp` (the default, the C++ port from #376) or `python`. See
-[lhr_track_builder](../lhr_track_builder/README.md#c-node).
-
-`pursuit_impl` picks the pure pursuit controller's implementation in both
-perception branches: `cpp` (the default, the C++ port from #377) or
-`python`, with the same node name, topics and parameters. See
-[lhr_control](../lhr_control/README.md#python-and-c-nodes).
+Both perception branches run
+[lhr_mission_manager](../lhr_mission_manager/README.md),
+[lhr_track_builder](../lhr_track_builder/README.md) and
+[lhr_control](../lhr_control/README.md). There is no launch switch for a
+Python version of a node, and `ros2 launch` does not warn about an argument
+that a launch file does not declare. So an old `*_impl:=python` argument
+does nothing.
 
 ## Mid-360 cloud source and Foxglove
 
@@ -528,7 +513,7 @@ car markers; no mesh server is needed. With `plant:=fmu`,
 `vehicle_scene` replaces those markers: it draws Orion's CAD parts and moves
 the body, suspension links, steering and wheels from the FMU's joints, with
 the meshes inside its message, so no mesh server is needed there either
-([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)). It runs
+([moving parts](../lhr_vehicle_viz/README.md#moving-parts-in-foxglove)). It runs
 on every FMU launch, `foxglove:=false` included, so the gate and fault
 runners' bags hold the car too. `show_driver:=true` (default `false`) adds
 the seated driver; whether autonomous runs carry one is open
@@ -692,9 +677,6 @@ brakes the car in the exit lane once the nose crosses the finish:
 
 ## Skidpad
 
-The [C++ skidpad planner](../lhr_skidpad_planner/README.md) is the default.
-Select the Python planner with `skidpad_planner_impl:=python`.
-
 `worlds/skidpad_seed1.sdf` is the [rules skidpad](../lhr_trackgen/README.md#skidpad),
 generated with `generate_world.py --style skidpad`, with the car staged on
 the entry lane, its foremost part 15 m before the timing line. The gate
@@ -707,7 +689,7 @@ launch, as with acceleration:
 ```
 
 In either perception branch the skidpad mission starts the
-[skidpad planner](../lhr_track_builder/README.md#skidpad-planning) instead of
+[skidpad planner](../lhr_skidpad_planner/README.md#skidpad-planning) instead of
 `track_builder`: it fits the layout from staging, then drives 2 right and
 2 left laps and exits; the mission manager counts the laps and completes on
 the finish line; metrics scores the run on the
@@ -771,8 +753,10 @@ follows the FMU plant's heartbeat rule:
 3. It opens when the heartbeat has been silent for more than
    `adapter_heartbeat_timeout_s` (0.25 s). A gap of exactly the timeout does
    not open it. A sim clock that jumps backwards opens it too.
-4. It stays open until the mission status is `OFF`, which comes only after a
-   reset. A heartbeat that comes back does not close it.
+4. It stays open until the mission status is `OFF`. That comes after a reset,
+   or, when the heartbeat stops in `READY`, at `mission_manager`'s next tick
+   ([lost heartbeat](../lhr_mission_manager/README.md#lost-safety-heartbeat)).
+   A heartbeat that comes back does not close it.
 
 While it is open, the adapter ignores the speed command. It ramps the wheels
 down from the speed it last sent, at `ebs_decel_mps2` (6 m/s²) with no
@@ -781,14 +765,20 @@ need commands to arrive. Steering still follows the command, and the command
 timeout can still stop the wheels at once. The adapter logs once when the
 stop opens, with the heartbeat gap, and once when it closes.
 
+It does not read `/lhr/mission/hold_brake`, the brake request at
+[the finish](../lhr_mission_manager/README.md#the-finish). `pure_pursuit`
+commands speed 0 in `FINISHED`, and that holds this plant's wheels.
+
 It does not open on `safety_node`'s latch or on `EMERGENCY`. On this plant
 `mission_manager` stops the car first after every latch. It should reach
 `EMERGENCY` within about one 10 Hz status, before the heartbeat gap, and the
-stop does not count in `EMERGENCY`. So the heartbeat stop is faster than the
-`mission_manager` path only when nothing reaches `EMERGENCY`: a dead
-`mission_manager` (`mission_kill`), or a dead or hung `safety_node`. Every
-other trip stops as it did before. `test_heartbeat_stop.py` pins the rule,
-the ramp and the launch wiring.
+stop does not count in `EMERGENCY`. So the heartbeat stop acts only when no
+emergency arrives: a dead `mission_manager` (`mission_kill`), or a dead or
+hung `safety_node`. After the second, `mission_manager` also goes to
+`EMERGENCY` at the same 0.25 s limit. Its 10 Hz tick or the adapter's 20 Hz
+timer can be first, and the wheels ramp down at the same 6 m/s² in both
+cases. Every other trip stops as it did before. `test_heartbeat_stop.py` pins
+the rule, the ramp and the launch wiring.
 
 On 12/20 on hil, `mission_kill` stopped the Gazebo car at 3, 5 and 8 m/s,
 where it used to drive on. The 20 Hz timer opened the stop at a gap of
@@ -809,6 +799,101 @@ The FMU plant uses `fmu_command_timeout_sec` and
 until [#200](https://github.com/LonghornRacingElectric/lhre/issues/200)
 picks the car's.
 
+## Phone e-stop
+
+`phone_estop:=true` lets a phone, or the test sender, stop the simulated car
+([#396](https://github.com/LonghornRacingElectric/lhre/issues/396)). It is for
+tests of the [message format](../../../docs/plans/phone-estop-protocol.md),
+which is a draft. It is off by default, and a default launch starts the same
+nodes with the same parameters and topics as before.
+
+The `phone_estop` node stands in for BEVO and its hardware timer. It runs the
+[reference checker](../lhr_phone_estop/README.md) on a UDP port of localhost.
+
+1. The launch moves `safety_node`'s heartbeat to `/lhr/safety/heartbeat_raw`.
+2. The node passes a heartbeat on to `/lhr/safety/heartbeat` only while the
+   checker feeds.
+3. While the checker does not feed, the node publishes `/lhr/mission/emergency`.
+4. It publishes `/lhr/mission/go` once for each accepted Go.
+
+So a Stop or a lost link uses the stop paths that exist. `mission_manager`
+goes to `EMERGENCY`. If `mission_manager` is dead, the
+[heartbeat stop](#heartbeat-stop) brakes the car. If the node dies, the
+heartbeat stops too.
+
+To try it, make a throwaway key, start the car, then send from a second
+terminal:
+
+```bash
+ros2 run lhr_phone_estop phone_estop_sender new-key ~/estop-keys ana
+./scripts/run_gazebo_demo.sh safety:=true auto_go:=false phone_estop:=true \
+  phone_estop_keys:=$HOME/estop-keys/phones.txt phone_estop_max_age_ms:=<ms>
+
+ros2 run lhr_phone_estop phone_estop_sender run ~/estop-keys ana --port 47396 \
+  --script "until can-arm, arm, until can-go, go, until driving, wait 5, stop, wait 5"
+```
+
+The first Arm needs no reset. The mission stays `OFF` until the phone holds the
+car, because `mission_manager` waits for the heartbeat. After a Stop or a lost
+link, the mission needs its own reset and
+[a new selection](../lhr_mission_manager/README.md#select-a-mission-and-run-again).
+Send these, then arm, and press Go when the car is ready. Select the mission of the
+launch, because no other planner runs:
+
+```bash
+ros2 run lhr_mission_manager mission_command reset
+ros2 run lhr_mission_manager mission_command select autocross
+```
+
+The first command sends until `mission_manager` and `safety_node` both have the reset
+([how](../lhr_mission_manager/README.md#commands-from-a-shell)).
+Arm does not send the reset, because that would also clear a trip of
+`safety_node`.
+
+Give each Go from the phone. If the mission changes to `DRIVING` while the phone
+only holds the car armed, the checker stops the car with `NO_GO`. That occurs
+when a person sends `/lhr/mission/go` from a terminal.
+
+One Go is for one drive. If the car stops without a Stop from the phone, for
+example after a trip of `safety_node`, the phone still shows `GO`. Press Stop, send
+the reset and the selection, then arm and press Go. If the car starts to drive again with the old Go,
+the checker stops it with `NO_GO`.
+
+The step `give-up` in the script ends the hold, as the app does when it is not in front
+of the operator. The checker then stops the car at once with `RELEASED`.
+
+The car must be `READY` for 5 s before a Go, as on the real car. The phone offers Go
+only then, and `until can-go` in the script waits for it. The checker refuses an earlier
+Go with `NOT_READY`. After a Go, the car must change to `DRIVING` in 5 s at most. If it
+does not, the checker stops it with `GO_UNUSED`. No launch argument changes these times.
+
+Both times are real time, but `mission_manager` runs in sim time. So in a slow
+simulation, the car is `READY` for less than 5 s of sim time before the Go. The launch
+sets `ready_hold_sec` of `mission_manager` to 0 with the phone, also if you give another
+value. Its own count of 5 s in sim time would drop a Go that the checker accepted.
+`mission_manager` reports 10 times in each second of sim time, and the node takes a
+report that is older than 1 s of real time as unknown. Unknown starts the 5 s again. So a
+simulation at about 0.1 times real time or slower may never offer Go.
+
+The simulation has no relay, so the node reports it as unknown. The checks of the
+relay do nothing here.
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `phone_estop` | `false` | Start the node. The launch refuses it without `safety:=true` and `auto_go:=false` |
+| `phone_estop_max_age_ms` | 0 | Age limit of the phone link in milliseconds. 0 means not set, and the launch refuses it. [#200](https://github.com/LonghornRacingElectric/lhre/issues/200) picks the car's |
+| `phone_estop_keys` | empty | Key list file with the public keys. The launch refuses a file that does not exist |
+| `phone_estop_port` | 47396 | UDP port on 127.0.0.1 |
+| `phone_estop_settle_ms` | 2000 | Milliseconds that the link must be fresh before an Arm |
+| `phone_estop_log` | empty | File for the checker log, one JSON record in each line |
+
+The node uses the real clock of the computer, not sim time. When a simulation
+runs slower than real time, the car moves less during the age limit than the
+real car would. So do not read a stop distance for the car from it.
+
+`test_phone_estop.py` pins the wiring in both perception branches, the refused
+combinations and the node.
+
 ## Fault injection
 
 `fault:=<kind>` starts `fault_injector`, which breaks one thing
@@ -819,29 +904,44 @@ from the plant's own odometry, the same clean pose the Mid-360 caster reads,
 so an odometry fault cannot decide when it starts. A time alone is not
 enough to test a speed: on the oval the 8 m/s tier was always at a tight
 end, doing 5.3 m/s, when 25 s came round
-([#207](https://github.com/LonghornRacingElectric/lhre/issues/207)). When the
-delay is over but the car is still under the speed, the injector logs it once,
-with the plant's speed and whether any plant odometry arrived, so a gate that
-never opens shows in the launch log. It exists to test `lhr_safety`
+([#207](https://github.com/LonghornRacingElectric/lhre/issues/207)).
+
+With `fault_min_curvature` (1/m, 0 = also on a straight) the fault also waits
+for a turn. The curvature is the yaw rate of the same plant odometry divided by
+its speed. Below 0.5 m/s it counts as 0. A car that stops in a corner shows if
+it stays on the course. A car that stops on a straight does not show this.
+
+When the delay is over but the car is too slow or not in a turn, the injector
+logs it once. The log line has the speed and the curvature of the plant, and
+says if no plant odometry arrived. So a gate that never opens shows in the
+launch log. The injector exists to test `lhr_safety`
 ([#117](https://github.com/LonghornRacingElectric/lhre/issues/117)); without
 `fault:=` nothing is rewired.
 
 | Kind | How |
 |---|---|
 | `ekf_kill`, `controller_kill` | `pkill -9` the node |
-| `controller_pause` | `SIGSTOP` the controller, `SIGCONT` after `fault_duration_s` (with the default 0 it stays frozen) |
+| `controller_pause` | `SIGSTOP` the controller, `SIGCONT` after `fault_duration_s` (with the default 0 it stays frozen). After 1 s or more, the controller can [stay deaf](../lhr_vehicle/README.md#dds-profile). Then it sends no command, because it gets no `/clock`, and the run fails. |
 | `odom_nan`, `odom_spike` | The odometry producer (the EKF, or the bridge under `estimator:=truth`) publishes `/lhr/vehicle/odom_raw`; the injector relays it, corrupted |
 | `lidar_drop` | The selected source publishes `/lhr/lidar/points_raw`; the injector stops relaying |
+| `lidar_blind` | As `lidar_drop`, but the injector relays each cloud with all points at the origin. A Mid-360 with a covered window sends such clouds. |
+| `lidar_old` | As `lidar_drop`, but the injector relays each cloud with its stamp and its point times 2 s earlier. |
 | `cmd_nan` | `pure_pursuit` publishes `/lhr/vehicle/cmd_raw`; the injector relays it with NaN steering |
 | `steer_freeze` | `joint_cmd_adapter` reads `/lhr/vehicle/cmd_actuated`, which the injector holds at the fault's steering angle |
 | `imu_drop` | The bridge or FMU publishes `/lhr/imu/data_raw`. The injector stops relaying it. |
 | `wheel_drop` | `inertial_sim` or the FMU publishes `/lhr/sensor/wheel_speeds_raw`. The injector stops relaying it. |
 | `mission_kill` | `pkill -9` `mission_manager`. It trips `MISSION_STALE`, and no `EMERGENCY` follows. The FMU plant's spring brake fires on the latch. On the Gazebo plant the [heartbeat stop](#heartbeat-stop) brakes the car (see [lhr_safety](../lhr_safety/README.md#not-done-here)) |
+| `planner_kill` | `pkill -9` the planner of the course: `track_builder` or `skidpad_planner` |
+| `detector_kill` | `pkill -9` `lidar_cone_detector`. The planner still sends a path, from the last cone map that it got. |
+| `fusion_kill` | `pkill -9` `camera_lidar_fusion`, the last node of the cone chain |
+| `phone_stop`, `phone_lost` | The injector only sends the event. [`phone_go.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/tools/gate/phone_go.py), which plays the phone in the matrix, then presses STOP or goes silent |
+| `remote_stop` | The injector tells the FMU plant on `/lhr/sim/remote_stop` to open the relay of the remote stop, and to close it after `fault_duration_s`. The stack gets no emergency message ([the shutdown circuit](../lhr_sim_fmu/README.md#the-shutdown-circuit)) |
 
 `ekf_kill`, `imu_drop` and `wheel_drop` need `estimator:=ekf` (there is no
 `ekf_node` otherwise, and `safety_node` only watches its inputs under it) and
-`lidar_drop` needs `perception:=lidar` (`safety_node` only watches the LiDAR
-there); the launch refuses any of these combinations rather than run a fault
+`lidar_drop`, `lidar_blind`, `lidar_old` and `detector_kill` need `perception:=lidar` (`safety_node` only watches the LiDAR
+there). `fusion_kill` also needs `enable_camera_lidar_fusion:=true`. The two phone faults need
+[`phone_estop:=true`](#phone-e-stop), and `remote_stop` needs `plant:=fmu` and `safety:=true`. The launch refuses any other combination rather than run a fault
 that cannot trip. The `/lhr/sim/fault` event goes out before the signal, and the
 injector logs an error if `pkill` finds no process.
 
@@ -851,18 +951,51 @@ The matrix runner and scoring are in
 ## Safety monitor
 
 `safety:=true` adds `lhr_safety`'s `safety_node`, which trips the mission
-on stale odometry, commands or LiDAR, a diverged EKF, a planner cone map
-that stops advancing, leaving the geofence, or a measured steering angle
+on stale odometry, commands or LiDAR, a LiDAR that sees nothing, a dead
+planner, a diverged EKF, a planner cone map that stops advancing, leaving the geofence, or a measured steering angle
 that does not follow the command. It is off by default while the thresholds
-are tuned; each one is a `safety_*` launch argument. `safety_impl` picks
-the implementation: `cpp` (the default, the C++ port from #380) or `python`,
-with the same node name, topics and parameters. See
+are tuned; each one is a `safety_*` launch argument. See
 [lhr_safety](../lhr_safety/README.md).
 
 With safety on, the mission manager also waits for the safety heartbeat to
 be steady for `safety_settle_s` (2.0) before READY, so safety only arms
 once every stream it watches is flowing. That follows `safety:=` rather
 than being its own argument: without `safety_node` there is no heartbeat.
+
+With safety on and `plant:=fmu`, the mission manager also follows the shutdown circuit and the
+brake of the plant (`require_shutdown_circuit`). READY then needs a brake that was seen to work,
+so the plant starts with the brake on
+([the shutdown circuit](../lhr_sim_fmu/README.md#the-shutdown-circuit)). The Gazebo plant has
+no such circuit.
+
+## Teleop
+
+With `mission:=teleop`, a person drives the simulated car
+([#438](https://github.com/LonghornRacingElectric/lhre/issues/438)). The launch adds
+[`teleop_bridge`](../lhr_teleop/README.md), which limits the commands on
+`/lhr/teleop/command`. The planner runs, but it is quiet, as on the car.
+
+```bash
+./scripts/run_gazebo_demo.sh mission:=teleop safety:=true estimator:=ekf perception:=lidar
+```
+
+| Argument | Default |
+| --- | --- |
+| `teleop_max_speed` | `1.4` m/s. `safety_node` gets the same value |
+| `teleop_max_accel` | `1.0` m/s² |
+| `teleop_max_steer_rate` | `0.5` rad/s |
+| `teleop_command_timeout_s` | `0.25` s |
+| `teleop_max_extra_delay_s` | `0.25` s |
+
+- **Nothing in the repo sends the commands yet.** The page of the operator is
+  [#437](https://github.com/LonghornRacingElectric/lhre/issues/437). A program must send the
+  speed 0 before the car moves
+  ([why](../lhr_teleop/README.md#when-the-car-moves)).
+- `track_style:=acceleration` and `track_style:=skidpad` always run their own mission, so
+  teleop needs another course.
+- The run has no finish. It ends with an emergency or with Ctrl-C.
+- **The times are sim times.** Stamp the commands with `/clock`. When Gazebo runs slower than
+  real time, 0.25 s of sim time is more than 0.25 s for the operator.
 
 ## Visual check
 
@@ -978,8 +1111,9 @@ Opt into labeled blue/yellow/orange candidate regions:
 ```
 
 `enable_camera_color_classifier` defaults to `false` and requires
-`enable_stereo_camera:=true`. It starts `lhr_perception`'s
-`camera_color_classifier` in either perception mode and with either estimator.
+`enable_stereo_camera:=true`. It starts
+[`camera_color_classifier`](../lhr_camera_color_classifier/README.md)
+in either perception mode and with either estimator.
 The master Foxglove layout's Perception tab shows
 `/lhr/perception/cone_colors/debug_image` through its `/compressed` copy,
 which `foxglove:=true` publishes. It receives no frames until classification
@@ -1033,9 +1167,10 @@ without a usable camera match, the timer republishes the LiDAR fallback even
 without a new map. Missing/ambiguous matches use the current LiDAR side sooner.
 See the [fusion contract and complete parameter table](../lhr_perception/README.md#cameralidar-inspection-map).
 Launch tests cover disabled behavior, invalid combinations, and typed defaults
-and overrides through actual node startup with both estimators. ROS launch
-checks and synthetic image/TF/DDS-to-planner integration run in the isolated
-Docker environment. Manual camera-color and autocross/EKF visuals were also
+and overrides with both estimators. The synthetic image-and-TF-to-planner
+integration runs the fusion and track builder cores on messages. The node's
+[shell gtest](../lhr_camera_lidar_fusion/README.md#tests) covers its topics,
+TF and timer. These tests run in the isolated Docker environment. Manual camera-color and autocross/EKF visuals were also
 confirmed; the [validation record](#fusion-planner-validation-2026-11-01) states
 the remaining limits.
 
@@ -1304,6 +1439,14 @@ startup bias now come from `sensors.imu` in autonomy.yml. See the
 [component specifications and assumptions](../lhr_vehicle/README.md#native-gazebo-imu).
 The estimator, wheel-speed source, sensor cadence, actuator model and gate
 thresholds retain their existing behavior.
+
+**With `plant:=gazebo`, the default, the IMU does not show when the car speeds up**
+([#719](https://github.com/LonghornRacingElectric/lhre/issues/719)). The wheel controllers set
+the wheel speed in steps, so the acceleration is one pulse of 1 ms, and the IMU reads one
+physics step out of ten. In a recorded lap, the car went from 0 to 4.5 m/s, and the sum of the
+forward acceleration gave 0.17 m/s. The yaw rate and the lateral acceleration are correct, and
+hard braking shows. So use `plant:=fmu`, as the gate does, for each test that needs the forward
+acceleration.
 
 - `imu_noise:=false` is the Gazebo default and zeros native
   nominal noise and startup bias for a clean control. Use `imu_noise:=true`

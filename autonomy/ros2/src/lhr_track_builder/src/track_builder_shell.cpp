@@ -5,8 +5,10 @@
 #include <cinttypes>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <rclcpp_components/register_node_macro.hpp>
 #include <stdexcept>
+#include <utility>
 #include <visualization_msgs/msg/marker.hpp>
 
 namespace lhr_track_builder
@@ -96,7 +98,11 @@ std::int64_t cone_observations(
 std::array<double, 3> odom_pose(const Odometry & msg)
 {
   const auto & q = msg.pose.pose.orientation;
-  const double yaw = std::atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+  double yaw = std::atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+  if (!std::isfinite(q.x) || !std::isfinite(q.y) || !std::isfinite(q.z) || !std::isfinite(q.w)) {
+    // atan2 of an infinity can be finite.
+    yaw = std::numeric_limits<double>::quiet_NaN();
+  }
   return {msg.pose.pose.position.x, msg.pose.pose.position.y, yaw};
 }
 
@@ -105,7 +111,7 @@ std::string uncolored_handling(const std::string & pairing_strategy)
   if (pairing_strategy == "boundary" || pairing_strategy == "boundary_graph") {
     return "Boundary pairing uses geometry for these cones.";
   }
-  // Python's str.capitalize().
+  // The strategy starts the sentence.
   std::string name = pairing_strategy;
   for (std::size_t i = 0; i < name.size(); ++i) {
     const auto c = static_cast<unsigned char>(name[i]);
@@ -179,12 +185,16 @@ MarkerArray make_markers(
   return markers;
 }
 
-TrackBuilderShell::TrackBuilderShell(const rclcpp::NodeOptions & options)
+TrackBuilderShell::TrackBuilderShell(
+  const rclcpp::NodeOptions & options, rclcpp::Clock::SharedPtr steady_clock)
 : rclcpp::Node("track_builder", options),
+  clock_(*this, std::move(steady_clock)),
   config_(declare_config(*this)),
   core_(config_),
   uncolored_handling_(uncolored_handling(config_.pairing_strategy)),
-  trace_replay_lineage_(declare_parameter("trace_replay_lineage", false))
+  trace_replay_lineage_(declare_parameter("trace_replay_lineage", false)),
+  mission_(declare_parameter("mission", std::string{})),
+  active_(mission_.empty())
 {
   const double period_ns = 1.0 / config_.publish_hz * 1e9;
   constexpr double kPeriodLimitNs = 0x1p63;
@@ -203,11 +213,16 @@ TrackBuilderShell::TrackBuilderShell(const rclcpp::NodeOptions & options)
     [this](const MarkerArray::ConstSharedPtr & msg) { on_cones(msg); });
   odom_sub_ = create_subscription<Odometry>(
     "/lhr/vehicle/odom", 10, [this](const Odometry::ConstSharedPtr & msg) { on_odom(msg); });
+  if (!mission_.empty()) {
+    selected_sub_ = create_subscription<std_msgs::msg::String>(
+      "/lhr/mission/selected", 10,
+      [this](const std_msgs::msg::String::ConstSharedPtr & msg) { on_selected(msg); });
+  }
   path_pub_ = create_publisher<Path>("/lhr/track/centerline", output_qos);
   marker_pub_ = create_publisher<MarkerArray>("/lhr/track/centerline_markers", output_qos);
-  timer_ = create_timer(std::chrono::nanoseconds(static_cast<std::int64_t>(period_ns)), [this]() {
-    publish_centerline();
-  });
+  timer_ = clock_.create_timer(
+    std::chrono::nanoseconds(static_cast<std::int64_t>(period_ns)),
+    [this]() { publish_centerline(); });
   RCLCPP_INFO(
     get_logger(), "TrackBuilder ready  (strategy=%s, hz=%g, max_points=%ld)",
     config_.pairing_strategy.c_str(), config_.publish_hz, static_cast<long>(config_.max_points));
@@ -218,6 +233,7 @@ void TrackBuilderShell::on_cones(const MarkerArray::ConstSharedPtr & msg)
   const auto map_stamp_ns = cone_observations(*msg, observations_, trace_replay_lineage_);
   core_.cones(observations_);
   map_stamp_ns_ = map_stamp_ns;
+  cone_map_stamp_.publish(*msg);
   const std::size_t dropped = core_.dropped_cones();
   if (dropped > 0) {
     RCLCPP_WARN_THROTTLE(
@@ -238,9 +254,24 @@ void TrackBuilderShell::on_odom(const Odometry::ConstSharedPtr & msg)
   core_.odom(x, y, yaw);
 }
 
-Path TrackBuilderShell::publish_centerline()
+void TrackBuilderShell::on_selected(const std_msgs::msg::String::ConstSharedPtr & msg)
 {
+  active_ = msg->data == mission_;
+  cone_map_stamp_.set_active(active_);
+}
+
+std::optional<Path> TrackBuilderShell::publish_centerline()
+{
+  if (!active_) {
+    return std::nullopt;
+  }
   const auto points = core_.tick();
+  if (!core_.odom_finite()) {
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), steady_clock_, 5000,
+      "Published no centerline: the odometry has a NaN or an infinity.");
+    return std::nullopt;
+  }
   const auto published_at = get_clock()->now();
   const builtin_interfaces::msg::Time stamp = published_at;
   auto path = make_path(points, stamp, config_.frame_id);

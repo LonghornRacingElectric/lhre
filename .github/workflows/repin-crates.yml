@@ -1,0 +1,76 @@
+name: Repin crates
+
+# MODULE.bazel.lock records the crates of apps/BEVO/Cargo.lock. Dependabot
+# updates Cargo.lock only, so this commits the matching MODULE.bazel.lock to
+# its PR. GitHub holds the CI of a commit that this token pushes until a person
+# clicks "Approve workflows to run" on the PR (apps/BEVO/README.md).
+on:
+  pull_request:
+    paths: [apps/BEVO/Cargo.toml, apps/BEVO/Cargo.lock]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Bazel fetches the updated crates here, so this job cannot
+  # write to the repo. The next job can, and it runs no code of the PR.
+  lock:
+    name: Update MODULE.bazel.lock
+    if: github.actor == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/cargo/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      changed: ${{ steps.lock.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      # Analysis writes the lock file. It does not compile anything.
+      - name: Analyze the BEVO binaries
+        run: bash tools/ci/retry_fetch.sh bazel build --config=local --nobuild --lockfile_mode=update //apps/BEVO:pi_core_binaries
+
+      - name: Look for a change
+        id: lock
+        run: git diff --quiet -- MODULE.bazel.lock || echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.lock.outputs.changed == 'true'
+        with:
+          name: module-bazel-lock
+          path: MODULE.bazel.lock
+          retention-days: 1
+
+  push:
+    name: Commit it to the PR
+    needs: lock
+    if: needs.lock.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: module-bazel-lock
+
+      # With [dependabot skip], Dependabot can still rebase its PR over this
+      # commit. This workflow then runs again. The push fails if the branch
+      # moved, and the run for the newer commit does the work.
+      - name: Commit and push
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Repin the BEVO crates in MODULE.bazel.lock [dependabot skip]" -- MODULE.bazel.lock
+          git push origin "HEAD:refs/heads/$BRANCH"

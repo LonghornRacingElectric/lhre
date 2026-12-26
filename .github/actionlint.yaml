@@ -1,0 +1,6 @@
+# Runner labels that actionlint does not know yet. xcode-27 is a runner of
+# GitHub, not a self-hosted one, but this is the only list for extra labels.
+# Remove it when the pinned actionlint knows the label.
+self-hosted-runner:
+  labels:
+    - xcode-27

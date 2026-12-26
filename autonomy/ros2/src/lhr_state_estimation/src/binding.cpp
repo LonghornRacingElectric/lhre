@@ -2,6 +2,7 @@
 #include <pybind11/stl.h>
 
 #include "lhr_state_estimation/ekf.hpp"
+#include "lhr_state_estimation/inputs.hpp"
 
 namespace py = pybind11;
 namespace lhr_state_estimation
@@ -40,10 +41,21 @@ PYBIND11_MODULE(lhr_state_estimation_core, m)
   m.attr("IDX_YAW") = kYaw;
   m.attr("IDX_V") = kV;
   m.attr("IDX_YAW_RATE") = kYawRate;
+  m.attr("MAX_INTERVAL_S") = kMaxIntervalS;
   m.def("wrap_angle", &wrap_angle, py::arg("angle"));
   m.def(
     "body_speed", &body_speed, py::arg("rear_left_rad_s"), py::arg("rear_right_rad_s"),
     py::arg("wheel_radius_m"));
+
+  py::class_<ImuSample>(m, "ImuSample")
+    .def_readonly("accel_x", &ImuSample::accel_x)
+    .def_readonly("yaw_rate", &ImuSample::yaw_rate);
+  m.def(
+    "imu_sample", &imu_sample, py::arg("frame_id"), py::arg("acceleration"),
+    py::arg("angular_velocity"), py::arg("lidar_rpy_rad"));
+  m.def(
+    "rear_wheel_rates", &rear_wheel_rates, py::arg("names"), py::arg("velocities"),
+    py::arg("rear_names"));
 
   py::class_<VehicleEkf>(m, "VehicleEkf")
     .def(py::init<double, double>(), py::arg("sigma_accel") = 1.0, py::arg("sigma_yaw_accel") = 1.0)
@@ -74,7 +86,8 @@ PYBIND11_MODULE(lhr_state_estimation_core, m)
     .def_readwrite("init_x", &EkfConfig::init_x)
     .def_readwrite("init_y", &EkfConfig::init_y)
     .def_readwrite("init_yaw", &EkfConfig::init_yaw)
-    .def_readwrite("await_initial_pose", &EkfConfig::await_initial_pose);
+    .def_readwrite("await_initial_pose", &EkfConfig::await_initial_pose)
+    .def_readwrite("max_interval_s", &EkfConfig::max_interval_s);
 
   py::class_<EkfEstimate>(m, "EkfEstimate")
     .def_readonly("x", &EkfEstimate::x)
@@ -90,6 +103,7 @@ PYBIND11_MODULE(lhr_state_estimation_core, m)
     .def("imu", &EkfCore::imu, py::arg("accel_x"), py::arg("yaw_rate"))
     .def("wheels", &EkfCore::wheels, py::arg("rear_left_rad_s"), py::arg("rear_right_rad_s"))
     .def("tick", &EkfCore::tick, py::arg("stamp_ns"))
+    .def_property_readonly("interval_refused", &EkfCore::interval_refused)
     .def_property_readonly("x", &state_array<EkfCore>)
     .def_property_readonly("P", &covariance_array<EkfCore>);
 }

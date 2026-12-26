@@ -1,0 +1,56 @@
+{
+ "fence": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "emergency": {"count": 119, "exact": "fbfffef08ab1f501"},
+   "heartbeat": {"count": 119, "exact": "a1a5e4c25e649968"},
+   "keys": {"count": 119, "exact": "fdb99afc55b5d46f"},
+   "live": {"count": 119, "exact": "fd2e5403a1d53f33"},
+   "newly_armed": {"count": 119, "exact": "75403c6c19926a75"},
+   "newly_tripped": {"count": 119, "exact": "7cfb6e5076021d22"},
+   "shown": {"count": 119, "exact": "fd2e5403a1d53f33"},
+   "status.keys": {"count": 119, "exact": "3ee853a74f6297cc"},
+   "status.level": {"count": 119, "exact": "f50b1705ffc52066"},
+   "status.message": {"count": 119, "exact": "fd2e5403a1d53f33"},
+   "status.values.length": {"count": 119, "exact": "164db320c3c6e3da"},
+   "status.values[*].length": {"count": 595, "exact": "228e2021a44bb619"},
+   "status.values[*][*]": {"count": 1190, "exact": "07aebf3903db5e76"}
+  }
+ },
+ "healthy": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "emergency": {"count": 119, "exact": "435cf3e94753a25c"},
+   "heartbeat": {"count": 119, "exact": "3d540e16fa486d90"},
+   "keys": {"count": 119, "exact": "fdb99afc55b5d46f"},
+   "live": {"count": 119, "exact": "f7e6972ebaf4278d"},
+   "newly_armed": {"count": 119, "exact": "75403c6c19926a75"},
+   "newly_tripped": {"count": 119, "exact": "435cf3e94753a25c"},
+   "shown": {"count": 119, "exact": "f7e6972ebaf4278d"},
+   "status.keys": {"count": 119, "exact": "3ee853a74f6297cc"},
+   "status.level": {"count": 119, "exact": "ceb08578d5b6940b"},
+   "status.message": {"count": 119, "exact": "f7e6972ebaf4278d"},
+   "status.values.length": {"count": 119, "exact": "164db320c3c6e3da"},
+   "status.values[*].length": {"count": 595, "exact": "228e2021a44bb619"},
+   "status.values[*][*]": {"count": 1190, "exact": "031905496012bd3d"}
+  }
+ },
+ "trip": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "emergency": {"count": 119, "exact": "8a6720ae6d2dc906"},
+   "heartbeat": {"count": 119, "exact": "ba1860fb1cffa6d8"},
+   "keys": {"count": 119, "exact": "fdb99afc55b5d46f"},
+   "live": {"count": 119, "exact": "bc88f7aa5a9ca9e8"},
+   "newly_armed": {"count": 119, "exact": "75403c6c19926a75"},
+   "newly_tripped": {"count": 119, "exact": "75f65759a451e7d8"},
+   "shown": {"count": 119, "exact": "bc88f7aa5a9ca9e8"},
+   "status.keys": {"count": 119, "exact": "3ee853a74f6297cc"},
+   "status.level": {"count": 119, "exact": "6ae31dd03a3b1a76"},
+   "status.message": {"count": 119, "exact": "bc88f7aa5a9ca9e8"},
+   "status.values.length": {"count": 119, "exact": "164db320c3c6e3da"},
+   "status.values[*].length": {"count": 595, "exact": "228e2021a44bb619"},
+   "status.values[*][*]": {"count": 1190, "exact": "e1a66a7a90e0d6f3"}
+  }
+ }
+}

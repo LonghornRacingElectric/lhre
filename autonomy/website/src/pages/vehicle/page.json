@@ -1,0 +1,33 @@
+{
+  "title": "Orion as an autonomous platform",
+  "menu": "Vehicle and electronics",
+  "share": {"title": "Orion as an autonomous platform", "line": "Adding LiDAR, stereo camera, RTK GNSS and a Jetson AGX Orin", "col": 410, "size": 52, "lane": 392},
+  "summary": "The electric race car, the sensors and the computer, how they connect, where they mount, and the power, timing and electronics design behind the driverless conversion.",
+  "abstract": "Orion is the 2025-26 electric race car of the team: 80 kW, rear-wheel drive, more than 275 miles of testing with human drivers. The driverless conversion adds a LiDAR, a stereo camera, an RTK GNSS receiver and a Jetson AGX Orin, and it reaches the car through CAN. This page gives the design from the mechanical interface to the software interface: the sensor mount and the geometry that fixes its angle, the links and their load, a 12 V budget from measured power, the time base, steering and brake actuation, and the firmware layer that runs one application on a microcontroller and in a host test. The bench measurements use the real sensors. A scan goes from the LiDAR driver to the detector in 0.41 ms, and the LiDAR sent 200,000 points per second for one hour without a lost packet.",
+  "results": [
+    ["0.41 ms", "median hand-off from the real LiDAR to the detector, 0 of 900 scans lost"],
+    ["0 lost", "packets in a one-hour LiDAR endurance run at 200,000 points/s"],
+    ["15.5 W", "mean compute module power over 3.9 h with simulator and full stack"],
+    ["39.5 W", "typical 12 V load of the sensor and compute kit, without steering"],
+    ["7°", "LiDAR pitch, from a sweep over the measured beam profile"]
+  ],
+  "code": [
+    ["vehicle", "vehicle"],
+    ["lhr_vehicle", "autonomy/ros2/src/lhr_vehicle"],
+    ["lhr_jetson", "autonomy/ros2/src/lhr_jetson"],
+    ["LHAL drivers", "drivers/lhal"],
+    ["VCU firmware", "boards/VCU"],
+    ["Integration harness", "tools/sil"]
+  ],
+  "refs": {
+    "lhre": "Longhorn Racing Electric. The Orion car and its test season. https://www.longhornracing.org/electric",
+    "livoxspecs": "Livox. Mid-360 specifications. https://www.livoxtech.com/mid-360/specs",
+    "livoxproto": "Livox. LiDAR communication protocol, Mid-360: point packet header, time_type and timestamp. https://livox-wiki-en.readthedocs.io/en/latest/tutorials/new_product/mid360/livox_eth_protocol_mid360.html",
+    "zed2i": "Stereolabs. ZED 2i stereo camera: baseline, lenses, modes and USB power. https://www.stereolabs.com/store/products/zed-2i",
+    "can": "ISO 11898-1:2024. Road vehicles: Controller area network (CAN), Part 1: Data link layer and physical coding sublayer. https://www.iso.org/standard/86384.html",
+    "nvpmodel": "NVIDIA. Jetson Linux Developer Guide: platform power and performance, Jetson AGX Orin series (power modes, TPC mask, power monitors). https://docs.nvidia.com/jetson/archives/r36.4/DeveloperGuide/SD/PlatformPowerAndPerformance/JetsonOrinNanoSeriesJetsonOrinNxSeriesAndJetsonAgxOrinSeries.html",
+    "fastdds": "eProsima. Fast DDS documentation: shared memory transport and segment_size. https://fast-dds.docs.eprosima.com/en/2.14.x/fastdds/transport/shared_memory/shared_memory.html",
+    "ptp": "IEEE 1588-2019. Standard for a Precision Clock Synchronization Protocol for Networked Measurement and Control Systems. https://doi.org/10.1109/IEEESTD.2020.9120376",
+    "kraken": "WestCoast Products. Kraken X60 motor performance: free speed, stall torque, stall current. https://docs.wcproducts.com/welcome/electronics/kraken-x60/kraken-x60-motor/overview-and-features/motor-performance"
+  }
+}

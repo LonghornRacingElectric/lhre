@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sensor simulation: FOV-limited cone detection with accumulation."""
 
-from copy import deepcopy
+from copy import copy, deepcopy
 import math
 import random
 
@@ -19,6 +19,20 @@ def quat_to_yaw(q) -> float:
     siny_cosp = 2.0 * (q.w * q.z + q.x * q.y)
     cosy_cosp = 1.0 - 2.0 * (q.y * q.y + q.z * q.z)
     return math.atan2(siny_cosp, cosy_cosp)
+
+
+def moved_copy(marker: Marker) -> Marker:
+    """
+    Copy a marker so that its pose, header and color can change.
+
+    A cone mesh has hundreds of points, and nothing here changes them, so the
+    copy shares them. A full copy of a track takes seconds.
+    """
+    m = copy(marker)
+    m.header = deepcopy(marker.header)
+    m.pose = deepcopy(marker.pose)
+    m.color = deepcopy(marker.color)
+    return m
 
 
 class SensorSim(Node):
@@ -64,6 +78,9 @@ class SensorSim(Node):
         self._veh_yaw = 0.0
         self._have_odom = False
         self._accumulated: dict = {}        # (ns, id) -> Marker
+        self._published = False             # the detections went out at least once
+        self._dimmed: dict = {}             # (ns, id) -> dim colors of an unseen cone
+        self._viewers = 0                   # subscribers that have the current cones_viz
 
         # --- QoS ---
         latch_qos = QoSProfile(
@@ -97,6 +114,8 @@ class SensorSim(Node):
     # ------------------------------------------------------------------
     def _cones_cb(self, msg: MarkerArray):
         self._all_cones = msg.markers
+        self._dimmed.clear()
+        self._viewers = 0
 
     def _odom_cb(self, msg: Odometry):
         self._veh_x = msg.pose.pose.position.x
@@ -110,6 +129,7 @@ class SensorSim(Node):
             return
 
         half_fov = self._fov_rad / 2.0
+        known = len(self._accumulated)
 
         for marker in self._all_cones:
             key = (marker.ns, marker.id)
@@ -137,8 +157,8 @@ class SensorSim(Node):
                 continue
 
             # store (with optional noise)
-            # Preserve mesh vertices/colors and keep noise off the scene message.
-            m = deepcopy(marker)
+            # The copy keeps the noise off the scene message.
+            m = moved_copy(marker)
             m.pose.orientation.w = 1.0
 
             if self._noise_std > 0.0:
@@ -147,9 +167,17 @@ class SensorSim(Node):
 
             self._accumulated[key] = m
 
-        self._publish_accumulated()
+        # The meshes make these messages megabytes long, and a late subscriber
+        # gets the last detections from the latched topic. So send only news.
+        new = len(self._accumulated) > known
+        if new or not self._published:
+            self._publish_accumulated()
+            self._published = True
         self._publish_fov_viz()
-        self._publish_cones_viz()
+        viewers = self._viz_pub.get_subscription_count()
+        if viewers and (new or viewers != self._viewers):
+            self._publish_cones_viz()
+        self._viewers = viewers
 
     # ------------------------------------------------------------------
     def _publish_accumulated(self):
@@ -168,24 +196,21 @@ class SensorSim(Node):
             key = (marker.ns, marker.id)
             detected = key in self._accumulated
 
-            m = deepcopy(marker)
+            m = moved_copy(marker)
             m.header.frame_id = 'map'
             m.header.stamp = now
             m.ns = marker.ns + '_viz'
-            m.id = marker.id
-            m.type = marker.type
             m.action = Marker.ADD
-            m.pose = marker.pose
             m.pose.orientation.w = 1.0
-            m.scale = marker.scale
 
-            if detected:
-                m.color = marker.color
-            else:
+            if not detected:
                 # dim: same hue but low alpha and desaturated
                 c = marker.color
-                m.colors = [ColorRGBA(r=c.r * .4 + .2, g=c.g * .4 + .2,
-                                      b=c.b * .4 + .2, a=c.a) for c in marker.colors]
+                if key not in self._dimmed:
+                    self._dimmed[key] = [
+                        ColorRGBA(r=c.r * .4 + .2, g=c.g * .4 + .2, b=c.b * .4 + .2, a=c.a)
+                        for c in marker.colors]
+                m.colors = self._dimmed[key]
                 m.color = ColorRGBA(
                     r=c.r * 0.4 + 0.2,
                     g=c.g * 0.4 + 0.2,

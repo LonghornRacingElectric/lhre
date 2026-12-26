@@ -1,0 +1,182 @@
+{
+ "bag": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "keys": {"count": 30, "exact": "711f17af688c4be1"},
+   "published.length": {"count": 30, "exact": "dd3f3f7602b925e9"},
+   "published[*].data.length": {"count": 28, "exact": "c7f89bf2baa290fc"},
+   "published[*].data[*]": {"count": 2520, "exact": "6cd2cea9910ce9ce"},
+   "published[*].encoding": {"count": 28, "exact": "e7bef506c4cef3fd"},
+   "published[*].frame_id": {"count": 28, "exact": "2e48ed3c097451ad"},
+   "published[*].height": {"count": 28, "exact": "c7f89bf2baa290fc"},
+   "published[*].is_bigendian": {"count": 28, "exact": "5ba6e4bb46029f9f"},
+   "published[*].keys": {"count": 28, "exact": "e3c0a0ef2b37776d"},
+   "published[*].stamp.length": {"count": 28, "exact": "8597e597f82d5183"},
+   "published[*].stamp[*]": {"count": 56, "exact": "beea3649c097d3d9"},
+   "published[*].step": {"count": 28, "exact": "973dcbaf48809b57"},
+   "published[*].width": {"count": 28, "exact": "bdfcbb21ba0bb8bb"},
+   "warnings.length": {"count": 30, "exact": "674096b50a692c7f"},
+   "warnings[*]": {"count": 2, "exact": "669cdfd3355a616f"}
+  }
+ },
+ "camera_sized_frame": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "keys": {"count": 1, "exact": "181f0cdc68e5cb3a"},
+   "rgb.length": {"count": 1, "exact": "2930a9552a1a884d"},
+   "rgb[*].length": {"count": 360, "exact": "7b5e1d6b8cd08df3"},
+   "rgb[*][*].length": {"count": 230400, "exact": "678e2043cdc2c126"},
+   "rgb[*][*][*]": {"count": 691200, "exact": "56abd096631c9e95"}
+  }
+ },
+ "frames_bgr8_0": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "keys": {"count": 20, "exact": "8ba081c890718734"},
+   "rgb.length": {"count": 20, "exact": "26068bc8cdd66cf9"},
+   "rgb[*].length": {"count": 982, "exact": "6d6adc2a0d882c73"},
+   "rgb[*][*].length": {"count": 61845, "exact": "497119ed9b3b59e2"},
+   "rgb[*][*][*]": {"count": 185535, "exact": "74589ddc04ca6fe4"}
+  }
+ },
+ "frames_bgr8_1": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "keys": {"count": 20, "exact": "8ba081c890718734"},
+   "rgb.length": {"count": 20, "exact": "3189d3aeec2be692"},
+   "rgb[*].length": {"count": 1205, "exact": "0fa460fa204b26ae"},
+   "rgb[*][*].length": {"count": 72931, "exact": "4e4272d4566da6ba"},
+   "rgb[*][*][*]": {"count": 218793, "exact": "427a423ac6109f43"}
+  }
+ },
+ "frames_bgr8_7": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "keys": {"count": 20, "exact": "8ba081c890718734"},
+   "rgb.length": {"count": 20, "exact": "83a367c4f50b370d"},
+   "rgb[*].length": {"count": 1248, "exact": "d16e633e79a04fc2"},
+   "rgb[*][*].length": {"count": 69252, "exact": "4d34e7ccebcb120a"},
+   "rgb[*][*][*]": {"count": 207756, "exact": "d0c9a1b769aa979d"}
+  }
+ },
+ "frames_bgra8_0": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "keys": {"count": 20, "exact": "8ba081c890718734"},
+   "rgb.length": {"count": 20, "exact": "26068bc8cdd66cf9"},
+   "rgb[*].length": {"count": 982, "exact": "6d6adc2a0d882c73"},
+   "rgb[*][*].length": {"count": 61845, "exact": "497119ed9b3b59e2"},
+   "rgb[*][*][*]": {"count": 185535, "exact": "74589ddc04ca6fe4"}
+  }
+ },
+ "frames_bgra8_1": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "keys": {"count": 20, "exact": "8ba081c890718734"},
+   "rgb.length": {"count": 20, "exact": "3189d3aeec2be692"},
+   "rgb[*].length": {"count": 1205, "exact": "0fa460fa204b26ae"},
+   "rgb[*][*].length": {"count": 72931, "exact": "4e4272d4566da6ba"},
+   "rgb[*][*][*]": {"count": 218793, "exact": "427a423ac6109f43"}
+  }
+ },
+ "frames_bgra8_7": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "keys": {"count": 20, "exact": "8ba081c890718734"},
+   "rgb.length": {"count": 20, "exact": "83a367c4f50b370d"},
+   "rgb[*].length": {"count": 1248, "exact": "d16e633e79a04fc2"},
+   "rgb[*][*].length": {"count": 69252, "exact": "4d34e7ccebcb120a"},
+   "rgb[*][*][*]": {"count": 207756, "exact": "d0c9a1b769aa979d"}
+  }
+ },
+ "frames_rgb8_0": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "keys": {"count": 20, "exact": "8ba081c890718734"},
+   "rgb.length": {"count": 20, "exact": "26068bc8cdd66cf9"},
+   "rgb[*].length": {"count": 982, "exact": "6d6adc2a0d882c73"},
+   "rgb[*][*].length": {"count": 61845, "exact": "497119ed9b3b59e2"},
+   "rgb[*][*][*]": {"count": 185535, "exact": "74589ddc04ca6fe4"}
+  }
+ },
+ "frames_rgb8_1": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "keys": {"count": 20, "exact": "8ba081c890718734"},
+   "rgb.length": {"count": 20, "exact": "3189d3aeec2be692"},
+   "rgb[*].length": {"count": 1205, "exact": "0fa460fa204b26ae"},
+   "rgb[*][*].length": {"count": 72931, "exact": "4e4272d4566da6ba"},
+   "rgb[*][*][*]": {"count": 218793, "exact": "427a423ac6109f43"}
+  }
+ },
+ "frames_rgb8_7": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "keys": {"count": 20, "exact": "8ba081c890718734"},
+   "rgb.length": {"count": 20, "exact": "83a367c4f50b370d"},
+   "rgb[*].length": {"count": 1248, "exact": "d16e633e79a04fc2"},
+   "rgb[*][*].length": {"count": 69252, "exact": "4d34e7ccebcb120a"},
+   "rgb[*][*][*]": {"count": 207756, "exact": "d0c9a1b769aa979d"}
+  }
+ },
+ "frames_rgba8_0": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "keys": {"count": 20, "exact": "8ba081c890718734"},
+   "rgb.length": {"count": 20, "exact": "26068bc8cdd66cf9"},
+   "rgb[*].length": {"count": 982, "exact": "6d6adc2a0d882c73"},
+   "rgb[*][*].length": {"count": 61845, "exact": "497119ed9b3b59e2"},
+   "rgb[*][*][*]": {"count": 185535, "exact": "74589ddc04ca6fe4"}
+  }
+ },
+ "frames_rgba8_1": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "keys": {"count": 20, "exact": "8ba081c890718734"},
+   "rgb.length": {"count": 20, "exact": "3189d3aeec2be692"},
+   "rgb[*].length": {"count": 1205, "exact": "0fa460fa204b26ae"},
+   "rgb[*][*].length": {"count": 72931, "exact": "4e4272d4566da6ba"},
+   "rgb[*][*][*]": {"count": 218793, "exact": "427a423ac6109f43"}
+  }
+ },
+ "frames_rgba8_7": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "keys": {"count": 20, "exact": "8ba081c890718734"},
+   "rgb.length": {"count": 20, "exact": "83a367c4f50b370d"},
+   "rgb[*].length": {"count": 1248, "exact": "d16e633e79a04fc2"},
+   "rgb[*][*].length": {"count": 69252, "exact": "4d34e7ccebcb120a"},
+   "rgb[*][*][*]": {"count": 207756, "exact": "d0c9a1b769aa979d"}
+  }
+ },
+ "one_region": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "keys": {"count": 1, "exact": "181f0cdc68e5cb3a"},
+   "rgb.length": {"count": 1, "exact": "472159813a8b8558"},
+   "rgb[*].length": {"count": 20, "exact": "760d99ba906b8ed8"},
+   "rgb[*][*].length": {"count": 400, "exact": "3b3ee0dbdc308f99"},
+   "rgb[*][*][*]": {"count": 1200, "exact": "4d2eedd72935a350"}
+  }
+ },
+ "overrides": {
+  "recorded": "Python at d558794d",
+  "fields": {
+   "keys": {"count": 30, "exact": "711f17af688c4be1"},
+   "published.length": {"count": 30, "exact": "dd3f3f7602b925e9"},
+   "published[*].data.length": {"count": 28, "exact": "c7f89bf2baa290fc"},
+   "published[*].data[*]": {"count": 2520, "exact": "d9d9f6d30ae0cec9"},
+   "published[*].encoding": {"count": 28, "exact": "e7bef506c4cef3fd"},
+   "published[*].frame_id": {"count": 28, "exact": "2e48ed3c097451ad"},
+   "published[*].height": {"count": 28, "exact": "c7f89bf2baa290fc"},
+   "published[*].is_bigendian": {"count": 28, "exact": "5ba6e4bb46029f9f"},
+   "published[*].keys": {"count": 28, "exact": "e3c0a0ef2b37776d"},
+   "published[*].stamp.length": {"count": 28, "exact": "8597e597f82d5183"},
+   "published[*].stamp[*]": {"count": 56, "exact": "beea3649c097d3d9"},
+   "published[*].step": {"count": 28, "exact": "973dcbaf48809b57"},
+   "published[*].width": {"count": 28, "exact": "bdfcbb21ba0bb8bb"},
+   "warnings.length": {"count": 30, "exact": "674096b50a692c7f"},
+   "warnings[*]": {"count": 2, "exact": "669cdfd3355a616f"}
+  }
+ }
+}

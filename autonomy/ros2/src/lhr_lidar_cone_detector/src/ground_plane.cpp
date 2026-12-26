@@ -22,9 +22,10 @@ struct Fit
   double spread;
 };
 
-// Fit z = a x + b y + c over the kept points, with sums about the means as
-// ground_plane.py's _least_squares does. spread is the standard deviation
-// along the narrowest horizontal direction.
+// Fit z = a x + b y + c over the kept points. The sums are about the means,
+// which keeps them well conditioned. spread is the standard deviation along
+// the narrowest horizontal direction: near zero, the points lie on a line and
+// cannot fix the tilt across it.
 Fit least_squares(
   const std::vector<double> & x, const std::vector<double> & y, const std::vector<double> & z,
   const std::vector<char> & keep, std::int64_t count)
@@ -221,7 +222,6 @@ GroundPlane fit_ground_plane(
   if (plane.inliers < config.min_inliers) {
     plane.reason = GroundFitReason::too_few_inliers;
   } else if (plane.tilt() > config.max_tilt_deg * (std::numbers::pi / 180.0)) {
-    // Python's math.radians multiplies by pi / 180, so the limit rounds the same.
     plane.reason = GroundFitReason::tilt;
   } else if (std::abs(plane.offset()) > config.max_offset) {
     plane.reason = GroundFitReason::offset;
@@ -230,8 +230,10 @@ GroundPlane fit_ground_plane(
 }
 
 std::string ground_record_json(
-  const GroundPlane & plane, std::int64_t stamp_ns, std::int64_t frames, std::int64_t fallbacks)
+  const GroundPlane & plane, const std::optional<ReliefPeak> & relief, std::int64_t stamp_ns,
+  std::int64_t frames, std::int64_t fallbacks)
 {
+  const ReliefPeak peak = relief.value_or(ReliefPeak{kNan, kNan, kNan});
   std::string out = R"({"stamp_ns": )" + std::to_string(stamp_ns) + R"(, "reason": ")" +
                     reason_name(plane.reason) + R"(", "roll_rad": )";
   append_number(out, plane.roll());
@@ -239,6 +241,12 @@ std::string ground_record_json(
   append_number(out, plane.pitch());
   out += R"(, "offset_m": )";
   append_number(out, plane.offset());
+  out += R"(, "relief_m": )";
+  append_number(out, peak.height);
+  out += R"(, "relief_x_m": )";
+  append_number(out, peak.x);
+  out += R"(, "relief_y_m": )";
+  append_number(out, peak.y);
   out += R"(, "candidates": )" + std::to_string(plane.candidates) + R"(, "inliers": )" +
          std::to_string(plane.inliers) + R"(, "frames": )" + std::to_string(frames) +
          R"(, "fallbacks": )" + std::to_string(fallbacks) + "}";

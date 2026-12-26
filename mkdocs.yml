@@ -60,16 +60,18 @@ nav:
   - Autonomy:
       - Overview: autonomy/README.md
       - Getting Started: autonomy/ros2/GETTING-STARTED.md
+      - Website: autonomy/website/README.md
       - ROS 2 Workspace: autonomy/ros2/README.md
       - Foxglove Layout: autonomy/ros2/foxglove/README.md
       - "Skill: Expose a Launch Parameter": autonomy/docs/skills/expose-launch-parameter/SKILL.md
       - Docker (macOS): autonomy/ros2/docker/README.md
       - Vehicle Parameters: autonomy/ros2/src/lhr_vehicle/README.md
       - Vehicle Mesh: autonomy/ros2/src/lhr_vehicle/meshes/README.md
+      - Vehicle Viewers: autonomy/ros2/src/lhr_vehicle_viz/README.md
       - Sensor Simulation: autonomy/ros2/src/lhr_sensor_sim/README.md
       - Metrics: autonomy/ros2/src/lhr_metrics/README.md
+      - Stress Test: autonomy/ros2/src/lhr_stress/README.md
       - Kinematic Sim: autonomy/ros2/src/lhr_sim_kinematic/README.md
-      - BobSim Plant: autonomy/ros2/src/lhr_sim_bobsim/README.md
       - Full Vehicle FMU Plant: autonomy/ros2/src/lhr_sim_fmu/README.md
       - FMU Runtime: autonomy/ros2/src/lhr_sim_fmu/lhr_sim_fmu/README.md
       - FMU Tests: autonomy/ros2/src/lhr_sim_fmu/test/README.md
@@ -78,10 +80,13 @@ nav:
       - Track Builder: autonomy/ros2/src/lhr_track_builder/README.md
       - Skidpad Planner: autonomy/ros2/src/lhr_skidpad_planner/README.md
       - Control: autonomy/ros2/src/lhr_control/README.md
+      - Teleop: autonomy/ros2/src/lhr_teleop/README.md
       - Mission Manager: autonomy/ros2/src/lhr_mission_manager/README.md
       - LiDAR Perception: autonomy/ros2/src/lhr_perception/README.md
       - Perception Launch: autonomy/ros2/src/lhr_perception/launch/README.md
       - C++ LiDAR Detector: autonomy/ros2/src/lhr_lidar_cone_detector/README.md
+      - C++ Camera-LiDAR Fusion: autonomy/ros2/src/lhr_camera_lidar_fusion/README.md
+      - C++ Camera Color Classifier: autonomy/ros2/src/lhr_camera_color_classifier/README.md
       - Shared Perception Core: autonomy/ros2/src/lhr_perception_common/README.md
       - Perception Tests: autonomy/ros2/src/lhr_perception/test/README.md
       - Gazebo: autonomy/ros2/src/lhr_gazebo/README.md
@@ -91,6 +96,8 @@ nav:
       - Mid-360 Lidar Sim: autonomy/ros2/src/lhr_lidar_sim/README.md
       - State Estimation: autonomy/ros2/src/lhr_state_estimation/README.md
       - Safety Monitor: autonomy/ros2/src/lhr_safety/README.md
+      - Phone E-Stop Checker: autonomy/ros2/src/lhr_phone_estop/README.md
+      - Phone E-Stop App: autonomy/ios/phone_estop/README.md
       - Jetson Clocks (jetperf): autonomy/ros2/src/lhr_jetson/README.md
       - C++ Helpers (lhr_cpp): autonomy/ros2/src/lhr_cpp/README.md
       - C++ Example Node: autonomy/ros2/src/lhr_cpp_example/README.md
@@ -103,8 +110,9 @@ nav:
           - Colored Map Fusion Design: autonomy/docs/plans/camera-lidar-fusion-design.md
           - ZED 2i Stereo: autonomy/docs/plans/zed2i-stereo.md
           - ZED 2i Implementation: autonomy/docs/plans/zed2i-stereo-implementation.md
+          - Phone E-Stop Messages: autonomy/docs/plans/phone-estop-protocol.md
           - On-Car Architecture: autonomy/docs/plans/on-car-architecture.md
-          - Porting a Node to C++: autonomy/docs/plans/cpp-port.md
+          - Writing a C++ Node: autonomy/docs/plans/cpp-port.md
           - MVP Pass Criteria: autonomy/docs/plans/mvp-pass-criteria.md
           - Sim v2 Pass Criteria: autonomy/docs/plans/sim-v2-pass-criteria.md
           - Bench Prep Pass Criteria: autonomy/docs/plans/bench-prep-pass-criteria.md
@@ -117,6 +125,7 @@ nav:
           - Livox Test Tools: autonomy/testing/tools/livox/README.md
           - Fault Injection Tools: autonomy/testing/tools/fault_injection/README.md
           - MVP Gate Tools: autonomy/testing/tools/gate/README.md
+          - Labelled Drive Tools: autonomy/testing/tools/drives/README.md
       - FSAE Rules:
           - Track and Events: autonomy/docs/rules/fsae-track-and-events.md
           - Vehicle Systems: autonomy/docs/rules/fsae-vehicle-systems.md
@@ -135,6 +144,7 @@ nav:
       - BeamNG Model Fidelity: simulation/beamng/fidelity.md
       - BeamNG Human-like Driver: simulation/beamng/humandriver/README.md
       - BeamNG Camera Rig: simulation/beamng/cams/README.md
+      - BeamNG Labelled Drives: simulation/beamng/drives/README.md
       - BeamNG Media Tools:
           - Overview: simulation/beamng/media/README.md
           - Telemetry Overlay: simulation/beamng/media/overlay/README.md
@@ -142,7 +152,7 @@ nav:
           - Edit Engine: simulation/beamng/media/edit/README.md
           - Finish: simulation/beamng/media/finish/README.md
       - Skills:
-          - Add a Study: simulation/docs/skills/add-study/SKILL.md
+          - Add or Update a Study: simulation/docs/skills/study/SKILL.md
           - Run a BobSim Target: simulation/docs/skills/run-bobsim-target/SKILL.md
           - Edit the Vehicle: simulation/docs/skills/edit-vehicle/SKILL.md
           - Bump BobSim: simulation/docs/skills/bump-bobsim/SKILL.md
@@ -168,7 +178,6 @@ nav:
           - Viewer Tool: apps/telemetry/analysis/database/viewer_tool/README.md
           - Drive Day Viewer: apps/telemetry/analysis/database/viewer_tool/src/lib/driveday/README.md
           - Multi-Car Viewer Plan: apps/telemetry/VIEWER_MULTI_CAR_PLAN.md
-          - Field Pipeline: apps/telemetry/TELEMETRY_FIELD_PIPELINE.md
           - Orion Steering Decode: apps/telemetry/analysis/orion_steering/README.md
           - Drive-Day Overlay Videos: apps/telemetry/analysis/overlay_video/README.md
           - Overlay Video Skill: apps/telemetry/docs/skills/drive-day-overlay-video/SKILL.md
@@ -177,10 +186,6 @@ nav:
           - Cone Map: apps/telemetry/analysis/cone_map/README.md
           - Car Status: apps/telemetry/docs/car_status_design.md
           - Grafana Dashboards: apps/telemetry/GRAFANA.md
-          - Dashboard Proposals: apps/telemetry/scripts/docs/DASHBOARD_PROPOSALS.md
-          - Schema Driven Development: apps/telemetry/scripts/docs/SCHEMA_DRIVEN_DEV.md
-          - SDD Usage: apps/telemetry/scripts/docs/SDD_USAGE.md
-          - Orion Kafka Bridge: apps/telemetry/scripts/docs/ORION_BRIDGE_IMPLEMENTATION.md
           - Ingest Protobuf: apps/telemetry/stack/ingest/protobuf/README.md
           - Kafka Processor Template: apps/telemetry/stack/processors/kafka_base/README.md
           - logsync: apps/telemetry/stack/logsync/README.md
@@ -241,6 +246,7 @@ plugins:
         - "external/**" # third-party staging
         - "patches/**"
         - "**/node_modules/**" # npm deps of viewer_tool and the autonomy UI, when installed locally
+        - "autonomy/website/dist/**" # built website
         - "autonomy/ros2/build/**" # colcon outputs on dev machines
         - "autonomy/ros2/install/**"
         - "autonomy/ros2/log/**"

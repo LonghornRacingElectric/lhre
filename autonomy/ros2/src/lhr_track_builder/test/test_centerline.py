@@ -1,6 +1,6 @@
 """Tests for centerline construction helpers."""
 
-from lhr_track_builder.centerline import pair_classified_cones
+from lhr_track_builder_core import pair_classified_cones
 
 
 def test_pairs_each_cone_at_most_once():

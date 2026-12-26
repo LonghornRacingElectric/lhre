@@ -42,9 +42,9 @@ description: Change a parameter of the current car in vehicle/vehicle.yml, updat
    worktree, leave out `BASE=`. CI runs that part on a pull request.
 4. If the change affects the Modelica tier, run
    `make car T=standard-build`. The build must pass.
-5. Run `make stale`. For each study that prints `STALE`, run it again with
-   `make study S=<name>`, or mark its README historical. See
-   [studies.md](../../studies.md#status). `make unit` fails until you do.
+5. Do not rerun the studies. Each result names the car that it ran on, so
+   it stays true. `make stale` lists the results that are older than this
+   change. Update one only when someone needs its answer.
 6. If you changed a wheel centre, a wheel radius, the sprung mass, the
    sprung inertia or a wheel mass, the autonomy car changes too. Run
    `python3 autonomy/ros2/src/lhr_gazebo/scripts/generate_vehicle_model.py`

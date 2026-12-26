@@ -15,8 +15,8 @@ Reasons:
             seconds passed (only with --settle)
   metrics   metrics_node ended its run with an outcome other than lap, the
             mission did not reach FINISHED or EMERGENCY, and --settle more
-            sim seconds passed (only with --settle). After an invalid lap
-            the mission stays DRIVING, so the run would go on to --cap
+            sim seconds passed (only with --settle). The mission does not
+            know of an invalid lap, so the car would drive on
   cap       --cap sim seconds passed since the first /clock
   hung      /clock did not advance for --hang wall seconds (counted from
             start, so a sim that never starts is hung too)
@@ -39,8 +39,9 @@ from rosgraph_msgs.msg import Clock
 from std_msgs.msg import String
 
 END_STATES = ('FINISHED', 'EMERGENCY')
-# metrics_node publishes its outcome once, latched (lhr_metrics README). A
-# lap leads to FINISHED, so only the other outcomes end the run here.
+# metrics_node publishes its outcome once, latched (lhr_metrics README). After
+# a lap the mission ends its own run a few metres on, and that stop belongs in
+# the bag, so only the other outcomes end the run here.
 OUTCOME_TOPIC = '/lhr/metrics/outcome'
 OUTCOME_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                          durability=DurabilityPolicy.TRANSIENT_LOCAL)

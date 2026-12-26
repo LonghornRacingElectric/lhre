@@ -1,6 +1,7 @@
-// What the safety node decides between its messages and its topics: a
-// line-for-line port of safety_core.py (#380). The shell is only ROS around
-// this, so the parity harness compares everything the node decides.
+// What the safety node decides between its messages and its topics: the checks
+// (monitors.hpp), the latch (latch.hpp), the mission state they act on and the
+// status text. The shell is only ROS around this, so the parity harness
+// compares everything the node decides.
 #pragma once
 
 #include <cstdint>
@@ -41,8 +42,11 @@ public:
   void on_mission_status(double now, std::string_view state);
   // One /lhr/mission/reset; returns what it cleared (NONE if nothing).
   Fault on_reset(bool requested);
-  // Run the checks and the latch once, as the shell's timer does.
-  Tick tick(double now);
+  // Run the checks and the latch once, as the shell's timer does. stamp is the
+  // time on the clock that stamps the messages (SafetyMonitor::on_clock).
+  Tick tick(double now, double stamp);
+  // The same where one clock does both, as in sim time.
+  Tick tick(double now) { return tick(now, now); }
 
 private:
   SafetyMonitor monitor_;
@@ -50,8 +54,8 @@ private:
   std::string mission_state_;
 };
 
-// The status message's text, exactly as safety_core.py's status_fields()
-// writes it, Python's "True" and "False" included.
+// The status message's text. "latched" reads "True" or "False", as the bags
+// and tools from before the C++ port have it.
 struct StatusFields
 {
   // "OK" or "ERROR".

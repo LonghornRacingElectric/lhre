@@ -16,7 +16,7 @@ except ImportError:  # python3 -m unittest from the repo root, without Bazel
     Runfiles = None
 
 VIEWER = "apps/telemetry/analysis/database/viewer_tool/"
-ALL_AREAS = {"bazel", "sim", "runner", "car", "autonomy", "bevo", "docs", "telemetry", "viewer"}
+ALL_AREAS = {"bazel", "sim", "runner", "car", "autonomy", "ios", "bevo", "docs", "telemetry", "viewer", "kafka_plugin", "logsync", "website"}
 # Triggers whose Changes run passes --everything, so they skip no job.
 EVERYTHING_EVENTS = {"schedule", "workflow_dispatch"}
 
@@ -106,12 +106,39 @@ class AreasTest(unittest.TestCase):
     def test_autonomy_only_skips_bazel(self):
         self.assertEqual(on(["autonomy/ros2/src/x.py"]), {"autonomy"})
 
+    def test_phone_app_runs_only_the_mac_job(self):
+        # colcon never reads the app, and no other job can build it.
+        app = "autonomy/ios/phone_estop/"
+        for path in ("App/MainView.swift", "PhoneEstop.xcodeproj/project.pbxproj", "tools/bench_checker.py"):
+            with self.subTest(path=path):
+                self.assertEqual(on([app + path]), {"ios"})
+        self.assertEqual(on([app + "README.md"]), {"docs"})
+
+    def test_reference_checker_also_runs_the_phone_app(self):
+        # The app's tests compare the app with this package.
+        package = "autonomy/ros2/src/lhr_phone_estop/"
+        for path in ("vectors/v1.json", "lhr_phone_estop/checker.py", "test/test_random_streams.py"):
+            with self.subTest(path=path):
+                self.assertEqual(on([package + path]), {"autonomy", "ios"})
+        self.assertEqual(on([package + "README.md"]), {"autonomy", "docs"})
+        self.assertEqual(on(["autonomy/ros2/src/lhr_phone_estop_old/x.py"]), {"autonomy"})
+
+    def test_fault_list_also_runs_the_phone_app(self):
+        # The app has a sentence for each fault. A new fault without one must
+        # fail in the PR that adds the fault.
+        safety = "autonomy/ros2/src/lhr_safety/"
+        self.assertEqual(on([safety + "include/lhr_safety/monitors.hpp"]), {"autonomy", "ios"})
+        self.assertEqual(on([safety + "src/monitors.cpp"]), {"autonomy"})
+
     def test_image_install_script_runs_the_autonomy_jobs(self):
         # Every autonomy job runs it. The image's other files change no job
         # until ci.yml's pin moves, and a change to ci.yml runs everything.
         self.assertEqual(on(["tools/ci/autonomy_image/install_deps.sh"]), {"bazel", "autonomy"})
         self.assertEqual(on(["tools/ci/autonomy_image/Dockerfile"]), {"bazel"})
         self.assertEqual(on([".github/workflows/autonomy-image.yml"]), {"bazel"})
+
+    def test_the_fmu_model_file_runs_autonomy(self):
+        self.assertEqual(on(["simulation/tools/fmu_model.py"]), {"sim", "car", "autonomy"})
 
     def test_bobsim_fetch_script_runs_every_job_that_fetches_bobsim(self):
         self.assertEqual(on(["tools/ci/init_bobsim.sh"]), {"bazel", "sim", "car", "autonomy"})
@@ -183,6 +210,18 @@ class AreasTest(unittest.TestCase):
 
     def test_job_runner(self):
         self.assertEqual(on(["apps/job_runner/server.mjs"]), {"bazel", "runner"})
+
+    def test_kafka_plugin_and_logsync_run_their_own_jobs(self):
+        for path, area in (
+            ("apps/telemetry/stack/ingest/grafana-kafka-datasource/package-lock.json", "kafka_plugin"),
+            ("apps/telemetry/stack/logsync/requirements.txt", "logsync"),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(on([path]), {"bazel", "telemetry", "viewer", area})
+
+    def test_website_runs_only_its_own_job(self):
+        # No colcon package reads the website.
+        self.assertEqual(on(["autonomy/website/package-lock.json"]), {"website"})
 
     def test_workflow_and_classifier_run_everything(self):
         for path in (".github/workflows/ci.yml", "tools/ci/changes.py"):
@@ -345,17 +384,27 @@ class JobsTest(unittest.TestCase):
         self.assertLess(config, publish.index("bazel run"))
 
     def test_split_out_jobs_run_exactly_when_the_autonomy_job_runs(self):
-        # The sanitizers, lhr_sim_bobsim's tests and clang-tidy moved out of
-        # the autonomy job. A different gate would skip them on a change that
-        # runs it.
+        # The sanitizers and clang-tidy moved out of the autonomy job. A
+        # different gate would skip them on a change that runs it.
         autonomy = self.jobs["autonomy"]
         gate = re.compile(r"^    if: (.+)$", re.MULTILINE)
-        for name in ("autonomy-sanitizers", "autonomy-bobsim", "autonomy-clang-tidy"):
+        for name in ("autonomy-sanitizers", "autonomy-clang-tidy"):
             with self.subTest(name):
                 split = self.jobs[name]
                 self.assertEqual(needs(split), {"changes"})
                 self.assertEqual(gate.search(split).group(1), gate.search(autonomy).group(1))
                 self.assertIn("needs.changes.outputs.autonomy != 'false'", gate.search(split).group(1))
+
+    def test_phone_app_job_runs_the_reference_tests(self):
+        # Without ESTOP_PYTHON, swift test skips the comparison with the
+        # reference checker and still passes.
+        app = self.jobs["phone-estop-app"]
+        self.assertIn("needs.changes.outputs.ios != 'false'", app)
+        self.assertRegex(app, r"(?m)^    timeout-minutes: \d+$")
+        self.assertLess(app.index("ESTOP_PYTHON="), app.index("swift test"))
+        # The screen tests depend on the speed of the Mac, so they must not gate.
+        self.assertIn("xcodebuild build-for-testing", app)
+        self.assertNotIn("xcodebuild test", app)
 
     def test_telemetry_stack_tests_run_exactly_when_telemetry_runs(self):
         # The Docker tests moved out of the Telemetry job so the two run side
@@ -436,20 +485,12 @@ class JobsTest(unittest.TestCase):
         self.assertIn("//apps/telemetry:integration_tests", step)
         self.assertNotIn("if:", step)
 
-    def test_lhr_sim_bobsim_is_tested_in_its_own_job(self):
-        (whole,) = colcon_tests(self.jobs["autonomy"])
-        self.assertEqual(whole["--packages-skip"], {"lhr_sim_bobsim"})
-        self.assertEqual(colcon_tests(self.jobs["autonomy-bobsim"]), [{"--packages-select": {"lhr_sim_bobsim"}}])
-
     def test_clang_tidy_runs_in_its_own_job(self):
         # ament_clang_tidy labels its test clang_tidy (lhr_cpp's lint_labels
         # test checks it). The autonomy job leaves that label out, and the
         # clang-tidy job runs it alone in the C++ packages, which it takes
         # from sanitize.sh --list (//tools/ci/hil:hil_test checks).
-        self.assertEqual(
-            colcon_tests(self.jobs["autonomy"]),
-            [{"--packages-skip": {"lhr_sim_bobsim"}, "-LE": {"clang_tidy"}}],
-        )
+        self.assertEqual(colcon_tests(self.jobs["autonomy"]), [{"-LE": {"clang_tidy"}}])
         self.assertEqual(
             colcon_tests(self.jobs["autonomy-clang-tidy"]),
             [{"--packages-select": {'"${packages[@]}"'}, "-L": {"clang_tidy"}}],
