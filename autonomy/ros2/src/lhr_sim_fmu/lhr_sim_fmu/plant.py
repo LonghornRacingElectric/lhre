@@ -8,9 +8,8 @@ import shutil
 import subprocess
 from typing import NamedTuple
 
-from lhr_sim_bobsim.plant import dependency_paths
 from lhr_sim_fmu.brakes import brake_parameters, equivalent_mass_kg, FmuBrakes
-from lhr_sim_fmu.car import read_car
+from lhr_sim_fmu.car import dependency_paths, read_car
 from lhr_sim_fmu.sensors import imu_mount_m
 
 INPUTS = ('steeringAngleCommand', 'acceleratorPedalCommand', 'brakePedalCommand')

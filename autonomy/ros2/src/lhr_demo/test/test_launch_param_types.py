@@ -70,12 +70,14 @@ TOP_LEVEL = ['vehicle_viz', 'publish_cones', 'sensor_sim', 'track_builder_cpp',
              'lidar_cone_detector_cpp', 'foxglove_bridge']
 PLANT = {'truth': ['sim_node'],
          'ekf': ['sim_node', 'inertial_sim', 'ekf_node_cpp']}
+# On the FMU plant, _launch_sim also starts the node that draws the moving car.
+VIEWER = {'kinematic': [], 'fmu': ['vehicle_scene']}
 
 # Launch configurations that between them reach every branch.
 CONFIGS = [
     {},
     {'perception': 'lidar', 'estimator': 'ekf'},
-    {'plant': 'bobsim', 'estimator': 'ekf'},
+    {'plant': 'fmu', 'estimator': 'ekf'},
 ]
 
 
@@ -190,15 +192,15 @@ def test_untyped_check_catches_a_bare_argument():
 def test_every_forwarded_argument_is_typed(config):
     context, nodes = _launch(**config)
     estimator = context.launch_configurations['estimator']
+    plant = context.launch_configurations['plant']
     assert Counter(n.node_executable for n in nodes) == Counter(
-        TOP_LEVEL + PLANT[estimator])
+        TOP_LEVEL + PLANT[estimator] + VIEWER[plant])
     # Per node, not per executable, so no node can hide behind another.
     untyped = [(n.node_executable, _untyped(n)) for n in nodes]
     assert [(exe, names) for exe, names in untyped if names] == []
     # _launch_sim reads its arguments with perform() and hands over plain
-    # values, which the check above cannot see. None of them is text, and
-    # the plant really is the one asked for.
-    plant = context.launch_configurations['plant']
+    # values, which the check above cannot see. Only the path of the FMU is
+    # text, and the plant really is the one asked for.
     for node in nodes:
         executable = node.node_executable
         if executable not in PLANT[estimator]:
@@ -207,7 +209,8 @@ def test_every_forwarded_argument_is_typed(config):
             assert node.node_package == 'lhr_sim_' + plant
         params = evaluate_parameters(context, node._Node__parameters)[0]
         text = [name for name, value in params.items() if isinstance(value, str)]
-        assert text == [], executable
+        path = ['fmu_path'] if (plant, executable) == ('fmu', 'sim_node') else []
+        assert text == path, executable
 
 
 @pytest.mark.parametrize('spelling', ['True', '1'])

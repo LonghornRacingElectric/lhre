@@ -72,7 +72,6 @@ nav:
       - Metrics: autonomy/ros2/src/lhr_metrics/README.md
       - Stress Test: autonomy/ros2/src/lhr_stress/README.md
       - Kinematic Sim: autonomy/ros2/src/lhr_sim_kinematic/README.md
-      - BobSim Plant: autonomy/ros2/src/lhr_sim_bobsim/README.md
       - Full Vehicle FMU Plant: autonomy/ros2/src/lhr_sim_fmu/README.md
       - FMU Runtime: autonomy/ros2/src/lhr_sim_fmu/lhr_sim_fmu/README.md
       - FMU Tests: autonomy/ros2/src/lhr_sim_fmu/test/README.md

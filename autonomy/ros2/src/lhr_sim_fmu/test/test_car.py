@@ -2,8 +2,7 @@
 
 import math
 
-from lhr_sim_bobsim.plant import dependency_paths
-from lhr_sim_fmu.car import read_car
+from lhr_sim_fmu.car import dependency_paths, read_car
 import pytest
 
 # Road-wheel angle (rad) to rack travel (m) of vehicle.yml, from BobSim d89184e

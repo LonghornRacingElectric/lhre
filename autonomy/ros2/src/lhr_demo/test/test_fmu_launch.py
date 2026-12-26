@@ -69,7 +69,7 @@ def test_fmu_launch_startup_types_and_estimator_remapping(
         rclpy.shutdown()
 
 
-@pytest.mark.parametrize('plant', ['kinematic', 'bobsim', 'fmu'])
+@pytest.mark.parametrize('plant', ['kinematic', 'fmu'])
 @pytest.mark.parametrize('driver', [None, 'true'])
 def test_the_fmu_plant_draws_and_records_the_moving_car(plant, driver):
     """On the FMU, vehicle_scene replaces the static car and the bag keeps it (#454)."""

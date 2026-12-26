@@ -88,10 +88,8 @@ class PinTest(unittest.TestCase):
         self.jobs = autonomy_jobs(self.ci)
 
     def test_the_autonomy_jobs_are_the_ones_expected(self):
-        # A sixth autonomy job comes under every check below by itself.
-        self.assertLessEqual(
-            {"autonomy", "autonomy-sanitizers", "autonomy-bobsim", "autonomy-clang-tidy"}, set(self.jobs)
-        )
+        # A fifth autonomy job comes under every check below by itself.
+        self.assertLessEqual({"autonomy", "autonomy-sanitizers", "autonomy-clang-tidy"}, set(self.jobs))
 
     def test_every_autonomy_job_pins_the_image_by_digest(self):
         # A tag, or an expression that picks an image, would let something

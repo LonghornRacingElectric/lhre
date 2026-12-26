@@ -657,15 +657,13 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           colcon build
 
-      # The sanitizer passes run in autonomy-sanitizers, lhr_sim_bobsim's
-      # tests in autonomy-bobsim, and the tests labeled clang_tidy in
-      # autonomy-clang-tidy, all beside this job. The build above still
-      # takes lhr_sim_bobsim, since lhr_sim_fmu and lhr_demo depend on it.
+      # The sanitizer passes run in autonomy-sanitizers, and the tests labeled
+      # clang_tidy in autonomy-clang-tidy, both beside this job.
       - name: Test
         id: test
         run: |
           source /opt/ros/jazzy/setup.bash
-          colcon test --packages-skip lhr_sim_bobsim --ctest-args -LE clang_tidy \
+          colcon test --ctest-args -LE clang_tidy \
             --return-code-on-test-failure --event-handlers console_cohesion+
 
       # The kinematic demo with its default arguments. No package's tests start it, and
@@ -695,7 +693,7 @@ jobs:
   # run waits only for the slowest autonomy job.
   #
   # Always GitHub's runner, never hil. hil's runner takes one job at a time,
-  # so five autonomy jobs from one run would wait in line there, behind each
+  # so four autonomy jobs from one run would wait in line there, behind each
   # other and in front of queue runs. This way each run still puts only the
   # autonomy job in hil's line (tools/ci/hil/README.md).
   autonomy-sanitizers:
@@ -762,68 +760,6 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           source install/setup.bash
           scripts/sanitize.sh "$MODE"
-
-  # lhr_sim_bobsim's tests, beside the autonomy job, which skips them. Its
-  # three BobSim solver tests are the slowest suite in the workspace: 315 s of
-  # that job's 537 s Test step on 12/8 (#477, GitHub's runner).
-  # colcon tests a package only after the packages it depends on, so
-  # lhr_sim_fmu, lhr_demo and lhr_gazebo waited for them there. A missing
-  # lhr_sim_bobsim fails the build here: --packages-up-to refuses an unknown
-  # package.
-  #
-  # Always GitHub's runner, never hil, for the reason the sanitizer jobs
-  # give. The package is Python and runs no sanitizer, so it needs neither
-  # seccomp unconfined nor LHR_REQUIRE_SANITIZERS.
-  autonomy-bobsim:
-    name: Autonomy BobSim tests
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.autonomy != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    # The autonomy job's image, by the same digest
-    # (//tools/ci/autonomy_image:image_test checks).
-    container:
-      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:28f4cd90bce771e884e0f83345d355ceb4a519d56bf288e8ec6bda8976da0d60
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-    defaults:
-      run:
-        shell: bash
-        working-directory: autonomy/ros2
-    steps:
-      - uses: actions/checkout@v7
-
-      # As in the autonomy job. The tests run the BobSim solver from this
-      # checkout (BOBSIM_ROOT) on the canonical vehicle file (BOBSIM_VEHICLE).
-      - name: Initialize dynamics dependency
-        env:
-          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          "$GITHUB_WORKSPACE/tools/ci/init_bobsim.sh"
-          echo "BOBSIM_ROOT=$GITHUB_WORKSPACE/simulation/bobsim" >> "$GITHUB_ENV"
-          echo "BOBSIM_VEHICLE=$GITHUB_WORKSPACE/vehicle/vehicle.yml" >> "$GITHUB_ENV"
-
-      # As in the autonomy job.
-      - name: Install dependencies
-        run: '"$GITHUB_WORKSPACE/tools/ci/autonomy_image/install_deps.sh" src'
-
-      - name: Build
-        run: |
-          source /opt/ros/jazzy/setup.bash
-          colcon build --packages-up-to lhr_sim_bobsim
-
-      - name: Test
-        id: test
-        run: |
-          source /opt/ros/jazzy/setup.bash
-          colcon test --packages-select lhr_sim_bobsim \
-            --return-code-on-test-failure --event-handlers console_cohesion+
-
-      - name: Report test results
-        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        run: colcon test-result --verbose
 
   # The autonomy C++ packages' clang-tidy tests, beside the autonomy job,
   # which leaves out every test labeled clang_tidy. ament_clang_tidy gives
@@ -1283,7 +1219,7 @@ jobs:
   # run never publishes or moves the deployment channel.
   publish:
     name: Publish telemetry releases to GHCR
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'workflow_dispatch' && inputs.publish
@@ -1361,7 +1297,7 @@ jobs:
   # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner, publish]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner, publish]
     if: always()
     runs-on: ubuntu-latest
     steps:

@@ -41,10 +41,9 @@ ament lookup of the installed files (`config_path()`) and keeps the
 - `lhr_safety` takes its wheelbase and speed-limit defaults from it.
 - `lhr_sensor_sim/inertial_sim` takes its wheel radius and track defaults
   from it, and `lhr_state_estimation` its wheel radius.
-- `lhr_sim_bobsim` refuses to start when BobSim's wheelbase or wheel radius
-  disagrees with it, and records the hash of both files in the plant
-  provenance.
-- `lhr_sim_fmu` brakes at its `brakes` numbers (see [Brakes](#brakes)).
+- `lhr_sim_fmu` refuses to start when BobSim's wheelbase, track or wheel
+  radius disagrees with it, and records its hash in the plant provenance. It
+  brakes at its `brakes` numbers (see [Brakes](#brakes)).
 - `lhr_gazebo` publishes the stereo camera transforms from it, and
   `generate_world.py` uses the body and wheel extents to stage the car's
   nose behind the acceleration start line.
