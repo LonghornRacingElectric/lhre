@@ -30,6 +30,22 @@ def _new_study(sim, name):
     return subprocess.run(["make", "new-study", f"S={name}"], cwd=sim, capture_output=True, text=True)  # noqa: PLW1510 pre-existing when the lint gate went on
 
 
+@pytest.mark.parametrize("leftover", [False, True])
+def test_make_init_names_what_an_old_pin_left_in_bobsim(tree, leftover):
+    bobsim = tree / "bobsim"
+    subprocess.run(["git", "init", "-q", str(bobsim)], check=True)
+    if leftover:
+        # Git leaves the folder of a nested submodule that moved.
+        subprocess.run(["git", "init", "-q", str(bobsim / "old" / "nested")], check=True)
+        (bobsim / "old" / "nested" / "model.mo").write_text("", encoding="utf-8")
+    done = subprocess.run(
+        ["make", "init", "GIT_LF=true", "COMPOSE=true"], cwd=tree, capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    assert ("?? old/" in done.stdout) == leftover
+    assert ("git submodule deinit -f bobsim" in done.stdout) == leftover
+
+
 @pytest.fixture
 def run_study(tree, tmp_path):
     assert _new_study(tree, "demo-study").returncode == 0

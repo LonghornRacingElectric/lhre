@@ -10,7 +10,7 @@ from tools.build_fmu import BOBLIB_SHA, git_sha, model_text, require_matching_mo
 def test_exporter_pin_matches_current_boblib():
     sim = Path(__file__).resolve().parents[1]
     assert f'FMU_BOBLIB_SHA := {BOBLIB_SHA}' in (sim/'Makefile').read_text().splitlines()
-    assert git_sha(sim/'bobsim/engines/boblib') == BOBLIB_SHA
+    assert git_sha(sim/'bobsim/external/BobLib') == BOBLIB_SHA
 
 
 def test_orion_exports_wheel_rates_from_the_public_hub_flanges():
@@ -34,7 +34,7 @@ def test_orion_exports_body_pitch_heave_wheel_spin_and_spring_lengths():
         assert f'springLength{corner} = controlBus.chassisBus.{side}SpringLength;' in model
 
 
-BOBLIB = Path(__file__).resolve().parents[1]/'bobsim/engines/boblib'
+BOBLIB = Path(__file__).resolve().parents[1]/'bobsim/external/BobLib'
 
 
 def _class_text(name):
@@ -97,9 +97,9 @@ def repository(path, content):
 def test_matching_model_trees_are_allowed_without_shared_history(tmp_path):
     source, bobsim = tmp_path/'source', tmp_path/'bobsim'
     repository(source, 'same model')
-    repository(bobsim/'engines/boblib', 'same model')
+    repository(bobsim/'external/BobLib', 'same model')
     subprocess.run(['git', 'init', '-q', str(bobsim)], check=True)
-    subprocess.run(['git', '-C', str(bobsim), 'add', 'engines/boblib'], check=True)
+    subprocess.run(['git', '-C', str(bobsim), 'add', 'external/BobLib'], check=True)
     subprocess.run(['git', '-C', str(bobsim), '-c', 'user.name=Fixture',
                     '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'pin'], check=True)
     require_matching_models(source, bobsim)
@@ -114,7 +114,7 @@ def test_uncommitted_dependency_changes_cannot_hide_behind_a_matching_tree(tmp_p
     source, bobsim = tmp_path/'source', tmp_path/'bobsim'
     repository(source, 'same model')
     repository(bobsim, 'same model')
-    repository(bobsim/'engines/boblib', 'same model')
+    repository(bobsim/'external/BobLib', 'same model')
     with pytest.raises(ValueError, match='local changes'):
         require_matching_models(source, bobsim)
 
@@ -122,9 +122,9 @@ def test_uncommitted_dependency_changes_cannot_hide_behind_a_matching_tree(tmp_p
 def test_fmu_git_reads_allow_differently_owned_checkouts(tmp_path, monkeypatch):
     source, bobsim = tmp_path/'source', tmp_path/'bobsim'
     repository(source, 'same model')
-    repository(bobsim/'engines/boblib', 'same model')
+    repository(bobsim/'external/BobLib', 'same model')
     subprocess.run(['git', 'init', '-q', str(bobsim)], check=True)
-    subprocess.run(['git', '-C', str(bobsim), 'add', 'engines/boblib'], check=True)
+    subprocess.run(['git', '-C', str(bobsim), 'add', 'external/BobLib'], check=True)
     subprocess.run(['git', '-C', str(bobsim), '-c', 'user.name=Fixture',
                     '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'pin'], check=True)
     expected = git_sha(bobsim)
@@ -139,10 +139,10 @@ def test_fmu_git_reads_allow_differently_owned_checkouts(tmp_path, monkeypatch):
 
 
 def test_current_generation_plan_stages_all_package_orders(tmp_path):
-    from app.modelica_generator import plan_modelica_stack
+    from bobsim.build.modelica_generator import plan_modelica_stack
     from tools.build_fmu import stage_records
     sim = Path(__file__).resolve().parents[1]
-    original = sim/'bobsim/engines/boblib/BobLib'
+    original = sim/'bobsim/external/BobLib/BobLib'
     plan = plan_modelica_stack(sim.parent/'vehicle/vehicle.yml', root=sim/'bobsim')
     assert plan.initialization_error is None
     stage = tmp_path/'BobLib'

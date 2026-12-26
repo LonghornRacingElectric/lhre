@@ -2,15 +2,17 @@
 
 import math
 
-from lhr_sim_fmu.car import dependency_paths, read_car
+from lhr_sim_fmu.car import dependency_paths, rack_table, read_car
+from lhr_vehicle import load_vehicle
+import numpy as np
 import pytest
 
-# Road-wheel angle (rad) to rack travel (m) of vehicle.yml, from BobSim d89184e
-# through its DynPy steering lookup.
+# Road-wheel angle (rad) to rack travel (m) of vehicle.yml, from the steering
+# lookup of BobSim d89184e, which no longer exists.
 RACK = {.05: .0029025922, .15: .0086705690, .25: .0143266409,
         .35: .0197946125, .45: .0249953761, .55: .0298414308}
-# The lookup interpolated. An exact solve differs by up to 0.55 um, which is
-# 0.002 deg at the handwheel.
+# That lookup interpolated. BobSim now solves the linkage for each angle, which
+# differs by up to 0.55 um (0.002 deg at the handwheel).
 RACK_TOLERANCE_M = 1e-6
 
 
@@ -40,3 +42,15 @@ def test_no_steer_is_no_rack_travel(car):
 def test_an_angle_that_the_linkage_cannot_reach_is_an_error(car, steer):
     with pytest.raises(ValueError):
         car.rack_from_steering(steer)
+
+
+def test_the_plants_table_follows_the_linkage_to_full_lock(car):
+    limit = load_vehicle().max_steer_rad
+    table = rack_table(car.rack_from_steering, limit)
+    for steer in np.linspace(-limit, limit, 88):
+        assert table(steer) == pytest.approx(car.rack_from_steering(float(steer)), abs=1e-7)
+
+
+def test_a_car_that_cannot_reach_full_lock_stops_before_it_drives(car):
+    with pytest.raises(ValueError):
+        rack_table(car.rack_from_steering, .8)

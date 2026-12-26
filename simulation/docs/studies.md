@@ -255,8 +255,8 @@ key, so a commit that changes only docs does not change a key.
 | `bundle_id` | `bundle_id` in `bundle.yml` next to the vehicle, or `absent` |
 | `bundle:<name>` | Each key of `dependency_keys()` in `tools/bundle.py`: the values of `frame`, `axle:front`, `axle:rear`, `setup` and `torque_topology`, and the hash of each tire and source member. The vehicle member is left out, because the `vehicle` key covers that file. There is no such key when there is no bundle. |
 | `lhre:<path>` | Each file in the study folder except `provenance.json`, and each lhre module that the study imports |
-| `bobsim:<folder>` | The files of each BobSim physics folder: `common`, `engines`, `simulations`, `optimization`, `Dockerfile` and `requirements.txt` |
-| `bobsim:<file>` | Each BobSim module outside those folders that the study imports, for example `app/tire_eval.py` |
+| `bobsim:<folder>` | The files of each BobSim physics folder: `vehicle`, `analyses`, `interfaces`, `optimization`, `build`, `results` and `tracks` in `bobsim/`, and `Dockerfile`, `uv.lock` and `.python-version` |
+| `bobsim:<file>` | Each BobSim module outside those folders that the study imports, for example `app/server/tire_eval.py` |
 | `boblib:BobLib` | The files of the pinned BobLib package |
 
 Python files are keyed by their tokens. YAML files are keyed by their
@@ -270,7 +270,7 @@ These changes do not change a key:
   YAML files.
 - The `status` and `source` of a `{value, status, source}` value in a YAML
   file, for example in `study.yml`.
-- BobSim `docs/`, `tests/`, `visualization/`, and `app/` modules that the
+- BobSim `tests/`, `bobsim/visualization/`, and `app/` modules that the
   study does not import.
 - `__pycache__/` folders, and files that git ignores in BobSim and
   BobLib, such as build output.

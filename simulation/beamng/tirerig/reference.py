@@ -18,8 +18,8 @@ def _bobsim():
     if root not in sys.path:
         sys.path.insert(0, root)
     try:
-        from common.vehicle_io import parse_tir
-        from engines.dynpy.tire import MF52Tire
+        from bobsim.vehicle.mf52 import MF52Tire
+        from bobsim.vehicle.vehicle_io import parse_tir
     except ImportError as err:
         raise RuntimeError("BobSim is missing at simulation/bobsim. Run make init in simulation/.") from err
     return parse_tir, MF52Tire

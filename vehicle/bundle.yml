@@ -1,5 +1,5 @@
 schema: lhre.vehicle-bundle.v1
-bundle_id: orion-baseline-3
+bundle_id: orion-baseline-4
 status: candidate
 superseded_by: null
 release:
@@ -18,7 +18,7 @@ release:
 members:
   vehicle:
     path: vehicle/vehicle.yml
-    sha256: 06295995474eb99b1b1394bd82ec0b5945646e4b7ac0fbc1bc8a9681f329af24
+    sha256: f0ad1ef6d6b86996255ed0a4bd48621efe853e3fb810764424962d669b118911
     schema: boblib.vehicle.v1
   tires:
     - id: 16x7p5_10_12psi

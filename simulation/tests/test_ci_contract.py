@@ -112,11 +112,11 @@ def _unit_run(coverage):
     return result.stdout
 
 
-# Stand-ins for pip and python, so the recipe runs here without coverage.py.
+# Stand-ins for uv and python, so the recipe runs here without coverage.py.
 # PYTEST_STATUS is what the tests return; REPORT_FAILS makes the report die
 # after writing half a table.
-_FAKE_PIP = """#!/bin/sh
-exit "${PIP_STATUS:-0}"
+_FAKE_UV = """#!/bin/sh
+exit "${UV_STATUS:-0}"
 """
 _FAKE_PYTHON = """#!/bin/sh
 case "$*" in
@@ -130,10 +130,10 @@ esac
 """
 
 
-def _run_unit_recipe(tmp_path, *, pip_status=0, pytest_status=0, report_fails=False, stale_report=True):
+def _run_unit_recipe(tmp_path, *, uv_status=0, pytest_status=0, report_fails=False, stale_report=True):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    for name, body in (("pip", _FAKE_PIP), ("python", _FAKE_PYTHON)):
+    for name, body in (("uv", _FAKE_UV), ("python", _FAKE_PYTHON)):
         path = bin_dir / name
         path.write_text(body)
         path.chmod(0o755)
@@ -144,7 +144,7 @@ def _run_unit_recipe(tmp_path, *, pip_status=0, pytest_status=0, report_fails=Fa
     env = {
         **os.environ,
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-        "PIP_STATUS": str(pip_status),
+        "UV_STATUS": str(uv_status),
         "PYTEST_STATUS": str(pytest_status),
         "REPORT_FAILS": "1" if report_fails else "",
     }
@@ -176,7 +176,7 @@ def test_make_unit_leaves_no_report_when_the_report_fails(tmp_path):
 
 
 def test_make_unit_without_the_wheel_drops_the_old_report(tmp_path):
-    result, report, _ = _run_unit_recipe(tmp_path, pip_status=1, pytest_status=2)
+    result, report, _ = _run_unit_recipe(tmp_path, uv_status=1, pytest_status=2)
     assert result.returncode == 2
     assert report is None, "a report from an earlier run would read as this run's"
 

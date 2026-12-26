@@ -823,7 +823,7 @@ def _damper_resolver():
     if bobsim not in sys.path:
         sys.path.insert(0, bobsim)
     try:
-        from common.damper_curves import resolve_damper_curve
+        from bobsim.vehicle.damper_curves import resolve_damper_curve
     except ImportError as err:
         raise RuntimeError("BobSim is missing at simulation/bobsim. Run make init in simulation/.") from err
     return resolve_damper_curve

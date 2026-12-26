@@ -14,7 +14,7 @@ container build has no network, as with the rest of simulation. The build
 refuses a modified BobSim checkout or a different upstream Modelica tree,
 so a future dependency update needs review instead of silently mixing models.
 
-The exporter and BobSim `35e7c24` use the same BobLib `7870671` model
+The exporter and BobSim `c3af773` use the same BobLib `7870671` model
 tree. BobSim's generation plan embeds the TTX25 force–velocity curves from the
 canonical vehicle configuration in the generated record. The wrapper reads
 the rear-axle reference from `pVehicle.chassis.rearAxle.geometry`. The parent binds the selected vehicle's
@@ -22,7 +22,7 @@ chassis record. The wrapper also binds `brake.front_bias` to
 `pVehicle.brakes.frontBrakeBias`; this value is not stored in the generated
 vehicle record. No BobSim or BobLib source changes are required.
 
-The build calls public `app.modelica_generator.plan_modelica_stack` on
+The build calls public `bobsim.build.modelica_generator.plan_modelica_stack` on
 `vehicle/vehicle.yml` with the pinned BobSim root. It writes the generated
 records and every `(path, name)` package-order entry from the public plan
 only into a temporary copy of BobLib. It creates missing package orders and

@@ -41,7 +41,7 @@ jobs:
           {
             echo "BobSim pin: $(git rev-parse HEAD:simulation/bobsim)"
             echo "BobSim main: $(git -C bobsim rev-parse HEAD)"
-            echo "BobLib in BobSim main: $(git -C bobsim rev-parse HEAD:engines/boblib)"
+            echo "BobLib in BobSim main: $(git -C bobsim rev-parse HEAD:external/BobLib)"
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: docker/setup-buildx-action@v3

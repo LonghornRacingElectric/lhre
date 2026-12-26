@@ -2,8 +2,8 @@ import os
 import sys
 from pathlib import Path
 
-from common.vehicle_io import load_yaml, repo_root, tire_templates_root
-from simulations.envelope.vehicle_loader import load_active_envelope_inputs
+from bobsim.analyses.envelope.vehicle_loader import load_active_envelope_inputs
+from bobsim.vehicle.vehicle_io import load_yaml, repo_root, tire_templates_root
 
 SCHEMA = "boblib.vehicle.v1"
 
