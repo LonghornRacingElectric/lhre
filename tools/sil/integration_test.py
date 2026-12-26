@@ -1,6 +1,6 @@
 """End-to-end multi-process host integration tests (SIL)."""
 
-import sys
+import os
 import unittest
 
 from tools.sil.can_codec import CanCodec, CanFrame
@@ -23,15 +23,13 @@ class SilIntegrationTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        if len(sys.argv) < 5:
-            raise SystemExit(
-                "usage: integration_test.py <vcu_sil_node> "
-                "<vcu_bringup_sil_node> <test_peer_node> <spec files...>"
-            )
-        cls.vcu_bin = sys.argv[1]
-        cls.vcu_bringup_bin = sys.argv[2]
-        cls.peer_bin = sys.argv[3]
-        cls.codec = CanCodec.from_runfiles(sys.argv[4:])
+        cls.vcu_bin = os.environ["SIL_VCU_BIN"]
+        cls.vcu_bringup_bin = os.environ["SIL_VCU_BRINGUP_BIN"]
+        cls.peer_bin = os.environ["SIL_PEER_BIN"]
+        spec_files = os.environ.get("SIL_SPEC_FILES", "").split()
+        if not spec_files:
+            raise SystemExit("SIL_SPEC_FILES environment variable is required")
+        cls.codec = CanCodec.from_runfiles(spec_files)
 
     def test_board_to_board_can_ack_and_gpio_reaction(self) -> None:
         with SilHarness(self.codec) as sim:
@@ -183,4 +181,4 @@ class SilIntegrationTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(argv=[sys.argv[0]])
+    unittest.main()

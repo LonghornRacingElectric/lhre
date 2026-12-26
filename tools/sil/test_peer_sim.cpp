@@ -17,7 +17,7 @@ constexpr uint64_t kCriticalEchoPayload = 0x1122334455667788ULL;
 constexpr uint64_t kDataEchoPayload = 0xAABBCCDDEEFF0011ULL;
 
 void SendCarFrames(lhal::host::Can* critical, bool bms_fault, bool imd_fault,
-                   uint32_t now_ms) {
+                   bool send_bse3, uint32_t now_ms) {
   if (now_ms % 5u == 0u) {
     lhre::can::hvc::ContactorStatus cs;
     cs.hvc_state_machine =
@@ -44,9 +44,11 @@ void SendCarFrames(lhal::host::Can* critical, bool bms_fault, bool imd_fault,
     v.set_dc_bus_voltage(500.0f);
     critical->Send(v.ToFrame());
 
-    lhre::can::pdu::Bse3 bse;
-    bse.set_brake_pressure_3(0.0f);
-    critical->Send(bse.ToFrame());
+    if (send_bse3) {
+      lhre::can::pdu::Bse3 bse;
+      bse.set_brake_pressure_3(0.0f);
+      critical->Send(bse.ToFrame());
+    }
 
     critical->Send(lhre::can::dui::DuiDriverInputs{}.ToFrame());
   }
@@ -68,6 +70,7 @@ int main(int argc, char** argv) {
   lhal::host::Gpio* car_sim_enable = node.AddGpioInput("car_sim_enable");
   lhal::host::Gpio* bms_fault_in = node.AddGpioInput("bms_fault_in");
   lhal::host::Gpio* imd_fault_in = node.AddGpioInput("imd_fault_in");
+  lhal::host::Gpio* send_pdu_bse3 = node.AddGpioInput("send_pdu_bse3", true);
 
   lhal::host::Gpio* echo_ack_led = node.AddGpioOutput("echo_ack_led");
   lhal::host::Gpio* data_ack_led = node.AddGpioOutput("data_ack_led");
@@ -119,7 +122,7 @@ int main(int argc, char** argv) {
 
     if (car_sim_enable->Read()) {
       SendCarFrames(critical, bms_fault_in->Read(), imd_fault_in->Read(),
-                    now_ms);
+                    send_pdu_bse3->Read(), now_ms);
     }
   });
 }

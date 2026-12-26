@@ -17,6 +17,7 @@ through it.
 | `:pdu_rtos_test`    | The real FreeRTOS tasks under the simulator port; lower-bound asserts. |
 | `:power_channel_test`, `:cooling_test`, `:indicators_test`, `:shutdown_monitor_test`, `:sensors_test`, `:pdu_can_test` | Unit tests, one per App/ module. |
 | `:pdu_sim`          | Scripted 11 s drive printing outputs and CAN status (`bazel run --config=local`). |
+| `:pdu_sil_node`     | Host SIL binary for `pdu::App`, used by [tools/sil](../../tools/sil/README.md). |
 | `:release`          | elf/bin/hex bundle.                                            |
 
 ## What it decides
