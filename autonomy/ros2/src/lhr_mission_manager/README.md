@@ -13,8 +13,8 @@ start heading (the nose on the finish line), skidpad for its lap sequence
 (below). Once complete, the manager publishes `true` on
 `/lhr/mission/complete` every tick and stays in DRIVING so pursuit can brake.
 When the car stands still, the manager asks for the emergency brake, and
-FINISHED follows ([the finish](#the-finish)). [Teleop](#teleop) has no finish.
-Inspection, manual and ebs_test
+FINISHED follows ([the finish](#the-finish)). [Inspection](#inspection) ends by
+time, and [teleop](#teleop) has no finish. Manual and ebs_test
 [never leave OFF](#missions-that-do-not-drive). A car that stands still in
 DRIVING for 30 s goes to [EMERGENCY](#standstill-in-driving).
 
@@ -587,20 +587,34 @@ other missions. Three things are different:
 
 Without `teleop_bridge`, a car with this mission stays in OFF.
 
+### Inspection
+
+In the mission `inspection`, the car stands on supports with its wheels off. The
+drivetrain turns slowly, and the steering moves in a slow sine wave (DO.1.3,
+[#655](https://github.com/LonghornRacingElectric/lhre/issues/655)).
+[`pure_pursuit`](../lhr_control/README.md#the-motion-of-the-inspection) sends that motion.
+
+- **READY needs no path**, only the heartbeat. The go, the emergency and the reset are the
+  same as in the other missions.
+- **The mission is complete 24.5 s after the go.** The rules want FINISHED after 25 s to 30 s.
+  They do not say if the 3 s of standstill after the go count. With this time, both ways to
+  count are right: FINISHED comes about 28.5 s after the go and 25.5 s after the first motion.
+- **The stop must be quick.** If the free wheels need more than 1.5 s to go below 0.5 m/s,
+  FINISHED comes later than 30 s after the go. Measure this on Orion.
+
+**Put the car on its supports before the go.** The software cannot see if the wheels touch the
+ground. A car on the ground drives about 21 m at 1 m/s, and it turns left and right. Stop it with
+an emergency.
+
 ### Missions that do not drive
 
-The rules list six missions (DO.1.2). Three of them never leave OFF here,
+The rules list six missions (DO.1.2). Two of them never leave OFF here,
 whatever go, path or heartbeat arrives. The node logs one line that says so.
 
 - `manual`: a person drives the car, so the planner must not command motion.
 - `ebs_test`: the run needs at least 40 km/h within 20 m and then a remote
   stop. No node plans that run yet
   ([#655](https://github.com/LonghornRacingElectric/lhre/issues/655)).
-- `inspection`: the car stands on jacks with its wheels off. It must turn its
-  motors slowly and move the steering in a slow sine for 25 to 30 s, then go
-  to FINISHED (DO.1.3). No node sends that motion yet. In DRIVING, the car
-  would follow any cones that it sees. So inspection stays in OFF until a
-  node sends the fixed motion (#655).
 
 ## Code layout
 

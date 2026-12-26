@@ -134,7 +134,7 @@ has the rules for the selection and says what a reset clears.
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
-| `mission` | `manual` | The mission that is selected at the start: `acceleration`, `skidpad` or `autocross`. In `manual`, `inspection` and `ebs_test`, the car stays in `OFF` until a person selects another one. Another name stops the launch |
+| `mission` | `manual` | The mission that is selected at the start: `acceleration`, `skidpad`, `autocross` or [`inspection`](../lhr_mission_manager/README.md#inspection). In `manual` and `ebs_test`, the car stays in `OFF` until a person selects another one. Another name stops the launch |
 | `teleop` | `false` | Also start [`teleop_bridge`](../lhr_teleop/README.md), so that a person can drive the car from the pits in the mission `teleop` ([below](#teleop)) |
 | `foxglove`, `foxglove_port` | `true`, `8765` | [The car network](#the-car-network) |
 
