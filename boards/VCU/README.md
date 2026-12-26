@@ -29,6 +29,8 @@ The DUI is a plain CAN peripheral this year.
 | `:vcu_bringup_sil_node`   | Host SIL binary for `vcu::TestApp`, used by [tools/sil](../../tools/sil/README.md). |
 | `:telemetry_can_fixture`  | Deterministic CAN output from the vehicle app for BEVO integration tests. |
 | `:release`                | Vehicle elf/bin/hex for CI artifacts.              |
+| `:vcu_sil_rig`, `:libvcu_sil.so` | Software-in-the-loop: the app driven by a car model ([sil/](sil/README.md)). Host only; the `.so` is Linux only. |
+| `:vcu_sil_rig_test`, `:vcu_sil_test`, `:vcu_sil_handle_test` | The SIL rig against the real app (host only), and its C ABI (`:vcu_sil_test` and `:vcu_sil_handle_test`, Linux only). |
 
 `telemetry_can_fixture` runs `App::Step()` with the host bench for 900 ms.
 It releases the brake, presses the pedal halfway, then opens the shutdown loop.
@@ -69,6 +71,12 @@ This fixture uses no hardware or real-time task scheduler.
     (`test_app`, `test_shell`). It is not flashed.
   - `test/`: one `<module>_test.cpp` per module, plus `bench.hpp` (host
     fakes and a scripted car, for tests and the sim).
+- `sil/`: software-in-the-loop code for the host. It is outside `App/`, so
+  none of it is in the firmware.
+  - The rig, its C ABI and the Python host that steps it against a car
+    model ([sil/README.md](sil/README.md)).
+  - `vcu_node_sim.cpp` and `vcu_bringup_node_sim.cpp`: node wrappers for the
+    multi-board harness ([tools/sil](../../tools/sil/README.md)).
 - Shared code the VCU uses: `//drivers/longhorn` (shell, logger, RGB LED and
   rainbow task, DFU console hook, debounce, math, CAN inbox, period, rate
   gate, RTOS lock) and `//drivers/lhal` (peripheral interfaces, STM32 adapters, host
