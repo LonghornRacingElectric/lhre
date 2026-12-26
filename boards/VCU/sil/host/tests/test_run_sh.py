@@ -237,12 +237,13 @@ def test_help_is_the_header_comment(sh):
     assert lines[0] == 'Runs the VCU firmware against the car model in the SIL dev container.'
     assert '  boards/VCU/sil/run.sh --check [--strict] [--explain] [--errors-only]' in lines
     assert "needs neither, just Python 3.11+ with PyYAML. --test runs the SIL's C++" in lines
+    assert 'check passed, 1 the car model failed, 3 a check failed (an invariant or' in lines
     assert lines[-5:] == [
-        'a scenario that cannot run. A run that stops before it starts leaves no run',
-        'directory, and a reused --out as it was. Two runs never write to one run',
-        "directory at the same time. If a run's default directory exists, the run",
-        'gets -2, -3 and so on. A run into an --out that another run is still',
-        'writing to stops.']
+        'that does not build or a scenario that cannot run. A run that stops before',
+        'it starts leaves no run directory, and a reused --out as it was. Two runs',
+        "never write to one run directory at the same time. If a run's default",
+        'directory exists, the run gets -2, -3 and so on. A run into an --out that',
+        'another run is still writing to stops.']
 
 
 def test_a_value_may_follow_its_option_after_an_equals(sh):
@@ -418,9 +419,9 @@ def test_a_firmware_that_does_not_build_stops_with_2(sh):
     assert not out.exists()
 
 
-# vcusil's own status, 0, 1 or 2, is run.sh's. Any other, such as a crash
+# vcusil's own status, 0 to 3, is run.sh's. Any other, such as a crash
 # in the firmware library (139, SIGSEGV), is the harness's: 2.
-@pytest.mark.parametrize('vcusil, status', [('0', 0), ('1', 1), ('2', 2), ('139', 2)])
+@pytest.mark.parametrize('vcusil, status', [('0', 0), ('1', 1), ('2', 2), ('3', 3), ('139', 2)])
 def test_run_sh_exits_with_vcusil_s_status(sh, vcusil, status):
     r = sh('--fmu', sh.fmu, '--out', sh.tmp / 'runs' / 'new', inside=True,
            STUB_VCUSIL_EXIT=vcusil)
@@ -534,6 +535,9 @@ def test_a_run_hands_the_container_the_checkout_caches_fmu_and_run_directory(sh)
 RUN_DIRECTORIES = {
     'new-and-completed': ('none', 'new', '0', 0, True, True),
     'new-and-the-car-model-failed': ('none', 'new', '1', 1, True, True),
+    'new-and-a-check-failed': ('none', 'new', '3', 3, True, True),
+    # Docker's own statuses start at 125; a signal is 128 + its number.
+    'new-and-killed-by-a-signal': ('none', 'new', '137', 2, True, True),
     # A directory run.sh made holds only this run, whatever the file clock.
     'new-with-a-meta-older-than-the-stamp': ('none', 'old', '0', 0, True, True),
     'new-and-stopped-before-it-started': ('none', None, '2', 2, False, False),
