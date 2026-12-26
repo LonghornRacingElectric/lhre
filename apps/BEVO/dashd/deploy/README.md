@@ -34,7 +34,7 @@ sudo apt update
 sudo apt install -y git build-essential pkg-config libssl-dev \
     python3 chromium-browser curl
 
-# Node + npm (use distro version; v18 or newer is fine for CRA build)
+# Node + npm (use distro version; v18, v20, v22 or newer)
 sudo apt install -y nodejs npm
 
 # Clone repo (matches paths in bevo_telemetry.service)
