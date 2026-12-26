@@ -1082,17 +1082,16 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.teleop != 'false' }}
     runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: autonomy/ros2/src/lhr_teleop_page
+    env:
+      PAGE: autonomy/ros2/src/lhr_teleop_page
     steps:
       - uses: actions/checkout@v7
       - name: Test the rules of the page
-        run: node --test test/*.test.mjs
+        run: node --test "$PAGE"/test/*.test.mjs
       - name: Install the server's packages
         run: sudo apt-get update && sudo apt-get install -y python3-aiohttp python3-aiortc python3-numpy
       - name: Drive in Chrome
-        run: PYTHONPATH=. /usr/bin/python3 e2e/browser.py --pictures "$RUNNER_TEMP/pictures"
+        run: PYTHONPATH="$PAGE" /usr/bin/python3 "$PAGE/e2e/browser.py" --pictures "$RUNNER_TEMP/pictures"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
