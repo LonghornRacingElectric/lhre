@@ -2,6 +2,7 @@
 import os, pathlib, random, re, sys, tempfile, time, subprocess, signal
 here = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(here.parent / 'src/lhr_jetson/test'))
+if os.environ.get("NOPROFILE"): os.environ.pop("FASTRTPS_DEFAULT_PROFILES_FILE", None)
 os.environ.pop('ROS_DOMAIN_ID', None); os.environ['ROS_AUTOMATIC_DISCOVERY_RANGE'] = 'LOCALHOST'
 import test_car_launch as T
 from diagnostic_msgs.msg import DiagnosticStatus
