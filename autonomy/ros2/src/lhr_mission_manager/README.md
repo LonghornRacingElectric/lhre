@@ -255,7 +255,7 @@ The manager does these steps in DRIVING, after the mission is complete:
 | --- | --- | --- |
 | 1. Brake with the motors | The mission is complete | `true` on `/lhr/mission/complete` |
 | 2. Ask for the emergency brake | Below 0.5 m/s for 3 s | `true` on `/lhr/mission/hold_brake` |
-| 3. FINISHED | Below 0.1 m/s for 0.5 s, with step 2 done | `FINISHED` on `/lhr/mission/status` |
+| 3. FINISHED | Below 0.1 m/s for 0.5 s, with step 2 done and [the brake on](#the-shutdown-circuit-and-the-brake) | `FINISHED` on `/lhr/mission/status` |
 
 ### `/lhr/mission/hold_brake`
 
@@ -278,10 +278,10 @@ It is a topic of its own because no other topic can say this:
 - Open the shutdown circuit when `hold_brake` is `true` or the state is
   EMERGENCY. Keep it open until the state is OFF. If the stack or the computer
   stops in FINISHED, the circuit must stay open.
-- Do not report this open circuit as an emergency. The manager opened it, and
-  the run would end in EMERGENCY. A remote stop is an emergency in FINISHED too,
-  so the feedback must tell the two apart
-  ([#649](https://github.com/LonghornRacingElectric/lhre/issues/649)).
+- Leave this opening out of
+  [`/lhr/vehicle/shutdown_closed`](#the-shutdown-circuit-and-the-brake). The
+  manager opened the circuit, and the run would end in EMERGENCY. A remote stop is an
+  emergency in FINISHED too, so the message must tell the two apart.
 
 Of the simulated plants, only [`lhr_sim_fmu`](../lhr_sim_fmu/README.md#what-fires-the-ebs)
 has an emergency brake. It comes on with the reason `mission_finished`, and the
@@ -305,8 +305,8 @@ that holds the car.
 - **0.1 m/s for 0.5 s.** The estimated speed of a car that stands still was
   0.006 m/s RMS and 0.023 m/s at most, in the same 42 runs, with the sensor noise
   on. So noise does not hold the car in DRIVING. The brake acts in 0.2 s
-  (DT.3.2.5), so 0.5 s shows a car that the brake holds. The manager has no
-  signal that says that the brake is on (#649).
+  (DT.3.2.5), so 0.5 s shows a car that the brake holds. With
+  `require_shutdown_circuit`, the brake must also be on for all of this time.
 - **30 s.** The rules give a car 30 s from the stop to FINISHED (DD.2.1.3.c). The
   manager needs about 4 s. If the brake does not hold the car, the run ends in
   EMERGENCY 30 s after the request, with
@@ -407,6 +407,7 @@ Run it through [the demo launchers](../lhr_demo/README.md), or use
 | `status_hz` | `10.0` | Status update rate. The node refuses zero or less, infinity, NaN, rates below about 1.1e-10 Hz, whose period overflows int64 nanoseconds, and rates above 1 kHz (100 times the default), whose timer would fire back to back |
 | `require_safety_heartbeat` | `false` | Wait for `/lhr/safety/heartbeat` before READY, and end READY and DRIVING when it stops ([lost heartbeat](#lost-safety-heartbeat)) |
 | `safety_settle_s` | `2.0` | How long the heartbeat must arrive without a gap |
+| `require_shutdown_circuit` | `false` | Follow [the shutdown circuit and the brake](#the-shutdown-circuit-and-the-brake) that the car measures. `true` on the car, and on the FMU plant with `safety:=true` |
 | `autocross_finish_m` | `10.0` | Where autocross ends, in metres ahead of the start pose. The node refuses a value that is not from 0 to 30, because the car could not stop in the 30 m that the rules allow |
 | `keep_lapping` | `false` | Never end an autocross run ([above](#autocross)) |
 
@@ -424,7 +425,8 @@ the car changes none of them
 `/lhr/debug/mission_state` publishes the numeric state for plotting.
 
 The node gives a warning when `/lhr/mission/go`, `/lhr/mission/reset`,
-`/lhr/mission/select` or `/lhr/safety/heartbeat` has more than one publisher
+`/lhr/mission/select`, `/lhr/safety/heartbeat`, `/lhr/vehicle/shutdown_closed` or
+`/lhr/vehicle/brake_applied` has more than one publisher
 ([why not a fault](../lhr_cpp/README.md#second-publisher-warning)).
 
 ### Go
@@ -566,6 +568,53 @@ would stay in DRIVING while the plant holds its brake. `safety_node` sends a
 heartbeat every 0.05 s. In 332 recorded Gazebo runs, at 0.10 to 0.78 times
 real time, the largest gap in READY or DRIVING was 0.061 s of sim time. Nobody
 has measured the gap on the car's computer yet.
+
+### The shutdown circuit and the brake
+
+The remote stop, a shutdown button and a fault of the car open the shutdown circuit
+with no message to the stack. The brake then stops the car. If the circuit closes
+again, for example because a phone gets its signal back, a mission that is still in
+DRIVING would drive on with no go
+([#649](https://github.com/LonghornRacingElectric/lhre/issues/649)). So with
+`require_shutdown_circuit`, the manager reads what the car measures:
+
+| Topic | `true` means | Orion can measure it with |
+| --- | --- | --- |
+| `/lhr/vehicle/shutdown_closed` | Each contact of the shutdown circuit is closed. The contact that the stack opens itself, for `hold_brake` and EMERGENCY, does not count | The sense lines of the circuit |
+| `/lhr/vehicle/brake_applied` | The brakes hold the car | The front brake pressure, above a limit |
+
+Both are `std_msgs/Bool`. `vehicle_interface` must send them at 20 Hz or more
+([#429](https://github.com/LonghornRacingElectric/lhre/issues/429)). A message counts
+for 0.25 s, the limit of the heartbeat.
+
+| State | The circuit opens | No message of one of the two |
+| --- | --- | --- |
+| OFF | Stays in OFF | Stays in OFF |
+| READY | EMERGENCY, until a reset | Back to OFF, because the car stands still |
+| DRIVING | EMERGENCY, until a reset | EMERGENCY, until a reset (DT.3.2.2) |
+| FINISHED | EMERGENCY, until a reset (DO.1.1.1) | No change |
+
+An opening between two ticks counts too, also when the circuit is closed again at
+the tick.
+
+**The brake check.** The rules want a check of the brake before Ready, and then
+always (DT.3.1.3). Each time that the circuit opens, or that the stack asks for the
+brake, the brake must be on in less than 1 s. READY needs a brake that did this the
+last time. So after each start of the node, the circuit must be open one time with
+the brake on. On the car, this is the usual order: the stack starts, and the crew
+closes the circuit after that. If the circuit was already closed, press a shutdown
+button, wait 1 s, and close the circuit again.
+
+In OFF, the log says what the manager waits for, for example
+`Waiting for the shutdown circuit to close`.
+
+What the manager does not know:
+
+- **If the emergency brake is strong enough.** It only sees that the brake came on.
+- **What put the brake on.** In READY, the brake may hold the car (DO.1.1.1), so the
+  manager does not wait until it is off. When a second brake is already on, the check
+  passes with an emergency brake that does nothing.
+- **If the brake is off in DRIVING.** The car then stands still or drives slowly.
 
 ### Teleop
 
@@ -715,6 +764,10 @@ colcon test-result --verbose
   change without the parameter. The standstill cases are 30 s and 1 ns less,
   a path that comes back later, repeated short stops, the speed limit,
   silent odometry, a NaN speed, and a finish or an emergency on the same tick.
+- The gtest `test_shutdown_circuit` covers
+  [the shutdown circuit and the brake](#the-shutdown-circuit-and-the-brake) in each
+  state: an open circuit, a silent car, an opening between two ticks, and a brake
+  that is late, does not come on or never holds the finished car.
 - The gtests `test_mission_core` and `test_skidpad_laps` have the same cases
   in C++, edges included, so they also run under ASan, UBSan and TSan
   (`scripts/sanitize.sh`). The group `Selection` of `test_mission_core` covers

@@ -194,13 +194,15 @@ These sources do not exist yet. The launch prints each one at the start:
 | --- | --- | --- |
 | Driver of the Mid-360 ([#358](https://github.com/LonghornRacingElectric/lhre/issues/358)) | `/lhr/lidar/points`, `/lhr/imu/data` | `OFF` |
 | `vehicle_interface` ([#429](https://github.com/LonghornRacingElectric/lhre/issues/429)) | `/lhr/sensor/wheel_speeds`, `/lhr/vehicle/steering_measured` | `OFF` |
+| The same, from the sense lines and the front brake pressure ([what they mean](../lhr_mission_manager/README.md#the-shutdown-circuit-and-the-brake)) | `/lhr/vehicle/shutdown_closed`, `/lhr/vehicle/brake_applied` | `OFF` |
 | The same, from the mission selector ([#653](https://github.com/LonghornRacingElectric/lhre/issues/653)) | `/lhr/mission/select` | One run with the mission of the launch argument. For the next one, use a shell |
 | The same | Nothing reads `/lhr/vehicle/cmd` and `/lhr/safety/heartbeat` | No actuator moves |
 | Driver of the ZED 2i ([#359](https://github.com/LonghornRacingElectric/lhre/issues/359)) and its position on the car ([#435](https://github.com/LonghornRacingElectric/lhre/issues/435)) | `/lhr/sensor/zed2i/left/*`, `/tf_static` | The sides of the cones come from the LiDAR |
 
 Without the data, `safety_node` sends no heartbeat, and the car cannot leave `OFF`. The reason
 is in `/lhr/safety/status`. It names one fault at a time, for example `IMU_STALE` when no
-sensor sends. When you add a source, start it in `car.launch.py` and delete its line in
+sensor sends. For the shutdown circuit and the brake, the reason is in the log of
+`mission_manager`. When you add a source, start it in `car.launch.py` and delete its line in
 `NO_SOURCE`.
 
 **The driver of the Mid-360 must send 10 scans each second** (`publish_freq: 10.0`), as in the
