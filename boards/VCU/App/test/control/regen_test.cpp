@@ -126,4 +126,69 @@ TEST(Regen, RespectsPackPowerAndHardCurrentLatch) {
   EXPECT_FALSE(regen.Update(in, p).current_cut);
 }
 
+TEST(Regen, ValveMustStayClosedForTheWholeDelayAgainAfterAnInterruption) {
+  vcu::BrakeRegen regen;
+  auto in = HealthyRegen();
+  const auto p = TestRegenParams();
+  CloseValve(regen, in, p);
+  in.motor_rpm = 100;  // too slow for one tick
+  ASSERT_FALSE(regen.Update(in, p).linelock_request);
+
+  in.motor_rpm = 1000;
+  EXPECT_TRUE(regen.Update(in, p).linelock_request);  // 10 ms closed
+  in.rear_pre_psi = 500;
+  for (int ms = 20; ms < 200; ms += 10) {
+    ASSERT_EQ(regen.Update(in, p).torque_nm, 0) << ms << " ms closed";
+  }
+  EXPECT_NEAR(regen.Update(in, p).torque_nm, -67, 0.01f);
+}
+
+TEST(Regen, DelayCountsTimeAndNotTicks) {
+  vcu::BrakeRegen regen;
+  auto in = HealthyRegen();
+  const auto p = TestRegenParams();
+  in.dt_ms = 30;  // the longest tick that regen accepts
+  regen.Update(in, p);
+  in.rear_pre_psi = 500;
+  for (int ms = 60; ms < 200; ms += 30) {
+    ASSERT_EQ(regen.Update(in, p).torque_nm, 0) << ms << " ms closed";
+  }
+  EXPECT_LT(regen.Update(in, p).torque_nm, 0) << "210 ms closed";
+}
+
+TEST(Regen, CurrentStaysUnderThePackVoltageLimit) {
+  struct Case {
+    const char* limit;
+    float max_cell_v, dc_v, headroom_v;
+  };
+  // Headroom to 546 V minus the 6 V reserve, from the higher of the two
+  // readings of the pack voltage.
+  for (const Case& c : {Case{"highest cell", 4.04f, 500, 540 - 4.04f * 132},
+                        Case{"bus", 3.9f, 535, 540 - 535}}) {
+    vcu::BrakeRegen regen;
+    auto in = HealthyRegen();
+    const auto p = TestRegenParams();
+    in.max_cell_v = c.max_cell_v;
+    in.dc_v = c.dc_v;
+    in.motor_rpm = 6000;
+    CloseValve(regen, in, p);
+    in.rear_pre_psi = 2000;
+    const float amps = c.headroom_v / 0.442f;
+    ASSERT_LT(amps, p.max_current_a);
+    const float rad_s = 6000 * 0.104719755f;
+    EXPECT_NEAR(regen.Update(in, p).torque_nm, -c.dc_v * amps / rad_s, 0.01f)
+        << c.limit;
+  }
+}
+
+TEST(Regen, EngagesUpToTheResidualPressureLimit) {
+  const auto p = TestRegenParams();
+  for (float psi : {10.0f, 10.5f}) {
+    vcu::BrakeRegen regen;
+    auto in = HealthyRegen();
+    in.rear_pre_psi = in.rear_post_psi = psi;
+    EXPECT_EQ(regen.Update(in, p).linelock_request, psi <= 10.0f) << psi;
+  }
+}
+
 }  // namespace
