@@ -1030,8 +1030,12 @@ jobs:
           go-version-file: apps/telemetry/stack/ingest/grafana-kafka-datasource/go.mod
           cache-dependency-path: apps/telemetry/stack/ingest/grafana-kafka-datasource/go.sum
 
+      # The npm version that package.json pins. npm 10, from Node 22, rejects
+      # the lock that Dependabot writes for this package's peer dependencies.
       - name: Install
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: |
+          npm_version=$(node -p "require('./package.json').packageManager")
+          npx --yes "$npm_version" ci --ignore-scripts --no-audit --no-fund
 
       - name: Type-check
         run: npm run typecheck
