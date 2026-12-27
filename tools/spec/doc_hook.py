@@ -179,7 +179,7 @@ def generate_markdown(spec: dict) -> str:
         anchor = f"msg-{name.lower().replace('_', '-')}"
         lines.append(f"| {hex_id} | {dec_id} | [`{name}`](#{anchor}) | `{from_b}` | `{to_b}` | `{bus}` | {dlc}B | {freq_str} | {qty} | {desc_escaped} |")
 
-        csv_desc = f'"{desc}"' if "," in desc else desc
+        csv_desc = '"' + desc.replace('"', '""') + '"' if "," in desc or '"' in desc else desc
         csv_rows.append(f"0x{can_id:03X},{can_id},{name},{from_b},{to_b},{bus},{dlc},{freq},{qty},{csv_desc}")
 
     lines.append("")

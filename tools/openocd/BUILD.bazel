@@ -1,6 +1,6 @@
 """OpenOCD for Flashing"""
 
-load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 
 filegroup(
     name = "openocd_flashing_script",
@@ -17,4 +17,25 @@ py_binary(
     deps = [
         "@lhre_pypi//bazel_runfiles",
     ],
+)
+
+py_library(
+    name = "flash_lib",
+    srcs = ["flash.py"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "@lhre_pypi//bazel_runfiles",
+    ],
+)
+
+# The stand-in for openocd is a shell script, so this test does not run on Windows.
+py_test(
+    name = "flash_test",
+    size = "small",
+    srcs = ["flash_test.py"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [":flash_lib"],
 )
