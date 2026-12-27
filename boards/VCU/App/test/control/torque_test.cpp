@@ -186,4 +186,85 @@ TEST(Traction, SpeedSourceSwitchIsNotAnAcceleration) {
   EXPECT_EQ(out.traction, out.power_limited);
 }
 
+TEST(Torque, LowCellDerateRunsFromFullToZero) {
+  struct Case {
+    float cell_v, share;
+  };
+  vcu::TorqueParams torque = P().torque;
+  torque.apply_low_cell_derate = true;
+  for (const Case& c : {Case{4.0f, 1.0f}, Case{3.2f, 1.0f}, Case{3.1f, 0.75f},
+                        Case{2.8f, 0.0f}, Case{2.5f, 0.0f}}) {
+    vcu::TorquePath path;
+    vcu::TorqueInputs in;
+    in.pedal_travel = 1.0f;
+    in.dt_ms = 3;
+    in.ocv_min_cell_v = c.cell_v;
+    const auto out = path.Update(in, torque, P().power_limit, P().traction);
+    EXPECT_NEAR(out.traction, 210.0f * c.share, 0.02f) << c.cell_v << " V";
+  }
+}
+
+// Full pedal at 4000 rpm with a 40 kW limit, so the cap is active.
+struct CappedPull {
+  vcu::TorquePath path;
+  vcu::TorqueInputs in;
+  vcu::PowerLimitParams pl = P().power_limit;
+
+  CappedPull() {
+    pl.limit_w = 40000.0f;
+    in.pedal_travel = 1.0f;
+    in.motor_rpm = 4000.0f;
+    in.motor_speed_valid = true;
+    in.dt_ms = 3;
+    in.dc_bus_voltage = 500.0f;
+    in.dc_bus_current = 82.0f;  // 41 kW, 1 kW over
+    Sample(100);
+  }
+  float Sample(uint32_t ms) {
+    in.power_sample_ms = ms;
+    return path.Update(in, P().torque, pl, P().traction).power_trim_w;
+  }
+};
+
+TEST(PowerLimit, ALostSecondOfSamplesIsNotOneLargeTrim) {
+  CappedPull car;
+  // 2 W per W s of error: 1 kW over for 100 ms is 200 W.
+  EXPECT_NEAR(car.Sample(200), 200.0f, 0.1f);
+  // The next sample comes 1 s late and counts as 200 ms.
+  EXPECT_NEAR(car.Sample(1200), 600.0f, 0.1f);
+  EXPECT_NEAR(car.Sample(1300), 800.0f, 0.1f);
+}
+
+TEST(PowerLimit, TrimHoldsWhileTheSpeedIsUnknown) {
+  CappedPull car;
+  car.in.motor_speed_valid = false;
+  car.Sample(100);
+  EXPECT_FLOAT_EQ(car.Sample(200), 0.0f);
+  EXPECT_FLOAT_EQ(car.Sample(300), 0.0f);
+}
+
+TEST(Traction, SteadyAccelerationGivesASteadyCut) {
+  vcu::TractionParams tc;
+  tc.enabled = true;
+  tc.accel_filter_alpha = 1.0f;
+  tc.ki = 0.0f;
+  vcu::TorquePath path;
+  vcu::TorqueInputs in;
+  in.motor_speed_valid = true;
+  in.pedal_travel = 1;
+  in.dt_ms = 3;
+  for (int n = 0; n < 6; ++n) {
+    in.speed_sample_ms = 100 + 10 * n;
+    in.motor_rpm = 1.0f * n * 30.0f / kPi;  // 1 rad/s in 10 ms: 100 rad/s^2
+    const auto out = path.Update(in, P().torque, P().power_limit, tc);
+    // 0.5 Nm per rad/s^2 over the threshold of 30.
+    const float cut = n == 0 ? 0.0f : 35.0f;
+    EXPECT_NEAR(out.power_limited - out.traction, cut, 0.05f) << n;
+  }
+  in.speed_sample_ms += 10;
+  in.motor_rpm += 100.0f;  // a wheel lets go: the cut stops at its limit
+  const auto out = path.Update(in, P().torque, P().power_limit, tc);
+  EXPECT_NEAR(out.power_limited - out.traction, 50.0f, 0.01f);
+}
+
 }  // namespace

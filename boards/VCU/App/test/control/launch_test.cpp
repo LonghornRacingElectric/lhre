@@ -37,4 +37,25 @@ TEST(Launch, BrakeAndTimeoutAbortUntilPedalReleased) {
   }
 }
 
+TEST(Launch, ArmsUpToTheSpeedLimitInBothDirections) {
+  vcu::LaunchParams p;
+  p.enabled = true;
+  for (float rpm : {20.0f, -20.0f, 20.5f, -20.5f}) {
+    vcu::LaunchRamp launch;
+    EXPECT_EQ(launch.Arm(true, true, 0, rpm, p), rpm >= -20 && rpm <= 20)
+        << rpm;
+  }
+}
+
+TEST(Launch, LeavingDriveClearsAnAbortedLaunch) {
+  vcu::LaunchRamp launch;
+  vcu::LaunchParams p;
+  p.enabled = true;
+  ASSERT_TRUE(launch.Arm(true, true, 0, 0, p));
+  launch.Update(200, true, false, 0.8f, 0, 10, p);
+  ASSERT_EQ(launch.Update(200, true, true, 0.8f, 0, 10, p), 0);  // aborted
+  launch.Update(0, false, false, 0.8f, 0, 10, p);
+  EXPECT_EQ(launch.Update(100, true, false, 0.8f, 0, 10, p), 100);
+}
+
 }  // namespace

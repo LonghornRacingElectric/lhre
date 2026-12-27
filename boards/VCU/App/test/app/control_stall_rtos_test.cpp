@@ -11,7 +11,9 @@ namespace {
 TEST(ControlStallRtos, WatchdogIsNotFedOnceTheControlTaskStalls) {
   static lhal::host::CanNetwork network;
   static lhal::host::Can data(&network);
-  static vcu::test::StuckCan critical;  // the control task sends here
+  // The control task sends here. The bus dies after the task ran for some
+  // time, as it would in a drive.
+  static vcu::test::StuckCan critical(20);
 
   const vcu::test::WatchdogFeeds feeds =
       vcu::test::RunTasksWith(&critical, &data);
