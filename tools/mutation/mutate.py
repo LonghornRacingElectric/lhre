@@ -264,17 +264,18 @@ def runners(root):
     ]
 
 
+def git(*args, cwd=None):
+    done = subprocess.run(["git", *args], cwd=cwd, check=False, capture_output=True, text=True, errors="replace")
+    if done.returncode:
+        raise CannotMeasure(f"git {args[0]}: {done.stderr.strip()}")
+    return done.stdout
+
+
 def changed_lines(root, base) -> dict[str, set[int]]:
     """The lines that are new or different since `base`, edits on disk included."""
-
-    def git(*args):
-        return subprocess.run(
-            ["git", *args], cwd=root, check=True, capture_output=True, text=True, errors="replace"
-        ).stdout
-
-    fork = git("merge-base", base, "HEAD").strip()
+    fork = git("merge-base", base, "HEAD", cwd=root).strip()
     diff = git("-c", "core.quotepath=off", "diff", "--unified=0", "--no-renames", "--no-ext-diff",
-               "--no-color", "--src-prefix=a/", "--dst-prefix=b/", fork)  # fmt: skip
+               "--ignore-submodules", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", fork, cwd=root)  # fmt: skip
     lines: dict[str, set[int]] = collections.defaultdict(set)
     path = None
     for line in diff.splitlines():
@@ -283,7 +284,7 @@ def changed_lines(root, base) -> dict[str, set[int]]:
         elif path and (hunk := re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", line)):
             first, count = int(hunk[1]), int(hunk[2] or 1)
             lines[path].update(range(first, first + count))
-    for path in git("ls-files", "--others", "--exclude-standard", "-z").split("\0"):
+    for path in git("ls-files", "--others", "--exclude-standard", "-z", cwd=root).split("\0"):
         if path and pathlib.PurePath(path).suffix in breaks.LANGUAGES:
             count = len((root / path).read_bytes().splitlines())
             lines[path].update(range(1, count + 1))
@@ -416,11 +417,8 @@ def main(argv=None):
     if args.whole_files and not args.paths:
         parser.error("--whole-files needs PATHS")
 
-    def git(*command, cwd=None):
-        return subprocess.run(["git", *command], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
-
-    root = pathlib.Path(git("rev-parse", "--show-toplevel"))
-    backup = pathlib.Path(git("rev-parse", "--absolute-git-dir")) / "mutation-backup"
+    root = pathlib.Path(git("rev-parse", "--show-toplevel").strip())
+    backup = pathlib.Path(git("rev-parse", "--absolute-git-dir").strip()) / "mutation-backup"
     # Ctrl-C and a cancelled CI job must also leave the file as it was.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     restore(root, backup)
@@ -459,4 +457,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except CannotMeasure as problem:
+        sys.exit(f"Could not measure. {problem}")

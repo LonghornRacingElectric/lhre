@@ -216,6 +216,18 @@ class PickTest(Repo):
             self.mutate("no/such/path")
         self.assertEqual(stopped.exception.code, 2)
 
+    def test_a_wrong_base_says_what_git_said(self):
+        with self.assertRaisesRegex(mutate.CannotMeasure, "no-such-branch"):
+            mutate.changed_lines(self.root, "no-such-branch")
+
+    def test_a_submodule_that_git_cannot_open_does_not_stop_the_run(self):
+        commit = self.git("rev-parse", "HEAD")
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{commit},sub")
+        self.git("commit", "-q", "-m", "x")
+        self.write("sub/.git", "gitdir: ../no/such/folder\n")
+        self.write("limit.py", "def allowed(speed):\n    return speed < 9\n")
+        self.assertEqual(mutate.changed_lines(self.root, "main"), {"limit.py": {2}})
+
     def test_each_line_gets_a_break_before_any_line_gets_two(self):
         found = mutate.breaks.find("a.py", b"x = a < 1 + 2 + 3\ny = b < 1 + 2 + 3\nz = c < 1\n")
         self.assertEqual({b.line for b in mutate.pick(found, 3)}, {1, 2, 3})
