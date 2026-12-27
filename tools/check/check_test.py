@@ -284,6 +284,16 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("BAD_SHELL hides a failure", result.stdout)
 
+    def test_a_ruff_config_change_lints_every_file(self):
+        self.add_uv()
+        write(self.root / "a.py", "")
+        for changed, whole_repo in (("a.py\n", False), ("ruff.toml\n", True), ("autonomy/ruff.toml\n", True)):
+            with self.subTest(changed):
+                self.calls.unlink(missing_ok=True)
+                write(self.root / "changed", changed)
+                self.check("--fast", FAKE_ORIGIN="1")
+                self.assertEqual("uv run --group lint ruff check\n" in self.calls_text(), whole_repo)
+
     def test_a_pass_resets_the_tries(self):
         self.change(bad=True)
         self.assertEqual(self.hook().returncode, 2)

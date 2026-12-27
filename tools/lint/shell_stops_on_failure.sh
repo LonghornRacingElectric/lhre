@@ -17,8 +17,8 @@ report() {
 while IFS= read -r f; do
   # Dated campaigns are records of a run. The Grafana plugin is vendored.
   case "$f" in autonomy/testing/20* | apps/telemetry/stack/ingest/grafana-kafka-datasource/*) continue ;; esac
-  # A deleted file is still in the index. A link points to a file of its own.
-  if [ ! -f "$f" ] || [ -L "$f" ]; then continue; fi
+  # A deleted file is still in the index.
+  [ -f "$f" ] || continue
   # A file with no shebang is sourced, so its caller sets the options.
   shebang=""
   IFS= read -r shebang 2>/dev/null <"$f" || true
