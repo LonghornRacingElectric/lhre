@@ -3884,7 +3884,7 @@ not changed.
 1. Run `npm ci` in `apps/BEVO/dashd/frontend`. It needs no install
    scripts, so `npm ci --ignore-scripts` is sufficient.
 2. Run `python -m beamng.dash --build --out <mod>` from `simulation/`. It
-   runs `npm run build` with `PUBLIC_URL=.`, copies the build into
+   runs `npm run build`, copies the build into
    `<mod>/vehicles/lhr_orion/dash/` and adds the shim to `index.html`.
    Without `--build` it copies the last build. It writes the shim, the
    config and `index.html` with LF line ends. Before 2026-12-11 it wrote

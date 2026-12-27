@@ -28,8 +28,7 @@ def build_app(frontend):
     npm = shutil.which("npm") or shutil.which("npm.cmd")
     if not npm:
         raise SystemExit("npm is not on PATH.")
-    # Relative asset paths, so the page loads from the mod folder and not from the web root.
-    env = {**os.environ, "PUBLIC_URL": ".", "GENERATE_SOURCEMAP": "false"}
+    env = {**os.environ, "GENERATE_SOURCEMAP": "false"}
     subprocess.run([npm, "run", "build"], cwd=frontend, env=env, check=True)
 
 

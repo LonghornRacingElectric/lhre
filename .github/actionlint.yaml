@@ -4,3 +4,12 @@
 self-hosted-runner:
   labels:
     - xcode-27
+
+# actionlint 1.7.12 has an old list of the inputs of create-github-app-token@v3.
+# The action takes client-id, and app-id is deprecated. Remove this when the
+# pinned actionlint knows client-id.
+paths:
+  .github/workflows/ci.yml:
+    ignore:
+      - 'missing input "app-id" which is required by action "actions/create-github-app-token@v3"'
+      - 'input "client-id" is not defined in action "actions/create-github-app-token@v3"'
