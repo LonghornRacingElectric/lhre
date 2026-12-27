@@ -273,10 +273,23 @@ def test_a_gap_in_the_envelope_is_an_error_and_a_cap_is_reported(inputs):
     assert study.check_map(grip(), study.BASELINE, 1.5, 0.8, inputs) == []
     cap, = study.check_map(grip((radius, levels[0])), study.BASELINE, 1.5, 0.8, inputs)
     assert (cap["radius_m"], cap["side"], cap["cap_g"]) == (radius, "brake", abs(levels[1]))
+    drive = [x for x in inputs.map_ax_g if x > 0]
+    cap, = study.check_map(grip(*((radius, x) for x in drive)), study.BASELINE, 1.5, 0.8, inputs)
+    assert (cap["side"], cap["cap_g"], cap["endpoint_g"]) == ("drive", 0.0, 0.8)
+    cap, = study.check_map(grip(*((radius, x) for x in drive[1:])), study.BASELINE, 1.5, 0.8, inputs)
+    assert cap["cap_g"] == drive[0]
     with pytest.raises(RuntimeError, match="envelope gap"):
         study.check_map(grip((radius, levels[-1])), study.BASELINE, 1.5, 0.8, inputs)
     with pytest.raises(RuntimeError, match="no steady limit"):
         study.check_map(grip((radius, 0.0)), study.BASELINE, 1.5, 0.8, inputs)
+
+
+def test_the_lap_line_closes_and_stays_on_the_track():
+    lap = {"boundary_csv": "bobsim/tracks/demo_oval.csv", "vehicle_width_m": 1.4, "safety_margin_m": 0.2, "sample_step_m": 1.0}
+    line = study.minimum_curvature_line(lap)
+    # One lap of an oval turns the car through one full circle.
+    assert abs(np.sum(line["curvature"] * line["segment"])) == pytest.approx(2 * math.pi, rel=0.02)
+    assert np.sum(line["segment"]) == pytest.approx(line["length_m"], rel=1e-3)
 
 
 def test_corners_are_found_with_their_angle_and_tightest_radius():
@@ -337,9 +350,18 @@ def test_the_axle_that_gains_from_grip_is_the_one_that_limits(car):
 def test_the_yaw_derivatives_have_the_signs_of_a_steered_car(car):
     row = study.solve_map_case(case(car, deriv=True))[0]
     assert row["deriv_ay_g"] == pytest.approx(0.5 * row["ay_max_g"])
-    # More steer to the left turns the car left. Each axle resists its own slip, and the rear carries more.
+    ay = row["deriv_ay_g"]
+    beta, outer = study.trim(car, parallel, 5.0, 1.0, ay, OUTER_MAX)
+
+    def moment(more_beta=0.0, more_steer=0.0):
+        turned = study.state(car, parallel, 5.0, 1.0, beta + math.radians(more_beta), outer + math.radians(more_steer), ay)
+        return turned["mz"] / (WEIGHT * WHEELBASE)
+
+    # The car is in trim, so a tenth of a degree gives a tenth of the moment. More left steer turns it left.
+    assert moment() == pytest.approx(0.0, abs=1e-6)
+    assert row["n_delta_per_deg"] == pytest.approx(10 * moment(more_steer=0.1), rel=0.05)
+    assert row["n_beta_per_deg"] == pytest.approx(10 * moment(more_beta=0.1), rel=0.1)
     assert row["n_delta_per_deg"] > 0.0
-    assert abs(row["n_beta_per_deg"]) < row["n_delta_per_deg"]
 
 
 def test_a_state_past_the_tyre_peak_is_not_a_limit(car):
@@ -398,6 +420,19 @@ def test_the_share_of_a_lap_that_the_car_can_trim(car):
            "points": [(6.0, -0.2, 0.5, 0.1, "braking"), (6.0, 0.0, 0.5, 0.2, "steady"), (6.0, 0.2, 0.5, 0.3, "exit"),
                       (6.0, 0.0, 3.0, 0.4, "steady")]}
     assert study.coverage_case(lap) == [("braking", 0.1, True), ("steady", 0.2, True), ("exit", 0.3, True), ("steady", 0.4, False)]
+
+
+def test_the_coverage_is_a_share_of_time_in_each_phase(car, inputs, monkeypatch):
+    # Four pieces of a 6 m corner, then a straight that does not count. The car can hold all but the 3 g piece.
+    time_s = np.array([1.0, 2.0, 3.0, 4.0, 9.0])
+    ay = np.array([0.5, 0.5, 0.5, 3.0, 0.0]) * G
+    lap = {"ax_mps2": np.array([-0.2, 0.0, 0.2, 0.0, 0.3]) * G, "speed_mps": np.sqrt(ay * 6.0), "segment_time_s": time_s}
+    curvature = np.array([1 / 6, -1 / 6, 1 / 6, 1 / 6, 0.0])
+    monkeypatch.setattr(study, "map_cases", lambda solve, cases: map(solve, cases))
+    out = study.trim_coverage(lap, curvature, car, parallel, OUTER_MAX, (5.0, 0.6, 0.8), 0.2, 0.65,
+                              types.SimpleNamespace(coverage_step=1, corner_radius_max_m=25.0, coverage_demand=0.9))
+    assert out["points"] == 4
+    assert [out[k] for k in ("braking", "steady", "exit", "all")] == pytest.approx([1.0, 2 / 6, 1.0, 6 / 10], abs=1e-3)
 
 
 def test_the_best_law_needs_a_gain_that_matters(inputs):
