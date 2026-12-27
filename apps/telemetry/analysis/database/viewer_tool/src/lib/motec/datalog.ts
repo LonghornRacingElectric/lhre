@@ -90,9 +90,11 @@ export class DataLog {
     return ends.length ? Math.max(...ends) : 0;
   }
 
+  /** Put every channel on one clock that starts with the exported range, so the lap markers and the CSV rows line up. */
   resample(frequencyHz: number | null): void {
-    const start = this.start;
+    const channels = [...this.channels.values()];
+    const hz = frequencyHz || Math.max(1, ...channels.map((c) => Math.round(c.averageFrequency)));
     const end = this.end;
-    for (const channel of this.channels.values()) channel.resample(start, end, frequencyHz);
+    for (const channel of channels) channel.resample(0, end, hz);
   }
 }

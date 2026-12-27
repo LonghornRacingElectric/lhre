@@ -78,6 +78,7 @@
     "eslint": "^9",
     "eslint-config-next": "15.5.31",
     "fast-check": "^3.23.2",
+    "jsdom": "^27.4.0",
     "prisma": "^6.16.2",
     "tailwindcss": "^4.1.18",
     "ts-node": "^10.9.2",
