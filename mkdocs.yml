@@ -17,6 +17,7 @@ nav:
       - Writing (STE): docs/skills/simple-technical-english/SKILL.md
       - Orchestrate Subagents: docs/skills/orchestrate-subagents/SKILL.md
       - Verify a Change: docs/skills/verify/SKILL.md
+      - Write a Test: docs/skills/write-tests/SKILL.md
   - Boards:
       - Overview: boards/README.md
       - VCU (Reference): boards/VCU/README.md
