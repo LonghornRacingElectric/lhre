@@ -235,6 +235,7 @@ iPhone. To run all tests on your Mac:
 cd EstopCore
 swift test                                  # the logic, without Python
 ESTOP_PYTHON=<python> swift test            # also against the Python reference
+                                            # on a slow Mac: add --no-parallel
 cd ..
 xcodebuild test -project PhoneEstop.xcodeproj -scheme PhoneEstop \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro'

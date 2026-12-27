@@ -878,8 +878,10 @@ jobs:
           uv pip install --python "$RUNNER_TEMP/estop/bin/python" cryptography==41.0.7 pytest==7.4.4
           echo "ESTOP_PYTHON=$RUNNER_TEMP/estop/bin/python" >> "$GITHUB_ENV"
 
+      # One test after the other: the end-to-end tests have a link that ends after
+      # 0.5 s of silence, and the random tests take all cores of this Mac.
       - name: Test the logic
-        run: swift test --package-path EstopCore
+        run: swift test --package-path EstopCore --no-parallel
 
       # The build for a phone has other code than the simulator build, for
       # example for the key. It needs no signing here.
