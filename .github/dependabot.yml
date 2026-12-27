@@ -2,8 +2,12 @@
 #
 # Major versions are left out, because each one needs its own PR and its own
 # test. For Cargo, 0.12 to 0.13 also counts as major. Each `ignore` rule here
-# uses `update-types`, which applies to version updates only. Security updates
-# keep their own schedule and can still change a major version.
+# uses `update-types`, which applies to version updates only.
+#
+# Security updates do not wait for the monthly run and can still change a major
+# version. A group without `applies-to` covers version updates only, so each
+# ecosystem also has a `-security` group. Without it, each package gets its own
+# PR.
 #
 # Dependabot cannot update these folders correctly, so no entry lists them:
 #
@@ -27,6 +31,9 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
@@ -37,6 +44,9 @@ updates:
       interval: monthly
     groups:
       go:
+        patterns: ["*"]
+      go-security:
+        applies-to: security-updates
         patterns: ["*"]
     ignore:
       - dependency-name: "*"
@@ -51,6 +61,9 @@ updates:
     groups:
       cargo:
         patterns: ["*"]
+      cargo-security:
+        applies-to: security-updates
+        patterns: ["*"]
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
@@ -62,6 +75,9 @@ updates:
       interval: monthly
     groups:
       python-tools:
+        patterns: ["*"]
+      python-tools-security:
+        applies-to: security-updates
         patterns: ["*"]
     ignore:
       - dependency-name: "*"
@@ -85,6 +101,9 @@ updates:
     groups:
       python-services:
         patterns: ["*"]
+      python-services-security:
+        applies-to: security-updates
+        patterns: ["*"]
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
@@ -96,4 +115,7 @@ updates:
       interval: monthly
     groups:
       github-actions:
+        patterns: ["*"]
+      github-actions-security:
+        applies-to: security-updates
         patterns: ["*"]
