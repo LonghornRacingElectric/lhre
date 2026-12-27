@@ -165,9 +165,13 @@ TEST(CriticalFrames, EachPedalFaultSetsItsOwnFlagAndNoOther) {
          return vcu::BrakesFrame(s).bse_faults_bse2_disconnect;
        }},
       {"bse1 out of range", &P::bse1_out_of_range,
-       [](const S& s) { return vcu::BrakesFrame(s).bse_faults_bse1_out_range; }},
+       [](const S& s) {
+         return vcu::BrakesFrame(s).bse_faults_bse1_out_range;
+       }},
       {"bse2 out of range", &P::bse2_out_of_range,
-       [](const S& s) { return vcu::BrakesFrame(s).bse_faults_bse2_out_range; }},
+       [](const S& s) {
+         return vcu::BrakesFrame(s).bse_faults_bse2_out_range;
+       }},
       {"brake over throttle", &P::brake_over_throttle,
        [](const S& s) { return vcu::DriveStateFrame(s).stomp_fault; }},
   };
