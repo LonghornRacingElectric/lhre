@@ -66,6 +66,7 @@ except coverage, which is reported, not enforced.
 | Autonomy sanitizers (`address,undefined`, `thread`: one job each) | Memory errors and undefined behavior in autonomy C++ gtests, and data races in its core gtests | from `autonomy/ros2/`, after `colcon build` and `source install/setup.bash`: `scripts/sanitize.sh address,undefined`, then `thread` ([how](../autonomy/ros2/src/lhr_cpp/README.md#sanitizers)) |
 | Lint: Python (ruff) | Undefined names, unused imports, swallowed exceptions, unchecked subprocesses, unsafe calls. Stale `noqa` fails. | `uv run --group lint ruff check` |
 | Lint: shell (shellcheck) | Word splitting, unused variables, masked failures in scripts | see [tools/lint](../tools/lint/README.md) |
+| Shell scripts stop on a failure | A script with no `set -e` and no reason, and `command \| tee` without `pipefail` | `bash tools/lint/shell_stops_on_failure.sh` |
 | No switched-off tests | `flaky = True` or `enable_tests = False` in BUILD files, `DISABLED_` or `GTEST_SKIP` in C++, unconditional skips in Python | see [tools/lint](../tools/lint/README.md) |
 | Skill stubs | Agent skill stubs in `.claude/skills` and `.agents/skills` that differ from the skills they point to | `python3 tools/skills/sync.py --check` |
 | Lint: workflows (actionlint) | Broken expressions and job references in CI, shellcheck on `run:` blocks | `uv run --group lint actionlint` |

@@ -59,8 +59,22 @@ Run the narrowest target that covers your change. Read its output.
 4. Restore the change. The test must pass.
 
 If the test passes without the change, the test does not pin the change.
-Fix the test. Also try one input that must be refused, such as a value
-past a limit, a fault or a wrong unit.
+Fix the test. For new logic, one break is not enough. Break each limit,
+branch and output that you added, one at a time, and put the breaks and the
+test that caught each one in the PR.
+[#626](https://github.com/LonghornRacingElectric/lhre/pull/626) is an example.
+
+Break what the code can hide:
+
+- **A ROS node:** delete a publisher, swap two topics or empty a callback. A
+  test of the core logic does not see these. Send the node a message and check
+  the message that it publishes, as
+  [test_range_count_shell.cpp](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_cpp_example/test/test_range_count_shell.cpp)
+  does.
+- **A tool or a script:** take away its input, make a copy fail, or run it from
+  the wrong folder. It must exit nonzero and must not report success.
+- **Anything with a limit:** give it a value past the limit, a fault or a wrong
+  unit. It must refuse it.
 
 ## 4. Read your diff as a stranger
 
