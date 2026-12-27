@@ -19,6 +19,7 @@ import unittest
 import urllib.error
 import urllib.request
 import zipfile
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 LOG = "artemis_1000_dynamics.csv"
@@ -152,16 +153,20 @@ class MotionQueryTest(unittest.TestCase):
         """asyncpg takes $1, $2 and so on. SQLAlchemy writes them."""
         from app import motion
 
+        # A fixed clock. With the real one, a sample that is 1 ms newer than the
+        # start of read() counts as not recent, and the test fails at random.
+        now_s = 1_700_000_000.0
         calls = []
 
         class Pool:
             async def fetch(self, query, *args):
                 calls.append((query, args))
-                return [{"time_ms": time.time() * 1000, "speed": 20.0, "gps": True}]
+                return [{"time_ms": now_s * 1000, "speed": 20.0, "gps": True}]
 
         monitor = motion.MotionMonitor()
         monitor._pool = Pool()
-        reading = asyncio.run(monitor.read())
+        with mock.patch.object(motion.time, "time", return_value=now_s):
+            reading = asyncio.run(monitor.read())
         self.assertIsNone(reading.error)
         self.assertTrue(reading.moving)
         [(query, args)] = calls
