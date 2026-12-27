@@ -9,6 +9,8 @@ Persists dash layout choices under `/var/lib/bevo-dash/`.
   static files by `deploy/bevo_dash_serve.service`; **not** built by Bazel.
   Its tests run in CI (the `BEVO dash frontend` job); locally:
   `npm ci --ignore-scripts && npm test`.
+- `deploy/` — Pi kiosk deployment: systemd units, labwc autostart, Plymouth
+  splash, `install.sh`/`deploy.sh` runbooks. Nonhermetic by nature.
 - `tests.rs` — `bazel test //apps/BEVO/dashd:dashd_test`. Each test gives
   dashd a cand snapshot or a trackside value and reads the JSON frame that the
   browser gets. The clock is an argument, so no test waits. One test runs the
@@ -16,8 +18,6 @@ Persists dash layout choices under `/var/lib/bevo-dash/`.
 - `testdata/driving_frame.json` — one full frame. `tests.rs` proves that dashd
   sends it, and the frontend tests render it. If you rename or add a value,
   change this file, and the side that you forgot fails.
-- `deploy/` — Pi kiosk deployment: systemd units, labwc autostart, Plymouth
-  splash, `install.sh`/`deploy.sh` runbooks. Nonhermetic by nature.
 
 Config via `DASHD_*` env vars (MQTT host/port — see `main.rs`).
 
