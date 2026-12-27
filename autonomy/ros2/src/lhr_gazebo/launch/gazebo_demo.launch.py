@@ -18,7 +18,7 @@ import os
 from uuid import uuid4
 import xml.etree.ElementTree as ET
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import get_package_share_directory, PackageNotFoundError
 from launch import LaunchContext, LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
@@ -117,8 +117,8 @@ def _find_world(context: LaunchContext):
         share_path = os.path.join(pkg_share, 'worlds', expected)
         if os.path.isfile(share_path):
             return share_path
-    except Exception:
-        pass
+    except PackageNotFoundError:
+        pass  # not installed: the caller reports the missing world
 
     return ''
 

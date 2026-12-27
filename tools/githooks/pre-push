@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Git runs this before each push, for every agent and person. See README.md.
+# no set -e: the script decides for each ref, and exits with the code of check.sh.
 set -u
 root="$(git rev-parse --show-toplevel)" || exit 1
 # The opt-out also holds for a clone where the hooks are still installed.
