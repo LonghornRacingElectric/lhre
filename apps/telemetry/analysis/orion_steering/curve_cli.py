@@ -71,8 +71,8 @@ def sync_failures(sync_json):
 
 
 def clip_signals(export, gopro_npz, sync_json):
-    """The signals of one GoPro clip on the telemetry clock: a dict with t, hand (zeroed), ok, v_gps, rpm,
-    torque, and yaw(lag), the GoPro yaw rate (rad/s, + = left) at t + lag."""
+    """The signals of one GoPro clip on the telemetry clock: a dict with export (the path), t, hand (zeroed),
+    ok, v_gps, rpm, torque, and yaw(lag), the GoPro yaw rate (rad/s, + = left) at t + lag."""
     ex = read_export(export)
     gp = np.load(gopro_npz)
     with open(sync_json, encoding="utf-8") as f:
@@ -96,7 +96,7 @@ def clip_signals(export, gopro_npz, sync_json):
     # A blank cell stays unknown. As 0 it would pull a window's mean torque under the caps.
     rpm = moving_mean(t, ex.get("motor_speed_rpm", nan), 0.15)
     torque = moving_mean(t, ex.get("motor_torque_nm", nan), 0.15)
-    return {"t": t, "hand": hand, "ok": ok, "v_gps": v_gps, "rpm": rpm, "torque": torque, "yaw": yaw}
+    return {"export": export, "t": t, "hand": hand, "ok": ok, "v_gps": v_gps, "rpm": rpm, "torque": torque, "yaw": yaw}
 
 
 def rear_axle_speed(sig, speed):
@@ -116,16 +116,15 @@ def rear_axle_speed(sig, speed):
     return v, m, k
 
 
-def gyro_samples(export, gopro_npz, sync_json, speed="motor"):
-    """Samples of one GoPro clip for each lag in LAGS_S: (dict lag -> columns (hand, wheel, ay_g, v, t), k).
+def gyro_samples(sig, speed="motor"):
+    """Samples of one clip_signals result for each lag in LAGS_S: (dict lag -> columns (hand, wheel, ay_g, v, t), k).
 
     k is the motor speed scale (m/s per rpm), or None for speed "gps"."""
-    sig = clip_signals(export, gopro_npz, sync_json)
     t, hand, ok, rpm = sig["t"], sig["hand"], sig["ok"], sig["rpm"]
     need = {"motor_speed_rpm": rpm, **({"motor_torque_nm": sig["torque"]} if speed == "motor" else {})}
     missing = [name for name, x in need.items() if not np.isfinite(x).any()]
     if missing:
-        raise SystemExit(f"{export}: no values in {', '.join(missing)}. Both speed routes need motor_speed_rpm "
+        raise SystemExit(f"{sig['export']}: no values in {', '.join(missing)}. Both speed routes need motor_speed_rpm "
                          "to keep forward driving only. --speed motor also needs motor_torque_nm")
     v_motor, speed_ok, k = rear_axle_speed(sig, speed)
     out = {}
@@ -139,9 +138,8 @@ def gyro_samples(export, gopro_npz, sync_json, speed="motor"):
     return out, k
 
 
-def antenna_samples(export, gopro_npz, sync_json):
+def antenna_samples(sig):
     """Columns (rho 1/m, v_gps / v_motor, t) for fit_antenna: low torque, low lateral acceleration, 1.5-6 m/s."""
-    sig = clip_signals(export, gopro_npz, sync_json)
     v, speed_ok, _ = rear_axle_speed(sig, "motor")
     r = sig["yaw"]()
     with np.errstate(invalid="ignore", divide="ignore"):
@@ -322,14 +320,15 @@ def main(argv=None):
     motor_ks = {}
     ant = []
     for i, (name, ex, npz, sync) in enumerate(a.gyro):
-        by_lag, k = gyro_samples(ex, npz, sync, a.speed)
+        sig = clip_signals(ex, npz, sync)
+        by_lag, k = gyro_samples(sig, a.speed)
         lags[name] = best_lag(by_lag)
         gyro.append((name, by_lag[lags[name]]))
         extra = ""
         if k is not None:
             motor_ks[name] = k
             extra = f", motor {k * 1000:.3f} mm/s per rpm"
-            s = antenna_samples(ex, npz, sync)
+            s = antenna_samples(sig)
             ant.append(np.c_[s, np.full(len(s), i)])
         print(f"{name}: lag {lags[name]:.2f} s, {len(gyro[-1][1])} samples{extra}")
     result = {"speed": a.speed, "gyro": summarize(gyro, n_boot=a.boot), "lags_s": lags}
