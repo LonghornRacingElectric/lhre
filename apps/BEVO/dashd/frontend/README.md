@@ -7,9 +7,14 @@ Vitest tests it. It gets its data from [dashd](../README.md) at
 ```bash
 npm ci --ignore-scripts
 npm start        # dev server at http://localhost:3000
-npm test         # all tests, once
+npm test         # unit and build tests
 npm run build    # type-check, then write build/
 ```
+
+After the build, run `npx playwright install --only-shell chromium` once
+and `npm run test:smoke` to test the production files in Chromium at 800x480.
+Playwright intercepts the dash WebSocket and sends synthetic frames. This
+checks the browser without a running dashd. Test the Pi and real data separately.
 
 With no dashd, press `D` for demo data. Press `Enter` for the next screen.
 

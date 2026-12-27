@@ -946,6 +946,11 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Smoke test the production dash
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          npm run test:smoke
+
   # The viewer is an npm project outside Bazel, so it gets its own job, and
   # a change to the viewer alone runs only this one (and Docs for its .md).
   telemetry-viewer:
