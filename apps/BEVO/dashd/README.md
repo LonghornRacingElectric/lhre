@@ -8,7 +8,9 @@ Persists dash layout choices under `/var/lib/bevo-dash/`.
 - `frontend/` — the React kiosk UI. Built with `npm run build`, served as
   static files by `deploy/bevo_dash_serve.service`; **not** built by Bazel.
   Its tests run in CI (the `BEVO dash frontend` job); locally:
-  `npm ci --ignore-scripts && npm test`.
+  `npm ci --ignore-scripts && npm test`. `src/testDash.tsx` runs the whole
+  dash against a stand-in for dashd's WebSocket, so a test sends a frame and
+  reads what the driver sees.
 - `tests.rs` — `bazel test //apps/BEVO/dashd:dashd_test`. Each test gives
   dashd a cand snapshot or a trackside value and reads the JSON frame that the
   browser gets. The clock is an argument, so no test waits. One test runs the

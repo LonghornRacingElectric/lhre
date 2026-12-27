@@ -77,11 +77,16 @@ export function computeSunWindow(
 // Returns 'light' or 'dark' for the given moment, applying the civil
 // twilight buffer so the theme is "light" from sunrise - buffer to
 // sunset + buffer. Falls back to 'dark' if the sun calc somehow fails.
+//
+// The window is for a UTC day, and in summer the Austin sun sets after 00:00
+// UTC (7 PM CDT). So the window of the day before can still be open.
 export function effectiveAutoTheme(now: Date = new Date()): 'light' | 'dark' {
-    const { sunrise, sunset } = computeSunWindow(now);
-    if (!sunrise || !sunset) return 'dark';
     const t = now.getTime();
-    const lightStart = sunrise.getTime() - CIVIL_TWILIGHT_MS;
-    const lightEnd   = sunset.getTime()  + CIVIL_TWILIGHT_MS;
-    return t >= lightStart && t < lightEnd ? 'light' : 'dark';
+    const isLight = [now, new Date(t - 86400000)].some(day => {
+        const { sunrise, sunset } = computeSunWindow(day);
+        return sunrise !== null && sunset !== null
+            && t >= sunrise.getTime() - CIVIL_TWILIGHT_MS
+            && t < sunset.getTime() + CIVIL_TWILIGHT_MS;
+    });
+    return isLight ? 'light' : 'dark';
 }

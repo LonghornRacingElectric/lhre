@@ -97,7 +97,8 @@ function WidgetView({ w, data, theme, pal }: { w: Widget; data: unknown; theme: 
   if (w.type === 'delta') {
     const val = getByPath(data, w.bind);
     const color = deltaColor(val, w.goodSign ?? 'negative', w.goodColor, w.badColor, w.zeroColor ?? pal.muted);
-    const mag = formatValue(val, w.format, w.decimals);
+    // The whSigned format has its own plus sign, and showSign decides here.
+    const mag = formatValue(val, w.format, w.decimals).replace(/^\+/, '');
     const signed = val != null && val > 0 && w.showSign !== false ? `+${mag}` : mag;
     const arrow = w.showArrow && val != null && val !== 0 ? (val > 0 ? '▲ ' : '▼ ') : '';
     return (
