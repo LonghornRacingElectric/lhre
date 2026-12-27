@@ -84,8 +84,7 @@ GitHub's Mac runner with Xcode 27. It is a standard runner, so it is free
 for this public repo. The job does these steps:
 
 1. It runs the logic tests (`swift test`), also against the Python
-   reference checker in `lhr_phone_estop`. They run one after the other
-   (`--no-parallel`), because a busy Mac ends the link of the end-to-end tests. A change to that package runs
+   reference checker in `lhr_phone_estop`. A change to that package runs
    this job too. So does a change to the list of faults in `lhr_safety`,
    because the app must have a sentence for each fault.
 2. It builds the app for a phone, with no signing.
