@@ -365,7 +365,7 @@ class Report:
         return "\n".join(out)
 
 
-def measure(root, found, all_runners, limit, minutes, backup, say=print):
+def measure(root, found, all_runners, limit, minutes, backup, say=lambda line: print(line, flush=True)):
     report = Report()
     by_path = collections.defaultdict(list)
     for b in found:
