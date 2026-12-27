@@ -197,7 +197,7 @@ class CurveCliTest(unittest.TestCase):
                 row[k] = ""
             with open(ex, "w", newline="") as f:
                 csv.writer(f).writerows(rows)
-            by_lag, _ = curve_cli.gyro_samples(*gyro.partition("=")[2].split(","), speed="gps")
+            by_lag, _ = curve_cli.gyro_samples(curve_cli.clip_signals(*gyro.partition("=")[2].split(",")), speed="gps")
             t = by_lag[0.0][:, 4] - T0
             self.assertFalse(((t > 61) & (t < 79)).any())
             self.assertTrue(((t > 81) & (t < 99)).any())
@@ -229,7 +229,7 @@ class CurveCliTest(unittest.TestCase):
     def test_antenna_intervals_are_ordered_and_repeat(self):
         with tempfile.TemporaryDirectory() as d:
             gyro = write_clip(d, 0.3, 0.05)
-            s = curve_cli.antenna_samples(*gyro.partition("=")[2].split(","))
+            s = curve_cli.antenna_samples(curve_cli.clip_signals(*gyro.partition("=")[2].split(",")))
         x = np.c_[s, np.zeros(len(s))]
         x[:, 1] += np.random.default_rng(6).normal(0, 0.01, len(x))   # GPS speed noise, so the intervals have a width
         a, b = curve_cli.boot_antenna(x, 20), curve_cli.boot_antenna(x, 20)
