@@ -24,6 +24,11 @@ took about 7 s on the host. We did not time them in the container.
   pin. Every import in `tools/` and `tests/` resolves. `studies/` is not
   checked, because a study only has to run when someone updates it. Our car stages into a copy of the pinned
   BobLib and leaves the pin clean.
+- `test_bobsim_handoff.py`: what lhre gives BobSim arrives. Each number of a
+  changed car lands in its own place in BobSim's Modelica record, on its own
+  axle. BobSim builds the car that `BOBSIM_VEHICLE` names, in `BOBSIM_OUT`.
+  It does not check the model, because BobSim and BobLib test that. If a pin
+  bump fails here, BobSim reads our files or our variables in another way.
 - `test_ci_contract.py`: the `make` targets and the CI jobs keep the
   shape on this page. `make init` and `make bump-bobsim` keep LF and long
   paths in the nested submodules.
@@ -62,8 +67,9 @@ took about 7 s on the host. We did not time them in the container.
   `fe03bab` format, and a format with a `status` column.
 - `test_vehicle_bundle.py`: the bundle rules of `make check-vehicle`.
 - `test_vehicle_checks.py`: `tools/vehicle_checks.py` fails a bad vehicle
-  with its key path: units, missing hardpoints, the stored side, the frame
-  and singular geometry. The bundle check runs these checks.
+  with its key path: units, car mass, spring, bar and tire rates, missing
+  hardpoints, the stored side, the frame and singular geometry. The bundle
+  check runs these checks.
 - `test_anti_oracle.py`: the analytical oracle in `anti_oracle.py` against
   closed forms. Cases: horizontal and inclined parallel links, known
   instant centers, front and rear signs, Fx sign reversal, inboard and
@@ -71,11 +77,6 @@ took about 7 s on the host. We did not time them in the container.
 - `test_anti_paths.py`: `tools/anti_paths.py` against the oracle. A changed
   brake reaction alone does not change inboard-drive anti-squat. A negated
   sign fails.
-- `test_front_ackermann_physics.py`: the math of the front Ackermann study
-  against hand calculations. A trimmed car obeys Newton's law, the wheel
-  loads balance, and a lap on a circle takes the time that the grip gives.
-  The other studies have no such test. Copy it when a study gets its own
-  physics code.
 - `test_parallel.py`: `STUDY_WORKERS` and the CPU count set the worker
   count, and `map_cases` keeps the case order, serial or in a pool.
 - `beamng/tests/`: the BeamNG model of Orion. The generator keeps the mass,

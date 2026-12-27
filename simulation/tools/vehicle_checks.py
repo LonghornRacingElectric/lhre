@@ -18,6 +18,11 @@ WHEEL_RADIUS_M = (0.1, 0.5)
 MAX_STATIC_ANGLE_DEG = 10.0
 MIN_MASS_KG = 1e-6
 MAX_MASS_KG = 2000.0
+# Wide enough for any FSAE car, and narrow enough to refuse another unit.
+CAR_MASS_KG = (150.0, 400.0)
+SPRING_N_PER_M = (5e3, 5e5)
+BAR_N_M_PER_RAD = (10.0, 1e5)
+TIRE_N_PER_M = (2e4, 5e5)
 RANK_TOLERANCE = 1e-6
 FOREIGN_UNITS = {"mm": "m", "cm": "m", "in": "m", "inch": "m", "ft": "m", "rad": "deg", "g": "kg", "lb": "kg"}
 
@@ -241,6 +246,30 @@ def _check_frame(c: _Checks, frame: Frame) -> None:
             )
 
 
+def _check_rates(c: _Checks, side: Mapping[str, Any], axle: str, architecture: str | None) -> None:
+    tire = side.get("tire")
+    if isinstance(tire, Mapping):
+        c.number(tire, "vertical_stiffness_n_per_m", f"{axle}.tire", *TIRE_N_PER_M, "N/m", required=False)
+    stabar = _get(side, "actuation", "stabar")
+    if architecture == "bellcrank_stabar" and isinstance(stabar, Mapping):
+        c.number(stabar, "rate_n_m_per_rad", f"{axle}.actuation.stabar", *BAR_N_M_PER_RAD, "N m/rad", required=False)
+    table = _get(side, "actuation", "shock", "spring_table").get("table")
+    try:
+        (x0, f0), *_, (x1, f1) = table
+        rate = {"table": (f1 - f0) / (x1 - x0)}
+    except (TypeError, ValueError, ZeroDivisionError):
+        return  # BobSim refuses a table that is not one.
+    c.number(rate, "table", f"{axle}.actuation.shock.spring_table", *SPRING_N_PER_M, "N/m")
+
+
+def _check_car_mass(c: _Checks, vehicle: Mapping[str, Any]) -> None:
+    corners = [_get(vehicle, axle, "masses", key).get("mass_kg") for axle in AXLES for key in AXLE_MASSES]
+    whole = [_get(vehicle, key).get("mass_kg") for key in ("sprung_mass", "driver_mass") if key in vehicle]
+    if all(_finite(mass) for mass in corners + whole):
+        total = {"mass_kg": sum(whole) + 2 * sum(corners)}
+        c.number(total, "mass_kg", "(car with driver)", *CAR_MASS_KG, "kg")
+
+
 def _check_corner(c: _Checks, side: Mapping[str, Any], axle: str) -> dict[str, np.ndarray]:
     points: dict[str, np.ndarray] = {}
     radius = camber = None
@@ -446,12 +475,14 @@ def check_vehicle(vehicle: Mapping[str, Any], frame: Frame | None = None) -> lis
         points = _check_corner(c, side, axle)
         _keep(centers, axle, points.get("suspension.wheel_center_m"))
         _check_actuation(c, side, axle, kind)
+        _check_rates(c, side, axle, kind)
         masses = c.section(side, "masses", axle)
         for key in AXLE_MASSES if masses is not None else ():
             _check_mass(c, masses, key, f"{axle}.masses", stored=True)
     sprung = _check_mass(c, vehicle, "sprung_mass", "", stored=False)
     if "driver_mass" in vehicle:
         _check_mass(c, vehicle, "driver_mass", "", stored=False)
+    _check_car_mass(c, vehicle)
     if len(centers) == 2 and centers["rear"][0] >= centers["front"][0] - COINCIDENT_M:
         c.add(
             "rear.suspension.wheel_center_m",
