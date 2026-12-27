@@ -40,7 +40,8 @@ It does not check how well a skill is written.
 
 ## Commands
 
-Run these from the repo root.
+The script finds the repo from its own location, so you can run it from any
+folder. It fails, and deletes nothing, if it finds no skill.
 
 1. After you add, rename or remove a skill, or change its frontmatter, write
    the stubs:

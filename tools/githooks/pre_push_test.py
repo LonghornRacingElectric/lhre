@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 HOOK = Path(__file__).with_name("pre-push")
+INSTALL = Path(__file__).with_name("install.sh")
 OLD, NEW, ZERO = "a" * 40, "b" * 40, "0" * 40
 
 
@@ -101,6 +102,30 @@ class PrePushTest(unittest.TestCase):
     def test_new_main_on_an_empty_remote_passes(self):
         result = self.push(("refs/heads/main", NEW, "refs/heads/main", ZERO), ancestor=1)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class InstallTest(unittest.TestCase):
+    def test_a_config_that_git_cannot_write_is_not_reported_as_installed(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as tmp:
+            git = Path(tmp) / "git"
+            git.write_text(
+                '#!/bin/sh\ncase "$*" in\n'
+                f'  "rev-parse --show-toplevel") echo "{tmp}" ;;\n'
+                f'  "rev-parse --git-path hooks") echo "{tmp}/hooks" ;;\n'
+                '  "config --local core.hooksPath tools/githooks") exit "$FAKE_WRITE" ;;\n'
+                "  *) exit 1 ;;\nesac\n"
+            )
+            git.chmod(0o755)
+            for write_code, said in ((0, True), (4, False)):
+                done = subprocess.run(
+                    [shutil.which("bash"), str(INSTALL)],
+                    env={"PATH": f"{tmp}:/usr/bin:/bin", "FAKE_WRITE": str(write_code)},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(done.returncode, write_code, done.stderr)
+                self.assertEqual("Git hooks installed" in done.stdout, said)
 
 
 if __name__ == "__main__":
