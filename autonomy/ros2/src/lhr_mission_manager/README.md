@@ -645,11 +645,12 @@ drivetrain turns slowly, and the steering moves in a slow sine wave (DO.1.3,
 
 - **READY needs no path**, only the heartbeat. The go, the emergency and the reset are the
   same as in the other missions.
-- **The mission is complete 24.5 s after the go.** The rules want FINISHED after 25 s to 30 s.
+- **The mission is complete 24.8 s after the go.** The rules want FINISHED after 25 s to 30 s.
   They do not say if the 3 s of standstill after the go count. With this time, both ways to
-  count are right: FINISHED comes about 28.5 s after the go and 25.5 s after the first motion.
-- **The stop must be quick.** If the free wheels need more than 1.5 s to go below 0.5 m/s,
-  FINISHED comes later than 30 s after the go. Measure this on Orion.
+  count are right: when the wheels stop at once, FINISHED comes 28.3 s after the go and 25.3 s
+  after the first motion.
+- **The stop must be quick.** If the free wheels need more than 1.2 s to go below 0.5 m/s,
+  FINISHED can come later than 30 s after the go. Measure this on Orion.
 
 **Put the car on its supports before the go.** The software cannot see if the wheels touch the
 ground. A car on the ground drives about 21 m at 1 m/s, and it turns left and right. Stop it with

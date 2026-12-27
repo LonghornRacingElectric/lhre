@@ -59,8 +59,8 @@ TEST_F(Inspection, TurnsTheWheelsAndTheSteeringSlowlyAfterTheHold)
   std::vector<double> angles;
   double last_speed = 0.0;
   double last_angle = 0.0;
-  // mission_manager completes the mission after 24.5 s.
-  while (t < 24.45) {
+  // mission_manager completes the mission after 24.8 s.
+  while (t < 24.75) {
     const auto command = step();
     if (t < 3.0) {
       ASSERT_EQ(command.speed, 0.0) << t;

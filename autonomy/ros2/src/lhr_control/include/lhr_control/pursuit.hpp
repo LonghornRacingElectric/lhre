@@ -27,8 +27,8 @@ struct Point
 // above the same speed.
 inline constexpr double kInspectionMps = 1.0;
 inline constexpr double kInspectionSteerRad = 0.2;
-// Two waves in the 21.5 s that mission_manager gives, so the wheels end straight.
-inline constexpr double kInspectionPeriodS = 10.75;
+// Two waves in the 21.8 s that mission_manager gives, so the wheels end straight.
+inline constexpr double kInspectionPeriodS = 10.9;
 
 // The node's parameters, with its defaults.
 struct PursuitConfig

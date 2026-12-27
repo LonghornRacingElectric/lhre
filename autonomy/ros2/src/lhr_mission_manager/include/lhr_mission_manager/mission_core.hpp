@@ -71,10 +71,11 @@ inline constexpr std::array<std::string_view, 5> kDrivenMissions = {
 // (DD.4.2.2). That is also how far base_link travels, whatever the overhang.
 inline constexpr double kAccelFinishM = 75.0 + 0.30;
 // How long inspection drives. The rules want FINISHED after 25 s to 30 s
-// (DO.1.3.2). They do not say if the 3 s of standstill after the go count. With
-// this time and 4 s for the stop, FINISHED comes 28.5 s after the go and 25.5 s
-// after the first motion.
-inline constexpr double kInspectionS = 24.5;
+// (DO.1.3.2). They do not say if the 3 s of standstill after the go count, so both
+// counts must be right. FINISHED comes 3.5 s after this time when the wheels stop
+// at once: 28.3 s after the go and 25.3 s after the first motion. The rest of the
+// 30 s is for wheels that stop slowly.
+inline constexpr double kInspectionS = 24.8;
 // At this speed or above, the car moves. Below it, the car stands still or is
 // about to.
 inline constexpr double kStoppedMps = 0.5;
