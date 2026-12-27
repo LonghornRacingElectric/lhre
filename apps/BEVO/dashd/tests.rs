@@ -333,6 +333,91 @@ fn a_car_that_does_not_cross_the_gate_gets_no_lap() {
     assert_eq!(laps(&[(before, -97.6300), (0.0, 0.0), (after, -97.6300)]), 1, "fix back after the line");
 }
 
+/// A fix `east` and `north` metres from the middle of the gate.
+fn at_metres(east: f64, north: f64) -> ArtemisSensorData {
+    let lat = 30.14 + north / 111_195.0;
+    let lon = -97.63 + east / (111_195.0 * 30.14_f64.to_radians().cos());
+    at_position(lat as f32, lon as f32)
+}
+
+/// A dash with a loaded gate, 10 m wide, that saw the car 40 m before the line.
+fn dash_at_a_10_m_gate() -> Dash {
+    let mut dash = Dash::new();
+    dash.state.sf_gate = Some([30.14, -97.630052, 30.14, -97.629948]);
+    dash.car(&at_metres(0.0, -40.0));
+    dash
+}
+
+#[test]
+fn a_car_parked_on_the_line_gets_one_lap() {
+    let mut dash = dash_at_a_10_m_gate();
+    // The fixes of a parked car wander. In the logs from 17 and 18 October 2026,
+    // a bad minute covers about 12 m, as here.
+    let wander = [(0.5, 3.0), (-1.0, -2.0), (2.0, 6.0), (1.0, -6.0), (-3.0, 0.4), (0.0, -0.4)];
+    for (east, north) in wander.into_iter().cycle().take(600) {
+        dash.wait(0.1).car(&at_metres(east, north));
+    }
+    assert_eq!(dash.frame()["mqtt"]["lapTrigger"], json!(1.0));
+}
+
+#[test]
+fn the_wait_on_the_line_is_not_in_the_next_lap() {
+    let mut dash = dash_at_a_10_m_gate();
+    for _ in 0..60 {
+        dash.wait(1.0).car(&at_metres(0.0, 1.0));
+        dash.wait(1.0).car(&at_metres(0.0, -1.0));
+    }
+    // The car leaves, takes 20 s to go round, and crosses the line again.
+    dash.wait(0.1).car(&at_metres(0.0, 1.0));
+    dash.drive(&at_metres(0.0, 60.0), 10.0);
+    dash.drive(&at_metres(60.0, -60.0), 9.8);
+    dash.wait(0.1).car(&at_metres(0.0, -1.0));
+    dash.wait(0.1).car(&at_metres(0.0, 1.0));
+    let frame = dash.frame();
+    assert_eq!(frame["mqtt"]["lapTrigger"], json!(2.0));
+    assert_close(&frame["pacing"]["lastLapTimeS"], 20.0);
+    assert_close(&frame["pacing"]["lastLapEnergyWh"], 200.0); // 36 kW for 20 s
+}
+
+#[test]
+fn a_gps_lap_counts_once_the_car_has_been_15_m_away() {
+    let laps = |east: f64, north: f64| {
+        let mut dash = dash_at_a_10_m_gate();
+        // Over the line, away, and back over the line from the south.
+        for (e, n) in [(0.0, -0.5), (0.0, 0.5), (east, north), (0.0, -0.5), (0.0, 0.5)] {
+            dash.wait(0.1).car(&at_metres(e, n));
+        }
+        dash.state.lap_count
+    };
+    // The fixes are 32-bit, which moves them by up to 0.4 m.
+    assert_eq!(laps(0.0, 14.5), 1, "14 m north");
+    assert_eq!(laps(0.0, 16.5), 2, "16 m north");
+    assert_eq!(laps(14.0, 0.5), 1, "14 m east");
+    assert_eq!(laps(-16.0, 0.5), 2, "16 m west");
+}
+
+#[test]
+fn every_skidpad_circle_is_a_lap() {
+    let mut dash = dash_at_a_10_m_gate();
+    // The middle of the FSAE skidpad lane is a circle of 18.25 m diameter. The
+    // car goes north through the gate, twice round on the right, then twice on
+    // the left, at 5 s for each circle.
+    let radius = 18.25 / 2.0;
+    let mut counts = Vec::new();
+    for side in [1.0, 1.0, -1.0, -1.0] {
+        for step in 0..50 {
+            let angle = (step as f64 + 0.5) / 50.0 * std::f64::consts::TAU;
+            let (east, north) = (side * radius * (1.0 - angle.cos()), radius * angle.sin());
+            dash.wait(0.1).car(&at_metres(east, north));
+        }
+        counts.push(dash.state.lap_count);
+    }
+    dash.wait(0.1).car(&at_metres(0.0, 1.0));
+    counts.push(dash.state.lap_count);
+    // The first crossing closes the lap that started at boot.
+    assert_eq!(counts, [1, 2, 3, 4, 5]);
+}
+
 #[test]
 fn a_new_trackside_lap_shows_a_card_and_answers() {
     let mut dash = Dash::new();
