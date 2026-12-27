@@ -15,7 +15,7 @@ its data shown on the driver's dashboard in real time.
 | Topic                       | Payload        | Unit              | Example  |
 |-----------------------------|----------------|-------------------|----------|
 | `lhre/dash/lapDelta`       | JSON number    | seconds           | `-0.45`  |
-| `lhre/dash/energyDelta`    | JSON number    | Wh                | `3.2`    |
+| `lhre/dash/energyDelta`    | JSON number    | Wh, used minus budget | `3.2` (over budget, red) |
 | `lhre/dash/lapsRemaining`  | JSON number    | laps (fractional) | `15.3`   |
 | `lhre/dash/targetPower`    | JSON number    | kW                | `32`     |
 | `lhre/dash/lapTrigger`     | JSON number    | monotonic counter | `7`      |
