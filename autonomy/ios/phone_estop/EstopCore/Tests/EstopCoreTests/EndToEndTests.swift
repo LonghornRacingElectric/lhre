@@ -27,7 +27,6 @@ struct EndToEndTests {
         #expect(link.screen().note == Screen.Message(
             "You cannot arm yet.", "The link must be steady for 2 s first."))
         try arm()
-        Thread.sleep(forTimeInterval: 0.7)  // TEMPORARY: a pause of the Mac
         #expect(link.screen().note?.title == "Waiting for Orion to be ready.")
         pass(1)
         #expect(link.screen().title == "Armed")
