@@ -4,5 +4,6 @@
 # so nothing visible renders before the Chromium kiosk takes over. Keeps
 # kanshi (monitor hotplug) and the XDG autostart runner so dash-kiosk.desktop
 # still fires.
+# no set -e: the kiosk must start even if one helper does not.
 /usr/bin/kanshi &
 /usr/bin/lxsession-xdg-autostart

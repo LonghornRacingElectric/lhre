@@ -6,6 +6,7 @@ import io
 import shutil
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from tools.skills import sync
@@ -123,6 +124,25 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(self.run_main()[0], 0)
         names = {Path(p).parent.name for p in sync.present_stubs(self.root)}
         self.assertEqual(names, {"write", "run-study"})
+
+    def test_folder_with_no_skill_fails_and_deletes_nothing(self):
+        self.run_main()
+        for source in ("docs", "sim"):
+            shutil.rmtree(self.root / source)
+        before = sync.present_stubs(self.root)
+        for args in ((), ("--check",)):
+            code, _, err = self.run_main(*args)
+            self.assertEqual(code, 1)
+            self.assertIn("no docs/skills/<name>/SKILL.md", err)
+        self.assertEqual(len(before), 4)
+        self.assertEqual(sync.present_stubs(self.root), before)
+
+    def test_default_root_is_the_repo_and_not_the_current_folder(self):
+        wrong = self.root / "docs"
+        roots = []
+        with contextlib.chdir(wrong), unittest.mock.patch.object(sync, "sync", roots.append):
+            self.assertEqual(sync.main([]), 0)
+        self.assertEqual(roots, [Path(sync.__file__).resolve().parents[2]])
 
     def test_submodule_skill_gets_no_stub(self):
         (self.root / "sim/bobsim").mkdir(parents=True)
