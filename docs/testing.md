@@ -50,13 +50,14 @@ no network. Concretely:
 ## Gates
 
 `All checks passed` is the one required check; every gate below feeds it
-except coverage, which is reported, not enforced.
+except coverage and changed-line breaks, which are reported, not enforced.
 
 | Gate | What it catches | Run it locally |
 | ---- | --------------- | -------------- |
 | Bazel build + test (Linux, Windows) | Broken builds, failing unit tests, firmware over its flash/RAM budget | `bazel test //...` |
 | Network off in tests | A unit test that reaches the internet or a service | `bazel test //tools/hermetic:network_off_test` |
 | Changed-line coverage (report only) | How many firmware lines a PR adds or changes run under a host test, on the run's summary page | `bazel coverage //boards/... //drivers/...`, then diff-cover ([how](../tools/coverage/README.md)) |
+| Changed-line breaks (report only) | Changed lines that a test runs but does not check: a break in the line passes every test. On the summary page of the `Changed-line breaks` run | `uv run --only-group mutation python tools/mutation/mutate.py` ([how](../tools/mutation/README.md)) |
 | UBSan | Undefined behavior in host C++ (overflow, bad shifts, misaligned access) | `bazel test --config=ubsan //boards/... //drivers/... //lib/codegen/cpp/...` |
 | ASan | Memory errors in host C++ (out of bounds, use after free, leaks) | `bazel test --config=asan //boards/... //drivers/... //lib/codegen/cpp/... //tools/asan:overflow_test` |
 | Firmware warnings as errors | Shadowed variables, `float` silently widened to `double` (slow on the M4F), unchecked format strings, fallthrough, `#if` on undefined macros, in app and longhorn code ([list](../tools/firmware/README.md#warnings)) | part of `bazel build //...` |

@@ -50,6 +50,7 @@ nav:
       - ASan: tools/asan/README.md
       - Hermetic Tests: tools/hermetic/README.md
       - Coverage: tools/coverage/README.md
+      - Changed-Line Breaks: tools/mutation/README.md
       - Prebuilt protoc: tools/protoc/README.md
       - CI Helpers: tools/ci/README.md
       - CI Runner on hil: tools/ci/hil/README.md

@@ -1,0 +1,71 @@
+name: Changed-line breaks
+
+# Breaks the lines that a PR changes, one at a time, and lists on the run's
+# summary page the breaks that no test noticed (tools/mutation/README.md).
+# It is a report and gates nothing, so it is not a job of ci.yml: All checks
+# passed waits for each job there.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    name: Do the tests notice a break?
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The PR's merge commit and its base.
+          fetch-depth: 2
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Test the tool itself
+        run: |
+          git diff --quiet HEAD^1 HEAD -- tools/mutation pyproject.toml uv.lock ||
+            uv run --only-group mutation python -m unittest discover -s tools/mutation -p '*_test.py'
+
+      # ci.yml says why the fallback needs the sysctl.
+      - name: Configure Bazel
+        env:
+          BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+        run: |
+          if [ -n "$BUILDBUDDY_API_KEY" ]; then
+            echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
+          else
+            echo "build --config=local" > .bazelrc.user
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          echo "common --config=ci" >> .bazelrc.user
+
+      - name: Install the npm projects that the PR changes
+        run: |
+          for folder in apps/BEVO/dashd/frontend \
+            apps/telemetry/analysis/database/viewer_tool \
+            apps/telemetry/stack/ingest/grafana-kafka-datasource; do
+            git diff --quiet HEAD^1 HEAD -- "$folder" && continue
+            # The Kafka plugin pins its npm (ci.yml).
+            npm_version=$(node -p "require('./$folder/package.json').packageManager || 'npm'")
+            (cd "$folder" && npx --yes "$npm_version" ci --ignore-scripts --no-audit --no-fund)
+          done
+
+      # Exit 1 means that a break was missed: that is the report, not a
+      # failure. Exit 2 means that the tool could not measure, so it warns.
+      - name: Break the changed lines
+        run: |
+          code=0
+          uv run --only-group mutation python tools/mutation/mutate.py \
+            --base HEAD^1 --max 40 --minutes 20 --summary "$GITHUB_STEP_SUMMARY" || code=$?
+          case "$code" in
+            0) ;;
+            1) echo "::notice::Some breaks of the changed lines passed all tests. The summary page lists them." ;;
+            2) echo "::warning::The tests of the changed lines were not measured. The log says why." ;;
+            *) exit "$code" ;;
+          esac

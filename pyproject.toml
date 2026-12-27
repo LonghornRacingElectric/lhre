@@ -33,3 +33,13 @@ lint = [
 coverage = [
     "diff-cover==11.0.5",
 ]
+# Breaks changed lines to see if a test notices (tools/mutation/README.md).
+mutation = [
+    "tree-sitter==0.27.0",
+    "tree-sitter-cpp==0.23.4",
+    "tree-sitter-go==0.25.0",
+    "tree-sitter-javascript==0.25.0",
+    "tree-sitter-python==0.25.0",
+    "tree-sitter-rust==0.24.2",
+    "tree-sitter-typescript==0.23.2",
+]

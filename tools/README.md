@@ -15,6 +15,7 @@ Build and dev tooling. Each package documents itself:
 | [ide/](ide/README.md) | `compile_commands.json` regeneration for clangd/IDEs: `bazel run //:refresh_ide` (or the fast `//:refresh_compile_commands`). |
 | [hermetic/](hermetic/README.md) | Tests run without network; `:network_off_test` is the canary that proves it. |
 | [coverage/](coverage/README.md) | Firmware line coverage from the host tests on the lines a PR changes, reported on every PR (no enforced percent). |
+| [mutation/](mutation/README.md) | Breaks the lines you changed, one at a time, and lists the breaks that no test noticed: `uv run --only-group mutation python tools/mutation/mutate.py`. |
 | [ubsan/](ubsan/README.md) | `--config=ubsan`: host tests with undefined behavior trapping, plus the canary that proves it's on. |
 | [asan/](asan/README.md) | `--config=asan`: host tests under AddressSanitizer, with its canary. |
 | [ci/](ci/README.md) | Scripts CI runs: which jobs a change runs (`changes.py`) and the failed-test summary. |

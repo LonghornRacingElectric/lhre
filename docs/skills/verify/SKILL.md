@@ -59,9 +59,19 @@ Run the narrowest target that covers your change. Read its output.
 4. Restore the change. The test must pass.
 
 If the test passes without the change, the test does not pin the change.
-Fix the test. For new logic, one break is not enough. Break each limit,
-branch and output that you added, one at a time, and put the breaks and the
-test that caught each one in the PR.
+Fix the test. For new logic, one break is not enough. This command breaks
+each line that you changed, one at a time, and lists the breaks that no test
+noticed:
+
+```bash
+uv run --only-group mutation python tools/mutation/mutate.py
+```
+
+Add a test for each limit, sign and output in the list. Ignore a break that
+changes nothing a person or the car can see
+([how to read it](../../../tools/mutation/README.md#read-the-report)). CI
+puts the same list on the PR's `Changed-line breaks` run. Put the breaks that
+you tried and what caught them in the PR.
 [#626](https://github.com/LonghornRacingElectric/lhre/pull/626) is an example.
 
 Break what the code can hide:

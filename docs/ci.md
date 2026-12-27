@@ -26,6 +26,7 @@ The other workflows do not gate a merge:
 | `repin-crates.yml` | Commits the matching `MODULE.bazel.lock` to a Dependabot PR that updates the BEVO crates ([how](../apps/BEVO/README.md)). |
 | `autonomy-image.yml` | Builds the image that the autonomy jobs run in. |
 | `phone-estop-screens.yml` | Runs the screen tests of the iPhone e-stop app in the simulator, when a PR changes the app. A red run can be a slow Mac, so [look at the failed test](../tools/ci/README.md#the-phone-e-stop-app-job). |
+| `changed-line-breaks.yml` | Breaks the lines that a PR changes and lists on its summary page the breaks that no test noticed ([how](../tools/mutation/README.md)). |
 | `codeql.yml` | Runs CodeQL code scanning on every PR in two jobs, `CodeQL scan` and `CodeQL scan (C/C++)`. Its alerts show in the `CodeQL` check. C/C++ needs its own job, because `build-mode: none` takes one language for each job. |
 
 ### Read a failure
