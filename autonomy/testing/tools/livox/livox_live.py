@@ -159,7 +159,7 @@ def main():
                 _, kv, _ = L.get([0x8006, 0x8007])
                 state = WORK.get(kv[0x8006][0], kv[0x8006][0])
                 temp = struct.unpack("<i", kv[0x8007])[0] / 100
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - the state line shows it
                 state = f"poll failed: {e}"
             t_poll = time.time() + 5.0
 

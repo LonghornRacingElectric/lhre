@@ -5,11 +5,11 @@
 #
 # The rules are the ones that catch real bugs and unsafe habits, not style:
 # formatting is left alone. autonomy/ is linted by ament_lint in its colcon
-# tests (ADR-009), and simulation/bobsim is BobDyn's code, so both are out.
+# tests (ADR-009), so autonomy/ruff.toml adds only what ament_lint cannot see.
+# simulation/bobsim is BobDyn's code, so it is out.
 
 target-version = "py312"
 extend-exclude = [
-    "autonomy",
     "simulation/bobsim",
     # A body fragment that gen_orion pastes into a generated module; its
     # names are defined by the template around it.
