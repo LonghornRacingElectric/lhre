@@ -10,7 +10,7 @@ find_package(pybind11 REQUIRED)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/lhr_cpp-extras.cmake)
 
 # The harnesses and the component starter (lhr_cpp.parity, lhr_cpp.timing,
-# lhr_cpp.component).
+# lhr_cpp.component) and the topic test for Python nodes (lhr_cpp.topic_test).
 ament_python_install_package(${PROJECT_NAME})
 # Not lhr_add_binding: that one is for a core, and this module loads shells.
 pybind11_add_module(lhr_cpp_component MODULE NO_EXTRAS src/component.cpp)
