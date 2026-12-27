@@ -7,7 +7,8 @@ import Testing
 /// signatures. The times that it prints come from the phone's log.
 @Suite(.enabled(if: python != nil, "Set ESTOP_PYTHON to run this"), .serialized)
 struct EndToEndTests {
-    static let maxAgeMs = 500
+    // GitHub's Mac can stand still for more than 0.5 s, which ends a link with a short limit.
+    static let maxAgeMs = 1500
     let bench: Bench
     let link: PhoneLink
 
@@ -123,7 +124,7 @@ struct EndToEndTests {
 
     @Test func aLostLinkStopsTheCarAndNeedsANewArm() throws {
         try arm()
-        try bench.control("mute 1.5")
+        try bench.control("mute 3")
         let start = link.now
         try wait("no link") { link.screen().title == "No link" }
         let noLink = link.now - start
