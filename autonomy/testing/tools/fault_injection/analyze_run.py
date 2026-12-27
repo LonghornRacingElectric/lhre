@@ -428,7 +428,7 @@ def main():
         settings = overrides(launch_args, settings)
         row = score(read(args.bag), args.case, args.fence, launch_args=launch_args,
                     course=load_course(args.track, args.seed, launch_args))
-    except Exception as e:  # a bad bag still gets a row, so it is not lost
+    except Exception as e:  # noqa: BLE001 - a bad bag still gets a row, so it is not lost
         print(f'analyze_run: {args.bag}: {e}', file=sys.stderr)
         row, status = {'case': args.case, 'result': 'error'}, 1
     reason = next((word.split('=', 1)[1] for word in end.split()

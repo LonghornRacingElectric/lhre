@@ -1,3 +1,4 @@
 #!/bin/sh
 # The forced SSH command cannot select executable paths, arguments or environment.
+set -e
 exec /usr/bin/python3 -I /opt/lhr-runner/runner.py rpc

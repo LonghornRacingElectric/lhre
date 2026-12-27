@@ -32,6 +32,7 @@ esac
 """
 # The fake lint fails while a file named BAD exists.
 FAKE_LINT = '[ ! -e BAD ] || { echo "BAD is switched off"; exit 1; }\n'
+FAKE_SHELL_LINT = '[ ! -e BAD_SHELL ] || { echo "BAD_SHELL hides a failure"; exit 1; }\n'
 FAKE_CHANGES = 'import os, sys\nsys.stdin.read()\nprint(os.environ.get("FAKE_AREAS", "bazel=true"))\n'
 
 
@@ -65,6 +66,7 @@ class CheckTest(unittest.TestCase):
         self.bin_dir = bin_dir
         write(self.root / "changed", "")
         write(self.root / "tools/lint/no_switched_off_tests.sh", FAKE_LINT)
+        write(self.root / "tools/lint/shell_stops_on_failure.sh", FAKE_SHELL_LINT)
         write(self.root / "tools/skills/sync.py", "")
         write(self.root / "tools/docs_check/docs_check.py", "")
         write(self.root / "tools/ci/changes.py", FAKE_CHANGES)
@@ -274,6 +276,23 @@ class CheckTest(unittest.TestCase):
         result = self.check(FAKE_ORIGIN="1", FAKE_AREAS="autonomy=true")
         self.assertIn("1 check(s) did not run", result.stdout)
         self.assertNotIn("All checks passed.", result.stdout)
+
+    def test_a_script_that_hides_a_failure_fails_the_check(self):
+        self.change(bad=False)
+        write(self.root / "BAD_SHELL", "")
+        result = self.check("--fast", FAKE_ORIGIN="1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("BAD_SHELL hides a failure", result.stdout)
+
+    def test_a_ruff_config_change_lints_every_file(self):
+        self.add_uv()
+        write(self.root / "a.py", "")
+        for changed, whole_repo in (("a.py\n", False), ("ruff.toml\n", True), ("autonomy/ruff.toml\n", True)):
+            with self.subTest(changed):
+                self.calls.unlink(missing_ok=True)
+                write(self.root / "changed", changed)
+                self.check("--fast", FAKE_ORIGIN="1")
+                self.assertEqual("uv run --group lint ruff check\n" in self.calls_text(), whole_repo)
 
     def test_a_pass_resets_the_tries(self):
         self.change(bad=True)

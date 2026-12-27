@@ -172,7 +172,7 @@ class FmiSession:
         except Exception as error:
             try:
                 self.close()
-            except Exception as cleanup:
+            except Exception as cleanup:  # noqa: BLE001 - raised with the first error
                 raise RuntimeError(f'FMU failed at {self.time:.6f} s: {error}; '
                                    f'cleanup also failed: {cleanup}') from error
             raise RuntimeError(f'FMU integration failed at {self.time:.6f} s: {error}') from error

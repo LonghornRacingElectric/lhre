@@ -225,6 +225,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tools/lint/no_switched_off_tests.sh
 
+      # A script that continues past a failed command can still exit 0.
+      - name: Shell scripts stop on a failure
+        if: ${{ !cancelled() }}
+        run: bash tools/lint/shell_stops_on_failure.sh
+
       - name: Skill stubs
         if: ${{ !cancelled() }}
         run: python3 tools/skills/sync.py --check
