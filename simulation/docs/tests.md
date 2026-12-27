@@ -71,6 +71,11 @@ took about 7 s on the host. We did not time them in the container.
 - `test_anti_paths.py`: `tools/anti_paths.py` against the oracle. A changed
   brake reaction alone does not change inboard-drive anti-squat. A negated
   sign fails.
+- `test_front_ackermann_physics.py`: the math of the front Ackermann study
+  against hand calculations. A trimmed car obeys Newton's law, the wheel
+  loads balance, and a lap on a circle takes the time that the grip gives.
+  The other studies have no such test. Copy it when a study gets its own
+  physics code.
 - `test_parallel.py`: `STUDY_WORKERS` and the CPU count set the worker
   count, and `map_cases` keeps the case order, serial or in a pool.
 - `beamng/tests/`: the BeamNG model of Orion. The generator keeps the mass,
