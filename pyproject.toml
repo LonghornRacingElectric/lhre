@@ -18,18 +18,18 @@ dependencies = [
 # compiled from [project.dependencies] only), used via `uv run --group docs`.
 [dependency-groups]
 docs = [
-    "mkdocs-material>=9.6",
-    "mkdocs-simple-plugin>=3.2",
+    "mkdocs-material>=9.8.3",
+    "mkdocs-simple-plugin>=4.0.2",
 ]
 # Linters CI runs on every PR (`uv run --group lint ...`, see
 # tools/lint/README.md). Exact pins: a linter upgrade can add findings, so it
 # lands on purpose, with its fixes, never by drift.
 lint = [
-    "ruff==0.17.4",
-    "actionlint-py==1.7.8.24",
-    "shellcheck-py==0.11.0.1",
+    "ruff==0.17.8",
+    "actionlint-py==1.7.12.25",
+    "shellcheck-py==0.12.0.1",
 ]
 # Coverage of changed lines in CI (tools/coverage/README.md).
 coverage = [
-    "diff-cover==11.0.1",
+    "diff-cover==11.0.5",
 ]
