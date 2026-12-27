@@ -279,10 +279,10 @@ ruleset settings and who can queue a PR.
   120 minutes, GitHub removes the PR from the queue. The queue builds the
   PRs behind it again without it.
 - **Leave the queue.** Click **Remove from queue** on the PR.
-- **Bypass.** An unapproved PR cannot enter the queue, even with a
-  bypass. An admin can merge it with
+- **Bypass.** An admin can merge with
   `gh pr merge <number> --squash --admin`. That skips the queue and its
-  CI run.
+  CI run. [CONTRIBUTING.md](../../CONTRIBUTING.md) says who can queue a PR
+  with no approval.
 
 Ultron's verdict does not gate the queue yet. ADR-037 says how to add it.
 Do not add an Ultron check to the ruleset's required checks: it does not

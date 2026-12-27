@@ -26,7 +26,7 @@ if [[ -f "$BEVO_CORE_ROOT/override.json" ]]; then
   exit 1
 fi
 for iface in "$CAND_CAN_INTERFACE_0" "$CAND_CAN_INTERFACE_1"; do
-  ip -details link show "$iface" | grep -qw vcan || {
+  grep -qw vcan < <(ip -details link show "$iface") || {
     echo "Create and bring up virtual CAN interface $iface first (see the demo runbook)." >&2
     exit 1
   }

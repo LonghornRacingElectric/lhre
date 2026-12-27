@@ -244,8 +244,12 @@ class Watch:
         self.vehicle = None
         self.shutdown_closed = self.node.create_publisher(Bool, '/lhr/vehicle/shutdown_closed', 10)
         self.brake_applied = self.node.create_publisher(Bool, '/lhr/vehicle/brake_applied', 10)
-        # The crew closes the shutdown circuit 1 s after the stack shows its state.
-        self.circuit_closed, self.crew = False, 1.0
+        # The crew closes the shutdown circuit when no node came up for this time. The car cannot
+        # arm before that. Nodes that start together can miss each other, and Fast DDS looks for
+        # them again after 3 s. A node that then finds a reader can stop sending for a moment
+        # (lhr_vehicle/README.md, "DDS profile"), and safety_node stops an armed car for that.
+        self.circuit_closed, self.crew = False, 4.0
+        self.nodes, self.last_node = set(), 0.0
 
     @staticmethod
     def note(log, value):
@@ -274,9 +278,12 @@ class Watch:
 
     def report(self):
         """Send what the car measures. The motor is where the command wants it."""
-        if self.crew is not None and self.states and (
-                time.monotonic() > self.states[0][0] + self.crew):
-            self.circuit_closed, self.crew = True, None
+        if self.crew is not None and self.states:
+            nodes = set(self.node.get_node_names())
+            if nodes != self.nodes:
+                self.nodes, self.last_node = nodes, time.monotonic()
+            elif time.monotonic() > self.last_node + self.crew:
+                self.circuit_closed, self.crew = True, None
         self.measured.publish(JointState(name=['steering'], position=[self.steering]))
         self.shutdown_closed.publish(Bool(data=self.circuit_closed))
         stack_brakes = self.state() == 'EMERGENCY' or bool(self.brakes and self.brakes[-1][1])
@@ -449,8 +456,8 @@ def test_two_missions_one_after_the_other_with_one_launch(watch):
         return sum(start < at < end for at, _ in log)
 
     watch.fake_car('oval')
-    # The sensors are good before the crew selects.
-    watch.wait(lambda: watch.faults and watch.faults[-1][1] == 'PATH_STALE', 60)
+    # The car can arm and the sensors are good before the crew selects.
+    watch.wait(lambda: watch.circuit_closed and watch.faults[-1][1] == 'PATH_STALE', 60)
     start, end = run('autocross', 90)
     # 5 Hz of one track_builder. The other one and skidpad_planner send nothing.
     assert 4 < count(watch.paths, start, end) / (end - start) < 6
