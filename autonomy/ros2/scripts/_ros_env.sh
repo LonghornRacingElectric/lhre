@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Shared ROS 2 environment setup — auto-detects installed distro.
 # Source this from other scripts: source "$(dirname "$0")/_ros_env.sh"
+# no set -e: other scripts source this file and set their own options.
 
 _DISTRO="jazzy"
 

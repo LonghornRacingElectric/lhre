@@ -104,6 +104,13 @@ class DocsCheckTest(unittest.TestCase):
             [],
         )
 
+    def test_nested_gitignore_entry_does_not_hide_a_top_level_folder(self):
+        self.write("app/.gitignore", "docs/\nout/\n")
+        self.assertEqual(
+            self.problems("See `docs/gone.md` and `out/run.csv`."),
+            [(1, "`docs/gone.md`: no such file or folder")],
+        )
+
     def test_placeholders_and_patterns_are_skipped(self):
         text = "`studies/<name>/run.py` `out/*/x.yml` `a/{b,c}.py` `$HOME/x.py` `KEY=a/b.py`"
         self.assertEqual(self.problems(text), [])

@@ -130,6 +130,18 @@ class UnwrapTest(unittest.TestCase):
         u = self.check(t, th, logged)
         self.assertTrue(all(u.status[i] == "glitch" for i in bad), u.status[bad])
 
+    def test_a_glitch_with_one_candidate_does_not_read_as_zero(self):
+        # Samples can have one or two candidates. Here 0 deg is the true angle, and the glitch at 60 deg has
+        # one candidate only. The path must leave the glitch out, not give it a second candidate at 0 deg.
+        theta = np.r_[np.linspace(100, 0, 100), np.zeros(100)]
+        logged = st.logged_from_theta(theta)
+        logged[150] = 60.0
+        u = st.unwrap(np.arange(200) * 0.05, logged, window_lo=-180.0)
+        self.assertEqual(u.status[150], "glitch")
+        self.assertTrue(np.isnan(u.theta[150]))
+        good = np.arange(200) != 150
+        np.testing.assert_allclose(u.theta[good], theta[good], atol=0.01)
+
     def test_long_parked_clamp_is_reported_unsure(self):
         # 60 s of clamp code while parked, and the column moved 95 deg meanwhile.
         th = np.r_[np.full(40, 245.0), np.full(1200, 245.0), np.full(40, 150.0)]
