@@ -46,7 +46,7 @@ is never taken, and a call or an assignment that is gone.
 | ---- | -------------- |
 | C++, Rust, Go and Python in Bazel | Each Bazel test that depends on the file |
 | BEVO dash, telemetry viewer, Grafana Kafka plugin | The vitest or jest tests that import the file. Run `npm ci` in the folder first. |
-| `apps/job_runner/` | Its `node --test` files |
+| `apps/job_runner/`, logsync | All their tests |
 | `simulation/` | The tests that name the module, in the simulation image. Run `make -C simulation init` first. |
 | `autonomy/ros2/src/` | The tests of the same package, without the lint tests. Run `colcon build` and source `install/setup.bash` first. |
 

@@ -132,24 +132,25 @@ class Npm:
         return run([npx, *self.command, relative], self.root / self.folder, 180)
 
 
-class Node:
-    """The node --test files next to the module."""
+class Command:
+    """All tests of a small project that has one test command."""
 
-    name = "node --test"
-
-    def __init__(self, root):
+    def __init__(self, root, folder, suffixes, command):
         self.root = root
+        self.name = self.folder = folder
+        self.suffixes = suffixes
+        self.command = command
 
     def owns(self, path):
-        return path.startswith("apps/job_runner/") and path.endswith((".js", ".mjs"))
+        return path.startswith(self.folder + "/") and path.endswith(self.suffixes)
 
     def tests(self, path):
-        return sorted(str(t) for t in (self.root / "apps/job_runner").glob("*.test.mjs"))
+        return [" ".join(self.command)]
 
     def check(self, path, tests):
-        code, output = run(["node", "--test", *tests], self.root, 120)
-        failed = re.search(r"^\s*not ok \d+ - (.*)|^\s*✖ (.*?) \(", output, re.M)
-        return (MISSED, "") if code == 0 else (CAUGHT, (failed[1] or failed[2]) if failed else "a test")
+        code, output = run(self.command, self.root / self.folder, 300)
+        failed = re.search(r"^\s*not ok \d+ - (.*)|^\s*✖ (.*?) \(|^(?:FAIL|ERROR): (\S+)", output, re.M)
+        return (MISSED, "") if code == 0 else (CAUGHT, next(filter(None, failed.groups())) if failed else "a test")
 
 
 def pytest_result(code, output):
@@ -252,7 +253,11 @@ def runners(root):
         Npm(root, "apps/BEVO/dashd/frontend", vitest, in_vitest),
         Npm(root, telemetry, vitest, in_vitest),
         Npm(root, kafka, jest, in_jest),
-        Node(root),
+        Command(root, "apps/job_runner", (".js", ".mjs"), ["node", "--test"]),
+        Command(root, "apps/telemetry/stack/logsync", (".py",), [
+            "uv", "run", "--no-project", "--python", "3.11", "--with-requirements", "requirements.txt",
+            "python", "-m", "unittest", "logsync_test",
+        ]),
         Simulation(root),
         Ros(root),
         Bazel(root),

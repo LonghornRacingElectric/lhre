@@ -317,6 +317,19 @@ class BazelTest(unittest.TestCase):
             bazel.tests("a.py")
 
 
+class CommandTest(unittest.TestCase):
+    def test_it_names_the_test_that_failed(self):
+        project = mutate.Command(pathlib.Path("."), "a", (".js",), ["node", "--test"])
+        for output, name in {
+            "FAIL: test_b (a.A.test_b)": "test_b",
+            "  \u2716 stops the car (3.1ms)": "stops the car",
+            "not ok 2 - stops the car": "stops the car",
+            "killed": "a test",
+        }.items():
+            with mock.patch.object(mutate, "run", return_value=(1, output)):
+                self.assertEqual(project.check("a/b.js", []), (mutate.CAUGHT, name))
+
+
 class PytestTest(unittest.TestCase):
     def test_exit_codes(self):
         self.assertEqual(mutate.pytest_result(0, "1 passed")[0], mutate.MISSED)
@@ -334,7 +347,9 @@ class RunnerTest(Repo):
             "boards/VCU/App/app/control_loop.cpp": "Bazel",
             "apps/BEVO/dashd/main.rs": "Bazel",
             "apps/BEVO/dashd/frontend/src/App.tsx": "apps/BEVO/dashd/frontend",
-            "apps/job_runner/server.mjs": "node --test",
+            "apps/job_runner/server.mjs": "apps/job_runner",
+            "apps/job_runner/runner.py": "Bazel",
+            "apps/telemetry/stack/logsync/app/main.py": "apps/telemetry/stack/logsync",
             "simulation/tools/check_vehicle.py": "simulation",
             "autonomy/ros2/src/lhr_control/src/control.cpp": "autonomy",
             "autonomy/website/build.py": None,
