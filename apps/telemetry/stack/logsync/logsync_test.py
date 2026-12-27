@@ -82,7 +82,7 @@ class Car:
         if on:
             (self.home / flag).touch()
         else:
-            (self.home / flag).unlink()
+            (self.home / flag).unlink(missing_ok=True)
 
     def transfers(self):
         """How many times rsync reached the car."""
@@ -291,9 +291,11 @@ class TransferTest(Server):
         self.assertEqual(self.call(f"/jobs/{job_id}/pause", "POST")[0], 200)
         self.wait(job_id, "paused", lambda job: job["state"] == "paused")
         self.car.switch("offline")
+        self.addCleanup(self.car.switch, "offline", False)
         self.assertEqual(self.call(f"/jobs/{job_id}/resume", "POST")[0], 200)
         # More failures than LOGSYNC_RSYNC_MAX_RETRIES, and the job still waits.
-        job = self.wait(job_id, "at 7 attempts", lambda job: job["attempts"] >= 7)
+        # Each new attempt clears the error until it fails too.
+        job = self.wait(job_id, "at 7 attempts", lambda job: job["attempts"] >= 7 and job["error"])
         self.assertEqual(job["state"], "running")
         self.assertIn("car unreachable", job["error"])
         self.car.switch("offline", False)
