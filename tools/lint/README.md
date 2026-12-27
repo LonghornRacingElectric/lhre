@@ -22,6 +22,20 @@ integration suites); a reviewer reads those.
 A test that can't pass gets fixed or deleted in its own commit, with the
 reason in the PR ([docs/testing.md](../../docs/testing.md)).
 
+CI also fails on a shell script that can hide a failure. The `Lint` job runs
+[`shell_stops_on_failure.sh`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/lint/shell_stops_on_failure.sh),
+which also runs in `check.sh`. Without `set -e`, a failed `cp` does not stop
+the script, and the script can still exit 0. Each file with a shell shebang,
+`autonomy/` included, needs one of these:
+
+- `set -euo pipefail` at the top. `set -e` is the part that the check needs.
+- `# no set -e: <why>`, when the script handles each failure itself or your
+  shell sources it.
+
+A script with `command | tee` also needs `pipefail`. The check skips the dated
+campaigns in `autonomy/testing/` and the vendored Grafana plugin. It cannot
+see `|| true`, or a loop over a glob that matches nothing.
+
 Linters for code Bazel doesn't compile, run straight from their own CLIs.
 C/C++ formatting lives in [tools/format](../format/README.md), and
 `autonomy/` is linted by `ament_lint` in its colcon tests
@@ -39,6 +53,11 @@ imports, mutable default arguments, loop-variable closures, `except
 Exception` that swallows everything, `subprocess.run` without `check=`,
 requests without a timeout, `shell=True`, `eval`/`exec`, unsafe YAML and
 pickle, blocking calls in async code. Formatting is left alone.
+
+`autonomy/` has its own
+[`ruff.toml`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ruff.toml),
+with only the rules for hidden failures: a swallowed `except Exception` and a
+`subprocess.run` without `check=`. `ament_lint` does the rest.
 
 ## Shell: shellcheck
 

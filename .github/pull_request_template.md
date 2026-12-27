@@ -6,7 +6,8 @@ here, not in the title. Use `Part of #<issue>` for partial work. -->
 ## How it's tested
 
 <!-- The test(s) that pin this change and fail without it, or why none can
-(docs, config). "CI is green" is not an answer. -->
+(docs, config). Name what you broke on purpose and the test that caught it.
+"CI is green" is not an answer. -->
 
 ## Checklist
 
