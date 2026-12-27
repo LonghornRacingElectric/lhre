@@ -8,10 +8,16 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("shell_stops_on_failure.sh").resolve()
-FAKE_GIT = """#!/bin/sh
+FAKE_GIT = r"""#!/bin/sh
 case "$*" in
   "rev-parse --show-toplevel") pwd ;;
-  *ls-files*) find . -type f | sed 's|^[.]/||' ;;
+  *ls-files*)
+    # Like git: new-* files are untracked, and a non-ASCII name is quoted by default.
+    find . -type f | sed 's|^[.]/||' | while IFS= read -r f; do
+      case "$f" in new-*) case "$*" in *--others*) ;; *) continue ;; esac ;; esac
+      case "$f" in *é*) case "$*" in *core.quotePath=false*) ;; *) f='"quoted"' ;; esac ;; esac
+      printf '%s\n' "$f"
+    done ;;
   *) exit 99 ;;
 esac
 """
@@ -25,7 +31,7 @@ class ShellStopsOnFailureTest(unittest.TestCase):
         self.root.mkdir()
         git = Path(tmp.name) / "bin/git"
         git.parent.mkdir()
-        git.write_text(FAKE_GIT)
+        git.write_text(FAKE_GIT, encoding="utf-8")
         git.chmod(0o755)
         self.env = {**os.environ, "PATH": f"{git.parent}:/usr/bin:/bin"}
 
@@ -40,13 +46,21 @@ class ShellStopsOnFailureTest(unittest.TestCase):
         return done.returncode, done.stderr
 
     def test_script_that_ignores_a_failed_copy_fails(self):
-        for shebang in ("#!/usr/bin/env bash", "#!/bin/sh"):
+        for shebang in ("#!/usr/bin/env bash", "#!/bin/sh", "#!/bin/dash", "#!/usr/bin/env zsh"):
             code, err = self.lint(f"{shebang}\nset -u\ncp missing out/\necho copied\n")
             self.assertEqual(code, 1)
             self.assertIn("file=tool.sh::Add 'set -euo pipefail'", err)
 
     def test_script_with_no_extension_is_checked(self):
         self.assertEqual(self.lint("#!/bin/sh\ncp a b\n", "deploy/bridge")[0], 1)
+
+    def test_untracked_script_is_checked(self):
+        self.lint("#!/bin/sh\nset -e\n", "good.sh")
+        self.assertEqual(self.lint("#!/bin/sh\ncp a b\n", "new-tool.sh")[0], 1)
+
+    def test_script_with_a_non_ascii_name_is_checked(self):
+        self.lint("#!/bin/sh\nset -e\n", "good.sh")
+        self.assertEqual(self.lint("#!/bin/sh\ncp a b\n", "é.sh")[0], 1)
 
     def test_each_way_to_set_errexit_passes(self):
         for line in ("set -e", "set -euo pipefail", "set -u -e", "set -o errexit"):

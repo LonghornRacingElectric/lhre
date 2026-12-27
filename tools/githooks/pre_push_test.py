@@ -105,27 +105,47 @@ class PrePushTest(unittest.TestCase):
 
 
 class InstallTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR"))
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.hooks = self.tmp / "hooks"
+        git = self.tmp / "git"
+        git.write_text(
+            '#!/bin/sh\ncase "$*" in\n'
+            f'  "rev-parse --show-toplevel") echo "{self.tmp}" ;;\n'
+            f'  "rev-parse --git-path hooks") echo "{self.hooks}" ;;\n'
+            '  "config --local core.hooksPath tools/githooks") exit "$FAKE_WRITE" ;;\n'
+            "  *) exit 1 ;;\nesac\n"
+        )
+        git.chmod(0o755)
+
+    def install(self, write_code=0):
+        """The exit code, and whether the script says that it installed the hooks."""
+        done = subprocess.run(
+            [shutil.which("bash"), str(INSTALL)],
+            env={"PATH": f"{self.tmp}:/usr/bin:/bin", "FAKE_WRITE": str(write_code)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return done.returncode, "Git hooks installed" in done.stdout
+
+    def test_a_clone_with_no_hooks_folder_gets_the_hooks(self):
+        self.assertEqual(self.install(), (0, True))
+
     def test_a_config_that_git_cannot_write_is_not_reported_as_installed(self):
-        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as tmp:
-            git = Path(tmp) / "git"
-            git.write_text(
-                '#!/bin/sh\ncase "$*" in\n'
-                f'  "rev-parse --show-toplevel") echo "{tmp}" ;;\n'
-                f'  "rev-parse --git-path hooks") echo "{tmp}/hooks" ;;\n'
-                '  "config --local core.hooksPath tools/githooks") exit "$FAKE_WRITE" ;;\n'
-                "  *) exit 1 ;;\nesac\n"
-            )
-            git.chmod(0o755)
-            for write_code, said in ((0, True), (4, False)):
-                done = subprocess.run(
-                    [shutil.which("bash"), str(INSTALL)],
-                    env={"PATH": f"{tmp}:/usr/bin:/bin", "FAKE_WRITE": str(write_code)},
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                self.assertEqual(done.returncode, write_code, done.stderr)
-                self.assertEqual("Git hooks installed" in done.stdout, said)
+        self.assertEqual(self.install(write_code=4), (4, False))
+
+    def test_a_fresh_clone_has_only_sample_hooks_and_gets_the_hooks(self):
+        self.hooks.mkdir()
+        (self.hooks / "pre-commit.sample").write_text("")
+        self.assertEqual(self.install(), (0, True))
+
+    def test_a_hook_of_your_own_is_not_replaced(self):
+        self.hooks.mkdir()
+        (self.hooks / "pre-commit").write_text("")
+        self.assertEqual(self.install(), (0, False))
 
 
 if __name__ == "__main__":
