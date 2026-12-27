@@ -80,7 +80,7 @@ Start from a good example, because people and agents copy what is near:
 
 | To write | Read first |
 | -------- | ---------- |
-| A test | [`rate_gate_test.cpp`](https://github.com/LonghornRacingElectric/lhre/blob/main/drivers/longhorn/test/rate_gate_test.cpp): one behavior in each test, and the edges |
+| A test | The [write-tests](docs/skills/write-tests/SKILL.md) skill, which has a good test for each kind of code |
 | A C++ autonomy node | [lhr_cpp_example](autonomy/ros2/src/lhr_cpp_example/README.md) |
 | A study | [study_template](https://github.com/LonghornRacingElectric/lhre/blob/main/simulation/tools/study_template/run.py) |
 | A README | [drivers/lhal/README.md](drivers/lhal/README.md) |
@@ -145,6 +145,7 @@ A skill is a `SKILL.md` that tells an agent how to do one task. Agents find
 skills by their descriptions in `.claude/skills/` and `.agents/skills/`.
 
 - The repo-wide skills are [verify](docs/skills/verify/SKILL.md),
+  [write-tests](docs/skills/write-tests/SKILL.md),
   [simple-technical-english](docs/skills/simple-technical-english/SKILL.md)
   and [orchestrate-subagents](docs/skills/orchestrate-subagents/SKILL.md),
   for work that splits into parallel parts.

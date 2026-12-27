@@ -18,6 +18,7 @@ a Bazel package tree
 | Change a vehicle parameter | [edit-vehicle](docs/skills/edit-vehicle/SKILL.md) |
 | Move the BobSim pin | [bump-bobsim](docs/skills/bump-bobsim/SKILL.md) |
 | Use, patch or question BobSim from lhre code | [bobsim-boundary](docs/skills/bobsim-boundary/SKILL.md) |
+| Write or fix a test | [write-tests](../docs/skills/write-tests/SKILL.md) |
 | Plan and run study work as a team of subagents | [orchestrate-subagents](../docs/skills/orchestrate-subagents/SKILL.md) |
 
 When you start an agent, name its skills in its brief. The skills in
