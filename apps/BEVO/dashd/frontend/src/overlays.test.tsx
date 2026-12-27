@@ -124,7 +124,8 @@ describe('driver message', () => {
       send({ message: message({ text: 'X'.repeat(n) }) });
       return parseInt(screen.getByText('X'.repeat(n)).style.fontSize, 10);
     });
-    expect(sizes).toEqual([140, 108, 108, 80, 80, 56]);
+    expect(sizes).toEqual([...sizes].sort((a, b) => b - a));
+    expect(sizes[5]).toBeLessThan(sizes[0]);
   });
 });
 

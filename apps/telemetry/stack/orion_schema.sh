@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# no set -e: callers source this file, and each step returns 1 on a failure.
 
 prepare_orion_schema() {
     local repo_root="$1" compose_command="$2"

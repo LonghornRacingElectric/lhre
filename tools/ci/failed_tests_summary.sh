@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prints Markdown for the job summary: each failed Bazel test with the tail of
 # its log, so a failure is readable without the full build output.
+# no set -e: a grep with no match is a normal result here.
 set -uo pipefail
 
 log=$1

@@ -511,7 +511,7 @@ def score(run_dir, run_id):
                 world = world_file(metrics, campaign)
                 if world:
                     row.update(after_finish(topics, row['truth_finish_s'], world))
-        except Exception as error:  # an unreadable bag fails the run, it never crashes the score
+        except Exception as error:  # noqa: BLE001 - an unreadable bag fails the run, it never crashes the score
             row['invalid_reason'] = f'bag: {error}'
     plant = launch_value(run_dir, 'plant', 'gazebo')
     row.update(pose_lag(topics.get(POSE_LAG_TOPIC), os.path.join(run_dir, 'launch.log'), plant))
