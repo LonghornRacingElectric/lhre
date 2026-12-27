@@ -942,10 +942,17 @@ jobs:
       - name: Install
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Run the jest tests
-        env:
-          CI: "true"
-        run: npm test -- --watchAll=false
+      - name: Run the tests
+        run: npm test
+
+      # The build also type-checks, which the tests do not.
+      - name: Build
+        run: npm run build
+
+      - name: Smoke test the production dash
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          npm run test:smoke
 
   # The viewer is an npm project outside Bazel, so it gets its own job, and
   # a change to the viewer alone runs only this one (and Docs for its .md).

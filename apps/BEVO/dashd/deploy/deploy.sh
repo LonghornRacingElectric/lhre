@@ -25,9 +25,11 @@ git pull --ff-only
 
 echo "[2/3] npm run build (frontend)"
 cd "$FRONTEND_DIR"
-if [[ ! -d node_modules ]]; then
-    echo "  node_modules missing — running 'npm install' first"
-    npm install
+# npm writes node_modules/.package-lock.json at each install, so a newer lock
+# means that the pull changed the packages. A missing file also counts as older.
+if [[ package-lock.json -nt node_modules/.package-lock.json ]]; then
+    echo "  packages missing or out of date, running 'npm ci' first"
+    npm ci
 fi
 npm run build
 
