@@ -107,9 +107,11 @@ job that wouldn't fit in free space.
 uv run --no-project --python 3.11 --with-requirements requirements.txt python -m unittest logsync_test
 ```
 
-This starts the server and calls it over HTTP. It needs no car, database or
-Docker. It does not test the transfer from the car. CI runs it in the
-`logsync` job.
+This starts the server and calls it over HTTP. It also runs the real `rsync`
+against a folder that acts as the car, with a stand-in for `ssh` that can drop
+the link. It needs `rsync`, but no car, database or Docker. It does not test
+the real SSH connection or the read of the car speed from the database. CI
+runs it in the `logsync` job.
 
 ## Networking note (host mode)
 
