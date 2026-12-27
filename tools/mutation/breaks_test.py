@@ -82,6 +82,10 @@ class NoBreakThatNoTestCouldCatch(unittest.TestCase):
         self.assert_none("a.cpp", "void f() { logger_.Info(\"x\", 1); RCLCPP_WARN(l, \"x\", 1); }\n")
         self.assert_none("a.ts", "function f() { console.log(1); }\n")
 
+    def test_a_name_that_ends_in_log_is_code(self):
+        self.assertEqual(broken_texts("a.py", "def f():\n    catalog.sync()\n"), ["def f():\n    pass\n"])
+        self.assert_none("a.py", "def f():\n    self.can_log.write(1)\n")
+
     def test_a_call_that_only_starts_like_a_log_is_code(self):
         self.assertEqual(broken_texts("a.py", "def f():\n    login(user)\n"), ["def f():\n    pass\n"])
 

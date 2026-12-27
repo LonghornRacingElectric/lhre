@@ -31,10 +31,12 @@ everything and notices nothing.
   score, and do not aim for a percent.
 - **"No test runs these changed files"** is the strongest finding.
 
-Exit code 0 means that the tests caught every break, or that the change has
-no code. Exit code 1 means that a break was missed or that no test runs a
-file. Exit code 2 means that the tool measured nothing. Tests that already
-fail are exit code 2, because they would "catch" each break.
+| Exit code | Meaning |
+| --------- | ------- |
+| 0 | The tests caught every break, or the change has no code. |
+| 1 | A break was missed, or no test runs a file. |
+| 2 | Nothing was missed, but at least one file was not measured. Tests that already fail are not measured, because they would "catch" each break. |
+| 3 | The tool crashed. |
 
 ## What it breaks and what it runs
 
@@ -52,11 +54,13 @@ is never taken, and a call or an assignment that is gone.
 
 One break takes 1 to 30 s, because the tests run again for each one. C++ is
 the slowest. So `check.sh` does not run this tool. `--max` and `--minutes`
-limit a run, and each line gets one break before any line gets two.
+limit a run, and each line gets one break before any line gets two. The
+first run of each file's tests, with no break, counts in `--minutes`.
 
 The tool writes each break into your working tree and puts the file back. If
 the tool is killed, its next run restores the file first. Do not edit the
-files while it runs.
+files while it runs. A ROS package with a break in it builds in
+`autonomy/ros2/build/mutation/`, so your own `install/` never holds one.
 
 It has run on Linux only. It uses no shell, so it should also work on macOS
 and on Windows, except for `simulation/` and `autonomy/`, which need Docker

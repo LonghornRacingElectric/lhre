@@ -16,6 +16,7 @@ import signal
 import subprocess
 import sys
 import time
+import traceback
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import breaks
@@ -30,24 +31,30 @@ _NOT_SHIPPED = re.compile(
 
 
 def run(command, cwd, timeout) -> tuple[int, str]:
-    """Runs a command. A timeout ends its whole process group."""
+    """Runs a command. A timeout or a Ctrl-C ends its whole process group."""
     process = subprocess.Popen(
         command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, errors="replace", start_new_session=os.name != "nt",
+        env={**os.environ, "NO_COLOR": "1"},  # The runners below read the output.
     )  # fmt: skip
     try:
         output, _ = process.communicate(timeout=timeout)
         return process.returncode, output
     except subprocess.TimeoutExpired:
-        if os.name == "nt":
-            process.kill()
-        else:
-            os.killpg(process.pid, signal.SIGKILL)
+        _kill(process)
         process.communicate()
         return 124, f"no answer after {timeout} s"
     except BaseException:
-        process.kill()
+        _kill(process)
         raise
+
+
+def _kill(process):
+    if os.name == "nt":
+        process.kill()
+    else:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
 
 
 class Bazel:
@@ -94,7 +101,7 @@ class Bazel:
         raise CannotMeasure(f"bazel test failed with exit code {code}:\n{output[-2000:]}")
 
     def _bazel(self, args):
-        return run(["bazel", *args], self.root, 1800)
+        return run(["bazel", *args], self.root, 900)
 
 
 class Npm:
@@ -219,11 +226,14 @@ class Ros:
             paths = os.pathsep.join([str(source), os.environ.get("PYTHONPATH", "")])
             command = ["env", f"PYTHONPATH={paths}", self._python(), "-m", "pytest", "-q", "-x"]
             return pytest_result(*run([*command, "-p", "no:cacheprovider", *tests], source, 900))
-        code, output = run(["colcon", "build", "--packages-select", package], workspace, 1800)
+        # The workspace's own install/ must never hold a node with a break in it.
+        select = ["--build-base", "build/mutation", "--install-base", "build/mutation/install",
+                  "--packages-select", package]  # fmt: skip
+        code, output = run(["colcon", "build", *select], workspace, 1800)
         if code:
             return INVALID, output[-2000:]
         code, output = run(
-            ["colcon", "test", "--packages-select", package, "--return-code-on-test-failure",
+            ["colcon", "test", *select, "--return-code-on-test-failure",
              "--event-handlers", "console_cohesion+", "--ctest-args", "-LE", "linter|clang_tidy"],
             workspace, 900,
         )  # fmt: skip
@@ -328,9 +338,14 @@ def broken(root, b, backup):
 def restore(root, backup):
     if backup.exists():
         path, _, source = backup.read_bytes().partition(b"\0")
-        (root / path.decode()).write_bytes(source)
-        backup.unlink()
+        file = root / path.decode()
         print(f"The last run stopped in a break. Restored {path.decode()}.", file=sys.stderr)
+        if file.is_file():
+            replaced = backup.with_name("mutation-replaced")
+            replaced.write_bytes(file.read_bytes())
+            print(f"If you edited it since, your edit is in {replaced}.", file=sys.stderr)
+        file.write_bytes(source)
+        backup.unlink()
 
 
 @dataclasses.dataclass
@@ -345,7 +360,7 @@ class Report:
     def exit_code(self):
         if self.missed or self.untested:
             return 1
-        return 0 if self.caught else 2
+        return 0 if self.caught and not self.not_measured else 2
 
     def text(self):
         tried = len(self.missed) + len(self.caught)
@@ -372,10 +387,16 @@ def measure(root, found, all_runners, limit, minutes, backup, say=lambda line: p
     for b in found:
         by_path[b.path].append(b)
     owner, tests = {}, {}
+    start = time.monotonic()
     for path in sorted(by_path):
         runner = next((r for r in all_runners if r.owns(path)), None)
         if runner is None:
             report.not_measured[path] = "this tool cannot run its tests."
+            continue
+        # The first run of each file's tests gets half of the time at most, so
+        # a change with many files still gets breaks.
+        if time.monotonic() - start > minutes * 30:
+            report.not_measured[path] = "no time left. Run the tool with this path."
             continue
         try:
             tests[path] = runner.tests(path)
@@ -391,10 +412,9 @@ def measure(root, found, all_runners, limit, minutes, backup, say=lambda line: p
             report.not_measured[path] = str(error)
     testable = [b for b in found if b.path in owner]
     picked = pick(testable, limit)
-    end = time.monotonic() + minutes * 60
     tried = 0
     for b in picked:
-        if time.monotonic() > end:
+        if time.monotonic() - start > minutes * 60:
             break
         with broken(root, b, backup):
             result, detail = owner[b.path].check(b.path, tests[b.path])
@@ -420,7 +440,9 @@ def main(argv=None):
     root = pathlib.Path(git("rev-parse", "--show-toplevel").strip())
     backup = pathlib.Path(git("rev-parse", "--absolute-git-dir").strip()) / "mutation-backup"
     # Ctrl-C and a cancelled CI job must also leave the file as it was.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda number, _: sys.exit(128 + number))
     restore(root, backup)
     atexit.register(restore, root, backup)
 
@@ -445,7 +467,7 @@ def main(argv=None):
         try:
             report = measure(root, found, runners(root), args.max, args.minutes, backup)
             text, code = report.text(), report.exit_code()
-            if code == 2:
+            if not report.caught and code == 2:
                 text = "No break was tried, so this says nothing about the tests.\n\n" + text
         except CannotMeasure as error:
             text, code = f"Could not measure. {error}", 2
@@ -460,4 +482,8 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except CannotMeasure as problem:
-        sys.exit(f"Could not measure. {problem}")
+        print(f"Could not measure. {problem}", file=sys.stderr)
+        sys.exit(2)
+    except Exception:  # noqa: BLE001 Python exits 1 for a crash, and 1 means a missed break.
+        traceback.print_exc()
+        sys.exit(3)

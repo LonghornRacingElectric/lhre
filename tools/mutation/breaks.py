@@ -58,7 +58,7 @@ _SKIPPED = {
 }  # fmt: skip
 _LOG = re.compile(
     r"(await )?(\w+(\.|::|->))*"
-    r"(print|println!|eprintln!|printf|RCLCPP_\w+|\w*log(ger)?_?|logging|console|get_logger\(\))"
+    r"(print|println!|eprintln!|printf|RCLCPP_\w+|(\w*_)?log_?|\w*logger_?|logging|console|get_logger\(\))"
     r"\s*(\(|\.|->)",
     re.IGNORECASE,
 )

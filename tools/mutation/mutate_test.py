@@ -4,6 +4,8 @@ import contextlib
 import io
 import os
 import pathlib
+import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -134,10 +136,39 @@ class ReportTest(Repo):
         self.assertIn("- limit.py:2: `<=` -> `<`", output)
         self.assertIn("- node.py: Build it first.", output)
 
+    def test_a_file_that_was_not_measured_is_not_a_good_result(self):
+        self.write("limit.py", LIMIT)
+        self.write("test_limit.py", STRONG_TEST)
+        self.write("node.py", LIMIT)
+        owns_limit = Script(self.root)
+        owns_limit.owns = lambda path: path == "limit.py"
+        code, output = self.mutate(runners=lambda root: [owns_limit])
+        self.assertEqual(code, 2)
+        self.assertIn("caught 2 of 2", output)
+        self.assertIn("- node.py", output)
+        self.assertNotIn("No break was tried", output)
+
     def test_no_time_is_not_a_good_result(self):
         self.write("limit.py", LIMIT)
         code, output = self.mutate("--minutes", "-1")
         self.assertEqual(code, 2)
+        self.assertIn("- limit.py: no time left", output)
+
+    def test_the_first_runs_leave_half_of_the_time_for_the_breaks(self):
+        now = [0.0]
+
+        class Slow(Script):
+            def check(self, path, tests):
+                now[0] += 40
+                return mutate.MISSED, ""
+
+        for name in ("a", "b", "c", "d"):
+            self.write(f"{name}.py", LIMIT)
+            self.write(f"test_{name}.py", "")
+        with mock.patch.object(mutate.time, "monotonic", lambda: now[0]):
+            _, output = self.mutate("--minutes", "2", runners=lambda root: [Slow(root)])
+        self.assertEqual(re.findall(r"- (\w)\.py: no time left", output), ["c", "d"])
+        self.assertIn("caught 0 of 2", output)
         self.assertIn("2 more breaks were not tried", output)
 
     def test_tests_that_already_fail_measure_nothing(self):
@@ -284,8 +315,13 @@ class RestoreTest(Repo):
         self.write("test_limit.py", STRONG_TEST)
         code, output = self.mutate()
         self.assertIn("Restored limit.py", output)
+        self.assertEqual(self.read(".git/mutation-replaced"), LIMIT.replace("<=", "<"))
         self.assertEqual(self.read("limit.py"), LIMIT)
         self.assertEqual(code, 0)
+
+
+def _is_zombie(pid):
+    return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
 
 
 class RunTest(unittest.TestCase):
@@ -295,6 +331,52 @@ class RunTest(unittest.TestCase):
         code, _ = mutate.run([sys.executable, "-c", child], ".", 1)
         self.assertEqual(code, 124)
         self.assertLess(time.monotonic() - start, 30)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no process groups")
+    def test_an_interrupt_stops_the_children_too(self):
+        with tempfile.TemporaryDirectory() as folder:
+            pid_file = pathlib.Path(folder, "pid")
+            grandchild = f"import os, time; open({str(pid_file)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+            child = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {grandchild!r}])"
+
+            def interrupt(process, timeout):
+                while not (pid_file.exists() and pid_file.read_text()):
+                    time.sleep(0.01)
+                raise KeyboardInterrupt
+
+            with mock.patch.object(subprocess.Popen, "communicate", interrupt), self.assertRaises(KeyboardInterrupt):
+                mutate.run([sys.executable, "-c", child], ".", 60)
+            pid = int(pid_file.read_text())
+            for _ in range(500):
+                if not pathlib.Path(f"/proc/{pid}/stat").exists() or _is_zombie(pid):
+                    return
+                time.sleep(0.01)
+            self.fail("the grandchild still runs")
+
+    def test_a_runner_prints_no_color(self):
+        _, output = mutate.run([sys.executable, "-c", "import os; print(os.environ['NO_COLOR'])"], ".", 30)
+        self.assertEqual(output.strip(), "1")
+
+
+class ExitCodeTest(Repo):
+    def script(self, *args, path=None):
+        command = [sys.executable, str(pathlib.Path(mutate.__file__)), *args]
+        environment = {**os.environ, "PATH": path or os.environ["PATH"]}
+        return subprocess.run(command, cwd=self.root, env=environment, capture_output=True, text=True, check=False)
+
+    def test_a_wrong_base_is_not_a_missed_break(self):
+        done = self.script("--base", "no-such-branch")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("Could not measure. git merge-base", done.stderr)
+
+    def test_a_crash_is_not_a_missed_break(self):
+        self.write("limit.py", LIMIT)
+        only_git = self.root / ".git" / "bin"
+        only_git.mkdir()
+        (only_git / "git").symlink_to(shutil.which("git"))
+        done = self.script("--base", "main", path=str(only_git))
+        self.assertEqual(done.returncode, 3)
+        self.assertIn("bazel", done.stderr)
 
 
 class BazelTest(unittest.TestCase):
@@ -410,8 +492,11 @@ class RunnerTest(Repo):
             ((0, ""), (0, "")): mutate.MISSED,
             ((0, ""), (1, "  3 - test_node (Failed)")): mutate.CAUGHT,
         }.items():
-            with mock.patch.object(mutate, "run", side_effect=results):
+            with mock.patch.object(mutate, "run", side_effect=results) as run:
                 self.assertEqual(ros.check(node, ros.tests(node))[0], expected)
+            for call in run.call_args_list:
+                command = " ".join(call[0][0])
+                self.assertIn("--build-base build/mutation --install-base build/mutation/install", command)
 
 
 if __name__ == "__main__":
