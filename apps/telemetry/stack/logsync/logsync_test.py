@@ -110,11 +110,17 @@ class Server(unittest.TestCase):
         (cls.store / LOG).write_text(CSV, encoding="utf-8")
         cls.car = Car(root)
 
+        (root / "archives").mkdir()
+        (root / "archives" / "april.zip").write_bytes(b"april")
+        (root / "private.key").write_bytes(b"key")
+        (root / "archives" / "link.zip").symlink_to(root / "private.key")
+
         port, closed = free_port(), free_port()
         env = {
             **os.environ,
             **cls.car.env(),
             "LOGSYNC_STAGING_DIR": str(root / "staging"),
+            "LOGSYNC_ARCHIVES_DIR": str(root / "archives"),
             "LOGSYNC_STATE_DB": str(root / "state" / "logsync.db"),
             "LOGSYNC_PG_DSN": f"postgresql://nobody@127.0.0.1:{closed}/none",
             "LOGSYNC_RSYNC_RETRY_BACKOFF_S": "0.2",
@@ -187,6 +193,14 @@ class ServerTest(Server):
 
     def test_file_outside_the_job_is_refused(self):
         self.assertEqual(self.call("/jobs/job1/files/other.csv")[0], 404)
+
+    def test_an_archive_downloads_and_a_file_outside_the_folder_does_not(self):
+        self.assertEqual(self.call("/archives/april.zip"), (200, b"april"))
+        for name in ("link.zip", "..%2Fprivate.key", "..", "none.zip"):
+            with self.subTest(name):
+                status, body = self.call(f"/archives/{name}")
+                self.assertEqual(status, 404)
+                self.assertNotIn(b"key", body)
 
     def test_archive_holds_the_files_of_the_job(self):
         status, body = self.call("/jobs/job1/archive")
