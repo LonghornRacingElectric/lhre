@@ -29,8 +29,9 @@ nothing here. Do not add `BUILD.bazel` files.
   their own workflow, which gates no merge. Look at a red run of it. When you add a fault to
   `lhr_safety`, add its sentence to `Screen.faults` in the app.
 - From the repo root, `tools/check/check.sh autonomy` runs the docs
-  checks and the switched-off test scan. The repo's ruff and shellcheck
-  skip `autonomy/`, and it does not run colcon, so `colcon test` (with
+  checks, the scans for switched-off tests and for shell scripts that hide a
+  failure, and ruff with the few rules in `autonomy/ruff.toml`. shellcheck
+  skips `autonomy/`, and `check.sh` does not run colcon, so `colcon test` (with
   `ament_lint`) stays the real check here. CI runs it
   ([tools/check](../tools/check/README.md)).
 - The autonomy jobs run in a prebuilt image with every `rosdep` dependency,

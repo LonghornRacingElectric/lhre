@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the checks that CI runs, for the files that changed since origin/main.
 # See tools/check/README.md. Works on Linux, macOS and Git Bash on Windows.
+# no set -e: every check runs, and the failures are listed at the end.
 set -u
 
 usage() {
@@ -218,7 +219,7 @@ ruff_quick() {
     [ -n "$f" ] && files+=("$f")
   done < <(changed_py)
   # A config change can add findings in any file.
-  if printf '%s\n' "$changed" | grep -qxE 'ruff\.toml|pyproject\.toml'; then
+  if printf '%s\n' "$changed" | grep -qxE '(autonomy/)?ruff\.toml|pyproject\.toml'; then
     uv run --group lint ruff check
   elif [ "${#files[@]}" -gt 0 ]; then
     uv run --group lint ruff check --force-exclude "${files[@]}"
@@ -246,6 +247,7 @@ if need ruff uv "Install uv: https://docs.astral.sh/uv/"; then
   fi
 fi
 run "no switched-off tests" bash tools/lint/no_switched_off_tests.sh
+run "shell scripts stop on a failure" bash tools/lint/shell_stops_on_failure.sh
 if [ -n "$PY" ]; then
   run "skill stubs" "$PY" tools/skills/sync.py --check
   run "docs references" "$PY" tools/docs_check/docs_check.py

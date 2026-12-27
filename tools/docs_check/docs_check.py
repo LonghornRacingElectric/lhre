@@ -238,13 +238,17 @@ class Index:
         return any(rel == s or rel.startswith(s + "/") for s in self.submodules)
 
     def is_ignored(self, rel: str) -> bool:
-        """True if git ignores the path, or a path that ends with it. Those are run outputs."""
+        """True if git ignores the path, or a path that ends with it. Those are run outputs.
+
+        A path that starts at a top-level entry is complete, so an ignored path that
+        only ends with it, such as `app/docs` for `docs`, says nothing about it.
+        """
         parts = rel.strip("/").split("/")
         heads = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
         return any(
             fnmatch.fnmatchcase(h, e)
             or fnmatch.fnmatchcase(h, "*/" + e)
-            or e.endswith("/" + h)
+            or (parts[0] not in self.top and e.endswith("/" + h))
             for e in self.ignored
             for h in heads
         )

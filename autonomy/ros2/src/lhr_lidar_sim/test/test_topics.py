@@ -8,6 +8,7 @@ from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry
 import numpy as np
 import pytest
+from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import PointCloud2
 from sensor_msgs_py import point_cloud2
@@ -104,3 +105,43 @@ def test_each_pose_is_scanned_once():
         graph.publish(Odometry, '/lhr/vehicle/odom', odometry(0., 0., 0., t=6.))
         graph.wait_for(lambda: len(clouds) == 2)
     assert [c.header.stamp.sec for c in clouds] == [5, 6]
+
+
+def test_the_trackside_boxes_are_in_the_scan_where_the_markers_show_them():
+    """Someone who looks at the 3D view sees the same boxes as the cone detector."""
+    left, right = cone(5., 1.5).markers[0], cone(5., -1.5).markers[0]
+    right.ns, right.text = 'right_cones', 'yellow'
+    pose = odometry(0., 0., 0.)
+    with running(LidarSimNode, {**FAST, 'clutter_profile': 'trackside'}) as graph:
+        clouds = graph.listen(PointCloud2, '/lhr/lidar/points')
+        transforms = graph.listen(TFMessage, '/tf')
+        boxes = graph.listen(MarkerArray, '/lhr/scene/clutter', LATCHED)
+        graph.publish(MarkerArray, '/lhr/track/cones', MarkerArray(markers=[left, right]), LATCHED)
+        graph.wait_for(lambda: boxes)
+        graph.publish(Odometry, '/lhr/vehicle/odom', pose)
+        graph.wait_for(lambda: clouds and transforms)
+    points = on_the_map(clouds[0], transforms[-1].transforms[0], pose)
+    shown = [(m.pose.position.x, m.pose.position.y) for m in boxes[-1].markers]
+    # Each box stands .8 m outside its cone.
+    assert shown == [pytest.approx((5., 2.3)), pytest.approx((5., -2.3))]
+    for box, (x, y) in zip(boxes[-1].markers, shown):
+        near = np.abs(points[:, :2] - (x, y)).max(axis=1) < box.scale.x / 2. + .01
+        assert points[near, 2].max() == pytest.approx(box.scale.z, abs=.1)
+
+
+def test_a_new_mount_moves_the_next_scan_and_its_frame():
+    pose = odometry(0., 0., 0.)
+    with running(LidarSimNode, FAST) as graph:
+        clouds = graph.listen(PointCloud2, '/lhr/lidar/points')
+        transforms = graph.listen(TFMessage, '/tf')
+        graph.publish(MarkerArray, '/lhr/track/cones', cone(500., 0.), LATCHED)
+        refused, = graph.node.set_parameters([Parameter('mount_z_m', value=math.nan)])
+        accepted, = graph.node.set_parameters([Parameter('mount_z_m', value=1.5)])
+        assert not refused.successful
+        assert accepted.successful
+        graph.publish(Odometry, '/lhr/vehicle/odom', pose)
+        graph.wait_for(lambda: clouds and transforms)
+    transform = transforms[-1].transforms[0]
+    assert transform.transform.translation.z == 1.5
+    # The ground is still at height zero, so the scan is from the new height too.
+    assert np.abs(on_the_map(clouds[0], transform, pose)[:, 2]).max() < .01
