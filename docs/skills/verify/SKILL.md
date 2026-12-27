@@ -59,8 +59,9 @@ Run the narrowest target that covers your change. Read its output.
 4. Restore the change. The test must pass.
 
 If the test passes without the change, the test does not pin the change.
-Fix the test. Also try one input that must be refused, such as a value
-past a limit, a fault or a wrong unit.
+Fix the test. For new logic, one break is not enough. Step 5 of the
+[write-tests](../write-tests/SKILL.md) skill says which breaks to try and what
+to do with each result.
 
 ## 4. Read your diff as a stranger
 

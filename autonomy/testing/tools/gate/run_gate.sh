@@ -22,6 +22,7 @@
 #   EXTRA="safety_lidar_timeout_s:=1.5" ...   # CPU-rendered machines (see the gate README)
 #   PHONE_REPEATS=0 ...                      # without the run that the phone starts
 #   RECORD_TOPICS="/lhr/imu/data /lhr/mission/reset" ...  # more topics in every bag
+# no set -e: one failed run must not end the campaign. The score reports it.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 

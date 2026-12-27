@@ -13,6 +13,8 @@ nothing here. Do not add `BUILD.bazel` files.
   ([ros2/docker](ros2/docker/README.md)). No WSL.
 - Build: `cd ros2 && ./scripts/build.sh` (colcon). Test: `colcon test`
   from `ros2/` (ament lint plus unit and generated-track regression tests).
+- Before you write a test, read the
+  [write-tests](../docs/skills/write-tests/SKILL.md) skill.
 - CI: the `Autonomy (colcon)` job in the repo's `.github/workflows/ci.yml`
   runs the same build and `colcon test`. It runs when a PR touches
   `autonomy/`, `vehicle/`, the BobSim pin or
@@ -29,8 +31,9 @@ nothing here. Do not add `BUILD.bazel` files.
   their own workflow, which gates no merge. Look at a red run of it. When you add a fault to
   `lhr_safety`, add its sentence to `Screen.faults` in the app.
 - From the repo root, `tools/check/check.sh autonomy` runs the docs
-  checks and the switched-off test scan. The repo's ruff and shellcheck
-  skip `autonomy/`, and it does not run colcon, so `colcon test` (with
+  checks, the scans for switched-off tests and for shell scripts that hide a
+  failure, and ruff with the few rules in `autonomy/ruff.toml`. shellcheck
+  skips `autonomy/`, and `check.sh` does not run colcon, so `colcon test` (with
   `ament_lint`) stays the real check here. CI runs it
   ([tools/check](../tools/check/README.md)).
 - The autonomy jobs run in a prebuilt image with every `rosdep` dependency,

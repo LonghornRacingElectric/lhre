@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Fails when a test is switched off. CI's Lint job and tools/check/check.sh run it.
+# no set -e: git grep exits 1 on no match, which is the good result.
 set -u
 cd "$(git rev-parse --show-toplevel)" || exit 2
 

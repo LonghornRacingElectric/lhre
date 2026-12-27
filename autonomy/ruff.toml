@@ -1,0 +1,19 @@
+# ament_lint checks style and imports in this tree (ADR-009). These rules find
+# hidden failures, which ament_lint does not. They run in the repo's Lint job.
+# See tools/lint/README.md.
+
+target-version = "py312"
+# Dated campaigns are records of a run.
+extend-exclude = ["testing/20*"]
+
+[lint]
+select = [
+    "BLE001",   # `except Exception` that swallows everything
+    "PLW1510",  # subprocess.run without check= silently ignores failures
+    "S110",     # `except Exception: pass`
+    "S112",     # `except Exception: continue`
+]
+
+[lint.per-file-ignores]
+# A test asserts on the result, so check= adds nothing.
+"**/test/*" = ["PLW1510"]

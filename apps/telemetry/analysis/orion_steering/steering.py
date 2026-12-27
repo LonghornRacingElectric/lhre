@@ -107,7 +107,7 @@ def unwrap(t_s, logged, window_lo=WINDOW_LO_DEG, sigma_deg=12.0, skip_cost=8.0,
     valid = np.isfinite(logged) & ~is_clamp(logged)
     idx = np.flatnonzero(valid)
     hi = window_lo + SENSOR_TURN_DEG
-    cand = [candidates(logged[i], window_lo, hi) for i in idx]
+    cands = [candidates(logged[i], window_lo, hi) for i in idx]
     n = len(idx)
     status = np.where(np.isfinite(logged), "clamp", "missing").astype(object)
     theta = np.full(n_all, np.nan)
@@ -115,46 +115,51 @@ def unwrap(t_s, logged, window_lo=WINDOW_LO_DEG, sigma_deg=12.0, skip_cost=8.0,
     if n == 0:
         return Unwrapped(theta, margin, status.astype(str))
 
-    def step(qa, qb):
-        dt = t_s[idx[qb]] - t_s[idx[qa]]
-        if dt > gap_s:
-            s = sigma_gap_deg * np.sqrt(dt)
-        else:
-            s = sigma_deg * np.sqrt(max(dt / 0.05, 1.0))
-        d = cand[qb][None, :] - cand[qa][:, None]
-        return d * d / (2 * s * s) + skip_cost * (qb - qa - 1)
+    # One row per sample, so that numpy handles every step into or out of a sample in one call. A sample has
+    # up to three candidates. `real` marks them, and an infinite path cost keeps the padding off the path.
+    count = np.array([len(c) for c in cands])
+    width = max(count.max(), 1)
+    real = np.arange(width) < count[:, None]
+    cand = np.zeros((n, width))
+    cand[real] = np.concatenate(cands)
+
+    # step[q, g, i, j]: cost from candidate i of sample q - max_skip + g to candidate j of sample q.
+    step = np.full((n, max_skip, width, width), np.inf)
+    for g in range(max_skip):
+        hop = max_skip - g
+        if hop >= n:
+            continue
+        dt = t_s[idx[hop:]] - t_s[idx[:-hop]]
+        s = np.where(dt > gap_s, sigma_gap_deg * np.sqrt(np.maximum(dt, 0.0)),
+                     sigma_deg * np.sqrt(np.maximum(dt / 0.05, 1.0)))[:, None, None]
+        d = cand[hop:, None, :] - cand[:-hop, :, None]
+        step[hop:, g] = d * d / (2 * s * s) + skip_cost * (hop - 1)
 
     inf = np.inf
-    alpha = [np.full(len(c), inf) for c in cand]
-    back = [np.full((len(c), 2), -1) for c in cand]
-    for q in range(min(max_skip, n)):
-        alpha[q] = np.minimum(alpha[q], skip_cost * q)
+    # Cost to start at sample q, or to end at it, with the samples before or after it left out.
+    skips = skip_cost * np.arange(n)[:, None]
+    alpha = np.where(real & (np.arange(n)[:, None] < max_skip), skips, inf)
+    beta = np.where(real & (np.arange(n)[::-1, None] < max_skip), skips[::-1], inf)
+    end = beta.copy()
+    back = np.full((n, width, 2), -1)
+    cols = np.arange(width)
     for qb in range(1, n):
-        for qa in range(max(0, qb - max_skip), qb):
-            if not len(cand[qa]) or not len(cand[qb]):
-                continue
-            tot = alpha[qa][:, None] + step(qa, qb)
-            k = np.argmin(tot, axis=0)
-            v = tot[k, np.arange(len(cand[qb]))]
-            better = v < alpha[qb]
-            alpha[qb][better] = v[better]
-            back[qb][better, 0] = qa
-            back[qb][better, 1] = k[better]
-    beta = [np.full(len(c), inf) for c in cand]
-    for q in range(max(0, n - max_skip), n):
-        beta[q] = np.minimum(beta[q], skip_cost * (n - 1 - q))
+        lo = max(0, qb - max_skip)
+        tot = (alpha[lo:qb, :, None] + step[qb, lo - qb:]).reshape(-1, width)
+        j = np.argmin(tot, axis=0)
+        v = tot[j, cols]
+        better = real[qb] & (v < alpha[qb])
+        alpha[qb, better] = v[better]
+        back[qb, better, 0] = lo + j[better] // width
+        back[qb, better, 1] = j[better] % width
+    hops = np.arange(1, max_skip + 1)
     for qa in range(n - 2, -1, -1):
-        for qb in range(qa + 1, min(n, qa + max_skip + 1)):
-            if not len(cand[qa]) or not len(cand[qb]):
-                continue
-            beta[qa] = np.minimum(beta[qa], (step(qa, qb) + beta[qb][None, :]).min(axis=1))
-    best, q, k = inf, -1, -1
-    for qq in range(max(0, n - max_skip), n):
-        if len(cand[qq]):
-            kk = int(np.argmin(alpha[qq]))
-            v = alpha[qq][kk] + skip_cost * (n - 1 - qq)
-            if v < best:
-                best, q, k = v, qq, kk
+        h = hops[:n - 1 - qa]
+        v = (step[qa + h, max_skip - h] + beta[qa + h, None, :]).min(axis=(0, 2))
+        beta[qa] = np.where(real[qa], np.minimum(beta[qa], v), inf)
+    q, k = np.unravel_index(np.argmin(alpha + end), alpha.shape)
+    if not np.isfinite(alpha[q, k] + end[q, k]):
+        q = -1
     status[idx] = "glitch"
     while q >= 0:
         i = idx[q]

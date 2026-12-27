@@ -69,6 +69,9 @@ say why in the PR.
   show you the right shape.
 - **Handle an error where the code can act on it.** An error that you catch
   and drop hides the fault from the next person.
+- **Make a tool fail when it did not do its job.** A missing input, a failed
+  copy or a search that matches nothing is an error with a nonzero exit code,
+  not a success message.
 - **Write a doc for a reader who has a question.** Say why, how to use it and
   what the limits are. Do not repeat the code, another page or the story of
   your change. If you cannot name the reader, do not write it.
