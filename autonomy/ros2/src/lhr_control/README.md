@@ -114,9 +114,9 @@ supports. After the first 3 s, `pure_pursuit` sends a fixed motion (DO.1.3):
 | What | Value |
 | --- | --- |
 | Speed of the wheels | 1.0 m/s, reached with `max_accel` |
-| Steering | A sine wave of 0.2 rad (11.5°) with a period of 10.75 s. It moves at most 0.12 rad/s |
+| Steering | A sine wave of 0.2 rad (11.5°) with a period of 10.9 s. It moves at most 0.12 rad/s |
 
-- **It ends when `/lhr/mission/complete` is true**, 21.5 s after the first motion. That is two
+- **It ends when `/lhr/mission/complete` is true**, 21.8 s after the first motion. That is two
   waves, so the wheels end straight.
 - **It reads no path and no pose.** With cones in view, the planner is quiet, and this node does
   not follow a path in this mission.

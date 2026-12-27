@@ -226,6 +226,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tools/lint/no_switched_off_tests.sh
 
+      # A script that continues past a failed command can still exit 0.
+      - name: Shell scripts stop on a failure
+        if: ${{ !cancelled() }}
+        run: bash tools/lint/shell_stops_on_failure.sh
+
       - name: Skill stubs
         if: ${{ !cancelled() }}
         run: python3 tools/skills/sync.py --check
@@ -943,10 +948,17 @@ jobs:
       - name: Install
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Run the jest tests
-        env:
-          CI: "true"
-        run: npm test -- --watchAll=false
+      - name: Run the tests
+        run: npm test
+
+      # The build also type-checks, which the tests do not.
+      - name: Build
+        run: npm run build
+
+      - name: Smoke test the production dash
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          npm run test:smoke
 
   # The viewer is an npm project outside Bazel, so it gets its own job, and
   # a change to the viewer alone runs only this one (and Docs for its .md).
@@ -1024,8 +1036,12 @@ jobs:
           go-version-file: apps/telemetry/stack/ingest/grafana-kafka-datasource/go.mod
           cache-dependency-path: apps/telemetry/stack/ingest/grafana-kafka-datasource/go.sum
 
+      # The npm version that package.json pins. npm 10, from Node 22, rejects
+      # the lock that Dependabot writes for this package's peer dependencies.
       - name: Install
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: |
+          npm_version=$(node -p "require('./package.json').packageManager")
+          npx --yes "$npm_version" ci --ignore-scripts --no-audit --no-fund
 
       - name: Type-check
         run: npm run typecheck

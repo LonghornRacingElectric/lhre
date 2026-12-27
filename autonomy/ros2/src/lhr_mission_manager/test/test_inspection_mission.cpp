@@ -80,10 +80,12 @@ TEST_F(Inspection, IsCompleteByTimeAndNotBefore)
 }
 
 // The time to FINISHED, from the go and from the first motion 3 s later, must be
-// 25 s to 30 s (DO.1.3.2), also for wheels that take a second to stop.
+// 25 s to 30 s (DO.1.3.2), for wheels that stop at once and for wheels that need more
+// than a second to go below kStoppedMps. The 0.25 s are for the nodes: without
+// them, one drive of car.launch.py ended 24.999 s after the first motion.
 TEST_F(Inspection, FinishesInTheTimeOfTheRules)
 {
-  for (const double decel : {1.0, 2.0, 100.0}) {
+  for (const double decel : {0.4, 1.0, 2.0, 100.0}) {
     core = MissionCore(core.config());
     drive();
     double speed = 0.0;
@@ -93,8 +95,8 @@ TEST_F(Inspection, FinishesInTheTimeOfTheRules)
     }
     ASSERT_EQ(core.state(), State::FINISHED) << decel;
     EXPECT_TRUE(core.hold_brake());
-    EXPECT_GE(since_go() - 3.0, 25.0) << decel;
-    EXPECT_LE(since_go(), 30.0) << decel;
+    EXPECT_GE(since_go() - 3.0, 25.0 + 0.25) << decel;
+    EXPECT_LE(since_go(), 30.0 - 0.25) << decel;
   }
 }
 

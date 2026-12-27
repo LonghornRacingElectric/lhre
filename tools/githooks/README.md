@@ -46,4 +46,5 @@ On Windows, Git for Windows runs the hook with its own bash. You do not
 need Git Bash on `PATH`.
 
 `pre_push_test.py` pins the refusals, the refs that it lints and the call
-to `check.sh`, with a fake `git`.
+to `check.sh`, with a fake `git`. It also pins that `install.sh` fails when git
+cannot write the config.
