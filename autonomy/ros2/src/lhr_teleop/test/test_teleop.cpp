@@ -324,6 +324,22 @@ TEST_F(Teleop, EachRunMeasuresTheDelayAgain)
   EXPECT_TRUE(after().ready);
 }
 
+TEST_F(Teleop, ANewSelectionMeasuresTheDelayAgain)
+{
+  drive_at(1.0);
+  core.mission_selected("autocross");
+  core.mission_selected("teleop");
+  // The next operator has a clock that is 1 s behind. The stamps look 1 s late.
+  state = "READY";
+  for (int i = 0; i < 2; ++i) {
+    now += kPeriod;
+    core.mission_status(state, now);
+    command(0.0, 0.0, 1'000 * kMs);
+    last = core.tick(now);
+  }
+  EXPECT_TRUE(last.ready);
+}
+
 TEST_F(Teleop, ADeadMissionManagerStopsTheCar)
 {
   drive_at(1.0);

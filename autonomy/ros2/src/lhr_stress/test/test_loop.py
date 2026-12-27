@@ -1,5 +1,6 @@
 """The simple car, the marshal, and a few whole laps with the real cores."""
 
+import collections
 import copy
 import json
 import math
@@ -9,6 +10,7 @@ from pathlib import Path
 from lhr_stress.courses import make_course
 from lhr_stress.faults import draw_case
 from lhr_stress.loop import Car, DT, Judge, run_case
+from lhr_stress.sensors import Sensors
 from lhr_vehicle import load_vehicle
 import numpy as np
 import pytest
@@ -109,6 +111,15 @@ def test_the_faults_reach_the_cores():
                    {'spare_cones': {'cones': [[0.1, 0.7]]}},
                    {'pose_jump': {'at': 0.1, 'x_m': 0.2, 'y_m': 0.2, 'yaw_rad': 0.0}}):
         assert run_case({**CASE, 'faults': faults})['last_pose'] != clean['last_pose'], faults
+
+
+def test_a_spare_cone_stands_beside_the_lane_and_not_in_it():
+    course = make_course(CASE['course'])
+    case = {**CASE, 'faults': {'spare_cones': {'cones': [[0.1, 0.7], [0.5, -0.7]]}}}
+    sensors = Sensors(case, course, VEHICLE, collections.defaultdict(np.random.default_rng))
+    # The lane is straight along x, and its cones stand half a lane width from the center.
+    assert sensors.spare[:, 1] == pytest.approx(
+        [course.width_m / 2.0 + 0.7, -course.width_m / 2.0 - 0.7])
 
 
 def test_a_long_gap_in_the_cone_map_ends_in_a_safe_stop():
