@@ -8,7 +8,7 @@ import time
 from ackermann_msgs.msg import AckermannDriveStamped
 from diagnostic_msgs.msg import DiagnosticStatus
 from lhr_teleop_page.client import PageClient, until
-from lhr_teleop_page.teleop_page import STALE_S, TeleopPage, to_frame
+from lhr_teleop_page.teleop_page import TeleopPage, to_frame
 from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry
 import numpy as np
@@ -115,7 +115,7 @@ def test_the_page_shows_what_the_car_says_now(car):
         # A number that is not one is unknown. It must not break the message.
         await shown(math.nan, words)
         # Silence is unknown too.
-        await asyncio.sleep(STALE_S + 0.3)
+        await asyncio.sleep(1.3)
         assert set(operator.states[-1]) == {'echo'}
     drive(page, body)
 
@@ -124,8 +124,9 @@ def test_the_camera_is_read_only_while_somebody_looks(car):
     page, stack = car
     camera = stack.create_publisher(
         Image, '/lhr/sensor/zed2i/left/image_rect', qos_profile_sensor_data)
-    time.sleep(0.5)
-    assert camera.get_subscription_count() == 0
+    for _ in range(50):
+        assert camera.get_subscription_count() == 0
+        time.sleep(0.02)
 
     async def body(operator):
         viewer = await operator.watch()
@@ -175,6 +176,14 @@ def test_the_page_knows_the_limits_of_the_car(car):
     config = page.server._config
     assert config == {'max_speed': 1.4, 'max_steer': load_vehicle().max_steer_rad,
                       'video': '/video'}
+
+
+def test_the_picture_can_come_from_another_server(car):
+    url = 'http://localhost:8889/zed/whep'
+    other = TeleopPage(parameter_overrides=[
+        Parameter('port', value=0), Parameter('video_url', value=url)])
+    assert other.server._config['video'] == url
+    other.destroy_node()
 
 
 def test_a_port_that_is_in_use_ends_the_node(car):

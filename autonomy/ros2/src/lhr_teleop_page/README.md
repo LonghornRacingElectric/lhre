@@ -172,15 +172,15 @@ The page is plain HTML and JavaScript modules, without packages and without a bu
 
 ## Tests
 
-- `test/*.test.mjs`: each reason to stop, the words on the screen, and wheels with different
-  axes. Run `node --test test/*.test.mjs`.
-- `test_messages.py`, `test_server.py`: bad messages, the order of the commands, two pages, two
-  viewers, and requests from other web pages. They use real WebRTC connections.
+- `test/*.test.mjs`: each reason to stop and its time limit, the words on the screen, and wheels
+  with different axes. Run `node --test test/*.test.mjs`.
+- `test_messages.py`, `test_server.py`: bad messages, the order of the commands, two pages, several
+  viewers, and requests from other web pages and other computers. They use real WebRTC connections.
 - `test_teleop_page.py`: messages to topics and back, and the camera.
 - `test_car_launch.py` in [`lhr_jetson`](../lhr_jetson/README.md#tests): a person drives the fake
   car through this server.
 - `e2e/browser.py`: the page in a real Chrome with a scripted wheel. It checks the setup, a drive
-  and each stop with its time. It needs Chrome and no ROS. Run it in this folder:
+  and each stop with its time, also for a hidden page and a slow link. It needs Chrome and no ROS. Run it in this folder:
 
   ```bash
   PYTHONPATH=. python3 e2e/browser.py --pictures /tmp

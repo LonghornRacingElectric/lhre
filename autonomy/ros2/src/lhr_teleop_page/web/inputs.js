@@ -53,8 +53,9 @@ export class Sweep {
       const used = part === 'brake' && index === setup.throttle.index
         && (end - last) * (setup.throttle.end - setup.throttle.rest) > 0;
       if (size < LEAST[part] || used) return;
-      // A pedal can also be a button with a value, but a pressed key must not hide an axis.
-      if (!best || axis > best.axis || (axis === best.axis && size > best.size)) {
+      // A pedal can also be a button with a value, but a pressed key must not hide an axis. The
+      // axes come first.
+      if (!best || (axis === best.axis && size > best.size)) {
         best = {axis, size, index, rest: last, end, back: Math.abs(last - first) <= size / 4};
       }
     });

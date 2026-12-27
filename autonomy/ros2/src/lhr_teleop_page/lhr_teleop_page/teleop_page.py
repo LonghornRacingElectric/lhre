@@ -108,7 +108,7 @@ class TeleopPage(Node):
         msg = AckermannDriveStamped()
         # teleop_bridge only compares the stamps with each other. The monotonic clock does not
         # step when the car gets the time of day.
-        msg.header.stamp = Time(nanoseconds=max(0, int(sent_s * 1e9))).to_msg()
+        msg.header.stamp = Time(nanoseconds=int(sent_s * 1e9)).to_msg()
         msg.drive.speed = speed
         msg.drive.steering_angle = steer
         self._command_pub.publish(msg)

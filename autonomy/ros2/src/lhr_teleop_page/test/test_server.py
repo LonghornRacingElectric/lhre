@@ -2,11 +2,12 @@
 
 import asyncio
 from pathlib import Path
+import time
 
-from aiohttp import ClientSession
+from aiohttp import ClientConnectorError, ClientSession
 from av import VideoFrame
 from lhr_teleop_page.client import PageClient, until
-from lhr_teleop_page.server import PageServer, SILENT_S
+from lhr_teleop_page.server import PageServer, Picture
 import numpy as np
 import pytest
 from yarl import URL
@@ -56,7 +57,13 @@ async def test_a_command_arrives_and_the_state_comes_back(car):
     await until(lambda: page.states and page.states[-1]['echo'])
     state = page.states[-1]
     assert state['mission'] == 'READY' and state['echo']['t'] == 1000
-    assert 0 <= state['echo']['held'] < 1000
+    # The page takes this time off the round trip.
+    begin = time.monotonic()
+    await asyncio.sleep(0.5)
+    page.states.clear()
+    await until(lambda: page.states)
+    held = page.states[-1]['echo']['held'] - state['echo']['held']
+    assert 400 < held < (time.monotonic() - begin) * 1000 + 100
 
 
 @with_car
@@ -96,8 +103,13 @@ async def test_a_second_page_waits_until_the_first_one_is_silent(car):
     await until(lambda: car.commands)
     old = car.server._session
     assert await second.connect() == 409
+    # It keeps the link for as long as it sends.
+    for time_ms in range(1100, 3500, 100):
+        first.send(time_ms)
+        await asyncio.sleep(0.1)
+    assert await second.connect() == 409
     # The first one lost its link and did not close anything.
-    await asyncio.sleep(SILENT_S)
+    await asyncio.sleep(2.1)
     assert await second.connect() == 200
     # The clock of the second page is far behind.
     second.send(5, 0.6, 0)
@@ -144,6 +156,36 @@ async def test_the_picture_stops_when_the_camera_stops(car):
     await until(lambda: not car.server.watched)
 
 
+def test_each_picture_goes_out_once():
+    async def test():
+        picture = Picture()
+        frame = VideoFrame(64, 48, 'yuv420p')
+        picture.show(frame)
+        assert await picture.recv() is frame
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(picture.recv(), 0.1)
+    asyncio.run(test())
+
+
+@with_car
+async def test_a_state_does_not_wait_behind_an_old_one(car):
+    class Channel:
+        readyState, bufferedAmount, sent = 'open', 100, 0  # noqa: N815
+
+        def send(self, _):
+            self.sent += 1
+
+    page, channel = car.page(), Channel()
+    await page.connect()
+    sender = asyncio.ensure_future(car.server._send_state(car.server._session, channel))
+    await asyncio.sleep(0.3)
+    assert channel.sent == 0
+    channel.bufferedAmount = 0
+    await until(lambda: channel.sent)
+    channel.readyState = 'closed'
+    await asyncio.wait_for(sender, 1)
+
+
 @with_car
 async def test_several_viewers_at_once(car):
     """Their encoders run in threads and share each picture. That crashed the process once."""
@@ -156,6 +198,17 @@ async def test_several_viewers_at_once(car):
         car.server.show(VideoFrame.from_ndarray(pixels, format='rgb24'))
         await asyncio.sleep(0.02)
     assert all(page.frames >= 50 for page in pages), [page.frames for page in pages]
+
+
+@with_car
+async def test_only_this_computer_reaches_the_server(car):
+    async with ClientSession() as http:
+        for name in ('localhost', '127.0.0.1'):
+            async with http.get(f'http://{name}:{car.server.port}/config') as response:
+                assert response.status == 200
+        # A second address of this computer stands for its address in the network.
+        with pytest.raises(ClientConnectorError):
+            await http.get(f'http://127.0.0.2:{car.server.port}/config')
 
 
 @with_car

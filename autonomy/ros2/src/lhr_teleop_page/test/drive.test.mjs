@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {action, blocker, Delay, Driver, LINK_MS, roundTrip, TRIP_MS, VIDEO_MS, words} from '../web/drive.js';
+import {action, blocker, Delay, Driver, LINK_MS, roundTrip, SEND_MS, SLOW_MS, TRIP_MS, VIDEO_MS, words} from '../web/drive.js';
 
 const CONFIG = {max_speed: 1.4, max_steer: 0.4};
 const INPUT = {steer: 0.5, throttle: 0.5, brake: 0};
@@ -37,6 +37,24 @@ test('nobody drives before they take control', () => {
 
 test('the limits of age still count as good', () => {
   assert.equal(blocker(facts({stateAt: NOW - LINK_MS, videoAt: NOW - VIDEO_MS, late: VIDEO_MS, trip: TRIP_MS})), null);
+});
+
+// How far the car drives without a good link depends on these times, so their numbers are here again.
+test('how old the state, the picture and the round trip may be', () => {
+  const blocks = ms => [{stateAt: NOW - ms}, {videoAt: NOW - ms}, {late: ms}, {trip: ms}]
+    .map(change => blocker(facts(change)));
+  assert.deepEqual(blocks(500), [null, null, null, null]);
+  assert.deepEqual(blocks(510), [null, 'video', 'late', 'slow']);
+  assert.deepEqual(blocks(1010), ['link', 'video', 'late', 'slow']);
+  // The operator sees a slow link before it stops the car.
+  assert.equal(SLOW_MS, 300);
+  // teleop_bridge stops the car after 250 ms without a command. A few lost ones must not do that.
+  assert.ok(5 * SEND_MS < 250);
+});
+
+test('a page that just opened has no link yet', () => {
+  assert.equal(blocker(facts({now: 100, stateAt: null, videoAt: null})), 'link');
+  assert.equal(blocker(facts({now: 100, stateAt: 90, videoAt: null})), 'video');
 });
 
 for (const [why, change] of BLOCKS) {
@@ -109,6 +127,11 @@ test('the words follow the state', () => {
   for (const bridge of ['NO_COMMAND', 'RELEASE_PEDAL', 'WAITING', 'IDLE']) assert.equal(say({}, {bridge})[0], 'wait');
   assert.equal(say({}, {bridge: 'LATE_COMMAND'})[1], 'Link is too slow');
   assert.equal(say({}, {mission: 'READY', bridge: 'WAITING'})[1], 'Wait for the go');
+  assert.equal(say({}, {bridge: 'RELEASE_PEDAL'})[1], 'Release the throttle');
+  // The two topics do not change at the same moment.
+  assert.deepEqual(say({}, {mission: 'FINISHED'}).slice(0, 2), ['wait', 'You have control']);
+  assert.deepEqual(say({}, {mission: 'OFF'}), ['wait', 'Car is off', 'It gets ready when its checks pass.']);
+  assert.equal(say({}, {mission: 'OFF', fault: 'CMD_STALE'})[2], 'Fault:\u00a0CMD_STALE. It gets ready when its checks pass.');
   assert.deepEqual(say({}, {selected: 'autocross'}).slice(0, 2), ['wait', 'Teleop is not selected']);
   assert.equal(say({holds: false}, {selected: 'autocross'})[0], 'ready');
   // The car reports its emergency also when the page has a problem of its own.
@@ -121,6 +144,8 @@ test('the words follow the state', () => {
     assert.deepEqual(say({why}).slice(0, 2), ['stop', title]);
     assert.equal(say({why, holds: false})[0], 'off');
   }
+  assert.equal(say({why: 'hidden'})[1], 'Page is hidden');
+  assert.equal(say({why: 'pedals'})[1], 'Check the pedals');
   assert.equal(say({why: 'wheel', wheel: false})[1], 'No wheel');
   assert.equal(say({why: 'wheel', setUp: false})[1], 'New wheel');
 });

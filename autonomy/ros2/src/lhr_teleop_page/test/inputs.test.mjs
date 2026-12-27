@@ -48,6 +48,20 @@ test('a pedal is 0 near its rest and 1 near its end', () => {
   const setup = teach(WHEEL);
   const throttle = value => apply(setup, at({2: value})).throttle;
   assert.deepEqual([1, 0.91, 0, -0.91, -1].map(throttle), [0, 0, 0.5, 1, 1]);
+  // Only the first and the last 5% do nothing.
+  assert.ok(throttle(0.89) > 0 && throttle(-0.89) < 1);
+});
+
+test('the straight position is the one of the second step', () => {
+  // Many wheels do not come back to the same value.
+  const setup = teach({...WHEEL, right: there(0, 0.4, at({0: 0.04}))});
+  assert.deepEqual(setup.steer, {index: 0, rest: 0.04, end: -0.5, right: 0.4});
+});
+
+test('a pedal need not come all the way back', () => {
+  const back = value => sweep('brake', teach(WHEEL), [at({}), at({5: -1}), at({5: value})]);
+  assert.deepEqual(back(0.8), {index: 5, rest: 0.8, end: -1});
+  assert.deepEqual(back(0.5), {error: 'held'});
 });
 
 test('a pedal that is still down is refused, because its ends would change places', () => {
@@ -59,7 +73,35 @@ test('nothing that moves, and too little, is refused', () => {
   const setup = {steer: {index: 0, rest: 0, end: -1}};
   assert.deepEqual(sweep('left', {}, [REST, REST]), {error: 'still'});
   assert.deepEqual(sweep('left', {}, there(0, 0.09)), {error: 'still'});
-  assert.deepEqual(sweep('brake', {...setup, throttle: {index: 2, rest: 1, end: -1}}, there(5, 0.71)), {error: 'still'});
+  const both = {...setup, throttle: {index: 2, rest: 1, end: -1}};
+  assert.deepEqual(sweep('brake', both, there(5, 0.71)), {error: 'still'});
+  // A quarter turn of a wheel of 900 degrees is 0.2.
+  assert.equal(sweep('left', {}, there(0, 0.11)).index, 0);
+  assert.equal(sweep('brake', both, there(5, 0.69)).index, 5);
+});
+
+test('the control that moves most counts', () => {
+  const setup = {steer: {index: 0, rest: 0, end: -1}};
+  for (const [end, other, index] of [[0, -1, 5], [-1, 0, 2]]) {
+    assert.equal(sweep('throttle', setup, [at({}), at({2: end, 5: other}), at({})]).index, index);
+  }
+});
+
+test('right is on the same axis as left', () => {
+  assert.equal(sweep('right', learn({}, 'left', sweep('left', {}, there(0, -0.5))), [at({}), at({0: 0.4, 1: 1}), at({})]).index, 0);
+});
+
+test('a button does not steer', () => {
+  assert.deepEqual(sweep('left', {}, there(10, 1)), {error: 'still'});
+});
+
+test('the bar of a step shows how far the control is, from 0 to 1', () => {
+  const seen = new Sweep({axes: at({}).slice(0, AXES), buttons: []});
+  const travel = changes => { seen.add(at(changes).slice(0, AXES)); return seen.travel; };
+  assert.equal(travel({}), 0);
+  // The hat switch moves by more than a control can.
+  assert.equal(travel({0: -0.5, 9: -1}), 0.5);
+  assert.equal(travel({5: -1}), 1);
 });
 
 test('the same side twice is refused', () => {

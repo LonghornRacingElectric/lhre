@@ -18,8 +18,10 @@ from pathlib import Path
 import shutil
 import tempfile
 import time
+from unittest.mock import patch
 
 from aiohttp import ClientSession
+from aiortc import rtcrtpsender
 from av import VideoFrame
 from lhr_teleop_page.client import until
 from lhr_teleop_page.server import PageServer
@@ -36,6 +38,12 @@ const wheel = {id: 'Test wheel', index: 0, connected: true, mapping: '', timesta
 window.pads = [null, wheel];
 window.move = (...axes) => { wheel.axes = axes; };
 navigator.getGamepads = () => window.pads;
+"""
+
+# Headless Chrome shows its only tab all the time, so the script says that another one is in front.
+SHOW = """
+    Object.defineProperty(document, 'visibilityState', {value: '%s', configurable: true});
+    document.dispatchEvent(new Event('visibilitychange'));
 """
 
 # watched() then gives each title that the page had since this.
@@ -165,6 +173,8 @@ class FakeCar:
         self.commands = []  # (arrival, speed, steer)
         self.camera = True
         self.late = 0.0  # s, how long a picture waits before it leaves
+        self.slow = 0.0  # s, how long a message of the page waits before it arrives
+        self.channel = None
         self.server = None
 
     async def start(self, port=0):
@@ -174,6 +184,13 @@ class FakeCar:
             lambda: self.state)
         share, loop = self.server._share, asyncio.get_running_loop()
         self.server._share = lambda frame: loop.call_later(self.late, share, frame)
+        receive, send_state = self.server._receive, self.server._send_state
+        self.server._receive = lambda *message: loop.call_later(self.slow, receive, *message)
+
+        def send(session, channel):
+            self.channel = channel
+            return send_state(session, channel)
+        self.server._send_state = send
         await self.server.start(port)
 
     async def film(self):
@@ -253,6 +270,8 @@ async def scenario(pictures):
         print(f'commands each {gaps.mean() * 1000:.0f} ms, longest gap {gaps.max() * 1000:.0f} ms')
         assert gaps.mean() < 0.05 and gaps.max() < 0.25
         await shot('driving')
+        # A command that gets lost or comes late must not hold up the next one.
+        assert (car.channel.ordered, car.channel.maxRetransmits) == (False, 0)
 
         await page.run('move(-0.125, 0, 0.5)')
         start = time.monotonic()
@@ -270,6 +289,8 @@ async def scenario(pictures):
         count = len(car.commands)
         await asyncio.sleep(9)
         assert await page.run('watched()') == 'Picture stopped'
+        # The operator looks at the picture, so the reason must stay there.
+        assert await page.run("document.getElementById('alarm').offsetParent !== null")
         assert len(car.commands) == count
         car.camera = True
         # The same control goes on. teleop_bridge then waits for the released pedal.
@@ -287,6 +308,22 @@ async def scenario(pictures):
         assert await page.run('watched()') == 'Driving,Picture is late'
         car.late = 0.0
         await until(lambda: car.last()[0] > 0)
+
+        # The picture is good, but the commands need too long.
+        start = time.monotonic()
+        for car.slow in np.arange(0.05, 0.8, 0.05):
+            await asyncio.sleep(0.1)
+        await car.silence(start)
+        assert await page.text('title') == 'Link is too slow'
+        car.slow = 0.0
+        await until(lambda: car.last()[0] > 0)
+
+        start = time.monotonic()
+        await page.click('control')
+        note('Stop and release', await car.silence(start))
+        car.state.update(mission='READY', bridge='WAITING')
+        await page.run('move(0, 1, 1)')
+        await take(page, car)
 
         start = time.monotonic()
         await page.run('window.pads = [null, null]')
@@ -306,6 +343,26 @@ async def scenario(pictures):
         note('Escape', await car.silence(start))
         car.state.update(mission='READY', bridge='WAITING')
         await page.run('move(0, 1, 1)')
+        await take(page, car)
+
+        start = time.monotonic()
+        await page.run(SHOW % 'hidden')
+        note('Another tab hides the page', await car.silence(start))
+        assert await page.text('title') == 'Page is hidden'
+        car.state.update(mission='READY', bridge='WAITING')
+        await page.run('move(0, 1, 1)')
+        await page.run(SHOW % 'visible')
+        # take() waits for the page to offer the control: it must not come back by itself.
+        await take(page, car)
+        # The browser slows the timers of a hidden page. Here they stop, and the car must stop too.
+        await page.run('for (let id = 1; id < 100000; id++) clearTimeout(id)')
+        start = time.monotonic()
+        await page.run(SHOW % 'hidden')
+        note('Another tab hides the page, without timers', await car.silence(start))
+        car.state.update(mission='READY', bridge='WAITING')
+        await page.call('Page.reload')
+        await page.title('Check the pedals', 20)
+        await check_pedals(page)
         await take(page, car)
 
         # The computer of the car starts again. The page comes back by itself, but not the control.
@@ -348,4 +405,8 @@ async def scenario(pictures):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[1])
     parser.add_argument('--pictures', help='write pictures of the page to this folder')
-    asyncio.run(asyncio.wait_for(scenario(parser.parse_args().pictures), 240))
+    # The times of the pictures start at a random value for each connection. Here each start is
+    # hours before the last one. A page that compares the two calls each new picture late.
+    starts = itertools.count(1)
+    with patch.object(rtcrtpsender, 'random32', lambda: -next(starts) * 2 ** 28 % 2 ** 32):
+        asyncio.run(asyncio.wait_for(scenario(parser.parse_args().pictures), 240))
