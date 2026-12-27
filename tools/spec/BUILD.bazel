@@ -64,6 +64,25 @@ py_binary(
 )
 
 py_library(
+    name = "doc_hook_lib",
+    srcs = ["doc_hook.py"],
+    visibility = ["//visibility:private"],
+)
+
+py_test(
+    name = "doc_hook_test",
+    size = "small",
+    srcs = ["doc_hook_test.py"],
+    args = ["$(rlocationpaths //lib/spec:files)"],
+    data = ["//lib/spec:files"],
+    deps = [
+        ":doc_hook_lib",
+        "//lib/spec:ir",
+        "@lhre_pypi//bazel_runfiles",
+    ],
+)
+
+py_library(
     name = "publish_signals_lib",
     srcs = ["publish_signals.py"],
     deps = [

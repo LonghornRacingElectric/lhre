@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import unittest
+from unittest import mock
 
 from tools.ci import pr_conflicts
 
@@ -74,6 +75,37 @@ class PrConflictsTest(unittest.TestCase):
     def test_a_pr_number_reads_only_that_pr(self):
         self.assertEqual(run([pr("MERGEABLE")], number="7")[0].asked, [("view", "7")])
         self.assertEqual(run([pr("MERGEABLE")])[0].asked, [("list", "--state")])
+
+
+class GhTest(unittest.TestCase):
+    """The step that calls GitHub, with a stand-in for the `gh` program."""
+
+    def gh(self, *args, code=0, stderr="", **options):
+        answer = mock.Mock(returncode=code, stdout="[]", stderr=stderr)
+        with mock.patch.object(pr_conflicts.subprocess, "run", return_value=answer) as called:
+            out = pr_conflicts.gh(*args, **options)
+        self.assertEqual(called.call_args.args[0], ["gh", *args])
+        return out
+
+    def test_returns_the_answer(self):
+        self.assertEqual(self.gh("pr", "list"), "[]")
+
+    def test_an_error_from_github_fails_the_job_and_says_why(self):
+        with self.assertRaisesRegex(SystemExit, "gh pr list failed: HTTP 403: rate limit"):
+            self.gh("pr", "list", code=1, stderr="HTTP 403: rate limit\n")
+
+    def test_only_a_missing_label_is_not_an_error(self):
+        self.gh("api", code=1, stderr="gh: Not Found (HTTP 404)", missing_ok=True)
+        with self.assertRaises(SystemExit):
+            self.gh("api", code=1, stderr="gh: Not Found (HTTP 404)")
+        with self.assertRaises(SystemExit):
+            self.gh("api", code=1, stderr="HTTP 500", missing_ok=True)
+
+    def test_a_label_that_another_run_took_off_is_fine(self):
+        gh = mock.Mock(side_effect=[json.dumps([pr("MERGEABLE", labeled=True)]), ""])
+        with contextlib.redirect_stdout(io.StringIO()):
+            pr_conflicts.main("o/r", run=gh)
+        self.assertIs(gh.call_args.kwargs["missing_ok"], True)
 
 
 if __name__ == "__main__":

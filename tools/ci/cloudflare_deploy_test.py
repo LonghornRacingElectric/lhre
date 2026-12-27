@@ -2,7 +2,9 @@
 
 import contextlib
 import io
+import json
 import unittest
+from unittest import mock
 
 from tools.ci import cloudflare_deploy
 
@@ -86,6 +88,26 @@ class MainTest(unittest.TestCase):
 
     def test_calls_nothing_for_another_check(self):
         self.assertEqual(self.run_main(event(app="coderabbitai")), [])
+
+
+class PostTest(unittest.TestCase):
+    """The step that calls GitHub, with a stand-in for the `gh` program."""
+
+    def post(self, **answer):
+        with mock.patch.object(cloudflare_deploy.subprocess, "run", return_value=mock.Mock(**answer)) as called:
+            result = cloudflare_deploy.post("repos/o/r/deployments", {"ref": BUILT, "auto_merge": False})
+        self.assertEqual(
+            called.call_args.args[0], ["gh", "api", "--method", "POST", "repos/o/r/deployments", "--input", "-"]
+        )
+        self.assertEqual(json.loads(called.call_args.kwargs["input"]), {"ref": BUILT, "auto_merge": False})
+        return result
+
+    def test_sends_the_body_and_reads_the_answer(self):
+        self.assertEqual(self.post(returncode=0, stdout='{"id": 42}', stderr=""), {"id": 42})
+
+    def test_a_refused_deployment_fails_the_job_and_says_why(self):
+        with self.assertRaisesRegex(SystemExit, "repos/o/r/deployments failed: HTTP 422 .*Conflict"):
+            self.post(returncode=1, stdout='{"message": "Conflict"}', stderr="HTTP 422")
 
 
 if __name__ == "__main__":

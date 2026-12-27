@@ -1,4 +1,4 @@
-load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 
 # Local-only: talks to a serial port on this machine, like the flash targets.
 py_binary(
@@ -7,4 +7,24 @@ py_binary(
     main = "monitor.py",
     tags = ["local"],
     visibility = ["//visibility:public"],
+)
+
+# Both targets compile monitor.py, so their tags must agree.
+py_library(
+    name = "monitor_lib",
+    srcs = ["monitor.py"],
+    tags = ["local"],
+    visibility = ["//visibility:private"],
+)
+
+# The board in this test is a pseudo-terminal, which Windows does not have.
+py_test(
+    name = "monitor_test",
+    size = "small",
+    srcs = ["monitor_test.py"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [":monitor_lib"],
 )
