@@ -1,4 +1,4 @@
-// vitest: tests/driveday (drive day viewer), tests/trackside (lap time parser, session names) and tests/motec (export file names). Run: npm run test:driveday
+// vitest: every suite in tests/. Run: npm run test:driveday
 import { fileURLToPath } from "node:url";
 
 export default {
