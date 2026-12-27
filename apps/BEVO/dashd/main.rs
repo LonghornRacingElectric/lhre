@@ -594,9 +594,12 @@ impl DashState {
         } else {
             let dur = v.get("durationS").and_then(|d| d.as_f64()).unwrap_or(0.0);
             self.active_message = v.get("msg").cloned();
-            self.message_expiry = if dur > 0.0 {
-                Some(now + Duration::from_secs_f64(dur))
-            } else { None };
+            // A time too long for the clock stays until cleared, like 0 s. A panic
+            // here poisons the state lock and stops the whole dash.
+            self.message_expiry = Duration::try_from_secs_f64(dur)
+                .ok()
+                .filter(|d| !d.is_zero())
+                .and_then(|d| now.checked_add(d));
         }
     }
 

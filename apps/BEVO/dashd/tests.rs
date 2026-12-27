@@ -435,6 +435,34 @@ fn a_sticky_driver_message_stays_until_it_is_cleared() {
 }
 
 #[test]
+fn a_driver_message_with_a_huge_time_stays_and_the_dash_keeps_running() {
+    // 1e19 s is a valid Duration that the clock cannot hold. 1e300 s is not a Duration.
+    for huge in [1e19, 1e300] {
+        let mut dash = Dash::new();
+        let long = json!({"text": "HOLD"});
+        dash.state.on_driver_message(&json!({"durationS": huge, "msg": long}), dash.now);
+        dash.wait(3600.0);
+        assert_eq!(dash.frame()["message"], long, "{huge} s");
+
+        let next = json!({"text": "BOX NOW"});
+        dash.state.on_driver_message(&json!({"durationS": 6, "msg": next}), dash.now);
+        dash.wait(5.9);
+        assert_eq!(dash.frame()["message"], next, "after {huge} s");
+        dash.wait(0.1);
+        assert!(dash.frame().get("message").is_none(), "after {huge} s");
+    }
+}
+
+#[test]
+fn a_driver_message_with_a_negative_time_stays_until_it_is_replaced() {
+    let mut dash = Dash::new();
+    let msg = json!({"text": "HOLD"});
+    dash.state.on_driver_message(&json!({"durationS": -6, "msg": msg}), dash.now);
+    dash.wait(3600.0);
+    assert_eq!(dash.frame()["message"], msg);
+}
+
+#[test]
 fn moving_the_shifter_ends_a_forced_screen() {
     let gear = |state| ArtemisSensorData {
         diagnostics_high: Some(DiagnosticsHigh { prndl_state: state, ..healthy_high() }),
