@@ -231,6 +231,9 @@ TEST(Detector, ConeLimitsAreInclusiveAndStateIsIndependent)
   EXPECT_TRUE(first.is_cone({{0., 0., .1}, {.5, .5, .2}}));
   EXPECT_FALSE(first.is_cone({{0., 0., .1}, {.51, 0., .2}}));
   EXPECT_FALSE(first.is_cone({{0., 0., .1}, {0., .51, .2}}));
+  // The order of the points in the scan does not matter.
+  EXPECT_FALSE(first.is_cone({{.51, 0., .2}, {0., 0., .1}}));
+  EXPECT_FALSE(first.is_cone({{0., .51, .2}, {0., 0., .1}}));
   EXPECT_FALSE(first.is_cone({{0., 0., .1}, {.1, 0., .2}, {.2, 0., .3}}));
   first.cone_map = {{7., 2., 1.}};
   first.stack_scan(1, {{7., 2., .1}});
