@@ -1,4 +1,5 @@
 #!/bin/sh
+# no set -e: the processor must start even if this host patch fails.
 
 # If host.docker.internal doesn't resolve and we're on Linux, patch it
 if ! getent hosts host.docker.internal > /dev/null; then

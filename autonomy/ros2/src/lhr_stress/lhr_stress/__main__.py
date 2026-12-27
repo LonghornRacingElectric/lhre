@@ -16,7 +16,7 @@ def _run(case, trace=False):
     from lhr_stress.loop import run_case
     try:
         return run_case(case, trace)
-    except Exception as error:  # noqa: B902 (a crash of a core is a result too)
+    except Exception as error:  # noqa: B902, BLE001 (a crash of a core is a result too)
         return {'seed': case['seed'], 'course': case['course']['family'],
                 'camera': case['camera'], 'faults': case['faults'], 'outcome': 'crash',
                 'why': f'{type(error).__name__}: {error}'}

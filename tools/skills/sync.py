@@ -15,6 +15,7 @@ STUB_DIRS = (".claude/skills", ".agents/skills")
 # Folder names that find_skills never enters. A folder with a .git entry (a submodule) is pruned too.
 PRUNED = (".*", "bazel-*", "node_modules", "out", "site")
 FIX_COMMAND = "python3 tools/skills/sync.py"
+REPO_ROOT = Path(__file__).resolve().parents[2]
 # Limits from the Agent Skills spec, https://agentskills.io/specification.
 NAME_RE = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 NAME_MAX = 64
@@ -50,6 +51,9 @@ def find_skills(root):
         if name in skills:
             raise SkillError(f"{rel}: skill name '{name}' is also used by {skills[name]}")
         skills[name] = rel
+    if not skills:
+        # With no skill, sync would delete every stub.
+        raise SkillError(f"{root}: no docs/skills/<name>/SKILL.md here. Is this the repo root?")
     return skills
 
 
@@ -163,7 +167,7 @@ def sync(root):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--root", type=Path, default=Path.cwd(), help="repo root (default: current directory)")
+    parser.add_argument("--root", type=Path, default=REPO_ROOT, help="repo root (default: the repo of this script)")
     parser.add_argument("--check", action="store_true", help="write nothing, and exit 1 if a stub differs")
     args = parser.parse_args(argv)
     root = args.root.resolve()
@@ -178,7 +182,7 @@ def main(argv=None):
     for path, message in found:
         print(f"::error file={path}::{message}")
     if found:
-        print(f"Skill stubs are out of date. Run `{FIX_COMMAND}` from the repo root, then commit the result.")
+        print(f"Skill stubs are out of date. Run `{FIX_COMMAND}`, then commit the result.")
         return 1
     return 0
 
