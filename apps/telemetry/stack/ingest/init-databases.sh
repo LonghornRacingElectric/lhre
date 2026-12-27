@@ -3,8 +3,9 @@ set -Eeuo pipefail
 
 # telemetry contains shared drive-day/track metadata, not a retired car's samples.
 for database in telemetry artemis; do
-    if ! psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres -tAc \
-        "SELECT 1 FROM pg_database WHERE datname='$database'" | grep -q 1; then
+    exists=$(psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres -tAc \
+        "SELECT 1 FROM pg_database WHERE datname='$database'")
+    if [[ "$exists" != 1 ]]; then
         createdb --username "$POSTGRES_USER" "$database"
     fi
 done
