@@ -29,6 +29,8 @@ def generate_launch_description():
     ])
 """
 PRINT = 'import os; print("domain", os.environ.get("ROS_DOMAIN_ID"))'
+# The repair of Fast DDS (lhr_vehicle/README.md) is in the memory of the process.
+PRINT_REPAIR = 'print("repair", "liblhr_dds_port_lock.so" in open("/proc/self/maps").read())'
 
 
 @pytest.fixture
@@ -38,13 +40,14 @@ def laptop(monkeypatch, tmp_path):
     monkeypatch.setenv('ROS_LOG_DIR', str(tmp_path))
 
 
-def test_the_nodes_after_car_base_are_in_the_car_domain(laptop, tmp_path):
+def test_the_nodes_after_car_base_have_the_car_domain_and_the_repair(laptop, tmp_path):
     car = tmp_path / 'car.launch.py'
     car.write_text(CAR_LAUNCH.format(
-        base=str(PACKAGE / 'launch' / 'car_base.launch.py'), code=PRINT))
+        base=str(PACKAGE / 'launch' / 'car_base.launch.py'), code=f'{PRINT}; {PRINT_REPAIR}'))
     done = subprocess.run(
         ['ros2', 'launch', str(car)], capture_output=True, text=True, timeout=60)
     assert 'domain 227' in done.stdout, done.stdout + done.stderr
+    assert 'repair True' in done.stdout, done.stdout + done.stderr
 
 
 def test_a_shell_with_car_env_is_in_the_car_domain(laptop, tmp_path):

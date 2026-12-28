@@ -36,6 +36,7 @@ from lhr_lidar_cone_detector.ground_plane import (
     DEFAULT_GROUND_MODEL, GROUND_FIT_DEFAULTS, GROUND_MODELS)
 from lhr_skidpad_planner.defaults import PLANNER_DEFAULTS, TOPIC_DEFAULTS
 from lhr_vehicle import load_vehicle
+from lhr_vehicle.dds import keep_port_locks
 import yaml
 
 
@@ -959,6 +960,8 @@ def _launch_setup(context: LaunchContext):
 
     return [
         *notices,
+        # Without it, a node that crashes can block the other nodes for 2 s, many times.
+        keep_port_locks(),
         SetEnvironmentVariable('GZ_SIM_RESOURCE_PATH', resource_path),
         *([SetEnvironmentVariable('GZ_PARTITION', partition),
            LogInfo(msg=f'FMU Gazebo transport partition: {partition}')] if partition else []),

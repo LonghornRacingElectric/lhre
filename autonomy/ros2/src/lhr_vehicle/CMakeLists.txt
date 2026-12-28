@@ -67,6 +67,17 @@ function(lhr_vehicle_flags target)
 endfunction()
 lhr_vehicle_flags(vehicle)
 
+# LD_PRELOAD gives it to the nodes of a launch (lhr_vehicle/dds.py). It is not part of the
+# exported loader, and no sanitizer: it must load into programs that have none.
+add_library(lhr_dds_port_lock SHARED src/dds_port_lock.cpp)
+target_compile_features(lhr_dds_port_lock PRIVATE cxx_std_20)
+target_compile_options(lhr_dds_port_lock PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
+if(LHR_WERROR)
+  target_compile_options(lhr_dds_port_lock PRIVATE -Werror)
+endif()
+target_link_libraries(lhr_dds_port_lock PRIVATE ${CMAKE_DL_LIBS})
+install(TARGETS lhr_dds_port_lock LIBRARY DESTINATION lib)
+
 install(DIRECTORY include/ "${LHR_VEHICLE_LOADER}/cpp/include/"
   DESTINATION include/${PROJECT_NAME})
 install(TARGETS vehicle EXPORT ${PROJECT_NAME}Targets

@@ -18,6 +18,7 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from lhr_trackgen.publish_cones import GENERATORS
 from lhr_vehicle import load_vehicle, record_qos_path
+from lhr_vehicle.dds import keep_port_locks
 import numpy as np
 
 
@@ -729,6 +730,8 @@ def generate_launch_description():
 
     return LaunchDescription([
         *launch_args,
+        # Without it, a node that crashes can block the other nodes for 2 s, many times.
+        keep_port_locks(),
         vehicle_viz,
         cones,
         sensor_sim,
