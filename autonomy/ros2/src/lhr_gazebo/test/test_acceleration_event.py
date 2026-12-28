@@ -7,11 +7,11 @@ from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
-from lhr_track_builder.track_builder_node import TrackBuilder
+from lhr_track_builder.parity import TrackBuilderAdapter
+from lhr_track_builder_core import LEFT, RIGHT
 from lhr_trackgen.publish_cones import (
     ACCEL_EXIT_M, ACCEL_LENGTH_M, generate_acceleration_track, pairing_width_m)
 import pytest
-import rclpy
 
 
 def _launch(monkeypatch, **overrides):
@@ -62,30 +62,15 @@ def test_acceleration_mission_needs_the_acceleration_track(monkeypatch):
         _launch(monkeypatch, mission='acceleration')
 
 
-@pytest.fixture
-def builder():
-    width = pairing_width_m('acceleration')
-    rclpy.init(args=['--ros-args', '-p', f'track_width:={width}'])
-    node = None
-    try:
-        node = TrackBuilder()
-        yield node
-    finally:
-        # Always, so one failure cannot poison every later rclpy test.
-        if node is not None:
-            node.destroy_node()
-        rclpy.shutdown()
-
-
-def test_track_builder_pairs_the_whole_course(builder):
+def test_track_builder_pairs_the_whole_course():
     # At the default 3.5 m width these cones never paired: no centerline,
     # so the mission never left OFF.
+    core = TrackBuilderAdapter({'track_width': pairing_width_m('acceleration')}).core().core
     left, right = generate_acceleration_track()
-    builder._left_cones = dict(enumerate(left))
-    builder._right_cones = dict(enumerate(right))
-    builder._veh_x, builder._veh_y, builder._veh_yaw = -2.17, 0.0, 0.0
-    builder._have_odom = True
-    path = builder._pair_boundary()
+    core.cones([(side, i, x, y) for side, cones in ((LEFT, left), (RIGHT, right))
+                for i, (x, y) in enumerate(cones)])
+    core.odom(-2.17, 0.0, 0.0)
+    path = core.tick()
     xs = [x for x, _ in path]
     assert min(xs) < 0.0
     assert max(xs) > ACCEL_LENGTH_M + ACCEL_EXIT_M - 5.0

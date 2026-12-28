@@ -16,7 +16,9 @@ overhead is a few microseconds against callbacks of milliseconds.
 
 A `pub:<topic>` row records one publish on a LINEAGE topic, with zero times.
 These messages say which input a callback used, and report.py traces the
-scan-to-command age with them.
+scan-to-command age with them. The first row of each topic has stamp 0. It
+records the creation of the publisher, so a topic that a node never publishes
+differs from a recording that did not watch the topic.
 
 Python has one sitecustomize; this one shadows Ubuntu's, which only installs
 apport's crash hook.
@@ -78,6 +80,7 @@ def _install():
         made = create_publisher(self, msg_type, topic, *args, **kwargs)
         if topic in LINEAGE:
             publish = made.publish
+            rows.append((f'pub:{topic}', time.time_ns(), 0, 0, 0))
 
             def recorded(msg):
                 rows.append((f'pub:{topic}', time.time_ns(), 0, 0, _stamp(msg)))

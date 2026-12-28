@@ -20,7 +20,9 @@ def study(tmp_path):
     )
     (out / "nan.json").write_text('{"gain": NaN}', encoding="utf-8")
     (out / "table.md").write_text("| a |\n| - |\n| 1 |\n", encoding="utf-8")
-    return tmp_path / "README.md", out
+    folder = tmp_path / "study"
+    folder.mkdir()
+    return folder / "README.md", out
 
 
 def _readme(path, *markers):
@@ -31,13 +33,28 @@ def _readme(path, *markers):
 
 def test_fills_values_tables_and_signs(study):
     path, out = study
-    _readme(path, "readme.json#gain|+.1f", "readme.json#law", "readme.json#nested/radius_m|.2f", "table.md")
-    readme.fill(path, out)
+    _readme(path, "readme.json#gain|+.1f", "readme.json#law", "readme.json#law|.2", "readme.json#nested/radius_m|.2f", "table.md")
+    readme.fill(path.parent, out)
     text = path.read_text(encoding="utf-8")
     assert "<!-- out:readme.json#gain|+.1f -->+7.9<!-- /out -->" in text
     assert "<!-- out:readme.json#law -->+50%<!-- /out -->" in text
     assert "<!-- out:readme.json#nested/radius_m|.2f -->3.50<!-- /out -->" in text
+    assert "<!-- out:readme.json#law|.2 -->+5<!-- /out -->" in text
     assert "| 1 |" in text
+
+
+def test_says_if_the_answer_is_the_first_the_same_or_changed(study):
+    path, out = study
+
+    def run(answer):
+        (out / "readme.json").write_text(json.dumps({"answer": answer}), encoding="utf-8")
+        return readme.fill(path.parent, out)
+
+    path.write_text("<!-- out:readme.json#answer -->TODO<!-- /out -->\n", encoding="utf-8")
+    assert run("pro") == "First answer: pro"
+    assert run("pro") == "Same answer: pro"
+    changed = run("anti")
+    assert "THE ANSWER CHANGED" in changed and "old: pro" in changed and "new: anti" in changed
 
 
 @pytest.mark.parametrize(
@@ -52,13 +69,14 @@ def test_fills_values_tables_and_signs(study):
         ("readme.json#items/5", "no value"),
         ("nothere.json#gain", "does not exist"),
         ("nothere.md", "does not exist"),
+        ("readme.json#law|.1f", "format"),
     ],
 )
 def test_null_nan_or_missing_value_stops_the_fill(study, marker, words):
     path, out = study
     before = _readme(path, "readme.json#law", marker)
     with pytest.raises(readme.MissingValue) as error:
-        readme.fill(path, out)
+        readme.fill(path.parent, out)
     assert words in str(error.value)
     assert marker.split("|")[0] in str(error.value)
     assert path.read_text(encoding="utf-8") == before
@@ -68,7 +86,7 @@ def test_command_exits_nonzero_with_a_message(study):
     path, out = study
     _readme(path, "readme.json#missing")
     result = subprocess.run(  # noqa: PLW1510 pre-existing when the lint gate went on
-        [sys.executable, str(SIM / "tools/readme.py"), str(path), str(out)], capture_output=True, text=True
+        [sys.executable, str(SIM / "tools/readme.py"), str(path.parent), str(out)], capture_output=True, text=True
     )
     assert result.returncode == 1
     assert "readme.json#missing" in result.stderr

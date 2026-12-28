@@ -6,6 +6,7 @@
 #include <std_msgs/msg/u_int32.hpp>
 #include <vector>
 
+#include "lhr_cpp/fixed_parameters.hpp"
 #include "lhr_cpp_example/range_count.hpp"
 
 namespace lhr_cpp_example
@@ -32,6 +33,7 @@ private:
   std::vector<float> xyz_;
   rclcpp::Publisher<std_msgs::msg::UInt32>::SharedPtr count_pub_;
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_sub_;
+  lhr_cpp::FixedParameters fixed_parameters_{*this};
 };
 
 }  // namespace lhr_cpp_example

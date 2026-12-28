@@ -43,7 +43,7 @@ def point_mass_plant(speed, mass=MASS):
     plant.geometry, plant.pose = load_vehicle(), (0., 0., 0.)
     plant.origin, plant.native = (0., 0., 0.), (0., 0., 0., speed, 0., 0.)
     plant.steering, plant.time, plant.gain, plant.rack_travel = 0., 0., .1, .1
-    plant.kinematics = SimpleNamespace(rack_from_steering=lambda steer: 0.)
+    plant.rack_from_steering = lambda steer: 0.
     plant.session = PointMass(speed, mass)
     plant.brakes = FmuBrakes(plant.geometry.brakes, MASS*RADIUS/TORQUE)
     return plant
@@ -241,6 +241,53 @@ def test_latch_outside_an_armed_state_is_ignored_like_mission_manager_does():
         assert loop.poll(0.) is None
 
 
+def test_the_finish_opens_the_loop_with_its_own_reason_until_the_reset():
+    loop = ShutdownLoop(.25)
+    loop.mission('DRIVING')
+    heartbeats(loop, 0., 1.)
+    assert loop.poll(1.) is None
+    # The request comes in the last ticks of DRIVING, before FINISHED.
+    loop.hold()
+    assert loop.poll(1.) == 'mission_finished'
+    loop.mission('FINISHED')
+    # The crew switches the stack off, or an emergency ends FINISHED. The
+    # brake is on for the finish, so that stays the reason.
+    assert loop.poll(500.) == 'mission_finished'
+    loop.emergency()
+    loop.mission('EMERGENCY')
+    assert loop.poll(500.) == 'mission_finished'
+    loop.mission('OFF')
+    assert loop.poll(500.) is None
+
+
+@pytest.mark.parametrize('state', [None, 'OFF', 'READY'])
+def test_a_finish_brake_request_counts_only_at_the_end_of_a_run(state):
+    # The tail of a reset run must not brake the next one.
+    loop = ShutdownLoop(.25)
+    if state:
+        loop.mission(state)
+    loop.hold()
+    assert loop.poll(0.) is None
+
+
+def test_a_plant_that_misses_the_request_in_driving_brakes_in_finished():
+    loop = ShutdownLoop(.25)
+    loop.mission('FINISHED')
+    loop.hold()
+    assert loop.poll(0.) == 'mission_finished'
+
+
+@pytest.mark.parametrize('first, reason', [
+    (lambda loop: loop.emergency(), 'safety_latch'),
+    (lambda loop: loop.mission('EMERGENCY'), 'mission_emergency')])
+def test_a_trip_before_the_finish_keeps_its_reason(first, reason):
+    loop = ShutdownLoop(.25)
+    loop.mission('DRIVING')
+    first(loop)
+    loop.hold()
+    assert loop.poll(0.) == reason
+
+
 def test_emergency_holds_until_the_reset_returns_the_mission_to_off():
     loop = ShutdownLoop(.25)
     loop.mission('DRIVING')
@@ -257,6 +304,51 @@ def test_emergency_holds_until_the_reset_returns_the_mission_to_off():
     assert loop.poll(2.) == 'mission_emergency'
 
 
+def test_the_crew_closes_the_loop_2_s_after_the_first_status():
+    loop = ShutdownLoop(.25, start_open=True)
+    assert loop.poll(50.) == 'power_on' and not loop.others_closed
+    loop.mission('OFF')
+    assert loop.poll(60.) == 'power_on'
+    loop.mission('OFF')
+    assert loop.poll(61.9) == 'power_on' and not loop.others_closed
+    assert loop.poll(62.) is None and loop.others_closed
+    # It stays closed.
+    assert loop.poll(500.) is None
+
+
+def test_the_remote_stop_opens_the_loop_and_the_stack_keeps_it_open():
+    loop = ShutdownLoop(.25)
+    loop.mission('DRIVING')
+    assert loop.poll(0.) is None and loop.others_closed
+    loop.remote(True)
+    assert loop.poll(1.) == 'remote_stop' and not loop.others_closed
+    # mission_manager sees it, and the relay closes again.
+    loop.mission('EMERGENCY')
+    loop.remote(False)
+    assert loop.others_closed
+    # The first reason stays, so this is one stop and not two.
+    assert loop.poll(2.) == 'remote_stop'
+    loop.mission('OFF')
+    assert loop.poll(3.) is None
+
+
+def test_a_remote_stop_that_the_stack_does_not_see_ends_with_the_relay():
+    loop = ShutdownLoop(.25)
+    loop.mission('DRIVING')
+    loop.remote(True)
+    assert loop.poll(1.) == 'remote_stop'
+    loop.remote(False)
+    assert loop.poll(2.) is None
+
+
+def test_what_the_stack_opens_does_not_count_as_another_contact():
+    # Otherwise the brake request at the finish would read as a remote stop.
+    loop = ShutdownLoop(.25)
+    loop.mission('DRIVING')
+    loop.hold()
+    assert loop.poll(0.) == 'mission_finished' and loop.others_closed
+
+
 @pytest.mark.parametrize('timeout', [0., -1., float('nan'), float('inf')])
 def test_watchdog_timeout_must_be_finite_and_positive(timeout):
     with pytest.raises(ValueError, match='ebs_heartbeat_timeout_s'):
@@ -267,6 +359,8 @@ class RecordingPlant:
     def __init__(self, *args, **kwargs):
         self.time, self.provenance, self.steering = 0., {}, 0.
         self.events = []
+        self.brakes = SimpleNamespace(applied=lambda _: bool(
+            self.events and self.events[-1][0] == 'engage'))
 
     def step(self, dt, *args):
         self.time += dt
@@ -283,10 +377,14 @@ class RecordingPlant:
 
 
 @pytest.fixture
-def node(monkeypatch):
+def node(monkeypatch, request):
     monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', RecordingPlant)
-    rclpy.init(args=['--ros-args', '-p', 'external_clock:=true', '-p', 'use_sim_time:=true'])
+    rclpy.init(args=['--ros-args', '-p', 'external_clock:=true', '-p', 'use_sim_time:=true',
+                     *getattr(request, 'param', [])])
     sim = SimFmu()
+    sim.circuit = []  # (closed, brake on) after each step
+    sim._closed_pub = SimpleNamespace(publish=lambda m: sim.circuit.append([m.data]))
+    sim._brake_pub = SimpleNamespace(publish=lambda m: sim.circuit[-1].append(m.data))
     sim.reports, sim.timing = [], []
     sim._ebs_pub = SimpleNamespace(publish=lambda m: sim.reports.append(json.loads(m.data)))
     sim._timing_pub = SimpleNamespace(publish=lambda m: sim.timing.append(json.loads(m.data)))
@@ -387,9 +485,87 @@ def test_hung_safety_node_brakes_the_car_while_the_mission_still_says_driving(
         rclpy.shutdown()
 
 
-def test_node_never_fires_the_brake_through_a_clean_run(node):
-    for state, seconds in (('OFF', 3.), ('READY', 5.), ('DRIVING', 30.), ('FINISHED', 3.)):
+@pytest.mark.parametrize('node', [['-p', 'shutdown_open_at_start:=true']], indirect=True)
+def test_node_starts_with_the_brake_on_and_makes_no_record_of_it(node):
+    run(node, 1.)
+    assert node._plant.events == [('engage', 0.)]
+    assert node.circuit == [[False, True]]*50
+    node._mission_cb(String(data='OFF'))
+    run(node, 3.)
+    assert node._plant.events[1:] == [('release', pytest.approx(3., abs=DT+1e-9))]
+    assert node.circuit[-1] == [True, False]
+    # The records on /lhr/sim/ebs say what stopped a car that drives.
+    assert node.reports == []
+
+
+def test_node_tells_the_stack_of_a_remote_stop_without_waiting_for_a_step(node):
+    node._mission_cb(String(data='DRIVING'))
+    run(node, 1.)
+    assert node.circuit[-1] == [True, False]
+    subscription, = [s for s in node.subscriptions if s.topic_name == '/lhr/sim/remote_stop']
+    subscription.callback(Bool(data=True))
+    assert node.circuit[-1] == [False, True]
+    assert node.reports[-1]['reason'] == 'remote_stop'
+    node._mission_cb(String(data='EMERGENCY'))
+    subscription.callback(Bool(data=False))
+    # The relay is closed again. The brake is on, because the stack holds the circuit open.
+    run(node, 1.)
+    assert node.circuit[-1] == [True, True]
+    assert [event for event, _ in node._plant.events] == ['engage']
+    assert len(node.reports) == 1
+
+
+def hold_brake(node, data):
+    """Give one brake request to the callback that the node subscribed with."""
+    subscription, = [s for s in node.subscriptions if s.topic_name == '/lhr/mission/hold_brake']
+    subscription.callback(Bool(data=data))
+
+
+def test_node_fires_the_brake_once_in_a_clean_run_at_the_finish(node):
+    for state, seconds in (('OFF', 3.), ('READY', 5.), ('DRIVING', 30.)):
         node._mission_cb(String(data=state))
+        hold_brake(node, False)
         run(node, seconds)
     assert node._plant.events == [] and node.reports == []
-    assert math.isclose(node._plant.time, 41., abs_tol=1e-6)
+    # mission_manager repeats the request on every tick.
+    for state in ('DRIVING', 'DRIVING', 'FINISHED', 'FINISHED'):
+        hold_brake(node, True)
+        node._mission_cb(String(data=state))
+        run(node, .1)
+    assert node._plant.events == [('engage', pytest.approx(38.))]
+    assert node.reports == [{'engaged': True, 'reason': 'mission_finished',
+                             'fmu_time_sec': pytest.approx(38.), 'speed_mps': 5.}]
+    # The stack goes silent, or a late false arrives: the brake stays on.
+    hold_brake(node, False)
+    run(node, 60., beat=False)
+    assert len(node.reports) == 1
+    node._mission_cb(String(data='EMERGENCY'))
+    assert len(node.reports) == 1
+    hold_brake(node, False)
+    node._mission_cb(String(data='OFF'))
+    assert node._plant.events[-1][0] == 'release'
+    assert node.reports[-1]['engaged'] is False
+
+
+def test_the_finish_brake_takes_the_accelerator_and_holds_the_pedal(monkeypatch):
+    # The last command before the stack goes silent must not move the car.
+    plant = point_mass_plant(.02)
+    plant.provenance = {}
+    monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', lambda *a, **k: plant)
+    rclpy.init(args=['--ros-args', '-p', 'external_clock:=true', '-p', 'use_sim_time:=true'])
+    sim = SimFmu()
+    sim._ebs_pub = sim._timing_pub = sim._steering_pub = SimpleNamespace(publish=lambda _: None)
+    sim._publish_state = lambda _: None
+    sim._target_speed, sim._command_time = 1., math.inf
+    try:
+        sim._clock_cb(Clock(clock=Time(seconds=1.).to_msg()))
+        sim._mission_cb(String(data='DRIVING'))
+        hold_brake(sim, True)
+        sim._mission_cb(String(data='FINISHED'))
+        run(sim, 5.)
+        assert plant.controls[1:] == (0., plant.brakes.ebs_pedal)
+        assert plant.session.u == 0.
+        assert plant.session.x < .01
+    finally:
+        sim.destroy_node()
+        rclpy.shutdown()

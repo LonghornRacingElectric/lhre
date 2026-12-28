@@ -14,7 +14,10 @@ started from anywhere but the checkout would otherwise record `unknown`
 or, worse, an unrelated repository's commit. `build.sh` passes
 `--symlink-install`, so the installed copy resolves back into the
 checkout. A `-dirty` suffix marks uncommitted changes, because a
-clean-looking id on a modified tree is worse than no id at all.
+clean-looking id on a modified tree is worse than no id at all. An id that
+is also a number, for example `3250e76`, gets more characters until it is
+not. ROS reads such an id as 3.25e79, and `metrics_node` then dies at its
+start. About 1 of 50 commits has one.
 
 Every argument that changes an outcome is also passed to `lhr_metrics` for
 the CSV row. **A new argument that affects a result belongs in both
@@ -27,7 +30,7 @@ Beyond the node parameters listed in
 
 | Argument | Default | What it does |
 | --- | --- | --- |
-| `use_sim_time` | `true` | Every node but the plant (`sim_kinematic` or `sim_bobsim`) follows `/clock`. Off means wall time, and averaged metrics wander |
+| `use_sim_time` | `true` | Every node but the plant (`sim_kinematic` or `sim_fmu`) follows `/clock`. Off means wall time, and averaged metrics wander |
 | `timeout_sec` | `0.0` | Optional metrics watchdog in sim seconds, with a wall-time hang guard; disabled by default. `run_headless.sh` sets 120 s |
 | `output_csv` | `data/metrics.csv` | Where the metrics row goes |
 | `run_id` | timestamp | Shared by the metrics row and the bag directory |
@@ -38,23 +41,13 @@ Beyond the node parameters listed in
 | `vehicle_mesh` | `true` | Draw the CAD car; `false` draws primitives a bag can render |
 | `show_driver` | `false` | With `plant:=fmu`, add the seated driver to `vehicle_scene`'s car ([#449](https://github.com/LonghornRacingElectric/lhre/issues/449)) |
 | `scenario` | `mvs_demo` | Name recorded on the row |
-| `detector_impl` | `cpp` | Select `cpp` or `python` for the LiDAR detector. Applies only to `perception:=lidar` |
-| `mission_impl` | `cpp` | Which `mission_manager` runs: the C++ port (#379) or `python`. Same node name, topics and parameters, and the parity harness holds their decisions identical, so it is not on the metrics row |
-| `track_builder_impl` | `cpp` | Which `track_builder` runs: the C++ port (#376) or `python`. Same node name, topics and parameters ([lhr_track_builder](../lhr_track_builder/README.md#c-node)) |
-| `pursuit_impl` | `cpp` | Which `pure_pursuit` runs: the C++ port (#377) or `python`. Same node name, topics and parameters. See [lhr_control](../lhr_control/README.md#python-and-c-nodes) |
 
-`use_sim_time` reaches the plant (`sim_kinematic` or `sim_bobsim`) as
+`use_sim_time` reaches the plant (`sim_kinematic` or `sim_fmu`) as
 `publish_clock` instead, because a clock source that waits on its own
 clock never ticks.
 
-`detector_impl:=cpp`, the default, selects
+`perception:=lidar` runs
 [lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md).
-Both implementations use the same node name, parameters, topics and quality of service (QoS).
-The C++ port passed the gate and the Jetson AGX Orin checks (#372).
-
-```bash
-ros2 launch lhr_demo mvs_demo.launch.py perception:=lidar detector_impl:=python
-```
 
 ## Recording
 
@@ -69,7 +62,7 @@ the metrics row carries, which is the whole point: a row reporting a bad
 number names the recording that explains it.
 
 `RECORDED_TOPICS` in the launch file is an explicit list, not `--all`.
-The viz topics republish every cone marker at rate and would dominate the
+The viz topics send every cone marker in each message and would dominate the
 bag, and the list doubles as a statement of what the seam between lanes
 is. `/clock` is in it because a sim-time bag without it has no timeline a
 viewer can read. `/lhr/lidar/points` is in it because `lidar_sim`
@@ -81,7 +74,7 @@ spring travel ([lhr_sim_fmu](../lhr_sim_fmu/README.md#body-and-wheel-motion)),
 and the CAD parts they move, whose frames ride on `/tf`. On the FMU this
 launch starts `vehicle_scene` in place of `vehicle_viz`, as the Gazebo
 launch does, so the bag replays the moving car
-([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)). The
+([moving parts](../lhr_vehicle_viz/README.md#moving-parts-in-foxglove)). The
 scene is sent once, so the recorder asks for it as transient local with
 `lhr_vehicle`'s `config/record_qos.yaml` instead of inferring its QoS.
 `show_driver:=true` adds the seated driver there, as in the Gazebo launch;
@@ -192,14 +185,17 @@ for sitting in front of a viewer: a completed lap calls `finish('lap')`
 in `lhr_metrics`, the process exits, and its exit emits `Shutdown`. About
 17 s in, the viewer's connection drops.
 
-`enable_metrics:=false` removes that. Nothing then publishes
-`/lhr/metrics/lap_complete`, so `mission_manager` never leaves `DRIVING`,
-the car keeps lapping, and no process exit tears the launch down. It runs
-until Ctrl-C. `timeout_sec:=0.0` disables only the watchdog deadline
-and leaves lap completion in place, so it is not enough on its own.
+`enable_metrics:=false` removes that, and no process exit tears the launch
+down. `mission_manager` still ends its run after one lap, from odometry
+alone, and the car stops
+([how it finds the end](../lhr_mission_manager/README.md#autocross)).
+`keep_lapping:=true` removes that too, so the car drives until Ctrl-C.
+`timeout_sec:=0.0` disables only the watchdog deadline and leaves lap
+completion in place, so it is not enough on its own.
 
 ```bash
-ros2 launch lhr_demo mvs_demo.launch.py foxglove:=true enable_metrics:=false
+ros2 launch lhr_demo mvs_demo.launch.py \
+  foxglove:=true enable_metrics:=false keep_lapping:=true
 ```
 
 The cost is that no metrics row is written, so an indefinite run tells
@@ -229,7 +225,7 @@ to sit in. The car itself comes from `vehicle_viz`, which runs whether or
 not the lidar was on, except with `plant:=fmu`, where `vehicle_scene`
 draws the moving CAD parts instead.
 
-On the kinematic and BobSim plants, what the car looks like depends on
+On the kinematic plant, what the car looks like depends on
 `vehicle_mesh`, and it matters more
 for a bag than for a live run. The default, `true`, draws Orion's CAD as
 a `MESH_RESOURCE` marker, which names an asset the viewer **fetches**:
@@ -311,19 +307,14 @@ recorded in metrics and bag metadata. They are candidate settings informed
 by the acceptance report, not hardware-validated tuning. See
 [perception](../lhr_perception/README.md) and
 [acceptance comparison](../lhr_lidar_sim/README.md#acceptance-comparison).
+The demo does not expose `min_cone_sightings` and `max_empty_scans`, because
+no study of it changes them. It runs the node's defaults
+([cone map](../lhr_perception/README.md#cone-map)).
 
 `return_profile:=acceptance_overcast` selects the fitted stationary
 small-cone return-density profile. `baseline` is the default. The selection
 is recorded in CSV and bag metadata; see
 [the measured fit and limits](../lhr_lidar_sim/README.md#recorded-overcast-return-profile).
-
-## BobSim vehicle dynamics
-
-Select `plant:=bobsim` to replace the kinematic vehicle with
-[BobSim 3 DOF](../lhr_sim_bobsim/README.md). The default is `plant:=kinematic`.
-Both use the same perception, planning and command topics. In BobSim mode,
-`max_accel` and `max_decel` also limit the plant's speed-to-torque controller.
-Bags record `/lhr/sim/provenance`; metrics record the selected `plant`.
 
 ## Repeatable driving studies
 
@@ -331,7 +322,7 @@ Build the workspace, source it, and run in the ROS environment:
 
 ```bash
 ros2 run lhr_demo driving_study --output data/studies/run-001 \
-  --seeds 1 7 --speeds 4 6 --plants kinematic bobsim \
+  --seeds 1 7 --speeds 4 6 --plants kinematic fmu \
   --conditions clean motion clutter outdoor
 ```
 
@@ -339,7 +330,10 @@ Cases run sequentially on isolated ROS domain 66. Override `--domain-id`
 if needed. Each case stops after one forward circuit, 90 simulated seconds,
 or a 240 s wall watchdog. Both limits are configurable. The runner stops
 its own process group on completion or interruption. Existing output
-directories are rejected so studies do not overwrite each other.
+directories are rejected so studies do not overwrite each other. A speed
+below 2 m/s also lowers `v_min` to that speed, because
+[`pure_pursuit` refuses](../lhr_control/README.md#parameter-checks) a
+`v_min` above `v_max`.
 
 Each case saves arguments, outcomes, dynamics provenance, a launch log and
 a `trajectory.csv` with position, measured/requested speed and error.
@@ -374,16 +368,14 @@ precision. Truth never enters LiDAR detection or path planning.
 
 `estimator:=truth` keeps simulator odometry. `estimator:=ekf` sends simulator
 odometry to `/lhr/vehicle/odom_truth`, synthesizes IMU and wheel-speed inputs,
-and lets the EKF publish `/lhr/vehicle/odom`. Both `plant:=kinematic` and
-`plant:=bobsim` use this route. The EKF starts at the same resolved track pose
-as the simulator. LiDAR rendering uses truth motion; detection uses estimated
+and lets the EKF publish `/lhr/vehicle/odom`. Both plants use this route. The
+EKF starts at the same resolved track pose as the simulator. LiDAR rendering uses truth motion; detection uses estimated
 motion. This allows pose drift to affect mapping without moving the physical
 scene. The simplified cone sensor still uses estimated visibility with truth
 cone locations; it is not a realistic sensing model under drift.
 
-With `estimator:=ekf`, the demo uses the C++ EKF by default.
-Set `ekf_impl:=python` to select the Python EKF.
-See [the estimator README](../lhr_state_estimation/README.md) for parity and timing.
+With `estimator:=ekf`, the demo runs
+[the EKF](../lhr_state_estimation/README.md).
 
 `gyro_bias`, `wheel_scale_error`, `estimator`, and `lidar_classify_sides` go
 into metrics and bag provenance. Bags also record truth odometry, IMU,
@@ -410,15 +402,17 @@ uses its existing point-based diagnostics.
 ## Full-vehicle FMU plant
 
 Select `plant:=fmu` for the [BobLib co-simulation plant](../lhr_sim_fmu/README.md).
-It shares the snapped spawn, clock and truth/EKF remappings of the other
-plants. `fmu_path` is a typed string (empty resolves the standard build
+The default is `plant:=kinematic`. Both share the snapped spawn, clock,
+truth/EKF remappings and command topics, and metrics record the selected
+`plant`. `fmu_path` is a typed string (empty resolves the standard build
 artifact). `fmu_pedal_gain` is a typed double (0.1), recorded in metrics.
-It maps speed error to driver pedals; it does not impose the DynPy plant
-acceleration clamps. The handwheel command follows the canonical KinPy rack
-calibration. Build the artifact before launching. A missing, stale or failed
-FMU stops the plant and shuts down the launch. Gazebo remains a separate plant.
+It maps speed error to driver pedals. The planner's `max_accel` and
+`max_decel` do not limit it. The handwheel command follows the rack travel
+that BobSim gives for the car. Build the artifact before launching. A
+missing, stale or failed FMU stops the plant and shuts down the launch.
+Gazebo remains a separate plant.
 
 The study matrix accepts `--plants fmu` after building the standard artifact.
-Its default plant list stays `kinematic bobsim`. Each case retains the FMU
+Its default plant list is `kinematic`. Each FMU case retains the FMU
 manifest from `/lhr/sim/provenance` in `result.json`. The study probe remains
 a separate point-based diagnostic, not the MVP acceptance scorer.

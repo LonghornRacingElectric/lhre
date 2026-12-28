@@ -48,6 +48,16 @@ def _rename(section, old, new, scale=1.0):
     return change
 
 
+def _scale(path, factor):
+    def change(vehicle):
+        node = vehicle
+        for key in path[:-1]:
+            node = node[key]
+        node[path[-1]] *= factor
+
+    return change
+
+
 def _set(path, value):
     def change(vehicle):
         node = vehicle
@@ -155,6 +165,25 @@ BAD = [
         "bobsim_rejects",
     ),
     ("driver mass in grams", _set(("driver_mass", "mass_kg"), 65770.912), "driver_mass.mass_kg", "unit_implausible"),
+    ("sprung mass in pounds", _scale(("sprung_mass", "mass_kg"), 2.2046), "(car with driver).mass_kg", "unit_implausible"),
+    (
+        "springs in N/mm",
+        _scale(("front", "actuation", "shock", "spring_table", "table", 1, 1), 1e-3),
+        "front.actuation.shock.spring_table.table",
+        "unit_implausible",
+    ),
+    (
+        "bar rate per degree",
+        _scale(("front", "actuation", "stabar", "rate_n_m_per_rad"), np.pi / 180),
+        "front.actuation.stabar.rate_n_m_per_rad",
+        "unit_implausible",
+    ),
+    (
+        "tire rate in N/mm",
+        _scale(("rear", "tire", "vertical_stiffness_n_per_m"), 1e-3),
+        "rear.tire.vertical_stiffness_n_per_m",
+        "unit_implausible",
+    ),
     (
         "rear axle ahead of front",
         _set(("rear", "suspension", "wheel_center_m"), [0.5, 0.606, 0.2]),

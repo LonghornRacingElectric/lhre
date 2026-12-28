@@ -1,0 +1,76 @@
+computer,course,lap,ms,cte,ekf,speed
+"Ryzen 7 5800HS, laptop GPU",autocross_s1,33.6064,-0.2,0.2432,0.0572,0.83
+"Ryzen 7 5800HS, laptop GPU",autocross_s1,33.6079,1.3,0.2389,0.0549,0.819
+"Ryzen 7 5800HS, laptop GPU",autocross_s1,33.6066,0.0,0.2435,0.0543,0.812
+"Ryzen 7 5800HS, laptop GPU",autocross_s2,33.8040,-1.0,0.2516,0.0570,0.804
+"Ryzen 7 5800HS, laptop GPU",autocross_s2,33.8056,0.6,0.2456,0.0543,0.806
+"Ryzen 7 5800HS, laptop GPU",autocross_s2,33.8069,1.9,0.2388,0.0557,0.81
+"Ryzen 7 5800HS, laptop GPU",autocross_s3,33.7183,-0.7,0.2318,0.0548,0.803
+"Ryzen 7 5800HS, laptop GPU",autocross_s3,33.7198,0.8,0.2252,0.0550,0.796
+"Ryzen 7 5800HS, laptop GPU",autocross_s3,33.7202,1.2,0.2228,0.0574,0.804
+"Ryzen 7 5800HS, laptop GPU",autocross_s4,33.2586,-1.8,0.2679,0.0561,0.806
+"Ryzen 7 5800HS, laptop GPU",autocross_s4,33.2580,-2.4,0.2589,0.0614,0.808
+"Ryzen 7 5800HS, laptop GPU",autocross_s4,33.2614,1.0,0.2506,0.0560,0.811
+"Ryzen 7 5800HS, laptop GPU",autocross_s5,34.5373,-3.2,0.2433,0.0544,0.812
+"Ryzen 7 5800HS, laptop GPU",autocross_s5,34.5408,0.3,0.2369,0.0541,0.81
+"Ryzen 7 5800HS, laptop GPU",autocross_s5,34.5406,0.1,0.2396,0.0545,0.808
+"Ryzen 9 5950X, WSL2",autocross_s1,33.6086,2.0,0.2466,0.0530,0.762
+"Ryzen 9 5950X, WSL2",autocross_s1,33.6051,-1.5,0.2489,0.0536,0.767
+"Ryzen 9 5950X, WSL2",autocross_s1,33.6089,2.3,0.2462,0.0529,0.779
+"Ryzen 9 5950X, WSL2",autocross_s2,33.8044,-0.6,0.2410,0.0536,0.783
+"Ryzen 9 5950X, WSL2",autocross_s2,33.8038,-1.2,0.2426,0.0540,0.774
+"Ryzen 9 5950X, WSL2",autocross_s2,33.8049,-0.1,0.2410,0.0535,0.779
+"Ryzen 9 5950X, WSL2",autocross_s3,33.7188,-0.2,0.2275,0.0523,0.782
+"Ryzen 9 5950X, WSL2",autocross_s3,33.7185,-0.5,0.2268,0.0527,0.782
+"Ryzen 9 5950X, WSL2",autocross_s3,33.7188,-0.2,0.2270,0.0523,0.78
+"Ryzen 9 5950X, WSL2",autocross_s4,33.2591,-1.3,0.2636,0.0551,0.786
+"Ryzen 9 5950X, WSL2",autocross_s4,33.2595,-0.9,0.2557,0.0601,0.788
+"Ryzen 9 5950X, WSL2",autocross_s4,33.2608,0.4,0.2565,0.0632,0.781
+"Ryzen 9 5950X, WSL2",autocross_s5,34.5405,0.0,0.2331,0.0537,0.783
+"Ryzen 9 5950X, WSL2",autocross_s5,34.5401,-0.4,0.2362,0.0537,0.778
+"Ryzen 9 5950X, WSL2",autocross_s5,34.5405,0.0,0.2357,0.0536,0.757
+"2x Xeon E5-2650 v4, Docker",autocross_s1,33.6060,-0.6,0.2450,0.0555,0.67
+"2x Xeon E5-2650 v4, Docker",autocross_s1,33.6053,-1.3,0.2458,0.0540,0.67
+"2x Xeon E5-2650 v4, Docker",autocross_s1,33.6070,0.4,0.2468,0.0564,0.658
+"2x Xeon E5-2650 v4, Docker",autocross_s2,33.8050,0.0,0.2492,0.0551,0.68
+"2x Xeon E5-2650 v4, Docker",autocross_s2,33.8045,-0.5,0.2509,0.0553,0.678
+"2x Xeon E5-2650 v4, Docker",autocross_s2,33.8055,0.5,0.2453,0.0554,0.661
+"2x Xeon E5-2650 v4, Docker",autocross_s3,33.7197,0.7,0.2318,0.0552,0.664
+"2x Xeon E5-2650 v4, Docker",autocross_s3,33.7194,0.4,0.2316,0.0552,0.654
+"2x Xeon E5-2650 v4, Docker",autocross_s3,33.7207,1.7,0.2244,0.0554,0.663
+"2x Xeon E5-2650 v4, Docker",autocross_s4,33.2604,0.0,0.2643,0.0641,0.669
+"2x Xeon E5-2650 v4, Docker",autocross_s4,33.2631,2.7,0.2529,0.0598,0.671
+"2x Xeon E5-2650 v4, Docker",autocross_s4,33.2602,-0.2,0.2667,0.0583,0.669
+"2x Xeon E5-2650 v4, Docker",autocross_s5,34.5413,0.8,0.2338,0.0551,0.668
+"2x Xeon E5-2650 v4, Docker",autocross_s5,34.5393,-1.2,0.2344,0.0538,0.67
+"2x Xeon E5-2650 v4, Docker",autocross_s5,34.5402,-0.3,0.2315,0.0547,0.657
+"Apple M5, arm64 container",autocross_s1,33.6094,2.8,0.2469,0.0418,0.666
+"Apple M5, arm64 container",autocross_s1,33.5981,-8.5,0.2458,0.0577,0.661
+"Apple M5, arm64 container",autocross_s1,33.5985,-8.1,0.2489,0.0513,0.636
+"Apple M5, arm64 container",autocross_s2,33.8034,-1.6,0.2517,0.0456,0.637
+"Apple M5, arm64 container",autocross_s2,33.8054,0.4,0.2404,0.0505,0.627
+"Apple M5, arm64 container",autocross_s2,33.8051,0.1,0.2514,0.0561,0.635
+"Apple M5, arm64 container",autocross_s3,33.7194,0.4,0.2298,0.0445,0.617
+"Apple M5, arm64 container",autocross_s3,33.7185,-0.5,0.2269,0.0399,0.631
+"Apple M5, arm64 container",autocross_s3,33.7190,0.0,0.2252,0.0645,0.586
+"Apple M5, arm64 container",autocross_s4,33.2612,0.8,0.2504,0.0723,0.605
+"Apple M5, arm64 container",autocross_s4,33.2610,0.6,0.2504,0.0657,0.569
+"Apple M5, arm64 container",autocross_s4,33.2626,2.2,0.2582,0.0838,0.562
+"Apple M5, arm64 container",autocross_s5,34.5432,2.7,0.2509,0.0429,0.569
+"Apple M5, arm64 container",autocross_s5,34.5445,4.0,0.2544,0.0636,0.558
+"Apple M5, arm64 container",autocross_s5,34.5419,1.4,0.2420,0.0444,0.593
+"Core i5-9500T, 4 vCPU virtual machine",autocross_s1,33.6090,2.4,0.2497,0.0677,0.241
+"Core i5-9500T, 4 vCPU virtual machine",autocross_s1,33.6107,4.1,0.2453,0.0591,0.243
+"Core i5-9500T, 4 vCPU virtual machine",autocross_s1,33.5983,-8.3,0.2466,0.0942,0.228
+"Core i5-9500T, 4 vCPU virtual machine",autocross_s2,33.8034,-1.6,0.2536,0.0495,0.242
+"Core i5-9500T, 4 vCPU virtual machine",autocross_s2,33.8052,0.2,0.2465,0.0471,0.241
+"Core i5-9500T, 4 vCPU virtual machine",autocross_s2,33.8051,0.1,0.2419,0.0486,0.241
+"Core i5-9500T, 4 vCPU virtual machine",autocross_s3,33.7187,-0.3,0.2226,0.0672,0.242
+"Core i5-9500T, 4 vCPU virtual machine",autocross_s3,33.7182,-0.8,0.2212,0.0852,0.243
+"Core i5-9500T, 4 vCPU virtual machine",autocross_s3,33.7195,0.5,0.2217,0.0665,0.242
+"Core i5-9500T, 4 vCPU virtual machine",autocross_s4,33.2586,-1.8,0.2516,0.0783,0.241
+"Core i5-9500T, 4 vCPU virtual machine",autocross_s4,33.2634,3.0,0.2468,0.0942,0.242
+"Core i5-9500T, 4 vCPU virtual machine",autocross_s4,33.2582,-2.2,0.2537,0.0797,0.24
+"Core i5-9500T, 4 vCPU virtual machine",autocross_s5,34.5324,-8.1,0.2327,0.0558,0.237
+"Core i5-9500T, 4 vCPU virtual machine",autocross_s5,34.5425,2.0,0.2319,0.0613,0.237
+"Core i5-9500T, 4 vCPU virtual machine",autocross_s5,34.5393,-1.2,0.2326,0.0529,0.225

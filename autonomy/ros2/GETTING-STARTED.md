@@ -66,12 +66,12 @@ Foxglove is the stack's only viewer. Install the desktop app, sign in with your 
 
 ```bash
 # Full autonomy stack (kinematic sim), serving Foxglove on ws://localhost:8765
-./scripts/run_demo.sh foxglove:=true enable_metrics:=false
+./scripts/run_demo.sh foxglove:=true enable_metrics:=false keep_lapping:=true
 ```
 
 In Foxglove, click **Open connection**, select **Foxglove WebSocket**, enter `ws://localhost:8765`, then select the master layout, `lhr_master.json`. The kinematic demo feeds its Drive and Perception tabs. Panels for sources that only Gazebo has, such as the camera images, stay empty here ([details](foxglove/README.md#the-kinematic-demo)).
 
-`enable_metrics:=false` keeps the car lapping until you press Ctrl-C, which gives you time to connect. Without it, metrics ends the run on the first lap, writes its row to `data/metrics.csv`, and its exit stops the rest of the launch. That is the run ending, not a crash.
+These two arguments keep the car lapping until you press Ctrl-C, which gives you time to connect. Without `keep_lapping:=true`, the car stops after one lap. Without `enable_metrics:=false`, metrics ends the run on the first lap, writes its row to `data/metrics.csv`, and its exit stops the rest of the launch. That is the run ending, not a crash.
 
 ## You are done when
 

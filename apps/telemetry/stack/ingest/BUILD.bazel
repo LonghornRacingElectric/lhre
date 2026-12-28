@@ -225,6 +225,15 @@ py_library(
     visibility = ["//visibility:public"],
 )
 
+py_test(
+    name = "sensor_decode_test",
+    size = "small",
+    srcs = ["sensor_decode_test.py"],
+    imports = ["../.."],
+    deps = [":sensor_decode", requirement("protobuf")],
+    target_compatible_with = NOT_WINDOWS,
+)
+
 py_library(
     name = "partition_manager",
     srcs = ["partition_manager.py"],

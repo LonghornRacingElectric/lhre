@@ -181,10 +181,10 @@ def test_compiled_imu_and_wheel_slip_under_hard_braking(tmp_path):
 
 def test_compiled_aero_references_are_our_car_instead_of_boblib_defaults(monkeypatch):
     from fmpy import read_model_description
-    from lhr_sim_bobsim.plant import dependency_paths
+    from lhr_sim_fmu.car import dependency_paths
     root, vehicle_file = dependency_paths()
     monkeypatch.syspath_prepend(str(root))
-    from common.vehicle_io import load_yaml
+    from bobsim.vehicle.vehicle_io import load_yaml
     data = load_yaml(vehicle_file)
     variables = {v.name: v for v in read_model_description(ARTIFACT).modelVariables}
     for side, key in [('front', 'front_left_ride_height_ref_m'),
@@ -196,10 +196,10 @@ def test_compiled_aero_references_are_our_car_instead_of_boblib_defaults(monkeyp
 
 def test_compiled_brake_bias_is_canonical(monkeypatch):
     from fmpy import read_model_description
-    from lhr_sim_bobsim.plant import dependency_paths
+    from lhr_sim_fmu.car import dependency_paths
     root, vehicle_file = dependency_paths()
     monkeypatch.syspath_prepend(str(root))
-    from common.vehicle_io import load_yaml
+    from bobsim.vehicle.vehicle_io import load_yaml
     variables = {v.name: v for v in read_model_description(ARTIFACT).modelVariables}
     assert float(variables['pVehicle.brakes.frontBrakeBias'].start) == pytest.approx(
         load_yaml(vehicle_file)['brake']['front_bias'])

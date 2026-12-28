@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { outdatedPackage } from './installed-packages.mjs';
 import { createVideoHelper, HELPER_PORT } from './video-helper.mjs';
 import { gatewayProblem, PROBLEMS, readEnv } from './gateway-preflight.mjs';
 
@@ -7,6 +8,8 @@ const require = createRequire(import.meta.url);
 const mode = process.argv[2] === 'start' ? 'start' : 'dev';
 // Warn early in development. A deployed viewer reports gateway errors per request.
 if (mode === 'dev') {
+  const outdated = outdatedPackage();
+  if (outdated) console.warn(`\nYour packages do not match package-lock.json (first difference: ${outdated}). Stop the viewer, run \`npm ci\` in this folder, then start it again.\n`);
   const problem = await gatewayProblem(readEnv());
   if (problem) console.warn(`\nArtemis is not ready: ${PROBLEMS[problem]}\n`);
 }

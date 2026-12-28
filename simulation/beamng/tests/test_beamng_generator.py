@@ -426,7 +426,7 @@ def test_mit_code_does_not_import_the_gpl_folder():
     # simulation/beamng is GPL-3.0 (ADR-040). Code outside it is MIT and must not import it.
     root = b.SIMULATION.parent
     found = []
-    for folder in ("simulation/tools", "simulation/studies", "simulation/tests", "tools", "apps", "vehicle"):
+    for folder in ("simulation/tools", "simulation/studies", "simulation/tests", "tools", "apps", "vehicle", "autonomy"):
         for path in (root / folder).rglob("*.py"):
             text = path.read_text(encoding="utf-8", errors="replace")
             if any(line.lstrip().startswith(("import beamng", "from beamng")) for line in text.splitlines()):
@@ -668,7 +668,7 @@ def test_aero_slot_holds_every_balance_and_only_one_aero_controller(model):
 
 
 def test_ackermann_matches_the_boblib_rack_kinematics(model):
-    # kinpy with a sliding rack and fixed tie rods: Orion is anti-Ackermann at lock.
+    # BobSim with a sliding rack and fixed tie rods: Orion is anti-Ackermann at lock.
     s = model.derived["steering"]
     assert s["inner_angle"] == pytest.approx(0.5126, abs=0.001)
     assert s["outer_angle"] == pytest.approx(0.5874, abs=0.001)

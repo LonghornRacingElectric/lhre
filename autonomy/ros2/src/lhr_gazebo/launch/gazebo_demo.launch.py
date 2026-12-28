@@ -18,7 +18,7 @@ import os
 from uuid import uuid4
 import xml.etree.ElementTree as ET
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import get_package_share_directory, PackageNotFoundError
 from launch import LaunchContext, LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
@@ -32,10 +32,11 @@ from launch.event_handlers import OnShutdown
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
-from lhr_cpp.impl_switch import impl_argument
-from lhr_perception.ground_plane import DEFAULT_GROUND_MODEL, GROUND_FIT_DEFAULTS, GROUND_MODELS
-from lhr_track_builder.skidpad_planner import PLANNER_DEFAULTS, TOPIC_DEFAULTS
+from lhr_lidar_cone_detector.ground_plane import (
+    DEFAULT_GROUND_MODEL, GROUND_FIT_DEFAULTS, GROUND_MODELS)
+from lhr_skidpad_planner.defaults import PLANNER_DEFAULTS, TOPIC_DEFAULTS
 from lhr_vehicle import load_vehicle
+from lhr_vehicle.dds import keep_port_locks
 import yaml
 
 
@@ -117,8 +118,8 @@ def _find_world(context: LaunchContext):
         share_path = os.path.join(pkg_share, 'worlds', expected)
         if os.path.isfile(share_path):
             return share_path
-    except Exception:
-        pass
+    except PackageNotFoundError:
+        pass  # not installed: the caller reports the missing world
 
     return ''
 
@@ -148,8 +149,8 @@ def _fault_remaps(fault: str, use_ekf: bool, configs: dict) -> dict:
     return {
         'odom_nan': {odom_owner: odom_raw},
         'odom_spike': {odom_owner: odom_raw},
-        'lidar_drop': {cloud_owner: [
-            ('/lhr/lidar/points', '/lhr/lidar/points_raw')]},
+        **dict.fromkeys(('lidar_drop', 'lidar_blind', 'lidar_old'), {cloud_owner: [
+            ('/lhr/lidar/points', '/lhr/lidar/points_raw')]}),
         # Gazebo's physics IMU comes over the bridge; inertial_sim makes the
         # wheel speeds from truth.
         'imu_drop': {'ros_gz_bridge': [('/lhr/imu/data', '/lhr/imu/data_raw')]},
@@ -160,6 +161,29 @@ def _fault_remaps(fault: str, use_ekf: bool, configs: dict) -> dict:
         'steer_freeze': {'joint_cmd_adapter': [
             ('/lhr/vehicle/cmd', '/lhr/vehicle/cmd_actuated')]},
     }.get(fault, {})
+
+
+def _phone_estop_on(configs: dict) -> bool:
+    """
+    Return whether phone_estop:=true, after a check that it can work.
+
+    A wrong combination fails the launch. A phone e-stop that cannot stop the
+    car, or a car that starts without a Go from the phone, would look correct.
+    """
+    if configs.get('phone_estop', 'false').lower() != 'true':
+        return False
+    if configs.get('safety', 'false').lower() != 'true':
+        raise RuntimeError('phone_estop:=true stops the car through the safety heartbeat, '
+                           'so it needs safety:=true')
+    if configs.get('auto_go', 'true').lower() != 'false':
+        raise RuntimeError('phone_estop:=true takes Go from the phone, so it needs auto_go:=false')
+    if configs.get('phone_estop_max_age_ms', '0') == '0':
+        raise RuntimeError('phone_estop:=true needs phone_estop_max_age_ms:=<ms>. '
+                           '#200 picks it for the car, so there is no default')
+    if not os.path.isfile(configs.get('phone_estop_keys', '')):
+        raise RuntimeError('phone_estop:=true needs phone_estop_keys:=<key list file>. '
+                           'phone_estop_sender new-key makes one')
+    return True
 
 
 def _launch_setup(context: LaunchContext):
@@ -216,6 +240,8 @@ def _launch_setup(context: LaunchContext):
         mission = 'skidpad'
     elif mission == 'skidpad':
         raise RuntimeError('mission:=skidpad needs track_style:=skidpad')
+    # As on the car, the planner still runs in the missions without a path, and it is quiet.
+    planner_mission = 'autocross' if mission in ('teleop', 'inspection') else mission
     from lhr_trackgen.publish_cones import pairing_width_m
     track_width = pairing_width_m(
         track_style, float(context.launch_configurations.get('width_m', '3.5')))
@@ -275,7 +301,7 @@ def _launch_setup(context: LaunchContext):
         from lhr_gazebo.stereo_camera import stereo_actions
         camera_nodes = stereo_actions(load_vehicle().stereo_camera, config_dir)
     if enable_color or enable_fusion:
-        from lhr_perception.cone_color import DEFAULT_THRESHOLDS, validate_config
+        from lhr_perception_common_core import DEFAULT_THRESHOLDS, validate_config
         thresholds = {
             color: yaml.safe_load(context.launch_configurations[f'cone_color_{color}_hsv'])
             for color in DEFAULT_THRESHOLDS
@@ -290,12 +316,14 @@ def _launch_setup(context: LaunchContext):
         }
         if enable_color:
             camera_nodes.append(Node(
-                package='lhr_perception', executable='camera_color_classifier',
+                package='lhr_camera_color_classifier',
+                executable='camera_color_classifier_cpp',
                 name='camera_color_classifier', parameters=[color_parameters], output='screen'))
         if enable_fusion:
-            from lhr_perception.camera_lidar_geometry import FUSION_DEFAULTS
+            from lhr_camera_lidar_fusion.defaults import FUSION_DEFAULTS
             camera_nodes.append(Node(
-                package='lhr_perception', executable='camera_lidar_fusion',
+                package='lhr_camera_lidar_fusion',
+                executable='camera_lidar_fusion_cpp',
                 name='camera_lidar_fusion', parameters=[{
                     **color_parameters,
                     **{name: ParameterValue(LaunchConfiguration(f'fusion_{name}'),
@@ -404,10 +432,9 @@ def _launch_setup(context: LaunchContext):
             output='screen',
         ))
     if use_ekf:
-        ekf_impl = context.launch_configurations.get('ekf_impl', 'cpp')
         estimation_nodes.append(Node(
             package='lhr_state_estimation',
-            executable='ekf_node_cpp' if ekf_impl == 'cpp' else 'ekf_node',
+            executable='ekf_node_cpp',
             name='ekf_node',
             parameters=[{
                 # The world file picks the spawn pose, so seed from the
@@ -506,11 +533,9 @@ def _launch_setup(context: LaunchContext):
                             *fault_remaps.get('lidar_sim', [])],
                 output='screen',
             ))
-        detector_impl = context.launch_configurations.get('detector_impl', 'cpp')
         perception_nodes.append(Node(
-            package=('lhr_lidar_cone_detector' if detector_impl == 'cpp' else 'lhr_perception'),
-            executable=('lidar_cone_detector_cpp' if detector_impl == 'cpp'
-                        else 'lidar_cone_detector'),
+            package='lhr_lidar_cone_detector',
+            executable='lidar_cone_detector_cpp',
             name='lidar_cone_detector',
             parameters=[{
                 'use_sim_time': True,
@@ -525,6 +550,10 @@ def _launch_setup(context: LaunchContext):
                     LaunchConfiguration('lidar_min_cluster_points'), value_type=int),
                 'dedup_radius': ParameterValue(
                     LaunchConfiguration('lidar_dedup_radius'), value_type=float),
+                'min_cone_sightings': ParameterValue(
+                    LaunchConfiguration('lidar_min_cone_sightings'), value_type=int),
+                'max_empty_scans': ParameterValue(
+                    LaunchConfiguration('lidar_max_empty_scans'), value_type=int),
                 'max_cluster_points': ParameterValue(
                     LaunchConfiguration('lidar_max_cluster_points'), value_type=int),
                 'stack_window_sec': ParameterValue(
@@ -543,24 +572,12 @@ def _launch_setup(context: LaunchContext):
                                         value_type=type(default))
                    for name, default in GROUND_FIT_DEFAULTS.items()},
                 'classify_sides': classify_sides,
-                **(replay_trace_params if detector_impl == 'cpp' else {}),
+                **replay_trace_params,
             }],
             output='screen',
         ))
 
     # ----- Track builder -----
-    # The cone map the planner reads; safety_node watches the same topic.
-    if mission == 'skidpad':
-        planner_cone_topic = context.launch_configurations.get(
-            'skidpad_cone_topic', TOPIC_DEFAULTS['cone_topic'])
-    elif perception == 'lidar' and enable_fusion:
-        planner_cone_topic = '/lhr/perception/cones_classified'
-    else:
-        planner_cone_topic = '/lhr/sensor/cones_detected'
-    # Picked here, like safety_node's, so the executable stays a plain name.
-    track_builder_impl = context.launch_configurations.get('track_builder_impl', 'cpp')
-    track_builder_executable = (
-        'track_builder_cpp' if track_builder_impl == 'cpp' else 'track_builder')
     if mission == 'skidpad':
         # The skidpad follows the rules geometry, not a centerline built from
         # cones, so its planner replaces track_builder in both branches. It
@@ -568,10 +585,9 @@ def _launch_setup(context: LaunchContext):
         # measures are only a check on its fit.
         color_topic = context.launch_configurations.get('skidpad_color_topic', '') or (
             '/lhr/perception/cones_fused' if enable_fusion else '')
-        planner_cpp = context.launch_configurations.get('skidpad_planner_impl', 'cpp') == 'cpp'
         centerline = Node(
-            package='lhr_skidpad_planner' if planner_cpp else 'lhr_track_builder',
-            executable='skidpad_planner_cpp' if planner_cpp else 'skidpad_planner',
+            package='lhr_skidpad_planner',
+            executable='skidpad_planner_cpp',
             name='skidpad_planner',
             parameters=[{
                 'use_sim_time': True,
@@ -581,18 +597,22 @@ def _launch_setup(context: LaunchContext):
                 'cone_topic': ParameterValue(
                     LaunchConfiguration('skidpad_cone_topic'), value_type=str),
                 'color_topic': ParameterValue(color_topic, value_type=str),
-                **(replay_trace_params if planner_cpp else {}),
+                # As on the car, where the planners of all missions run, and only the one of the
+                # selected mission sends a path. Not an argument: it follows the mission.
+                'mission': mission,
+                **replay_trace_params,
             }],
             output='screen',
         )
     elif perception == 'lidar':
         centerline = Node(
             package='lhr_track_builder',
-            executable=track_builder_executable,
+            executable='track_builder_cpp',
             name='track_builder',
             parameters=[{
                 'use_sim_time': True,
-                'cone_topic': planner_cone_topic,
+                'cone_topic': ('/lhr/perception/cones_classified' if enable_fusion
+                               else '/lhr/sensor/cones_detected'),
                 # Side inference waits for motion; geometry bootstraps unknown cones.
                 'pairing_strategy': 'boundary',
                 # Geometry-only inferred sides must not stop their own recovery motion.
@@ -614,7 +634,8 @@ def _launch_setup(context: LaunchContext):
                 'beam_depth': ParameterValue(
                     LaunchConfiguration('beam_depth'), value_type=int),
                 'track_width': track_width,
-                **(replay_trace_params if track_builder_impl == 'cpp' else {}),
+                **replay_trace_params,
+                'mission': planner_mission,
                 'track_width_tolerance': 1.0,
             }],
             output='screen',
@@ -622,7 +643,7 @@ def _launch_setup(context: LaunchContext):
     else:
         centerline = Node(
             package='lhr_track_builder',
-            executable=track_builder_executable,
+            executable='track_builder_cpp',
             name='track_builder',
             parameters=[{
                 'use_sim_time': True,
@@ -644,16 +665,16 @@ def _launch_setup(context: LaunchContext):
                 'beam_depth': ParameterValue(
                     LaunchConfiguration('beam_depth'), value_type=int),
                 'track_width': track_width,
-                **(replay_trace_params if track_builder_impl == 'cpp' else {}),
+                'mission': planner_mission,
+                **replay_trace_params,
             }],
             output='screen',
         )
 
     # ----- Control -----
-    pursuit_impl = context.launch_configurations.get('pursuit_impl', 'cpp')
     control = Node(
         package='lhr_control',
-        executable='pursuit_node_cpp' if pursuit_impl == 'cpp' else 'pursuit_node',
+        executable='pursuit_node_cpp',
         name='pure_pursuit',
         parameters=[{
             'lookahead_dist': _float('lookahead_dist'),
@@ -672,11 +693,28 @@ def _launch_setup(context: LaunchContext):
             # Not an argument: this launch always starts the mission manager,
             # so the car must never move before it says DRIVING.
             'wait_for_mission': True,
-            **(replay_trace_params if pursuit_impl == 'cpp' else {}),
+            **replay_trace_params,
         }],
         remappings=fault_remaps.get('pure_pursuit', []),
         output='screen',
     )
+
+    # ----- Teleop (#438) -----
+    # A person drives. What sends /lhr/teleop/command is not part of this launch.
+    teleop_nodes = []
+    if mission == 'teleop':
+        teleop_nodes.append(Node(
+            package='lhr_teleop',
+            executable='teleop_bridge_cpp',
+            name='teleop_bridge',
+            parameters=[{
+                **{name: _float(f'teleop_{name}') for name in (
+                    'max_speed', 'max_accel', 'max_steer_rate', 'command_timeout_s',
+                    'max_extra_delay_s')},
+                'use_sim_time': True,
+            }],
+            output='screen',
+        ))
 
     # ----- Metrics -----
     metrics_nodes = []
@@ -736,22 +774,30 @@ def _launch_setup(context: LaunchContext):
 
     # ----- Mission manager -----
     safety_on = context.launch_configurations.get('safety', 'false').lower() == 'true'
-    # lhr_cpp's switch (#379), picked here like safety_node's below so the
-    # executable stays a plain name. Both perception branches share this node.
-    mission_impl = context.launch_configurations.get('mission_impl', 'cpp')
+    phone_estop = _phone_estop_on(context.launch_configurations)
+    # Both perception branches share this node.
     mission_mgr = Node(
         package='lhr_mission_manager',
-        executable='mission_manager_cpp' if mission_impl == 'cpp' else 'mission_manager',
+        executable='mission_manager_cpp',
         name='mission_manager',
         parameters=[{
             'mission': mission,
             'auto_go': ParameterValue(
                 LaunchConfiguration('auto_go'), value_type=bool),
-            'ready_hold_sec': _float('ready_hold_sec'),
+            # With the phone, its checker counts the 5 s in READY, in real
+            # time. A second count in sim time would drop the Go that the
+            # checker accepted when the simulation is slow, and the checker
+            # then stops the car with GO_UNUSED.
+            'ready_hold_sec': 0.0 if phone_estop else _float('ready_hold_sec'),
+            'autocross_finish_m': _float('autocross_finish_m'),
+            'keep_lapping': ParameterValue(
+                LaunchConfiguration('keep_lapping'), value_type=bool),
             # Follows safety:= rather than being an argument: without
             # safety_node there is no heartbeat to wait for.
             'require_safety_heartbeat': safety_on,
             'safety_settle_s': _float('safety_settle_s'),
+            # Only this plant has a shutdown circuit and a brake to report.
+            'require_shutdown_circuit': safety_on and external_plant,
             'use_sim_time': True,
         }],
         output='screen',
@@ -759,15 +805,30 @@ def _launch_setup(context: LaunchContext):
 
     # ----- Safety monitor -----
     safety_nodes = []
+    if phone_estop:
+        # Sim only (#396). This node passes safety_node's heartbeat on.
+        safety_nodes.append(Node(
+            package='lhr_gazebo',
+            executable='phone_estop',
+            name='phone_estop',
+            parameters=[{
+                'port': ParameterValue(LaunchConfiguration('phone_estop_port'), value_type=int),
+                'max_age_ms': ParameterValue(
+                    LaunchConfiguration('phone_estop_max_age_ms'), value_type=int),
+                'settle_ms': ParameterValue(
+                    LaunchConfiguration('phone_estop_settle_ms'), value_type=int),
+                'key_list': ParameterValue(
+                    LaunchConfiguration('phone_estop_keys'), value_type=str),
+                'log_path': ParameterValue(
+                    LaunchConfiguration('phone_estop_log'), value_type=str),
+                # No use_sim_time: the phone link lives in real time.
+            }],
+            output='screen',
+        ))
     if safety_on:
-        # lhr_cpp's switch (#380): both take the same node name, topics and
-        # parameters. Picked here rather than with impl_executable's
-        # substitutions, so the executable is a plain name like every other
-        # node's, which the launch tests read.
-        safety_impl = context.launch_configurations.get('safety_impl', 'cpp')
         safety_nodes.append(Node(
             package='lhr_safety',
-            executable='safety_node_cpp' if safety_impl == 'cpp' else 'safety_node',
+            executable='safety_node_cpp',
             name='safety_node',
             parameters=[{
                 # Follows the perception mode rather than being an argument:
@@ -779,11 +840,9 @@ def _launch_setup(context: LaunchContext):
                 'monitor_imu': use_ekf,
                 'monitor_wheels': use_ekf,
                 # The cone map only comes from the LiDAR under
-                # perception:=lidar; sensor_sim republishes the world's
-                # cones with their fixed stamps. The topic follows the
-                # planner, so it is not an argument either.
+                # perception:=lidar; sensor_sim sends the cones only when it
+                # sees a new one, with their fixed stamps.
                 'monitor_perception': perception == 'lidar',
-                'cone_topic': ParameterValue(planner_cone_topic, value_type=str),
                 'lidar_timeout_s': _float('safety_lidar_timeout_s'),
                 'perception_timeout_s': _float('safety_perception_timeout_s'),
                 'odom_timeout_s': _float('safety_odom_timeout_s'),
@@ -791,9 +850,11 @@ def _launch_setup(context: LaunchContext):
                 'wheel_timeout_s': _float('safety_wheel_timeout_s'),
                 'mission_timeout_s': _float('safety_mission_timeout_s'),
                 'cmd_timeout_s': _float('safety_cmd_timeout_s'),
+                'path_timeout_s': _float('safety_path_timeout_s'),
                 'max_position_std_m': _float('safety_max_position_std_m'),
                 'max_speed_factor': _float('safety_max_speed_factor'),
                 'geofence_radius_m': _float('safety_geofence_radius_m'),
+                'steer_lag_s': _float('safety_steer_lag_s'),
                 'steer_angle_tol_rad': _float('safety_steer_angle_tol_rad'),
                 'steer_angle_window_s': _float('safety_steer_angle_window_s'),
                 'steer_angle_timeout_s': _float('safety_steer_angle_timeout_s'),
@@ -801,8 +862,14 @@ def _launch_setup(context: LaunchContext):
                 'steer_yaw_rate_tol': _float('safety_steer_yaw_rate_tol'),
                 'steer_rel_tol': _float('safety_steer_rel_tol'),
                 'steer_window_s': _float('safety_steer_window_s'),
+                # One argument for both nodes: teleop_bridge keeps the cap, and this one checks it.
+                'teleop_max_speed_mps': _float('teleop_max_speed'),
+                # pure_pursuit, and teleop_bridge in its mission.
+                'command_publishers': 1 + len(teleop_nodes),
                 'use_sim_time': True,
             }],
+            remappings=([('/lhr/safety/heartbeat', '/lhr/safety/heartbeat_raw')]
+                        if phone_estop else []),
             output='screen',
         ))
 
@@ -822,9 +889,11 @@ def _launch_setup(context: LaunchContext):
                     LaunchConfiguration('fault_duration_s'), value_type=float),
                 'fault_min_speed_mps': ParameterValue(
                     LaunchConfiguration('fault_min_speed_mps'), value_type=float),
+                'fault_min_curvature': ParameterValue(
+                    LaunchConfiguration('fault_min_curvature'), value_type=float),
                 'use_sim_time': True,
             }],
-            # The speed gate reads the plant, like the caster: an odometry
+            # Both gates read the plant, like the caster: an odometry
             # fault must not decide when it starts itself.
             remappings=[('/lhr/sim/plant_odom', caster_odom)],
             output='screen',
@@ -840,7 +909,7 @@ def _launch_setup(context: LaunchContext):
         # No use_sim_time: the node reads no clock (its TF carries the joint
         # states' stamps), and /clock at a slowed run's 600 Hz cost it half a core.
         viewer_nodes.append(Node(
-            package='lhr_vehicle',
+            package='lhr_vehicle_viz',
             executable='vehicle_scene',
             name='vehicle_scene',
             parameters=[{
@@ -862,7 +931,7 @@ def _launch_setup(context: LaunchContext):
         ))
         if not external_plant:
             viewer_nodes.append(Node(
-                package='lhr_vehicle',
+                package='lhr_vehicle_viz',
                 executable='vehicle_viz',
                 name='vehicle_viz',
                 parameters=[{'use_mesh': False, 'use_sim_time': True}],
@@ -891,6 +960,8 @@ def _launch_setup(context: LaunchContext):
 
     return [
         *notices,
+        # Without it, a node that crashes can block the other nodes for 2 s, many times.
+        keep_port_locks(),
         SetEnvironmentVariable('GZ_SIM_RESOURCE_PATH', resource_path),
         *([SetEnvironmentVariable('GZ_PARTITION', partition),
            LogInfo(msg=f'FMU Gazebo transport partition: {partition}')] if partition else []),
@@ -904,6 +975,7 @@ def _launch_setup(context: LaunchContext):
         centerline,
         mission_mgr,
         control,
+        *teleop_nodes,
         *metrics_nodes,
         *safety_nodes,
         *fault_nodes,
@@ -987,7 +1059,6 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'estimator', default_value='truth',
             description='Odometry source: "truth" (Gazebo) or "ekf"'),
-        impl_argument('ekf', default='cpp'),
         DeclareLaunchArgument(
             'gyro_bias', default_value='0.0',
             description='Additional signed native IMU z-gyro offset (rad/s)'),
@@ -1060,6 +1131,8 @@ def generate_launch_description():
         DeclareLaunchArgument('lidar_ground_z_max', default_value='1.05'),
         DeclareLaunchArgument('lidar_min_cluster_points', default_value='1'),
         DeclareLaunchArgument('lidar_dedup_radius', default_value='1.5'),
+        DeclareLaunchArgument('lidar_min_cone_sightings', default_value='2'),
+        DeclareLaunchArgument('lidar_max_empty_scans', default_value='10'),
         DeclareLaunchArgument('lidar_max_cluster_points', default_value='50'),
         DeclareLaunchArgument('lidar_stack_window_sec', default_value='0.0'),
         DeclareLaunchArgument('lidar_stack_max_frames', default_value='10'),
@@ -1086,7 +1159,7 @@ def generate_launch_description():
         DeclareLaunchArgument('beam_depth', default_value='10'),
         DeclareLaunchArgument(
             'trace_replay_lineage', default_value='false', choices=['true', 'false'],
-            description='Log C++ scan, path and command stamps'),
+            description='Log the scan, path and command stamps of each node'),
         # Skidpad planner (mission:=skidpad, either perception branch)
         *[DeclareLaunchArgument(f'skidpad_{name}', default_value=str(default))
           for name, default in PLANNER_DEFAULTS.items()],
@@ -1116,7 +1189,9 @@ def generate_launch_description():
         DeclareLaunchArgument('max_odom_gap_sec', default_value='1.0'),
 
         # Mission
-        DeclareLaunchArgument('mission', default_value='autocross'),
+        DeclareLaunchArgument(
+            'mission', default_value='autocross',
+            description='In teleop, a person drives with /lhr/teleop/command'),
         DeclareLaunchArgument(
             'reference_closed', default_value=PythonExpression([
                 "'false' if '", LaunchConfiguration('track_style'),
@@ -1125,12 +1200,12 @@ def generate_launch_description():
             ])),
         DeclareLaunchArgument('auto_go', default_value='true'),
         DeclareLaunchArgument('ready_hold_sec', default_value='5.0'),
-        # The C++ port (#379) by default; python runs the node it replaced.
-        impl_argument('mission', default='cpp'),
-        impl_argument('pursuit', default='cpp'),
-        impl_argument('skidpad_planner', default='cpp'),
-        impl_argument('track_builder', default='cpp'),
-        impl_argument('detector', default='cpp'),
+        DeclareLaunchArgument(
+            'autocross_finish_m', default_value='10.0',
+            description='Autocross ends this far ahead of the start pose, after one lap'),
+        DeclareLaunchArgument(
+            'keep_lapping', default_value='false',
+            description='Never end an autocross run: fault trials and a viewer only'),
         # Joint adapter: stop the wheels when commands stop (0 disables)
         DeclareLaunchArgument('adapter_cmd_timeout_s', default_value='0.3'),
         DeclareLaunchArgument(
@@ -1145,13 +1220,13 @@ def generate_launch_description():
         DeclareLaunchArgument('fault_duration_s', default_value='0.0'),
         DeclareLaunchArgument('fault_min_speed_mps', default_value='0.0',
                               description='Also wait until the car is this fast (0 = any)'),
+        DeclareLaunchArgument('fault_min_curvature', default_value='0.0',
+                              description='Also wait for a turn this tight (1/m, 0 = any)'),
         # Safety monitor (lhr_safety). Off until #117's fault injection
         # has tuned the thresholds; defaults match the node's.
         DeclareLaunchArgument(
             'safety', default_value='false',
             description='Run safety_node: trips the mission on stack faults'),
-        # The C++ port (#380) by default; python runs the node it replaced.
-        impl_argument('safety', default='cpp'),
         # READY waits until safety's heartbeat has been steady this long
         DeclareLaunchArgument('safety_settle_s', default_value='2.0'),
         DeclareLaunchArgument('safety_lidar_timeout_s', default_value='0.3'),
@@ -1161,9 +1236,11 @@ def generate_launch_description():
         DeclareLaunchArgument('safety_wheel_timeout_s', default_value='0.25'),
         DeclareLaunchArgument('safety_mission_timeout_s', default_value='0.5'),
         DeclareLaunchArgument('safety_cmd_timeout_s', default_value='0.25'),
+        DeclareLaunchArgument('safety_path_timeout_s', default_value='0.6'),
         DeclareLaunchArgument('safety_max_position_std_m', default_value='0.0'),
         DeclareLaunchArgument('safety_max_speed_factor', default_value='1.5'),
         DeclareLaunchArgument('safety_geofence_radius_m', default_value='300.0'),
+        DeclareLaunchArgument('safety_steer_lag_s', default_value='0.1'),
         DeclareLaunchArgument('safety_steer_angle_tol_rad', default_value='0.035'),
         DeclareLaunchArgument('safety_steer_angle_window_s', default_value='0.2'),
         DeclareLaunchArgument('safety_steer_angle_timeout_s', default_value='0.25'),
@@ -1171,6 +1248,30 @@ def generate_launch_description():
         DeclareLaunchArgument('safety_steer_yaw_rate_tol', default_value='0.15'),
         DeclareLaunchArgument('safety_steer_rel_tol', default_value='0.5'),
         DeclareLaunchArgument('safety_steer_window_s', default_value='1.0'),
+        # Teleop, with mission:=teleop. The defaults match the node's.
+        DeclareLaunchArgument(
+            'teleop_max_speed', default_value='1.4',
+            description='Speed cap in m/s of teleop_bridge, and the one safety_node checks'),
+        DeclareLaunchArgument('teleop_max_accel', default_value='1.0'),
+        DeclareLaunchArgument('teleop_max_steer_rate', default_value='0.5'),
+        DeclareLaunchArgument('teleop_command_timeout_s', default_value='0.25'),
+        DeclareLaunchArgument('teleop_max_extra_delay_s', default_value='0.25'),
+        # Phone e-stop on localhost, for tests of the message format (#396).
+        DeclareLaunchArgument(
+            'phone_estop', default_value='false', choices=['true', 'false'],
+            description='Run the phone e-stop checker. Needs safety:=true auto_go:=false'),
+        DeclareLaunchArgument(
+            'phone_estop_max_age_ms', default_value='0',
+            description='Age limit of the phone link. 0 = not set, and the launch refuses it'),
+        DeclareLaunchArgument('phone_estop_keys', default_value='',
+                              description='Key list file with the public keys of the phones'),
+        DeclareLaunchArgument('phone_estop_port', default_value='47396',
+                              description='UDP port on 127.0.0.1'),
+        DeclareLaunchArgument(
+            'phone_estop_settle_ms', default_value='2000',
+            description='How long the phone link must be fresh before an Arm'),
+        DeclareLaunchArgument('phone_estop_log', default_value='',
+                              description='Write the checker log here, as JSON lines'),
         # ----- Build all nodes via OpaqueFunction -----
         OpaqueFunction(function=_launch_setup),
     ])

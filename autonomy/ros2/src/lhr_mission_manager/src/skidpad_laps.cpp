@@ -30,6 +30,9 @@ bool SkidpadLaps::complete() const
 
 std::optional<std::string_view> SkidpadLaps::update(double x, double y, double yaw)
 {
+  if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(yaw)) {
+    return std::nullopt;
+  }
   std::optional<std::string_view> event;
   if (last_) {
     const Pose last = *last_;

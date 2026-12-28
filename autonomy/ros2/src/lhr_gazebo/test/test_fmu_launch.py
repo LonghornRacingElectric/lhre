@@ -48,7 +48,7 @@ def test_fmu_launch_owns_truth_and_sensor_model(
                                              imu_noise='true', imu_seed='23', gyro_bias='-0.03',
                                              wheel_scale_error='1.1',
                                              wheel_speed_noise_std='1',
-                                             imu_startup_bias='false',
+                                             imu_startup_bias='false', safety='true',
                                              fmu_body_motion='false',
                                              fmu_stuck_tilt_deg='1',
                                              fmu_stuck_tilt_speed_mps='0.2',
@@ -85,6 +85,9 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     # A whole number must still arrive as the double the node declares.
     assert plant['ebs_heartbeat_timeout_s'] == (1. if override else .25)
     assert type(plant['ebs_heartbeat_timeout_s']) is float
+    # The plant opens the circuit at the start only for a mission_manager that closes the check.
+    mission = evaluate_parameters(context, nodes['mission_manager']._Node__parameters)[0]
+    assert plant['shutdown_open_at_start'] is mission['require_shutdown_circuit'] is override
     assert plant['fmu_path'] == ('/tmp/a.fmu' if override else '')
     # The rig rides the body unless asked not to (#460), as the node's own bool.
     assert plant['body_motion'] is (not override)
@@ -109,7 +112,7 @@ def test_fmu_launch_owns_truth_and_sensor_model(
                      'ebs_heartbeat_timeout_s', 'publish_sensors', 'wheel_scale_error',
                      'imu_noise', 'imu_seed', 'gyro_bias', 'wheel_speed_noise_std',
                      'imu_startup_bias', 'body_motion', 'stuck_tilt_deg',
-                     'stuck_tilt_speed_mps', 'stuck_tilt_hold_s'):
+                     'stuck_tilt_speed_mps', 'stuck_tilt_hold_s', 'shutdown_open_at_start'):
             assert node.get_parameter(name).value == plant[name]
         assert node._body_motion is plant['body_motion']
         watch = node._stuck_tilt
@@ -247,7 +250,7 @@ def test_spawn_is_the_saved_world_pose():
 ])
 @pytest.mark.parametrize('lidar_source', ['gazebo', 'mid360'])
 def test_fmu_fault_routing_preserves_truth_and_rendered_sensor_stream(
-        fault, estimator, lidar_source, monkeypatch):
+        fault, estimator, lidar_source, monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location(
         'fault_launch', PKG/'launch/gazebo_demo.launch.py')
     module = importlib.util.module_from_spec(spec)
@@ -261,6 +264,12 @@ def test_fmu_fault_routing_preserves_truth_and_rendered_sensor_stream(
         plant='fmu', perception='lidar', estimator=estimator, fault=fault,
         lidar_source=lidar_source, enable_stereo_camera='true',
         enable_camera_lidar_fusion='true', safety='true')
+    if fault.startswith('phone_'):
+        keys = tmp_path/'phones.txt'
+        keys.touch()
+        context.launch_configurations.update(
+            phone_estop='true', phone_estop_max_age_ms='1000', phone_estop_keys=str(keys),
+            auto_go='false')
     actions = module._launch_setup(context)
     nodes = {n._Node__node_name: n for n in actions if isinstance(n, Node)}
 
@@ -284,19 +293,24 @@ def test_fmu_fault_routing_preserves_truth_and_rendered_sensor_stream(
         assert 'joint_cmd_adapter' not in nodes
     elif fault.startswith('odom_'):
         assert remaps('ekf_node' if estimator == 'ekf' else 'sim_fmu')[kind.dst] == kind.src
+    elif fault.startswith('phone_') or fault == 'remote_stop':
+        assert (kind.src, kind.dst) == (None, None)  # nothing to reroute
     else:
+        lidar = 'lidar_sim' if lidar_source == 'mid360' else 'ros_gz_bridge'
         producer = {
             'imu_drop': 'sim_fmu',
             'wheel_drop': 'sim_fmu',
             'cmd_nan': 'pure_pursuit',
-            'lidar_drop': 'lidar_sim' if lidar_source == 'mid360' else 'ros_gz_bridge',
+            'lidar_drop': lidar,
+            'lidar_blind': lidar,
+            'lidar_old': lidar,
         }[fault]
         assert remaps(producer)[kind.dst] == kind.src
     pose = evaluate_parameters(context, nodes['fmu_pose']._Node__parameters)[0]
     # The rig and the caster render the plant's body pose, which no fault reroutes.
     assert pose['truth_topic'] == '/lhr/sim/body_pose'
     cloud = '/lhr/lidar/gazebo_points' if lidar_source == 'mid360' else '/lhr/lidar/points'
-    if fault == 'lidar_drop' and lidar_source == 'gazebo':
+    if fault.startswith('lidar_') and lidar_source == 'gazebo':
         cloud = kind.src
     assert pose['lidar_topic'] == cloud
     assert remaps('ros_gz_bridge').get('/lhr/lidar/points', '/lhr/lidar/points') == cloud

@@ -1,0 +1,13 @@
+{
+  // Cloudflare serves dist/ as static files. No code of ours runs there.
+  "name": "lhr-autonomous",
+  "compatibility_date": "2026-12-01",
+  // The site has one address, so that search engines do not find copies.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "autonomous.lhre.org", "custom_domain": true }],
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  }
+}

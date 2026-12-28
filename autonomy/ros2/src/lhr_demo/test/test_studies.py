@@ -2,11 +2,33 @@
 
 import math
 
-from lhr_demo.studies import StudyProbe
+from lhr_demo import studies
+from lhr_demo.studies import speed_limits, StudyProbe
 from nav_msgs.msg import Odometry
 import pytest
 import rclpy
 from visualization_msgs.msg import Marker, MarkerArray
+
+
+@pytest.mark.parametrize('v_max, v_min', [(4.0, 2.0), (2.0, 2.0), (1.5, 1.5)])
+def test_a_slow_study_lowers_v_min_too(v_max, v_min):
+    assert speed_limits(v_max) == {'v_max': v_max, 'v_min': v_min}
+
+
+def test_a_case_laps_until_its_probe_ends_it(tmp_path, monkeypatch):
+    """The probe scores truth, so the mission must not stop the car on its estimate first."""
+    launched = []
+
+    def refuse(args, **_):
+        launched.append(args)
+        raise RuntimeError('not launched')
+
+    monkeypatch.setattr(studies, 'StudyProbe', lambda: None)
+    monkeypatch.setattr(studies.subprocess, 'Popen', refuse)
+    with pytest.raises(RuntimeError, match='not launched'):
+        studies.run_case({'seed': 7}, tmp_path / 'case', 1., 1.)
+    (args,) = launched
+    assert {'enable_metrics:=false', 'keep_lapping:=true', 'seed:=7'} <= set(args)
 
 
 def test_probe_requires_full_forward_lap_and_counts_stops_and_offtrack():

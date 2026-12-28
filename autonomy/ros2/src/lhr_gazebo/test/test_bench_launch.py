@@ -16,7 +16,7 @@ from launch.actions import DeclareLaunchArgument, ExecuteProcess, GroupAction
 from launch.utilities import perform_substitutions
 from launch_ros.actions import Node, SetRemap
 from launch_ros.utilities import evaluate_parameters
-from lhr_perception.ground_plane import DEFAULT_GROUND_MODEL
+from lhr_lidar_cone_detector.ground_plane import DEFAULT_GROUND_MODEL
 import pytest
 
 PACKAGE = Path(__file__).resolve().parents[1]
@@ -154,7 +154,7 @@ def test_the_zed_wrapper_publishes_the_stack_names(monkeypatch, tmp_path):
     wrapper = next(g for g in groups if not _nodes([g]))
     assert _remaps(context, wrapper) == WRAPPER
     fusion = next(g for g in groups
-                  if any(n.node_executable == 'camera_lidar_fusion' for n in _nodes([g])))
+                  if any(n._Node__node_name == 'camera_lidar_fusion' for n in _nodes([g])))
     assert all(src == dst for src, dst in _remaps(context, fusion).items())
 
 

@@ -3,6 +3,9 @@
 
 # ADRs do not change after they merge. They name paths as they were then.
 doc: docs/architecture/0*.md
+# A study record is true for the versions that it names. It must not fail when
+# BobSim or the vehicle folder moves (docs/architecture/048-study-records.md).
+doc: simulation/studies/*
 # Dated test reports name the paths of the day they ran.
 doc: autonomy/testing/20*
 # Vendored third-party plugin. Its docs come from upstream.
@@ -18,6 +21,10 @@ lhre/build_info.hpp
 vehicle/candidates
 # Old BobSim paths in the migration table of simulation/docs/bobsim.md.
 _3_StandardSim/*
+common/tire_templates
+
+# The autonomy site guide uses this path as a season-name example.
+archive/2026-27
 
 # Known stale. The CAN source moved from drivers/longhorn-lib/ to lib/spec/.
 # Fix the telemetry design docs, then delete this entry.

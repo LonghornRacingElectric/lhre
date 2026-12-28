@@ -16,8 +16,8 @@ tools/check/check.sh boards/VCU simulation   # only these folders
 A PATH limits the check to those folders or files:
 
 - ruff reads the PATH folders. shellcheck reads the changed scripts in
-  them. The switched-off test scan, the skill stubs and the docs
-  references always read the whole repo, because they are fast.
+  them. The switched-off test scan, the shell script scan, the skill stubs
+  and the docs references always read the whole repo, because they are fast.
 - The areas of each PATH run their tests, even when nothing changed
   there. A folder brings in every area below it.
 - Bazel tests only `//PATH/...`, so `check.sh boards/VCU` tests the VCU
@@ -45,10 +45,11 @@ failures. It exits 1 if a check failed. On Windows, run it from Git Bash.
 | Mode | Check | CI job |
 | ---- | ----- | ------ |
 | Every mode | ruff (the whole repo in the default mode and `--all`, the changed Python files in `--fast` and `--hook`), shellcheck on changed scripts, actionlint when a workflow changed | `Lint` |
-| Every mode | [no switched-off tests](../lint/README.md), skill stubs, docs references | `Lint` |
+| Every mode | [no switched-off tests, shell scripts that stop on a failure](../lint/README.md), skill stubs, docs references | `Lint` |
 | Default, `--all` | `bazel run //tools/format:check` and `bazel test //...` | `Format`, `Bazel` |
 | Default, `--all` | `mkdocs build --strict` and the nav hook test | `Docs` |
 | Default, `--all` | `node --test` on the HIL dashboard | `HIL dashboard` |
+| Default, `--all` | `logsync_test.py`, which starts the logsync server and calls it | `logsync` |
 | Default, `--all` | `make -C simulation test` (smoke, then unit), if Docker runs and `simulation/bobsim` is checked out | `Simulation fast checks` |
 
 `--fast` takes a few seconds once `uv` has installed the lint tools. The
@@ -68,9 +69,9 @@ When a check prints `SKIP`, the last line says that not every check ran.
 Run the skipped checks, or say in the PR that you did not.
 
 These areas print `SKIP` and the CI job that checks them: FourPost,
-autonomy, BEVO images and the dash frontend, the telemetry stack and the
-telemetry viewer. They need hil, the autonomy image, Docker Compose,
-secrets or npm, or they are slow. The
+autonomy, the phone e-stop app, BEVO images and the dash frontend, the
+telemetry stack and the telemetry viewer. They need hil, the autonomy
+image, a Mac, Docker Compose, secrets or npm, or they are slow. The
 [verify skill](../../docs/skills/verify/SKILL.md) says how to run them by
 hand.
 

@@ -273,7 +273,10 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
 (
     viewer_dir="$fixture/viewer"
     calls="$fixture/viewer calls"
+    installed="$viewer_dir/node_modules/.installed-package-lock.json"
     mkdir -p "$viewer_dir/node_modules"
+    echo 'next 1' > "$viewer_dir/package-lock.json"
+    echo 'next 1' > "$installed"
     ensure_viewer_schema() { :; }
     ensure_node() { :; }
     tsc_check="exec -- tsc --noEmit --incremental false -p tsconfig.deploy-check.json"
@@ -301,6 +304,152 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
             exit 1
         fi
     done
+
+    # The packages must match package-lock.json. An old node_modules folder is
+    # not enough: the build then keeps an old Next.js with no warning.
+    full_build=$'npm run lint\nnpm exec -- tsc --noEmit --incremental false -p tsconfig.deploy-check.json\nnpm run build\npm2 startOrReload\npm2 save'
+    packages() { cat "$viewer_dir/node_modules/packages"; }
+    # Postinstall generates the Prisma clients, so they belong to an install.
+    clients() { cat "$viewer_dir/.prisma/clients"; }
+    no_leftovers() { ! ls -d "$viewer_dir"/.*.prev "$viewer_dir"/.*.trash >/dev/null 2>&1; }
+    npm() {
+        echo "npm $*" >> "$calls"
+        if [[ "$*" == ci ]]; then
+            rm -rf node_modules && mkdir node_modules && cp package-lock.json node_modules/packages
+            mkdir -p .prisma && cp package-lock.json .prisma/clients
+            until [[ -z "${pipe_closed:-}" || -e "$pipe_closed" ]]; do sleep 0.01; done
+            if [[ -n "${install_signal:-}" ]]; then
+                local install_shell=$BASHPID
+                kill -s "$install_signal" "$(ps -o ppid= -p "$install_shell" | tr -d ' ')"
+            fi
+        fi
+        case "${fail_step:-none} $*" in "install ci" | "lint run lint") return 1 ;; esac
+    }
+    fail_step=none
+    for state in "a changed lock file" "packages of unknown age" "no packages"; do
+        rm -rf "$calls" "$viewer_dir/node_modules" && mkdir "$viewer_dir/node_modules"
+        echo old > "$viewer_dir/node_modules/packages"
+        echo 'next 2' > "$viewer_dir/package-lock.json"
+        case "$state" in
+            "a changed lock file") echo 'next 1' > "$installed" ;;
+            "no packages") rm -rf "$viewer_dir/node_modules" ;;
+        esac
+        up_pm2_component viewer "$viewer_dir" 1
+        [[ "$(cat "$calls")" == $'npm ci\n'"$full_build" && "$(packages)" == 'next 2' && "$(clients)" == 'next 2' ]]
+        no_leftovers
+        rm "$calls"
+        up_pm2_component viewer "$viewer_dir" 1
+        [[ "$(cat "$calls")" == "$full_build" ]]
+    done
+
+    # A failed install or check puts the old packages and Prisma clients back.
+    # It never tries `npm install`, which can change the lock file. The next
+    # build installs again.
+    for fail_step in install lint; do
+        rm -f "$calls"
+        echo "next for $fail_step" > "$viewer_dir/package-lock.json"
+        if output="$(up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+            echo "a failed $fail_step after a lock change must stop the viewer build" >&2
+            exit 1
+        fi
+        [[ "$output" == *"Restored the previous packages"* && "$(packages)" == 'next 2' && "$(clients)" == 'next 2' ]]
+        no_leftovers
+        if grep -q -e "npm install" -e "run build" -e "pm2" "$calls"; then
+            echo "a failed $fail_step must not run npm install, build or reload" >&2
+            exit 1
+        fi
+    done
+
+    # So does a signal during the install.
+    fail_step=none
+    for install_signal in INT TERM HUP; do
+        rm -f "$calls"
+        if output="$(up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+            echo "a $install_signal during the install must fail the viewer deploy" >&2
+            exit 1
+        fi
+        [[ "$output" == *"Restored the previous packages"* && "$(packages)" == 'next 2' && "$(clients)" == 'next 2' ]]
+        no_leftovers
+        if grep -q -e "run build" -e "pm2" "$calls"; then
+            echo "a $install_signal during the install must not build or reload" >&2
+            exit 1
+        fi
+    done
+    unset install_signal
+
+    # The model rm sends a signal each time that the deploy shell deletes one of
+    # the .trash folders. As with Ctrl-C, the shell and rm both get it.
+    signal_bin="$fixture/signal bin"
+    mkdir -p "$signal_bin"
+    cat > "$signal_bin/rm" <<FAKE_RM
+#!/usr/bin/env bash
+sends=0
+for path in "\$@"; do
+    [[ "\$path" != *.trash || ! -e "\$path" ]] || sends=1
+done
+$(command -v rm) "\$@"
+[[ "\$sends" == 0 ]] || kill -s "\$DELETE_SIGNAL" "\$PPID" "\$\$"
+FAKE_RM
+    chmod +x "$signal_bin/rm"
+
+    # More signals while the old packages go back do not stop the restore,
+    # after a failed install or after a first signal.
+    for signal in INT TERM HUP; do
+        for stop in failure signal; do
+            fail_step=none install_signal=""
+            if [[ "$stop" == failure ]]; then fail_step=install; else install_signal="$signal"; fi
+            if output="$(PATH="$signal_bin:$PATH" DELETE_SIGNAL="$signal" \
+                    up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+                echo "a $signal during the restore after a $stop must fail the viewer deploy" >&2
+                exit 1
+            fi
+            [[ "$(packages)" == 'next 2' && "$(clients)" == 'next 2' ]]
+            no_leftovers
+        done
+    done
+
+    # Nor does a closed pipe. With `| tee`, Ctrl-C also stops tee, so the
+    # messages of the restore have no reader. The devtool has no `set -e`, so
+    # a message that fails does not stop it.
+    install_signal=TERM fail_step=none
+    pipe_closed="$fixture/pipe closed"
+    { set +e; up_pm2_component viewer "$viewer_dir" 1 2>&1; } | {
+        sed '/Installing/q' >/dev/null
+        exec <&-
+        touch "$pipe_closed"
+    } || true
+    [[ "$(packages)" == 'next 2' && "$(clients)" == 'next 2' ]]
+    no_leftovers
+    unset install_signal pipe_closed
+
+    # A stop while a good deploy deletes the old packages does not bring the
+    # old Prisma clients back in the next build. No trap is set at this point,
+    # so one signal is enough here. INT and HUP would also stop this test.
+    echo 'next 3' > "$viewer_dir/package-lock.json"
+    if output="$(PATH="$signal_bin:$PATH" DELETE_SIGNAL=TERM \
+            up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+        echo "a signal during the delete must stop the viewer deploy" >&2
+        exit 1
+    fi
+    rm "$calls"
+    up_pm2_component viewer "$viewer_dir" 1
+    [[ "$(cat "$calls")" == "$full_build" && "$(packages)" == 'next 3' && "$(clients)" == 'next 3' ]]
+    no_leftovers
+    echo 'next 2' > "$viewer_dir/package-lock.json"
+    up_pm2_component viewer "$viewer_dir" 1
+    echo 'next for lint' > "$viewer_dir/package-lock.json"
+
+    # A `kill -9` leaves the old packages aside. The next build starts from them.
+    mv "$viewer_dir/node_modules" "$viewer_dir/.node_modules.prev"
+    mkdir "$viewer_dir/node_modules" && echo partial > "$viewer_dir/node_modules/packages"
+    mv "$viewer_dir/.prisma" "$viewer_dir/.prisma.prev"
+    fail_step=lint
+    if up_pm2_component viewer "$viewer_dir" 1 >/dev/null 2>&1; then exit 1; fi
+    [[ "$(packages)" == 'next 2' && "$(clients)" == 'next 2' ]]
+    no_leftovers
+    fail_step=none
+    up_pm2_component viewer "$viewer_dir" 1
+    [[ "$(packages)" == 'next for lint' ]]
 
     # Model next build: delete all of .next but its cache, write part of a
     # new build, then succeed or fail.

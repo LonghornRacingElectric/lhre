@@ -35,9 +35,21 @@ remains operator-owned; this command does not publish images or update BEVO.
 
 For Bazel-managed components, `build` invokes each component's `_load` target
 and then `docker compose up --no-build`. Logsync and the PM2 viewer retain their
-existing non-Bazel workflows. `build viewer` runs `npm run lint` and
-`tsc --noEmit` before `npm run build`, because `next build` deletes the
-live build before its own checks. It also copies the old build to
+existing non-Bazel workflows.
+
+`build viewer` first compares `package-lock.json` with the lock file of the last
+install. If they differ, it prints `Installing viewer dependencies` and runs
+`npm ci`. So a pull that changes a package needs no extra step. The running
+viewer loads its packages from the same folder, so it can fail until the build
+ends. The old packages and Prisma clients stay in `.node_modules.prev` and
+`.prisma.prev` during the build. If the install, a check or the build fails, or
+if a signal stops it, the devtool puts them back. After a `kill -9`, the next
+`build viewer` does that first. The install also runs the viewer's `postinstall`,
+which sets the password of the `VIEWER_USERNAME` login from `.env` again.
+
+Then `build viewer` runs `npm run lint` and `tsc --noEmit` before
+`npm run build`, because `next build` deletes the live build before its own
+checks. It also copies the old build to
 `.next.prev` and puts it back if `npm run build` fails, or if Ctrl-C or a
 dropped SSH session (INT, TERM or HUP) stops the build. In all these cases,
 the running viewer does not change. A stop during the backup copy deletes the

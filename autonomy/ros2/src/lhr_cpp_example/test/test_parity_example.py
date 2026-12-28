@@ -1,5 +1,7 @@
 """The parity harness, run end to end on the example: real cores, a recorded bag."""
 
+from pathlib import Path
+
 from lhr_cpp import bags, parity
 from lhr_cpp_example.parity import RangeCountAdapter
 import numpy as np
@@ -9,6 +11,8 @@ from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header
 
 TOPIC = '/lhr/lidar/points'
+# What this package's Python core gave on the bag before its removal (#382).
+GOLDEN = Path(__file__).with_name('parity_golden.json')
 
 
 def _cloud(rng, n=3000):
@@ -28,36 +32,38 @@ def bag(tmp_path):
     return path
 
 
-def test_cpp_core_matches_python_on_every_cloud(bag):
-    report = parity.run(RangeCountAdapter({}), [bag])
-    assert report.passed, report.summary()
-    assert (report.messages, report.outputs) == (25, 25)
+def test_core_gives_the_recorded_count_on_every_cloud(bag):
+    recording = parity.record(RangeCountAdapter({}), [bag])
+    assert (recording.messages, len(recording.outputs())) == (25, 25)
+    assert not parity.check_golden(GOLDEN, 'clouds', recording.outputs())
 
 
-def test_a_core_that_drifts_fails_with_the_cloud_and_field(bag):
-    class Drifted(RangeCountAdapter):
-        def cpp(self):
-            cpp = super().cpp()
-            cpp.config.max_range = 24.9
-            return cpp
-
-    report = parity.run(Drifted({}), [bag])
+def test_a_core_that_drifts_fails_with_the_cloud_and_field(bag, monkeypatch):
+    # Compares even while the golden file is recorded.
+    monkeypatch.delenv(parity.RECORD_GOLDEN, raising=False)
+    before = parity.record(RangeCountAdapter({}), [bag])
+    report = parity.run(RangeCountAdapter({'max_range': 24.9}), [bag], before)
     assert not report.passed
     assert report.mismatched > 0 and report.problems[0]['path'] == 'count'
+    drifted = parity.record(RangeCountAdapter({'max_range': 24.9}), [bag])
+    assert [p[0] for p in parity.check_golden(GOLDEN, 'clouds', drifted.outputs())]
 
 
-def test_parameters_reach_both_cores(bag):
-    narrow = RangeCountAdapter({'min_range': 2.0, 'max_range': 10.0})
-    report = parity.run(narrow, [bag])
-    assert report.passed
-    default = parity.run(RangeCountAdapter({}), [bag])
-    assert report.outputs == default.outputs
+def test_parameters_reach_the_core(bag):
+    narrow = parity.record(RangeCountAdapter({'min_range': 2.0, 'max_range': 10.0}), [bag])
+    assert not parity.check_golden(GOLDEN, 'narrow', narrow.outputs())
+    default = parity.record(RangeCountAdapter({}), [bag])
+    assert all(n['count'] < d['count']
+               for n, d in zip(narrow.outputs(), default.outputs(), strict=True))
 
 
 def test_command_line_reads_a_bag_under_another_topic(tmp_path, capsys):
     rng = np.random.default_rng(3)
     path = tmp_path / 'renamed'
     bags.write_messages(path, [('/points', _cloud(rng), 10**9 + i * 10**8) for i in range(3)])
-    code = parity.main(['--adapter', 'lhr_cpp_example.parity:RangeCountAdapter',
-                        '--bag', str(path), '--topic', 'points=/points'])
-    assert code == 0, capsys.readouterr().out
+    arguments = ['--adapter', 'lhr_cpp_example.parity:RangeCountAdapter',
+                 '--bag', str(path), '--topic', 'points=/points']
+    kept = str(tmp_path / 'before.json')
+    assert parity.main([*arguments, '--record', kept]) == 0, capsys.readouterr().err
+    assert parity.main([*arguments, '--reference', kept]) == 0, capsys.readouterr().out
+    assert '3 outputs compared' in capsys.readouterr().out

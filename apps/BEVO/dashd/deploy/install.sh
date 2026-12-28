@@ -79,7 +79,7 @@ fi
 # natively — no netplan file involved (Terence's guide is outdated on
 # that point).
 echo "[8/9] Configuring eth0 static IP for Locus Lock (bevo-locuslock)"
-if ! nmcli -t -f NAME conn show 2>/dev/null | grep -qx 'bevo-locuslock'; then
+if ! grep -qx 'bevo-locuslock' < <(nmcli -t -f NAME conn show 2>/dev/null); then
     sudo nmcli conn add type ethernet ifname eth0 con-name bevo-locuslock \
         ipv4.method manual \
         ipv4.addresses 192.168.1.50/24 \

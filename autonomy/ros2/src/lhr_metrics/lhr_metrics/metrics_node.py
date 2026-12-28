@@ -94,7 +94,7 @@ OUTCOMES = (
 CLEAN_OUTCOMES = ('lap', 'mission_finished')
 
 # The outcome, published once when the run ends. After an invalid lap the
-# mission stays DRIVING, so a runner reads this to end the run
+# car drives on to the end of its lap, so a runner reads this to end the run
 # (testing/tools/gate/watch_run.py). Latched, so a late reader still gets it.
 OUTCOME_TOPIC = '/lhr/metrics/outcome'
 OUTCOME_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
@@ -271,8 +271,8 @@ class MetricsNode(Node):
         self._mission_state = msg.data
         if self.finished:
             return
-        # FINISHED is terminal in the mission manager, so it ends the
-        # run even on a mission with no lap, such as acceleration.
+        # The run is over at FINISHED, also on a mission with no lap, such
+        # as acceleration. An EMERGENCY after it does not change the outcome.
         if msg.data == 'FINISHED':
             if self._run_params['mission'] == 'autocross' and not self._lap_completed:
                 self.finish('invalid_completion')

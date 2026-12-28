@@ -12,11 +12,15 @@ find_package(nav_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 
+# The fit, the route and the planner around them: plain C++.
 lhr_add_core(skidpad_planner_core
   SOURCES src/skidpad_route.cpp src/skidpad_fit.cpp src/skidpad_core.cpp
   LINK lhr_mission_manager::skidpad_laps Eigen3::Eigen)
+# Keep GCC from fusing a multiply and an add into one FMA (aarch64 has them),
+# so the Jetson and the PCs give the same outputs.
 target_compile_options(skidpad_planner_core PRIVATE -ffp-contract=off)
 
+# The ROS side: topics, QoS and parameters.
 lhr_add_shell(skidpad_shell
   PLUGIN lhr_skidpad_planner::SkidpadShell
   EXECUTABLE skidpad_planner_cpp
@@ -28,6 +32,8 @@ target_compile_options(skidpad_shell PRIVATE -ffp-contract=off)
 
 lhr_add_binding(lhr_skidpad_planner_core
   CORE skidpad_planner_core SOURCES src/binding.cpp)
+
+# The parity adapter and the defaults that the Gazebo launch file reads.
 ament_python_install_package(${PROJECT_NAME})
 install(FILES tolerances.yaml DESTINATION share/${PROJECT_NAME})
 

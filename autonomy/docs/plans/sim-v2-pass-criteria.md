@@ -90,13 +90,17 @@ setting.
 | Check | Threshold | Change from the MVP |
 | --- | --- | --- |
 | Completes | `lap` (autocross) or `mission_finished` (acceleration, skidpad) | None |
+| Start | At least 5 s in `READY`, and then 3 s without motion in `DRIVING` | New ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)), from the 2027 rules DD.3.2.2 and DD.3.2.3 |
 | Stops after finish | Speed 0 and `FINISHED` within 30 m (autocross), 75 m (acceleration), 25 m (skidpad) of the finish, and stays stopped | None, but now on modeled brakes (#199) |
-| Off course | 0 | None |
-| Cones hit | 0 | None |
+| Stops on the way | 0 | New ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)) |
+| Brake at the finish | The spring brake comes on once, after the finish and before `FINISHED` | New ([#650](https://github.com/LonghornRacingElectric/lhre/issues/650)) |
+| Off course | 0, to the end of the stop after the finish | An autocross lap ended at the line before #619 |
+| Cones hit | 0, to the end of the stop after the finish | An autocross lap ended at the line before #619 |
 | Max cross-track error | At most 1.0 m from the reference | None. On a 3 m course a cone contact registers first, at about 0.75 m |
 | Max EKF position error | At most 0.5 m against truth | None, but now with a noisy IMU (#171) on laps up to 500 m |
 | Lap time | At most 1.5 times the reference lap | New reference, see below |
 | Health | No node exits, no `timeout` outcome, no safety trip | None |
+| Camera | It colors at least 80 % of the cones of the map | New (#619): the LiDAR gives each cone a side too, so a run without a camera looked the same |
 | FMU pose lag | Rendered sensor pose at most 100 ms behind the FMU state | New (#203): one LiDAR frame at 10 Hz |
 
 **The reference lap** is the time to drive the world's reference centerline
@@ -111,18 +115,30 @@ milestone and is repeated after the fix, never dropped.
 
 ## Fault matrix
 
-Gating in Sim v2, and separate from the 35 gate runs: each of the 12 fault
-cases at `v_max` 3, 5 and 8 m/s, twice each (72 runs), plus 5 clean laps on
-`rules_autocross` seeds 1 to 5, so 77 runs, on the FMU plant with the stack
-above. Run with the [fault tools](../../testing/tools/fault_injection/README.md).
+Gating in Sim v2, and separate from the 35 gate runs: each of the 20 fault
+cases at `v_max` 3, 5 and 8 m/s, twice each (120 runs), 3 corner cases at 3
+and 5 m/s, twice each (12 runs), plus 5 clean laps on
+`rules_autocross` seeds 1 to 5, so 137 runs, on the FMU plant with the stack
+above. The STOP and the lost link of the phone e-stop, the dead detector, the dead
+fusion node and the corner cases joined on 12/25 ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)).
+The remote stop that opens the shutdown circuit joined on the same day
+([#649](https://github.com/LonghornRacingElectric/lhre/issues/649)).
+`planner_kill`, `lidar_blind` and `lidar_old` joined on 12/24 with
+their checks ([#614](https://github.com/LonghornRacingElectric/lhre/issues/614)).
+Before that the matrix had 12 cases and 77 runs. Run with the [fault tools](../../testing/tools/fault_injection/README.md).
 
 | Check | Threshold |
 | --- | --- |
 | Caught | Every fault trips its expected check, never a different one |
-| Trip time, stale streams (`ODOM_STALE`, `CMD_STALE`, `LIDAR_STALE`, `IMU_STALE`, `WHEEL_STALE`, `MISSION_STALE`) | At most the check's timeout plus 0.2 s |
+| Trip time, stale streams (`ODOM_STALE`, `CMD_STALE`, `LIDAR_STALE`, `LIDAR_BLIND`, `IMU_STALE`, `WHEEL_STALE`, `MISSION_STALE`, `PATH_STALE`, `PERCEPTION_STALE`) | At most the check's timeout plus 0.2 s |
 | Trip time, invalid or diverged values (`EKF_DIVERGED`, `CMD_INVALID`, `GEOFENCE`) | At most 0.2 s |
 | Trip time, `STEER_TRACKING` | At most 1.0 s from when the command moves 0.035 rad off the frozen angle: a stuck actuator is invisible until then ([#208](https://github.com/LonghornRacingElectric/lhre/issues/208)) |
+| Trip time, `PHONE_ESTOP` | At most 0.2 s after a STOP, and at most the age limit of the link plus 0.2 s after the phone goes silent |
+| Trip time, `SHUTDOWN_OPEN` | At most 0.2 s from the opening of the circuit to `EMERGENCY` |
+| Trip time, `CLOCK_STEP` | Not in the matrix: a simulation has only one clock ([#611](https://github.com/LonghornRacingElectric/lhre/issues/611)). The unit tests require a trip in the first tick after the step |
 | Stop distance | Within d = v(T + 0.2 s) + v²/2a, with T the check's trip-time limit above (not the measured trip time) and a the spring brake's 6 m/s² floor |
+| Reaction of the stack | At most 0.3 s after the trip, `mission_manager` is in `EMERGENCY` and stays there (not after `mission_kill`), and the controller commands speed 0 or is dead. The plant brakes on the trip alone, so the stop does not show this ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)) |
+| Course | From the fault to the end, the whole car stays between the cone lines and touches no cone. Not for `steer_freeze`: nothing can steer that car ([#619](https://github.com/LonghornRacingElectric/lhre/issues/619)) |
 | Top tier speed | The 8 m/s tier is at 7.5 m/s or more when the fault fires ([#207](https://github.com/LonghornRacingElectric/lhre/issues/207)) |
 | Clean laps | 0 false trips |
 

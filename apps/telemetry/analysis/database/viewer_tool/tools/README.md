@@ -43,3 +43,12 @@ gateway's `/v1/signals` with `QUERY_API_TOKEN`. That call needs the token and
 reads no database. If the call fails, the preflight prints the cause and the
 fix. It never stops the viewer. `npm start` does not run it. See
 [Run Artemis on your computer](../README.md#run-artemis-on-your-computer).
+
+## Package check
+
+`npm run dev` also compares the installed packages with `package-lock.json`
+(`installed-packages.mjs`). If they differ, for example after a pull, it prints
+the first difference and asks you to run `npm ci`. It does not install by
+itself, because the install runs Bazel and changes the auth database. On the
+server, `server_devtool.sh build viewer` installs by itself
+([stack README](../../../../stack/README.md)).

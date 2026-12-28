@@ -99,7 +99,7 @@ Expected: the focused assertions pass, shell syntax passes, and colcon reports n
 
 ## Task 2: Verify planner fallback and reproduce its known risks
 
-**Inspect/test:** `autonomy/ros2/src/lhr_perception/test/test_camera_lidar_fusion.py`, `test_cone_side_classifier.py`, and `autonomy/ros2/src/lhr_gazebo/test/test_camera_lidar_fusion_launch.py`. Modify their owning implementations and adjacent READMEs only for reproduced defects.
+**Inspect/test:** `autonomy/ros2/src/lhr_camera_lidar_fusion/test/test_camera_lidar_fusion.py`, `autonomy/ros2/src/lhr_perception_common/test/test_cone_side_classifier.py`, and `autonomy/ros2/src/lhr_gazebo/test/test_camera_lidar_fusion_launch.py`. Modify their owning implementations and adjacent READMEs only for reproduced defects.
 
 **Interface:** The planner's classified topic preserves cone IDs and geometry. Fresh confirmed blue/yellow evidence supplies sides; expired/unusable evidence uses the latest LiDAR side or unknown namespace. Orange preserves source geometry rather than disappearing from the planner input.
 
@@ -111,7 +111,7 @@ Expected: the focused assertions pass, shell syntax passes, and colcon reports n
 From `autonomy/ros2`:
 
 ```bash
-python3 -m pytest src/lhr_perception/test/test_camera_lidar_fusion.py src/lhr_perception/test/test_cone_side_classifier.py src/lhr_gazebo/test/test_camera_lidar_fusion_launch.py -q
+python3 -m pytest src/lhr_camera_lidar_fusion/test/test_camera_lidar_fusion.py src/lhr_perception_common/test/test_cone_side_classifier.py src/lhr_gazebo/test/test_camera_lidar_fusion_launch.py -q
 ```
 
 Expected: integration checks pass; pre-existing #85/#86 failures remain identified until fixed. No closure claim rests solely on synthetic tests.

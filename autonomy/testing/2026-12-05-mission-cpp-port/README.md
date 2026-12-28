@@ -149,6 +149,10 @@ took the C++ tick from 6.2 to 4.8 µs.
 
 ## How to rerun
 
+The Python node left the repo with [#382](https://github.com/LonghornRacingElectric/lhre/issues/382). Run these commands on the commit
+under Setup, or on another one that has both versions, such as d558794d on
+`main`. `mission_parity.py` does not run on a later commit.
+
 ```bash
 # record the node's inputs
 RECORD_TOPICS="/lhr/mission/emergency /lhr/safety/heartbeat /lhr/skidpad/layout" \

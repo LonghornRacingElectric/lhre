@@ -9,7 +9,6 @@ import xml.etree.ElementTree as ET
 
 from lhr_metrics.reference import (
     CircuitProgress, paired_centerline, ReferenceTrack, world_geometry)
-from lhr_track_builder.track_builder_node import TrackBuilder
 from lhr_trackgen.publish_cones import ConePublisher, GENERATORS, pairing_width_m
 from lhr_trackgen.rules_autocross import check_envelope
 import pytest
@@ -57,7 +56,7 @@ def test_launch_dimensions_reach_nodes(monkeypatch, perception, estimator, width
     params = _params(context, nodes, 'track_builder_cpp')
     expected = pairing_width_m('rules_autocross', float(width))
     assert params['track_width'] == expected
-    assert _start(TrackBuilder, params, ['track_width'])['track_width'] == expected
+    assert _start('lhr_track_builder', params, ['track_width'])['track_width'] == expected
     if perception == 'sim':
         params = _params(context, nodes, 'publish_cones')
         actual = _start(ConePublisher, params, ['width_m', 'cone_spacing_m', 'track_style'])
@@ -94,7 +93,8 @@ def test_gate_plan_and_scoring_keep_course_styles_separate(tmp_path):
             result = subprocess.run(['bash', '-c', script+'\nSKIDPAD_WORLD=/missing\nplan'],
                                     env=env, text=True, capture_output=True, check=True)
             expected = ([f'baseline_{style}_s1 track_style:={style}'] if baseline else []
-                        ) + [f'{style}_s1_r1 track_style:={style}']
+                        ) + [f'{style}_s1_r1 track_style:={style}',
+                             f'phone_{style}_s1_r1 track_style:={style}']
             lines = result.stdout.splitlines()
             assert len(lines) == len(expected)
             for line, start in zip(lines, expected):

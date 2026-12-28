@@ -19,6 +19,11 @@ namespace lhr_perception_common
 namespace
 {
 
+// Two fragments whose votes oppose each other by this much never join. Keep it below a nominal
+// 7 m vote (about 0.12), so that weak noise can merge without erasing opposing sides. Tune it
+// again when the observation weights or the corridor limits change.
+constexpr double kMinOpposingSideVote = .1;
+
 int sign(double vote)
 {
   if (vote > 0.) {
@@ -27,6 +32,7 @@ int sign(double vote)
   return vote < 0. ? -1 : 0;
 }
 
+// The connected boundary fragments and their vote sums.
 class DisjointSet
 {
 public:
@@ -45,6 +51,7 @@ public:
     return item;
   }
 
+  // Joins two fragments, unless both have opposing side evidence. Returns whether they are one.
   bool unite(std::size_t first, std::size_t second)
   {
     first = find(first);
@@ -54,7 +61,7 @@ public:
     }
     if (
       votes_[first] * votes_[second] < 0. &&
-      std::min(std::abs(votes_[first]), std::abs(votes_[second])) >= .1) {
+      std::min(std::abs(votes_[first]), std::abs(votes_[second])) >= kMinOpposingSideVote) {
       return false;
     }
     if (sizes_[first] < sizes_[second]) {
@@ -96,8 +103,8 @@ public:
     }
     // SciPy uses these options for two-dimensional Delaunay triangulation.
     std::array<char, 27> options{"qhull d Qbb Qc Qz Q12 Qt"};
-    // Collinear cones make Qhull fail with a long report on every scan. SciPy raises
-    // QhullError and the Python classifier hides it, so send the report to /dev/null.
+    // Collinear cones make Qhull fail with a long report on every scan. The caller handles
+    // the failure, so send the report to /dev/null.
     // qh_fprintf aborts on a null file, so stderr stays the fallback.
     static std::FILE * const quiet = std::fopen("/dev/null", "w");
     if (
@@ -142,7 +149,7 @@ Eigen::Vector2d difference(const Cone & first, const Cone & second)
 
 }  // namespace
 
-int update_cone_map(
+std::vector<std::optional<std::size_t>> match_detections(
   const std::vector<Point2> & detections, std::vector<Cone> & cone_map, double radius)
 {
   const double radius_sq = radius * radius;
@@ -157,11 +164,13 @@ int update_cone_map(
       }
     }
   }
+  // Resolve the closest pairs first. Association is then independent of the map insertion
+  // order, and one cone cannot take two detections from the same scan.
   std::sort(candidates.begin(), candidates.end());
-  std::vector<bool> matched_detections(detections.size());
+  std::vector<std::optional<std::size_t>> matches(detections.size());
   std::vector<bool> matched_cones(cone_map.size());
   for (const auto & [distance, detection, cone] : candidates) {
-    if (matched_detections[detection] || matched_cones[cone]) {
+    if (matches[detection] || matched_cones[cone]) {
       continue;
     }
     auto & entry = cone_map[cone];
@@ -169,12 +178,19 @@ int update_cone_map(
     entry[0] = (entry[0] * count + detections[detection][0]) / (count + 1.);
     entry[1] = (entry[1] * count + detections[detection][1]) / (count + 1.);
     entry[2] = count + 1.;
-    matched_detections[detection] = true;
+    matches[detection] = cone;
     matched_cones[cone] = true;
   }
+  return matches;
+}
+
+int update_cone_map(
+  const std::vector<Point2> & detections, std::vector<Cone> & cone_map, double radius)
+{
+  const auto matches = match_detections(detections, cone_map, radius);
   int added = 0;
   for (std::size_t index = 0; index < detections.size(); ++index) {
-    if (!matched_detections[index]) {
+    if (!matches[index]) {
       cone_map.push_back({detections[index][0], detections[index][1], 1.});
       ++added;
     }
@@ -229,6 +245,7 @@ std::vector<int> classify_cone_sides(
   if (edges.empty()) {
     return unlinked;
   }
+  // Grow nearby fragments before wider links, which can cross the track.
   std::vector<std::tuple<double, std::size_t, std::size_t>> ordered;
   ordered.reserve(edges.size());
   for (const auto & [first, second] : edges) {
@@ -243,6 +260,7 @@ std::vector<int> classify_cone_sides(
       neighbors[second].push_back(first);
     }
   }
+  // The boundary direction around each cone.
   std::vector<std::optional<Eigen::Vector2d>> tangents(cones.size());
   for (std::size_t index = 0; index < cones.size(); ++index) {
     if (neighbors[index].empty()) {
@@ -332,6 +350,17 @@ const std::vector<int> & StableSideLabels::update(const std::vector<int> & propo
     }
   }
   return labels_;
+}
+
+void StableSideLabels::erase(std::size_t index)
+{
+  // A cone that labels() has not counted yet has no state here.
+  if (index < labels_.size()) {
+    const auto offset = static_cast<std::ptrdiff_t>(index);
+    labels_.erase(labels_.begin() + offset);
+    pending_.erase(pending_.begin() + offset);
+    counts_.erase(counts_.begin() + offset);
+  }
 }
 
 }  // namespace lhr_perception_common

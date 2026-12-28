@@ -119,6 +119,16 @@ TEST(SafetyLatch, ArmingEdgeFiresOncePerArming)
   EXPECT_EQ(edges, (std::vector<bool>{false, true, false, false, false, true}));
 }
 
+TEST(SafetyLatch, AResetWhileArmedIsNotANewArming)
+{
+  // A new arming centres a new fence, so a reset must not look like one.
+  SafetyLatch latch;
+  EXPECT_TRUE(latch.step(Fault::NONE, "DRIVING").newly_armed);
+  latch.step(Fault::CMD_STALE, "DRIVING");
+  latch.reset();
+  EXPECT_FALSE(latch.step(Fault::NONE, "DRIVING").newly_armed);
+}
+
 // --- A dead mission_manager through the monitor and the latch together (#127) ---
 
 constexpr SafetyConfig kCfg{.wheelbase_m = 1.5494, .max_speed_mps = 15.0};
@@ -128,6 +138,7 @@ Fault tick(SafetyMonitor & monitor, double t, std::optional<std::string_view> st
 {
   monitor.on_lidar(t);
   monitor.on_command(t, 0.0);
+  monitor.on_path(t);
   monitor.on_steering(t, 0.0);
   monitor.on_odom(t, 5.0 * t, 0.0, 5.0, 0.0, 0.0, 0.01, 0.01);
   monitor.on_imu(t, 0.0);

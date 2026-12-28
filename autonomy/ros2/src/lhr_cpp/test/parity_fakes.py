@@ -1,13 +1,13 @@
 """
-Fake port adapters for the parity harness tests.
+Fake adapters for the parity harness tests.
 
-Each "implementation" is plain Python, so the tests exercise the harness
-itself: lockstep replay, timer ticks, tolerances and the command line.
+Each "core" is plain Python, so the tests exercise the harness itself: the
+replay, timer ticks, tolerances and the command line.
 """
 
 
 class _Doubler:
-    """Outputs twice each value, plus an offset, as one would-be port."""
+    """Outputs twice each value, plus an offset, as one would-be core."""
 
     def __init__(self, offset=0.0, skip_every=0):
         self.offset = offset
@@ -24,7 +24,7 @@ class _Doubler:
 
 
 class Doubling:
-    """Python and C++ agree to ``offset`` (a parameter, default exact)."""
+    """Gives exact outputs unless ``offset`` or ``skip_every`` (parameters) breaks them."""
 
     inputs = {'value': '/value'}
     tick_period_ns = None
@@ -37,11 +37,7 @@ class Doubling:
     def decode(self, name, msg):
         return msg.data
 
-    def python(self):
-        self.made.append(_Doubler())
-        return self.made[-1]
-
-    def cpp(self):
+    def core(self):
         self.made.append(_Doubler(self.offset, self.skip_every))
         return self.made[-1]
 
@@ -67,9 +63,9 @@ class _Broken:
 
 
 class Crashing(Doubling):
-    """A C++ side that raises something no harness error list expects."""
+    """A core that raises something no harness error list expects."""
 
-    def cpp(self):
+    def core(self):
         return _Broken()
 
 
@@ -93,7 +89,7 @@ class _Accumulator:
 
 
 class Ticking:
-    """A timer-driven node with a 100 ms period; ``scale`` breaks the C++ side."""
+    """A timer-driven node with a 100 ms period; ``scale`` breaks its core."""
 
     inputs = {'value': '/value'}
     tick_period_ns = 100_000_000
@@ -105,10 +101,6 @@ class Ticking:
     def decode(self, name, msg):
         return msg.data
 
-    def python(self):
-        self.made.append(_Accumulator())
-        return self.made[-1]
-
-    def cpp(self):
+    def core(self):
         self.made.append(_Accumulator(self.scale))
         return self.made[-1]

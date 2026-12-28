@@ -5,6 +5,7 @@
 # unused networks, dangling images and anonymous volumes. Named volumes stay,
 # which keeps ccache (lhr-autonomy-ccache), and so does any container labeled
 # lhr.keep.
+# no set -e: each cleanup step runs even if the one before it failed.
 set -uo pipefail
 
 workspace=${GITHUB_WORKSPACE:-$HOME/actions-runner/_work/lhre/lhre}

@@ -60,11 +60,15 @@ jobs:
       sim: ${{ steps.check.outputs.sim }}
       car: ${{ steps.check.outputs.car }}
       autonomy: ${{ steps.check.outputs.autonomy }}
+      ios: ${{ steps.check.outputs.ios }}
       bevo: ${{ steps.check.outputs.bevo }}
       docs: ${{ steps.check.outputs.docs }}
       telemetry: ${{ steps.check.outputs.telemetry }}
       viewer: ${{ steps.check.outputs.viewer }}
       runner: ${{ steps.check.outputs.runner }}
+      kafka_plugin: ${{ steps.check.outputs.kafka_plugin }}
+      logsync: ${{ steps.check.outputs.logsync }}
+      website: ${{ steps.check.outputs.website }}
       # Whether the autonomy job runs on hil's self-hosted runner: when hil's
       # runner is online, for pushes, schedules, manual runs, merge queue
       # runs and PRs from branches of this repo. Fork PRs, whose code nobody
@@ -205,7 +209,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v9.0.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Python (ruff)
         run: uv run --group lint ruff check --output-format=github
@@ -220,6 +224,11 @@ jobs:
       - name: No switched-off tests
         if: ${{ !cancelled() }}
         run: bash tools/lint/no_switched_off_tests.sh
+
+      # A script that continues past a failed command can still exit 0.
+      - name: Shell scripts stop on a failure
+        if: ${{ !cancelled() }}
+        run: bash tools/lint/shell_stops_on_failure.sh
 
       - name: Skill stubs
         if: ${{ !cancelled() }}
@@ -281,7 +290,7 @@ jobs:
           # The PR's merge commit and its base, for diff-cover.
           fetch-depth: 2
 
-      - uses: astral-sh/setup-uv@v9.0.0
+      - uses: astral-sh/setup-uv@v10.4.2
         if: matrix.os == 'Linux'
 
       # With a BuildBuddy key, builds use the remote cache (+ executors on
@@ -449,10 +458,10 @@ jobs:
           BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
         run: tools/ci/init_bobsim.sh
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       - name: Build the image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: simulation/bobsim
           file: simulation/bobsim/Dockerfile
@@ -540,10 +549,10 @@ jobs:
       # on every change this job runs on and so keeps the cache warm. Only
       # that job writes it, so the two don't export the same layers twice.
       # docker compose then finds lhre-simulation:local and builds nothing.
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       - name: Build the image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: simulation/bobsim
           file: simulation/bobsim/Dockerfile
@@ -592,7 +601,7 @@ jobs:
     # tools/ci/autonomy_image/README.md says how to rebuild it and move the
     # pin.
     container:
-      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:e93edd2418c7b7c4f769d142774e3552f0bc75ddab68b389c6e010c6db89a435
+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:28f4cd90bce771e884e0f83345d355ceb4a519d56bf288e8ec6bda8976da0d60
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -603,7 +612,9 @@ jobs:
       # hil, rootless Docker makes the container's root the unprivileged
       # runner user. Either way the profile protected little
       # (autonomy/ros2/src/lhr_cpp/README.md).
-      options: --security-opt seccomp=unconfined
+      # Each ROS process uses 34 MB of /dev/shm, and Docker gives 64 MB
+      # (autonomy/ros2/src/lhr_vehicle/README.md#dds-profile).
+      options: --security-opt seccomp=unconfined --shm-size 2g
       # ccache's store. On hil it persists between jobs; on GitHub's runner
       # it starts empty and goes away, and nothing uses it.
       volumes:
@@ -654,21 +665,27 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           colcon build
 
-      # The sanitizer passes run in autonomy-sanitizers, lhr_sim_bobsim's
-      # tests in autonomy-bobsim, and the tests labeled clang_tidy in
-      # autonomy-clang-tidy, all beside this job. The build above still
-      # takes lhr_sim_bobsim, since lhr_sim_fmu and lhr_demo depend on it.
+      # The sanitizer passes run in autonomy-sanitizers, and the tests labeled
+      # clang_tidy in autonomy-clang-tidy, both beside this job.
       - name: Test
         id: test
         run: |
           source /opt/ros/jazzy/setup.bash
-          colcon test --packages-skip lhr_sim_bobsim --ctest-args -LE clang_tidy \
+          colcon test --ctest-args -LE clang_tidy \
             --return-code-on-test-failure --event-handlers console_cohesion+
+
+      # The kinematic demo with its default arguments. No package's tests start it, and
+      # it once left the course in every run without a red job (#231). It takes about
+      # 30 s and ends by itself. It comes after the tests, because it needs the CPU in
+      # real time.
+      - name: Drive one lap of the demo
+        run: ./scripts/run_headless.sh
 
       - name: Test perception benchmark tools
         run: |
           python3 -m pytest -q ../testing/tools/perception_zero_copy/test_benchmark.py \
-            ../testing/2026-12-05-orin-headroom/test_report.py
+            ../testing/2026-12-05-orin-headroom/test_report.py \
+            ../testing/2026-12-23-orin-cpp-stack/test_reports.py
 
       - name: Report test results
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
@@ -684,7 +701,7 @@ jobs:
   # run waits only for the slowest autonomy job.
   #
   # Always GitHub's runner, never hil. hil's runner takes one job at a time,
-  # so five autonomy jobs from one run would wait in line there, behind each
+  # so four autonomy jobs from one run would wait in line there, behind each
   # other and in front of queue runs. This way each run still puts only the
   # autonomy job in hil's line (tools/ci/hil/README.md).
   autonomy-sanitizers:
@@ -697,17 +714,18 @@ jobs:
       matrix:
         mode: ["address,undefined", thread]
     runs-on: ubuntu-latest
-    # Install, build and the old two-mode step took up to 19 minutes together.
-    timeout-minutes: 30
+    # A good run takes up to 29 minutes, because GitHub's machines differ in speed.
+    timeout-minutes: 45
     # The autonomy job's image, by the same digest
     # (//tools/ci/autonomy_image:image_test checks). seccomp is unconfined for
-    # the same reason as there: TSan needs the tests to run with ASLR off.
+    # the same reason as there: TSan needs the tests to run with ASLR off. The
+    # shared memory is also the same.
     container:
-      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:e93edd2418c7b7c4f769d142774e3552f0bc75ddab68b389c6e010c6db89a435
+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:28f4cd90bce771e884e0f83345d355ceb4a519d56bf288e8ec6bda8976da0d60
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
-      options: --security-opt seccomp=unconfined
+      options: --security-opt seccomp=unconfined --shm-size 2g
     defaults:
       run:
         shell: bash
@@ -751,68 +769,6 @@ jobs:
           source install/setup.bash
           scripts/sanitize.sh "$MODE"
 
-  # lhr_sim_bobsim's tests, beside the autonomy job, which skips them. Its
-  # three BobSim solver tests are the slowest suite in the workspace: 315 s of
-  # that job's 537 s Test step on 12/8 (#477, GitHub's runner).
-  # colcon tests a package only after the packages it depends on, so
-  # lhr_sim_fmu, lhr_demo and lhr_gazebo waited for them there. A missing
-  # lhr_sim_bobsim fails the build here: --packages-up-to refuses an unknown
-  # package.
-  #
-  # Always GitHub's runner, never hil, for the reason the sanitizer jobs
-  # give. The package is Python and runs no sanitizer, so it needs neither
-  # seccomp unconfined nor LHR_REQUIRE_SANITIZERS.
-  autonomy-bobsim:
-    name: Autonomy BobSim tests
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.autonomy != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    # The autonomy job's image, by the same digest
-    # (//tools/ci/autonomy_image:image_test checks).
-    container:
-      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:e93edd2418c7b7c4f769d142774e3552f0bc75ddab68b389c6e010c6db89a435
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-    defaults:
-      run:
-        shell: bash
-        working-directory: autonomy/ros2
-    steps:
-      - uses: actions/checkout@v7
-
-      # As in the autonomy job. The tests run the BobSim solver from this
-      # checkout (BOBSIM_ROOT) on the canonical vehicle file (BOBSIM_VEHICLE).
-      - name: Initialize dynamics dependency
-        env:
-          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          "$GITHUB_WORKSPACE/tools/ci/init_bobsim.sh"
-          echo "BOBSIM_ROOT=$GITHUB_WORKSPACE/simulation/bobsim" >> "$GITHUB_ENV"
-          echo "BOBSIM_VEHICLE=$GITHUB_WORKSPACE/vehicle/vehicle.yml" >> "$GITHUB_ENV"
-
-      # As in the autonomy job.
-      - name: Install dependencies
-        run: '"$GITHUB_WORKSPACE/tools/ci/autonomy_image/install_deps.sh" src'
-
-      - name: Build
-        run: |
-          source /opt/ros/jazzy/setup.bash
-          colcon build --packages-up-to lhr_sim_bobsim
-
-      - name: Test
-        id: test
-        run: |
-          source /opt/ros/jazzy/setup.bash
-          colcon test --packages-select lhr_sim_bobsim \
-            --return-code-on-test-failure --event-handlers console_cohesion+
-
-      - name: Report test results
-        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        run: colcon test-result --verbose
-
   # The autonomy C++ packages' clang-tidy tests, beside the autonomy job,
   # which leaves out every test labeled clang_tidy. ament_clang_tidy gives
   # its test that label, and lhr_cpp's lint_labels test checks it. The tests
@@ -830,11 +786,12 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.autonomy != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # A good run takes up to 29 minutes, because GitHub's machines differ in speed.
+    timeout-minutes: 45
     # The autonomy job's image, by the same digest
     # (//tools/ci/autonomy_image:image_test checks).
     container:
-      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:e93edd2418c7b7c4f769d142774e3552f0bc75ddab68b389c6e010c6db89a435
+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:28f4cd90bce771e884e0f83345d355ceb4a519d56bf288e8ec6bda8976da0d60
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -885,6 +842,59 @@ jobs:
       - name: Report test results
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         run: colcon test-result --verbose
+
+  # The phone e-stop app, on a Mac: Linux cannot build an iOS app. The screen
+  # tests need the simulator. They are slow and depend on the speed of the Mac,
+  # so phone-estop-screens.yml runs them and they gate no merge. This job only
+  # compiles them.
+  #
+  # xcode-27 is GitHub's standard Mac runner with Xcode 27. It is free for a
+  # public repo. The Xcode version is pinned, because the default one moves
+  # with the image.
+  phone-estop-app:
+    name: Phone e-stop app (iOS)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ios != 'false' }}
+    runs-on: xcode-27
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: autonomy/ios/phone_estop
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      # The Swift tests also run against the Python reference checker. Without
+      # ESTOP_PYTHON they skip that part and still pass. The versions are the
+      # ones of Ubuntu 24.04, which the car's computer has. The reference shares
+      # its random events with a pytest file, so it also needs pytest.
+      - name: Get Python for the reference checker
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/estop"
+          uv pip install --python "$RUNNER_TEMP/estop/bin/python" cryptography==41.0.7 pytest==7.4.4
+          echo "ESTOP_PYTHON=$RUNNER_TEMP/estop/bin/python" >> "$GITHUB_ENV"
+
+      - name: Test the logic
+        run: swift test --package-path EstopCore
+
+      # The build for a phone has other code than the simulator build, for
+      # example for the key. It needs no signing here.
+      - name: Build for a phone
+        if: ${{ !cancelled() }}
+        run: |
+          xcodebuild build -quiet -project PhoneEstop.xcodeproj -scheme PhoneEstop \
+            -configuration Release -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build the screen tests
+        if: ${{ !cancelled() }}
+        run: |
+          xcodebuild build-for-testing -quiet -project PhoneEstop.xcodeproj -scheme PhoneEstop \
+            -destination 'generic/platform=iOS Simulator'
 
   bevo:
     name: BEVO Pi binaries
@@ -937,10 +947,17 @@ jobs:
       - name: Install
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Run the jest tests
-        env:
-          CI: "true"
-        run: npm test -- --watchAll=false
+      - name: Run the tests
+        run: npm test
+
+      # The build also type-checks, which the tests do not.
+      - name: Build
+        run: npm run build
+
+      - name: Smoke test the production dash
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          npm run test:smoke
 
   # The viewer is an npm project outside Bazel, so it gets its own job, and
   # a change to the viewer alone runs only this one (and Docs for its .md).
@@ -993,6 +1010,103 @@ jobs:
       - name: Run the video helper test
         run: npm run test:video-helper
 
+  # Bazel reads none of these three. Without the jobs, a package update for
+  # them passes CI with no build and no test.
+  grafana-kafka-plugin:
+    name: Grafana Kafka plugin
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.kafka_plugin != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/telemetry/stack/ingest/grafana-kafka-datasource
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/telemetry/stack/ingest/grafana-kafka-datasource/package-lock.json
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: apps/telemetry/stack/ingest/grafana-kafka-datasource/go.mod
+          cache-dependency-path: apps/telemetry/stack/ingest/grafana-kafka-datasource/go.sum
+
+      # The npm version that package.json pins. npm 10, from Node 22, rejects
+      # the lock that Dependabot writes for this package's peer dependencies.
+      - name: Install
+        run: |
+          npm_version=$(node -p "require('./package.json').packageManager")
+          npx --yes "$npm_version" ci --ignore-scripts --no-audit --no-fund
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Run the jest tests
+        run: npm run test:ci
+
+      - name: Build the frontend
+        run: npm run build
+
+      - name: Run the Go tests
+        run: go test ./pkg/...
+
+      # Through mage, as build.sh does, because the Magefile imports the
+      # Grafana SDK and an SDK update can break it.
+      - name: Build the backend
+        run: go run github.com/magefile/mage -v build:linux
+
+  logsync:
+    name: logsync
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.logsync != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: apps/telemetry/stack/logsync
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      # The Python version of the Dockerfile.
+      - name: Run the server and call it
+        run: uv run --no-project --python 3.11 --with-requirements requirements.txt python -m unittest logsync_test
+
+  autonomy-website:
+    name: Autonomous website
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.website != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: autonomy/website
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: autonomy/website/package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      # Cloudflare runs the same build after a merge, and only then.
+      - name: Build all pages
+        run: uv run --no-project --python 3.12 --with-requirements requirements.txt python build.py
+
   job-runner:
     name: HIL dashboard
     timeout-minutes: 5
@@ -1015,7 +1129,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v9.0.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Build site
         run: uv run --group docs mkdocs build --strict
@@ -1217,7 +1331,7 @@ jobs:
   # run never publishes or moves the deployment channel.
   publish:
     name: Publish telemetry releases to GHCR
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, grafana-kafka-plugin, logsync, autonomy-website, job-runner]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'workflow_dispatch' && inputs.publish
@@ -1295,7 +1409,7 @@ jobs:
   # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner, publish]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, grafana-kafka-plugin, logsync, autonomy-website, job-runner, publish]
     if: always()
     runs-on: ubuntu-latest
     steps:

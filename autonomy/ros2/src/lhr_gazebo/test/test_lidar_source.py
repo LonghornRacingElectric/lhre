@@ -311,14 +311,14 @@ def test_the_fmu_plant_always_draws_the_moving_parts(
     assert set(selected) - set(baseline) == {'foxglove_bridge', 'world_viz'}
     assert all(selected[name] == config for name, config in baseline.items())
     scene = baseline['vehicle_scene']
-    assert (scene['package'], scene['executable']) == ('lhr_vehicle', 'vehicle_scene')
+    assert (scene['package'], scene['executable']) == ('lhr_vehicle_viz', 'vehicle_scene')
     # The driver is off unless asked for (#449). No sim clock: the node reads
     # no time, and processing /clock at 600 Hz cost it half a core.
     show = driver == 'true'
     assert list(scene['parameters']) == [{'show_driver': show}]
     assert type(scene['parameters'][0]['show_driver']) is bool
     assert scene.get('remappings', []) == []
-    from lhr_vehicle.vehicle_scene_node import VehicleSceneNode
+    from lhr_vehicle_viz.vehicle_scene_node import VehicleSceneNode
     rclpy.init(args=['--ros-args', '-p', f'show_driver:={str(show).lower()}'])
     node = VehicleSceneNode()
     try:

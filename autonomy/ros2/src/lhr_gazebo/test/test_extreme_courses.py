@@ -11,7 +11,6 @@ from launch import LaunchContext
 from lhr_metrics.course import CourseEnvelope
 from lhr_metrics.reference import (
     CircuitProgress, paired_centerline, ReferenceTrack, world_geometry)
-from lhr_track_builder.track_builder_node import TrackBuilder
 from lhr_trackgen.extreme_autocross import generate_extreme_track, SCENARIOS
 from lhr_trackgen.publish_cones import ConePublisher, GENERATORS, pairing_width_m
 from lhr_trackgen.rules_autocross import check_envelope
@@ -75,7 +74,7 @@ def test_fixed_style_reaches_both_perception_branches(monkeypatch, name, percept
     builder = _params(context, nodes, 'track_builder_cpp')
     width = pairing_width_m(name)
     assert builder['track_width'] == width
-    assert _start(TrackBuilder, builder, ['track_width'])['track_width'] == width
+    assert _start('lhr_track_builder', builder, ['track_width'])['track_width'] == width
     assert _params(context, nodes, 'metrics_node')['track_style'] == name
     if perception == 'sim':
         params = _params(context, nodes, 'publish_cones')
@@ -115,9 +114,9 @@ def test_gate_plans_all_cases_and_keeps_matching_baselines(tmp_path):
         row = scorer.score(str(tmp_path/'missing'), expected[1])
         assert row['event'] == 'autocross'
         assert row['track_style'] == name
-        row.update(outcome='lap', stop_dist_m=1., finished=True, max_v_after_stop=0.,
-                   max_cte=0., max_pos_error=0., off_track_count='0', cones_hit='0',
-                   lap_time_s=100.)
+        row.update(outcome='lap', ready_s=5., still_s=3., stop_dist_m=1., finished=True,
+                   max_v_after_stop=0., max_cte=0., max_pos_error=0., off_track_count='0',
+                   cones_hit='0', lap_time_s=100.)
         scorer.judge(row, {(name, '1'): 100., ('autocross', '1'): 10.})
         assert row['passed']
     # Every named planned row must fail if a campaign never actually ran it.
@@ -187,7 +186,7 @@ def test_extreme_and_imported_rows_preserve_later_events(tmp_path):
     gated = [
         'autocross_s7_r1', 'autocross_s7_r2',
         *(f'{name}_s1_r{repeat}' for name in fixed for repeat in (1, 2)),
-        'acceleration_r1', 'skidpad_r1',
+        'acceleration_r1', 'skidpad_r1', 'phone_autocross_s7_r1',
     ]
     baselines = {'baseline_autocross_s7', *(f'baseline_{name}_s1' for name in fixed)}
     assert set(rows) == set(gated) | baselines
@@ -198,7 +197,7 @@ def test_extreme_and_imported_rows_preserve_later_events(tmp_path):
             assert 'imu_seed' not in args
         else:
             assert gate_stack().items() <= args.items()
-    assert [int(rows[name]['imu_seed']) for name in gated] == list(range(41, 51))
+    assert [int(rows[name]['imu_seed']) for name in gated] == list(range(41, 52))
     assert all(rows[f'{name}_s1_r{repeat}']['seed'] == '1'
                for name in fixed for repeat in (1, 2))
 

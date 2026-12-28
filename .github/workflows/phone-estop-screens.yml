@@ -1,0 +1,58 @@
+name: Phone e-stop app screens
+
+# Runs the screen tests of the iPhone e-stop app in the simulator. They play
+# the operator and check each screen.
+#
+# This workflow gates no merge. GitHub's shared Mac is slow, and the tests
+# need answers within seconds. In two runs on 2026-12-25, different tests
+# failed on this Mac, and all of them passed on a faster one. So a red run
+# here can be a slow Mac. Look at the failed test before you merge.
+# ci.yml has the part that gates: the logic tests and the builds.
+on:
+  pull_request:
+    paths:
+      - autonomy/ios/phone_estop/**
+      - "!autonomy/ios/phone_estop/**.md"
+      - .github/workflows/phone-estop-screens.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  screens:
+    name: Phone e-stop app screens (iOS)
+    # Move these pins together with phone-estop-app in ci.yml.
+    runs-on: xcode-27
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+        working-directory: autonomy/ios/phone_estop
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      SIMULATOR: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
+    steps:
+      - uses: actions/checkout@v7
+
+      # A failed test runs again, at most three times in total. A real fault of
+      # the app fails each time. The log and the result bundle show the retries.
+      - name: Test the app in the simulator
+        id: app
+        run: |
+          xcodebuild test -project PhoneEstop.xcodeproj -scheme PhoneEstop \
+            -destination "$SIMULATOR" -resultBundlePath "$RUNNER_TEMP/PhoneEstop.xcresult" \
+            -retry-tests-on-failure -test-iterations 3
+
+      # Has a picture of the screen at each failure. Open it in Xcode.
+      - name: Upload the results of a failed test
+        if: ${{ failure() && steps.app.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: phone-estop-screens-results
+          path: ${{ runner.temp }}/PhoneEstop.xcresult
+          retention-days: 7

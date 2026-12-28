@@ -1,0 +1,18 @@
+# The driverless stack from power on, without a mission. The car stays in OFF:
+#   sudo systemctl enable --now lhr-car    start now, and at each power on
+#   sudo systemctl stop lhr-car            before you start the stack with a mission
+#   journalctl -u lhr-car -f               what the nodes print
+# Install: see lhr_jetson/README.md.
+[Unit]
+Description=Driverless stack of the car, without a mission
+After=nvpmodel.service time-sync.target
+
+[Service]
+User=car
+WorkingDirectory=~
+ExecStart=/bin/bash -c 'source lhre/autonomy/ros2/scripts/car_env.sh && exec ros2 launch lhr_jetson car.launch.py'
+# A new mission_manager forgets an emergency, so a person starts the stack again.
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

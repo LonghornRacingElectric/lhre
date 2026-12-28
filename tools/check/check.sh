@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the checks that CI runs, for the files that changed since origin/main.
 # See tools/check/README.md. Works on Linux, macOS and Git Bash on Windows.
+# no set -e: every check runs, and the failures are listed at the end.
 set -u
 
 usage() {
@@ -218,7 +219,7 @@ ruff_quick() {
     [ -n "$f" ] && files+=("$f")
   done < <(changed_py)
   # A config change can add findings in any file.
-  if printf '%s\n' "$changed" | grep -qxE 'ruff\.toml|pyproject\.toml'; then
+  if printf '%s\n' "$changed" | grep -qxE '(autonomy/)?ruff\.toml|pyproject\.toml'; then
     uv run --group lint ruff check
   elif [ "${#files[@]}" -gt 0 ]; then
     uv run --group lint ruff check --force-exclude "${files[@]}"
@@ -246,6 +247,7 @@ if need ruff uv "Install uv: https://docs.astral.sh/uv/"; then
   fi
 fi
 run "no switched-off tests" bash tools/lint/no_switched_off_tests.sh
+run "shell scripts stop on a failure" bash tools/lint/shell_stops_on_failure.sh
 if [ -n "$PY" ]; then
   run "skill stubs" "$PY" tools/skills/sync.py --check
   run "docs references" "$PY" tools/docs_check/docs_check.py
@@ -313,6 +315,10 @@ elif [ "$mode" = changed ] || [ "$mode" = all ]; then
     run "HIL dashboard tests" node --test apps/job_runner/*.test.mjs
   fi
 
+  if on logsync && need "logsync" uv "Install uv: https://docs.astral.sh/uv/"; then
+    run "logsync" uv run --directory apps/telemetry/stack/logsync --no-project --python 3.11 --with-requirements requirements.txt python -m unittest logsync_test
+  fi
+
   if on sim; then
     if [ -e simulation/bobsim/.git ] && command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
       # make test is make smoke, then make unit: what the CI job runs.
@@ -323,8 +329,11 @@ elif [ "$mode" = changed ] || [ "$mode" = all ]; then
   fi
   on car && leave_to_ci "FourPost" "FourPost" "slow, see simulation/README.md"
   on autonomy && leave_to_ci "autonomy" "Autonomy (colcon)" "see autonomy/AGENTS.md to run colcon test"
+  on ios && leave_to_ci "phone e-stop app" "Phone e-stop app (iOS)" "needs a Mac with Xcode, see autonomy/ios/phone_estop/README.md"
   on bevo && leave_to_ci "BEVO" "BEVO Pi binaries, BEVO dash frontend" "Bazel covers its host tests; the verify skill has the npm steps"
   on telemetry && leave_to_ci "telemetry stack" "Telemetry" "Docker Compose integration tests"
+  on kafka_plugin && leave_to_ci "Grafana Kafka plugin" "Grafana Kafka plugin" "npm and Go steps, see docs/testing.md"
+  on website && leave_to_ci "autonomous website" "Autonomous website" "python build.py, see autonomy/website/README.md"
   on viewer && leave_to_ci "telemetry viewer" "Telemetry viewer" "npm run typecheck, lint and build in its folder"
 fi
 

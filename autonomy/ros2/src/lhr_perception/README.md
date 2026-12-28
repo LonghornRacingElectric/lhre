@@ -4,10 +4,14 @@ Cone detection from `/lhr/lidar/points`, shared by the kinematic Mid-360
 simulation and Gazebo. The detector subscribes to clouds and stamped
 odometry; it never subscribes to ground-truth cones.
 
-The demo launches and the live sensor bench run the C++ port of the detector
-([lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md)) by default.
-Set `detector_impl:=python` to run the Python node in this package. Both
-behave as this page describes.
+This page describes how the perception nodes behave. Their code is in
+[lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md),
+[lhr_camera_lidar_fusion](../lhr_camera_lidar_fusion/README.md) and
+[lhr_camera_color_classifier](../lhr_camera_color_classifier/README.md).
+This package holds what they share offline: the
+[perception component launch](#perception-component-launch), the
+[recording evaluation](#recording-evaluation) and the
+[mount check](#mount-check-from-the-imu).
 
 ## Coordinates and timing
 
@@ -41,7 +45,9 @@ outright: the timer runs apart from the scans, and when it fired just after
 each scan, before that scan's pose, a single pending slot dropped every scan
 ([#402](https://github.com/LonghornRacingElectric/lhre/issues/402)). With
 that timing each cloud is now processed one tick late. Nonfinite returns and
-clouds without a frame or timestamp are rejected.
+clouds without a frame or timestamp are rejected. tf2 discards a pose with a
+NaN, and a cloud whose pose has an infinity counts as a cloud with no TF. So a
+bad EKF pose cannot put a NaN cone on the cone topic.
 The cloud subscription accepts best-effort sensor publishers as well as
 reliable publishers.
 
@@ -74,8 +80,7 @@ stamp is at the last point.
 A cloud without the field is processed as before. A point whose time is
 not finite is dropped. A cloud with a point time more than 1 s from its
 stamp is dropped with a warning, because its clock does not agree with its
-stamp. The C++ detector does the same steps
-([lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md)).
+stamp.
 
 Limits:
 
@@ -93,20 +98,21 @@ Limits:
 Base-frame height filter (fixed band or fitted plane) → car exclusion →
 horizontal sensor-range filter →
 scan-time map registration → bounded cloud history → XY connected-component
-clustering → cone-size checks → persistent map.
+clustering → cone-size checks → [cone map](#cone-map).
 
 The car exclusion drops every point in a box around `base_link`: from
 0.3 m behind the rear wheels to 0.25 m past the nose of the
 [body box](../lhr_vehicle/README.md#body-box) (2.80 m ahead), and 0.12 m
 past the outside of the wheels on each side. The Mid-360 sees most of the
 car, nose and front wing included, so the box must reach the real nose.
-`car_box()` in `lidar_cone_detector.py` computes the box from
-`autonomy.yml`. The live sensor bench's scorer
+`car_box()` in the detector core (`detector.hpp`) computes the box from the
+vehicle files. The live sensor bench's scorer
 ([bench kit](../../../testing/2026-12-06-bench-session/README.md)) reads the
 same function, so it skips the taped cones that the detector drops.
 
 `/lhr/sensor/cones_detected` is a reliable, transient-local `MarkerArray`.
-Markers use frame `map` and IDs assigned by the detector. LiDAR measures no
+Markers use frame `map`. A cone keeps its ID for its life, and no later cone
+gets it. LiDAR measures no
 colour, so with `classify_sides:=false` every cone stays in namespace
 `cones`. The node default, `true`, moves cones with side evidence into
 `left_cones` or `right_cones` (see [side inference](#optional-side-inference)).
@@ -114,10 +120,185 @@ Both demo launches pass `false` by default. `mvs_demo` then pairs with the
 track builder's `boundary_graph` strategy and Gazebo with `boundary`; both
 switch to `classified` when sides are on.
 `/lhr/perception/debug` shows the accumulated detections.
+A cone that leaves the map gets one `DELETE` marker. When the map becomes
+empty, the node publishes one `DELETEALL`.
 With each map the node also publishes
 `/lhr/sensor/cones_detected/scan_received` (`std_msgs/Header`, same QoS).
 Its stamp is the time the node received the scan behind the map, on the
 node's clock. The bench scorer uses it to measure scan-to-map latency.
+
+## Cone map
+
+The planner plans from every cone in the map, so one false cone can end the
+path or move it
+([#609](https://github.com/LonghornRacingElectric/lhre/issues/609)). Four
+rules keep the map true.
+
+**In: a second sighting.** A cone enters the map when `min_cone_sightings`
+(2) scans saw it. One stray return gives one sighting. A stacked scan repeats
+its returns for the whole window, so the second sighting counts only when
+the scan of the first one has left the stack.
+
+**Out: beams pass through its place.** A cone leaves the map after
+`max_empty_scans` (10) scans that show its place empty. A sighting sets the
+count back to 0. So does a return from less than 0.3 m around the middle of
+the place, because something stands there. For example, two cones that stand
+0.5 m apart can make one cluster, and then only one of them gets a sighting.
+
+A scan shows a place empty when one beam does all of this:
+
+- It passes the middle of the place at 5 cm or less.
+- It is 5 cm to 20 cm above the ground there. A small cone is 32.5 cm high.
+- It returns from more than 0.3 m behind the middle of the place.
+- It passes the place 15 m or less from the sensor, and between `min_range`
+  and `max_range`.
+
+A scan with no such beam shows nothing, and it counts neither for nor
+against the cone. So a cone stays in the map when another cone or the car
+hides it, when it is below the field of view or out of range, and when its
+return or the whole scan is lost. A cone that left by mistake comes back
+with its next two sightings.
+
+**Out: the car comes back and does not see it.** The pose drifts while the car
+drives. At the end of a long lap, the car sees the start cones at another
+place of the map. With both sets in the map, the planner joins them into one
+path that leaves the course
+([#630](https://github.com/LonghornRacingElectric/lhre/issues/630)). So a cone
+is *old* when the car drove more than 30 m since its last sighting:
+
+- An old cone that a scan sees again less than 0.3 m from its place did not
+  move. It keeps its ID, its side and its average, because the colors belong
+  to the ID.
+- An old cone that a scan sees again farther away, but less than
+  `dedup_radius`, goes to its new place. Its average starts again. It gets a
+  new ID and no side, because the drift can put another cone at the old place.
+- An old cone leaves the map when the car is less than 15 m from it and the
+  scan does not see it.
+- All other old cones stay. So the map keeps the far part of the track, and
+  the path of a known track can be a closed loop.
+
+The car drives a distance only in steps of 1 m. So the noise of the pose does
+not make the cones in front of a car that waits old.
+
+**Clear: the places are no longer valid.** The map starts again:
+
+- when the mission resets, which is the step of `/lhr/mission/status` from
+  another state to `OFF`. The crew can move cones or the car before a reset.
+- when `/lhr/mission/selected` changes to another mission. The crew can move the
+  car between the reset and the selection, also with wheels that do not turn. The
+  odometry does not see that. A first message clears nothing.
+- when the odometry jumps. That is a step of more than 0.3 m or 0.1 rad on top
+  of what its own speed and yaw rate explain. A restart of the EKF alone
+  gives such a step.
+- when the scan time goes back.
+
+A cone takes its side votes with it. Fusion drops the color votes of an ID
+that is no longer in the map.
+
+### Evidence for the map rules
+
+The numbers come from two sources. One is 27 outdoor Mid-360 recordings of
+10 s or 20 s, with the sensor 0.63 m above the ground. In 25 of them, one
+cone stands at 1.3 m to 17.7 m. The other is the Mid-360 simulator on a lap of
+four generated courses with 746 cones, with two sensor models. The clean
+model has 2 cm range noise. The noisy model also loses 10 % of the returns
+and adds 0.5 % distance drift, 0.5 degrees of yaw drift and 0.8 degrees of
+body roll and pitch.
+
+**`min_cone_sightings`.** Eight closed-loop laps for each value, on four courses
+with 5 cm range noise, 10 % lost returns and 30 % missed cones:
+
+| Sightings | Laps that pass | False cones at the end | First path | `READY` |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 7 of 8, one hits a cone | 46 | 0.05 s | 0.07 s |
+| 2 | 8 of 8 | 2 | 0.25 s | 0.27 s |
+| 3 | 8 of 8 | 1 | 0.65 s | 0.47 s |
+
+A third sighting removes one more false cone, and the first path comes later.
+
+**`max_empty_scans`.** In the recordings, no beam passed through the place of
+the true cone in any scan. On the simulated laps we counted the empty scans at
+each cone of the map, and at 600 made-up places near the lane where no cone
+stands:
+
+| Empty scans | True cones that leave, clean | True cones that leave, noisy | False places that go, clean | False places that go, noisy | Median time to go |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 2 of 745 | 38 of 742 | 599 of 600 | 597 of 600 | 1.0 s |
+| 8 | 0 | 1 | 597 | 591 | 1.5 s |
+| 10 | 0 | 1 | 595 | 587 | 1.8 s |
+| 15 | 0 | 1 | 539 | 507 | 2.4 to 2.5 s |
+
+10 leaves a margin, because the longest run of the other true cones is 7 in
+both models. The one cone of the noisy model was no longer at its mapped
+place, because the odometry had drifted 0.8 m at the end of the lap. With 10
+scans, 90 % of the false places that go are gone in 2.9 s.
+
+In 126 closed-loop laps with the simulator on 14 courses, no true cone left
+the map. 98 of them had noise, lost returns, missed cones or drift. One cone
+did leave in the laps with one sighting. Two cones 0.8 m apart shared one map
+entry there, because `dedup_radius` was 1.5 m. The entry stood in the gap
+between them, so beams passed through its place while no scan saw a cone. It
+left the map 10.8 m ahead of the car and came back 0.3 s later.
+
+In the recordings, where the sensor stands still, 10 empty scans at a free
+place take 1.0 s at the median up to 10 m, and 2.0 s to 3.6 s from 10 m to
+15 m.
+
+**The limit of 15 m.** In the recordings, a beam passes through a free place
+in all scans at 4 m, in 65 % at 8 m, 36 % at 10 m and 8 % at 15 m. Farther
+away the scans show little. An error of 0.2 degrees also moves the beam 5 cm
+there. So a false cone at more than 15 m stays until the car comes nearer.
+
+**The 30 m of an old cone.** On the generated courses, the car drove up to
+16.5 m between two sightings of a cone that was less than 15 m away. On six
+courses with 1168 cones, 15 cones stood behind others for more than 30 m. The
+limit must also be shorter than the part of a lap in which the car does not see
+the start. On a lap of 158 m, that is about 120 m. Laps with a pose error of 2 m
+had the same errors with limits of 20 m, 30 m and 50 m.
+
+The next table has closed-loop laps with colors and a pose error that grows
+with the driven distance. The error is sideways or along the direction of the
+start. The laps are on two generated courses of 158 m, and with 3 m also on
+the FSG and FSI courses:
+
+| Pose error at the end of the lap | Laps that pass without this rule | Laps that pass with it |
+| ---: | ---: | ---: |
+| 0.5 m | 8 of 8 | 8 of 8 |
+| 1 m | 6 of 8 | 8 of 8 |
+| 2 m | 8 of 8 | 8 of 8 |
+| 3 m | 3 of 12 | 12 of 12 |
+| 4 m | 4 of 8 | 5 of 8 |
+| 8 m | 5 of 8 | 8 of 8 |
+
+With 1 m, the old and the new place are one cone, and the average keeps the
+old place. From 2 m, the map has both.
+
+The limits of the rule:
+
+- With 4 m sideways, 3 of 4 laps fail. Without the rule, all 4 fail. The likely
+  cause is the width of the lane, which is 3.5 m. With an error of 3.5 m, 7 to
+  9 of 60 start cones are less than 0.3 m from an old cone of the other side.
+  They then get the ID and the color of that cone.
+- With 12 m, 4 of 4 laps pass. With 16 m, one of 4 laps hits a cone before the
+  end of the lap. There the pose moves 1 m in each 10 m, and the average of the
+  cones in view cannot follow it.
+
+**The 0.3 m of an old cone.** A lap with no fault has pose errors of up to
+0.15 m. The first form of this rule gave each old cone a new ID, so the start
+cones lost their colors at the end of each lap. The planner then took a cone
+with no color and an orange cone of the start gate on the same side as a pair,
+and the path left the lane. Of 6000 random laps with no fault, 18
+that passed before failed, 16 of them just after the line. With the limit of
+0.3 m, all 18 pass.
+
+**The 15 m of an old cone.** Farther away, more cones stand behind others, so
+a scan without a sighting says less. On a clean second lap of a round course of
+157 m, a limit of 20 m gave a closed path in only 85 % of the scans. With 15 m,
+the path was closed in all of them, and one of 104 cones left and came back.
+
+**The odometry limits.** In 314,309 odometry messages of 108 recorded
+simulator runs, the largest step that the speed did not explain was 0.0043 m
+and 0.0026 rad.
 
 ## Parameters
 
@@ -135,6 +316,8 @@ node's clock. The bench scorer uses it to measure scan-to-map latency.
 | `max_cluster_points` | `500` | Maximum cluster size |
 | `max_cluster_extent` | `0.5` | Maximum extent along either map-frame XY axis |
 | `dedup_radius` | `0.6` | Merge radius in map, metres |
+| `min_cone_sightings` | `2` | Scans that must see a cone before it enters the [map](#cone-map) |
+| `max_empty_scans` | `10` | Scans that show the place of a cone empty before it leaves the [map](#cone-map); zero turns this rule off |
 | `publish_hz` | `10.0` | Processing timer frequency |
 | `stack_window_sec` | `0.5` | Scan-time history window; zero uses only the current scan |
 | `stack_max_frames` | `10` | Bound retained scans even at high input rates |
@@ -149,8 +332,9 @@ this path without Gazebo. See [demo launch](../lhr_demo/README.md) and
 `ground_model` picks the ground that `ground_z_min` and `ground_z_max` are
 measured from:
 
-- `plane`, the default, fits a plane to the ground in each scan and
-  measures heights from that plane.
+- `plane`, the default, fits a plane to the ground in each scan. It then
+  follows the ground where it [leaves the plane](#uneven-ground), and
+  measures heights from that ground.
 - `band` measures heights from the `base_link` origin.
 
 The detector moves each scan into `base_link` through the fixed sensor mount,
@@ -166,7 +350,7 @@ of roll ([#463](https://github.com/LonghornRacingElectric/lhre/issues/463)).
 The plane also follows a road grade and a small mount error, and it needs no
 IMU.
 
-The fit is in [`ground_plane.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_perception/lhr_perception/ground_plane.py),
+The fit is in [`ground_plane.cpp`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_lidar_cone_detector/src/ground_plane.cpp),
 with no ROS dependency. For each scan, in `base_link`:
 
 1. Take every k-th point, so that at most `ground_fit_max_points` remain.
@@ -187,9 +371,11 @@ with no ROS dependency. For each scan, in `base_link`:
      x-y plane.
    - The plane is more than `ground_fit_max_offset` from the `base_link`
      origin.
-6. Keep the returns whose distance above the plane is between `ground_z_min`
-   and `ground_z_max`. After a rejected fit, use the band for that scan. The
-   next scan fits again.
+6. Find how far the ground is above or below the plane at each place
+   ([uneven ground](#uneven-ground)). After a rejected fit, start from z = 0
+   and not from the plane ([too little ground](#too-little-ground)).
+7. Keep the returns whose distance above that ground is between
+   `ground_z_min` and `ground_z_max`. The next scan fits again.
 
 The fit uses no random sampling, so the same scan always gives the same
 plane. It runs on each scan before stacking, so its cost does not grow with
@@ -218,8 +404,10 @@ ground by 1° to 1.5°, well inside the 5° limit. The offset limit allows for
 suspension travel and mount error. On synthetic scans the fit finds roll and
 pitch within 0.02° and the offset within 3 mm.
 
-Cost, measured on 12/8 with 300 frames of `lhr_lidar_sim`'s Mid-360 model
-(16,700 points each) at the node defaults:
+Cost of the Python detector that the C++ node replaced, measured on 12/8 with
+300 frames of `lhr_lidar_sim`'s Mid-360 model (16,700 points each) at the node
+defaults. The C++ node takes less in total
+([timing](../lhr_lidar_cone_detector/README.md#timing)):
 
 | | jet-sone (Orin, MAXN, stock clocks) | red-mesa |
 | --- | --- | --- |
@@ -234,34 +422,156 @@ and 1.5° of pitch, the band maps about 5,000 false cones in 30 s of driving,
 and its median scan time grows to 656 ms on jet-sone and 330 ms on red-mesa.
 The plane maps none and stays at 13 ms and 6 ms.
 
+### Uneven ground
+
+One plane does not fit ground that rises, falls or bends inside the range of
+the LiDAR. The plane fit still reports `ok`, because it drops the returns
+that are far from the plane. With the plane alone, those returns are high
+enough for the cut and become cones
+([#610](https://github.com/LonghornRacingElectric/lhre/issues/610)). A rise
+of 2 % that starts 10 m ahead is enough. The empty-place rule of the
+[cone map](#cone-map) does not remove them, because each scan sees them
+again. Behind a crest, the plane is above the ground and hides the cones.
+
+So [`ground_relief.cpp`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_lidar_cone_detector/src/ground_relief.cpp)
+fits a second, smooth ground to the heights above the plane. We call it the
+relief. It is a grid of heights, 2.5 m apart, up to 20 m on each side of the
+sensor. For each scan:
+
+1. Take one sample from each square of 0.5 m: the mean of its lowest returns.
+   So a cone counts as little as one ground return.
+2. Leave out the car, the first 1 m from the sensor, and returns that are
+   more than 0.1 m plus 0.1 m for each metre of distance from the plane.
+3. Fit the grid. A bend has a cost. A sample above the ground costs less than
+   one below it, because a cone stands on the ground and nothing is below it.
+4. Fit once more, only to the samples within 0.05 m of that ground. This
+   puts the ground in the middle of the noise.
+
+Where there is no ground return, the relief goes on straight. The same scan
+always gives the same relief. The rule for an [empty place](#cone-map)
+measures the beam from the same ground. The relief has no parameters. It needs
+only heights above some plane, so it also works after a rejected fit.
+
+Results of the C++ core on synthetic Mid-360 scans of 21 shapes of ground:
+rises of 2 % to 8 %, falls, a crest, a dip, side slopes, a crown and steps of
+9 cm and 15 cm. The return rates of asphalt and cones are those that we
+measured on 10/4. The car stands for 1 s, or drives at 5 m/s for 2 s.
+
+| Case | Ground | False cones in a scan | False cones in the map | Missing from the map at 2 to 5 m | At 5 to 10 m | At 10 to 15 m |
+| --- | --- | --- | --- | --- | --- | --- |
+| Launch settings, standing | Plane only | 24.1 | 44.7 | 0 of 84 | 68 of 252 | 100 of 252 |
+| | With the relief | 0.0 | 0.0 | 0 of 84 | 55 of 252 | 113 of 252 |
+| Launch settings, driving | Plane only | 26.1 | 95.6 | 0 of 168 | 15 of 168 | 51 of 84 |
+| | With the relief | 0.01 | 0.05 | 0 of 168 | 5 of 168 | 47 of 84 |
+| Node defaults, standing | Plane only | 13.7 | 8.0 | 0 of 84 | 96 of 252 | 204 of 252 |
+| | With the relief | 0.35 | 0.1 | 0 of 84 | 66 of 252 | 175 of 252 |
+| Node defaults, driving | Plane only | 16.8 | 24.9 | 7 of 168 | 44 of 168 | 69 of 84 |
+| | With the relief | 0.4 | 0.7 | 0 of 168 | 10 of 168 | 63 of 84 |
+
+With the launch settings, the standing car seems to miss more cones at 10 m
+to 15 m than before. But with the plane alone, a false cone beside a real one
+counts as that cone. The false cones that stay come from the edges of the
+steps.
+
+The time of the C++ core on the Orin (MAXN, stock clocks, nothing else
+running), for synthetic scans of 16,800 points, one each 0.1 s:
+
+| Median (99th percentile) of a whole scan | Plane only | With the relief |
+| --- | --- | --- |
+| Flat, launch settings | 2.7 ms (2.8) | 5.9 ms (6.0) |
+| Flat, node defaults | 2.7 ms (2.8) | 5.8 ms (5.9) |
+| 3 % rise from 5 m, launch settings | 3.6 ms (3.9) | 6.1 ms (6.2) |
+| 3 % rise from 5 m, node defaults | 8.7 ms (9.0) | 5.8 ms (5.9) |
+
+With the relief, the plane fit takes 0.2 ms, the relief 2.5 ms and the rest
+3.0 ms to 3.2 ms. The node defaults are faster on the rise than before,
+because there are no false clusters. With no pause between the scans, flat
+ground takes 0.9 ms with the plane only and 1.9 ms with the relief. The
+probable reason is that the stock clocks stay low when the load is small.
+
+### Too little ground
+
+Wet or worn asphalt gives back few pulses. With 1 % to 3 % of the measured
+returns, or with only a strip of them, the fit rejects most planes. The
+detector then has no tilt. Before
+[#551](https://github.com/LonghornRacingElectric/lhre/issues/551), it measured
+heights from `base_link` z = 0 for such a scan. When the car braked or
+cornered, the few ground returns that were left became false cones.
+
+Now the relief runs for these scans too, from z = 0. It needs fewer returns
+than the plane, because a bend has a cost. It needs returns in 12 cells of its
+grid. With fewer cells, the returns are probably from cones, and the ground
+stays flat at z = 0.
+
+Results of the C++ core with the launch settings, on synthetic Mid-360 scans of
+a drive. The car stands 5 s on ground with all its returns, and then the
+returns go down to this share:
+
+| Drive | Ground returns | False cones in the map, before | Now | Cones found in a scan, before | Now |
+| --- | --- | --- | --- | --- | --- |
+| Braking | 1 % | 52 | 0 | 92 % | 91 % |
+| Corner | 3 % | 85 | 0 | 83 % | 93 % |
+| Corner | 1 % | 104 | 0 | 71 % | 85 % |
+| Corner | Only a strip along the car | 20 | 0 | 70 % | 74 % |
+| 2 % grade | 1 % | 44 | 0 | 100 % | 88 % |
+| Standing, body tilted by 4.5° | 1 % | 80 | 0 | Each cone almost twice | 95 % |
+| Braking | None | 0 | 0 | 92 % | 83 % |
+
+The 100 % is what the same scans give on the true ground. We ran 55 different
+cases, from all the returns to none. Before, 32 of them put false cones in the
+map, and now none does. With 10 % of the returns or more, the fit works and
+nothing changes.
+
+With almost no ground, the relief takes the feet of some cones for ground. So a
+scan can find fewer cones than before. The map misses at most 4 of 46 cones,
+and gets them up to 4 m later. A scan with a rejected fit takes 1.2 ms on `hil`
+(median of 43 cases, at most 2.2 ms). Before, it took 0.7 ms.
+
+A plane from the IMU was the first plan for #551. We built it, and it was not
+better than the relief alone. The relief alone needs no IMU, no mount of the
+IMU and no time to learn an offset, so the detector uses only the LiDAR.
+
+### The record of each scan
+
 With `plane`, the detector publishes one JSON object per scan on
 `/lhr/perception/ground_plane` (`std_msgs/String`, depth 100):
 
 | Field | Meaning |
 | --- | --- |
 | `stamp_ns` | Scan timestamp |
-| `reason` | `ok`, or why the detector used the band: `too_few_points`, `too_few_inliers`, `degenerate`, `tilt` or `offset` |
+| `reason` | `ok`, or why the detector rejected the plane: `too_few_points`, `too_few_inliers`, `degenerate`, `tilt` or `offset` |
 | `roll_rad`, `pitch_rad` | Body roll and pitch over the fitted ground, ROS convention: positive roll lifts the left side, positive pitch puts the nose down |
 | `offset_m` | Signed distance from the `base_link` origin up to the plane |
+| `relief_m` | The ground's largest distance from the plane, positive above it. After a rejected fit, the distance from `base_link` z = 0. `null` with too few ground returns |
+| `relief_x_m`, `relief_y_m` | The place of that ground in `base_link` |
 | `candidates`, `inliers` | Counts of the points the fit uses |
-| `frames`, `fallbacks` | Scans fitted, and scans that used the band, since startup |
+| `frames`, `fallbacks` | Scans fitted, and scans with a rejected plane, since startup |
 
 Roll, pitch and offset are `null` after `too_few_points`. Rejected planes keep
 them, so the record shows why the detector rejected the plane. The detector
 also logs the latest fit at most every 5 s, and a rejected fit as a warning.
+If the ground is more than 0.1 m from an accepted plane at some place, it logs
+this warning at most every 5 s:
+
+```text
+The ground is not one plane: at x 14.8 m, y 2.1 m in base_link it is +0.26 m from the plane
+```
+
+The warning is for a person. It does not stop the car, and the detector
+continues. At a new site, look at the place that it names. A wall or a parked
+car that hides the ground can cause the same warning. So can flat ground with
+very few returns, such as wet asphalt: 1 % of the synthetic scans with a tenth
+of the measured returns are over the limit. With the measured returns, none of
+480 scans is over 0.03 m.
+
 `band` publishes nothing on this topic. To keep the records in a gate run's
 bags, add `RECORD_TOPICS=/lhr/perception/ground_plane` to the
 [gate runner](../../../testing/tools/gate/README.md#running).
 
 `plane` became the default after a gate on main with `plane` passed 7 of 7
 runs, with the same cone maps as `band` and no false cones
-([#465](https://github.com/LonghornRacingElectric/lhre/pull/465)). The C++
-port ([#372](https://github.com/LonghornRacingElectric/lhre/issues/372),
-`lhr_lidar_cone_detector`) checks parity with this node. Its core fits the
-same plane, so its parity check runs on the default `plane`. A change to the
-fit here must also change the C++ core
-([ground model](../lhr_lidar_cone_detector/README.md#ground-model)). Both
-keep this order and these details:
+([#465](https://github.com/LonghornRacingElectric/lhre/pull/465)). The fit
+keeps this order and these details:
 
 - Fit on the scan in `base_link`, before car exclusion and the range filter.
 - Centre the candidate ring on the sensor's `base_link` x-y position.
@@ -269,21 +579,76 @@ keep this order and these details:
 - Take the sums about the means, in double precision.
 - Count a candidate as an inlier when its distance to the last fit is at
   most the threshold (`<=`).
-- Use the perpendicular distance above the plane as the height.
+- Use the perpendicular distance above the plane as the height, before the
+  relief.
 
 Gazebo exposes every parameter in this section as a `lidar_`-prefixed launch
 argument with the same default ([LiDAR coordinates](../lhr_gazebo/README.md#lidar-coordinates)).
 `mvs_demo` does not expose them: its kinematic plant does not roll or pitch,
 so it runs the node default.
 
+### Record a real slope
+
+The results on slopes come from synthetic scans. Ten minutes with the sensor
+on a real slope can confirm them. You need the Mid-360 on its stand, a laptop
+with the [Livox tools](../../../testing/tools/livox/README.md), three small
+cones, a 30 m tape, and a digital level on a straight board of 1 m or more.
+
+The place:
+
+1. Find dry asphalt that is flat for 10 m and then rises 3 % to 5 % (1.7° to
+   2.9°) for 15 m or more. An entrance to a car park can work.
+2. Keep walls, cars and people 10 m or more from the line up the slope.
+3. Measure the slope with the level on the board, each 2.5 m along that line.
+   Start 10 m before the rise. Write down each value.
+
+The sensor:
+
+1. Put the sensor as on the car
+   ([autonomy.yml](https://github.com/LonghornRacingElectric/lhre/blob/main/vehicle/autonomy.yml)):
+   upside down, 1.06 m above the ground, 7° nose down, toward the rise.
+2. If the stand cannot do that, put it upright and level at 0.6 m. Write down
+   which one you used.
+3. Measure the height of the sensor above the ground under it, to 1 cm.
+
+Record 20 s for each run, with nobody in front of the sensor:
+
+| Run | Sensor | Cones |
+| --- | --- | --- |
+| `slope_5m_empty` | 5 m before the start of the rise | None |
+| `slope_5m_cones` | The same place | At 5 m, 10 m and 15 m from the sensor, 1.75 m left, right and left of the line |
+| `slope_10m_empty` | 10 m before the start of the rise | None |
+| `slope_10m_cones` | The same place | As above |
+| `slope_down_cones` | On the slope, 5 m from its start, toward the flat part | As above |
+| `flat_cones` | On the flat part, away from the rise | As above |
+
+```bash
+uv run livox_mid360.py capture --seconds 20 --out slope_5m_empty.npz
+```
+
+Measure the distance from the ground under the sensor to each cone, to 5 cm.
+Upload the recordings, the values and one photo of each run as a new campaign
+([testing README](../../../testing/README.md)). Never put a recording in git.
+
+Then replay each run through the detector. The change works if all of this is
+true:
+
+- The map of an empty run has no cone on the slope.
+- The map of each other run has the cones at 5 m and 10 m.
+- `relief_m` agrees with the measured slope within 0.05 m at the place that
+  the record gives.
+
 ## Limits
 
-The band assumes flat ground in the vehicle frame. `plane` follows one tilted
-plane per scan. It does not follow a crest, a dip, a crown or a kerb edge, so
-it is not terrain estimation either. Three-point clusters can still mistake compact clutter for cones. A 5 cm
+The band assumes flat ground in the vehicle frame. `plane` also follows a
+rise, a crest, a dip and a crown ([uneven ground](#uneven-ground)). It does
+not follow the edge of a step, so a kerb can still make a false cone with the
+5 cm cutoff. No recording has a slope with cones yet
+([record one](#record-a-real-slope)). Three-point clusters can still mistake compact clutter for cones. A 5 cm
 cutoff retains more low returns but also admits more ground noise; this is
-not a validated terrain filter. Persistent mapping has no aging or correction for localization
-drift. Boundary planning is heuristic, particularly on complex autocross
+not a validated terrain filter. The cone map does not correct localization drift, and it does
+not see an odometry offset below its [jump limits](#cone-map). A person who stands still is in
+the map until they leave. Boundary planning is heuristic, particularly on complex autocross
 tracks; this mode is not a claim of validated driving performance.
 
 ## Hardware evidence
@@ -309,8 +674,8 @@ registers scans with the EKF estimate instead.
 `evaluate_recordings` replays complete 100 ms frames from the acceptance
 NPZs through the production detector. Each scan uses its recorded points;
 mean IMU gravity supplies the stationary mount rotation, the session height
-supplies mount z, and odometry is stationary. It defaults to ROS domain 64
-to isolate its publications; choose another unused `--domain-id` if needed.
+supplies mount z, and the vehicle pose is fixed. The tool runs the detector's
+C++ core through its Python binding. It starts no ROS node.
 
 ```bash
 ros2 run lhr_perception evaluate_recordings \
@@ -343,7 +708,8 @@ parameters. Empty frames and startup remain
 in the denominator. It reports reference-match rates and centroid errors,
 plus unmatched candidates. Other objects are not exhaustively annotated;
 unmatched candidates must not be called proven false positives. Hashes of
-the captures and vehicle config accompany the results.
+the captures, the vehicle config and the compiled detector core accompany the
+results.
 
 On the representative 10.3 m outdoor run 2, the legacy evidence settings
 matched in 26% of frames, `stack_3` in 84%, and `stack_5` in 45%. Median
@@ -486,10 +852,10 @@ The setting is read at startup; restart the node to change it.
 ## Verification
 
 Unit tests cover the ground fit on synthetic tilted scans and its
-fallbacks, pose interpolation through angle wrap, simulation clock
-resets, sharp-turn reprojection, nearest-cone selection, one-to-one scan
+fallbacks, nearest-cone selection, one-to-one scan
 association, motion-gated side voting, correction hysteresis, namespace
-replacement and rejection of cross-track links. The Gazebo package retains
+replacement and rejection of cross-track links. They are in the packages that
+hold the code ([where each test is](test/README.md)). The Gazebo package retains
 its progressively discovered generated-course replay with injected pose
 error. It also exercises the real detector on seeds 1–5 at 3 m width with
 25% discovery probability per in-range cone and two independent laps of
@@ -504,7 +870,7 @@ reliability. Classification remains opt-in outside fusion mode.
 
 ```bash
 cd autonomy/ros2
-colcon test --packages-select lhr_perception
+colcon test --packages-select lhr_perception lhr_perception_common lhr_lidar_cone_detector
 colcon test-result --verbose
 ```
 
@@ -521,9 +887,10 @@ point across each cone pair and should not sprout branches as the car yaws:
 Once that baseline is stable, repeat with `estimator:=ekf` to isolate errors
 introduced by state estimation.
 
-Node cleanup tolerates an already-stopped ROS context after launch shutdown.
-
 ## Camera color classification
+
+The node is in
+[lhr_camera_color_classifier](../lhr_camera_color_classifier/README.md).
 
 `camera_color_classifier` reads `/lhr/sensor/zed2i/left/image_rect` and
 publishes `/lhr/perception/cone_colors/debug_image` (`sensor_msgs/msg/Image`).
@@ -574,10 +941,8 @@ raw subscriber to `/lhr/perception/cone_colors/debug_image` needs Reliability
   'cone_color_blue_hsv:=[95, 80, 40, 135, 255, 255]'
 ```
 
-Standalone: `ros2 run lhr_perception camera_color_classifier`. Use standard
-ROS topic remapping for other input/output topics. The node needs
-`python3-opencv`; rebuild the [Mac Docker image](../../docker/README.md) after
-pulling the dependency change.
+Standalone: `ros2 run lhr_camera_color_classifier camera_color_classifier_cpp`.
+Use standard ROS topic remapping for other input/output topics.
 
 Tests cover known color patches, neutral pixels, small-region rejection,
 threshold/area overrides, supported channel layouts, malformed inputs, debug
@@ -587,6 +952,9 @@ estimators and feed the evaluated parameters into node startup. Synthetic
 tests do not establish accuracy on live Gazebo frames or physical footage.
 
 ## Camera–LiDAR inspection map
+
+The node is in [lhr_camera_lidar_fusion](../lhr_camera_lidar_fusion/README.md).
+Gazebo and the live sensor bench run it.
 
 `camera_lidar_fusion` projects the persistent LiDAR map into the raw rectified
 left camera image and reuses the HSV region classifier. It publishes a complete
@@ -611,9 +979,8 @@ inspect colors without overlapping markers. Add
 `enable_camera_color_classifier:=true` for the independent debug-image view;
 fusion works with that view disabled. Both truth and EKF estimation are
 supported. Enabling fusion without stereo or with `perception:=sim` fails
-launch. Standalone: `ros2 run lhr_perception camera_lidar_fusion`; remap standard
-ROS topics for other sources. The package declares both `tf2_ros` and
-`tf2_ros_py`; Jazzy supplies the Python TF module through the latter.
+launch. Standalone: `ros2 run lhr_camera_lidar_fusion camera_lidar_fusion_cpp`;
+remap standard ROS topics for other sources.
 
 Each processed image needs CameraInfo with exactly the same timestamp, optical
 frame, and dimensions. Only finite, full-image, undistorted, unbinned rectified
@@ -628,9 +995,13 @@ Map positions and IDs are preserved. For projection only, the planar map's
 z-coordinate is raised by `sample_height_m`, initially half a small simulated
 cone's height. This is an assumption, not a LiDAR-measured cone centroid.
 Points behind the camera, outside the image, or beyond the 3D range gate are
-excluded. Expanded color-region boxes must match one cone each, and each cone
-must match exactly one box. Competing matches remain unclassified; boxes are
-approximate associations and can still cover unrelated pixels or objects.
+excluded. A stripe divides a cone into two or three color regions, so a cone can
+match more than one expanded color-region box. All its boxes must have one color,
+each box must match no other cone, and together they must not be wider than a
+cone at that distance. Other matches remain unclassified; boxes are
+approximate associations and can still cover unrelated pixels or objects. The
+[fusion README](../lhr_camera_lidar_fusion/README.md#where-the-parts-live) has
+the details.
 
 The last five accepted votes per ID confirm a color after three agreeing
 observations with at least 70% support. Distinct increasing image timestamps
@@ -643,8 +1014,14 @@ camera observations. All cones publish even without camera data.
 Input is a complete map snapshot in `map`, with ADD markers in `cones`,
 `left_cones`, or `right_cones`. Namespace DELETEs beside an ADD are transitions;
 absence from the next snapshot removes an ID. Empty snapshots and DELETEALL
-clear state. Mixed frames/timestamps, nonfinite positions, and conflicting ADDs
-for an ID are rejected atomically. Label changes/removals delete the old output
+clear state. Mixed frames/timestamps and conflicting ADDs for an ID are
+rejected atomically. A cone with a NaN or an infinite position is dropped
+alone, as in the track builder, and the rest of the snapshot is used
+([#564](https://github.com/LonghornRacingElectric/lhre/issues/564)). The node
+logs the count at most once in 5 s. A dropped cone loses its color votes, as a
+removed ID does. If no cone in a snapshot is finite, fusion keeps the last
+map. Its stamp then stands still, so `safety_node` can trip on
+`PERCEPTION_STALE` while the car drives. Label changes/removals delete the old output
 namespace. Output ADDs retain the source map timestamp, pose, type, and scale;
 the timestamp describes map positions, not camera exposure. Images older than
 the last received image are dropped without changing the map, votes, orange
@@ -674,7 +1051,7 @@ and minimum area reuse the classifier parameters and `cone_color_*` arguments
 above, even when its debug node is off. Settings are read at startup.
 
 Pure tests cover projection, axes, mount transforms, pixel/range boundaries,
-unique matching, HSV overrides, vote correction, and ID generations. ROS tests
+association, HSV overrides, vote correction, and ID generations. ROS tests
 cover stamped TF/retries, calibration pairing, map age, malformed snapshots,
 marker transitions, reset, bounded queues, and late subscribers; launch tests
 evaluate defaults/overrides through node startup in truth/EKF modes. ROS launch/startup and image-to-planner integration checks run in the
@@ -755,18 +1132,31 @@ for manual confirmation and remaining live-interruption evidence.
 
 Use this launch to compare the on-car perception paths. It starts the detector
 and fusion only. Start odometry and the sensor transforms with the bench stack,
-or replay them from the same recording. The Python nodes are the default and
+or replay them from the same recording. Without a driver component, both nodes
 read the existing ROS topics from separate drivers.
 
 ```sh
 ros2 launch lhr_perception perception_components.launch.py
 ```
 
-Select `lidar_impl:=cpp` or `fusion_impl:=cpp` to load that path's C++
-consumer. Set its `*_package` and `*_plugin` to the names in the installed
-workspace. Run `ros2 component types` to list registered classes. Set
-`lidar_impl:=off` or `fusion_impl:=off` to disable the corresponding consumer.
-An optional `lidar_params` or `fusion_params` file configures either version.
+Set `lidar:=false` or `fusion:=false` to disable that path's node. An optional
+`lidar_params` or `fusion_params` file configures it. To load another
+component in its place, set its `*_package` and `*_plugin` to the names in the
+installed workspace. Run `ros2 component types` to list registered classes.
+
+These two arguments replace `lidar_impl` and `fusion_impl`, which left with the
+Python nodes ([#382](https://github.com/LonghornRacingElectric/lhre/issues/382)).
+`ros2 launch` ignores an old name without a warning, so an old command with
+`fusion_impl:=off` starts the fusion node:
+
+| Old | New |
+| --- | --- |
+| `lidar_impl:=python` (the default) | None. The default is now `lidar:=true`, the C++ detector |
+| `lidar_impl:=cpp` with `lidar_package` and `lidar_plugin` | `lidar:=true`. The package and the plugin have defaults |
+| `lidar_impl:=off` | `lidar:=false` |
+| `fusion_impl:=python` (the default) | None. The default is now `fusion:=true`, the C++ fusion |
+| `fusion_impl:=cpp` with `fusion_package` and `fusion_plugin` | `fusion:=true`. The package and the plugin have defaults |
+| `fusion_impl:=off` | `fusion:=false` |
 
 Set both `livox_package` and `livox_plugin` to load the LiDAR driver in the
 LiDAR container. Set both `zed_package` and `zed_plugin` to load the camera
@@ -776,14 +1166,11 @@ supply the corresponding file. Match the name and namespace in the file's
 node key. With no file, an empty name keeps the driver's default name.
 Use `livox_namespace` and `zed_namespace` to set the driver namespaces.
 
-The detector port in [pull request 412](https://github.com/LonghornRacingElectric/lhre/pull/412)
-registers `lhr_lidar_cone_detector::DetectorShell`. This recipe requires an
-overlay that includes that port and a registered Livox component.
+This recipe requires an overlay with a registered Livox component.
 
 ```sh
 ros2 launch lhr_perception perception_components.launch.py \
-  lidar_impl:=cpp lidar_package:=lhr_lidar_cone_detector \
-  lidar_plugin:=lhr_lidar_cone_detector::DetectorShell fusion_impl:=off \
+  fusion:=false \
   livox_package:=livox_ros_driver2 livox_plugin:=livox_ros::DriverNode \
   livox_params:="$LIVOX_PARAMS" livox_name:="$LIVOX_NODE_NAME" \
   livox_points_source:=/livox/lidar
@@ -813,9 +1200,7 @@ for each loaded component. Both containers use `component_container` by
 default. Set `container_executable:=component_container_mt` to use a
 multi-threaded executor. Keep this setting fixed between measurements.
 
-A separate driver and a Python consumer use cross-process delivery with
-this launch. The per-edge trace report requires a C++ consumer because the
-Python client does not emit the callback start event. The Livox driver
+A separate driver uses cross-process delivery with this launch. The Livox driver
 publishes by const reference, so ROS copies the cloud once before
 intra-process delivery. An intra-process trace event confirms the transport
 path. It does not measure copies inside the publisher.

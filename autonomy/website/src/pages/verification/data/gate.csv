@@ -1,0 +1,132 @@
+day,id,kind,cte,ekf,stop,lap
+Nov 30,acceleration_r1,Acceleration,0.0047,0.0451,4.68,
+Nov 30,acceleration_r2,Acceleration,0.0055,0.0524,4.68,
+Nov 30,acceleration_r3,Acceleration,0.0064,0.0429,4.68,
+Nov 30,amz_fsg_s1_r1,FSG and FSI,0.6089,0.2002,4.57,1.05
+Nov 30,amz_fsi_s1_r1,FSG and FSI,0.5221,0.1399,4.27,1.05
+Nov 30,autocross_s1_r1,Autocross,0.2017,0.0698,4.38,1.04
+Nov 30,autocross_s2_r1,Autocross,0.2439,0.0645,4.38,1.04
+Nov 30,autocross_s3_r1,Autocross,0.1819,0.0631,4.37,1.04
+Nov 30,autocross_s4_r1,Autocross,0.2292,0.0595,4.38,1.04
+Nov 30,autocross_s5_r1,Autocross,0.2610,0.0724,4.58,1.04
+Nov 30,extreme_500m_s1_r1,Extreme,0.4451,0.0817,4.49,1.03
+Nov 30,extreme_combined_s1_r1,Extreme,0.5296,0.1355,3.75,1.04
+Nov 30,extreme_decreasing_s1_r1,Extreme,0.4254,0.0739,3.89,1.05
+Nov 30,extreme_doubleback_s1_r1,Extreme,0.5852,0.0956,3.66,1.05
+Nov 30,extreme_hairpin_s1_r1,Extreme,0.6176,0.0699,3.47,1.05
+Nov 30,extreme_narrow_s1_r1,Extreme,0.3197,0.0895,4.40,1.04
+Nov 30,extreme_slalom_chicane_s1_r1,Extreme,0.6607,0.0748,4.20,1.03
+Nov 30,rules_autocross_s1_r1,Rules autocross,0.5099,0.0858,4.59,1.03
+Nov 30,rules_autocross_s1_r2,Rules autocross,0.5189,0.0931,4.59,1.03
+Nov 30,rules_autocross_s1_r3,Rules autocross,0.4970,0.1067,4.59,1.03
+Nov 30,rules_autocross_s2_r1,Rules autocross,0.5022,0.0964,4.68,1.03
+Nov 30,rules_autocross_s2_r2,Rules autocross,0.5016,0.1111,4.37,1.03
+Nov 30,rules_autocross_s2_r3,Rules autocross,0.4986,0.1360,4.47,1.04
+Nov 30,rules_autocross_s3_r1,Rules autocross,0.5263,0.2055,4.57,1.04
+Nov 30,rules_autocross_s3_r2,Rules autocross,0.5121,0.0967,4.68,1.03
+Nov 30,rules_autocross_s3_r3,Rules autocross,0.5029,0.0810,4.68,1.03
+Nov 30,rules_autocross_s4_r1,Rules autocross,0.5211,0.1092,4.47,1.04
+Nov 30,rules_autocross_s4_r2,Rules autocross,0.5261,0.0483,4.39,1.04
+Nov 30,rules_autocross_s4_r3,Rules autocross,0.5207,0.0819,4.39,1.04
+Nov 30,rules_autocross_s5_r1,Rules autocross,0.5199,0.2087,4.47,1.04
+Nov 30,rules_autocross_s5_r2,Rules autocross,0.5210,0.1157,4.30,1.03
+Nov 30,rules_autocross_s5_r3,Rules autocross,0.5205,0.1438,4.39,1.03
+Nov 30,skidpad_r1,Skidpad,0.3433,0.1042,4.60,
+Nov 30,skidpad_r2,Skidpad,0.3470,0.1080,4.60,
+Nov 30,skidpad_r3,Skidpad,0.3454,0.1056,4.60,
+Dec 23,acceleration_r1,Acceleration,0.0040,0.0533,4.68,
+Dec 23,acceleration_r2,Acceleration,0.0040,0.0486,4.68,
+Dec 23,acceleration_r3,Acceleration,0.0052,0.0479,4.68,
+Dec 23,autocross_s1_r1,Autocross,0.2042,0.0717,4.38,1.04
+Dec 23,autocross_s1_r2,Autocross,0.2052,0.0621,4.38,1.04
+Dec 23,autocross_s1_r3,Autocross,0.1983,0.0638,4.38,1.04
+Dec 23,autocross_s2_r1,Autocross,0.2373,0.0643,4.38,1.04
+Dec 23,autocross_s2_r2,Autocross,0.2360,0.0678,4.38,1.04
+Dec 23,autocross_s2_r3,Autocross,0.2493,0.0617,4.38,1.04
+Dec 23,autocross_s3_r1,Autocross,0.1865,0.0636,4.28,1.04
+Dec 23,autocross_s3_r2,Autocross,0.1859,0.0611,4.28,1.04
+Dec 23,autocross_s3_r3,Autocross,0.1859,0.0567,4.28,1.04
+Dec 23,autocross_s4_r1,Autocross,0.2290,0.0581,4.57,1.04
+Dec 23,autocross_s4_r2,Autocross,0.2319,0.0582,4.57,1.04
+Dec 23,autocross_s4_r3,Autocross,0.2264,0.0585,4.57,1.04
+Dec 23,autocross_s5_r1,Autocross,0.2432,0.0652,4.58,1.04
+Dec 23,autocross_s5_r2,Autocross,0.2482,0.0672,4.58,1.04
+Dec 23,autocross_s5_r3,Autocross,0.2474,0.0714,4.58,1.04
+Dec 23,skidpad_r1,Skidpad,0.3475,0.1015,4.40,
+Dec 23,skidpad_r2,Skidpad,0.3503,0.1099,4.40,
+Dec 23,skidpad_r3,Skidpad,0.3462,0.1010,4.40,
+Dec 24,acceleration_r1,Acceleration,0.0044,0.0537,4.68,
+Dec 24,acceleration_r2,Acceleration,0.0056,0.0478,4.68,
+Dec 24,acceleration_r3,Acceleration,0.0044,0.0455,4.68,
+Dec 24,autocross_s1_r1,Autocross,0.1846,0.0555,4.38,1.04
+Dec 24,autocross_s1_r2,Autocross,0.1847,0.0351,4.38,1.04
+Dec 24,autocross_s1_r3,Autocross,0.1858,0.0336,4.38,1.04
+Dec 24,autocross_s2_r1,Autocross,0.2307,0.0465,4.38,1.04
+Dec 24,autocross_s2_r2,Autocross,0.2296,0.0221,4.38,1.04
+Dec 24,autocross_s2_r3,Autocross,0.2297,0.0377,4.38,1.04
+Dec 24,autocross_s3_r1,Autocross,0.1701,0.0309,4.38,1.04
+Dec 24,autocross_s3_r2,Autocross,0.1680,0.0441,4.37,1.04
+Dec 24,autocross_s3_r3,Autocross,0.1667,0.0521,4.37,1.04
+Dec 24,autocross_s4_r1,Autocross,0.2022,0.0667,4.38,1.04
+Dec 24,autocross_s4_r2,Autocross,0.2126,0.0436,4.68,1.04
+Dec 24,autocross_s4_r3,Autocross,0.2029,0.0410,4.68,1.04
+Dec 24,autocross_s5_r1,Autocross,0.2412,0.0348,4.58,1.04
+Dec 24,autocross_s5_r2,Autocross,0.2366,0.0608,4.58,1.04
+Dec 24,autocross_s5_r3,Autocross,0.2328,0.0271,4.58,1.04
+Dec 24,skidpad_r1,Skidpad,0.3773,0.0413,4.52,
+Dec 24,skidpad_r2,Skidpad,0.3780,0.0323,4.42,
+Dec 24,skidpad_r3,Skidpad,0.3751,0.0408,4.52,
+"Dec 24, lap end",amz_fsg_s1_r1,FSG and FSI,0.6104,0.1993,14.38,1.05
+"Dec 24, lap end",amz_fsi_s1_r1,FSG and FSI,0.5033,0.1384,14.91,1.05
+"Dec 24, lap end",extreme_combined_s1_r1,Extreme,0.5514,0.0899,14.62,1.04
+"Dec 24, lap end",rules_autocross_s1_r1,Rules autocross,0.4915,0.0862,14.78,1.03
+"Dec 24, lap end",rules_autocross_s2_r1,Rules autocross,0.4998,0.0955,14.40,1.03
+"Dec 24, lap end",rules_autocross_s3_r1,Rules autocross,0.5144,0.1293,14.40,1.03
+"Dec 24, lap end",rules_autocross_s4_r1,Rules autocross,0.5080,0.0858,14.50,1.04
+"Dec 24, lap end",rules_autocross_s5_r1,Rules autocross,0.5178,0.0704,14.59,1.03
+"Dec 24, lap end",autocross_s1_r1,Autocross,0.1971,0.0715,14.49,1.04
+"Dec 24, lap end",extreme_500m_s1_r1,Extreme,0.4504,0.0785,14.73,1.03
+"Dec 24, lap end",extreme_decreasing_s1_r1,Extreme,0.4168,0.0740,14.35,1.05
+"Dec 24, lap end",extreme_doubleback_s1_r1,Extreme,0.5959,0.0908,14.35,1.05
+"Dec 24, lap end",extreme_hairpin_s1_r1,Extreme,0.5858,0.0700,14.38,1.05
+"Dec 24, lap end",extreme_narrow_s1_r1,Extreme,0.3022,0.0906,14.63,1.04
+"Dec 24, lap end",extreme_slalom_chicane_s1_r1,Extreme,0.6632,0.0825,14.54,1.03
+"Dec 24, lap end",autocross_s2_r1,Autocross,0.2310,0.0615,14.52,1.04
+"Dec 24, lap end",autocross_s3_r1,Autocross,0.1827,0.0636,14.46,1.04
+"Dec 24, lap end",autocross_s4_r1,Autocross,0.2240,0.0607,14.20,1.04
+"Dec 24, lap end",autocross_s5_r1,Autocross,0.2423,0.0726,14.66,1.04
+Dec 23,acceleration_r1,Acceleration,0.0039,0.0446,4.68,
+Dec 23,acceleration_r2,Acceleration,0.0055,0.0562,4.68,
+Dec 23,acceleration_r3,Acceleration,0.0037,0.0443,4.68,
+Dec 23,amz_fsg_s1_r1,FSG and FSI,0.6390,0.1255,4.66,1.05
+Dec 23,amz_fsi_s1_r1,FSG and FSI,0.5609,0.0613,4.56,1.05
+Dec 23,autocross_s1_r1,Autocross,0.1847,0.0624,4.38,1.04
+Dec 23,autocross_s2_r1,Autocross,0.2268,0.0337,4.38,1.04
+Dec 23,autocross_s3_r1,Autocross,0.1702,0.0314,4.38,1.04
+Dec 23,autocross_s4_r1,Autocross,0.2032,0.0494,4.68,1.04
+Dec 23,autocross_s5_r1,Autocross,0.2337,0.0261,4.58,1.04
+Dec 23,extreme_500m_s1_r1,Extreme,0.4648,0.0927,4.32,1.03
+Dec 23,extreme_combined_s1_r1,Extreme,0.5332,0.0976,3.31,1.04
+Dec 23,extreme_decreasing_s1_r1,Extreme,0.4191,0.0663,4.14,1.04
+Dec 23,extreme_doubleback_s1_r1,Extreme,0.5040,0.0809,3.82,1.05
+Dec 23,extreme_hairpin_s1_r1,Extreme,0.5428,0.0843,3.43,1.05
+Dec 23,extreme_narrow_s1_r1,Extreme,0.2570,0.0383,4.61,1.04
+Dec 23,extreme_slalom_chicane_s1_r1,Extreme,0.6857,0.0712,4.61,1.03
+Dec 23,rules_autocross_s1_r1,Rules autocross,0.5018,0.0626,4.68,1.03
+Dec 23,rules_autocross_s1_r2,Rules autocross,0.4848,0.0410,4.29,1.03
+Dec 23,rules_autocross_s1_r3,Rules autocross,0.5266,0.0453,4.29,1.03
+Dec 23,rules_autocross_s2_r1,Rules autocross,0.5037,0.1031,4.30,1.03
+Dec 23,rules_autocross_s2_r2,Rules autocross,0.4950,0.0521,4.30,1.03
+Dec 23,rules_autocross_s2_r3,Rules autocross,0.5097,0.0914,4.30,1.03
+Dec 23,rules_autocross_s3_r1,Rules autocross,0.5159,0.0774,4.49,1.03
+Dec 23,rules_autocross_s3_r2,Rules autocross,0.4945,0.0524,4.39,1.03
+Dec 23,rules_autocross_s3_r3,Rules autocross,0.4938,0.0991,4.39,1.03
+Dec 23,rules_autocross_s4_r1,Rules autocross,0.4808,0.0519,4.49,1.04
+Dec 23,rules_autocross_s4_r2,Rules autocross,0.4978,0.0866,4.39,1.04
+Dec 23,rules_autocross_s4_r3,Rules autocross,0.4932,0.0533,4.68,1.04
+Dec 23,rules_autocross_s5_r1,Rules autocross,0.5146,0.0913,4.49,1.03
+Dec 23,rules_autocross_s5_r2,Rules autocross,0.5093,0.0752,4.49,1.03
+Dec 23,rules_autocross_s5_r3,Rules autocross,0.5173,0.0923,4.49,1.03
+Dec 23,skidpad_r1,Skidpad,0.3749,0.0396,4.52,
+Dec 23,skidpad_r2,Skidpad,0.3739,0.0281,4.52,
+Dec 23,skidpad_r3,Skidpad,0.3785,0.0355,4.52,

@@ -2,7 +2,7 @@
 
 import math
 
-from lhr_control.pursuit import (
+from lhr_control_core import (
     closest_index, estimate_curvature, find_lookahead, PursuitConfig, PursuitCore)
 from lhr_vehicle import load_vehicle
 import pytest
@@ -59,8 +59,11 @@ def test_straight_ahead_steering_is_zero_in_each_map_heading(yaw):
 @pytest.mark.parametrize('direction', [-1, 1])
 @pytest.mark.parametrize('origin,angle', [((0., 0.), 0.), ((13., -7.), 1.2)])
 def test_circle_steering_has_analytic_magnitude_and_correct_sign(direction, origin, angle):
-    controller = make(curvature_window=2)
     radius = 10.
+    # The goal is the fifth point after the car, so it is on the circle and not
+    # on a side of the polygon.
+    controller = make(curvature_window=2, lookahead_curvature_gain=0.,
+                      lookahead_dist=2. * radius * math.sin(5. * math.pi / 100.))
     set_circle(controller, radius, direction, origin, angle)
     assert command(controller).steering_angle == pytest.approx(
         direction * math.atan(controller.config.wheelbase / radius), abs=1e-10)
@@ -78,7 +81,7 @@ def test_sharp_target_saturates_at_vehicle_steering_limit(direction):
 def test_closed_lookahead_wraps_forward_from_nearest_vertex():
     path = [(0., 0.), (5., 0.), (5., 5.), (0., 5.)]
     assert closest_index(path, 0., 4.5) == 3
-    assert find_lookahead(path, 0., 4.5, -math.pi / 2., 4., True) == (0, 0., 0.)
+    assert find_lookahead(path, 0., 4.5, -math.pi / 2., 4., True) == (0, 0., .5)
 
 
 @pytest.mark.parametrize('direction', [-1, 1])
@@ -105,8 +108,10 @@ def test_circle_speed_obeys_lateral_acceleration_budget_in_both_directions(direc
     controller.previous_speed = 8.
     a_lat_max = controller.config.a_lat_max
     speed = command(controller).speed
-    assert speed == pytest.approx(math.sqrt(a_lat_max * radius))
-    assert speed * speed / radius == pytest.approx(a_lat_max)
+    # The goal can be on a side of the polygon, up to 5 mm inside the circle.
+    # The curvature is then up to 1.03% higher, and the speed up to 0.52% lower.
+    assert 0.9948 * math.sqrt(a_lat_max * radius) <= speed
+    assert speed <= math.sqrt(a_lat_max * radius) + 1e-9
 
 
 def test_straight_speed_is_capped_and_curvature_epsilon_avoids_division_by_zero():
@@ -148,8 +153,10 @@ def test_open_endpoint_speed_can_fall_below_minimum_to_stop():
     controller = make(closed_path=False)
     set_pose(controller)
     set_path(controller, [(0., 0.), (.2, 0.)])
-    controller.previous_speed = 1.
-    assert command(controller).speed == pytest.approx(math.sqrt(2. * 3. * .2))
+    controller.previous_speed = .5
+    # The car starts to brake with 3 m/s^2 one tick and 0.3 s late.
+    lost = 3. * (1. / controller.config.control_hz + .3)
+    assert command(controller).speed == pytest.approx(math.sqrt(lost ** 2 + 2. * 3. * .2) - lost)
 
 
 @pytest.mark.parametrize('radius,expected', [(10., 3.1), (1., 2.)])
@@ -224,4 +231,5 @@ def test_non_driving_mission_stops_and_resets_acceleration_history(status):
     assert drive.speed == drive.steering_angle == 0.
     assert controller.previous_speed == 0.
     controller.mission_status('DRIVING')
+    controller.tick(-3_000_000_000)  # The car stands still for the first 3 s.
     assert command(controller).speed == pytest.approx(config.max_accel / config.control_hz)

@@ -250,6 +250,13 @@ seeds and the thinning are seeded, so the detection numbers repeat. CPU
 times change from run to run. The script checks its attitude conventions and
 its filter against a perfect IMU before it starts.
 
+Since [#382](https://github.com/LonghornRacingElectric/lhre/issues/382), the
+script runs the C++ detector core through its Python binding. So
+`ground_cpu_ms_median` and `scan_cpu_ms_median` now time the C++ code plus the
+binding. The committed `results.csv` and the CPU table above time the Python
+detector. Do not compare the two. The other columns did not change: a run with
+one seed gave the same values in all of its 115 rows.
+
 ## Provenance
 
 - Code: `main` at 15ef2038 plus this folder.

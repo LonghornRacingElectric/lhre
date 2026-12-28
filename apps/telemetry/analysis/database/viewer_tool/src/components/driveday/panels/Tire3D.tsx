@@ -40,6 +40,12 @@ function useContextRecovery() {
   return { key, onCreated };
 }
 
+/** A fixed container for the labels. Without it, drei follows the canvas event target, which react-three-fiber 9.8 and later sets just after the first draw. The label then mounts twice on one element, and React drops it. */
+function useLabelPortal() {
+  const gl = useThree((s) => s.gl);
+  return useMemo(() => ({ current: gl.domElement.parentElement as HTMLElement }), [gl]);
+}
+
 function Wheel({ corner, reading, other }: { corner: Corner; reading: TireReading; other: TireReading }) {
   const rig = useMemo(() => buildTire(corner, ACCENT[corner]), [corner]);
   useEffect(() => () => rig.dispose(), [rig]);
@@ -51,6 +57,7 @@ function Wheel({ corner, reading, other }: { corner: Corner; reading: TireReadin
   }, [rig, reading]);
   useFrame((_, dt) => rig.tick(Math.min(dt, 0.05), 0.4));
   const face = faceCenter(corner);
+  const portal = useLabelPortal();
   return (
     <group position={[0, 1, 0]}>
       <primitive object={rig.group} />
@@ -63,7 +70,7 @@ function Wheel({ corner, reading, other }: { corner: Corner; reading: TireReadin
           </group>
         );
       })}
-      <Html position={face} center distanceFactor={7} style={{ pointerEvents: "none" }} zIndexRange={[20, 0]}>
+      <Html portal={portal} position={face} center distanceFactor={7} style={{ pointerEvents: "none" }} zIndexRange={[20, 0]}>
         <div className="tire3d-hub" style={{ borderColor: ACCENT[corner] }}>
           <b>{reading.psi == null ? "—" : reading.psi.toFixed(1)}</b><small>psi</small>
         </div>
@@ -86,6 +93,7 @@ function CarWheel({ corner, reading, selected, onSelect }: { corner: Corner; rea
   }, [rig, reading]);
   useEffect(() => rig.setSelected(selected), [rig, selected]);
   useFrame((_, dt) => rig.tick(Math.min(dt, 0.05), 0.5));
+  const portal = useLabelPortal();
   return (
     <group position={POS[corner]}>
       <group
@@ -95,7 +103,7 @@ function CarWheel({ corner, reading, selected, onSelect }: { corner: Corner; rea
       >
         <primitive object={rig.group} />
       </group>
-      <Html position={[0, 1.55, 0]} center distanceFactor={11} zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
+      <Html portal={portal} position={[0, 1.55, 0]} center distanceFactor={11} zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
         <div className={"tire3d-tag" + (selected ? " on" : "")} style={{ borderColor: ACCENT[corner] }}>
           <b style={{ color: ACCENT[corner] }}>{corner}</b>
           <span>{reading.psi == null ? "—" : reading.psi.toFixed(1)}<i>psi</i></span>

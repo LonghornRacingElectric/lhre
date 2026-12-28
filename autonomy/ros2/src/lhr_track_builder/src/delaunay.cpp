@@ -14,8 +14,8 @@ void Delaunay::CloseFile::operator()(std::FILE * file) const { std::fclose(file)
 
 Delaunay::Delaunay() : qh_(std::make_unique<qhT>())
 {
-  // Qhull writes its errors here. SciPy keeps them for the QhullError that
-  // the node catches and drops, so the core drops them too.
+  // Qhull writes its errors here. A degenerate layout is a normal input that gives
+  // no path, so nothing reads them.
   message_stream_.reset(fmemopen(messages_.data(), messages_.size(), "w"));
   if (!message_stream_) {
     throw std::runtime_error("Cannot open a buffer for Qhull messages.");
@@ -33,7 +33,7 @@ bool Delaunay::triangulate(
     coordinates_.push_back(point.x);
     coordinates_.push_back(point.y);
   }
-  // scipy.spatial.Delaunay's default options, with the Qt it always adds.
+  // The default options of scipy.spatial.Delaunay, with the Qt that it always adds.
   std::array<char, 32> command{};
   constexpr std::string_view kCommand = "qhull d Qbb Qc Qz Q12 Qt";
   kCommand.copy(command.data(), kCommand.size());

@@ -17,21 +17,30 @@ took about 7 s on the host. We did not time them in the container.
 
 - `test_fmu_source.py`: matching exporter pins and Modelica trees, clean and readable dependency
   checkouts, and staging the current public generation plan without duplicate
-  package-order entries. Native FMU checks run separately in the autonomy
-  container; see the [FMU guide](fmu.md).
+  package-order entries. It also checks that `provenance.json` names what the
+  exporter got. Native FMU checks run separately in the autonomy container; see the [FMU guide](fmu.md).
 
 - `test_bobsim_layout.py`: lhre code and docs use the BobSim names at the
-  pin. Every import resolves. Our car stages into a copy of the pinned
+  pin. Every import in `tools/` and `tests/` resolves. `studies/` is not
+  checked, because a study only has to run when someone updates it. Our car stages into a copy of the pinned
   BobLib and leaves the pin clean.
+- `test_bobsim_handoff.py`: what lhre gives BobSim arrives. Each number of a
+  changed car lands in its own place in BobSim's Modelica record, on its own
+  axle. BobSim builds the car that `BOBSIM_VEHICLE` names, in `BOBSIM_OUT`.
+  It does not check the model, because BobSim and BobLib test that. If a pin
+  bump fails here, BobSim reads our files or our variables in another way.
 - `test_ci_contract.py`: the `make` targets and the CI jobs keep the
   shape on this page. `make init` and `make bump-bobsim` keep LF and long
   paths in the nested submodules.
-- `test_committed_results.py`: each committed study result is current, or
-  its README marks it historical or stale. See
-  [studies.md](studies.md#status).
+- `test_study_gate.py`: each folder in `studies/` passes `study_gate.py`. See
+  [The study gate](#the-study-gate).
+- `test_study_records.py`: `make stale` compares a study with the current
+  files. A stale study does not fail
+  ([ADR-048](../../docs/architecture/048-study-records.md)).
 - `test_new_study.py`: `make new-study` copies the template, and the
-  template `run.py` writes `summary.json` and `readme.json` that fill its
-  README. The target refuses a bad name and a name that exists.
+  template fills its own record. A rerun says if the answer changed, and a
+  failed check keeps the old record. The target refuses a bad name and a
+  name that exists.
 - `test_car_wrapper.py`: `make car` on a small fake BobSim git repo that,
   like BobSim, reads `BOBSIM_VEHICLE` and writes only under `BOBSIM_OUT`.
   The target sees our vehicle and `bobsim/` stays untouched. A failed
@@ -43,8 +52,10 @@ took about 7 s on the host. We did not time them in the container.
   the run folder is opened still marks the run as interrupted. The run
   folder, `out/` and `out/car/` open to the host, also when
   `identity.json` cannot be written. A target that leaves `bobsim/`
-  changed, or leaves result files in it, fails. Result files from an
-  earlier run stop `make car` before it writes anything. The build cache survives a rerun
+  changed, or writes into an ignored file in it, fails. Ignored files from
+  an earlier `make bobsim` run do not stop `make car`. The model cache
+  lives under the run's `.bobsim/` folder, and the run reads the
+  committed study configs. The build cache survives a rerun
   with the same image id. A new or unknown image id, or a run that did
   not finish, deletes it. Old
   results do not survive. No `.tir` file reaches the outputs. A candidate
@@ -56,8 +67,9 @@ took about 7 s on the host. We did not time them in the container.
   `fe03bab` format, and a format with a `status` column.
 - `test_vehicle_bundle.py`: the bundle rules of `make check-vehicle`.
 - `test_vehicle_checks.py`: `tools/vehicle_checks.py` fails a bad vehicle
-  with its key path: units, missing hardpoints, the stored side, the frame
-  and singular geometry. The bundle check runs these checks.
+  with its key path: units, car mass, spring, bar and tire rates, missing
+  hardpoints, the stored side, the frame and singular geometry. The bundle
+  check runs these checks.
 - `test_anti_oracle.py`: the analytical oracle in `anti_oracle.py` against
   closed forms. Cases: horizontal and inclined parallel links, known
   instant centers, front and rear signs, Fx sign reversal, inboard and
@@ -75,6 +87,25 @@ took about 7 s on the host. We did not time them in the container.
 
 The anti tests check a model against an oracle. They do not validate the
 car. See [anti-paths.md](anti-paths.md).
+
+## The study gate
+
+`tests/study_gate.py` reads only the study folder. So a BobSim, BobLib or
+vehicle change cannot make it fail. Each rule protects one part of
+[a good study](studies.md#what-a-good-study-is).
+
+| Rule | It protects | It cannot see |
+| ---- | ----------- | ------------- |
+| The record shows the question, the answer, the checks, the date and the versions. | A reader knows what the answer holds for. | If the answer is right. |
+| The record agrees with `provenance.json`, which names this study, and asks the question in `study.yml`. | Nobody types a version, or changes a question and keeps the old answer. | A number that is typed by hand, or an answer that is edited after the run. |
+| `study.yml` has a `decision` and a `rule`. | A rerun can say if the answer flipped. | If the rule is fair, or came before the run. |
+| Each entry under `assumptions`, and each other `value` in `study.yml`, has a `status` and a `source`. | No assumption without a source. | A car number under `parameters` or `sweep`, or in a `.py` file. |
+| No study imports another study. | Shared code goes to `tools/`. | Code that was copied, or loaded with `importlib` or a file path. |
+| No `TODO` stays. | A template does not merge. | |
+
+To change a rule, change `study_gate.py`, its bad example in
+`test_study_gate.py` and this table in one PR. Delete a rule that stops good
+studies.
 
 ## Coverage
 
@@ -128,7 +159,7 @@ The `Simulation fast checks` job runs when a change touches
 `simulation/`, `vehicle/`, `.gitmodules`, `ci.yml` or `tools/ci/changes.py`.
 
 1. Build the image with the GitHub Actions layer cache. A layer is built
-   again only when the BobSim `Dockerfile` or `requirements.txt` changes.
+   again only when the BobSim `Dockerfile`, `pyproject.toml` or `uv.lock` changes.
    Only then does CI download from the OpenModelica servers, so an
    OpenModelica outage blocks only a run that changes the image.
 2. Check that BobSim loads the vehicle: `make smoke`.

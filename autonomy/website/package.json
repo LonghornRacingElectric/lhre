@@ -1,0 +1,8 @@
+{
+  "name": "lhr-autonomous-website",
+  "private": true,
+  "description": "Turns the LaTeX of the reports into MathML when the site is built",
+  "dependencies": {
+    "temml": "0.14.1"
+  }
+}

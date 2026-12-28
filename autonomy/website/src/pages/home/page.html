@@ -1,0 +1,151 @@
+<section class="hero night">
+  <picture><source media="(max-width:860px)" srcset="{{m}}hero-m.webp"><img src="{{m}}hero.webp" width="1500" height="2250" alt="Orion, a black and orange electric race car, head-on under blue and orange light" fetchpriority="high"></picture>
+  <div class="wrap"><div class="say">
+    <h1>Teaching a race car to drive itself.</h1>
+    <p>Orion is an electric race car, designed and built by students at The University of Texas at Austin. This is the first year of our driverless program, and we are giving the car LiDAR, stereo vision and a driver made of software: one that reads a track it has never seen, picks a line and holds it.</p>
+    <p class="go"><a class="btn" href="#system">See how it works</a><a class="btn ghost" href="#reports">Read the engineering</a></p>
+  </div></div>
+</section>
+
+<section class="band night" id="lap">
+  <div class="wrap">
+    <div class="intro"><h2>One lap, seen from inside the software.</h2>
+    <p>White points are LiDAR returns. Blue and yellow are cones that the car has found and placed on its own map. The green line is the path it has chosen, and the pink point is where it steers next.</p></div>
+    <figure><div class="vid"><video class="pic" src="{{site}}lap-3d.mp4" poster="{{site}}lap-3d.webp" width="1200" height="1064" muted loop playsinline preload="none" aria-label="Orion drives a cone course in simulation while the software draws LiDAR points, cones and its path"></video></div>
+    <figcaption>The complete driving software on an autocross course, in simulation with the dynamics of Orion.</figcaption></figure>
+  </div>
+</section>
+
+<section class="band" id="challenge">
+  <div class="wrap split">
+    <div><h2>The first lap is on a track it has never seen.</h2></div>
+    <div class="col"><p>In driverless Formula student racing, blue cones mark the left edge of the track and yellow cones the right. Nobody hands the car a map. It has to find each cone, work out where it is, draw its own map while it moves, and be quick about it.</p>
+    <p>The same car has to master three very different events.</p></div>
+  </div>
+  <div class="wrap events">
+    <figure><div class="ev" data-chart="ev-accel" data-alt="Two straight rows of cones"></div><figcaption><b>Acceleration</b>A 75 m sprint from standstill, then a hard stop.</figcaption></figure>
+    <figure><div class="ev" data-chart="ev-skid" data-alt="A figure eight of cones"></div><figcaption><b>Skidpad</b>Two laps of each circle in a figure eight, at the limit of grip.</figcaption></figure>
+    <figure><div class="ev" data-chart="ev-auto" data-alt="A winding closed course of cones"></div><figcaption><b>Autocross</b>One lap of an unknown course. This one is the FSG layout that AMZ Racing published with its simulator.</figcaption></figure>
+  </div>
+</section>
+
+<section class="band tint" id="system">
+  <div class="wrap">
+    <div class="intro"><h2>From a LiDAR return to a steering angle in a fifth of a second.</h2>
+    <p>A set of C++ programs runs side by side on one computer. Together they answer four questions, over and over: what is around me, where am I, where should I go, and how do I get there.</p></div>
+
+    <figure class="step see">
+      <div class="compare" style="--x:50%"><img src="{{m}}see-lidar.webp" width="1280" height="436" alt="The same view with LiDAR points projected on it and a box around every cone"><img class="over" src="{{m}}see-camera.webp" width="1280" height="436" alt="View from the camera above the cockpit of Orion, with blue and yellow cones ahead"><input type="range" min="0" max="100" value="50" aria-label="Compare the camera image with the LiDAR points"><i aria-hidden="true"></i></div>
+      <figcaption>Drag to compare. Left: the camera. Right: LiDAR points, colored by distance, with the true position of each cone. BeamNG.tech.</figcaption>
+    </figure>
+    <div class="split steptext"><h3>See</h3><div class="col"><p>A Livox Mid-360 LiDAR measures 200,000 points every second. The software separates cones from asphalt, corrects for the movement of the car during the scan, and reads the color of each cone from a stereo camera.</p><p><a href="{{to:perception}}">How perception works</a></p></div></div>
+
+    <div class="pair">
+      <figure class="step"><div class="plate dark night fig">{{svg:locate}}</div><h3>Locate</h3>
+      <p>Wheel speeds and an inertial sensor feed a Kalman filter that tracks the position of the car 50 times each second. On this 307 m lap at up to 7.7 m/s, the estimate in orange stays within 20 cm of the true path in white.</p><p><a href="{{to:estimation}}">How it knows where it is</a></p></figure>
+      <figure class="step"><div class="plate dark night fig">{{svg:plan}}</div><h3>Plan</h3>
+      <p>The planner connects the cones into triangles, keeps the edges that cross the track, and threads a path through their centers. Then it sets a speed for each corner, and brakes early enough to reach it.</p><p><a href="{{to:planning}}">How it chooses a line</a></p></figure>
+    </div>
+
+    <figure class="step drive"><div class="plate dark night fig"><div data-chart="drive" data-alt="Speed and steering angle over one lap"></div></div></figure>
+    <div class="split steptext"><h3>Drive</h3><div class="col"><p>Twenty times each second the controller aims at a point farther down the path and works out the steering angle that brings the rear axle there. The chart shows the same lap, from standstill to the finish line.</p><p><a href="{{to:planning#steer}}">How it holds the line</a></p></div></div>
+  </div>
+</section>
+
+<section class="band brand night" id="tested">
+  <div class="wrap">
+    <div class="intro"><h2>We try to break it before the track does.</h2>
+    <p>Sensors freeze, messages arrive late, programs die at speed. We cause all of it on purpose, while the car laps a course, and measure how it reacts.</p></div>
+    <dl class="nums">
+      <div><dd>35 of 35</dd><dt>acceptance runs finished on 21 different courses, and not one cone touched</dt></div>
+      <div><dd>72 of 72</dd><dt>injected faults caught in time, with sensors and programs that fail at up to 28 km/h</dt></div>
+      <div><dd>750 of 769</dd><dt>bugs that we planted in our own code, caught by our own tests</dt></div>
+      <div><dd>5,100+</dd><dt>automated checks on the autonomy software before a change goes in</dt></div>
+    </dl>
+    <p class="ck">Vehicle runs use the dynamics model of Orion in simulation. <a href="{{to:verification}}">How we verify it</a></p>
+  </div>
+</section>
+
+<section class="band" id="stop">
+  <div class="wrap split stop">
+    <div class="col"><h2>Stopping comes first.</h2>
+    <p>An independent safety program watches all the others 20 times each second. When data is late, frozen or impossible, it takes over and brings the car to a stop.</p>
+    <p>At the side of the track, the crew will hold the same power in one hand. We built an iPhone app around a stop button that is always in the same place, on every screen, and tested it with the simulated car. Arming the car and sending it off take a slide and a hold, so nobody does either by accident. Each message is signed by a key that never leaves the phone.</p>
+    <p><a href="{{to:safety}}">How the safety system works</a></p></div>
+    <div class="phones"><img src="{{site}}app-armed.webp" alt="The stop app with the car armed: a slab to stop and a control to hold for the start" loading="lazy"><img src="{{site}}app-driving.webp" alt="The stop app while the car drives, in green, with a large red stop button" loading="lazy"></div>
+  </div>
+</section>
+
+<section class="band night" id="twin">
+  <div class="wrap">
+    <div class="intro"><h2>Orion has a digital twin that bends, slides and crashes like a car.</h2>
+    <p>We rebuilt the car in BeamNG from the same measurements as the real one: suspension geometry, masses, springs, tires and aerodynamics. Its bodywork deforms, its cones fall over, and its LiDAR and camera see the world in any light we choose.</p></div>
+    <figure><div class="vid"><video class="pic" src="{{m}}twin.mp4" poster="{{m}}twin.webp" width="1600" height="900" muted loop playsinline preload="none" aria-label="The digital twin of Orion drives between blue and yellow cones in low sun, seen from the side of the track and from above"></video></div><figcaption>The twin on a cone course, from the side of the track and from above. BeamNG.tech.</figcaption></figure>
+    <div class="split steptext"><p class="big">Fed with the pedals and steering of a real driver on a real drive day, the twin is typically 0.8 m from the real car after one second.</p>
+    <div class="col"><p>That makes it a place to test perception in low sun, to train drivers, and to rehearse the crashes that we never want to see. We correlate it with recorded laps and publish every parameter that we fit.</p><p><a href="{{to:twin}}">How we built and validated the twin</a></p></div></div>
+    <figure><div class="vid"><video class="pic" src="{{m}}same-inputs.mp4" poster="{{m}}same-inputs.webp" width="1600" height="490" muted loop playsinline preload="none" aria-label="Left: onboard view of the real Orion with a driver. Right: the digital twin, driven by the recorded pedals and steering of the same moment"></video></div><figcaption>Left: Orion with a driver. Right: the twin, fed with the recorded pedals and steering of the same seconds. The orange line is where the real car went. BeamNG.tech.</figcaption></figure>
+  </div>
+</section>
+
+<section class="band" id="models">
+  <div class="wrap split">
+    <div><h2>One car, described once.</h2></div>
+    <div class="col"><p>Mass, suspension points, springs and tires live in one vehicle file. The controller reads it, and so does every simulator. When the car changes, all of them change together.</p></div>
+  </div>
+  <div class="wrap" style="margin-top:clamp(28px,4vw,56px)">
+    <figure><div class="compare" style="--x:46%"><img src="{{m}}car-structure.webp" width="1600" height="900" alt="The same car as the simulator sees it: frame tubes, suspension links, tires and body panels as a net of nodes and beams" loading="lazy"><img class="over" src="{{m}}car-body.webp" width="1600" height="900" alt="The bodywork and livery of Orion" loading="lazy"><input type="range" min="0" max="100" value="46" aria-label="Compare the bodywork with the physics model"><i aria-hidden="true"></i></div>
+    <figcaption>Drag to compare. Left: the bodywork. Right: the frame, suspension and tires that a program builds from the vehicle file, as 456 nodes and 3,100 beams.</figcaption></figure>
+  </div>
+  <div class="wrap sims">
+    <div><h3>BobSim</h3><p>A multibody model in Modelica with the full suspension, tires and powertrain. Our vehicle modeling group develops it to predict grip, balance and lap time, and we drive the autonomy software on its physics.</p><p><a href="{{to:dynamics}}">The vehicle dynamics model</a></p></div>
+    <div><h3>Gazebo</h3><p>The proving ground of the driving software. It simulates LiDAR, camera, wheel sensors and faults, and runs the same programs that run on the car, on standard courses and on ones that we made to be unfair.</p><p><a href="{{to:verification}}">The acceptance runs</a></p></div>
+    <div><h3>BeamNG</h3><p>The digital twin. Soft-body physics, realistic light and a cockpit that a person can drive.</p><p><a href="{{to:twin}}">The twin</a></p></div>
+  </div>
+</section>
+
+<section class="band tint" id="data">
+  <div class="wrap">
+    <div class="intro"><h2>Every lap of the real car becomes data.</h2>
+    <p>Orion streams its sensors over a cellular link while a person drives it. Engineers follow live, then replay the lap with video, driving line, forces and energy in a viewer that the team wrote. The same data tunes our models and tests our software.</p></div>
+    <figure><div class="vid"><video class="pic keep-left" src="{{m}}lap-replay.mp4" poster="{{m}}lap-replay.webp" width="1920" height="734" muted loop playsinline preload="none" aria-label="Our viewer replays a lap of Orion. Left: the onboard video with the driving line on the ground, speed and pedals. Right: the car on a map of the course, above traces of speed, throttle and brake"></video></div><figcaption>Orion with a driver, replayed in our viewer and compared with the lap before.</figcaption></figure>
+    <p class="more"><a href="{{to:telemetry}}">From the car to the engineer</a></p>
+  </div>
+</section>
+
+<section class="band" id="car">
+  <div class="wrap split carrow">
+    <figure><picture><source media="(max-width:700px)" srcset="{{site}}orion-quarter-m.webp"><img class="pic" src="{{site}}orion-quarter.webp" alt="Orion, number 97, parked on asphalt in the sun" loading="lazy"></picture></figure>
+    <div class="col"><h2>Orion.</h2>
+    <p>Longhorn Racing Electric designed, built and raced Orion in the 2025-26 season and drove it more than 275 miles in testing. Now it gets a second life as a driverless car. The conversion adds:</p>
+    <dl class="spec">
+      <div><dt>LiDAR</dt><dd>Livox Mid-360</dd></div>
+      <div><dt>Camera</dt><dd>ZED 2i, stereo</dd></div>
+      <div><dt>Computer</dt><dd>NVIDIA Jetson AGX Orin</dd></div>
+      <div><dt>Position</dt><dd>RTK GNSS, inertial sensor, wheel speeds</dd></div>
+      <div><dt>Software</dt><dd>ROS 2, C++ and Python, open source</dd></div>
+    </dl>
+    <p><a href="{{to:vehicle}}">The car and its conversion</a></p></div>
+  </div>
+</section>
+
+<section class="band tint" id="road">
+  <div class="wrap"><div class="intro"><h2>{{season:road_title}}</h2></div>
+  {{road}}</div>
+</section>
+
+<section class="band" id="reports">
+  <div class="wrap"><div class="intro"><h2>The engineering, in depth.</h2><p>Ten reports on how it works: the methods, the math, the measurements, what broke and how we fixed it, with links into the code.</p></div>
+  {{reports}}</div>
+</section>
+
+<section class="band tint" id="team">
+  <div class="wrap split"><div class="lead"><h2>The {{season:season}} team.</h2><p>{{season:team_text}}</p></div><div>{{team}}
+  <p class="with">With the electronics, dynamics, vehicle modeling and telemetry groups of Longhorn Racing Electric.</p>{{past}}</div></div>
+</section>
+
+<section class="band brand night" id="join">
+  <div class="wrap split"><div><h2>Work with us.</h2></div>
+  <div class="col"><p>Our code, simulation and test reports are open. Students can join the team, and companies can support the car with parts, test space or engineering time.</p>
+  <p>To sponsor us or to work with us, write to <a href="mailto:electric@longhornracing.org?subject=LHR%20Autonomous">electric@longhornracing.org</a> and put “Autonomous” in the subject line, so that your message finds our team.</p>
+  <p class="go"><a class="btn" href="mailto:electric@longhornracing.org?subject=LHR%20Autonomous">Email us</a><a class="btn ghost" href="https://longhornracing.org">Longhorn Racing</a><a class="btn ghost" href="https://github.com/LonghornRacingElectric/lhre">Code on GitHub</a></p></div></div>
+</section>

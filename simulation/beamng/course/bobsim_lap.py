@@ -1,14 +1,14 @@
-"""Runs BobSim's lap sim on a course, in the simulation container (make shell, or docker compose run sim). It writes
-the boundary gates, a lap config built on BobSim's default, and BobSim's outputs: qss_lap.csv (the racing line and
-speed profile), summary.json (the lap times) and identity.json. This file imports BobSim, as ADR-040 allows here."""
+"""Runs BobSim's lap study on a course, in the simulation container (make shell, or docker compose run sim). It writes
+the boundary gates and BobSim's outputs: qss_lap.csv (the racing line and speed profile), ggv.csv (the limits it used),
+summary.json (the lap time) and identity.json. The first run of a car compiles its Lite model, which takes minutes."""
 import argparse
 import hashlib
 import json
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
-
-import yaml
 
 from beamng.course import line
 from beamng.course.layout import CourseError, load_course
@@ -17,20 +17,24 @@ from beamng.paths import REPO, SIMULATION
 VEHICLE = Path(os.environ.get("BOBSIM_VEHICLE", REPO / "vehicle" / "vehicle.yml"))
 # python -m beamng.course --ai-line bobsim reads the line from here.
 OUT = SIMULATION / "out" / "beamng" / "course"
+# BobSim's LITE_LAP_SPEEDS (Makefile).
+SPEEDS_MPS = (6, 10, 13, 14, 15, 30, 35)
+SAFETY_MARGIN_M = 0.15
+SAMPLE_STEP_M = 0.5
 
 
-def lap_config(default, vehicle, boundary, out_dir, ggv_dir, mode, dof):
-    """BobSim's default lap config with our car, the course corridor and our output folders. The event has no power
-    cap, so the car's own limit holds."""
-    config = dict(default)
-    config["vehicle"] = str(vehicle)
-    config["model_dof"] = dof
-    config["event"] = {"name": "autocross"}
-    config["track"] = {**default["track"], "boundary_csv": str(boundary), "sample_step_m": 0.5}
-    config["racing_line"] = {**default["racing_line"], "mode": mode}
-    config["qss"] = {**default["qss"], "ggv_csv": str(ggv_dir / "ggv_{model_dof}dof.csv")}
-    config["output"] = {"directory": str(out_dir)}
-    return config
+def lap_command(vehicle, boundary, cache, runs, mode):
+    """BobSim's Lite lap study with our car and the course corridor. The car's own power limit holds."""
+    return [sys.executable, "-m", "app.server.lite_setup", "--vehicle", str(vehicle),
+            "--base", str(cache / "driving"), "--cache", str(cache / "native"),
+            "--study", "lap", "--speeds", *map(str, SPEEDS_MPS), "--directions", "8",
+            "--track", str(boundary), "--line", mode, "--step", str(SAMPLE_STEP_M), "--margin", str(SAFETY_MARGIN_M),
+            "--out", str(runs)]
+
+
+def newest_run(runs):
+    """The folder of the lap that BobSim just wrote. Each run has its own lap-<id>."""
+    return max((p.parent for p in runs.glob("lap-*/summary.json")), key=lambda p: (p / "summary.json").stat().st_mtime_ns)
 
 
 def main(argv=None):
@@ -40,10 +44,7 @@ def main(argv=None):
                    help="cone map files only: keep the cones that these drive sessions saw, as a comma list")
     p.add_argument("--out", type=Path, help=f"default: {OUT}/<course name>")
     p.add_argument("--vehicle", type=Path, default=VEHICLE)
-    p.add_argument("--mode", default="minimum_curvature", choices=("centerline", "minimum_curvature",
-                                                                   "minimum_time_qss"))
-    p.add_argument("--dof", type=int, default=3, choices=(3, 6, 10, 14))
-    p.add_argument("--scenario", default="both", choices=("qss", "transient", "both"))
+    p.add_argument("--mode", default="minimum_curvature", choices=("centerline", "minimum_curvature"))
     args = p.parse_args(argv)
     try:
         course = load_course(args.course, args.sessions)
@@ -53,22 +54,23 @@ def main(argv=None):
         return 2
     out = (args.out or OUT / course.name).resolve()
     boundary = line.write_boundary_csv(pairs, out / "boundary.csv")
-    from common.vehicle_io import repo_root
-    from simulations.lap.lap_time_eval_sim import DEFAULT_CONFIG, run_lap_time_evaluation
-    default = yaml.safe_load(Path(DEFAULT_CONFIG).read_text(encoding="utf-8"))
-    config = lap_config(default, args.vehicle.resolve(), boundary, out, (OUT / "ggv").resolve(), args.mode, args.dof)
-    config_path = out / "lap_config.yml"
-    config_path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
-    summary = run_lap_time_evaluation(config_path, scenario=args.scenario)
+    cache = (OUT / "bobsim").resolve()
+    status = subprocess.run(lap_command(args.vehicle.resolve(), boundary, cache, cache / "native", args.mode),
+                            check=False).returncode
+    if status:
+        sys.stderr.write(f"python -m beamng.course.bobsim_lap: BobSim stopped with status {status}\n")
+        return status
+    run = newest_run(cache / "native")
+    for name, copy in (("lap.csv", "qss_lap.csv"), ("ggv.csv", "ggv.csv"), ("summary.json", "summary.json")):
+        shutil.copy(run / name, out / copy)
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
     identity = {
-        "course": course.name, "course_file": str(args.course), "line_mode": args.mode, "model_dof": args.dof,
+        "course": course.name, "course_file": str(args.course), "line_mode": args.mode, "model": summary["model"],
         "vehicle": str(args.vehicle), "vehicle_sha256": hashlib.sha256(args.vehicle.read_bytes()).hexdigest(),
         "bobsim_sha": os.environ.get("BOBSIM_SHA", ""), "lhre_sha": os.environ.get("LHRE_SHA", ""),
-        "bobsim_root": str(repo_root()),
     }
     (out / "identity.json").write_text(json.dumps(identity, indent=2) + "\n", encoding="utf-8")
-    keep = ("optimized_qss_lap_time_s", "transient_lap_time_s", "track_length_m", "qss_max_speed_mps",
-            "line_optimizer_converged", "qss_converged", "transient_completed_lap")
+    keep = ("lap_time_s", "length_m", "min_speed_mps", "max_speed_mps")
     print(json.dumps({**{k: summary.get(k) for k in keep}, "out": str(out)}, indent=2))
     return 0
 

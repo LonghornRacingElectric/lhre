@@ -47,7 +47,7 @@ Run the narrowest target that covers your change. Read its output.
 | A study | `make -C simulation study S=<name>` |
 | `autonomy/` | `cd autonomy/ros2 && ./scripts/build.sh && colcon test`. Ubuntu 24.04 only. See [autonomy/AGENTS.md](../../../autonomy/AGENTS.md). |
 | Telemetry services | See the Tests section of [apps/telemetry](../../../apps/telemetry/README.md). |
-| BEVO dash frontend | In `apps/BEVO/dashd/frontend`, run `npm ci`, then `npm test -- --watchAll=false`. |
+| BEVO dash frontend | In `apps/BEVO/dashd/frontend`, run `npm ci`, `npm test` and `npm run build`, as CI does. |
 | Telemetry viewer | In `apps/telemetry/analysis/database/viewer_tool`, run `npm ci --ignore-scripts` and `npm rebuild ffmpeg-static`. Then run `npm run typecheck`, `npm run lint`, `npm run build`, `npm run test:driveday` and `npm run test:video-helper`, as CI does. |
 | Docs | `uv run --group docs mkdocs build --strict` |
 
@@ -59,10 +59,18 @@ Run the narrowest target that covers your change. Read its output.
 4. Restore the change. The test must pass.
 
 If the test passes without the change, the test does not pin the change.
-Fix the test. Also try one input that must be refused, such as a value
-past a limit, a fault or a wrong unit.
+Fix the test. For new logic, one break is not enough. Step 5 of the
+[write-tests](../write-tests/SKILL.md) skill says which breaks to try and what
+to do with each result.
 
-## 4. Report
+## 4. Read your diff as a stranger
+
+Read all of `git diff origin/main...`, code and docs. For each new function,
+option, file and paragraph, ask what a reader loses if you delete it. If the
+answer is "nothing", delete it. The [design defaults](../../../AGENTS.md#design)
+say what to look for.
+
+## 5. Report
 
 - Give the commands that you ran and the result of each.
 - Say what you did not run, and why. For example: "No Docker, so I did

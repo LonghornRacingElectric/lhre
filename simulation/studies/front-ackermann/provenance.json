@@ -1,0 +1,16 @@
+{
+  "schema": "lhre.provenance.v1",
+  "study": "front-ackermann",
+  "utc": "2026-10-11T20:15:27+00:00",
+  "bobsim": {
+    "sha": "4da577af1b04d86c53706eb6e80fb0064f71cee6"
+  },
+  "boblib": {
+    "sha": "2777aa57be4c05710bd263de138c3d00f9a4c435",
+    "source": "The run did not record it. This is the BobLib commit that BobSim 4da577a pins."
+  },
+  "vehicle": {
+    "path": "vehicle/vehicle.yml",
+    "sha256": "3ab02bbf3e573aad0330bc37ce40fd254090d33dabd3760462c51da74e30afe8"
+  }
+}

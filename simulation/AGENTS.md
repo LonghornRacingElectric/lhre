@@ -13,11 +13,12 @@ a Bazel package tree
 
 | Task | Skill |
 | ---- | ----- |
-| Answer a question with a new study | [add-study](docs/skills/add-study/SKILL.md) |
+| Add a study, or update one | [study](docs/skills/study/SKILL.md) |
 | Run a BobSim evaluation, envelope or sweep | [run-bobsim-target](docs/skills/run-bobsim-target/SKILL.md) |
 | Change a vehicle parameter | [edit-vehicle](docs/skills/edit-vehicle/SKILL.md) |
 | Move the BobSim pin | [bump-bobsim](docs/skills/bump-bobsim/SKILL.md) |
 | Use, patch or question BobSim from lhre code | [bobsim-boundary](docs/skills/bobsim-boundary/SKILL.md) |
+| Write or fix a test | [write-tests](../docs/skills/write-tests/SKILL.md) |
 | Plan and run study work as a team of subagents | [orchestrate-subagents](../docs/skills/orchestrate-subagents/SKILL.md) |
 
 When you start an agent, name its skills in its brief. The skills in
@@ -55,8 +56,9 @@ outside the repo, write the rule and its reason in the study `README.md`.
   adapt BobSim code. Do not import `beamng` from code outside it.
 - Do not edit Modelica `.mo` files with regular expressions. Change
   `vehicle.yml`.
-- A study is `README.md`, `study.yml` and `run.py`. Make one with
-  `make new-study S=<name>`. See [docs/studies.md](docs/studies.md).
+- A study is a record of one question, and only the newest record stays.
+  Make one with `make new-study S=<name>`. See
+  [what a good study is](docs/studies.md#what-a-good-study-is).
 - Do not commit `out/`. Commit the study files and at most two small
   figures.
 - Keep each study in its own folder. Do not import one study from another.

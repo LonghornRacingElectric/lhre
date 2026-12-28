@@ -1,8 +1,8 @@
-"""Unit tests for the wheel-speed to body-speed conversion."""
+"""Unit tests for the wheel-speed to body-speed conversion of the C++ core."""
 
 import math
 
-from lhr_state_estimation.wheel_odometry import body_speed
+from lhr_state_estimation_core import body_speed
 
 
 def test_equal_wheels_give_rolling_speed():

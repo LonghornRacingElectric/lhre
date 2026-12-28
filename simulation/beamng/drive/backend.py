@@ -279,16 +279,18 @@ class BeamngpyBackend(GameLuaBackend):
 
     @classmethod
     def open(cls, host="localhost", port=TECH_PORT, home=None, user=None, launch=True, module=None, nogpu=False,
-             **kwargs):
+             headless=False, **kwargs):
         """Connects to BeamNG.tech on the port, or starts it there when launch is true and none answers. nogpu starts
-        it with -headless -gfx null: physics only, with no rendering and no GPU."""
+        it with -headless -gfx null: physics only, with no rendering and no GPU. headless starts it with the GPU and no
+        window."""
         if module is None:
             try:
                 import beamngpy as module
             except ImportError as err:
                 raise DriveError("The beamngpy backend needs beamngpy and BeamNG.tech. Use --backend mcp.") from err
         errors = tuple(getattr(module.logging, name) for name in ("BNGError", "BNGValueError", "BNGDisconnectedError"))
-        bng = module.BeamNGpy(host, port, home=home, user=user, **({"nogpu": True} if nogpu else {}))
+        bng = module.BeamNGpy(host, port, home=home, user=user, **({"nogpu": True} if nogpu else {}),
+                                **({"headless": True} if headless else {}))
         try:
             bng.open(launch=launch)
         except errors + (OSError,) as err:

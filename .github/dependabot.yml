@@ -1,0 +1,127 @@
+# Monthly version updates, with at most one open PR for each ecosystem.
+#
+# Major versions are left out, because each one needs its own PR and its own
+# test. For Cargo, 0.12 to 0.13 also counts as major. An `ignore` rule with
+# `update-types` applies to version updates only.
+#
+# Security updates do not wait for the monthly run and can still change a major
+# version. A group without `applies-to` covers version updates only, so each
+# ecosystem also has a `-security` group. Without it, each package gets its own
+# PR.
+#
+# Dependabot cannot update these folders correctly, so no entry lists them:
+#
+# - apps/telemetry/stack and apps/telemetry/analysis (Python). Dependabot
+#   recompiles a lock only from a `.in` file. Here it edits each pin alone, so
+#   the lock can hold versions that do not work together. Change
+#   requirements.txt, then run the `.update` target that the lock file names.
+# - apps/telemetry/stack/kafka (Go). `go mod tidy` fails, because Bazel
+#   generates the proto packages and they are not in the repo.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directories:
+      - /apps/BEVO/dashd/frontend
+      - /apps/telemetry/analysis/database/viewer_tool
+      - /apps/telemetry/stack/ingest/grafana-kafka-datasource
+      - /autonomy/website
+    schedule:
+      interval: monthly
+    groups:
+      npm:
+        patterns: ["*"]
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # From 100.0.0, Grafana releases this package apart from the server. A
+      # plugin gets it from the server that it runs in. Remove this rule when our
+      # Grafana server includes @grafana/ui 100 or later. `versions` also covers
+      # security updates.
+      - dependency-name: "@grafana/ui"
+        versions: [">=100"]
+
+  - package-ecosystem: gomod
+    directory: /apps/telemetry/stack/ingest/grafana-kafka-datasource
+    schedule:
+      interval: monthly
+    groups:
+      go:
+        patterns: ["*"]
+      go-security:
+        applies-to: security-updates
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # MODULE.bazel.lock also records these crates, and Dependabot does not update
+  # it. apps/BEVO/README.md says how to repin.
+  - package-ecosystem: cargo
+    directory: /apps/BEVO
+    schedule:
+      interval: monthly
+    groups:
+      cargo:
+        patterns: ["*"]
+      cargo-security:
+        applies-to: security-updates
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # The lint, docs and coverage tools in pyproject.toml and uv.lock.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      python-tools:
+        patterns: ["*"]
+      python-tools-security:
+        applies-to: security-updates
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Bazel reads these three from requirements_lock.txt, which Dependabot
+      # does not recompile. protobuf must also match MODULE.bazel.
+      - dependency-name: bazel-runfiles
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: protobuf
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: pyserial
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+
+  # The requirements.txt files that pip installs directly, with no lock.
+  - package-ecosystem: pip
+    directories:
+      - /apps/telemetry/stack/logsync
+      - /autonomy/website
+    schedule:
+      interval: monthly
+    groups:
+      python-services:
+        patterns: ["*"]
+      python-services-security:
+        applies-to: security-updates
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # Major versions stay in, because most workflows pin only a major tag.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      github-actions:
+        patterns: ["*"]
+      github-actions-security:
+        applies-to: security-updates
+        patterns: ["*"]

@@ -1,0 +1,30 @@
+name: Cloudflare deploys
+
+# Cloudflare builds and publishes the autonomous website when a merge changes
+# it. This records each of those builds as a GitHub deployment, so that the
+# GitHub app posts it in #software-review, as it does for the docs site.
+# tools/ci/cloudflare_deploy.py says which checks count.
+#
+# GitHub starts no run for the checks of its own Actions, so CI does not
+# trigger this.
+
+on:
+  check_run:
+    types: [completed]
+
+permissions:
+  contents: read
+  deployments: write
+
+jobs:
+  record:
+    name: Record the deployment
+    if: github.event.check_run.app.slug == 'cloudflare-workers-and-pages'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Record the Cloudflare build as a deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/cloudflare_deploy.py

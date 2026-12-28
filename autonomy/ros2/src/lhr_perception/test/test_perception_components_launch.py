@@ -6,7 +6,7 @@ from pathlib import Path
 from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument
 from launch.utilities import perform_substitutions
-from launch_ros.actions import ComposableNodeContainer, Node
+from launch_ros.actions import ComposableNodeContainer
 from launch_ros.actions.load_composable_nodes import get_composable_node_load_request
 from launch_ros.utilities import evaluate_parameters
 import pytest
@@ -49,15 +49,30 @@ def _remappings(context, component):
             for source, target in component.remappings or ()]
 
 
-def test_defaults_start_python_nodes_with_external_inputs(perception_launch):
-    """The baseline requires neither a vendor driver nor any C++ port."""
+def test_defaults_start_the_installed_nodes_with_external_inputs(perception_launch):
+    """The defaults name components that exist, and require no vendor driver."""
     context, actions = perception_launch()
-    assert all(isinstance(action, Node) for action in actions)
-    assert not any(isinstance(action, ComposableNodeContainer) for action in actions)
-    assert [node.node_executable for node in actions] == [
-        'lidar_cone_detector', 'camera_lidar_fusion']
-    for node in actions:
-        assert evaluate_parameters(context, node._Node__parameters)[0] == {'use_sim_time': False}
+    assert all(isinstance(action, ComposableNodeContainer) for action in actions)
+    nodes = [node for action in actions for node in _components(action)]
+    assert [(perform_substitutions(context, node.package),
+             perform_substitutions(context, node.node_plugin),
+             perform_substitutions(context, node.node_name)) for node in nodes] == [
+        ('lhr_lidar_cone_detector', 'lhr_lidar_cone_detector::DetectorShell',
+         'lidar_cone_detector'),
+        ('lhr_camera_lidar_fusion', 'lhr_camera_lidar_fusion::FusionShell',
+         'camera_lidar_fusion')]
+    for node in nodes:
+        assert _remappings(context, node) == []
+        assert evaluate_parameters(context, node.parameters)[0] == {'use_sim_time': False}
+
+
+def test_each_path_can_be_off(perception_launch):
+    """A path that is off starts no container, and the other one still runs."""
+    for off, on in (('lidar', 'camera_lidar_fusion'), ('fusion', 'lidar_cone_detector')):
+        context, (container,) = perception_launch(**{off: 'false'})
+        node, = _components(container)
+        assert perform_substitutions(context, node.node_name) == on
+    assert perception_launch(lidar='false', fusion='false')[1] == []
 
 
 @pytest.mark.parametrize('enabled', ['true', 'false'])
@@ -67,8 +82,8 @@ def test_driver_and_consumer_share_only_their_own_container(
     _register(tmp_path, monkeypatch, detector='DemoDetector', fusion='DemoFusion',
               lidar_driver='DemoLidar', camera_driver='DemoCamera')
     context, actions = perception_launch(
-        lidar_impl='cpp', lidar_package='detector', lidar_plugin='DemoDetector',
-        fusion_impl='cpp', fusion_package='fusion', fusion_plugin='DemoFusion',
+        lidar_package='detector', lidar_plugin='DemoDetector',
+        fusion_package='fusion', fusion_plugin='DemoFusion',
         livox_package='lidar_driver', livox_plugin='DemoLidar',
         zed_package='camera_driver', zed_plugin='DemoCamera',
         livox_points_source='/livox/lidar', lidar_points_topic='/bench/cloud',
@@ -100,11 +115,11 @@ def test_driver_and_consumer_share_only_their_own_container(
 
 def test_external_bag_input_needs_no_driver_component(
         perception_launch, tmp_path, monkeypatch):
-    """A recording can feed a single C++ consumer on its original topic."""
+    """A recording can feed a single consumer on its original topic."""
     _register(tmp_path, monkeypatch, detector='DemoDetector')
     context, actions = perception_launch(
-        lidar_impl='cpp', lidar_package='detector', lidar_plugin='DemoDetector',
-        fusion_impl='off', lidar_points_topic='/recorded/points', use_sim_time='true',
+        lidar_package='detector', lidar_plugin='DemoDetector',
+        fusion='false', lidar_points_topic='/recorded/points', use_sim_time='true',
         container_executable='component_container_mt')
     container, = actions
     assert container.node_executable == 'component_container_mt'
@@ -113,10 +128,12 @@ def test_external_bag_input_needs_no_driver_component(
     assert evaluate_parameters(context, detector.parameters)[0] == {'use_sim_time': True}
 
 
-def test_cpp_selection_requires_explicit_component(perception_launch):
+def test_incomplete_component_names_fail_before_launch(perception_launch):
     """Catch incomplete contracts before launching any processes."""
     with pytest.raises(RuntimeError, match='lidar_package and lidar_plugin'):
-        perception_launch(lidar_impl='cpp')
+        perception_launch(lidar_plugin='')
+    with pytest.raises(RuntimeError, match='lidar_package and lidar_plugin'):
+        perception_launch(lidar_package='', lidar_plugin='')
     with pytest.raises(RuntimeError, match='livox_package and livox_plugin'):
         perception_launch(livox_package='driver_without_class')
 
@@ -125,9 +142,9 @@ def test_unregistered_component_fails_before_launch(perception_launch, tmp_path,
     """Reject absent packages and incorrect plugin names."""
     _register(tmp_path, monkeypatch, detector='DemoDetector')
     with pytest.raises(RuntimeError, match='no registered components'):
-        perception_launch(lidar_impl='cpp', lidar_package='missing', lidar_plugin='DemoDetector')
+        perception_launch(lidar_package='missing', lidar_plugin='DemoDetector')
     with pytest.raises(RuntimeError, match='does not register'):
-        perception_launch(lidar_impl='cpp', lidar_package='detector', lidar_plugin='WrongClass')
+        perception_launch(lidar_package='detector', lidar_plugin='WrongClass')
 
 
 @pytest.mark.parametrize('prefix', ['lidar', 'fusion', 'livox', 'zed'])
@@ -147,9 +164,9 @@ def test_driver_parameter_file_reaches_load_request(
     driver_args = {f'{prefix}_package': 'sensor_driver', f'{prefix}_plugin': 'DemoDriver',
                    f'{prefix}_params': str(settings), f'{prefix}_namespace': '/vendor'}
     with pytest.raises(RuntimeError, match=f'Set {prefix}_name'):
-        perception_launch(lidar_impl='off', fusion_impl='off', **driver_args)
+        perception_launch(lidar='false', fusion='false', **driver_args)
     context, actions = perception_launch(
-        lidar_impl='off', fusion_impl='off', **driver_args, **{f'{prefix}_name': 'driver'})
+        lidar='false', fusion='false', **driver_args, **{f'{prefix}_name': 'driver'})
     container, = actions
     driver, = _components(container)
     request = get_composable_node_load_request(driver, context)

@@ -7,6 +7,9 @@ py_test(
     name = "pre_push_test",
     size = "small",
     srcs = ["pre_push_test.py"],
-    data = ["pre-push"],
+    data = [
+        "install.sh",
+        "pre-push",
+    ],
     target_compatible_with = ["@platforms//os:linux"],
 )

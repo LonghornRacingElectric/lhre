@@ -1,9 +1,5 @@
-// The C++ safety core for Python: the same names and arguments as
-// monitors.py, latch.py and safety_core.py, so test_cpp_core.py runs the
-// Python tests on it unchanged and the parity adapter feeds both cores the
-// same way. Fault is a real IntEnum built from the C++ names, so its codes
-// compare equal to the Python enum's and test_fault_codes_are_stable checks
-// the C++ table.
+// The safety core for Python tests and tools. Fault is a real IntEnum built
+// from the C++ names, so test_fault_codes_are_stable checks the C++ table.
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
@@ -79,7 +75,7 @@ const std::array<Field<bool>, 5> kBoolFields = {{
   {"monitor_perception", &SafetyConfig::monitor_perception},
   {"require_steer_measurement", &SafetyConfig::require_steer_measurement},
 }};
-const std::array<Field<double>, 21> kDoubleFields = {{
+const std::array<Field<double>, 24> kDoubleFields = {{
   {"wheelbase_m", &SafetyConfig::wheelbase_m},
   {"max_speed_mps", &SafetyConfig::max_speed_mps},
   {"lidar_timeout_s", &SafetyConfig::lidar_timeout_s},
@@ -89,18 +85,21 @@ const std::array<Field<double>, 21> kDoubleFields = {{
   {"wheel_timeout_s", &SafetyConfig::wheel_timeout_s},
   {"mission_timeout_s", &SafetyConfig::mission_timeout_s},
   {"cmd_timeout_s", &SafetyConfig::cmd_timeout_s},
+  {"path_timeout_s", &SafetyConfig::path_timeout_s},
   {"max_position_std_m", &SafetyConfig::max_position_std_m},
   {"max_speed_factor", &SafetyConfig::max_speed_factor},
   {"geofence_radius_m", &SafetyConfig::geofence_radius_m},
   {"max_steer_rate_rad_s", &SafetyConfig::max_steer_rate_rad_s},
   {"max_steer_rad", &SafetyConfig::max_steer_rad},
   {"steer_angle_tol_rad", &SafetyConfig::steer_angle_tol_rad},
+  {"steer_lag_s", &SafetyConfig::steer_lag_s},
   {"steer_angle_window_s", &SafetyConfig::steer_angle_window_s},
   {"steer_angle_timeout_s", &SafetyConfig::steer_angle_timeout_s},
   {"steer_min_speed_mps", &SafetyConfig::steer_min_speed_mps},
   {"steer_yaw_rate_tol", &SafetyConfig::steer_yaw_rate_tol},
   {"steer_rel_tol", &SafetyConfig::steer_rel_tol},
   {"steer_window_s", &SafetyConfig::steer_window_s},
+  {"teleop_max_speed_mps", &SafetyConfig::teleop_max_speed_mps},
 }};
 
 // Set the field called name from a Python value; false if there is none.
@@ -118,7 +117,7 @@ bool set_field(
   return false;
 }
 
-// SafetyConfig(wheelbase_m=..., max_speed_mps=..., **thresholds), like the
+// SafetyConfig(wheelbase_m=..., max_speed_mps=..., **thresholds), like a
 // dataclass: the vehicle numbers are required, any other name is an error.
 SafetyConfig make_config(const py::kwargs & kwargs)
 {
@@ -153,7 +152,7 @@ py::tuple status_tuple(const lhr_safety::Tick & tick)
 
 PYBIND11_MODULE(lhr_safety_core, m)
 {
-  m.doc() = "The C++ safety core: monitors.py, latch.py and safety_core.py's API on the C++ port.";
+  m.doc() = "The safety node's core: its checks, its latch and what joins them.";
 
   py::list members;
   for (std::size_t code = 0; code < lhr_safety::kFaultNames.size(); ++code) {
@@ -167,6 +166,10 @@ PYBIND11_MODULE(lhr_safety_core, m)
     armed[i] = std::string(lhr_safety::kArmedStates.at(i));
   }
   m.attr("ARMED_STATES") = armed;
+  // For the parity adapter, which counts the returns as the shell does.
+  m.attr("MIN_LIDAR_RETURNS") = lhr_safety::kMinLidarReturns;
+  m.attr("LIDAR_NEAR_M") = lhr_safety::kLidarNearM;
+  m.attr("LIDAR_FAR_M") = lhr_safety::kLidarFarM;
 
   auto config = py::class_<SafetyConfig>(m, "SafetyConfig").def(py::init(&make_config));
   for (const auto & [field, member] : kBoolFields) {
@@ -179,21 +182,27 @@ PYBIND11_MODULE(lhr_safety_core, m)
   using lhr_safety::SafetyMonitor;
   py::class_<SafetyMonitor>(m, "SafetyMonitor")
     .def(py::init<const SafetyConfig &, double>(), py::arg("config"), py::arg("now"))
-    .def("on_lidar", &SafetyMonitor::on_lidar, py::arg("now"))
+    .def("on_clock", &SafetyMonitor::on_clock, py::arg("now"), py::arg("stamp"))
+    .def(
+      "on_lidar", &SafetyMonitor::on_lidar, py::arg("now"), py::arg("delay") = 0.0,
+      py::arg("sees") = true)
     .def("on_imu", &SafetyMonitor::on_imu, py::arg("now"), py::arg("yaw_rate"))
     .def("on_wheels", &SafetyMonitor::on_wheels, py::arg("now"))
     .def(
       "on_mission", &SafetyMonitor::on_mission, py::arg("now"), py::arg("armed"),
       py::arg("driving") = false)
     .def("on_cone_map", &SafetyMonitor::on_cone_map, py::arg("now"), py::arg("stamp"))
-    .def("on_command", &SafetyMonitor::on_command, py::arg("now"), py::arg("steering_angle"))
-    .def("anchor_geofence", &SafetyMonitor::anchor_geofence)
+    .def("on_selected", &SafetyMonitor::on_selected, py::arg("mission"))
+    .def(
+      "on_command", &SafetyMonitor::on_command, py::arg("now"), py::arg("steering_angle"),
+      py::arg("speed") = 0.0)
+    .def("on_path", &SafetyMonitor::on_path, py::arg("now"))
     .def(
       "on_odom", &SafetyMonitor::on_odom, py::arg("now"), py::arg("x"), py::arg("y"), py::arg("vx"),
       py::arg("vy"), py::arg("yaw_rate"), py::arg("var_x"), py::arg("var_y"))
     .def("on_steering", &SafetyMonitor::on_steering, py::arg("now"), py::arg("angle"))
     .def("check", &SafetyMonitor::check, py::arg("now"))
-    // test_monitors.py reads the Python monitor's private attribute.
+    // Only test_monitors.py reads it, hence the underscore.
     .def_property_readonly("_last_cone_map", &SafetyMonitor::last_cone_map);
 
   using lhr_safety::Decision;
@@ -231,7 +240,10 @@ PYBIND11_MODULE(lhr_safety_core, m)
     .def_property_readonly("mission_state", &SafetyCore::mission_state)
     .def("on_mission_status", &SafetyCore::on_mission_status, py::arg("now"), py::arg("state"))
     .def("on_reset", &SafetyCore::on_reset, py::arg("requested"))
-    .def("tick", &SafetyCore::tick, py::arg("now"));
+    .def("tick", py::overload_cast<double>(&SafetyCore::tick), py::arg("now"))
+    .def(
+      "tick", py::overload_cast<double, double>(&SafetyCore::tick), py::arg("now"),
+      py::arg("stamp"));
 
   m.def("status_fields", &status_tuple, py::arg("tick"));
 }

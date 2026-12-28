@@ -1,25 +1,25 @@
 """
 The binding's contract: the arrays it takes, and the ones it must refuse.
 
-The Python node's core (lhr_cpp_example.range_count) is the reference the C++
-core has to match on the same points.
+A few lines of NumPy are the reference that the core has to match on the
+same points.
 """
 
-from lhr_cpp_example import range_count
 import lhr_cpp_example_core as core
 import numpy as np
 import pytest
 
 
 def _reference_count(points, min_range=0.5, max_range=25.0):
-    return range_count.count_in_range(points, range_count.RangeConfig(min_range, max_range))
+    r2 = (points[:, :2].astype(np.float64) ** 2).sum(axis=1)
+    return int(np.count_nonzero((r2 >= min_range ** 2) & (r2 < max_range ** 2)))
 
 
 def _points(n=5000, seed=7):
     return np.random.default_rng(seed).uniform(-30.0, 30.0, size=(n, 3)).astype(np.float32)
 
 
-def test_matches_the_python_reference():
+def test_matches_the_numpy_reference():
     points = _points()
     assert core.count_in_range(points, core.RangeConfig()) == _reference_count(points)
 

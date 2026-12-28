@@ -1,22 +1,26 @@
 """
-Time a port's Python and C++ versions on recorded data, per message (ADR-020).
+Time a C++ core and its node on recorded data, per message (ADR-020).
 
 Two modes. Numbers that go in a PR come from jet-sone at stock clocks, and
 every result records the clock state, since pinned and stock runs aren't
 comparable (lhr_jetson).
 
-``core`` times each core call through the port's parity adapter, in this
+``core`` times each core call through the package's parity adapter, in this
 process: the bag's messages are decoded once first, then every step goes to
-both implementations, alternating which goes first, for a few passes after
-a warm-up pass. Per-call wall time and CPU time, so a core that starts
-threads shows CPU above wall. This is the cost of the logic that was ported.
+the core, for a few passes after a warm-up pass. Per-call wall time and CPU
+time, so a core that starts threads shows CPU above wall. This is the cost
+of the logic.
 
-``node`` runs each version's executable as its own process and replays the
-bag's input topics to it at the recorded rate, as ``ros2 bag play`` would,
-counting its outputs and reading its CPU time from /proc. This is what the
-port buys on the car: message conversion, the callback and publishing, the
-way the 12/2 detector replay measured it. The node's idle CPU, measured
-before the replay, is subtracted.
+``node`` runs the node's executable as its own process and replays the bag's
+input topics to it at the recorded rate, as ``ros2 bag play`` would, counting
+its outputs and reading its CPU time from /proc. This is the cost on the car:
+message conversion, the callback and publishing, the way the 12/2 detector
+replay measured it. The node's idle CPU, measured before the replay, is
+subtracted. ``--sim-time`` replays a sim bag on its own /clock, for a node
+that compares its clock with the message stamps.
+
+``--baseline`` compares a run with the ``--report`` of an earlier build, so a
+change shows what it costs.
 
 Run it as ``ros2 run lhr_cpp timing core|node``; ``--help`` lists the options.
 """
@@ -40,9 +44,9 @@ from lhr_cpp import bags, parity
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import DurabilityPolicy, LivelinessPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.serialization import deserialize_message
+from rosgraph_msgs.msg import Clock
 from rosidl_runtime_py.utilities import get_message
-
-IMPLEMENTATIONS = ('python', 'cpp')
 
 # Node mode publishes every input reliable and transient-local, which offers
 # whatever a subscription asks for: tf2's /tf_static and a latched cone map
@@ -53,6 +57,11 @@ IMPLEMENTATIONS = ('python', 'cpp')
 INPUT_QOS = QoSProfile(depth=100, reliability=ReliabilityPolicy.RELIABLE,
                        durability=DurabilityPolicy.TRANSIENT_LOCAL,
                        liveliness=LivelinessPolicy.AUTOMATIC)
+
+# A sim bag can hold /clock at 2500 Hz of sim time. Taking all of it in would
+# cost a node more CPU than its work, so node mode replays it at 100 Hz.
+CLOCK = '/clock'
+CLOCK_STEP_NS = 10_000_000
 
 
 def clock_state(run=subprocess.run):
@@ -106,7 +115,7 @@ def _decoded_steps(adapter, bag_paths, sim_time, limit):
                 try:
                     steps.append(('feed', name, adapter.decode(name, msg), stamp))
                 except ValueError:
-                    # Both nodes skip what their decoder refuses; nothing to time.
+                    # The node skips what its decoder refuses; nothing to time.
                     pass
             else:
                 steps.append(step)
@@ -114,56 +123,50 @@ def _decoded_steps(adapter, bag_paths, sim_time, limit):
     return runs, fed
 
 
-def time_cores(adapter, bag_paths, repeats=3, limit=None, sim_time=False,
-               clock=time.perf_counter_ns, cpu_clock=time.process_time_ns):
+def time_core(adapter, bag_paths, repeats=3, limit=None, sim_time=False,
+              clock=time.perf_counter_ns, cpu_clock=time.process_time_ns):
     """
-    Time every core call of both implementations on the bags' messages.
+    Time every core call on the bags' messages.
 
-    Returns ``{'python': {source: {'wall': [...], 'cpu': [...]}}, 'cpp': ...}``
-    in nanoseconds, where a source is an input name or ``tick``, plus the
-    number of messages per pass. Each pass starts fresh implementations per
-    bag; the first pass warms caches and isn't kept. Each call gets its own
-    copy of the input, made before the clock starts.
+    Returns ``{source: {'wall': [...], 'cpu': [...]}}`` in nanoseconds, where
+    a source is an input name or ``tick``, plus the number of messages per
+    pass. Each pass starts a fresh core per bag; the first pass warms caches
+    and isn't kept. Each call gets its own copy of the input, made before the
+    clock starts.
     """
     runs, messages = _decoded_steps(adapter, bag_paths, sim_time, limit)
-    samples = {impl: {} for impl in IMPLEMENTATIONS}
+    samples = {}
     for repeat in range(repeats + 1):
         for steps in runs:
-            impls = {'python': adapter.python(), 'cpp': adapter.cpp()}
-            for index, step in enumerate(steps):
-                # Alternate who goes first, so neither always meets a warm cache.
-                order = IMPLEMENTATIONS if index % 2 == 0 else IMPLEMENTATIONS[::-1]
-                for which in order:
-                    impl = impls[which]
-                    if step[0] == 'tick':
-                        source, stamp = 'tick', step[1]
-                        cpu0, wall0 = cpu_clock(), clock()
-                        impl.tick(stamp)
-                    else:
-                        _, source, data, stamp = step
-                        data = copy.deepcopy(data)
-                        cpu0, wall0 = cpu_clock(), clock()
-                        impl.feed(source, data, stamp)
-                    wall, cpu = clock() - wall0, cpu_clock() - cpu0
-                    if repeat:
-                        kept = samples[which].setdefault(source, {'wall': [], 'cpu': []})
-                        kept['wall'].append(wall)
-                        kept['cpu'].append(cpu)
+            core = adapter.core()
+            for step in steps:
+                if step[0] == 'tick':
+                    source, stamp = 'tick', step[1]
+                    cpu0, wall0 = cpu_clock(), clock()
+                    core.tick(stamp)
+                else:
+                    _, source, data, stamp = step
+                    data = copy.deepcopy(data)
+                    cpu0, wall0 = cpu_clock(), clock()
+                    core.feed(source, data, stamp)
+                wall, cpu = clock() - wall0, cpu_clock() - cpu0
+                if repeat:
+                    kept = samples.setdefault(source, {'wall': [], 'cpu': []})
+                    kept['wall'].append(wall)
+                    kept['cpu'].append(cpu)
     return samples, messages
 
 
-def core_report(samples, messages, repeats, bag_paths, clocks):
-    """Summarize time_cores' samples as a JSON-ready report."""
+def core_report(samples, messages, repeats, bag_paths, clocks, baseline=None):
+    """Summarize time_core's samples as a JSON-ready report, next to a baseline's."""
     sources = {}
-    for impl in IMPLEMENTATIONS:
-        for source, kept in samples[impl].items():
-            wall = summarize(kept['wall'])
-            wall['cpu_mean_us'] = summarize(kept['cpu']).get('mean_us', float('nan'))
-            sources.setdefault(source, {})[impl] = wall
-    for timings in sources.values():
-        python, cpp = timings.get('python', {}), timings.get('cpp', {})
-        if python.get('p50_us') and cpp.get('p50_us'):
-            timings['speedup_p50'] = python['p50_us'] / cpp['p50_us']
+    for source, kept in samples.items():
+        timings = summarize(kept['wall'])
+        timings['cpu_mean_us'] = summarize(kept['cpu']).get('mean_us', float('nan'))
+        before = baseline and baseline['sources'].get(source, {}).get('p50_us')
+        if before and timings.get('p50_us'):
+            timings['speedup_p50'] = before / timings['p50_us']
+        sources[source] = timings
     return {'mode': 'core', 'bags': [str(b) for b in bag_paths], 'messages': messages,
             'repeats': repeats, 'clock_state': clocks, 'sources': sources}
 
@@ -235,6 +238,38 @@ def replay_offsets(stamps, rate):
     return [(stamp - stamps[0]) / 1e9 / rate for stamp in stamps]
 
 
+def on_sim_time(messages, step_ns=CLOCK_STEP_NS):
+    """
+    Put a sim bag's raw messages on its /clock, for a node with use_sim_time.
+
+    Each message's stamp becomes the latest clock before it, so the replay
+    has the car's timing however slowly the sim ran. Of /clock itself it
+    keeps one message per ``step_ns``, and the latest one before each input,
+    so the node's clock is never behind an input's own stamp. Raises
+    ValueError without a /clock message.
+    """
+    clocks = []
+    for topic, data, _ in messages:
+        if topic == CLOCK:
+            stamp = deserialize_message(data, Clock).clock
+            clocks.append((CLOCK, data, stamp.sec * 1_000_000_000 + stamp.nanosec))
+    if not clocks:
+        raise ValueError(f'no {CLOCK} messages for --sim-time')
+    kept = [clocks[0]]
+    latest = clocks[0]
+    upcoming = iter(clocks)
+    for topic, data, _ in messages:
+        if topic != CLOCK:
+            if latest[2] > kept[-1][2]:
+                kept.append(latest)
+            kept.append((topic, data, latest[2]))
+            continue
+        latest = next(upcoming)
+        if latest[2] - kept[-1][2] >= step_ns:
+            kept.append(latest)
+    return kept
+
+
 @dataclasses.dataclass
 class NodeRun:
     """One executable's replay of one bag."""
@@ -264,18 +299,24 @@ def _log_tail(path, lines=20):
 
 
 def time_node(command, bag, inputs, output=None, rate=1.0, idle_s=2.0, settle_s=2.0,
-              startup_s=30.0):
+              startup_s=30.0, sim_time=False):
     """
     Start ``command`` as a node, replay one bag's inputs to it, and measure it.
 
     ``inputs`` are the bag topics to send; the node must subscribe to them
     (remap with ``-r`` in ``command`` if its names differ). ``output``, a
-    topic the node publishes, is counted. Raises NodeError if the node exits,
-    or never subscribes or advertises, with the end of its log.
+    topic the node publishes, is counted. With ``sim_time`` the replay also
+    sends the bag's /clock and follows it, and ``command`` must set
+    use_sim_time. Raises NodeError if the node exits, or never subscribes or
+    advertises, with the end of its log.
     """
-    types, messages = bags.read_raw(bag, list(inputs))
-    if not messages:
+    topics = [*inputs, CLOCK] if sim_time else list(inputs)
+    types, messages = bags.read_raw(bag, topics)
+    sent_inputs = sum(topic in inputs for topic, _, _ in messages)
+    if not sent_inputs:
         raise ValueError(f'{bag} has no messages on {", ".join(inputs)}')
+    if sim_time:
+        messages = on_sim_time(messages)
     offsets = replay_offsets([stamp for _, _, stamp in messages], rate)
     log = tempfile.NamedTemporaryFile(prefix='lhr-timing-', suffix='.log', delete=False)
     context = rclpy.Context()
@@ -310,10 +351,10 @@ def time_node(command, bag, inputs, output=None, rate=1.0, idle_s=2.0, settle_s=
         executor.add_node(node)
         process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
         publishers = {}
-        for topic in inputs:
+        for topic in topics:
             publishers[topic] = node.create_publisher(get_message(types[topic]), topic, INPUT_QOS)
         spin_until(lambda: all(p.get_subscription_count() for p in publishers.values()),
-                   startup_s, f'before subscribing to all of {", ".join(inputs)}')
+                   startup_s, f'before subscribing to all of {", ".join(topics)}')
         if output:
             def advertised():
                 return dict(node.get_topic_names_and_types()).get(output)
@@ -349,7 +390,7 @@ def time_node(command, bag, inputs, output=None, rate=1.0, idle_s=2.0, settle_s=
         if process.poll() is not None:
             raise NodeError(f'{command[0]} exited ({process.returncode}) during the '
                             f'replay:\n{_log_tail(log.name)}')
-        return NodeRun(inputs=len(messages), outputs=len(arrivals), wall_s=wall,
+        return NodeRun(inputs=sent_inputs, outputs=len(arrivals), wall_s=wall,
                        cpu_s=process_cpu_seconds(pid) - cpu0, idle_cpu_s=idle_rate * wall,
                        peak_rss_mb=peak_rss_mb(pid))
     finally:
@@ -368,30 +409,26 @@ def time_node(command, bag, inputs, output=None, rate=1.0, idle_s=2.0, settle_s=
         os.unlink(log.name)
 
 
-def node_report(runs, bag_paths, output, rate, clocks):
-    """Total each implementation's NodeRuns over the bags as a JSON-ready report."""
-    impls = {}
-    for impl, impl_runs in runs.items():
-        inputs = sum(r.inputs for r in impl_runs)
-        outputs = sum(r.outputs for r in impl_runs)
-        busy = sum(r.busy_cpu_s for r in impl_runs)
-        rss = [r.peak_rss_mb for r in impl_runs if r.peak_rss_mb is not None]
-        impls[impl] = {
-            'inputs': inputs, 'outputs': outputs if output else None,
-            'kept': outputs / inputs if output and inputs else None,
-            'wall_s': sum(r.wall_s for r in impl_runs),
-            'cpu_s': sum(r.cpu_s for r in impl_runs),
-            'idle_cpu_s': sum(r.idle_cpu_s for r in impl_runs),
-            'busy_cpu_ms_per_input': 1000.0 * busy / inputs if inputs else None,
-            'busy_cpu_ms_per_output': 1000.0 * busy / outputs if output and outputs else None,
-            'peak_rss_mb': max(rss) if rss else None}
-    report = {'mode': 'node', 'bags': [str(b) for b in bag_paths], 'output': output,
-              'rate': rate, 'clock_state': clocks, 'implementations': impls}
-    python = impls.get('python', {}).get('busy_cpu_ms_per_input')
-    cpp = impls.get('cpp', {}).get('busy_cpu_ms_per_input')
-    if python and cpp:
-        report['cpu_ratio'] = python / cpp
-    return report
+def node_report(runs, bag_paths, output, rate, clocks, baseline=None):
+    """Total a node's NodeRuns over the bags as a JSON-ready report, next to a baseline's."""
+    inputs = sum(r.inputs for r in runs)
+    outputs = sum(r.outputs for r in runs)
+    busy = sum(r.busy_cpu_s for r in runs)
+    rss = [r.peak_rss_mb for r in runs if r.peak_rss_mb is not None]
+    node = {
+        'inputs': inputs, 'outputs': outputs if output else None,
+        'kept': outputs / inputs if output and inputs else None,
+        'wall_s': sum(r.wall_s for r in runs),
+        'cpu_s': sum(r.cpu_s for r in runs),
+        'idle_cpu_s': sum(r.idle_cpu_s for r in runs),
+        'busy_cpu_ms_per_input': 1000.0 * busy / inputs if inputs else None,
+        'busy_cpu_ms_per_output': 1000.0 * busy / outputs if output and outputs else None,
+        'peak_rss_mb': max(rss) if rss else None}
+    before = baseline and baseline['node'].get('busy_cpu_ms_per_input')
+    if before and node['busy_cpu_ms_per_input']:
+        node['cpu_ratio'] = before / node['busy_cpu_ms_per_input']
+    return {'mode': 'node', 'bags': [str(b) for b in bag_paths], 'output': output,
+            'rate': rate, 'clock_state': clocks, 'node': node}
 
 
 # reports and the command line
@@ -404,60 +441,74 @@ def _clock_line(clocks):
     return line
 
 
+def load_baseline(path, mode, clocks):
+    """
+    Read an earlier ``--report`` to compare with.
+
+    Raises ValueError if it is from the other mode or from another clock
+    state, because the ratio would then say nothing about the change.
+    """
+    report = json.loads(pathlib.Path(path).read_text())
+    if not isinstance(report, dict) or report.get('mode') != mode:
+        raise ValueError(f'{path} is not a report of {mode} mode')
+    if report['clock_state'] != clocks:
+        raise ValueError(f"{path} ran at {_clock_line(report['clock_state'])}, and this run at "
+                         f'{_clock_line(clocks)}: they are not comparable')
+    return report
+
+
 def summary(report):
     """Return a report as a few lines for a terminal or a PR."""
     lines = []
     if report['mode'] == 'core':
         lines.append(f"core timing: {report['messages']} messages x {report['repeats']} passes"
                      f" from {len(report['bags'])} bag(s); {_clock_line(report['clock_state'])}")
-        for source, timings in sorted(report['sources'].items()):
-            for impl in IMPLEMENTATIONS:
-                t = timings.get(impl)
-                if t and t['n']:
-                    lines.append(f"  {source:<12} {impl:<6} p50 {t['p50_us']:9.1f} us"
-                                 f"  p90 {t['p90_us']:9.1f}  p99 {t['p99_us']:9.1f}"
-                                 f"  max {t['max_us']:9.1f}  cpu mean {t['cpu_mean_us']:9.1f}"
-                                 f"  (n {t['n']})")
-            if 'speedup_p50' in timings:
-                verdict = _ratio(timings['speedup_p50'], 'faster', 'SLOWER')
-                lines.append(f'  {source:<12} C++ is {verdict} at p50')
+        for source, t in sorted(report['sources'].items()):
+            if t.get('n'):
+                lines.append(f"  {source:<12} p50 {t['p50_us']:9.1f} us"
+                             f"  p90 {t['p90_us']:9.1f}  p99 {t['p99_us']:9.1f}"
+                             f"  max {t['max_us']:9.1f}  cpu mean {t['cpu_mean_us']:9.1f}"
+                             f"  (n {t['n']})")
+            if 'speedup_p50' in t:
+                verdict = _ratio(t['speedup_p50'], 'faster', 'SLOWER')
+                lines.append(f'  {source:<12} {verdict} than the baseline at p50')
         return '\n'.join(lines)
     lines.append(f"node timing: {len(report['bags'])} bag(s) at {report['rate']:g}x real time;"
                  f" {_clock_line(report['clock_state'])}")
-    for impl, r in report['implementations'].items():
-        kept = (f", kept {r['outputs']}/{r['inputs']} ({100 * r['kept']:.0f}%)"
-                if r['kept'] is not None else f", {r['inputs']} inputs")
-        rss = f", peak RSS {r['peak_rss_mb']:.0f} MiB" if r['peak_rss_mb'] else ''
-        per_input = r['busy_cpu_ms_per_input']
-        lines.append(f'  {impl:<6} {per_input:.2f} ms CPU per input{kept}'
-                     f" (CPU {r['cpu_s']:.2f} s, idle {r['idle_cpu_s']:.2f} s){rss}")
-    if 'cpu_ratio' in report:
-        verdict = _ratio(report['cpu_ratio'], 'less', 'MORE')
-        lines.append(f'  C++ uses {verdict} CPU per input')
+    r = report['node']
+    kept = (f", kept {r['outputs']}/{r['inputs']} ({100 * r['kept']:.0f}%)"
+            if r['kept'] is not None else f", {r['inputs']} inputs")
+    rss = f", peak RSS {r['peak_rss_mb']:.0f} MiB" if r['peak_rss_mb'] else ''
+    lines.append(f"  {r['busy_cpu_ms_per_input']:.2f} ms CPU per input{kept}"
+                 f" (CPU {r['cpu_s']:.2f} s, idle {r['idle_cpu_s']:.2f} s){rss}")
+    if 'cpu_ratio' in r:
+        lines.append(f"  {_ratio(r['cpu_ratio'], 'less', 'MORE')} CPU per input than the baseline")
     return '\n'.join(lines)
 
 
-def _ratio(python_over_cpp, better, worse):
-    # A port that got slower has to read as one, not as "0.1x faster".
-    if python_over_cpp >= 1.0:
-        return f'{python_over_cpp:.1f}x {better}'
-    return f'{1.0 / python_over_cpp:.1f}x {worse}'
+def _ratio(before_over_now, better, worse):
+    # A change that got slower has to read as one, not as "0.1x faster".
+    if before_over_now >= 1.0:
+        return f'{before_over_now:.1f}x {better}'
+    return f'{1.0 / before_over_now:.1f}x {worse}'
 
 
 def _common(parser):
     parser.add_argument('--bag', action='append', required=True,
                         help='a bag directory or .mcap file; repeat for more bags')
     parser.add_argument('--report', help='also write the full report here as JSON')
+    parser.add_argument('--baseline', metavar='REPORT',
+                        help='compare with this --report of an earlier build')
 
 
 def _parse_args(argv):
     parser = argparse.ArgumentParser(
-        prog='timing', description="Time a port's Python and C++ versions on recorded "
-                                   'data, per message (ADR-020).')
+        prog='timing', description='Time a C++ core and its node on recorded data, per '
+                                   'message (ADR-020).')
     modes = parser.add_subparsers(dest='mode', required=True)
     core = modes.add_parser('core', help='time each core call through the parity adapter')
     _common(core)
-    core.add_argument('--adapter', required=True, help='the port adapter, as module:Class')
+    core.add_argument('--adapter', required=True, help='the adapter, as module:Class')
     core.add_argument('--params', help="YAML of the node's parameters")
     core.add_argument('--topic', action='append', default=[], metavar='NAME=TOPIC',
                       help='read input NAME from TOPIC instead of the adapter default')
@@ -466,18 +517,18 @@ def _parse_args(argv):
     core.add_argument('--limit', type=int, help='use only this many messages')
     core.add_argument('--sim-time', action='store_true', help="use the bag's /clock as time")
     node = modes.add_parser(
-        'node', help='replay to each executable and measure its CPU',
-        epilog='Arguments after -- go to both nodes, such as -r points:=/lhr/lidar/points.')
+        'node', help='replay to the executable and measure its CPU',
+        epilog='Arguments after -- go to the node, such as -r points:=/lhr/lidar/points.')
     _common(node)
-    node.add_argument('--python', required=True, metavar='PACKAGE/EXECUTABLE',
-                      help='the Python node')
-    node.add_argument('--cpp', required=True, metavar='PACKAGE/EXECUTABLE',
-                      help='the C++ node')
+    node.add_argument('--node', required=True, metavar='PACKAGE/EXECUTABLE',
+                      help='the node to run')
     node.add_argument('--input', action='append', required=True, metavar='TOPIC',
                       help='a bag topic to replay to the node; repeat for more')
     node.add_argument('--output', metavar='TOPIC', help='a topic the node publishes, to count')
     node.add_argument('--rate', type=float, default=1.0,
                       help='replay speed, times real time (default 1)')
+    node.add_argument('--sim-time', action='store_true',
+                      help="replay on the bag's /clock, with use_sim_time set on the node")
     node_args = []
     if '--' in argv:
         split = argv.index('--')
@@ -500,22 +551,28 @@ def _run_core(args):
     adapter.inputs = inputs
     if args.repeats < 1:
         raise ValueError(f'--repeats {args.repeats}: keep at least one pass')
-    samples, messages = time_cores(adapter, args.bag, args.repeats, args.limit, args.sim_time)
+    clocks = clock_state()
+    baseline = args.baseline and load_baseline(args.baseline, 'core', clocks)
+    samples, messages = time_core(adapter, args.bag, args.repeats, args.limit, args.sim_time)
     if not messages:
         raise ValueError('no messages to time')
-    return core_report(samples, messages, args.repeats, args.bag, clock_state())
+    return core_report(samples, messages, args.repeats, args.bag, clocks, baseline)
+
+
+def _node_command(executable, args):
+    sim_time = ['-p', 'use_sim_time:=true'] if args.sim_time else []
+    return [str(resolve_executable(executable)), '--ros-args', *sim_time, *args.node_args]
 
 
 def _run_node(args):
-    commands = {'python': [str(resolve_executable(args.python))],
-                'cpp': [str(resolve_executable(args.cpp))]}
+    if args.sim_time and CLOCK in args.input:
+        raise ValueError(f'--sim-time replays {CLOCK} itself, so leave it out of --input')
+    command = _node_command(args.node, args)
     clocks = clock_state()
-    runs = {impl: [] for impl in IMPLEMENTATIONS}
-    for bag in args.bag:
-        for impl in IMPLEMENTATIONS:
-            command = commands[impl] + ['--ros-args', *args.node_args]
-            runs[impl].append(time_node(command, bag, args.input, args.output, args.rate))
-    return node_report(runs, args.bag, args.output, args.rate, clocks)
+    baseline = args.baseline and load_baseline(args.baseline, 'node', clocks)
+    runs = [time_node(command, bag, args.input, args.output, args.rate, sim_time=args.sim_time)
+            for bag in args.bag]
+    return node_report(runs, args.bag, args.output, args.rate, clocks, baseline)
 
 
 def main(argv=None):

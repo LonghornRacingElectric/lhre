@@ -12,9 +12,11 @@ BobSim only through imports and `make` targets.
 
 ## Rules
 
-1. **Do not edit `simulation/bobsim/`.** Nothing lhre runs writes into
-   it: `make car` hands BobSim our car and an output folder. Before you
-   commit, this command must print nothing:
+1. **Do not edit `simulation/bobsim/`.** `make car` hands BobSim our car
+   and an output folder, and it fails a target that writes into
+   `bobsim/`. `make bobsim T=...` runs BobSim as is, so it can leave
+   ignored outputs in the checkout. Those files do not change a
+   `make car` run. Before you commit, this command must print nothing:
    `git -C simulation/bobsim status --short`.
 2. **Import BobSim. Do not copy it.** BobSim is GPL-3.0 and lhre is MIT.
    Every use of BobSim in lhre is an `import`. Do not paste BobSim code,
@@ -22,14 +24,13 @@ BobSim only through imports and `make` targets.
    GPL-3.0 folder ([ADR-040](../../../../docs/architecture/040-gpl-beamng-folder.md)).
    Code in it may adapt BobSim code. MIT code must not import from it.
 3. **Use public names.** In BobSim, a module, class or function name that
-   starts with `_` is private. Package names such as `_1_elements` in
-   `engines/kinpy` also start with `_`. They are not private.
+   starts with `_` is private.
     - Import a private name only when no public name does the job. List
       each private import in the study README. Expect it to break on a pin
       bump.
     - Example: the front-ackermann study imports `_mf52_fx_pure` and
-      `_mf52_fy_pure` from `app.tire_eval`. At `fe03bab`, the public
-      `engines.dynpy.tire.MF52Tire.forces` also gives MF5.2 force. It is
+      `_mf52_fy_pure` from `app.server.tire_eval`. The public
+      `bobsim.vehicle.mf52.MF52Tire.forces` also gives MF5.2 force. It is
       not the same function. It fades force below `FZMIN`, and its lateral
       force has the opposite sign (see its docstring). A switch changes the
       study numbers. Check the sign and the values with a fixture first.
@@ -41,13 +42,10 @@ BobSim only through imports and `make` targets.
     - Example: at `4da577a`, DynPy `ModelInputs.steering_rad` was one
       angle for both front wheels. The reduced-order models, the transient
       lap and the GGV and YMD envelopes could not see Ackermann.
-    - At `fe03bab`, DynPy turns the steer angle into rack travel through
-      KinPy (`engines/dynpy/models.py`, `ModelInputs.rack_displacement_m`).
-      So DynPy and the GGV envelope see the Ackermann of the linkage.
-      BobSim PR #84 says the hardpoints stay mirrored left to right and the
-      motion ratios stay nominal. Run a case where a linkage change must
-      move the output before you trust it.
-    - The Modelica tier runs fixed maneuvers only: steady state, ramp
+    - At `c3af773`, the GGV, YMD and lap run BobLib's compact vehicle, not
+      DynPy. Run a case where a linkage change must move the output before
+      you trust it.
+    - The multibody tier runs fixed maneuvers only: steady state, ramp
       steer, step and sine steer, and four-post. It does not run a lap.
 5. **Fill a gap on the lhre side.** In the study, compute what BobSim
    cannot. Then pass the result to a public BobSim tool. Example: compute a
@@ -62,29 +60,28 @@ BobSim only through imports and `make` targets.
 7. **Keep one vehicle file.** The vehicle is `vehicle/vehicle.yml`. A
    study reads it from `BOBSIM_VEHICLE`. To test a change, change the
    value in memory or in a copy under `OUT_DIR`. `make bobsim T=...`
-   targets read `simulation/bobsim/vehicle.yml` until BobSim reads
-   `BOBSIM_VEHICLE`. To run one on our car, use `make car T=...`. See
+   empties `BOBSIM_VEHICLE`, so it runs BobSim's own car. To run a BobSim
+   target on our car, use `make car T=...`. See
    [bobsim.md](../../bobsim.md#our-vehicle-and-bobsim).
 8. **Run BobSim through `make`.** Run each `make` target from
    `simulation/`. Every target runs in Docker. Do not run BobSim with a
    host Python.
 9. **Make silent failures stop the run.** Some BobSim paths drop an input
    and continue. Check that a changed input changed the output.
-    - At `fe03bab`, `simulations/response/mbd/_modelica_runner.py` drops
-      a run-time override whose name is not in the build's `_init.xml`. It
-      logs nothing.
     - The compiled Modelica model ignores an override of a calculated
       parameter. It writes only a warning to `run.log`: "It is not possible
-      to override". Stop the run when `run.log` has that text.
+      to override". Since BobSim `fa62abc` (#153), BobSim's runner stops the
+      run for that and for an unknown name. Code that starts the model itself
+      must do this check.
 10. **Let BobSim validate its own schema.** Do not copy BobSim's key lists
     or table shapes into lhre checks or tests. Check only what lhre reads.
     For a BobSim-owned block, call BobSim's public validator, for example
-    `common.damper_curves.resolve_damper_curve`. A test fixture for such a
+    `bobsim.vehicle.damper_curves.resolve_damper_curve`. A test fixture for such a
     block comes from `simulation/bobsim/vehicle.yml`, not a copy.
 11. **Record what you used.** `make study` writes the BobSim SHA to
-    `provenance.json`. Show it in the README Provenance section. List the
-    private names from rule 3 next to it. If the pin changes, run the
-    study again before you use its result.
+    `provenance.json`, and the record shows it. List the private names from
+    rule 3 in the README. The result is true for that SHA only
+    ([Versions](../../studies.md#versions)).
 
 ## Method
 
@@ -98,8 +95,7 @@ BobSim only through imports and `make` targets.
    workaround in the study only.
 5. Run the study with `make study S=<name>`. Change one input and check
    that the output changes (rule 9).
-6. Write the README: the private imports, the defects and workarounds, and
-   the provenance.
+6. Write the README: the private imports, the defects and the workarounds.
 7. After `make bump-bobsim REF=<ref>`, check that each private name still
    exists. For example:
 
@@ -124,6 +120,6 @@ Run these from the repo root.
 - The diff has no code copied from `simulation/bobsim/`.
 - No code assigns to a name in a BobSim module, for example with
   `setattr` or `module.name = value`.
-- The README Provenance section shows the BobSim SHA.
+- The record shows the BobSim SHA.
 - A changed input changed the output.
 - `make test` passes.

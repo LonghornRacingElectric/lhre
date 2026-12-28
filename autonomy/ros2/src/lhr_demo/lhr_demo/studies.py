@@ -32,6 +32,11 @@ CONDITIONS = {
 }
 
 
+def speed_limits(v_max):
+    """Return the speed arguments. pure_pursuit refuses v_min above v_max (#562)."""
+    return {'v_max': v_max, 'v_min': min(2.0, v_max)}  # 2.0 is the launch default
+
+
 class StudyProbe(Node):
     """Measure motion, progress and unlabeled detections without feeding truth back."""
 
@@ -165,7 +170,9 @@ def run_case(case, output, sim_seconds, wall_timeout):
     """Launch one case and always stop its entire process group."""
     output.mkdir(parents=True, exist_ok=True)
     args = ['ros2', 'launch', 'lhr_demo', 'mvs_demo.launch.py',
-            'perception:=lidar', 'enable_metrics:=false', 'vehicle_mesh:=false']
+            'perception:=lidar', 'enable_metrics:=false', 'vehicle_mesh:=false',
+            # The probe ends the run on truth, not the mission on its estimate.
+            'keep_lapping:=true']
     args += [f'{key}:={value}' for key, value in case.items()]
     started = time.monotonic()
     probe = StudyProbe()
@@ -211,8 +218,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--seeds', type=int, nargs='+', default=[1, 7])
     parser.add_argument('--speeds', type=float, nargs='+', default=[4.])
-    parser.add_argument('--plants', nargs='+', choices=['kinematic', 'bobsim', 'fmu'],
-                        default=['kinematic', 'bobsim'])
+    parser.add_argument('--plants', nargs='+', choices=['kinematic', 'fmu'],
+                        default=['kinematic'])
     parser.add_argument('--conditions', nargs='+', choices=list(CONDITIONS),
                         default=['clean', 'motion', 'clutter'])
     parser.add_argument('--sim-seconds', type=float, default=90.)
@@ -249,7 +256,7 @@ def main():
                 for plant in args.plants:
                     for condition in args.conditions:
                         name = f'seed{seed}-speed{speed:g}-{plant}-{condition}'
-                        case = {'seed': seed, 'v_max': speed, 'plant': plant,
+                        case = {'seed': seed, **speed_limits(speed), 'plant': plant,
                                 **CONDITIONS[condition]}
                         result = run_case(case, args.output / name,
                                           args.sim_seconds, args.wall_timeout)

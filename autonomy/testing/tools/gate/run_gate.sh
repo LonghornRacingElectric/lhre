@@ -10,16 +10,19 @@
 # BASELINE=1 adds one truth-stack run per seed (perception:=sim
 # estimator:=truth) for comparison only, and names its own arguments. A run
 # ends SETTLE_S sim seconds after the mission reaches FINISHED or EMERGENCY,
-# or after metrics ends the run without a lap (an invalid lap leaves the
-# mission DRIVING), or at RUN_S sim seconds. So a slow machine runs the same
-# campaign, only longer. Wall time only catches a hung sim: /clock stopped
-# for HANG_S (#227). score_gate.py then writes $OUT/results.csv and
-# $OUT/summary.md.
+# or after metrics ends the run without a lap (the mission does not know of an
+# invalid lap), or at RUN_S sim seconds. So a slow machine runs the same
+# campaign, only longer. The mission finds the end of its own lap, as on the
+# car, and metrics only judges it (#607). Wall time only catches a hung sim:
+# /clock stopped for HANG_S (#227). score_gate.py then writes
+# $OUT/results.csv and $OUT/summary.md.
 #
 #   ../testing/tools/gate/run_gate.sh
 #   SEEDS=1 REPEATS=1 ACCEL_REPEATS=1 SKIDPAD_REPEATS=1 ../testing/tools/gate/run_gate.sh
 #   EXTRA="safety_lidar_timeout_s:=1.5" ...   # CPU-rendered machines (see the gate README)
+#   PHONE_REPEATS=0 ...                      # without the run that the phone starts
 #   RECORD_TOPICS="/lhr/imu/data /lhr/mission/reset" ...  # more topics in every bag
+# no set -e: one failed run must not end the campaign. The score reports it.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 
@@ -27,6 +30,7 @@ SEEDS=${SEEDS-"1 2 3 4 5"}
 REPEATS=${REPEATS:-3}
 ACCEL_REPEATS=${ACCEL_REPEATS-3}   # empty or 0 skips acceleration
 SKIDPAD_REPEATS=${SKIDPAD_REPEATS-3}  # empty or 0 skips skidpad
+PHONE_REPEATS=${PHONE_REPEATS-1}   # runs of the first seed with the phone's go. Empty or 0 skips them
 BASELINE=${BASELINE:-0}            # 1 adds the truth-stack runs, for comparison
 IMU_SEED=${IMU_SEED:-1}            # first Gazebo draw; each gated run increments it
 if ! [[ $IMU_SEED =~ ^[0-9]+$ ]] || [ "${#IMU_SEED}" -gt 10 ]; then
@@ -86,7 +90,8 @@ fi
 
 TOPICS="/clock /lhr/mission/status /lhr/mission/complete /lhr/metrics/lap_complete
 /lhr/vehicle/odom /lhr/vehicle/odom_truth /lhr/safety/status /lhr/sim/ebs
-/lhr/sensor/cones_detected /lhr/perception/cones_classified /lhr/track/centerline
+/lhr/sensor/cones_detected /lhr/perception/cones_fused /lhr/perception/cones_classified
+/lhr/track/centerline /lhr/track/centerline/cone_map /lhr/mission/hold_brake
 /lhr/sim/fmu_pose_lag /lhr/sim/stuck_tilt /tf /lhr/vehicle/joint_states /lhr/vehicle/scene"
 TOPICS=$(recorded_topics "$TOPICS") || exit 2
 RECORD_QOS=$(record_qos) || exit 2
@@ -108,12 +113,14 @@ cleanup() {
     pkill -KILL -f '[p]arameter_bridge'
     pkill -KILL -f '[-]-params-file /tmp/launch_params'
     sleep 2
+    clean_shm
 }
 
-stop_run() {  # the watcher, then the launch, then the recorder
+stop_run() {  # the watcher, then the launch, then the recorder, then the phone
     [ -n "$WATCH" ] && kill -TERM "$WATCH" 2>/dev/null && wait "$WATCH" 2>/dev/null
     [ -n "$LAUNCH" ] && kill -TERM "$LAUNCH" 2>/dev/null && wait "$LAUNCH" 2>/dev/null
     [ -n "$REC" ] && kill -TERM "$REC" 2>/dev/null && wait "$REC" 2>/dev/null
+    stop_phone
     REC='' LAUNCH='' WATCH=''
 }
 
@@ -152,9 +159,10 @@ one_run() {  # id [launch args...]
         echo "$id was cut short last time, moved aside and rerunning" >&2
     fi
     mkdir -p "$dir"
+    new_phone "$dir/" "$@" || return 1
     local launch_cmd=(ros2 launch lhr_gazebo gazebo_demo.launch.py
         gui:=false output_csv:="$dir/metrics.csv"
-        ${world:+"world:=$world"} $EXTRA "$@")
+        ${world:+"world:=$world"} $EXTRA "$@" "${PHONE_ARGS[@]}")
     ros2 bag record -s mcap -o "$dir/bag" --qos-profile-overrides-path "$RECORD_QOS" \
         --topics $TOPICS > "$dir/record.log" 2>&1 &
     REC=$!
@@ -162,6 +170,7 @@ one_run() {  # id [launch args...]
     # launch is stopped with TERM, which it handles the same way.
     "${launch_cmd[@]}" > "$dir/launch.log" 2>&1 &
     LAUNCH=$!
+    start_phone
     # The watcher ends the run in sim time, once the car has had time to
     # stop on the recording, and writes why to end.txt for the scorer.
     python3 "$HERE/watch_run.py" --cap "$RUN_S" --settle "$SETTLE_S" \
@@ -218,6 +227,16 @@ plan() {  # one line per run: the id, then its launch arguments
             imu_seed=$((imu_seed + 1))
         done
     fi
+    # All other runs start by themselves (auto_go). On the car a person gives
+    # the go, so one lap takes it from the phone and drives with its link
+    # (#619). It is last, so the draws of the other runs stay the same.
+    for s in ${SEEDS%% *}; do
+        for r in $(seq 1 "${PHONE_REPEATS:-0}"); do
+            [ "$imu_seed" -le 4294967295 ] || return 2
+            echo "phone_${TRACK_STYLE}_s${s}_r$r track_style:=$TRACK_STYLE seed:=$s $STACK auto_go:=false phone_estop:=true phone_estop_max_age_ms:=1000 imu_seed:=$imu_seed"
+            imu_seed=$((imu_seed + 1))
+        done
+    done
 }
 
 # Skidpad joins the matrix once its world is in the tree. Until then the pass
@@ -241,8 +260,14 @@ printf '%s\n' "$AUDIT" > "$OUT/course_audits.json"
 # was not cut short, which checked_plan (stack.sh) makes sure of.
 PLAN=$(checked_plan) || exit 2
 printf '%s\n' "$PLAN" | cut -d' ' -f1 > "$OUT/expected.txt"
-cleanup
+first_run=1
 while read -r id args <&3; do
+    reserve_run_domain || exit 2
+    if [ "$first_run" = 1 ]; then
+        cleanup
+        first_run=0
+    fi
     one_run "$id" $args
+    release_run_domain
 done 3<<< "$PLAN"
 python3 "$HERE/score_gate.py" "$OUT"

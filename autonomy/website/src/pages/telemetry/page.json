@@ -1,0 +1,32 @@
+{
+  "title": "Telemetry: from a CAN frame to a measured car",
+  "menu": "Telemetry",
+  "share": {"title": "From a CAN frame to a measured car", "line": "5,502 CAN frames per second from two buses", "col": 450, "size": 56, "lane": 476},
+  "summary": "One CAN specification that generates every decoder, a gateway in the car, a stream and a query cache on the server, and the analysis that turns a drive day into vehicle parameters.",
+  "abstract": "The electronics and telemetry groups of the team built a data system in which one specification defines every signal on the car. It generates the firmware code, the wire format, the database schema and the signal list of the viewer, and a lock file makes each change of the wire format visible in review. The pipeline is built for the 2026-27 car of the team: a gateway computer decodes both CAN buses, keeps a complete local log and sends batches over cellular. Orion, whose buses carry 5,500 frames per second, supplied the measurements. On the server, a replayable stream feeds the storage and a query gateway with prepared columns. This page describes the design, the measured behavior of the cellular link, and what the data gives back: a steering angle recovered from a signal that wrapped twice, a steering curve, a map of the course and the checks on our digital twin.",
+  "results": [
+    ["5,502", "CAN frames per second on the two buses of Orion, with 0 bus errors"],
+    ["0 of 87,500", "packets lost in six video-rate streams from Orion, four of them on the move"],
+    ["46 ms", "median round trip over cellular, 80 ms at the 99th percentile"],
+    ["24.2°", "effective wheel angle at full lock, measured from telemetry and onboard video"],
+    ["0.15 m", "median spread of a cone position between passes"]
+  ],
+  "code": [
+    ["CAN specification", "lib/spec"],
+    ["Code generators", "lib/codegen"],
+    ["Gateway in the car", "apps/BEVO"],
+    ["Stream and query gateway", "apps/telemetry/stack"],
+    ["Viewer", "apps/telemetry/analysis/database/viewer_tool"],
+    ["Steering decoder", "apps/telemetry/analysis/orion_steering"],
+    ["Cellular measurement", "autonomy/testing/2026-12-08-bevo-cellular"]
+  ],
+  "refs": {
+    "protobest": "Protocol Buffers documentation. Proto best practices: never reuse a tag number, reserve deleted tags. https://protobuf.dev/best-practices/dos-donts/",
+    "presence": "Protocol Buffers documentation. Field presence. https://protobuf.dev/programming-guides/field_presence/",
+    "bufferbloat": "J. Gettys and K. Nichols. Bufferbloat: dark buffers in the Internet. Communications of the ACM 55(1), 57-65, 2012. https://doi.org/10.1145/2063176.2063196",
+    "kafka": "Apache Kafka documentation. Design: ordered partitions, consumer position and message delivery semantics. https://kafka.apache.org/43/design/design/",
+    "arrow": "Apache Arrow. Arrow columnar format. https://arrow.apache.org/docs/format/Columnar.html",
+    "tinylfu": "G. Einziger, R. Friedman and B. Manes. TinyLFU: a highly efficient cache admission policy. ACM Transactions on Storage 13(4), 2017. https://doi.org/10.1145/3149371",
+    "viterbi": "G. D. Forney. The Viterbi algorithm. Proceedings of the IEEE 61(3), 268-278, 1973. https://doi.org/10.1109/PROC.1973.9030"
+  }
+}
