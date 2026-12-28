@@ -332,7 +332,8 @@ TEST_F(ControlLoopTest, TorqueCutClearsTheAccelerationLimiterTrim) {
 }
 
 // The dash and the pit read energy and charge from these two frames. The
-// car plays a steady 100 A from 500 V, which is 50 kW.
+// car plays a steady 100 A from 500 V, which is 50 kW, and then brakes at a
+// lower bus voltage.
 TEST_F(ControlLoopTest, EnergyOnTheBusIsBusVoltageTimesCurrentOverTime) {
   b_.Energize();
   b_.dc_bus_voltage = 500.0f;
@@ -346,13 +347,14 @@ TEST_F(ControlLoopTest, EnergyOnTheBusIsBusVoltageTimesCurrentOverTime) {
   EXPECT_NEAR(after.net_energy() - before.net_energy(), 100.0f, 2.0f);
   EXPECT_EQ(after.regen_energy_raw, 0u);
 
-  b_.dc_bus_current = -50.0f;  // regen: 25 kW back for 3.6 s is 25 Wh
+  b_.dc_bus_voltage = 400.0f;
+  b_.dc_bus_current = -50.0f;  // regen: 20 kW back for 3.6 s is 20 Wh
   b_.Run(*app_, 200);
   ASSERT_TRUE(b_.LastFrame(b_.car, &before));
   b_.Run(*app_, 3600);
   ASSERT_TRUE(b_.LastFrame(b_.car, &after));
-  EXPECT_NEAR(before.net_energy() - after.net_energy(), 25.0f, 1.0f);
-  EXPECT_NEAR(after.regen_energy() - before.regen_energy(), 25.0f, 1.0f);
+  EXPECT_NEAR(before.net_energy() - after.net_energy(), 20.0f, 1.0f);
+  EXPECT_NEAR(after.regen_energy() - before.regen_energy(), 20.0f, 1.0f);
 }
 
 TEST_F(ControlLoopTest, ChargeOnTheBusFollowsTheLowestCellOfARestingPack) {

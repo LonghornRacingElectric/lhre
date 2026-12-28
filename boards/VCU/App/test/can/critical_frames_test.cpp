@@ -72,6 +72,12 @@ TEST(CriticalFrames, PedalFramesKeepTheTwoSensorsApart) {
   EXPECT_NEAR(volts.apps2_travel(), 0.42f, 1e-3f);
   EXPECT_NEAR(vcu::AccelPedalFrame(s).accelerator_pedal_travel(), 0.53f, 1e-3f);
 
+  // The accessors above scale both ways, so a wrong scale cancels out. The
+  // bus carries travel in steps of 0.0001.
+  const lhal::CanFrame frame = volts.ToFrame();
+  EXPECT_NEAR(frame.data[4] | frame.data[5] << 8, 3100, 1);
+  EXPECT_NEAR(frame.data[6] | frame.data[7] << 8, 4200, 1);
+
   s.analog.apps1.source_v = s.analog.apps2.source_v = 9.0f;
   s.pedals.pedal_travel = 9.0f;
   EXPECT_NEAR(vcu::AppsVoltagesFrame(s).apps1_voltage(), vcu::kU16Volts, 1e-3f);
@@ -231,12 +237,12 @@ TEST(CriticalFrames, DriveStateKeepsItsFlagsApart) {
   s.linelock_request = true;
   ds = vcu::DriveStateFrame(s);
   EXPECT_TRUE(ds.line_lock_request);
-  EXPECT_FALSE(ds.line_lock_enabled);
+  EXPECT_FALSE(ds.line_lock_enabled || ds.ready_to_drive_buzzer);
   s.linelock_request = false;
   s.inputs.linelock_out = true;
   ds = vcu::DriveStateFrame(s);
   EXPECT_TRUE(ds.line_lock_enabled);
-  EXPECT_FALSE(ds.line_lock_request);
+  EXPECT_FALSE(ds.line_lock_request || ds.ready_to_drive_buzzer);
 
   s.battery.soe_pct = 140.0f;
   EXPECT_NEAR(vcu::DriveStateFrame(s).state_of_charge_estimate(), 100.0f, 0.1f);
@@ -307,9 +313,9 @@ TEST(CriticalFrames, TorquePathReportsEachStage) {
 
 TEST(CriticalFrames, FaultClearWritesZeroToTheClearAddress) {
   vcu::InverterParams p;
-  p.fault_clear_address = 20;
+  p.fault_clear_address = 33;  // not the default
   const auto clear = vcu::FaultClearFrame(p);
-  EXPECT_EQ(clear.parameter_address, 20);
+  EXPECT_EQ(clear.parameter_address, 33);
   EXPECT_TRUE(clear.r_w);  // write
   EXPECT_EQ(clear.data_to_be_written, 0);
 }
