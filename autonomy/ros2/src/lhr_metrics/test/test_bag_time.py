@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace as NS
 
-from lhr_metrics.bag_time import clock_map, header_stamp, on_sim_time
+from lhr_metrics.bag_time import clock_map, clock_pause, header_stamp, on_sim_time
 import pytest
 
 WALL0 = 1796025000.0
@@ -52,6 +52,35 @@ def test_the_timeline_never_runs_backwards():
     assert times == sorted(times)
     assert to_sim(WALL0 + 1.) == pytest.approx(1.15)
     assert to_sim(WALL0 + 1.5) == pytest.approx(1.15)
+
+
+def _status(*samples):
+    return [(WALL0 + wall, NS(data=state)) for wall, state in samples]
+
+
+@pytest.mark.parametrize(('clock', 'pause'), [
+    # The simulation runs at 0.1x, so 0.5 s of real time are 0.05 s of sim time.
+    ([(0., 1.), (.5, 1.05), (1., 1.1), (1.25, 1.125)], .5),
+    ([(0., 1.), (.5, 1.05), (2.5, 1.05), (2.75, 1.075)], 2.),
+    # The start of the simulation is slow, and no result depends on it.
+    ([(-9., 0.), (0., 1.), (.5, 1.05)], .5),
+    # A pause that starts before the go and ends after it is a pause of the drive.
+    ([(-3., 1.), (.25, 1.)], 3.25),
+    # The recorder can write its messages in another order.
+    ([(1., 1.1), (0., 1.), (.5, 1.05)], .5),
+    ([(-2., 1.), (-1., 1.1)], None),
+    ([], None),
+])
+def test_the_longest_pause_of_the_clock_is_real_time_from_the_go_on(clock, pause):
+    topics = {'/clock': _clock(*clock),
+              '/lhr/mission/status': _status((-5., 'READY'), (0., 'DRIVING'), (1., 'DRIVING'))}
+    assert clock_pause(topics) == (None if pause is None else pytest.approx(pause))
+
+
+def test_a_car_that_never_drives_has_no_pause_to_score():
+    clock = _clock((0., 1.), (9., 1.1))
+    assert clock_pause({'/clock': clock, '/lhr/mission/status': _status((0., 'READY'))}) is None
+    assert clock_pause({'/clock': clock}) is None
 
 
 @pytest.mark.parametrize(('msg', 'expected'), [

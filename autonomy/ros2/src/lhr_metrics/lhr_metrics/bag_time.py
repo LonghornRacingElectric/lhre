@@ -18,6 +18,10 @@ import bisect
 # that stamps wall time), so the message is placed by /clock instead.
 STAMP_SLACK_S = 1.0
 
+# In 519 gate and fault runs, the longest normal pause of /clock was 0.17 s. A slower
+# computer had one of 0.34 s. The port lock fault of Fast DDS (#715) stopped it for 2 s.
+MAX_CLOCK_PAUSE_S = 1.0
+
 
 def _clock_samples(clock):
     """Return /clock as parallel wall and sim lists, both strictly ordered."""
@@ -52,6 +56,21 @@ def _interpolate(wall, sim):
         share = (t - wall[i - 1]) / (wall[i] - wall[i - 1])
         return sim[i - 1] + share * (sim[i] - sim[i - 1])
     return convert
+
+
+def clock_pause(topics):
+    """
+    Return the longest real time in s between two /clock messages from DRIVING on, or None.
+
+    The topics have receive times, as read from the bag. None means that the bag has no
+    /clock after DRIVING. A pause does not show in any sim time, but on the car it is real.
+    """
+    go = min((t for t, msg in topics.get('/lhr/mission/status', []) if msg.data == 'DRIVING'),
+             default=None)
+    if go is None:
+        return None
+    received = sorted(t for t, _ in topics.get('/clock', []))
+    return max((b - a for a, b in zip(received, received[1:]) if b > go), default=None)
 
 
 def header_stamp(msg):
