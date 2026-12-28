@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Explore 19 Orion runs at COTA Lot E with onboard footage, GPS and synchronized telemetry."
+    />
+    <title>Orion • COTA Lot E</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="index-data.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg width="38" height="26" viewBox="0 0 38 26" fill="currentColor">
+          <path d="M10 2H18L7 24H0ZM21 2H29L18 24H10ZM32 2H38L27 24H21Z" /></svg
+        >ORION
+      </div>
+      <div class="title">COTA <span>Lot E</span></div>
+      <span class="date">08 DEC 2026 <i>/</i> AUSTIN, TX</span>
+      <div class="push"></div>
+      <button id="copy" title="Copy a link to this moment">Copy link</button
+      ><button id="help">Session notes</button
+      ><a href="data/orion.csv.gz" download id="day">Day CSV</a>
+    </header>
+    <div id="layout">
+      <aside>
+        <nav>
+          <button id="runs" class="on">Runs <span>19</span></button
+          ><button id="logs">Logger <span>34</span></button>
+        </nav>
+        <select id="filter" aria-label="Driver"></select>
+        <section id="list"></section>
+      </aside>
+      <main>
+        <div class="bar">
+          <h1 id="heading"></h1>
+          <span id="desc"></span>
+          <div class="push"></div>
+          <button id="detail"></button><a id="csv" download>Run CSV</a>
+        </div>
+        <div id="stage">
+          <div id="player">
+            <video id="video" playsinline muted preload="metadata"></video
+            ><canvas id="bigmap"></canvas>
+            <div class="top">
+              <span id="source"></span><span id="clock"></span>
+            </div>
+            <div id="notice"></div>
+            <div id="hud">
+              <div class="velocity">
+                <strong id="speed">—</strong> <small>km/h</small>
+              </div>
+              <div class="meters">
+                <div>ACCEL <b id="gas"></b></div>
+                <div class="track"><div id="gasBar"></div></div>
+                <div>BRAKE <b id="brake"></b></div>
+                <div class="track"><div id="brakeBar"></div></div>
+              </div>
+              <div class="wheel">
+                <svg
+                  viewBox="0 0 60 60"
+                  id="steer"
+                  fill="none"
+                  stroke="white"
+                  stroke-width="4"
+                >
+                  <circle cx="30" cy="30" r="26" />
+                  <path d="M5 27L30 34L55 27M30 34V56" />
+                  <path
+                    stroke="#ff7533"
+                    stroke-width="6"
+                    d="M24 5Q30 3 36 5"
+                  /></svg
+                ><b id="angle"></b>
+              </div>
+            </div>
+            <button id="expand" title="Fullscreen (F)" aria-label="Fullscreen">
+              ⛶
+            </button>
+          </div>
+          <section class="side">
+            <div class="caption">GPS TRACE <b id="accuracy"></b></div>
+            <div id="mapbox"><canvas id="map"></canvas></div>
+            <div class="stats">
+              <div><small>Peak speed</small><strong id="peak"></strong></div>
+              <div><small>Motor</small><strong id="rpm"></strong></div>
+              <div><small>Torque</small><strong id="torque"></strong></div>
+              <div><small>DC power</small><strong id="power"></strong></div>
+            </div>
+          </section>
+        </div>
+        <div class="transport">
+          <button id="prev" title="Previous run" aria-label="Previous run">
+            ❮</button
+          ><button id="play" aria-label="Play" title="Play or pause (Space)">
+            ▶</button
+          ><button id="next" title="Next run" aria-label="Next run">❯</button>
+          <div class="readout"><b id="time"></b> <span id="length"></span></div>
+          <input
+            id="scrub"
+            type="range"
+            min="0"
+            step=".001"
+            value="0"
+            aria-label="Seek"
+          />
+          <select id="rate" aria-label="Playback speed">
+            <option value=".25">¼×</option>
+            <option value=".5">½×</option>
+            <option value="1" selected>1×</option>
+            <option value="1.5">1.5×</option>
+            <option value="2">2×</option>
+          </select>
+          <button id="sound">Audio off</button
+          ><button class="on" id="overlay">HUD</button>
+        </div>
+        <div id="analysis">
+          <div class="toolbar">
+            <div id="presets">
+              <button class="on">Inputs</button><button>Powertrain</button
+              ><button>Thermal</button>
+            </div>
+            <span class="hint">Click a trace to seek</span>
+            <div class="push"></div>
+            <button id="events"></button><button id="zoom">Zoom</button>
+          </div>
+          <div id="scope">
+            <div id="labels"></div>
+            <div id="plots">
+              <canvas id="traces"></canvas>
+              <div id="cursor"></div>
+              <div id="hover"></div>
+            </div>
+          </div>
+        </div>
+        <div class="footer">
+          <span id="foot"></span
+          ><span
+            >SPACE &nbsp; Play &nbsp; · &nbsp; ← → &nbsp; 5 s &nbsp; · &nbsp; ,
+            . &nbsp; Frame</span
+          >
+        </div>
+      </main>
+    </div>
+    <dialog id="modal">
+      <button id="close" aria-label="Close">×</button>
+      <article id="info"></article>
+    </dialog>
+    <script src="app.js"></script>
+  </body>
+</html>
