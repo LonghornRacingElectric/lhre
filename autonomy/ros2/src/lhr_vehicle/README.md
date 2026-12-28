@@ -419,13 +419,17 @@ Measured on 2026-12-28 with nine processes that send to one process:
 | --- | --- | --- |
 | `SIGKILL` of the process that receives: kills that blocked the others | 44 of 140 | 1 of 140 |
 | Longest total time that a sender was blocked in the 20 s after a kill | 16.5 s | 1.9 s |
+| The same kills on the Orin, with eight tests at the same time | 54 of 200 | 10 of 200 |
+| Longest total time on the Orin | 10.4 s | 2.1 s |
 | `SIGSTOP` of 3 s: process stayed deaf | 27 of 200 | 0 of 200 |
 | `SIGSTOP` of 1 s: process stayed deaf | 11 of 200 | 0 of 200 |
 
 What to know:
 
-- **One wait of 2 s can stay.** It occurs when the process dies while it has the lock. Then nobody
-  can know that the lock is free.
+- **One wait of 1 s to 2 s can stay, at the moment of the crash.** Each port also has a lock inside,
+  which the process takes for each message. When the process dies while it has that lock, the others
+  wait for it one time. The library cannot repair this. It occurs more on a computer under high
+  load.
 - **The [DDS profile](#dds-profile) makes the fault more frequent.** With the default settings of
   Fast DDS, 3 of 140 kills blocked the others. The profile is still better, because of the other
   results in its table.
