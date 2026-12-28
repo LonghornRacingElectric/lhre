@@ -130,7 +130,7 @@ def test_a_stop_on_an_unknown_course_does_not_pass(tmp_path, monkeypatch):
     assert 'no course to score the stop on' in summary
 
 
-@pytest.mark.parametrize(('pause', 'failures'), [(.17, []), (1.5, ['health'])])
+@pytest.mark.parametrize(('pause', 'failures'), [(.17, []), (1., ['health']), (1.5, ['health'])])
 def test_a_run_fails_when_the_clock_of_the_simulation_stops(
         tmp_path, monkeypatch, pause, failures):
     """Every time of the run is in sim time, so no other check shows the pause (#715)."""
@@ -142,7 +142,7 @@ def test_a_run_fails_when_the_clock_of_the_simulation_stops(
         for t in times if not 2. < t < 2.+pause]
     row, summary = scored(tmp_path, monkeypatch, topics)
     assert (row['clock_pause_s'], failed(row)) == (f'{pause:.3f}', failures)
-    assert ('sim clock paused for 1.500 s' in summary) is bool(failures)
+    assert (f'sim clock paused for {pause:.3f} s' in summary) is bool(failures)
 
 
 def speeds(*parts):

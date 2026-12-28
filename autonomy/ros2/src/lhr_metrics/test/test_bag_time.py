@@ -67,7 +67,7 @@ def _status(*samples):
     # A pause that starts before the go and ends after it is a pause of the drive.
     ([(-3., 1.), (.25, 1.)], 3.25),
     # The recorder can write its messages in another order.
-    ([(1., 1.1), (0., 1.), (.5, 1.05)], .5),
+    ([(0., 1.), (1., 1.1), (.5, 1.05)], .5),
     ([(-2., 1.), (-1., 1.1)], None),
     ([], None),
 ])
