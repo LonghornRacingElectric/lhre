@@ -22,6 +22,7 @@
   <exec_depend>lhr_state_estimation</exec_depend>
   <exec_depend>lhr_teleop</exec_depend>
   <exec_depend>lhr_track_builder</exec_depend>
+  <exec_depend>lhr_vehicle</exec_depend>
 
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
@@ -39,7 +40,6 @@
   <test_depend>lhr_sensor_sim</test_depend>
   <test_depend>lhr_sim_kinematic</test_depend>
   <test_depend>lhr_trackgen</test_depend>
-  <test_depend>lhr_vehicle</test_depend>
   <test_depend>nav_msgs</test_depend>
   <test_depend>sensor_msgs</test_depend>
   <test_depend>visualization_msgs</test_depend>
