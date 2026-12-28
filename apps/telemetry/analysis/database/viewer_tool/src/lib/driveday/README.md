@@ -221,4 +221,6 @@ The **GG** panel plots longitudinal against lateral G at the car's centre of gra
 
 The panel falls back to GPS only when a run has no inertial data. Reload the drive day **From database** to bring IMU channels in (older exported JSON does not carry them). The route takes `?hz=` (1-100, default 10); use 50 or more for useful angular acceleration.
 
+The moving point, speed plot, and speed statistics use the viewer's speed unit (mph or km/h). This applies to both acceleration sources and to comparison data.
+
 **Limitations.** The CG and sensor positions are estimates and labelled so. The brief says the sensor is near the rear-left wheel while Y = +0.10 is given, so check it. Corner-gyro mounts are assumed identity. Tilt is estimated, not measured. Compare is lap against lap within one loaded run.

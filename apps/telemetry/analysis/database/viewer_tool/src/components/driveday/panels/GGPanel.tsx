@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { MPH } from "@/lib/driveday/format";
 import { interp } from "@/lib/driveday/math";
 import { lsGet, lsSet, runLabel, runStore } from "@/lib/driveday/storage";
 import { palette, setupCanvas } from "@/lib/driveday/draw/palette";
@@ -125,7 +126,7 @@ export function GGPanel() {
   const vmax = useMemo(() => {
     let m = 1;
     for (const l of [...laps, ...(lapB ? [lapB] : [])]) for (const q of l.pts) if (q[2] > m) m = q[2];
-    return cvS(p.units, m);
+    return cvS(p.units, m * MPH);
   }, [laps, lapB, p.units]);
 
   /* ---- canvases ---- */
@@ -172,7 +173,7 @@ export function GGPanel() {
     const live = cur.res.valid[k] && cur.res.valid[k2]
       ? { gx: cur.res.gx[k] + (cur.res.gx[k2] - cur.res.gx[k]) * f, gy: cur.res.gy[k] + (cur.res.gy[k2] - cur.res.gy[k]) * f, speed: cur.res.speed[k] } : null;
     if (cur.trace === "live") drawTrail(g, w, h, cur.scene, viewRef.current, cur.res.gx, cur.res.gy, cur.res.valid, range[0], k, A_COLOR, A_TRACE, live ? [live.gx, live.gy] : null);
-    if (live) drawPlayhead(g, w, h, pal, cur.scene, viewRef.current, live, `${cvS(cur.units, live.speed).toFixed(0)} ${sU(cur.units)}`);
+    if (live) drawPlayhead(g, w, h, pal, cur.scene, viewRef.current, live, `${cvS(cur.units, live.speed * MPH).toFixed(0)} ${sU(cur.units)}`);
     // the comparison lap, at the same distance round the track
     if (cur.lapB && cur.resB && (!cur.syncB || u <= cur.lapB.ch.u[cur.lapB.ch.u.length - 1])) {
       // same distance round the track when the route matches, otherwise the same time into the lap
@@ -195,7 +196,7 @@ export function GGPanel() {
     const { g, w, h } = s;
     const cur = st.current, pal = palette();
     const { L, u } = playing();
-    const conv = (l: Lap) => Array.from(l.pts, (q) => cvS(cur.units, q[2]));
+    const conv = (l: Lap) => Array.from(l.pts, (q) => cvS(cur.units, q[2] * MPH));
     const series = [{ u: L.ch.u, v: conv(L), color: A_COLOR, label: L.name }];
     if (cur.lapB) series.push({ u: cur.lapB.ch.u, v: conv(cur.lapB), color: B_COLOR, dashed: true, label: cur.labelB } as typeof series[number]);
     drawSpeedPlot(g, w, h, pal, series, u, p.RL, cur.vmax, sU(cur.units));
@@ -254,7 +255,7 @@ export function GGPanel() {
     return d.length ? 1000 / d[d.length >> 1] : null;
   }, [res]);
   const hasGyro = source === "imu" && !!input?.gyro;
-  const speedFmt = (v: number | null) => (v == null ? "—" : cvS(p.units, v).toFixed(1) + " " + sU(p.units));
+  const speedFmt = (v: number | null) => (v == null ? "—" : cvS(p.units, v * MPH).toFixed(1) + " " + sU(p.units));
 
   if (!laps.length) return <p className="empty">This run has no timed laps.</p>;
   if (!res) return <p className="empty">This run has no usable GPS track, so a GG diagram cannot be built from it.</p>;
