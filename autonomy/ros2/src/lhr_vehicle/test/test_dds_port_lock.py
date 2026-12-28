@@ -4,6 +4,7 @@ import ctypes
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 
@@ -13,6 +14,8 @@ from lhr_vehicle import dds
 import pytest
 
 LIBRARY = Path(get_package_prefix('lhr_vehicle')) / 'lib' / 'liblhr_dds_port_lock.so'
+# CMakeLists.txt builds it from lock_hook.cpp.
+LOCK_HOOK = os.environ.get('LHR_LOCK_HOOK')
 SHM = Path('/dev/shm')
 
 # It prints the ports that it reads, and ends when the test closes its input.
@@ -38,6 +41,85 @@ for name in sys.argv[1:]:
     assert library.sem_unlink(b'/' + name.encode()) == 0
     if os.path.exists(f'/dev/shm/sem.{name}'):
         print(name)
+"""
+# It prints a line when it can get a message, and dies at the first one. Fast DDS calls the
+# function in the thread that reads the port, before it is done with the message.
+READER = """
+import ctypes, os, signal, sys, time
+import rclpy
+from std_msgs.msg import Empty
+die = {'message': lambda *_: os.kill(os.getpid(), signal.SIGKILL),
+       'lock': lambda *_: ctypes.CDLL(None).die_with_lock()}[sys.argv[1]]
+die = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_size_t)(die)
+rclpy.init()
+node = rclpy.create_node('reader')
+subscription = node.create_subscription(Empty, 'topic', print, 1)
+assert ctypes.CDLL('librcl.so').rcl_subscription_set_on_new_message_callback(
+    ctypes.c_void_p(subscription.handle.pointer), die, None) == 0
+while not subscription.get_publisher_count():
+    time.sleep(0.01)
+print(flush=True)
+signal.pause()
+"""
+# It prints the longest time of publish() after the message that kills the reader. Two threads
+# send, because the first one that finds a dead owner must not keep the lock.
+SENDER = """
+import concurrent.futures, ctypes, sys, time
+import rclpy
+from std_msgs.msg import Empty
+rclpy.init()
+node = rclpy.create_node('sender')
+publisher = node.create_publisher(Empty, 'topic', 1)
+sys.stdin.readline()
+while not publisher.get_subscription_count():
+    time.sleep(0.01)
+publisher.publish(Empty())
+if sys.argv[1] == 'message':
+    # Before each message, Fast DDS forgets the ports that are broken. This message gets past
+    # that check, and then the port breaks, because the reader died.
+    ctypes.CDLL(None).wait_before_lock()
+    publisher.publish(Empty())
+
+
+def send(_):
+    start = time.monotonic()
+    publisher.publish(Empty())
+    seconds = time.monotonic() - start
+    time.sleep(0.01)
+    return seconds
+
+
+with concurrent.futures.ThreadPoolExecutor(2) as pool:
+    print(max(pool.map(send, range(200))))
+"""
+# It prints the type of a lock for one process, then of a lock for more than one.
+KINDS = """
+import ctypes
+library = ctypes.CDLL(None)
+for shared in range(2):
+    attributes, kind, robust = ctypes.create_string_buffer(64), ctypes.c_int(), ctypes.c_int()
+    library.pthread_mutexattr_init(attributes)
+    assert library.pthread_mutexattr_setpshared(attributes, shared) == 0
+    library.pthread_mutexattr_gettype(attributes, ctypes.byref(kind))
+    library.pthread_mutexattr_getrobust(attributes, ctypes.byref(robust))
+    print(kind.value, robust.value)
+"""
+# A process takes a lock and dies. This one then tries two times to take it.
+DEAD_OWNER = """
+import ctypes, errno, mmap, os, time
+library = ctypes.CDLL(None)
+attributes = ctypes.create_string_buffer(64)
+library.pthread_mutexattr_init(attributes)
+library.pthread_mutexattr_setpshared(attributes, 1)
+memory = mmap.mmap(-1, 4096)
+lock = ctypes.byref(ctypes.c_char.from_buffer(memory))
+library.pthread_mutex_init(lock, attributes)
+end = (ctypes.c_long * 2)(int(time.time()) + 5, 0)
+if not os.fork():
+    os._exit(library.pthread_mutex_timedlock(lock, end))
+assert os.wait()[1] == 0
+for _ in range(2):
+    print(errno.errorcode.get(library.pthread_mutex_timedlock(lock, end)))
 """
 
 
@@ -75,6 +157,38 @@ def run_node(new_domain, library=LIBRARY):
     return {int(port) for port in done.stdout.split()} & set(new_domain)
 
 
+def send_to_a_reader_that_dies(moment, library=LIBRARY):
+    """Return the longest time of publish() in s, or None if a call did not end."""
+    # The hook comes first, so that it sees each lock.
+    env = {**os.environ, 'LD_PRELOAD': f'{LOCK_HOOK}:{library}'}
+    with subprocess.Popen(
+            [sys.executable, '-c', READER, moment], stdout=subprocess.PIPE, env=env) as reader:
+        try:
+            sent = subprocess.run(
+                [sys.executable, '-c', SENDER, moment], stdin=reader.stdout, capture_output=True,
+                text=True, timeout=60 if library else 10, env=env)
+        except subprocess.TimeoutExpired:
+            return None
+        finally:
+            died = reader.poll()
+            reader.kill()
+    assert died == -signal.SIGKILL
+    assert sent.returncode == 0, sent.stderr
+    return float(sent.stdout)
+
+
+@pytest.mark.parametrize('moment', ['message', 'lock'])
+def test_a_reader_that_dies_does_not_block_the_sender(moment, locks):
+    # Each wait of Fast DDS for the lock of a dead process takes 1 s.
+    assert send_to_a_reader_that_dies(moment) < 0.9
+
+
+def test_fast_dds_still_waits_for_a_dead_reader(locks):
+    # If this fails after an update of Fast DDS, see test_fast_dds_still_has_the_fault.
+    assert send_to_a_reader_that_dies('message', library='') is None
+    assert send_to_a_reader_that_dies('lock', library='') >= 0.9
+
+
 def test_the_locks_stay_when_a_node_ends(locks, new_domain):
     ports = run_node(new_domain)
     assert ports
@@ -110,6 +224,18 @@ def test_only_the_locks_of_ports_stay(new_domain):
         for name in names:
             (SHM / f'sem.{name}').unlink(missing_ok=True)
     assert left == [port]
+
+
+@pytest.mark.parametrize('code, lines', [
+    # 0 is a normal lock. PTHREAD_MUTEX_RECURSIVE and PTHREAD_MUTEX_ROBUST are 1.
+    pytest.param(KINDS, ['0 0', '1 1'], id='only the locks of more than one process change'),
+    # Fast DDS must get an error each time. If not, it uses the port of the dead process.
+    pytest.param(DEAD_OWNER, ['EOWNERDEAD', 'ENOTRECOVERABLE'], id='nobody gets a dead lock')])
+def test_the_locks_in_shared_memory(code, lines):
+    printed = subprocess.run(
+        [sys.executable, '-c', code], capture_output=True, text=True, timeout=60,
+        env={**os.environ, 'LD_PRELOAD': str(LIBRARY)}, check=True).stdout
+    assert printed.splitlines() == lines
 
 
 @pytest.mark.parametrize('before, after', [

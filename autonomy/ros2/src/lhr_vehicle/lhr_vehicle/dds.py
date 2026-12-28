@@ -1,4 +1,4 @@
-"""Repair a fault of Fast DDS in the processes of a launch (README.md, "DDS port locks")."""
+"""Repair three faults of Fast DDS in the processes of a launch (README.md, "DDS port locks")."""
 
 import os
 from pathlib import Path
@@ -11,7 +11,7 @@ def keep_port_locks():
     """
     Return the launch action that repairs each process that starts after it.
 
-    Without it, a node that crashes can block the nodes that send to it for 2 s, many times.
+    Without it, a node that crashes can block the nodes that send to it, for 2 s or for good.
     """
     library = Path(get_package_prefix('lhr_vehicle')) / 'lib' / 'liblhr_dds_port_lock.so'
     if not library.is_file():
