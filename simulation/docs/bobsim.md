@@ -292,6 +292,22 @@ it names the folder and says how to recover.
 tag does not change with the pin, so an old image stays in use until you
 build again.
 
+### BobSim `1d9b382` and BobLib `6152838`
+
+This PR moves the pin from the superseded `c3af773` history to BobSim
+main `1d9b382`. BobSim rewrote its main history and now rejects the old
+history in CI. The live pin brings BobLib `6152838`. Do not move BobLib
+separately.
+
+| Commit | Class | Effect |
+| ------ | ----- | ------ |
+| `b61c4ac` | Model input | The demonstration tire targets 1.05 peak friction. The default steady-state sweep keeps 22 settled points and stops at 8 m/s^2. Our car keeps its own tire files. |
+
+`5b9d35e` (#233) fixes the Lite build and runs Lite studies in Docker.
+`5cef878` documents the example tire. `b00ea95` and `1d9b382` reject
+superseded histories and show the migration command. These commits do not
+change our vehicle values.
+
 ### BobSim `c3af773`
 
 This PR moves the pin from `d89184e` to `c3af773` (BobSim main). BobLib

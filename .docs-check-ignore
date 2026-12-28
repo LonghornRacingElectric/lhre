@@ -21,6 +21,10 @@ lhre/build_info.hpp
 vehicle/candidates
 # Old BobSim paths in the migration table of simulation/docs/bobsim.md.
 _3_StandardSim/*
+common/tire_templates
+
+# The autonomy site guide uses this path as a season-name example.
+archive/2026-27
 
 # Known stale. The CAN source moved from drivers/longhorn-lib/ to lib/spec/.
 # Fix the telemetry design docs, then delete this entry.

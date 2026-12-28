@@ -7,7 +7,7 @@ standard library here.
 import hashlib
 
 
-BOBLIB_SHA = '7870671fe919b0bb3cf78dcbe6d8568400e3c713'
+BOBLIB_SHA = '6152838d47bce58acd94093f0e190f0102f82d97'
 OPENMODELICA = 'OpenModelica 1.27.1'  # in BobSim's image, and the name that it writes in the FMU
 
 
