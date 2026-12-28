@@ -73,6 +73,11 @@ can confirm the uplink and mirror the driver's screen:
   + `LapCardRenderer.tsx` (shared with the website editor; that copy is the
   source of truth).
 
+- **`message`** — one driver message, as `{"msg": {…}, "durationS": 6}`. The dash
+  shows it for `durationS` seconds. With 0, a negative number, or a time too long
+  for the clock, it stays until the next message or `{"clear": true}`. Not
+  retained.
+
 ## Payload format
 
 Each payload is a **bare JSON number** — no wrapping object, no quotes. Examples:
