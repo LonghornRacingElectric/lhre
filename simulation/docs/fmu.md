@@ -8,13 +8,13 @@ The output stays in ignored `out/fmu/`.
 ## Source and build
 
 `make fmu-source` clones BobLib into `out/fmu/boblib-source` and checks out
-`7870671fe919b0bb3cf78dcbe6d8568400e3c713`, the reviewed VehicleFMI exporter pin.
+`6152838d47bce58acd94093f0e190f0102f82d97`, the reviewed VehicleFMI exporter pin.
 This step needs GitHub access. It refuses local source changes. The subsequent
 container build has no network, as with the rest of simulation. The build
 refuses a modified BobSim checkout or a different upstream Modelica tree,
 so a future dependency update needs review instead of silently mixing models.
 
-The exporter and BobSim `c3af773` use the same BobLib `7870671` model
+The exporter and BobSim `1d9b382` use the same BobLib `6152838` model
 tree. BobSim's generation plan embeds the TTX25 force–velocity curves from the
 canonical vehicle configuration in the generated record. The wrapper reads
 the rear-axle reference from `pVehicle.chassis.rearAxle.geometry`. The parent binds the selected vehicle's

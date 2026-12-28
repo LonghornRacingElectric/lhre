@@ -44,6 +44,11 @@ const CAN_STALE_TIMEOUT: Duration = Duration::from_secs(3);
 /// of phantom Wh into the lap total.
 const MAX_ENERGY_DT_S: f64 = 0.5;
 
+/// How far (m) the car must go from its last crossing before the next GPS lap
+/// counts. In the logs from 17 and 18 October 2026, the fixes of a parked car
+/// were at most about 13 m from its middle position. A skidpad circle goes 18 m away.
+const GPS_LAP_REARM_M: f64 = 15.0;
+
 /// How often dashd publishes its driver-facing state to `lhre/dash/state` for
 /// the trackside mirror / link-health panel.
 const STATE_PUBLISH_HZ: u64 = 2;
@@ -426,6 +431,9 @@ struct DashState {
     sf_gate: Option<[f64; 4]>,
     /// Previous GPS fix (lat, lon), for segment-crossing detection.
     last_gps: Option<(f64, f64)>,
+    /// Where the car crossed the line for its last GPS lap. None once the car
+    /// has been GPS_LAP_REARM_M away, which lets the next crossing count.
+    lap_crossing: Option<(f64, f64)>,
     /// Monotonic lap count — bumped by a GPS crossing or a trackside lapTrigger.
     /// Emitted to the frontend as mqtt.lapTrigger.
     lap_count: u64,
@@ -483,6 +491,7 @@ impl DashState {
             mqtt: MqttState::new(),
             sf_gate: None,
             last_gps: None,
+            lap_crossing: None,
             lap_count: 0,
             last_offcar_trigger: None,
             lap_energy_wh: 0.0,
@@ -550,12 +559,24 @@ impl DashState {
         self.last_energy_update = Some(now);
 
         // On-car lap detection: close the lap when the path
-        // between consecutive fixes crosses the gate.
+        // between consecutive fixes crosses the gate. The fixes of a car that
+        // stands on the line wander across it, so a crossing counts only after
+        // the car has left the line.
         if let Some(cur) = gps {
+            if self.lap_crossing.is_some_and(|p| distance_m(p, cur) >= GPS_LAP_REARM_M) {
+                self.lap_crossing = None;
+            }
             if let (Some(gate), Some(prev)) = (self.sf_gate, self.last_gps) {
                 if segments_cross(prev, cur, gate) {
-                    self.complete_lap(now, None);
-                    println!("[DASHD] GPS lap crossing -> lap {}", self.lap_count);
+                    if self.lap_crossing.is_none() {
+                        self.complete_lap(now, None);
+                        self.lap_crossing = Some(cur);
+                        println!("[DASHD] GPS lap crossing -> lap {}", self.lap_count);
+                    } else {
+                        // Still at the line: the lap starts when the car leaves,
+                        // so a wait there is not in its time or energy.
+                        self.start_lap(now);
+                    }
                 }
             }
             self.last_gps = Some(cur);
@@ -725,6 +746,11 @@ impl DashState {
             self.lap_energy_wh as f32,
         ));
         self.lap_count = next_count;
+        self.start_lap(now);
+    }
+
+    /// Start the time and the energy of the running lap at zero.
+    fn start_lap(&mut self, now: Instant) {
         self.lap_energy_wh = 0.0;
         self.lap_budget_wh = 0.0;
         self.lap_start = now;
@@ -785,6 +811,15 @@ fn segments_cross(prev: (f64, f64), cur: (f64, f64), gate: [f64; 4]) -> bool {
     let d4 = orient(a, b, d); // gate-2   vs car path
     ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0))
         && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0))
+}
+
+/// Distance in metres between two (lat, lon) fixes on a flat earth, which is
+/// exact enough at the size of a track.
+fn distance_m(a: (f64, f64), b: (f64, f64)) -> f64 {
+    const M_PER_DEG: f64 = 111_195.0;
+    let north = (b.0 - a.0) * M_PER_DEG;
+    let east = (b.1 - a.1) * M_PER_DEG * a.0.to_radians().cos();
+    north.hypot(east)
 }
 
 fn sfgate_path() -> String {
