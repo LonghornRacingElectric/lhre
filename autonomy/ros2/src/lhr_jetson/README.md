@@ -7,7 +7,9 @@ What runs on the Jetson car computer:
   `lhr-car.service`.
 - `jetperf` pins the clocks only while a run or a mission needs them.
 - `car_base.launch.py` keeps other computers out of the car's ROS graph and
-  serves the graph to Foxglove read-only ([the car network](#the-car-network)).
+  serves the graph to Foxglove read-only ([the car network](#the-car-network)). It also loads a
+  repair of Fast DDS into each node, so that a node that crashes does not block the others
+  ([DDS port locks](../lhr_vehicle/README.md#dds-port-locks)).
 - `shm_clean` deletes the files that killed nodes left in `/dev/shm`
   ([after a crash](#after-a-crash)).
 
@@ -368,7 +370,9 @@ commands then gave message gaps of up to 0.7 s. `safety_node` tripped `ODOM_STAL
 4 runs with it, and in 0 of 20 runs without it.
 
 `car.launch.py` includes `car_base.launch.py` before it starts a node, because a node that
-starts earlier stays in domain 0. Do the same in each other launch file for the car.
+starts earlier stays in domain 0 and does not have the
+[port lock library](../lhr_vehicle/README.md#dds-port-locks). Do the same in each other launch
+file for the car.
 
 To send a go or to look at a topic, open a shell on the car computer. Send the go
 when the car has been READY for 5 s, because the
@@ -416,9 +420,9 @@ also leaves the files of dead processes of another user, which it may not delete
 clean, it prints why, and the car starts all the same. The gate and the fault matrix run it
 between two runs.
 
-Do the same two steps when a node did not run for 1 s or more, for example after a debugger
-stopped it. Such a node can [stay deaf](../lhr_vehicle/README.md#dds-profile), and a mission reset
-does not repair it.
+A program that you did not start with the launch file can stay deaf when it did not run for 1 s
+or more, for example after a debugger stopped it
+([DDS port locks](../lhr_vehicle/README.md#dds-port-locks)). Start that program again.
 
 Do not use `fastdds shm clean` while a node starts. In a test, nodes were killed and started
 again and again. In 70 s that tool deleted 81 files of nodes that still ran, and `shm_clean`
@@ -447,6 +451,6 @@ fake car is the kinematic simulator with a simulated LiDAR, IMU and wheels.
 The `jetperf` tests run against fake
 sysfs files and a fake `jetson_clocks`, so they need neither a Jetson nor root.
 `test_car_base.py` checks the domain of a node after `car_base.launch.py` and of
-a shell with `car_env.sh`. It also connects to the bridge as a viewer and reads the
+a shell with `car_env.sh`, and that the node has the port lock library. It also connects to the bridge as a viewer and reads the
 capabilities. `test_shm_clean.py` kills a real node and checks that its files go, also with
 `car_base.launch.py`, and that a node that runs keeps its files and its messages.
