@@ -141,7 +141,8 @@ GATE_1X = {'finished': True, 'emergency': False, 'truth_finish_s': pytest.approx
 
 
 def test_fault_score_at_real_time_is_unchanged():
-    assert fault_row(fault_run(1.)) == FAULT_1X
+    assert fault_row(fault_run(1.)) == {
+        **FAULT_1X, 'clock_pause_s': '0.001', 'clock_ran': 'True'}
 
 
 def test_gate_score_at_real_time_is_unchanged():
@@ -155,7 +156,8 @@ def test_a_clock_stall_at_slow_speed_does_not_move_a_braking_sample_past_the_sto
     row = fault_row(fault_run(.13, stall=True))
     # Mapped by wall seconds it read 0.52 and failed.
     assert (row['max_v_after_stop'], row['within_pdr']) == ('0.17', 'True')
-    assert row == FAULT_1X
+    # The stall is normal for a slow computer, so it does not fail the run either.
+    assert row == {**FAULT_1X, 'clock_pause_s': '0.335', 'clock_ran': 'True'}
 
 
 def test_the_gate_stop_survives_the_same_stall():

@@ -140,6 +140,12 @@ def main():
         print('Not scored (rerun these): '
               + ', '.join(f"{r['id']} ({r['result']})" for r in unscored))
 
+    stopped = [r for r in rows if r.get('clock_ran') == 'False']
+    if stopped:
+        print()
+        print('The simulated clock stopped for 1 s or more, so these runs fail: '
+              + ', '.join(f"{r['id']} ({r['clock_pause_s']} s)" for r in stopped))
+
     # The criteria give no run its own settings, so a campaign that changed
     # any (EXTRA, or a safety timer) is a diagnostic, whatever its rows show.
     diagnostic = sorted({s for r in rows for s in (r.get('overrides') or '').split()})

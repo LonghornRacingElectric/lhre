@@ -309,6 +309,11 @@ SharePoint ([testing/README.md](../../README.md)).
   that scores the run, and such a run cannot pass. `steer_freeze` can pass off
   the course, because nothing can steer that car.
 - `drove_m`: distance covered in `DRIVING` before the fault or trip.
+- `clock_pause_s` and `clock_ran`: the longest real time between two `/clock`
+  messages after the go, and whether it is below 1 s. A longer pause hides the
+  same delay in each latency of the row, so the run fails
+  ([why](../gate/README.md#sim-time-not-wall-time)). The summary lists these
+  runs. Both are empty when the bag has no `/clock`.
 - `overrides`: settings outside the gate stack and launch defaults, which
   the criteria do not allow: the runner's `EXTRA`, then any safety timer
   (every `SafetyConfig` field ending in `_s`) launched at another value,
@@ -316,7 +321,7 @@ SharePoint ([testing/README.md](../../README.md)).
 - `passed`: a completed clean lap or a fault caught by the expected check,
   within both the trip-time and stopping budgets, with a reaction of the
   stack, on the course and with no cone hit, at the tested tier's speed, with
-  no `overrides`. The 8 m/s injected tier must reach at least
+  a clock that ran and no `overrides`. The 8 m/s injected tier must reach at least
   7.5 m/s. Geofence retains its crossing-based speed exception.
 
 The runner exits nonzero when any planned row is missing, duplicated, or
