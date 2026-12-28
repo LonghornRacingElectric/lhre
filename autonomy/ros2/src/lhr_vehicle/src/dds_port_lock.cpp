@@ -17,7 +17,11 @@
 
 namespace
 {
-thread_local bool last_wait_timed_out = false;
+bool & last_wait_timed_out()
+{
+  thread_local bool timed_out = false;
+  return timed_out;
+}
 
 template <typename Function>
 Function * next_function(const char * name)
@@ -26,11 +30,11 @@ Function * next_function(const char * name)
 }
 }  // namespace
 
-extern "C" int sem_timedwait(sem_t * lock, const timespec * until)
+extern "C" int sem_timedwait(sem_t * sem, const timespec * abstime)
 {
   static auto * const wait = next_function<int(sem_t *, const timespec *)>("sem_timedwait");
-  const int result = wait(lock, until);
-  last_wait_timed_out = result != 0 && errno == ETIMEDOUT;
+  const int result = wait(sem, abstime);
+  last_wait_timed_out() = result != 0 && errno == ETIMEDOUT;
   return result;
 }
 
@@ -39,5 +43,5 @@ extern "C" int sem_unlink(const char * name) noexcept
   static auto * const unlink = next_function<int(const char *)>("sem_unlink");
   const std::string_view lock = name;
   const bool port = lock.starts_with("/fastrtps_port") && lock.ends_with("_mutex");
-  return port && !last_wait_timed_out ? 0 : unlink(name);
+  return port && !last_wait_timed_out() ? 0 : unlink(name);
 }
