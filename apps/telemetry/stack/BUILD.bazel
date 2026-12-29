@@ -59,6 +59,7 @@ py_test(
         "logsync/Dockerfile",
         "logsync/app/config.py",
         "logsync/docker-compose.yml",
+        "oauth2_proxy/dash_send.stream-template",
         "oauth2_proxy/docker-compose.yml",
         "oauth2_proxy/nginx.conf.template",
         "//:.env.example",
@@ -96,6 +97,8 @@ py_test(
     size = "medium",
     srcs = ["oauth2_proxy/oauth2_proxy_test.py"],
     data = [
+        "oauth2_proxy/dash_send.js",
+        "oauth2_proxy/dash_send.stream-template",
         "oauth2_proxy/docker-compose.yml",
         "oauth2_proxy/nginx.conf.template",
         "//apps/telemetry/stack/ingest:docker-compose.yml",

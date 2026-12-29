@@ -3438,7 +3438,9 @@ function App() {
           <button className="tool driveFull" onClick={() => setPhoneFull(true)}>Full view</button>
           <span className="freshTag"><span className={`dot ${uplinkMeta.dot}`} /> {uplinkMeta.label}</span>{readingStatus}
           <span className="freshTag"><span className={`dot ${gpsTag.dot}`} /> {gpsTag.label}</span>
-          {isMirror ? (
+          {presence.signedOut ? (
+            <button className="primary" onClick={() => window.location.reload()}>Signed out. Sign in again</button>
+          ) : isMirror ? (
             <>
               <span className="freshTag">Mirror{presence.leaderName ? ` of ${presence.leaderName}` : ""}{presence.leaderAway ? " (away)" : ""}</span>
               {presence.leaderAway ? (
@@ -3648,7 +3650,15 @@ function App() {
         </div>
       ) : null}
 
-      {isMirror ? (
+      {presence.signedOut ? (
+        <div className="syncBanner mirror" role="alert">
+          <Radio size={15} />
+          <span>Your sign-in ended, so this page is read-only and gets no new data.</span>
+          <button className="primary" style={{ whiteSpace: "nowrap" }} onClick={() => window.location.reload()}>
+            <Power size={14} /> Sign in again
+          </button>
+        </div>
+      ) : isMirror ? (
         <div className="syncBanner mirror" role="status">
           <Radio size={15} />
           <span>

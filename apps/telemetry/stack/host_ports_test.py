@@ -85,6 +85,7 @@ class HostPortsTest(unittest.TestCase):
     def test_web_tools_are_reached_only_through_the_sign_in_proxy(self):
         proxy = read(f"{OAUTH2_PROXY}/docker-compose.yml")
         access_check = read(f"{OAUTH2_PROXY}/nginx.conf.template")
+        dash_send = read(f"{OAUTH2_PROXY}/dash_send.stream-template")
         viewer = one_int(r"args: 'start -H 127\.0\.0\.1 -p (\d+)'", f"{VIEWER}/ecosystem.config.js")
         websockets = re.findall(r"listener (\d+)\nprotocol websockets\n.*\nacl_file \S+/(\w+)\.acl", read(f"{INGEST}/mosquitto.conf"))
         self.assertEqual([acl for _, acl in websockets], ["dash_send", "dash_watch"])
@@ -95,11 +96,15 @@ class HostPortsTest(unittest.TestCase):
         self.assertTrue(listen.startswith("127.0.0.1:"))
         (tools,) = re.findall(r"map \$role:\$uri \$tool \{(.*?)\n\}", access_check, re.S)
         send, watch = (port for port, _ in websockets)
+        # Only the filter that ends with the sign-in reaches the port that can send.
+        (filter_listen,) = re.findall(r"listen ([^;]+);", dash_send)
+        self.assertTrue(filter_listen.startswith("127.0.0.1:"))
+        self.assertEqual(re.findall(r"proxy_pass ([^;]+);", dash_send), [f"127.0.0.1:{send}"])
         self.assertEqual(
             [line.split("#")[0].split() for line in tools.strip().splitlines()],
             [
                 ["default", f"127.0.0.1:{viewer};"],
-                ["Admin:/mqtt", f"127.0.0.1:{send};"],
+                ["Admin:/mqtt", f"{filter_listen};"],
                 ["Viewer:/mqtt", f"127.0.0.1:{watch};"],
                 [r"~^\w+:/grafana(/|$)", f"127.0.0.1:{grafana};"],
             ],
@@ -119,8 +124,9 @@ class HostPortsTest(unittest.TestCase):
         ports = {
             one_int(r"--http-address=127\.0\.0\.1:(\d+)", f"{OAUTH2_PROXY}/docker-compose.yml"),
             one_int(r"listen 127\.0\.0\.1:(\d+)", f"{OAUTH2_PROXY}/nginx.conf.template"),
+            one_int(r"listen 127\.0\.0\.1:(\d+)", f"{OAUTH2_PROXY}/dash_send.stream-template"),
         }
-        self.assertEqual(len(ports), 2)
+        self.assertEqual(len(ports), 3)
         used = {self.logsync_port, one_int(r"-p (\d+)'", f"{VIEWER}/ecosystem.config.js")}
         for path in COMPOSE_FILES:
             used |= {int(port) for _, port in published_ports(path)}

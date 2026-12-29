@@ -40,6 +40,12 @@ read-only, because its connection to the dash can still be open. Only the
 first heartbeat of a page is different: if it fails, the page gets control, so
 that a person alone is not locked out.
 
+A heartbeat that fails with status 401 is not in this group. It means that the
+person's sign-in ended. Then the page becomes read-only, also if it led, and
+shows a button to sign in again. The page only shows this limit. The
+[sign-in proxy](../../../../../../stack/oauth2_proxy/README.md) enforces it: it
+closes the connection to the dash on the server.
+
 `starter.json`, next to the saved session, holds the person who started it.
 So this still works after a restart of the viewer. The clients themselves are in
 memory only. After a restart, the first client that connects leads.

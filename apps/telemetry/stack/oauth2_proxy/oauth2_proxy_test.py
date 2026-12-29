@@ -2,11 +2,13 @@
 
 This sign-in is the only check in front of the MQTT WebSocket, and the viewer
 and Grafana trust what it sends. So this test uses the images and the settings
-of the Compose files and nginx.conf.template. It replaces only the addresses
+of the Compose files and the nginx files. It replaces only the addresses
 and the time that an answer from GitHub stays good.
 """
 
 import base64
+import hashlib
+import hmac
 import http.client
 import http.cookiejar
 import json
@@ -47,6 +49,8 @@ PEOPLE = {
     "newcomer": [],
     "stranger": None,
 }
+# The session of a person in so many teams needs two cookies.
+MANY_TEAMS = ["telemetry"] + [hashlib.sha256(bytes([number])).hexdigest() for number in range(120)]
 
 
 def free_port():
@@ -130,6 +134,7 @@ def tool(name):
 
     class Tool(Handler):
         requests = []
+        sent = []
         first_event_read = threading.Event()
 
         def do_GET(self):
@@ -139,6 +144,9 @@ def tool(name):
                 self.send_header("Connection", "Upgrade")
                 self.send_header("Upgrade", "websocket")
                 self.end_headers()
+                # Keep what the browser sends, until the connection closes.
+                while data := self.connection.recv(65536):
+                    Tool.sent.append(data)
                 self.close_connection = True
             elif self.path == "/api/stream":
                 self.send_response(200)
@@ -202,6 +210,7 @@ class SignInTest(unittest.TestCase):
             "127.0.0.1:4180": cls.address,
             "https://telemetry.lhre.org": cls.url,
             "127.0.0.1:4181": f"127.0.0.1:{free_port()}",
+            "127.0.0.1:4182": f"127.0.0.1:{free_port()}",
             "127.0.0.1:3001": f"127.0.0.1:{serve(cls.viewer)}",
             "127.0.0.1:8080": f"127.0.0.1:{serve(cls.dash_send)}",
             "127.0.0.1:8081": f"127.0.0.1:{serve(cls.dash_watch)}",
@@ -225,14 +234,15 @@ class SignInTest(unittest.TestCase):
         }
         cls.start({"image": GRAFANA_IMAGE, "environment": environment}, [], [], f"http://127.0.0.1:{grafana_port}/api/health")
 
-        mount = services["access_check"]["volumes"][0]
-        settings = Path(folder.name) / "nginx.conf.template"
-        settings.write_text(local(Path(mount["source"]).read_text()))
-        for file in (folder.name, settings, authority):
+        mounts = [f"--volume={authority}:/etc/ssl/certs/ca-certificates.crt:ro"]
+        for mount in services["access_check"]["volumes"]:
+            settings = Path(folder.name) / Path(mount["source"]).name
+            settings.write_text(local(Path(mount["source"]).read_text()))
+            mounts.append(f"--volume={settings}:{mount['target']}:ro")
+        for file in (folder.name, *Path(folder.name).iterdir()):
             os.chmod(file, 0o755)
-        mounts = [f"--volume={settings}:{mount['target']}:ro", f"--volume={authority}:/etc/ssl/certs/ca-certificates.crt:ro"]
         mounts += [f"--tmpfs={path}" for path in services["access_check"]["tmpfs"]]
-        cls.start(services["access_check"], mounts, [], f"http://{addresses['127.0.0.1:4181']}/")
+        cls.start(services["access_check"], mounts, services["access_check"]["command"], f"http://{addresses['127.0.0.1:4181']}/")
 
         github = f"http://127.0.0.1:{serve(GitHub)}"
         flags = [local(flag) for flag in services["oauth2_proxy"]["command"]]
@@ -296,18 +306,39 @@ class SignInTest(unittest.TestCase):
         (org,) = json.loads(self.get("/grafana/api/user/orgs", browser)[1])
         return org["role"]
 
+    def cookies(self, browser):
+        return next(h.cookiejar for h in browser.handlers if isinstance(h, urllib.request.HTTPCookieProcessor))
+
+    def signed_in_ago(self, browser, seconds):
+        """Change the time of the sign-in, and sign the cookie again like oauth2-proxy does."""
+        (cookie,) = (cookie for cookie in self.cookies(browser) if cookie.name == "_oauth2_proxy")
+        session, _, _ = cookie.value.split("|")
+        at = str(int(time.time() - seconds))
+        signature = hmac.new(SECRETS["OAUTH2_PROXY_COOKIE_SECRET"].encode(), (cookie.name + session + at).encode(), hashlib.sha256)
+        cookie.value = f"{session}|{at}|{base64.urlsafe_b64encode(signature.digest()).decode()}"
+
     def upgrade(self, path, browser=None, page=None):
-        """Open a WebSocket like a script of a page. An empty page is a client that is not a browser."""
-        jar = next((h.cookiejar for h in browser.handlers if isinstance(h, urllib.request.HTTPCookieProcessor)), ()) if browser else ()
+        return self.open_socket(path, browser, page)[0]
+
+    def open_socket(self, path, browser=None, page=None, first_cookie=""):
+        """Open a WebSocket like a script of a page, and return the status and the socket.
+
+        An empty page is a client that is not a browser. The first cookie goes
+        before the cookies of the browser.
+        """
+        jar = self.cookies(browser) if browser else ()
         connection = http.client.HTTPConnection(self.address, timeout=15)
         self.addCleanup(connection.close)
         connection.request("GET", path, headers={
             "Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13",
             "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
-            "Cookie": "; ".join(f"{cookie.name}={cookie.value}" for cookie in jar),
+            "Cookie": first_cookie + "; ".join(f"{cookie.name}={cookie.value}" for cookie in jar),
             **({} if page == "" else {"Origin": page or self.url}),
         })
-        return connection.getresponse().status
+        opened = connection.sock  # getresponse() lets go of it when the answer has no length.
+        response = connection.getresponse()
+        self.addCleanup(response.close)
+        return response.status, opened
 
     def test_nothing_passes_without_sign_in(self):
         tools = (self.viewer, self.dash_send, self.dash_watch)
@@ -398,6 +429,41 @@ class SignInTest(unittest.TestCase):
             (teams,) = sent["x-telemetry-teams"]
             self.assertEqual(sorted(teams.split(",")), sorted(groups))
             self.assertNotIn("x-telemetry-teams", self.received(browser, "/mqtt", forged))
+
+    def test_an_open_page_cannot_send_to_the_dash_after_its_sign_in_ends(self):
+        browser, _ = self.sign_in("lead")
+        self.signed_in_ago(browser, 24 * 3600 - 6)
+        status, page = self.open_socket("/mqtt", browser)
+        self.assertEqual((status, self.get("/api/me", browser)[0]), (101, 200))
+        page.sendall(b"before the end")
+        wait_for(lambda: b"before the end" in self.dash_send.sent, 3)
+        wait_for(lambda: self.get("/api/me", browser)[0] == 401, 10)
+        page.sendall(b"after the end")
+        self.assertEqual(page.recv(100), b"")  # nginx closed the socket.
+        self.assertNotIn(b"after the end", b"".join(self.dash_send.sent))
+        self.assertEqual(self.upgrade("/mqtt", browser), 401)
+
+    def test_a_person_in_many_teams_can_send_to_the_dash(self):
+        # Their session does not fit in one cookie, and the time is at the end of the last one.
+        PEOPLE["busy"] = MANY_TEAMS
+        browser, _ = self.sign_in("busy")
+        self.assertIn("_oauth2_proxy_1", [cookie.name for cookie in self.cookies(browser)])
+        status, page = self.open_socket("/mqtt", browser)
+        self.assertEqual(status, 101)
+        page.sendall(b"from a person in many teams")
+        wait_for(lambda: b"from a person in many teams" in self.dash_send.sent, 3)
+
+    def test_nobody_can_send_to_the_dash_with_a_later_sign_in_time(self):
+        # oauth2-proxy ignores each of these cookies and uses the real one. nginx does not ignore them.
+        later = "x|9999999999|x; "
+        PEOPLE["busy"] = MANY_TEAMS
+        for person, names in {"lead": [""], "busy": ["", "_1"]}.items():
+            browser, _ = self.sign_in(person)
+            self.assertEqual(self.upgrade("/mqtt", browser), 101)
+            for name in names:
+                for cookie in (f"_OAUTH2_PROXY{name}=", f"a=b,_oauth2_proxy{name}=", f"_oauth2_proxy{name}=\\"):
+                    with self.subTest(person=person, cookie=cookie):
+                        self.assertEqual(self.open_socket("/mqtt", browser, first_cookie=cookie + later)[0], 502)
 
     def test_a_team_change_reaches_an_open_session(self):
         PEOPLE["mover"] = []

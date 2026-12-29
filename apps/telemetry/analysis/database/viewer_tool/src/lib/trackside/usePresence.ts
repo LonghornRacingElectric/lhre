@@ -6,7 +6,8 @@
 // the client is treated as full-control, so a presence glitch can never lock a
 // solo strategist into read-only. After that, a failed heartbeat changes
 // nothing: a mirror stays read-only, because its connection to the dash can
-// still be open. Also supports manual leadership transfer: a mirror can
+// still be open. A sign-in that ended is different: the page is read-only until
+// the person signs in again. Also supports manual leadership transfer: a mirror can
 // requestLeader(); the leader sees `requests` and grantLeader(id).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -17,8 +18,10 @@ export interface PresenceRequest { id: string; name: string }
 
 export interface Presence {
   role: PresenceRole;
-  /** Read-only iff the server explicitly demoted us (mirror or cap-full). */
+  /** Read-only iff the server demoted us (mirror or cap-full) or the sign-in ended. */
   isMirror: boolean;
+  /** The sign-in ended. The server refuses everything until the person signs in again. */
+  signedOut: boolean;
   clients: number;
   max: number;
   leader: string | null;
@@ -55,7 +58,7 @@ export interface Presence {
 export type PresenceState = Omit<Presence, 'requestLeader' | 'grantLeader' | 'denyLeader' | 'setName' | 'forceLeader' | 'startSession' | 'claimAsStarter' | 'lockLeader' | 'unlockLeader' | 'takeLeader'>;
 
 export const FIRST_PRESENCE: PresenceState = {
-  role: 'connecting', isMirror: false, clients: 1, max: 3, leader: null, clientId: '', name: '', requests: [], requested: false,
+  role: 'connecting', isMirror: false, signedOut: false, clients: 1, max: 3, leader: null, clientId: '', name: '', requests: [], requested: false,
   locked: false, leaderName: '', leaderAway: false, startedSession: null,
 };
 
@@ -73,12 +76,13 @@ function getClientId(): string {
 }
 
 /** One heartbeat. Null means that the presence server gave no answer: a network
- *  error, a restart (502) or a sign-in that ended (401 with an empty body). */
+ *  error or a restart (502). A 401 means that the sign-in ended. */
 export async function sendHeartbeat(body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
   try {
     const res = await fetch('/api/motec/live/presence', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
+    if (res.status === 401) return { signedOut: true };
     return res.ok ? await res.json() : null;
   } catch {
     return null;
@@ -88,10 +92,13 @@ export async function sendHeartbeat(body: Record<string, unknown>): Promise<Reco
 /** The state after a heartbeat with the answer `j`. */
 export function nextPresence(p: PresenceState, j: Record<string, unknown> | null, clientId: string, name: string): PresenceState {
   if (!j) return p.role === 'connecting' ? { ...p, role: 'leader' } : p;
+  // The server gives the lead to another client, so this page must stop.
+  if (j.signedOut) return { ...p, role: 'mirror', isMirror: true, signedOut: true, requests: [] };
   const role: PresenceRole = j.role === 'leader' || j.role === 'mirror' || j.role === 'full' ? j.role : 'leader';
   return {
     role,
     isMirror: role === 'mirror' || role === 'full',
+    signedOut: false,
     clients: typeof j.clients === 'number' ? j.clients : 1,
     max: typeof j.max === 'number' ? j.max : 3,
     leader: (j.leader as string) ?? null,

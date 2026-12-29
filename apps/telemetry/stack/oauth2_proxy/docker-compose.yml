@@ -19,7 +19,7 @@ services:
       # Organization membership decides who gets in, not the email address.
       - --email-domain=*
       # After this time, a person signs in again. access_check stops a person who
-      # leaves the organization long before that.
+      # leaves the organization long before that. dash_send.js has the same time.
       - --cookie-expire=24h
       # access_check asks GitHub with the person's own token.
       - --pass-access-token
@@ -44,9 +44,13 @@ services:
     container_name: access_check
     restart: unless-stopped
     network_mode: host
+    # dash_send.js needs the module. The image has it, but does not load it.
+    command: ["nginx", "-g", "daemon off; load_module modules/ngx_stream_js_module.so;"]
     volumes:
       # With another name, the image also serves its welcome page on port 80.
       - ./nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./dash_send.stream-template:/etc/nginx/templates/dash_send.conf.stream-template:ro
+      - ./dash_send.js:/etc/nginx/dash_send.js:ro
     environment:
       NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
     tmpfs:

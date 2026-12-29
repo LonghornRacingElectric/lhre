@@ -1,21 +1,25 @@
 # GitHub sign-in (oauth2-proxy)
 
 This is the only way from the internet to the telemetry web tools. It has two
-services. Both are released images, so there is no code of ours here, only
-settings. [ADR-045](../../../../docs/architecture/045-github-sign-in-oauth2-proxy.md)
+services. Both are released images. Our part is their settings and one short
+script, `dash_send.js`.
+[ADR-045](../../../../docs/architecture/045-github-sign-in-oauth2-proxy.md)
 gives the reasons.
 
 - `oauth2_proxy` is [oauth2-proxy](https://oauth2-proxy.github.io/oauth2-proxy/).
   It signs a person in with GitHub.
 - `access_check` is nginx with `nginx.conf.template`. It asks GitHub what the
-  person may do, then passes the request to the tool.
+  person may do, then passes the request to the tool. It also ends each
+  connection that can send to the car's dash when the person's sign-in ends
+  (`dash_send.js`).
 
 ```
 browser -> Cloudflare tunnel -> oauth2_proxy 127.0.0.1:4180
                                   `-> access_check 127.0.0.1:4181
                                         |-- /          viewer          127.0.0.1:3001
-                                        |-- /mqtt      MQTT WebSocket  127.0.0.1:8080 (telemetry team)
-                                        |                              127.0.0.1:8081 (other members)
+                                        |-- /mqtt      telemetry team  127.0.0.1:4182 (dash_send.js)
+                                        |                                `-> MQTT WebSocket 127.0.0.1:8080
+                                        |              other members   MQTT WebSocket 127.0.0.1:8081
                                         `-- /grafana/  Grafana         127.0.0.1:3000
 ```
 
@@ -62,13 +66,21 @@ in. `access_check` checks every request, and uses an answer from GitHub for
 - **Open connections:** the check runs when a connection opens. A live MQTT,
   Grafana or viewer stream that is already open stays open until it closes. To
   close them all now, run `docker restart access_check`.
+- **Open connections that can send to the dash:** these stop when the person's
+  sign-in ends, 24 hours after it started. `dash_send.js` refuses the next
+  message and closes the connection, so the message does not get to the broker.
+  The browser cannot connect again without a new sign-in, and the Trackside page
+  becomes read-only. A person who leaves the `telemetry` team can send on a
+  connection that is already open until that time. To stop them now, run
+  `docker restart access_check`.
 - **GitHub does not answer, or answers with an error:** people who used a tool
   in the last 10 minutes continue with their last answer. Other people get an
   error, status 500.
 - **GitHub refuses because of too many requests:** the last answer does not
   count. People can use up their own limit, so a removed person could use this
   to keep access.
-- **Sessions:** a person signs in again after 24 hours (`--cookie-expire`). To
+- **Sessions:** a person signs in again after 24 hours. This time is in
+  `--cookie-expire` and in `dash_send.js`. Change the two together. To
   end every session now, change `OAUTH2_PROXY_COOKIE_SECRET` and start the proxy
   again.
 
@@ -303,7 +315,12 @@ until the new sign-in works. To try again, start at step 5, and run
   nginx keeps it only in memory.
 - Each person uses at most 2 GitHub requests in a minute. These count toward
   their own GitHub limit of 5,000 requests in an hour.
-- After you change `nginx.conf.template`, run `docker restart access_check`.
+- After you change `nginx.conf.template`, `dash_send.js` or
+  `dash_send.stream-template`, run `docker restart access_check`.
+- `dash_send.js` reads the sign-in time from the sign-in cookie, after
+  oauth2-proxy checks the signature of the cookie. If the time is missing,
+  nothing gets to the dash. A browser with two sign-in cookies gets status 502
+  from `/mqtt`, because the time can be wrong. Sign out and sign in again.
 - The proxy stops a response that does not start in 120 seconds
   (`--upstream-timeout`). Cloudflare has its own limit too.
 - If a setting is empty, Compose refuses to start the proxy.

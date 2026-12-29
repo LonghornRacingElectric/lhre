@@ -47,6 +47,10 @@ asks GitHub what the person may do. We do not write our own sign-in.
 8. The broker has two WebSocket ports: one that can send to the dash, and one
    that can only watch it. nginx picks the port from the person's level. A
    browser gets no broker password, and the viewer has no code for this check.
+9. A connection that can send to the dash ends when the person's sign-in ends,
+   24 hours after it started. nginx has no limit on the age of a connection, so a
+   short script in nginx (`dash_send.js`) refuses the first message after that
+   time. The page in the browser is not trusted to stop.
 
 ## Alternatives considered
 
@@ -73,7 +77,8 @@ asks GitHub what the person may do. We do not write our own sign-in.
 
 - The viewer has no passwords and no user database.
 - A person who leaves the organization loses access in about 1 minute. A
-  connection that is already open stays open until it closes.
+  connection that is already open stays open until it closes. One that can send
+  to the dash stays open until the sign-in ends, at most 24 hours.
 - If GitHub is down, nobody can sign in. People who are active continue with the
   last answer from GitHub.
 - The tailnet addresses of the viewer, Grafana and the MQTT WebSocket stop
