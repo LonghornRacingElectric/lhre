@@ -33,7 +33,7 @@ describe("driveday header", () => {
       PlayerCtx.Provider,
       { value: player },
       createElement(Header, {
-        runs: [], current: null, theme: "auto", onTheme: () => {}, onSelect: () => {}, onRemove: () => {},
+        runs: [], current: null, onSelect: () => {}, onRemove: () => {},
         onDb: () => {}, onImport: () => {}, onCache: () => {},
       }),
     ));

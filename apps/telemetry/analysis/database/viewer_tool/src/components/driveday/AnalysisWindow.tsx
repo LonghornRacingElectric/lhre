@@ -16,12 +16,31 @@ export function AnalysisWindow({ id, title, children, onClose, onMove, layoutKey
 }) {
   const [position, setPosition] = useState<Position>(() => lsGet("analysis-window-" + id, { floating: false, x: 80, y: 80, width: 560, height: 440 }));
   const [dockSize, setDockSize] = useState<{ height?: number; span: number }>({ span: 24 });
-  useEffect(() => { setDockSize({ span: 24 }); }, [layoutKey, position.floating]);
+  useEffect(() => {
+    const count = dockRoot.current?.parentElement?.querySelectorAll(":scope > .analysis-window.is-docked").length ?? 1;
+    setDockSize({ span: Math.floor(1000 / count) });
+  }, [layoutKey, position.floating]);
+  useEffect(() => {
+    const syncWidth = (event: Event) => {
+      const { id: resizedId, span, count } = (event as CustomEvent<{ id: string; span: number; count: number }>).detail;
+      const nextSpan = id === resizedId || count < 2 ? span : Math.floor((1000 - span) / (count - 1));
+      setDockSize(current => ({ ...current, span: nextSpan }));
+    };
+    window.addEventListener("driveday:analysis-width", syncWidth);
+    return () => window.removeEventListener("driveday:analysis-width", syncWidth);
+  }, [id]);
   const dockRoot = useRef<HTMLElement>(null);
   const dockDrag = useRef<{ x: number; y: number; width: number; height: number; available: number } | null>(null);
   const resizeDock = (width: number, height: number, available: number) => {
-    const next = { height: Math.max(id === "driver" ? 320 : 180, Math.round(height)), span: Math.min(24, Math.max(Math.ceil(220 / available * 24), Math.round(width / available * 24))) };
+    const availableHeight = dockRoot.current?.parentElement?.clientHeight ?? window.innerHeight - floatTop() - 24;
+    const maxHeight = Math.max(id === "driver" ? 320 : 180, Math.min(availableHeight, window.innerHeight - floatTop() - 24));
+    const panelCount = dockRoot.current?.parentElement?.querySelectorAll(":scope > .analysis-window.is-docked").length ?? 1;
+    const minSpan = panelCount > 1 ? Math.max(180, Math.floor(1000 / panelCount / 2)) : 220;
+    const maxSpan = panelCount > 1 ? 1000 - minSpan * (panelCount - 1) : 1000;
+    const span = Math.max(minSpan, Math.min(maxSpan, Math.round(width / available * 1000)));
+    const next = { height: Math.min(maxHeight, Math.max(id === "driver" ? 320 : 180, Math.round(height))), span };
     setDockSize(next); lsSet("analysis-dock-size-" + id, next);
+    window.dispatchEvent(new CustomEvent("driveday:analysis-width", { detail: { id, span, count: panelCount } }));
   };
   const [z, setZ] = useState(900);
   const root = useRef<HTMLDivElement>(null);
@@ -48,7 +67,7 @@ export function AnalysisWindow({ id, title, children, onClose, onMove, layoutKey
     });
     observer.observe(element); return () => observer.disconnect();
   }, [id, position.floating]);
-  const body = <section ref={dockRoot} style={!position.floating ? { height: dockSize.height, flex: dockSize.height ? "none" : undefined, gridColumn: "span " + dockSize.span, "--analysis-width": dockSize.height ? (dockSize.span / 24 * 100) + "%" : undefined } as CSSProperties : undefined} className={"pn panel analysis-window" + (!position.floating ? " is-docked" : "")} id={"pn-" + id} aria-label={title + " panel"}>
+  const body = <section ref={dockRoot} style={!position.floating ? { height: dockSize.height, flex: dockSize.height ? "none" : undefined, gridColumn: "span " + dockSize.span, "--analysis-width": (dockSize.span / 1000 * 100) + "%" } as CSSProperties : undefined} className={"pn panel analysis-window" + (!position.floating ? " is-docked" : "")} id={"pn-" + id} aria-label={title + " panel"}>
     <header className="pnh" title="Drag onto the left or right edge of another header to dock side by side" draggable={!position.floating}
       onDragStart={e => e.dataTransfer.setData("application/lapdog-analysis", id)}
       onDragOver={e => { if (e.dataTransfer.types.includes("application/lapdog-analysis")) e.preventDefault(); }}
@@ -84,7 +103,7 @@ export function AnalysisWindow({ id, title, children, onClose, onMove, layoutKey
 
   </section>;
   if (!position.floating) return body;
-  return createPortal(<div ref={root} className="ddv analysis-floating" data-theme={document.querySelector(".ddv")?.getAttribute("data-theme") ?? undefined}
+  return createPortal(<div ref={root} className="ddv analysis-floating"
     style={{ left: position.x, top: position.y, width: position.width, height: position.height, zIndex: z }}
     onPointerDown={() => setZ(++nextWindowZ)}
     onPointerUp={() => { const bounds = root.current?.getBoundingClientRect(); if (bounds) save({ ...position, width: bounds.width, height: bounds.height }); }}>

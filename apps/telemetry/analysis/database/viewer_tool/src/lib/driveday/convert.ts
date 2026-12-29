@@ -89,17 +89,17 @@ const segDist = (a: XY, b: XY, p: XY) => {
   return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
 };
 
-interface Frame {
+export interface Frame {
   lat0: number;
   lon0: number;
   KY: number;
   KX: number;
 }
-const frame = (lat0: number, lon0: number): Frame => {
+export const frame = (lat0: number, lon0: number): Frame => {
   const KY = (6378137 * Math.PI) / 180;
   return { lat0, lon0, KY, KX: KY * Math.cos((lat0 * Math.PI) / 180) };
 };
-const projWith = (f: Frame) => (s: LiveSample): XY => [(s.lon - f.lon0) * f.KX, (s.lat - f.lat0) * f.KY];
+export const projWith = (f: Frame) => (s: LiveSample): XY => [(s.lon - f.lon0) * f.KX, (s.lat - f.lat0) * f.KY];
 
 /* ---------- which laps are runs, and which course each belongs to ---------- */
 

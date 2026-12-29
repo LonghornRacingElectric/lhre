@@ -9,19 +9,10 @@ import { Session } from "@/lib/driveday/session";
 import { loadUserState, lsDel, lsGet, lsSet, metaOf, runStore, saveUserState, storageProblem } from "@/lib/driveday/storage";
 import { isConeLabel, seedFlags, type RunListEntry, type SessionExport } from "@/lib/driveday/types";
 import { defaultUnits } from "@/lib/driveday/units";
-import { EmptyViewer, Header, type Theme } from "./Header";
+import { THEME_EVENT } from "@/lib/theme";
+import { EmptyViewer, Header } from "./Header";
 import { Workspace } from "./Workspace";
 import { PlayerCtx, ToastProvider, useToast } from "./context";
-
-const NEXT_THEME: Record<Theme, Theme> = { auto: "light", light: "dark", dark: "auto" };
-
-function applyTheme(t: Theme) {
-  const r = document.querySelector(".ddv");
-  if (!r) return;
-  if (t === "auto") r.removeAttribute("data-theme");
-  else r.setAttribute("data-theme", t);
-  invalidatePalette();
-}
 
 function Shell() {
   const toast = useToast();
@@ -29,7 +20,6 @@ function Shell() {
   const [current, setCurrent] = useState<string | null>(null);
   const [player, setPlayer] = useState<Player | null>(null);
   const [ready, setReady] = useState(false);
-  const [theme, setTheme] = useState<Theme>("auto");
   const file = useRef<HTMLInputElement>(null);
   const live = useRef<Player | null>(null);
   const openReq = useRef(0);
@@ -62,11 +52,8 @@ function Shell() {
     [toast],
   );
 
-  /* first load: restore runs, theme, and the last run opened */
+  /* first load: restore runs and the last run opened */
   useEffect(() => {
-    const t = lsGet<Theme>("theme", "auto");
-    setTheme(t);
-    applyTheme(t);
     void (async () => {
       try {
         const list = (await runStore.list()).sort((a, b) => b.added - a.added);
@@ -166,28 +153,19 @@ function Shell() {
     } catch (e) { toast("Could not delete this run: " + (e as Error).message, "err"); }
   }, [current, runs, open, toast]);
 
-  /* repaint canvases when the theme or the OS colour scheme changes */
+  /* The navbar owns the theme. Canvases cache their colours, so they repaint when it changes. */
   useEffect(() => {
-    const mq = matchMedia("(prefers-color-scheme: dark)");
     const f = () => {
       invalidatePalette();
       player?.schedule(true);
     };
-    mq.addEventListener("change", f);
-    return () => mq.removeEventListener("change", f);
+    window.addEventListener(THEME_EVENT, f);
+    return () => window.removeEventListener(THEME_EVENT, f);
   }, [player]);
 
   useEffect(() => {
     if (document.fonts?.ready) void document.fonts.ready.then(() => player?.schedule(true));
   }, [player]);
-
-  const cycleTheme = () => {
-    const t = NEXT_THEME[theme];
-    setTheme(t);
-    lsSet("theme", t);
-    applyTheme(t);
-    player?.schedule(true);
-  };
 
   return (
       <PlayerCtx.Provider value={player}>
@@ -195,8 +173,6 @@ function Shell() {
           <Header
             runs={runs}
             current={current}
-            theme={theme}
-            onTheme={cycleTheme}
             onSelect={(id) => void open(id)}
             onDb={(day) => void importDb(day)}
             onImport={(files) => void importFiles(files)}

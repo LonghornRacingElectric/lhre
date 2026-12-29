@@ -13,9 +13,10 @@ import {
 import { Button } from '@/components/ui/button';
 import { signOut, useSession } from 'next-auth/react';
 import { NAV_ITEMS } from '@/components/navItems';
+import ThemeToggle from '@/components/ThemeToggle';
 
 const linkClass = (active: boolean, small: boolean) =>
-  `whitespace-nowrap rounded-full ${small ? 'px-3 py-0.5 text-xs' : 'px-4 py-1.5 text-sm'} font-medium transition-colors ${active ? 'bg-[#d97757] text-white shadow-sm' : 'text-gray-300 hover:bg-white/10 hover:text-white'}`;
+  `whitespace-nowrap rounded-full ${small ? 'px-3 py-0.5 text-xs' : 'px-4 py-1.5 text-sm'} font-medium transition-colors ${active ? 'bg-[#b9532f] text-white shadow-sm' : 'text-gray-300 hover:bg-white/10 hover:text-white'}`;
 
 /** The section buttons. Split out so the query string (Car Status is `?focus=car`) can be read under a Suspense boundary. */
 const NavButtons = ({ focus, small = false }: { focus: string | null; small?: boolean }) => {
@@ -92,6 +93,7 @@ const Banner = () => {
       <div className="flex items-center">
         <span className="mr-3 hidden xl:inline text-gray-400">{date}</span>
         <span className="whitespace-nowrap font-mono tabular-nums text-gray-300">{time}</span>
+        <ThemeToggle className="ml-3" />
         <button type="button" onClick={handleSignOut} className={`ml-3 hidden md:inline rounded-full border border-white/15 ${small ? 'px-3 py-0.5 text-xs' : 'px-4 py-1 text-sm'} text-gray-300 transition-colors hover:border-white/30 hover:bg-white/10 hover:text-white`}>Logout</button>
       </div>
     </div>

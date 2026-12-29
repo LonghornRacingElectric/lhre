@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import ffmpeg from 'ffmpeg-static';
-import { allowedOrigin, compressionArgs, createVideoHelper } from './video-helper.mjs';
+import { allowedOrigin, compressionArgs, createVideoHelper, parseSyncOutput, syncArgs } from './video-helper.mjs';
 
 test('origin restrictions and fixed conversion arguments', () => {
   assert.equal(allowedOrigin('http://localhost:3002'), true);
@@ -83,4 +83,61 @@ test('a job its page stopped polling does not block the next one', async () => {
     assert.equal((await fetch(base + '/jobs', { method: 'POST', headers })).status, 201);
     assert.equal((await fetch(base + '/jobs/' + lost.id, { headers })).status, 404);
   } finally { Date.now = now; await helper.close(); }
+});
+
+test('the sync runs the overlay_video tool with isolated Python', () => {
+  const args = syncArgs('/tmp/clip.bin', '/tmp/telemetry.json', '/repo/apps/telemetry/analysis');
+  assert.equal(args[0], '-I');
+  assert.deepEqual(args.slice(3), ['/repo/apps/telemetry/analysis', 'overlay_video.sync_clip', '/tmp/clip.bin', '/tmp/telemetry.json']);
+});
+
+test('the sync output is one JSON line, and anything else is a failure of the tool', () => {
+  const ok = { ok: true, clip_t0_logger_s: 12.5, checks: {} };
+  assert.deepEqual(parseSyncOutput(JSON.stringify(ok) + '\n', '', 0), { state: 'done', result: ok });
+  assert.equal(parseSyncOutput('{"ok": false, "error": "x", "checks": {}}', '', 1).state, 'done');
+  const crashed = parseSyncOutput('', 'Traceback\nModuleNotFoundError: No module named numpy', 1);
+  assert.equal(crashed.state, 'error');
+  assert.match(crashed.error, /numpy/);
+  assert.equal(parseSyncOutput('not json', '', 0).state, 'error');
+  assert.equal(parseSyncOutput('{"x": 1}', '', 0).state, 'error');
+});
+
+const python = spawnSync(process.platform === 'win32' ? 'python' : 'python3', ['-c', 'import numpy'], { windowsHide: true });
+test('the clip sync reads the telemetry beside the encode and keeps the source until both finish', { skip: python.status !== 0 && 'Python with NumPy is not available', timeout: 60000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'lapdog-helper-sync-'));
+  const source = join(root, 'plain.mp4');
+  const generated = spawnSync(process.env.LAPDOG_FFMPEG_PATH || ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=10', '-t', '1', '-c:v', 'libx264', source], { windowsHide: true });
+  assert.equal(generated.status, 0, generated.stderr?.toString());
+  const helper = createVideoHelper();
+  await new Promise(resolve => helper.server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${helper.server.address().port}`;
+  const origin = { Origin: 'http://localhost:3002' };
+  try {
+    const health = await (await fetch(base + '/health', { headers: origin })).json();
+    assert.equal(health.sync, true);
+    const headers = { ...origin, Authorization: 'Bearer ' + health.token };
+    const job = await (await fetch(base + '/jobs', { method: 'POST', headers })).json();
+    const telemetry = JSON.stringify({ t_s: [1, 2, 3], lat: [30, 30, 30], lon: [-97, -97, -97], speed_mps: [1, 1, 1] });
+    assert.equal((await fetch(base + '/jobs/' + job.id + '/telemetry', { method: 'PUT', headers, body: 'not json' })).status, 400);
+    assert.equal((await fetch(base + '/jobs/' + job.id + '/telemetry', { method: 'PUT', headers, body: telemetry })).status, 200);
+    assert.equal((await fetch(base + '/jobs/' + job.id + '/telemetry', { method: 'PUT', headers, body: telemetry })).status, 409);
+    assert.equal((await fetch(base + '/jobs/' + job.id + '/source', { method: 'PUT', headers, body: await readFile(source) })).status, 202);
+    let state;
+    for (let i = 0; i < 400; i++) {
+      state = await (await fetch(base + '/jobs/' + job.id, { headers })).json();
+      if (state.state === 'ready' && state.sync && state.sync.state !== 'running') break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.equal(state.state, 'ready', state.error);
+    // The clip has no GoPro track, and the telemetry is too short. Both are reported, not thrown.
+    assert.equal(state.sync.state, 'done', state.sync.error);
+    assert.equal(state.sync.result.ok, false);
+    assert.ok(state.sync.result.error);
+    const late = await fetch(base + '/jobs/' + job.id + '/telemetry', { method: 'PUT', headers, body: telemetry });
+    assert.equal(late.status, 409);
+    const plain = await (await fetch(base + '/jobs', { method: 'POST', headers })).json();
+    assert.equal((await fetch(base + '/jobs/' + plain.id + '/source', { method: 'PUT', headers, body: await readFile(source) })).status, 202);
+    state = await (await fetch(base + '/jobs/' + plain.id, { headers })).json();
+    assert.equal(state.sync, null);
+  } finally { await helper.close(); await rm(root, { recursive: true, force: true }); }
 });

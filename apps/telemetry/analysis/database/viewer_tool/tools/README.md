@@ -5,7 +5,9 @@ The local muscle behind LAPDOG’s automatic playback copies.
 `npm run video-helper` starts FFmpeg conversion on loopback port 43129.
 `npm run dev` and `npm start` start the same helper alongside Next.js.
 `ffmpeg-static` supplies the pinned executable; `LAPDOG_FFMPEG_PATH` can select
-an existing installation. No shell commands or client-provided paths are run.
+an existing installation. No shell commands or client-provided paths are run:
+the helper starts FFmpeg and, for the sync below, Python, each with fixed
+arguments and files inside the job's private directory.
 
 Local LAPDOG origins are accepted. For a hosted viewer, explicitly allow its
 origin: `npm run video-helper -- --origin https://your-lapdog-host.example`.
@@ -24,6 +26,26 @@ local browser URL and deletes the helper job. Cancel stops FFmpeg and removes
 partial files. Expired jobs are removed after an hour without activity, and
 normal helper shutdown removes remaining jobs. An abrupt OS/process kill can
 leave `lapdog-video-*` directories in the system temp directory.
+
+## Automatic sync
+
+When the page has the run's GPS track, it sends it to the job before the video
+(`PUT /jobs/:id/telemetry`, JSON, at most 64 MiB). While FFmpeg makes the playback
+copy, the helper also runs
+[`overlay_video.sync_clip`](../../../overlay_video/README.md#sync) on the same
+uploaded original, which reads the GoPro's own GPS and gyro. The job reports it as
+`sync`: `running`, then `done` with the result or `error`. The page sets the video
+offset from `clip_t0_logger_s` when every check passed. The helper keeps the
+upload until both the encode and the sync have read it.
+
+The sync needs Python 3 with NumPy, and `ffprobe` next to `ffmpeg`
+(`ffmpeg-static` ships only `ffmpeg`). Set `LAPDOG_PYTHON` to choose the
+interpreter (default `python` on Windows, `python3` elsewhere) and
+`LAPDOG_FFPROBE_PATH` to an `ffprobe` that is not on `PATH`. Python runs with
+`-I`, so it loads no code from the clip's folder or from `PYTHONPATH`. A missing
+tool is reported to the page, and the playback copy is made anyway. A sync
+longer than 10 minutes is stopped. The sync runs on the original, so it reads
+GoPro files only. Other videos report that they have no GPS track.
 
 Run `npm run test:video-helper` for origin/auth, conversion and cancellation
 tests using short generated fixtures, not private drive-day recordings.

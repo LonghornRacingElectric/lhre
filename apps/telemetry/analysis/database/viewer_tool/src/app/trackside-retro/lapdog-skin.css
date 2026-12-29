@@ -205,3 +205,33 @@
 
 /* type floor: nothing under 11px */
 .ddv th,.ddv .tag,.ddv .latg span,.ddv .transport .legend span,.ddv kbd{font-size:11px}
+
+/* ---------- one control family ----------
+   Three systems drew buttons: the shared Button (components/ui/button.tsx), the older `.btn` and the
+   select trigger. They now share one height, radius, type and set of states. Primary actions
+   (Open video, Play, Add) fill with --primary-fill and read --on-primary in both themes; everything else is a
+   flat --sel control that gains a hairline on hover. Radius and accent come from the tokens in driveday.css. */
+.ddv [data-slot="button"],.ddv .btn,.ddv [data-slot="select-trigger"],.ddv [data-slot="input"],.ddv [data-slot="textarea"]{border-radius:var(--r)}
+.ddv [data-slot="button"]{font:500 12.5px/1 var(--f-body);letter-spacing:0;text-transform:none}
+.ddv [data-slot="button"][data-size="default"]{height:var(--ctl);padding:0 12px}
+.ddv .btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;height:var(--ctl);min-width:var(--ctl);
+  padding:0 10px;border:1px solid transparent;background:var(--sel);color:var(--ink);font:500 12.5px/1 var(--f-body);
+  text-decoration:none;white-space:nowrap;cursor:pointer;
+}
+.ddv .btn:hover{background:var(--sel);border-color:var(--control-border)}
+.ddv .btn[aria-pressed="true"]{background:var(--sel);border-color:var(--ink)}
+.ddv .btn.play,.ddv .btn.primary,.ddv [data-slot="button"][data-variant="default"]{background:var(--primary-fill);color:var(--on-primary);border-color:transparent}
+.ddv .btn.play:hover,.ddv .btn.primary:hover,.ddv [data-slot="button"][data-variant="default"]:hover{background:var(--primary-fill);border-color:transparent;filter:brightness(1.1)}
+.ddv .btn.back-link{background:transparent;border-color:var(--control-border);color:var(--ink-s1)}
+.ddv [data-slot="button"][data-variant="tool"],.ddv [data-slot="select-trigger"]{background:var(--sel);color:var(--ink)}
+.ddv [data-slot="button"][data-variant="tab"]{font-weight:500}
+.ddv [data-slot="button"][data-variant="tab"][aria-pressed="true"]{color:var(--ink)}
+.ddv [data-slot="toggle-group"]{border-radius:var(--r);overflow:hidden}
+.ddv [data-slot="toggle-group-item"]:first-child{border-radius:var(--r) 0 0 var(--r)}
+.ddv [data-slot="toggle-group-item"]:last-child{border-radius:0 var(--r) var(--r) 0}
+.ddv [data-slot="select-content"],.ddv [data-slot="popover-content"],.ddv [data-slot="dropdown-menu-content"]{border-radius:var(--r-lg);border-color:var(--line);box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.ddv [data-slot="tooltip-content"],.ddv [data-slot="select-item"]{border-radius:var(--r)}
+.ddv .workspace-pane,.ddv .panel,.ddv .transport,.ddv .viewer{border-radius:var(--r-lg)}
+.ddv .video-empty-icon{color:var(--ink-s1)}
+

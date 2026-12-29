@@ -3,31 +3,29 @@
 .ddv{
   --bg:#eef0f3; --panel:#ffffff; --ink:#14171c; --mute:#5d6672; --line:#d6dae0; --track:#c4cad3; --base:#3a424d;
   --s1:#0f8fd6; --s2:#e8760c; --s3:#d6336c;
-  --rival:#0d9488; --purple:#8a3ffc; --green:#0f8a4c; --yellow:#a67c00; --red:#d63a3a; --blue:#2f6fed;
+  --rival:#0d9488; --purple:#7a2de8; --green:#0b7a42; --yellow:#8a6600; --red:#d63a3a; --blue:#2f6fed;
+  --primary-fill:#0b6fae; --on-primary:#ffffff; --ink-s1:#0b6fae; --r:6px; --r-lg:8px;
   --chip-purple:#efe4ff; --chip-green:#dff5e8; --chip-yellow:#fbf0c4; --sel:#e3effa;
   --f-disp:var(--font-disp),'Barlow Condensed','Arial Narrow',sans-serif; --f-body:var(--font-body),'IBM Plex Sans',system-ui,sans-serif; --f-mono:var(--font-mono),'IBM Plex Mono',ui-monospace,Consolas,monospace;
 }
-@media (prefers-color-scheme:dark){.ddv:not([data-theme="light"]){
+/* The navbar sets data-theme on <html> (lib/theme.ts), resolved to light or dark. The light tokens above are the default. */
+:root[data-theme="dark"] .ddv,.ddv[data-theme="dark"]{
   --bg:#0d1014; --panel:#151a20; --ink:#e8ecf1; --mute:#8e99a6; --line:#262d36; --track:#2c343e; --base:#aab4c0;
   --s1:#3fb0f5; --s2:#ff9a3d; --s3:#ff6b9d;
   --rival:#2dd4bf; --purple:#b88aff; --green:#3ddc84; --yellow:#f2c94c; --red:#ff6b6b; --blue:#6ea8ff;
-  --chip-purple:#2a1d4a; --chip-green:#12301f; --chip-yellow:#3a3010; --sel:#1b2733; color-scheme:dark}}
-.ddv[data-theme="dark"]{
-  --bg:#0d1014; --panel:#151a20; --ink:#e8ecf1; --mute:#8e99a6; --line:#262d36; --track:#2c343e; --base:#aab4c0;
-  --s1:#3fb0f5; --s2:#ff9a3d; --s3:#ff6b9d;
-  --rival:#2dd4bf; --purple:#b88aff; --green:#3ddc84; --yellow:#f2c94c; --red:#ff6b6b; --blue:#6ea8ff;
+  --primary-fill:#3fb0f5; --on-primary:#06121c; --ink-s1:#3fb0f5;
   --chip-purple:#2a1d4a; --chip-green:#12301f; --chip-yellow:#3a3010; --sel:#1b2733; color-scheme:dark}
 /* shadcn/ui tokens, taken from the LAPDOG tokens above, so the shared ui components look like LAPDOG inside .ddv */
 .ddv{
   --background:var(--bg); --foreground:var(--ink);
   --card:var(--panel); --card-foreground:var(--ink);
   --popover:var(--panel); --popover-foreground:var(--ink);
-  --primary:var(--ink); --primary-foreground:var(--bg);
+  --primary:var(--primary-fill); --primary-foreground:var(--on-primary);
   --secondary:var(--sel); --secondary-foreground:var(--ink);
   --muted:var(--sel); --muted-foreground:var(--mute);
   --accent:var(--sel); --accent-foreground:var(--ink);
   --destructive:var(--red); --border:var(--line); --input:var(--line); --ring:var(--s1);
-  --radius:2px;
+  --radius:var(--r);
 }
 .ddv *{box-sizing:border-box}
 .ddv,.ddv{height:100%}
@@ -1009,3 +1007,19 @@
 .ddv .top .kpi span{white-space:nowrap}
 @media(max-width:1200px){.ddv .top .runbar{overflow-x:auto}.ddv .top .kpi{padding-left:10px}}
 @media(max-width:900px){.ddv .top{overflow-x:auto;scrollbar-width:none}}
+
+/* Keep dock resizing inside the visible analysis workspace. */
+.ddv .pane-analysis .dock>#panels{flex:1;min-height:0;}
+.ddv .panels>.analysis-window.is-docked{height:100%;max-height:100%;min-height:0;min-width:0;max-width:100%;}
+.ddv .panels.multi-panels[data-axis="vertical"]{display:flex!important;flex-direction:column!important;overflow:auto;}
+.ddv .panels.multi-panels[data-axis="vertical"]>.analysis-window.is-docked{flex:0 0 auto;width:100%!important;max-width:100%;align-self:stretch;}
+.ddv .panels.multi-panels[data-axis="horizontal"]{display:flex!important;flex-flow:row nowrap!important;gap:5px;overflow-x:hidden;overflow-y:auto;}
+.ddv .panels.multi-panels[data-axis="horizontal"]>.analysis-window.is-docked{flex:0 1 var(--analysis-width);width:var(--analysis-width);grid-column:auto;max-width:100%;min-width:0;height:100%;max-height:100%;}
+.ddv .panels .analysis-window#pn-cells .enwrap{min-width:0;width:100%;}
+.ddv .panels .analysis-window#pn-cells canvas{display:block;width:100%;max-width:100%;min-width:0;}
+
+/* Simplify the Video, Track and Analysis layout controls. */
+.ddv .top .layout-toolbar>.btn[aria-pressed]{border-color:transparent;background:transparent;color:var(--mute);box-shadow:none;padding-inline:10px;}
+.ddv .top .layout-toolbar>.btn[aria-pressed="true"]{background:var(--s1);color:#fff;border-color:var(--s1);}
+.ddv .top .layout-toolbar>.btn[aria-pressed]:hover{background:color-mix(in srgb,var(--s1) 14%,transparent);color:var(--ink);}
+.ddv .top .layout-toolbar>.btn[aria-pressed="true"]:hover{background:var(--s1);color:#fff;}

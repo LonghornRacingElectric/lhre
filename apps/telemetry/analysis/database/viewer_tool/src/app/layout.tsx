@@ -5,6 +5,7 @@ import PageLayout from "@/components/PageLayout";
 
 import Providers from "@/components/Providers";
 import { ToastContainer } from 'react-toastify';
+import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
 
 
@@ -36,7 +37,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Sets data-theme before the first paint, so a saved dark choice never flashes light. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased bg-gray-100`}
       >

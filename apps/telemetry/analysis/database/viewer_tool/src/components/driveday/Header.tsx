@@ -12,13 +12,10 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Info, Settings } from "lucide-react";
 
-export type Theme = "auto" | "light" | "dark";
 
 interface Props {
   runs: RunListEntry[];
   current: string | null;
-  theme: Theme;
-  onTheme: () => void;
   onSelect: (id: string) => void;
   onDb: (day: number) => void;
   /** Trackside Live session exports picked from disk. */
@@ -130,19 +127,13 @@ function RunTitle({ p, run }: { p: Player; run: RunListEntry | undefined }) {
   );
 }
 
-function SettingsMenu({ theme, onTheme }: Pick<Props, "theme" | "onTheme">) {
+/** Units only: the light/dark switch is in the navbar. Before a run is open there is nothing to set. */
+function SettingsMenu() {
   const p = useContext(PlayerCtx);
-  return p ? <RunSettings p={p} theme={theme} onTheme={onTheme} /> : (
-    <Menu label={<Settings className="size-3.5" aria-label="Settings" />}>
-      <div className="mrow">
-        <span className="lab">Theme</span>
-        <Button variant="tool" size="ctl" type="button" onClick={onTheme}>Theme: {theme}</Button>
-      </div>
-    </Menu>
-  );
+  return p ? <RunSettings p={p} /> : null;
 }
 
-function RunSettings({ p, theme, onTheme }: Pick<Props, "theme" | "onTheme"> & { p: Player }) {
+function RunSettings({ p }: { p: Player }) {
   useUi(p);
   return (
     <Menu label={<Settings className="size-3.5" aria-label="Settings" />}>
@@ -155,10 +146,6 @@ function RunSettings({ p, theme, onTheme }: Pick<Props, "theme" | "onTheme"> & {
           </span>
         </div>
       )}
-      <div className="mrow">
-        <span className="lab">Theme</span>
-        <Button variant="tool" size="ctl" type="button" title="Switch between automatic, light and dark" onClick={onTheme}>Theme: {theme}</Button>
-      </div>
     </Menu>
   );
 }
@@ -194,10 +181,6 @@ export function ImportMenu({ onDb, onJson, onCache }: { onDb: (day: number) => v
   );
 }
 
-export function TracksideBackLink() {
-  return <a className="btn back-link" href="/trackside-live" title="Back to Trackside Live (the live pit-wall page)">← Trackside Live</a>;
-}
-
 /** The card shown before any run is open. */
 export function EmptyViewer({ onDb, onJson, onCache, input }: { onDb: (day: number) => void; onJson: () => void; onCache: () => void; input: ReactNode }) {
   return (
@@ -213,7 +196,7 @@ export function EmptyViewer({ onDb, onJson, onCache, input }: { onDb: (day: numb
   );
 }
 
-export function Header({ runs, current, theme, onTheme, onSelect, onRemove, onDb, onImport, onCache }: Props) {
+export function Header({ runs, current, onSelect, onRemove, onDb, onImport, onCache }: Props) {
   const p = useContext(PlayerCtx);
   const file = useRef<HTMLInputElement>(null);
   return (
@@ -222,7 +205,6 @@ export function Header({ runs, current, theme, onTheme, onSelect, onRemove, onDb
         <div className="header-title"><Title run={runs.find((r) => r.id === current)} /></div>
         <div className="runbar">
           {/* plain <a>: a full load keeps each page's stylesheet separate */}
-          <TracksideBackLink />
           {runs.length > 0 && (
             <div className="run-selector run-picker"><Menu wide ariaLabel="Select run" label={<span className="run-selector-label">Runs</span>}>
               <div className="run-selector-list" aria-label="Saved runs">
@@ -245,7 +227,7 @@ export function Header({ runs, current, theme, onTheme, onSelect, onRemove, onDb
               e.target.value = "";
             }}
           />
-          <SettingsMenu theme={theme} onTheme={onTheme} />
+          <SettingsMenu />
           <div id="workspace-actions" />
         </div>
       </div>

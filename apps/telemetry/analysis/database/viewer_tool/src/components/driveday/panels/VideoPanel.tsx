@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { lsGet, lsSet } from "@/lib/driveday/storage";
+import { lsGet, lsSet, runStore } from "@/lib/driveday/storage";
 import { videoCodec, videoTime, syncFromCheckpoints, type SyncCheckpoint } from "@/lib/driveday/video";
 import { defaultLine, type LineCalibration } from "@/lib/driveday/video-overlay";
 import { compressVideo, playbackCopyName, type CompressionProgress } from "@/lib/driveday/video-compression";
+import { describeChecks, offsetFromClipSync, syncTelemetry, usableSync, type ClipSyncJob } from "@/lib/driveday/video-sync";
 import { usePlayer, useUi } from "../context";
 import { VideoOverlay, type OverlaySettings } from "./VideoOverlay";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,7 @@ export function VideoPanel({ visible = true }: { visible?: boolean } = {}) {
   const [checkpoints, setCheckpoints] = useState<SyncCheckpoint[]>(() => lsGet<SyncCheckpoint[]>(syncKey, []));
   const [syncRate, setSyncRate] = useState(() => { try { return syncFromCheckpoints(lsGet<SyncCheckpoint[]>(syncKey, [])).rate; } catch { return 1; } });
   const [syncError, setSyncError] = useState("");
+  const [autoSync, setAutoSync] = useState<ClipSyncJob | null>(null);
   const [cameraPresets, setCameraPresets] = useState<Record<string, LineCalibration>>(() => ({ "Default onboard": defaultLine, ...lsGet<Record<string, LineCalibration>>("camera-presets", {}) }));
   const [cameraName, setCameraName] = useState("");
   const [cameraSelection, setCameraSelection] = useState("");
@@ -71,12 +73,42 @@ export function VideoPanel({ visible = true }: { visible?: boolean } = {}) {
   const sourceToken = useRef(0);
   useEffect(() => () => { sourceToken.current++; compressionAbort.current?.abort(); }, []);
 
+  /** The offset from the clip's own GPS and gyro replaces any checkpoints: they described a different offset. */
+  const applyAutoSync = (clipT0LoggerS: number, fileKey: string) => {
+    const sess = p.session.D.meta.sessId;
+    const value = offsetFromClipSync(p.session.T0, clipT0LoggerS);
+    setCheckpoints([]); lsSet("video-sync:" + sess + ":" + fileKey, []); setSyncRate(1); setSyncError("");
+    setOffset(value); lsSet("video-offset:" + sess + ":" + fileKey, value);
+    p.videoLinked = true; setLinked(true); setOutside(false); p.schedule();
+  };
+  const receiveSync = (job: ClipSyncJob, token: number, fileKey: string) => {
+    if (token !== sourceToken.current) return;
+    setAutoSync(job);
+    if (job.state !== "done" || !usableSync(job.result)) return;
+    lsSet("video-autosync:" + p.session.D.meta.sessId + ":" + fileKey, job.result);
+    // A sync that passed its checks sets the offset, unless the person already linked the video by hand.
+    if (job.result.ok && !p.videoLinked) { applyAutoSync(job.result.clip_t0_logger_s, fileKey); p.toast("Video synced to GPS automatically"); }
+  };
+  /** The run's GPS track for the helper to match to the clip. Absent when the run's track frame is not saved in this browser. */
+  const telemetryForSync = async () => {
+    try {
+      const track = (await runStore.tracks()).find(t => t.id === p.session.D.meta.trackId);
+      if (!track) return null;
+      const telemetry = syncTelemetry(p.session.TLAPS.filter(lap => lap.kind !== "theo"), track.lat0, track.lon0);
+      return telemetry.t_s.length >= 50 ? telemetry : null;
+    } catch { return null; }
+  };
+
   const automaticallyCompress = async (file: File, token: number) => {
     compressionAbort.current?.abort();
     const controller = new AbortController(); compressionAbort.current = controller;
     setCompressionError(""); setCopyBytes(0);
     try {
-      const blob = await compressVideo(file, controller.signal, value => { if (token === sourceToken.current) setCompression(value); });
+      const fileKey = p.videoKey;
+      const telemetry = await telemetryForSync();
+      if (!telemetry) setAutoSync(null);
+      const blob = await compressVideo(file, controller.signal, value => { if (token === sourceToken.current) setCompression(value); },
+        { telemetry: telemetry ?? undefined, onSync: job => receiveSync(job, token, fileKey) });
       if (token !== sourceToken.current || controller.signal.aborted) return;
       const nextUrl = URL.createObjectURL(blob);
       restoreFrame.current = video.current?.currentTime ?? 0;
@@ -128,6 +160,11 @@ export function VideoPanel({ visible = true }: { visible?: boolean } = {}) {
       p.videoLinked = true; setLinked(true);
     } catch (error) { setSyncError((error as Error).message); }
   };
+  const autoKey = "video-autosync:" + p.session.D.meta.sessId + ":" + p.videoKey;
+  useEffect(() => {
+    const saved = lsGet<ClipSyncJob["result"] | null>(autoKey, null);
+    setAutoSync(saved ? { state: "done", result: saved } : null);
+  }, [autoKey]);
   useEffect(() => {
     const saved = lsGet<SyncCheckpoint[]>(syncKey, []);
     setCheckpoints(saved); setSyncError("");
@@ -195,8 +232,18 @@ export function VideoPanel({ visible = true }: { visible?: boolean } = {}) {
       <div className="video-filebar"><div><strong title={p.videoName}>{p.videoName}</strong><small>{codec || "Local video"}{duration > 0 ? " · " + timeLabel(duration) : ""}</small></div>
         <Button variant="tool" size="ctl" onClick={() => fileInput.current?.click()}>Replace</Button>
       </div>
-      {compression && <div className="video-compression" role="status"><div><strong>{({ connecting: "Connecting to local compressor", preparing: "Preparing video locally", compressing: "Compressing playback copy", loading: "Loading playback copy" })[compression.stage]}{compression.percent != null ? " · " + Math.round(compression.percent) + "%" : "…"}</strong><progress aria-label="Video compression progress" max={100} value={compression.percent ?? undefined} /><small>Stays on this computer · original unchanged</small></div><Button variant="tool" size="ctl" onClick={() => compressionAbort.current?.abort()}>Cancel</Button></div>}
+      {compression && <div className="video-compression" role="status"><div><strong>{({ connecting: "Connecting to local compressor", preparing: "Preparing video locally", compressing: "Compressing playback copy", syncing: "Matching video to GPS", loading: "Loading playback copy" })[compression.stage]}{compression.percent != null ? " · " + Math.round(compression.percent) + "%" : "…"}</strong><progress aria-label="Video compression progress" max={100} value={compression.percent ?? undefined} /><small>Stays on this computer · original unchanged</small></div><Button variant="tool" size="ctl" onClick={() => compressionAbort.current?.abort()}>Cancel</Button></div>}
       {compressionError && <div className="video-compression-error" role="status"><span>{compressionError}</span><Button variant="tool" size="ctl" onClick={() => { if (originalFile.current) void automaticallyCompress(originalFile.current, sourceToken.current); }}>Retry compression</Button>{compressionError.startsWith("Start the local") && <details><summary>Start video helper</summary><p>Run this from the LAPDOG folder, then retry:</p><code>npm run video-helper{typeof window !== "undefined" && !["localhost", "127.0.0.1"].includes(window.location.hostname) ? " -- --origin " + window.location.origin : ""}</code></details>}</div>}
+      {autoSync && <div className="video-copy-ready" role="status"><div>
+        {autoSync.state === "running" && <strong>Matching the video to GPS…</strong>}
+        {autoSync.state === "error" && <span>Automatic sync unavailable: {autoSync.error}</span>}
+        {autoSync.state === "done" && autoSync.result && <>
+          <strong>{autoSync.result.ok ? "Automatic sync" : "Automatic sync is approximate"}{autoSync.result.method ? " · " + autoSync.result.method : ""}</strong>
+          {!autoSync.result.ok && <p className="note2">{usableSync(autoSync.result) ? "The fit failed some checks, so the video is not linked. Sync by hand, or use this offset and check it against a corner." : autoSync.result.error || "The clip could not be matched to this run."}</p>}
+          {Object.keys(autoSync.result.checks ?? {}).length > 0 && <details className="review-details"><summary>Sync checks</summary>{describeChecks(autoSync.result.checks).map(line => <p key={line.name} className={line.pass ? "" : "note2"}>{line.pass ? "✓ " : "✗ "}{line.text}</p>)}</details>}
+          {usableSync(autoSync.result) && (!linked || Math.abs(offset - offsetFromClipSync(p.session.T0, autoSync.result.clip_t0_logger_s)) > 0.005) && <Button variant="tool" size="ctl" disabled={!ready} onClick={() => { applyAutoSync(autoSync.result!.clip_t0_logger_s!, p.videoKey); p.toast(autoSync.result!.ok ? "Video synced to GPS" : "Using the approximate automatic offset"); }}>{autoSync.result.ok ? "Use automatic sync" : "Use approximate offset"}</Button>}
+        </>}
+      </div></div>}
       {copyBytes > 0 && !compression && <div className="video-copy-ready"><span>Playback copy · {(copyBytes / 1024 / 1024).toFixed(1)} MB{originalFile.current ? " from " + (originalFile.current.size / 1024 / 1024).toFixed(1) + " MB" : ""}</span><a className="btn" href={p.videoUrl} download={playbackCopyName(p.videoName)}>Save copy</a></div>}
       <div ref={stage} className="video-stage" style={{ aspectRatio: aspect }} aria-busy={!ready && !error}>
         <video key={p.videoUrl} ref={video} src={p.videoUrl} controls={!linked} playsInline preload="auto"

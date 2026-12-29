@@ -120,3 +120,7 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* The navbar's light/dark choice is on <html> (lib/theme.ts). Native scrollbars and form controls follow it. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }

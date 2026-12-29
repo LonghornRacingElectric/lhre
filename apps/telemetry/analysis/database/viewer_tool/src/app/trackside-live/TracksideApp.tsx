@@ -5,7 +5,7 @@ import { observedPowerKw, previousEnergySample, previousGpsSample, vcuEnergyDelt
 import './trackside.css';
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type Dispatch, type MouseEvent, type ReactNode, type SetStateAction } from "react";
-import { Activity, AlertTriangle, ArrowDown, ArrowUp, CalendarDays, ChevronLeft, ChevronRight, Crosshair, Disc3, Download, FileText, Flag, Gauge, GraduationCap, HelpCircle, History, MapPinned, Minus, MonitorCog, Moon, NotebookText, Plus, Power, Radio, RefreshCcw, Save, Scissors, SlidersHorizontal, Square, Sun, Target, Thermometer, Timer, Trash2, Upload, Users, WifiOff, X, Zap } from "lucide-react";
+import { Activity, AlertTriangle, ArrowDown, ArrowUp, CalendarDays, ChevronLeft, ChevronRight, Crosshair, Disc3, Download, FileText, Flag, Gauge, GraduationCap, HelpCircle, History, MapPinned, Minus, MonitorCog, NotebookText, Plus, Power, Radio, RefreshCcw, Save, Scissors, SlidersHorizontal, Square, Target, Thermometer, Timer, Trash2, Upload, Users, WifiOff, X, Zap } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/trackside/api";
 import { useCarStatus, CAR_STATE_META, humanizeReason, type CarState, type CarStatusFeed } from "@/lib/trackside/useCarStatus";
@@ -523,7 +523,6 @@ function App() {
   const [lapDesignerOpen, setLapDesignerOpen] = useState(false);
   const [layoutSendStatus, setLayoutSendStatus] = useState("");
   const [mixedMetadata, setMixedMetadata] = useState<Set<MetadataField>>(new Set());
-  const [darkMode, setDarkMode] = useState(() => localStorage.getItem("motec-theme") === "dark");
   const [builderCenter, setBuilderCenter] = useState({ lat: 30.3922, lon: -97.7287 });
   const [builderSearch, setBuilderSearch] = useState("30.3922, -97.7287");
   const [autoLiveDownload, setAutoLiveDownload] = useState(false);
@@ -968,11 +967,6 @@ function App() {
     }, 300);
     return () => window.clearTimeout(timeout);
   }, [source, channel, threshold, minDurationS]);
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = darkMode ? "dark" : "light";
-    localStorage.setItem("motec-theme", darkMode ? "dark" : "light");
-  }, [darkMode]);
 
   useEffect(() => {
     localStorage.setItem("motec-live-topic", liveTopic);
@@ -3614,9 +3608,6 @@ function App() {
           <button className="tool driveToggle" onClick={() => setPhoneFull(false)}>Drive view</button>
           <button className="tool iconOnly" onClick={() => setShowTour(true)} aria-label="Show guided tour" title="Guided tour">
             <HelpCircle size={16} />
-          </button>
-          <button className="tool iconOnly" onClick={() => setDarkMode((value) => !value)} aria-label="Toggle dark mode" title="Toggle theme">
-            {darkMode ? <Sun size={16} /> : <Moon size={16} />}
           </button>
         </div>
       </header>
