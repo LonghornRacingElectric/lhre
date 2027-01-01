@@ -72,7 +72,7 @@ def main(path):
                 if machine:
                     word = beam.last_word(messages)
                     person = " and ".join(names.get(user, user) for user in word["users"]) if word else None
-                    marks = beam.marks(machine, word, person, quiet.update(machine["sample"], now), now)
+                    marks = beam.marks(machine, word, person, quiet.update(machine["sample"], now), now, options.get("beam_posts"))
                     text = beam.post(machine["mark"], memory.get("beam"), mention)
                     if text and options.get("beam_posts"):
                         slack("chat.postMessage", channel=claims, text=text)

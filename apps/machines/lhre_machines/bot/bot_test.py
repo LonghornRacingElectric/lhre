@@ -222,6 +222,12 @@ class Beam(unittest.TestCase):
         self.assertEqual(self.marks(self.ON, 0, now, **claim, via="computer"), [])
         self.assertEqual(self.marks(self.ON, None, now, **claim, via="slack"), [])
 
+    def test_no_claim_ends_in_silence(self):
+        """It did once, and the person did not know it. Somebody else then took the computer with their work open."""
+        machine = {"name": "beam-machine", "sample": None, "mark": {"state": "reserved", "person": "Dee Ito", "from_at": 500, "via": "slack", "job": None}}
+        self.assertEqual(beam.marks(machine, self.ON, "Dee Ito", 0, 4 * 3600, posts=False), [])
+        self.assertEqual(len(beam.marks(machine, self.OFF | {"at": 900}, "Dee Ito", 0, 4 * 3600, posts=False)), 1)
+
     def post(self, last, **mark):
         mention = beam.mentions([{"id": "U1", "name": "Dee Ito"}, {"id": "U2", "name": "Sam Lee"}, {"id": "U3", "name": "Sam Lee"}])
         return beam.post({"state": "open", "person": None, "from_at": 900, "via": None, **mark}, last, mention)

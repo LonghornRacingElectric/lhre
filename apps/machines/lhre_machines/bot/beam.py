@@ -48,8 +48,11 @@ def left(claimed_at, now, quiet_since, idle_for):
     return quiet >= IDLE and idle_for >= IDLE
 
 
-def marks(machine, word, person, quiet_since, now):
-    """The marks to send, from the last word in the channel and what the server knows."""
+def marks(machine, word, person, quiet_since, now, posts=True):
+    """The marks to send, from the last word in the channel and what the server knows.
+
+    Without `posts`, the channel does not hear when a claim times out. So then it does not time out.
+    """
     current = machine["mark"]
     new = {"schema": 1, "machine": machine["name"], "job": None, "until_at": None}
     opened = {**new, "state": "open", "person": None, "reason": None, "until_kind": None}
@@ -60,7 +63,7 @@ def marks(machine, word, person, quiet_since, now):
             return [{**new, "state": "reserved", "person": person, "reason": None, "from_at": word["at"],
                      "until_kind": "unknown", "via": "slack"}]
         return [{**opened, "from_at": word["at"], "via": "slack"}] if current["state"] == "reserved" else []
-    if current["state"] == "reserved" and current.get("via") == "slack":
+    if posts and current["state"] == "reserved" and current.get("via") == "slack":
         if left(current["from_at"], now, quiet_since, (machine["sample"] or {}).get("idle_for")):
             return [{**opened, "from_at": now, "via": "timeout"}]
     return []

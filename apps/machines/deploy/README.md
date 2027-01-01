@@ -66,7 +66,8 @@ and restart `lhre-machines-server`.
 too. The bot has its own file `/etc/lhre/bot.toml`
 ([example](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/machines/testdata/bot.toml))
 and its own Linux user. It runs only if that file and `/etc/lhre/slack-token` exist.
-It writes in `#beam-machine` only with `beam_posts = true`.
+It writes in `#beam-machine` only with `beam_posts = true`, and only then does it end a
+claim that nobody uses.
 
 ## Remove it
 
