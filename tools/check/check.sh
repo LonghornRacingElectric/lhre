@@ -313,6 +313,7 @@ elif [ "$mode" = changed ] || [ "$mode" = all ]; then
 
   if on runner && need "HIL dashboard tests" node "Install Node.js"; then
     run "HIL dashboard tests" node --test apps/job_runner/*.test.mjs
+    run "team machines site tests" node --test apps/machines/lhr_machines/web/*.test.mjs
   fi
 
   if on logsync && need "logsync" uv "Install uv: https://docs.astral.sh/uv/"; then

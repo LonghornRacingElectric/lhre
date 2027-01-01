@@ -1,6 +1,6 @@
 # ADR-019: PM2 dashboard and restricted SSH runner for HIL jobs
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-049](049-team-machines.md)
 - **Date:** 2026-11
 
 ## Context

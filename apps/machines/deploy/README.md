@@ -1,0 +1,71 @@
+# Install, update and remove
+
+`deploy.py` installs the commit that you have checked out, over your ssh. You
+need sudo on the machine.
+
+```bash
+python apps/machines/deploy/deploy.py hil                     # a machine
+python apps/machines/deploy/deploy.py telem-server --server   # the site and the bot
+```
+
+Run it again for an update. Jobs that run go on, because systemd owns them and
+not our programs. The last three versions stay in `/opt/lhr`. To go back, check
+out the old commit and deploy it.
+
+There is no automatic update. A merge must not change a machine on which
+somebody measures something. The site shows the version of each machine.
+
+## A new machine
+
+1. On the server, make a token: `sudo PYTHONPATH=/opt/lhr/current python3 -m
+   lhr_machines.server token NAME`. Put the line in `/etc/lhr/server.toml` under
+   `[tokens]`, and restart `lhr-machines-server`.
+2. On the machine, write the token alone into `/etc/lhr/token`.
+3. On the machine, write `/etc/lhr/machine.toml`. Start from the
+   [example](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/machines/testdata/machine.toml).
+4. Deploy. Then type `lhr free` on the machine.
+5. Look at its page on the site for some minutes. The sum of the load must be
+   near `top`. Work of the system that shows as "unfiled" belongs in `services`.
+
+Never put these files or a token in the repo. They have names and addresses.
+
+| Key in `machine.toml` | Meaning |
+| --- | --- |
+| `name`, `role` | The name that people use, and one line on what it is for |
+| `server` | The address of `ingest` on the tailnet |
+| `takes_jobs` | If the queue runs here |
+| `interval` | Seconds between two samples. 10, and 60 on the Orin |
+| `services` | Names of services and containers that count as system. `*` is allowed |
+| `people` | Tailscale login or comment of an ssh key, and the person |
+| `computers` | Address of a computer, and its name, when Tailscale does not give it |
+| `folders` | Folders whose large subfolders the site lists |
+| `caps` | Limits for jobs ([CONTRACT.md](../CONTRACT.md#queue-rules), rule 9) |
+| `ci_user` | The user of the CI runner, if this machine has one |
+| `stop_when_unit` | `agentd` ends when this unit runs. On the Orin: `lhr-car.service` |
+
+`server.toml` has an
+[example](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/machines/testdata/server.toml)
+too. The bot runs only if `/etc/lhr/slack-token` exists. It writes in
+`#beam-machine` only with `beam_posts = true`.
+
+## Remove it
+
+```bash
+python apps/machines/deploy/deploy.py hil --remove
+```
+
+To switch it off for a while: `sudo systemctl stop lhr-machines.target`. Jobs go
+on in both cases.
+
+## When something is wrong
+
+| You see | Do this |
+| --- | --- |
+| The site shows a machine as silent | `systemctl status lhr-agentd lhr-push`, then `journalctl -u lhr-push -n 50` |
+| `lhr` says that it cannot reach `agentd` | `journalctl -u lhr-agentd -n 50` |
+| The server refused a record | The log of `lhr-push` has the reason. It is a fault in our code: open an issue |
+| The site says 403 | The sign-in of Cloudflare has ended, or `[access]` in `server.toml` is wrong |
+| A disk is full | `/var/lib/lhr` keeps at most 50 MB of load while the server is away |
+
+`lhr-push` may open connections only to the address of `server`. After you
+change that address, deploy again.

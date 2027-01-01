@@ -1120,6 +1120,9 @@ jobs:
           node-version: 22
       - name: Test dashboard API
         run: node --test apps/job_runner/*.test.mjs
+      - name: Test the site of the team machines
+        if: ${{ !cancelled() }}
+        run: node --test apps/machines/lhr_machines/web/*.test.mjs
 
   docs:
     name: Docs

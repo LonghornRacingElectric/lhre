@@ -47,7 +47,7 @@ Slack shows the same page to everybody.
 - Write "unknown" for a value that is null.
 - `/how` is for a reader who has never heard of a job queue. Change it when a
   time or a step of the Beam machine changes. It repeats the 30 and 5 minutes
-  and the 4 threads of [CONTRACT.md](../../CONTRACT.md#a-computer-that-people-sit-at-beam).
+  and the one thread of [CONTRACT.md](../../CONTRACT.md#a-computer-that-people-sit-at-beam).
 - An update can come between two clicks. So the button ignores a second click for
   a moment, and the last click counts until the server says something newer.
 
