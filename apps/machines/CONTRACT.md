@@ -76,6 +76,9 @@ writes one each 60 s.
 | `container` | `name`, `image`, or null |
 | `processes[]` | At most 12: `pid`, `command` (at most 400 characters), `cpu`, `memory`, `started_at`, `user` |
 
+Once a night, the record also has `folders[]`: `path`, `used`, `person` (or
+null), for the largest folders. The server keeps the last list.
+
 The Orin leaves `command` at the program name, because reading the full
 command of a process can delay a real-time node.
 
@@ -234,7 +237,11 @@ sends them in order, in batches, and deletes what the server took.
 
 `POST /ingest` on the tailnet address of the server, port 8092. Header
 `Authorization: Bearer <token of this machine>`. Body, gzip:
-`{"machine": "hil", "records": [{"kind": "sample" | "work" | "job" | "mark" | "event", ...}]}`.
+`{"machine": "hil", "about": {...}, "records": [{"kind": "sample" | "work" | "job" | "mark" | "event", ...}]}`.
+`about` says what the machine is: `role`, `os`, `cpu` (the name), `threads`,
+`memory`, `gpu` (the name or null), `takes_jobs`, `yields`, `caps` and
+`version` (the commit of the installed tool). `agentd` writes it to
+`/var/lib/lhr/about.json` at its start, and `push` sends it with each batch.
 Answer: `{"ok": true, "status": <as GET /api/v1/now>, "requests": []}`.
 `push` writes `status` to `/var/lib/lhr/status.json`, which `agentd` reads.
 A mark for a machine can come from the machine itself, from another machine
