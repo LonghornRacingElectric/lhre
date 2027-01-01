@@ -52,7 +52,7 @@ class Host:
         if state in ("hold", "used"):
             # Before any record, because a person waits for the computer.
             for job in running:
-                if not job.ending:
+                if not job.ending and job.can_freeze:
                     self._systemd.freeze(job.own["cgroup"], True)
         self._host = {"state": state, "at": self._ticks(), "max_memory": limit and int(limit)}
         write(self._run_folder / "host.json", json.dumps(self._host))

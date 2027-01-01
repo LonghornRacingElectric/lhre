@@ -10,6 +10,8 @@ caller gets more than its share: of connections, of memory and of time.
 """
 
 import argparse
+import collections
+import glob
 import json
 import logging
 import os
@@ -36,7 +38,11 @@ CI_WAIT = 60
 CALLERS, CALLERS_OF_ONE = 600, 200  # open connections, of all users and of one
 HELD_FOR_ONE = 48 * 2**20  # bytes of requests and answers that we keep for one user
 SLOW = 30  # seconds for a request to come in, and for an answer to go out
+BACKLOG = 1024  # connections that wait outside. With a short line, a client in a burst gets an error at once
 LOOK_FOR_UNIT = 10  # seconds
+# Where the runner of GitHub has its unit: as its own installer makes it, or as tools/ci/hil does.
+RUNNERS = ("etc/systemd/system/actions.runner*.service", "etc/systemd/*/actions-runner.service",
+           "home/*/.config/systemd/user/actions-runner.service")
 
 
 class Peer(NamedTuple):
@@ -53,6 +59,7 @@ class Caller:
         self.link, self.ci = link, ci
         self.peer = Peer(*struct.unpack("3i", link.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)))
         self.heard, self.answer = bytearray(), b""
+        self.said = False  # its one line is complete
         self.request = None
         self.until = None  # set while it waits for a job or for the machine
         self.too_slow_at = time.monotonic() + SLOW  # None while it waits
@@ -111,9 +118,10 @@ class Agentd:
             self._guard("sample", self._start_sampler)
             self._guard("about", self._write_about)
         self._queue = Queue(root, config, systemd, self._login_of, self._unfiled, clock)
-        self._ci_uid = self._find_ci_user()
+        self._ci_uid = self._find_ci_user(root)
         self._selector = selectors.DefaultSelector()
         self._callers = set()
+        self._asks = {}  # Linux user: its callers with a complete request, in order
         self._stopping = self._gives_way = False
         interval = config.get("interval", 10)
         now = time.monotonic()
@@ -136,13 +144,17 @@ class Agentd:
     def _write_about(self):
         write(self._state / "about.json", json.dumps(sample.about(self._config)))
 
-    def _find_ci_user(self):
+    def _find_ci_user(self, root):
         """The Linux user of CI, or None. It may use only ci.sock, and no other user may use that."""
-        name = self._config.get("ci_user")
+        name, danger = self._config.get("ci_user"), "So a CI job of any pull request can file and stop jobs here"
+        if not name:
+            if runner := next((file for place in RUNNERS for file in glob.glob(place, root_dir=root)), None):
+                logging.error("DANGER: /%s runs CI on this machine, and the config has no `ci_user`. %s", runner, danger)
+            return None
         try:
-            return pwd.getpwnam(name).pw_uid if name else None
+            return pwd.getpwnam(name).pw_uid
         except KeyError:
-            logging.warning("There is no Linux user %s, so there is no socket for CI", name)
+            logging.error("DANGER: `ci_user` in the config is %s, and there is no such Linux user. %s", name, danger)
             return None
 
     # The loop
@@ -155,11 +167,14 @@ class Agentd:
         for number in (signal.SIGTERM, signal.SIGINT):
             signal.signal(number, self._stop)
         while not self._stopping:
-            pause = min(at for _, at, _ in self._timers) - time.monotonic()
+            pause = 0 if self._asks else min(at for _, at, _ in self._timers) - time.monotonic()
             for key, _ in self._selector.select(max(0, pause)):
                 key.data()
-                self._run_timers()  # also between two of many callers
             self._run_timers()
+            # One request of each Linux user, and then a look at who came. So nobody waits for all requests of another.
+            for uid in list(self._asks):
+                self._serve_next(uid)
+                self._run_timers()
         for caller in [caller for caller in self._callers if caller.until]:
             self._serve(caller, lambda one: self._answer_wait(one, last=True))
         for key in list(self._selector.get_map().values()):
@@ -240,14 +255,22 @@ class Agentd:
         path.unlink(missing_ok=True)
         listener = socket.socket(socket.AF_UNIX)
         listener.bind(str(path))
-        path.chmod(0o666)  # `_do` looks at the user
-        listener.listen(1024)  # With a short line, a client in a burst gets an error at once.
+        path.chmod(0o666)  # `_accept` looks at the user
+        listener.listen(BACKLOG)
         listener.setblocking(False)
         self._selector.register(listener, selectors.EVENT_READ,
                                 lambda: self._guard("accept", lambda: self._accept(listener, ci)))
 
     def _accept(self, listener, ci):
-        link, _ = listener.accept()
+        """Let all in who wait. With one at a time, a user with many connections holds the others up outside."""
+        for _ in range(BACKLOG):
+            try:
+                link, _ = listener.accept()
+            except BlockingIOError:
+                return
+            self._let_in(link, ci)
+
+    def _let_in(self, link, ci):
         try:
             link.setblocking(False)
             caller = Caller(link, ci)
@@ -259,6 +282,8 @@ class Agentd:
             raise
         self._callers.add(caller)
         self._selector.register(link, selectors.EVENT_READ, lambda: self._serve(caller, self._hear))
+        if caller.peer.uid != 0 and (caller.peer.uid == self._ci_uid) != ci:
+            self._answer(caller, door.refusal(door.Refused("This socket is not for your Linux user.")))
 
     def _serve(self, caller, do):
         """A fault with one caller ends only its connection."""
@@ -273,33 +298,35 @@ class Agentd:
             data = caller.link.recv(65536)
         except OSError:
             data = b""
-        if not data or caller.request:  # It is gone, or it goes on after its one line.
+        # It is gone, or it goes on after its one line.
+        if not data or caller.said or b"\n" in data[:-1]:
             self._close(caller)
             return
         caller.heard += data
-        if b"\n" in data:
-            line, _, more = bytes(caller.heard).partition(b"\n")
-            caller.heard = bytearray()
-            if more:
-                self._close(caller)
-            else:
-                self._do(caller, line)
+        if data.endswith(b"\n"):
+            caller.said, caller.too_slow_at = True, None
+            self._asks.setdefault(caller.peer.uid, collections.deque()).append(caller)
         elif len(caller.heard) > LONGEST_REQUEST:
             self._answer(caller, door.refusal(door.Refused("The request is too long.")))
-        elif self._held_for(caller) > HELD_FOR_ONE:
+        if self._held_for(caller) > HELD_FOR_ONE:
             self._close(caller)
 
     def _held_for(self, caller):
         """Bytes that we keep for all callers of the same user."""
         return sum(len(one.heard) + len(one.answer) for one in self._callers if one.peer.uid == caller.peer.uid)
 
-    def _do(self, caller, line):
-        answer = None
+    def _serve_next(self, uid):
+        callers = self._asks[uid]
+        caller = callers.popleft()
+        if not callers:
+            del self._asks[uid]
+        if caller in self._callers:  # and not gone by now
+            self._serve(caller, self._do)
+
+    def _do(self, caller):
+        answer, line, caller.heard = None, bytes(caller.heard), b""
         try:
             caller.request = request = door.check(line)
-            caller.too_slow_at = None
-            if (caller.peer.uid == self._ci_uid) != caller.ci and caller.peer.uid != 0:
-                raise door.Refused("This socket is not for your Linux user.")
             if caller.ci != request.op.startswith("ci_"):
                 raise door.Refused("This socket takes only ci_start and ci_end." if caller.ci else "This call is for ci.sock.")
             if request.op == "ci_start":
@@ -344,7 +371,6 @@ class Agentd:
             self._answer(caller, {"ok": True, "result": record})
 
     def _answer(self, caller, answer):
-        caller.request = caller.request or True  # Whatever else comes now ends the connection.
         caller.until = None
         caller.answer = json.dumps(answer).encode() + b"\n"
         self._write(caller)
@@ -369,6 +395,7 @@ class Agentd:
             self._callers.discard(caller)
             self._selector.unregister(caller.link)
             caller.link.close()
+            caller.heard = caller.answer = b""  # It can still be in `_asks`.
 
 
 def is_active(unit, place="/sys/fs/cgroup/system.slice"):

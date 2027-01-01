@@ -1,5 +1,6 @@
 """A machine in memory for the tests of the queue. Nothing here runs a program."""
 
+import itertools
 import json
 import os
 import pathlib
@@ -15,6 +16,7 @@ from lhr_machines.jobs.systemd import SystemdError
 NOON = 1798480800  # Dec 28, 2026, 12:00 in Austin
 GB = 10**9
 ROOT = Peer(1, 0, 0)
+SERVICE, BOX = "render.service", f"docker-{'ab' * 32}.scope"  # work that runs already
 
 
 def ask(queue, request, peer):
@@ -37,7 +39,11 @@ class Clock:
 class Unit:
     """The processes of one job."""
 
+    instances = itertools.count(1)
+
     def __init__(self):
+        self.instance = next(self.instances)
+        self.stopped_while_frozen = False  # If this is a service with ExecStop, systemd of the machine hangs now.
         self.alive, self.frozen = True, False
         self.terms = self.kills = 0
         self.hard_to_stop = False
@@ -65,8 +71,11 @@ class FakeSystemd:
         self.containers = {}
         self.asked = []  # names that went to Docker
         self.processes = {}
+        self.late = 0  # so many looks until the processes of `hold` are in the job
+        self.let_go_of = []
         self.docker = set()  # job ids that Docker still lists
         self.docker_calls = {}  # number: the time of the last `docker run`
+        self.docker_stops = []  # job ids
         self.in_docker_group = True
         self.stopping = False  # the machine shuts down
         self.looks = 0  # how often somebody asked systemd about the machine
@@ -98,6 +107,18 @@ class FakeSystemd:
         self.units[self.cgroup(number, spare)] = self.units[f"{self.cgroup(number, spare)}/scope"] = Unit()
         self.held = pids
         return f"{self.cgroup(number, spare)}/scope"
+
+    def moved(self, pids, cgroup):
+        self.late -= 1
+        if self.late >= 0:
+            return None
+        return self.moved_users if self.moved_users is not None else {self.processes[pid]["uid"] for pid in pids}
+
+    def let_go(self, number, cgroup):
+        self.let_go_of.append(cgroup)
+
+    def instance(self, cgroup):
+        return cgroup in self.units and self.units[cgroup].instance or None
 
     def alive(self, cgroup):
         return cgroup in self.units and self.units[cgroup].alive
@@ -131,6 +152,12 @@ class FakeSystemd:
     def docker_has(self, job_id):
         return job_id in self.docker
 
+    def end_containers(self, job_id):
+        self.docker_stops.append(job_id)
+
+    def runs(self, pid, start):
+        return pid in self.processes and self.processes[pid]["start"] == start
+
     def ended(self, number):
         found = self.exits.get(number)
         return found and dict(found)
@@ -139,6 +166,7 @@ class FakeSystemd:
         found = self.units.get(f"/cg/{unit}")
         if found:
             found.terms += 1
+            found.stopped_while_frozen = found.stopped_while_frozen or found.frozen
             self.exits = {n: e for n, e in self.exits.items() if f"-j{n}.slice" not in unit}  # as the real one
 
     def kill(self, cgroup):
@@ -167,11 +195,10 @@ class FakeSystemd:
 
     def tree(self, pid):
         """A process and the one after it, if there is one."""
+        self.trees += 1
         return {one: self.processes[one] for one in (pid, pid + 1) if one in self.processes}
 
-    def users_in(self, cgroup):
-        return self.moved_users if self.moved_users is not None else {self.processes[pid]["uid"] for pid in self.held}
-
+    trees = 0  # how often somebody looked at all processes of the machine
     moved_users = None
 
     def in_a_login(self, cgroup, uid):
@@ -251,6 +278,31 @@ class Machine(unittest.TestCase):
         unit, number = self.unit(name), int(name.rpartition("-")[2])
         unit.main_gone, unit.alive = True, not gone
         self.systemd.exits[number] = {"at": self.clock.at, "exit_code": code, "signal": signal}
+
+    def process(self, cgroup="session-5.scope", uid=None):
+        if not cgroup.startswith("/"):
+            cgroup = f"/cg/user.slice/user-{self.peer.uid}.slice/{cgroup}"
+        return {"uid": self.peer.uid if uid is None else uid, "command": ["python", "sweep.py"], "folder": "/work",
+                "started_at": NOON - 500, "start": 77, "cgroup": cgroup}
+
+    def follow(self, name, **more):
+        """File a service or a container that runs already, as root."""
+        self.start_again(name)
+        process = self.process(f"/cg/system.slice/{name}", uid=33)
+        if name.startswith("docker-"):
+            self.systemd.containers["ab" * 32] = {"id": "ab" * 32, "image": "x", "command": ["x"], "exit_code": 0, "running": True, "process": process}
+            more = {"container": "ab" * 32, **more}
+        else:
+            self.systemd.processes[7] = process
+            more = {"pid": 7, **more}
+        answer = self.call("adopt", {"title": "x", **more}, peer=ROOT)
+        self.assertTrue(answer["ok"], answer)
+        return answer["result"]["id"]
+
+    def start_again(self, name):
+        """Docker or systemd starts it, one more time, in the same place."""
+        self.systemd.units[f"/cg/{name}"] = self.systemd.units[f"/cg/system.slice/{name}"] = unit = Unit()
+        return unit
 
     def jump(self, seconds):
         """Time goes on without agentd."""

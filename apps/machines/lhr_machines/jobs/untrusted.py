@@ -13,7 +13,7 @@ from lhr_machines import contract
 from lhr_machines.jobs import marks
 from lhr_machines.jobs.door import FAR, plain
 
-LARGEST_STATUS = 8 * 2**20
+LARGEST_STATUS = 3 * 10**6  # bytes. With its Python objects, and the one before it, this takes up to 20 MB
 LONGEST_TEXT = 400  # letters
 
 

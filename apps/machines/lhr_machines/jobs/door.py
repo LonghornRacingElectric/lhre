@@ -160,7 +160,7 @@ OPS = {
     "submit": _fields(**_FILING, command=_list(_raw, 1_000_000), cwd=_FOLDER, env=_variables, after=_list(_ID, 50), now=_flag),
     "adopt": _fields(**_FILING, pid=_whole(1, 2**22), container=_word(CONTAINER, "the name of a container")),
     "shell": _fields(**_FILING, cwd=_FOLDER),
-    "list": _fields(states=_list(_choice(contract.STATES), len(contract.STATES)), limit=_whole(1, 500)),
+    "list": _fields(states=_list(_choice(contract.STATES), len(contract.STATES)), limit=_whole(1, 100)),
     "wait": _fields(id=_ID, timeout=_number(0, 10**6)),
     "log": _fields(id=_ID, offset=_whole(-2**62, 2**62)),
     **{op: _fields(id=_ID) for op in ("get", "stop", "pause", "resume", "start_now")},

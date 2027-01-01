@@ -17,7 +17,7 @@ from lhr_machines import contract
 from lhr_machines.contract import (ACTIVE, ENDED, FAILED, FINISHED, LOG_TAIL, LOST, PAUSED, QUEUED, RUNNING,
                                    STARTING, STOPPED, UNKNOWN_END)
 from lhr_machines.jobs import door, estimate, filing, logs, marks, progress, untrusted
-from lhr_machines.jobs.calls import ACTIONS, Calls
+from lhr_machines.jobs.calls import ACTIONS, MOVE_TAKES, Calls
 from lhr_machines.jobs.host import Host
 from lhr_machines.jobs.job import Job
 from lhr_machines.jobs.store import Store, load, write
@@ -36,6 +36,7 @@ LATE_CONTAINERS = 120  # Docker can start a container a moment after its job end
 KEEP = 50  # ended jobs that stay in memory
 YEAR = 366 * 86400  # No estimate is longer.
 STARTS = 5  # in one tick
+MOST_RUNNING = 50  # jobs of one Linux user. More only on a machine with more threads
 LINES, LINES_OF_ONE = 2000, 500  # of progress in one tick, from all jobs and from one
 FAR_BEHIND = 20 * logs.PART  # A job that prints faster than we read: skip what is between
 CATCH_UP = 30  # seconds to read the rest of a log when its job has ended
@@ -54,6 +55,7 @@ class Queue(Calls, Host):
         # A cap makes the machine smaller.
         self._threads = min(systemd.threads, self._caps.get("max_threads") or systemd.threads)
         self._memory = self._whole_memory = min(systemd.memory, self._caps.get("max_memory") or systemd.memory)
+        self._most_running = max(MOST_RUNNING, self._threads)
         self._yields = bool(config.get("yields"))  # people sit at this computer
         self._store = Store(self._folder / "jobs.sqlite", self._run_folder / "jobs", clock)
         self._status, self._status_is = {"machines": [], "jobs": []}, None
@@ -131,8 +133,7 @@ class Queue(Calls, Host):
         for job in running[first:] + running[:first]:
             self._guard(job, self._watch)
         if marks.is_over(self._mark, now):
-            self._set_mark(marks.new(self.name, from_at=self._newest_mark()))
-            self._marks_to_send.append(self._mark)
+            self._set_mark(marks.new(self.name, from_at=self._newest_mark()), send=True)
         self._obey_host()
         self._hold_jobs()
         self._schedule()
@@ -209,6 +210,8 @@ class Queue(Calls, Host):
         for n, job in enumerate(waiting):
             shut = marks.why_not(mark, job["person"]) or closed
             reason, in_line = self._waits_for(job, shut, running, first)
+            if reason is None and self._runs_many(job.own["uid"], running):
+                reason, in_line = f"{self._most_running} jobs of its Linux user run already", False
             if reason is None and starts < STARTS:
                 starts += 1
                 self._start(job)
@@ -229,6 +232,10 @@ class Queue(Calls, Host):
                 job.own["in_line"] = in_line
                 self._save(job)
         self._expect(waiting)
+
+    def _runs_many(self, uid, running):
+        """True if this Linux user has so many jobs with processes that no other one may start, also with --now."""
+        return sum(job.own["uid"] == uid for job in running) >= self._most_running
 
     def _waits_for(self, job, shut, running, first):
         """(why the job cannot start now, or None; whether the jobs behind it wait for it)
@@ -298,10 +305,13 @@ class Queue(Calls, Host):
         if job.exclusive:
             if (self._unfiled() or 0) > DISTURBED_THREADS:
                 self._note(job, "disturbed", True)
-            job.own["mark_at"] = self._newest_mark()
-            self._marks_to_send.append(marks.of_job(job.record, job.own["mark_at"]))
-            self._save(job)
+            self._send_mark_of(job)
             self._hold_jobs()
+
+    def _send_mark_of(self, job):
+        job.own["mark_at"] = self._newest_mark()
+        self._marks_to_send.append(marks.of_job(job.record, job.own["mark_at"]))
+        self._save(job)
 
     # Jobs that give way
 
@@ -325,7 +335,7 @@ class Queue(Calls, Host):
                 job.own["give_way_at"] = None
             elif job.own["give_way_at"] is None:
                 job.own["give_way_at"] = ticks + GIVE_WAY
-            if kind and job["state"] == RUNNING:
+            if kind and job["state"] == RUNNING and job.can_freeze:
                 if person:  # A hand on the mouse is often a mistake, and no news for the team.
                     self._act(job, "pause", person, reason)
                 self._pause(job, kind, reason)
@@ -358,7 +368,10 @@ class Queue(Calls, Host):
     def _watch(self, job):
         """Has it started, has it ended, is all of it gone?"""
         ticks, own = self._ticks(), job.own
-        alive = self._systemd.alive(own["cgroup"])
+        if own["moves"]:
+            self._look_at_move(job)
+            return
+        alive = self._is_alive(job)
         if job["state"] == STARTING:
             if not alive and self._systemd.can_start(job.number):
                 self._launch(job)
@@ -380,8 +393,8 @@ class Queue(Calls, Host):
                 own["stop"] and self._clock() - self._systemd.docker_called_at(job.number) < CREATE_TAKES)
             if more and gone > CATCH_UP:
                 # It printed more than we can read in time. Its last lines say how it ended.
-                own["offset"] = max(own["offset"], untrusted.size(self._log(job)) - logs.PART)
-                self._read_progress(job)
+                own["offset"] = untrusted.size(self._log(job))
+                self._use_progress(job, logs.last_progress(self._log(job), own["uid"], LINES_OF_ONE))
                 more = False
             if not more and (not busy or gone > KILL_AFTER + DOCKER_LAG):
                 self._finish(job)
@@ -390,20 +403,55 @@ class Queue(Calls, Host):
         if not since:
             self._check_end(job, self._clock())
         elif ticks - min(since) > KILL_AFTER:
-            self._systemd.kill(own["cgroup"])
+            self._kill(job)
+
+    def _is_alive(self, job):
+        """True while a process of it runs.
+
+        Docker and systemd can start a container or a service again in the same place. That is not this job any more.
+        """
+        own = job.own
+        if job.followed and (own["over"] or self._systemd.instance(own["cgroup"]) != own["instance"]):
+            return False
+        return self._systemd.alive(own["cgroup"])
+
+    def _look_at_move(self, job):
+        """Are the processes of `adopt` or `shell` in the job now, and does each belong to its person?"""
+        own = job.own
+        users = self._systemd.moved(own["moves"]["pids"], own["process"])
+        if users is None:
+            if self._ticks() > own["moves"]["until"]:
+                self._refuse_move(job, f"systemd did not move its processes into the job in {MOVE_TAKES} s")
+            return
+        # A number can go to a process of somebody else between the check of `adopt` and the move.
+        if own["uid"] and users - {own["uid"]}:
+            self._refuse_move(job, "a process of another Linux user came in between. Try again")
+            return
+        own["moves"] = None
+        self._told_to_stop.discard(job.number)  # A stop from before this moment reached nobody.
+        if job["state"] == STARTING:  # and not frozen in this moment
+            job.record["state"] = RUNNING
+        self._save(job)
+        self._has_machine(job)
+
+    def _refuse_move(self, job, reason):
+        self._systemd.let_go(job.number, job.own["process"])
+        self._end(job, FAILED, reason)
 
     def _look_for_end(self, job, alive):
         """Write down how the main process ended. Then the rest of the job must end too."""
         own = job.own
+        if own["process"]:
+            # A shell ends with its first process. What it left in the background must not hold the machine.
+            goes_on = alive and self._systemd.alive(own["process"]) and (not own["shell"] or self._systemd.runs(*own["shell"]))
+        else:
+            goes_on = alive and not self._systemd.main_is_gone(job.number, own["uid"])
+        if goes_on or (not own["stop"] and self._is_shutdown()):
+            return
         if own["process"]:  # It ran before we knew it, so systemd has no exit code.
-            if self._systemd.alive(own["process"]):
-                return
             container = self._systemd.container(own["container"]) if own["container"] else None
-            own["over"] = {"at": self._clock(), "exit_code": container and container["exit_code"], "signal": None}
-        elif alive and not self._systemd.main_is_gone(job.number, own["uid"]):
-            return
-        elif not own["stop"] and self._is_shutdown():
-            return
+            code = container["exit_code"] if container and not container["running"] else None
+            own["over"] = {"at": self._clock(), "exit_code": code, "signal": None}
         else:
             own["over"] = self._systemd.ended(job.number)
             if own["over"] is None and alive:
@@ -413,7 +461,7 @@ class Queue(Calls, Host):
                 return
             # After a stop, systemd forgets the job and its exit code at once.
             own["over"] = own["over"] or {"at": self._clock(), "exit_code": None, "signal": None}
-        own["over"]["usage"] = self._systemd.usage(own["cgroup"])
+        own["over"]["usage"] = None if job.followed else self._systemd.usage(own["cgroup"])
         own["gone_at"] = self._ticks()
         self._save(job)
         self._send_stop(job)
@@ -435,9 +483,16 @@ class Queue(Calls, Host):
 
     def _send_stop(self, job):
         self._told_to_stop.add(job.number)
-        self._systemd.stop(job.own["unit"])
-        # A frozen process gets the signal when it runs again.
+        if job.followed and not self._is_alive(job):
+            return  # systemd knows only the name, and the next start has the same one.
+        # First this. What systemd starts for the stop must be able to run, and a frozen process hears no TERM.
         self._systemd.freeze(job.own["cgroup"], False)
+        self._systemd.end_containers(job["id"])
+        self._systemd.stop(job.own["unit"])
+
+    def _kill(self, job):
+        self._systemd.end_containers(job["id"])  # once more, for those that came after the first time
+        self._systemd.kill(job.own["cgroup"])
 
     def _finish(self, job):
         """All of it is gone. Say how it ended."""
@@ -472,20 +527,20 @@ class Queue(Calls, Host):
         if was_on:
             progress.end(job.record, job["ended_at"])
             job.record["log_tail"] = self._tail(job)
-            self._late[job.number] = (job, self._ticks() + LATE_CONTAINERS)
+            if not job.own["process"]:  # What comes later to work that we did not start is not ours.
+                self._late[job.number] = (job, self._ticks() + LATE_CONTAINERS)
         self._save(job)
         self._systemd.forget(job.number, was_on)
         self._again_file(job.number).unlink(missing_ok=True)
         if was_on and job.exclusive:
             # What a person declared before counts again.
-            self._set_mark({**self._mark, "from_at": self._newest_mark()})
-            self._marks_to_send.append(self._mark)
+            self._set_mark({**self._mark, "from_at": self._newest_mark()}, send=True)
 
     def _stop_late_containers(self, ticks):
         for number, (job, until) in list(self._late.items()):
             if self._systemd.alive(job.own["cgroup"]):
                 self._systemd.stop(job.own["unit"])
-                self._systemd.kill(job.own["cgroup"])
+                self._kill(job)
             elif ticks > until:
                 self._systemd.docker_has(job["id"])  # It removes a container that came late and never started.
                 del self._late[number]
@@ -618,13 +673,18 @@ class Queue(Calls, Host):
         self._store.save(job.number, job.record, job.own)
         self._to_send.add(job.number)
 
-    def _set_mark(self, mark):
+    def _set_mark(self, mark, send=False):
         self._mark = mark
         self._marked_at = max(self._marked_at, mark["from_at"] or 0)
         try:
             write(self._folder / "mark.json", json.dumps({"mark": mark, "from_server": self._from_server}))
         except OSError as error:
             self._store.news.append(f"The mark of {self.name} is not on the disk, and a restart forgets it: {error}")
+        if send:
+            self._marks_to_send.append(mark)
+        alone = self._alone()
+        if alone and not self._claimed(alone):
+            self._send_mark_of(alone)  # It still has the machine, and on the site the newest mark wins.
 
     def _read_status(self):
         """The last answer of the server. It can have a newer mark for this machine."""
@@ -669,6 +729,8 @@ class Queue(Calls, Host):
         if not self._lines:
             return True
         size = untrusted.size(path)
+        if size < own["offset"]:
+            own["offset"] = 0  # A log in memory begins again when it is full.
         if size - own["offset"] > FAR_BEHIND:
             own["offset"] = size - logs.PART
         lines, offset, more = logs.progress(path, own["uid"], own["offset"], min(self._lines, LINES_OF_ONE))
@@ -676,13 +738,16 @@ class Queue(Calls, Host):
             own.update(offset=offset, busy_at=self._ticks())
         if lines:
             self._lines -= len(lines)
-            # Each line counts from now, and not from after the end.
-            now = int(own["over"]["at"] if own["over"] else self._clock())
-            for line in lines:
-                own["parallel"] = progress.read(job.record, line, now, own["parallel"])
-            self._guess(job)
-            self._progressed.add(job.number)
+            self._use_progress(job, lines)
         return more
+
+    def _use_progress(self, job, lines):
+        # Each line counts from now, and not from after the end.
+        now = int(job.own["over"]["at"] if job.own["over"] else self._clock())
+        for line in lines:
+            job.own["parallel"] = progress.read(job.record, line, now, job.own["parallel"])
+        self._guess(job)
+        self._progressed.add(job.number)
 
     def job(self, name):
         """The record of a job, or Refused."""

@@ -33,7 +33,10 @@ def ask(op, args=None, person=None, why=None, seconds=ANSWER):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as link:
             link.settimeout(seconds)
             link.connect(SOCKET)
-            link.sendall(json.dumps(request).encode() + b"\n")
+            try:
+                link.sendall(json.dumps(request).encode() + b"\n")
+            except BrokenPipeError:
+                pass  # agentd refused this user before it read the request. Its answer says why.
             line = link.makefile("rb").readline()
     except OSError as error:
         raise NoContact(f"lhr-agentd does not answer on this machine ({error.strerror or 'no answer in time'}).") from None

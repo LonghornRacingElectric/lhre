@@ -1,7 +1,9 @@
 """agentd with real sockets and real files, on a fake machine."""
 
 import contextlib
+import itertools
 import json
+import logging
 import os
 import pathlib
 import select
@@ -180,6 +182,44 @@ class Calls(Case):
             self.assertEqual(self.call("status")["result"]["machines"][0]["mark"]["state"], "open")
         self.assertIn("op must be one of submit", self.call("nothing")["error"])
 
+    def connect_as(self, uid, count=1):
+        """Connections of this Linux user, when agentd has let all of them in."""
+        came = []
+
+        def caller(link, ci, real=agentd.Caller):
+            found = real(link, ci)
+            found.peer = found.peer._replace(uid=uid)
+            came.append(found)
+            return found
+        with mock.patch.object(agentd, "Caller", caller):
+            links = [self.connect() for _ in range(count)]
+            self.wait_for(lambda: len(came) == count)
+        return links
+
+    def test_a_user_with_many_requests_does_not_hold_the_others_up(self):
+        """Once, 150 calls of one user made the next caller wait for 30 s."""
+        with mock.patch.object(agentd.Queue, "_do_list", lambda *_: time.sleep(0.05) or []):
+            links = [self.send(link, "list") for link in self.connect_as(4001, 100)]  # they need 5 s
+            for uid in (4002, 4003):
+                start = time.monotonic()
+                self.assertTrue(self.hear(self.send(*self.connect_as(uid), "status"))["ok"])
+                self.assertLess(time.monotonic() - start, 1)
+            self.assertFalse(self.is_quiet(links[0]))
+            self.assertTrue(self.is_quiet(links[-1], 0))
+            links[50].close()  # before its turn
+            self.assertEqual([self.hear(link)["ok"] for link in links[51:]], [True] * 49)
+
+    def test_many_who_wait_outside_come_in_together(self):
+        """Else each of them waits for a request of the one before it."""
+        inside = []
+        with mock.patch.object(agentd.Queue, "_do_list", lambda *_: inside.append(len(self.agentd._callers)) or time.sleep(0.5) or []):
+            first = self.send(self.connect(), "list")
+            time.sleep(0.2)
+            links = [self.connect() for _ in range(40)]  # agentd is busy
+            self.hear(self.send(links[0], "list"))
+            self.hear(first)
+        self.assertEqual(inside, [1, 40])
+
     def is_closed(self, link):
         try:
             return link.recv(1) == b""
@@ -238,11 +278,10 @@ class Calls(Case):
             links = [self.connect() for _ in range(4)]
             for link in links:
                 link.sendall(b"x" * 100_000)
-            end = time.monotonic() + 5
-            while self.is_quiet(links[3], 0) and self.is_quiet(links[2], 0) and time.monotonic() < end:
-                time.sleep(0.05)
-            self.assertTrue(self.is_closed(links[2]) if not self.is_quiet(links[2], 0) else self.is_closed(links[3]))
-            self.assertTrue(self.is_quiet(links[0], 0))
+            gone = self.wait_for(lambda: [link for link in links if not self.is_quiet(link, 0)])
+            self.assertTrue(self.is_closed(gone[0]))
+            time.sleep(0.3)
+            self.assertEqual(len([link for link in links if self.is_quiet(link, 0)]), 3)
 
     def test_a_fault_with_one_caller_ends_only_that_one(self):
         with mock.patch.object(agentd.Agentd, "_do", side_effect=ValueError("strange")), self.assertLogs(level="ERROR") as said:
@@ -254,20 +293,19 @@ class Calls(Case):
         self.assertTrue(self.call("status")["ok"])
 
     def test_a_queue_that_is_busy_with_many_callers_still_ticks(self):
-        self.run_job()
-        links = [self.connect() for _ in range(150)]
-        self.call("status")  # now all of them are in
-        with mock.patch.object(agentd.Queue, "_do_list", lambda *_: time.sleep(0.02) or []), mock.patch.object(
-                agentd.Queue, "_do_status", lambda *_: time.sleep(0.5)):
+        ticks, tick = [], agentd.Queue.tick
+        links = [*self.connect_as(os.getuid(), 50), *(link for uid in range(4001, 4041) for link in self.connect_as(uid))]
+        with mock.patch.object(agentd.Queue, "_do_list", lambda *_: time.sleep(0.08) or []), mock.patch.object(
+                agentd.Queue, "_do_status", lambda *_: time.sleep(0.5)), mock.patch.object(
+                agentd.Queue, "tick", lambda queue: ticks.append(time.monotonic()) or tick(queue)):
             first = self.send(self.connect(), "status")
             time.sleep(0.2)
-            for link in links:  # they wait together, and need 3 s
+            for link in links:  # they wait together, and need 7 s. The first round needs 3 s, because each user has one
                 self.send(link, "list")
             self.hear(first)
-            self.finish(1, 0)
-            time.sleep(1.5)
-            self.assertEqual(self.agentd._queue._jobs[1]["state"], "finished")
-            self.assertEqual([self.hear(link)["ok"] for link in links], [True] * 150)
+            self.assertEqual([self.hear(link)["ok"] for link in links], [True] * 90)
+        self.assertGreater(len(ticks), 5)
+        self.assertLess(max(after - before for before, after in itertools.pairwise(ticks)), 2)
 
     def test_a_large_request_in_parts(self):
         link = self.connect()
@@ -393,6 +431,32 @@ class BeamMachine(Case):
         self.assertEqual(["does not answer" in json.loads(line)["error"] for line in link.stdout.splitlines()], [True, True])
 
 
+class Runner(Case):
+    """Without a separate user for CI, a CI job of any pull request could do all that a person can."""
+
+    def says(self, **config):
+        self.stop()
+        with self.assertLogs(level="ERROR") as said:
+            self.start(**config)
+            logging.error("the end")
+        return " ".join(said.output[:-1])
+
+    def test_a_user_that_does_not_exist(self):
+        self.assertRegex(self.says(ci_user="nobody-here"), "DANGER.*nobody-here.*no such Linux user")
+
+    def test_a_runner_that_the_config_does_not_name(self):
+        self.assertEqual(self.says(), "")
+        for place in ("etc/systemd/system/actions.runner.team-lhre.hil.service", "etc/systemd/system/actions-runner.service",
+                      "etc/systemd/user/actions-runner.service", "home/gha-runner/.config/systemd/user/actions-runner.service"):
+            with self.subTest(place):
+                unit = self.root / place
+                unit.parent.mkdir(parents=True, exist_ok=True)
+                unit.touch()
+                self.assertRegex(self.says(), f"DANGER: /{place} runs CI.*no `ci_user`")
+                self.assertEqual(self.says(ci_user=pwd.getpwuid(os.getuid()).pw_name), "")
+                unit.unlink()
+
+
 class Outbox(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -439,7 +503,9 @@ class Ci(Case):
         self.assertEqual(self.ask("ci_start", run=1), {"go": True})
         self.assertTrue(self.ask("ci_end", conclusion="success")["ok"])
         self.assertFalse(self.ask("submit", title="x", command=["true"], cwd="/w")["ok"])
-        self.assertIn("not for your Linux user", self.call("list")["error"])
+        link = self.connect()  # It hears that at once, and holds no connection.
+        self.assertIn("not for your Linux user", self.hear(link)["error"])
+        self.assertEqual(link.recv(1), b"")
 
     def test_it_waits_while_the_machine_is_exclusive(self):
         self.agentd._queue._set_mark(marks.new("hil", "exclusive", person="Cam Reyes", from_at=time.time()))

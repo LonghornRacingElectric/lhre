@@ -12,10 +12,11 @@ ANSWER = 2**18  # bytes in one answer of the call `log`
 def text(path, uid, offset):
     """(text, the next offset). A negative offset counts from the end of the log.
 
-    A letter that is not complete stays for the next call.
+    A letter that is not complete stays for the next call. A log in memory begins again when it is
+    full, and then an offset can be after its end.
     """
-    if offset < 0:
-        offset = max(0, untrusted.size(path) + offset)
+    size = untrusted.size(path)
+    offset = max(0, size + offset) if offset < 0 else offset if offset <= size else 0
     data = untrusted.read(path, uid, offset, ANSWER)
     decoder = codecs.getincrementaldecoder("utf-8")("replace")
     found = decoder.decode(data)
@@ -38,6 +39,12 @@ def progress(path, uid, offset, most):
         found.append(data[at:min(stop, at + 4 * LINE)].decode(errors="replace"))  # a letter has at most 4 bytes
         at = stop + 1
     return found, offset + at, at < end or len(data) == PART
+
+
+def last_progress(path, uid, most):
+    """The last `most` of these lines in the last part of a log. The last one can have no line end."""
+    found = [line for line in untrusted.read(path, uid, -PART, PART).split(b"\n") if line.startswith(b"=== ")]
+    return [line[:4 * LINE].decode(errors="replace") for line in found[-most:]]
 
 
 def tail(path, uid, length):

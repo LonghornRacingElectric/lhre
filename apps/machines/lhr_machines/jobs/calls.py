@@ -9,11 +9,11 @@ import os
 import re
 
 from lhr_machines import contract
-from lhr_machines.contract import ENDED, PAUSED, QUEUED, RUNNING, STOPPED
+from lhr_machines.contract import ENDED, PAUSED, QUEUED, RUNNING, STARTING, STOPPED
 from lhr_machines.jobs import estimate, filing, logs, marks
-from lhr_machines.jobs.door import Refused, plain
-from lhr_machines.jobs.job import FRESH, Job
-from lhr_machines.jobs.store import load
+from lhr_machines.jobs.door import NAME, Refused, plain
+from lhr_machines.jobs.job import FRESH, NOT_OURS, Job
+from lhr_machines.jobs.store import brief, load
 from lhr_machines.jobs.systemd import SystemdError
 
 CAPS = {"max_threads": None, "max_memory": None, "allow_exclusive": True, "low_priority": False, "ask": None}
@@ -23,6 +23,8 @@ JOBS = 1000  # that wait or run
 WAIT_WITH = 32 * 10**6  # bytes for the start of those that wait
 LARGEST_START = 2 * 10**6  # bytes. Linux starts no command with more words and variables than this
 ACTIONS = 200  # of one job. A record must stay small enough for the server
+NUMBERS = 1000  # that we look at for a free one
+MOVE_TAKES = 5  # seconds that systemd gets to move processes into a job
 
 
 class Calls:
@@ -37,9 +39,9 @@ class Calls:
         states, limit = args["states"] or contract.STATES, args["limit"] or 50
         here = [job.record for _, job in sorted(self._jobs.items(), reverse=True)]
         known = {record["id"] for record in here}
+        found = [brief(record) for record in here if record["state"] in states]
         old = self._store.recent([state for state in states if state in ENDED], limit)
-        found = [r for r in here if r["state"] in states] + [r for r in old if r["id"] not in known]
-        return [_slim(record) for record in found[:limit]]
+        return [*found, *(record for record in old if record["id"] not in known)][:limit]
 
     def _do_log(self, args, person, why, peer):
         record = self.job(args["id"])
@@ -55,7 +57,7 @@ class Calls:
         known = next((m for m in self._status["machines"] if m["name"] == self.name), {"measured": None, "spark": None})
         here = {**known, **about, "name": self.name, "online": True, "last_seen_at": now, "collector": "ok",
                 "caps": {**CAPS, **self._caps}, "mark": self.mark(), "sample": self.sample, "free": self._free()}
-        jobs = [_slim(job.record) for _, job in sorted(self._jobs.items(), reverse=True)
+        jobs = [brief(job.record) for _, job in sorted(self._jobs.items(), reverse=True)
                 if not job["ended_at"] or now - job["ended_at"] < DAY]
         return {"machine": self.name, "at": now,
                 "machines": [here, *(m for m in self._status["machines"] if m["name"] != self.name)],
@@ -117,17 +119,20 @@ class Calls:
 
         The processes of a login move into the job, and do not notice it. A container and a service
         stay where they are, because Docker and systemd look for them there. The job then follows
-        their control group, so load, stop and pause work in the same way.
+        their control group, so load and stop work in the same way. `pause` too, but not for a service.
         """
         pid, name = args["pid"], args["container"]
         if not pid and not name:
             raise Refused("args.pid or args.container is missing.")
         process = self._systemd.process(pid) if pid else None
+        if pid and process is None:
+            raise Refused(f"There is no process {pid} that runs.")
         if process and (found := re.search(r"/docker-([0-9a-f]{64})\.scope$", process["cgroup"])):
             name = found[1]
         if name:
             return self._adopt_container(name, args, person, why, peer)
-        if process is None or peer.uid or self._systemd.in_a_login(process["cgroup"], 0):
+        if peer.uid or self._systemd.in_a_login(process["cgroup"], 0):
+            self._refuse_what_is_not_theirs({pid: process}, peer)  # before a look at all processes of the machine
             try:
                 tree = self._systemd.tree(pid)
             except SystemdError as error:
@@ -139,6 +144,8 @@ class Calls:
         system = {"init.scope", *(f"{service}.service" for service in self._config.get("services", []))}
         if "/ci.slice/" in process["cgroup"] or unit in system or not unit.endswith((".service", ".scope")):
             raise Refused(f"This runs in {unit}, which is a part of the machine and not a job.")
+        if unit.endswith(".service") and (args["needs"] or {}).get("spare"):
+            raise Refused("A service cannot be spare, because lhr never freezes one.", "Leave out --spare.")
         job = self._new(args, person, why, peer, process["command"], process["folder"])
         return self._follow(job, process, None, peer)
 
@@ -160,7 +167,10 @@ class Calls:
         for other in self._jobs.values():
             if other.on and f"/{other.own['unit']}" in cgroup:
                 raise Refused(f"This is a part of {other['id']} already.")
-        job.own.update(unit=cgroup.rpartition("/")[2], cgroup=cgroup, process=cgroup, container=container)
+        job.own.update(unit=cgroup.rpartition("/")[2], cgroup=cgroup, process=cgroup, container=container,
+                       instance=self._systemd.instance(cgroup))
+        if not job.followed:
+            raise Refused("It has ended.")
         return self._adopted(job, process, [], peer)
 
     def _adopted(self, job, process, pids, peer):
@@ -171,7 +181,8 @@ class Calls:
 
     def _do_shell(self, args, person, why, peer):
         """Put the caller itself into a new job. What it starts from now on belongs to the job."""
-        self._refuse_what_is_not_theirs({peer.pid: self._systemd.process(peer.pid)}, peer)
+        process = self._systemd.process(peer.pid)
+        self._refuse_what_is_not_theirs({peer.pid: process}, peer)
         job = self._new(args, person, why, peer, None, args["cwd"] or "")
         others = [other["id"] for other in self._jobs.values() if other.on and not other.spare]
         if reason := marks.why_not(self.mark(), job["person"]):
@@ -179,6 +190,7 @@ class Calls:
         if job.exclusive and others:
             raise Refused(f"A shell cannot wait in line, and {' and '.join(others)} runs.")
         job.record["started_at"], job.own["began"] = int(self._clock()), self._ticks()
+        job.own["shell"] = [peer.pid, process["start"]]
         self._take(job, [peer.pid], peer)
         self._systemd.folder(job.number, peer.uid, peer.gid)
         return {**job.record, "cgroup": job.own["cgroup"], "bin": self._systemd.bin,
@@ -189,43 +201,59 @@ class Calls:
 
         `processes` has pid -> what `Systemd.process` says. Root may take all, out of any login.
         """
+        running = [job for job in self._jobs.values() if job.on]
         for pid, process in processes.items():
             if process is None:
-                raise Refused(f"There is no process {pid}.")
+                raise Refused(f"There is no process {pid} that runs.")
             if peer.uid not in (0, process["uid"]):
                 raise Refused(f"Process {pid} belongs to another Linux user.", "Use sudo lhr adopt.")
-            for job in self._jobs.values():
-                if job.on and f"/{job.own['unit']}" in process["cgroup"]:
+            for job in running:
+                if f"/{job.own['unit']}" in process["cgroup"]:
                     raise Refused(f"Process {pid} is a part of {job['id']} already.")
             if not self._systemd.in_a_login(process["cgroup"], peer.uid):
                 raise Refused(f"Process {pid} does not run in a login of yours, but in {process['cgroup'].rpartition('/')[2]}.",
                               "Only root can file that.")
 
     def _take(self, job, pids, peer):
-        """A job from processes that run already. They move into it, if there are `pids`."""
+        """A job from processes that run already. They move into it, if there are `pids`.
+
+        systemd does that a moment after its answer, so the next ticks look if all of them are there.
+        """
+        if self._runs_many(peer.uid, [other for other in self._jobs.values() if other.on]):
+            raise Refused(f"{self._most_running} jobs of your Linux user run already, and more do not fit.")
         if pids:
             try:
                 title = f"{job['id']} {job['title']}"
                 job.own["process"] = self._systemd.hold(job.number, job.own["low"], pids, title)
             except SystemdError as error:
                 raise Refused(f"systemd did not move it into a job: {error}") from None
-            # A pid can go to another process between the check and the move.
-            if peer.uid and self._systemd.users_in(job.own["process"]) - {peer.uid}:
-                raise Refused("A process of another Linux user came in between. Try again.")
-        job.record["state"] = RUNNING
+            job.own["moves"] = {"pids": pids, "until": self._ticks() + MOVE_TAKES}
+        job.record["state"] = STARTING if pids else RUNNING
         self._jobs[job.number] = job
         self._line_is_old = True
         self._save(job)
-        self._has_machine(job)
+        if not pids:
+            self._has_machine(job)
 
     def _variables(self, job):
         return {"LHR_JOB_ID": job["id"], "LHR_OUT": os.path.dirname(job.own["log"]), "LHR_SLICE": job.own["unit"]}
 
-    def _new(self, args, person, why, peer, command, folder):
-        """Check what the jobs of all three ways have in common, and make the record."""
+    def _login(self, peer):
+        """The login of the caller, or None."""
         login = self._login_of(peer.pid)
         # The comment of an ssh key is in it, and that is a text of the person too.
-        login = login and {name: plain(value, 200) if isinstance(value, str) else value for name, value in login.items()}
+        return login and {name: plain(value, 200) if isinstance(value, str) else value for name, value in login.items()}
+
+    def _who(self, person, peer, question):
+        """Who asks: the name that the caller gives, else the person of the login."""
+        person = person or plain((self._login(peer) or {}).get("person") or "", NAME)
+        if not person:
+            raise Refused(f"{question} The team sees the name.", "Add --for NAME.")
+        return person
+
+    def _new(self, args, person, why, peer, command, folder):
+        """Check what the jobs of all three ways have in common, and make the record."""
+        login = self._login(peer)
         title, person = args["title"], person or (login or {}).get("person")
         filing.check(args, person, self._config, self._threads)
         needs = args["needs"] or dict.fromkeys(("threads", "memory", "gpu", "exclusive", "spare"))
@@ -241,13 +269,15 @@ class Calls:
             self._systemd.keep_files_of(peer.uid)
         except SystemdError as error:
             self._warnings.append(f"Your files in /dev/shm can vanish at your last logout: {error}.")
-        home = account[1]
-        self._last += 1
-        while os.path.exists(f"{home}/lhr-jobs/{self._last}"):  # from a database that is gone
-            self._last += 1
-        self._store.keep_number(self._last)
-        number, (text, kind) = self._last, filing.shown(command) if command else (None, None)
-        past = self._store.same_kind(kind) if kind else []
+        home, number = account[1], self._last + 1
+        while os.path.exists(f"{home}/lhr-jobs/{number}"):  # from a database that is gone
+            number += 1
+            if number > self._last + NUMBERS:
+                raise Refused(f"~/lhr-jobs has a folder for each of the next {NUMBERS} numbers.", "Move the folders away.")
+        self._last = number
+        self._store.keep_number(number)
+        text, kind = filing.shown(command) if command else (None, None)
+        past = list(self._store.same_kind(kind)) if kind else []
         like = past[0] if past else {"needs": {"threads": None}, "used": {"memory_peak": None}}
         record = contract.new_job(
             id=f"{self.name}-{number}", machine=self.name, rev=0, boot_id=self._systemd.boot_id, title=title,
@@ -262,11 +292,10 @@ class Calls:
         return Job(number, record, {
             "uid": peer.uid, "gid": peer.gid, "low": low, "unit": self._systemd.slice(number, low),
             "cgroup": self._systemd.cgroup(number, low), "log": f"{home}/lhr-jobs/{number}/log.txt",
-            "process": None, "container": None,  # only for work that we did not start
             "offset": 0, "history": estimate.earlier(past), "stop_at_end": bool(args["stop_at_end"]),
             "busy_at": self._ticks(), "size": 0,
             "tries": 1, "stays_away": "lhr did not start it",  # only for a machine that gives way to people
-            **FRESH, "other": [0, 0, 0]})
+            **NOT_OURS, **FRESH, "other": [0, 0, 0]})
 
     # Change a job. Rule 7: a name and a reason
 
@@ -277,15 +306,15 @@ class Calls:
             raise Refused(f"{record['id']} has ended already. It is {record['state']}.")
         return self._jobs[int(record["id"].rpartition("-")[2])]
 
-    def _with_reason(self, args, person, why, verb):
+    def _with_reason(self, args, person, why, verb, peer):
+        """The job and the person, if this person may change it and says why."""
         job = self._find(args)
-        if not person:
-            raise Refused(f"Who wants to {verb} {job['id']}? The team sees the name.", "Add --for NAME.")
+        person = self._who(person, peer, f"Who wants to {verb} {job['id']}?")
         if not why:
             raise Refused(f"Say why you {verb} {job['id']}. {job['person']} and the team read it.", "Add --why TEXT.")
         if verb != "stop":
             self._refuse_too_many(job)
-        return job
+        return job, person
 
     def _refuse_too_many(self, job):
         if len(job["actions"]) >= ACTIONS:
@@ -297,7 +326,7 @@ class Calls:
         self._line_is_old = True
 
     def _do_stop(self, args, person, why, peer):
-        job = self._with_reason(args, person, why, "stop")
+        job, person = self._with_reason(args, person, why, "stop", peer)
         self._act(job, "stop", person, why)
         if job["state"] == QUEUED:
             self._end(job, STOPPED, f"stopped by {person}: {why}")
@@ -306,18 +335,21 @@ class Calls:
         return job.record
 
     def _do_pause(self, args, person, why, peer):
-        job = self._with_reason(args, person, why, "pause")
+        job, person = self._with_reason(args, person, why, "pause", peer)
         if job["state"] == QUEUED:
             raise Refused(f"{job['id']} did not start yet.", f"To take it out of the line: lhr stop {job['id']} --why TEXT")
         if job.ending:
             raise Refused(f"{job['id']} ends now.")
+        if not job.can_freeze:
+            raise Refused(f"{job['id']} is a service, and lhr never freezes one: systemd could hang.",
+                          f"To end it: lhr stop {job['id']} --why TEXT")
         self._act(job, "pause", person, why)
         self._pause(job, "person", f"paused by {person}: {why}")
         self._schedule()
         return job.record
 
     def _do_resume(self, args, person, why, peer):
-        job = self._with_reason(args, person, why, "resume")
+        job, person = self._with_reason(args, person, why, "resume", peer)
         if job["state"] != PAUSED:
             raise Refused(f"{job['id']} is not paused. It is {job['state']}.")
         if hold := self._must_hold(job):
@@ -327,7 +359,7 @@ class Calls:
         return job.record
 
     def _do_start_now(self, args, person, why, peer):
-        job = self._with_reason(args, person, why, "start")
+        job, person = self._with_reason(args, person, why, "start", peer)
         if job["state"] != QUEUED:
             raise Refused(f"{job['id']} is not in the line. It is {job['state']}.")
         self._skip(job, person, why)
@@ -337,8 +369,7 @@ class Calls:
 
     def _do_set_end(self, args, person, why, peer):
         job = self._find(args)
-        if not person:
-            raise Refused(f"Who changes the end of {job['id']}?", "Add --for NAME.")
+        person = self._who(person, peer, f"Who changes the end of {job['id']}?")
         if not why and person != job["person"]:
             raise Refused(f"{job['id']} belongs to {job['person']}. Say why you change its end.", "Add --why TEXT.")
         if not args["end"]:
@@ -360,8 +391,7 @@ class Calls:
         known = {self.name, *(m["name"] for m in self._status["machines"])}
         if machine not in known:
             raise Refused(f"There is no machine {machine}.", f"These are known here: {', '.join(sorted(known))}.")
-        if not person:
-            raise Refused(f"Who changes {machine}? The team sees the name.", "Add --for NAME.")
+        person = self._who(person, peer, f"Who changes {machine}?")
         if not why:
             raise Refused(f"Say why {machine} is {state}. The team reads it.", "Add --why TEXT.")
         if (until is None) == (kind in ("declared", "approximate")):
@@ -370,14 +400,10 @@ class Calls:
             filing.until(until, self._clock())
         mark = marks.new(machine, state, person=person, reason=why, until_at=until, until_kind=kind,
                          from_at=self._newest_mark() if machine == self.name else self._clock())
-        self._marks_to_send.append(mark)
         if machine == self.name:
-            self._set_mark(mark)
+            self._set_mark(mark, send=True)
             self._hold_jobs()
             self._schedule()
+        else:
+            self._marks_to_send.append(mark)
         return mark
-
-
-def _slim(record):
-    """A job for a list. The log and the runs of many jobs are too much for one answer. `get` has them."""
-    return {**record, "log_tail": "", "units": record["units"] and {**record["units"], "items": []}}

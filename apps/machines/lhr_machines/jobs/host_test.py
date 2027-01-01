@@ -10,7 +10,7 @@ if sys.platform != "linux":
 from lhr_machines import contract
 from lhr_machines.agentd import Peer
 from lhr_machines.jobs import marks
-from lhr_machines.jobs.for_tests import GB, NOON, Machine
+from lhr_machines.jobs.for_tests import GB, NOON, SERVICE, Machine
 
 
 class Beam(Machine):
@@ -62,6 +62,17 @@ class States(Beam):
         self.assertEqual(self.states(*jobs), ["running"] * 3)
         self.assertFalse(any(self.unit(job).frozen or self.unit(job).terms for job in jobs))
         self.assertEqual([self.job(job)["actions"] for job in jobs], [[], [], []])  # no news for the team
+
+    def test_a_service_is_never_frozen(self):
+        """To stop a frozen one, systemd of the whole machine could hang."""
+        job = self.follow(SERVICE)
+        unit = self.systemd.units[f"/cg/{SERVICE}"]
+        for state in ("hold", "asking"):
+            self.screens(state)
+            self.pass_time(10, state)
+            self.assertEqual((self.states(job), unit.frozen), (["running"], False))
+        self.screens("used")
+        self.assertEqual((unit.terms, unit.stopped_while_frozen), (1, False))
 
     def test_all_jobs_freeze_before_the_first_record(self):
         """A record can take long on a busy disk, and a person waits for the computer."""
@@ -222,7 +233,7 @@ class BackInLine(Beam):
         self.assertTrue(self.call("adopt", {"pid": 7, "title": "x"})["ok"])
         self.screens("used")
         self.systemd.units["/cg/lhr-j1.slice/scope"].alive = False
-        super().pass_time(1)
+        super().pass_time(2)
         self.assertEqual(self.states("beam-machine-1"), ["stopped"])
 
 

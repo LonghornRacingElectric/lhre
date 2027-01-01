@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 
+LOG_IN_MEMORY = 20 * 10**6  # bytes. All jobs of a Linux user share the memory for this
 # These die with the ssh session of the caller. A job lives longer.
 SESSION = re.compile(r"SSH_.*|XDG_RUNTIME_DIR|XDG_SESSION_.*|DBUS_SESSION_BUS_ADDRESS|OLDPWD|_")
 
@@ -32,10 +33,42 @@ def open_log(places):
     for place in places:
         try:
             os.makedirs(place, exist_ok=True)
-            return os.open(f"{place}/log.txt", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+            log = os.open(f"{place}/log.txt", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+            return log if place == places[0] else keep_short(log)
         except OSError as error:
             print(f"lhr: no log in {place}: {error}", file=sys.stderr, flush=True)
     raise SystemExit(1)
+
+
+def keep_short(log):
+    """A pipe to the log in memory, so that the log never has more than `LOG_IN_MEMORY` bytes."""
+    out, into = os.pipe()
+    if child := os.fork():
+        os.waitpid(child, 0)
+        os.close(out)
+        return into
+    try:
+        # A second fork, because the command could wait for all its children.
+        if not os.fork():
+            os.close(into)
+            _copy(out, log)
+    finally:
+        os._exit(0)  # Never go on from here: that would be the command, a second time.
+
+
+def _copy(out, log):
+    """Until the last process of the job ends. When the log is full, it begins again: its last lines say the most."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)  # A stop goes to all, and the job can still print after it.
+    size = 0
+    while data := os.read(out, 65536):
+        if size + len(data) > LOG_IN_MEMORY:
+            os.ftruncate(log, 0)
+            data, size = b"lhr: The disk is full, and the log in memory too. It begins again here.\n" + data, 0
+        size += len(data)
+        try:
+            os.write(log, data)
+        except OSError:
+            pass  # There is no memory either. The job goes on without a log.
 
 
 def commit():

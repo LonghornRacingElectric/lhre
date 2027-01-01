@@ -31,7 +31,12 @@ only.
    from there.
 3. When the main process is gone, `agentd` reads the exit code from systemd and
    stops the slice. This ends the containers and all other processes of the job.
+   `agentd` also says `docker stop` and "never restart" for each container of the job.
+   Else Docker starts one with a restart policy again after each end.
 4. What still runs after 30 s gets KILL.
+
+A job from `lhr shell` ends with the shell, and a job from `lhr adopt` with its last
+process. What still runs in the background of a shell then gets TERM.
 
 Each change is first a record and then an act. After a crash, `agentd` compares
 the records with what systemd says, and goes on. systemd keeps the exit code
@@ -40,7 +45,7 @@ until `agentd` has read it.
 | This breaks | Then |
 | --- | --- |
 | `agentd` stops or crashes | Jobs run on. Nobody can file, and containers of a job that ends wait for `agentd` |
-| The disk is full, or the database is broken | Jobs start and end. The answer has a `warning`, and the team sees an event |
+| The disk is full, or the database is broken | Jobs start and end. The answer has a `warning`, and the team sees an event. The log of a new job is in memory, and begins again at 20 MB |
 | The machine restarts | All active jobs are `lost`. On the Beam machine, they go back in the line |
 | The machine shuts down | `agentd` does nothing from that moment on. Else it would see each end as a failure |
 | Somebody sets the clock | Nothing. `Queue._ticks` measures each duration, and not the time of day |
@@ -49,9 +54,15 @@ until `agentd` has read it.
 ## What one person can take
 
 `agentd` is root, and all people of a machine share its one loop. So no person, job
-or log may take more than a share. One Linux user can have 1000 jobs that wait or
-run, 32 MB for the start of those that wait, 200 open connections and 48 MB of
-requests and answers.
+or log may take more than a share. One Linux user can have:
+
+- 1000 jobs that wait or run, and 32 MB for the start of those that wait
+- 50 jobs that run, also with `--now`. On a machine with more than 50 threads, one
+  for each thread
+- 200 open connections, and 48 MB of requests and answers
+
+`agentd` does one request of each Linux user in turn. But all people of hil share one
+Linux user, so there this helps only against other users.
 
 - `agentd` reads at most 1 MB and 500 progress lines of each log in a tick. If a
   job prints more than 20 MB ahead, `agentd` skips to the end of the log. The
@@ -59,6 +70,9 @@ requests and answers.
 - Anybody may stop a job. So a person can `adopt` only processes of their own, from
   their own logins. A container needs a member of the group `docker`. Only root can
   file a service.
+- A list shows at most 100 jobs. In a list and in `status`, the log, the runs, the
+  steps and the changes of a job are empty, and a long command is cut. `get` has all
+  of it.
 - 1000 jobs in the line cost less than 1% of a thread. Only the first 20 show a
   full reason and an estimate. Each other one names only the job before it, so that
   a start does not change all records.
@@ -69,9 +83,21 @@ requests and answers.
   `ExecStopPost`. systemd waits until the new process runs. In a frozen group
   that is never, and then systemd of the whole machine hangs. This happened on
   hil.
-- **Never freeze a job that ends** (`Job.ending`). It could not end.
+- **Never freeze the service of somebody else** (`Job.can_freeze`), for the same
+  reason. Its `ExecStop` would start in the frozen group. `lhr pause` refuses it, and
+  a claim of the machine stops it after 5 minutes.
+- **Never freeze a job that ends** (`Job.ending`). It could not end. Before a stop, let
+  the job run again.
+- **Never stop or kill by name what `lhr` did not start, without a look at
+  `Queue._is_alive`.** Docker and systemd can start a container or a service again in
+  the same place. That is not the job any more, and `lhr` must not touch it.
+- **Never wait inside the loop.** systemd moves the processes of `adopt` and `shell` a
+  moment after it has answered. The job is `starting` until `Queue._look_at_move` has
+  found each of them in the job.
 - **Put each new field into `OPS` in `door.py`.** No other code checks a type. A
   method in `calls.py` gets each field of its call, and None if it was not given.
+- Call `Queue._set_mark` for each new mark of this machine. While an exclusive job runs,
+  it sends the mark of the job again, because on the site the newest mark wins.
 - Measure a duration with `_ticks`, and use `_clock` only for a time that people read.
 - Files in `/run/lhr/start/<n>`, in `~/lhr-jobs` and in `inbox/` belong to other
   users. Read them only with `untrusted.read`. Give a folder to its user as the
@@ -92,8 +118,12 @@ requests and answers.
   the wrapper refuses `docker compose up` when the project runs outside the job.
   Never deploy a service with `lhr`: it would end with the job.
 - `adopt` moves the processes of a login into a job. A container or a service
-  stays where it is, and the job follows it. So `--spare` does not lower its
-  priority.
+  stays where it is, and the job follows it. So `--spare` does not lower the priority
+  of a container, and a service cannot be spare.
+- `lhr stop` of a container from `lhr adopt` does not change its restart policy. With
+  `--restart always`, Docker starts it again, and it is no job then.
+- The record of a job can miss progress lines from the middle, if the job printed more
+  than `agentd` can read in the 30 s after its end. It always has the last 500 lines.
 - `agentd` forgets at a restart that a CI job runs. An exclusive job can then
   start beside it.
 

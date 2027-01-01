@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.parse
 from unittest import mock
@@ -283,7 +284,7 @@ class Layer(unittest.TestCase):
             self.addCleanup(server.shutdown)
             self.assertFalse(self.systemd.docker_has("hil-430"))
             self.assertIn('"label": ["lhr.job=hil-430"]', answers["asked"])
-            for state in ("running", "paused", "removing", "created"):
+            for state in ("running", "restarting", "paused", "removing", "created"):
                 self.assertIn(f'"{state}"', answers["asked"])
             answers["list"] = [{"Id": "aa", "State": "removing"}]
             self.assertTrue(self.systemd.docker_has("hil-430"))
@@ -297,6 +298,59 @@ class Layer(unittest.TestCase):
             server.shutdown()
         self.assertFalse(self.systemd.docker_has("hil-430"))  # no Docker
 
+    def test_docker_stop_for_the_containers_of_a_job(self):
+        orders, free = [], threading.Event()
+        when = {"aa": int(time.time()), "bb": 5, "cc": time.time() + 60}  # cc belongs to the next start of the job
+
+        class Docker(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked = urllib.parse.unquote(self.path)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps([{"Id": name, "Created": when[name]} for name in when if '"lhr.job=hil-430"' in asked and '"restarting"' in asked]).encode())
+                orders.append("list")
+
+            def do_POST(self):
+                orders.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                if "aa/stop" in self.path:
+                    free.wait(20)  # a container that does not hear TERM
+                self.send_response(500 if orders.count(orders[-1]) == 1 and "bb/update" in self.path else 200)
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        class Server(socketserver.ThreadingUnixStreamServer):
+            def get_request(self):
+                return super().get_request()[0], ("local", 0)
+
+            def handle_error(self, *_):
+                pass  # We do not wait for the answer.
+        with self.assertNoLogs(level="ERROR"):
+            self.systemd.end_containers("hil-429")  # There is no Docker yet, and this is no fault.
+            time.sleep(0.3)
+        with Server(str(self.root / "no.sock"), Docker) as server, mock.patch("lhr_machines.jobs.systemd.DOCKER_STARTS", 0.2):
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            start = time.monotonic()
+            for job in ("hil-430", "hil-431"):
+                self.systemd.end_containers(job)
+            self.assertLess(time.monotonic() - start, 0.1)  # It does not hold the loop.
+            while orders.count("list") < 2 and time.monotonic() < start + 10:
+                time.sleep(0.02)
+            free.set()
+            server.shutdown()
+        never = {"RestartPolicy": {"Name": "no"}}
+        self.assertEqual(orders, ["list", ("/containers/aa/stop?t=30", {}), ("/containers/bb/stop?t=30", {}), ("/containers/aa/update", never),
+                                  ("/containers/bb/update", never), ("/containers/bb/update", never), "list"])
+
+    def test_a_process_is_the_same_one_until_it_ends(self):
+        self.group("a.slice")
+        self.make_process(7, "/a.slice")
+        start = self.systemd.process(7)["start"]
+        self.assertEqual([self.systemd.runs(7, start), self.systemd.runs(7, start + 1), self.systemd.runs(8, start)], [True, False, False])
+        (self.root / "proc/7/status").write_text("State:\tZ (zombie)\nUid:\t1\t1\t1\t1\n")
+        self.assertFalse(self.systemd.runs(7, start))
+
     def test_when_a_job_asked_for_its_last_container(self):
         self.assertEqual(self.systemd.docker_called_at(430), 0)
         file = self.root / "run/lhr/start/430/docker"
@@ -306,10 +360,58 @@ class Layer(unittest.TestCase):
         self.assertEqual(self.systemd.docker_called_at(430), 1798483436)
 
     def test_moving_processes_into_a_job(self):
-        self.group("lhrspare.slice/lhrspare-j430.slice/lhr-j430-main.scope")
+        # systemd answers before it moves them. We do not wait for it, because all people wait with us.
         scope = self.systemd.hold(430, True, [7, 8], "hil-430 Sweep")
         self.assertEqual(scope, f"{self.root}/cg/lhrspare.slice/lhrspare-j430.slice/lhr-j430-main.scope")
         self.assertIn("StartTransientUnit ssa(sv)a(sa(sv)) lhr-j430-main.scope fail 6 Slice s lhrspare-j430.slice PIDs au 2 7 8 ", self.called())
+
+    def test_a_move_is_done_when_each_process_is_there(self):
+        """systemd moves one after the other. So a look at the first ones says nothing about the last ones."""
+        scope, place = self.group("lhr.slice/lhr-j430.slice/lhr-j430-main.scope"), "/lhr.slice/lhr-j430.slice/lhr-j430-main.scope"
+        self.group("user.slice/user-1000.slice/session-5.scope")
+        self.make_process(7, place)
+        self.make_process(8, "/user.slice/user-1000.slice/session-5.scope", "33 33 33 33")
+        (scope / "cgroup.procs").write_text("7\n")
+        self.assertIsNone(self.systemd.moved([7, 8], str(scope)))
+        (self.root / "proc/8/cgroup").write_text(f"0::{place}\n")
+        (scope / "cgroup.procs").write_text("7\n8\n")
+        self.assertEqual(self.systemd.moved([7, 8], str(scope)), {1000, 33})
+        self.assertEqual(self.systemd.moved([7, 9], str(scope)), {1000, 33})  # 9 has ended, and 8 is a child from after the look
+        self.assertEqual(self.systemd.moved([9], f"{scope}x"), set())
+
+    def test_an_empty_scope_ends_and_one_with_processes_stays(self):
+        scope = self.group("lhr.slice/lhr-j430.slice/lhr-j430-main.scope")
+        self.systemd.let_go(430, str(scope))
+        self.assertEqual(self.called(), "")
+        (scope / "cgroup.events").write_text("populated 0\nfrozen 0\n")
+        self.systemd.let_go(430, str(scope))
+        self.assertEqual(self.called(), "systemctl --no-block stop lhr-j430-main.scope\n")
+
+    def test_each_start_in_the_same_place_has_its_own_number(self):
+        group = self.group("system.slice/render.service")
+        before = self.systemd.instance(str(group))
+        self.assertEqual(before, self.systemd.instance(str(group)))
+        group.rename(self.root / "old")
+        self.assertIsNone(self.systemd.instance(str(group)))
+        group.mkdir()
+        self.assertNotIn(self.systemd.instance(str(group)), (None, before))
+
+    def test_a_service_is_never_frozen(self):
+        group = self.group("system.slice/render.service")
+        with self.assertRaisesRegex(SystemdError, "never freezes"):
+            self.systemd.freeze(str(group), True)
+        self.assertEqual((group / "cgroup.freeze").read_text(), "0\n")
+        self.systemd.freeze(str(group), False)
+
+    def test_a_process_that_ended_and_that_nobody_asked_about(self):
+        """It is in the list (state Z), and no one can move it."""
+        self.systemd._cgroups = "/sys/fs/cgroup"
+        with subprocess.Popen(["true"]) as ended:
+            stat = pathlib.Path(f"/proc/{ended.pid}/stat")
+            while stat.read_text(encoding="ascii").rpartition(")")[2].split()[0] != "Z":
+                time.sleep(0.01)
+            self.assertIsNone(self.systemd.process(ended.pid))
+            self.assertNotIn(ended.pid, self.systemd.tree(os.getpid()))
 
     def test_a_process_and_its_children(self):
         with subprocess.Popen(["sh", "-c", "sleep 60 & echo $!; wait"], stdout=subprocess.PIPE, text=True) as parent:

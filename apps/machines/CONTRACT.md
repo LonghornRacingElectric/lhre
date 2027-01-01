@@ -265,6 +265,7 @@ there.
 `{"ok": true, "result": ...}` or `{"ok": false, "error": "...", "hint": "..."}`.
 `agentd` reads the caller's process from the socket (`SO_PEERCRED`) and finds
 the login from it. `{"ok": true}` can also have a `warning` for the person.
+Without `person`, each call that changes something takes the person of the login.
 
 `jobs/door.py` is the one list of the fields of each request, with type, range
 and length. A request with another field or a wrong type is refused. An end or a
@@ -274,8 +275,8 @@ mark may be at most 2 years away. `until_at` is there exactly when `until_kind` 
 | `op` | `args` | Result |
 | --- | --- | --- |
 | `submit` | `title`, `command` (list), `cwd`, `env` (object, never stored), `needs`, `after`, `end`, `agent`, `tool`, `refs`, `personal`, `now` | the job |
-| `adopt` | `pid` or `container`, `title`, `end`, ... | the job. Only processes in a login of the caller. A container needs root or the group `docker`, and a service needs root |
-| `list` | `states`, `limit` | jobs, without `log_tail` and without the `items` of the units. `status` too |
+| `adopt` | `pid` or `container`, `title`, `end`, ... | the job, which is `starting` until all processes have moved. Only processes in a login of the caller. A container needs root or the group `docker`, and a service needs root |
+| `list` | `states`, `limit` | at most 100 jobs, without `log_tail`, `steps`, `actions` and the `items` of the units. `status` too |
 | `get` | `id` | the job |
 | `wait` | `id`, `timeout` | the job. Answers when it ends or at the timeout |
 | `log` | `id`, `offset` (negative: bytes from the end) | `text`, `next`, `ended` |
@@ -284,7 +285,7 @@ mark may be at most 2 years away. `until_at` is there exactly when `until_kind` 
 | `mark` | `machine`, `state`, `until_at`, `until_kind` | the mark |
 | `status` | | this machine and, from the last answer of the server, all others |
 | `host` | `state`, `max_memory` | on Beam: the jobs that run and wait, their threads and memory |
-| `shell` | as `submit`, without `command` | `id` and the control group for the caller's shell |
+| `shell` | as `submit`, without `command` | `id` and the control group for the caller's shell. The job ends with that shell |
 
 `/run/lhr/ci.sock`, for the CI user only: `ci_start` (`job`, `run`, `ref`,
 `actor`) waits while the machine is exclusive, at most 60 s, then answers

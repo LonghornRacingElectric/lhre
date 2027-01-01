@@ -3,6 +3,7 @@
 import json
 import os
 import pathlib
+import resource
 import signal
 import subprocess
 import sys
@@ -150,6 +151,8 @@ class Docker(Folder):
 
 
 class Start(Folder):
+    text, first = (HERE / "job_start.py").read_text(encoding="utf-8"), None
+
     def start(self, *command, env=None, **more):
         """Start a job as systemd does. Returns its exit code, its log and the folder in memory."""
         memory = self.root / "start/430"
@@ -158,8 +161,9 @@ class Start(Folder):
                  "env": {"PATH": "/usr/bin:/bin", **(env or {})},
                  "set": {"HOME": f"{self.root}/home", "LHR_OUT": f"{self.root}/home/lhr-jobs/430", "LHR_JOB_ID": "hil-430"}, **more}
         (memory / "start.json").write_text(json.dumps(start), encoding="utf-8")
-        done = subprocess.run([str(self.program("job-start", (HERE / "job_start.py").read_text(encoding="utf-8"))), str(memory)],
+        done = subprocess.run([str(self.program("job-start", self.text)), str(memory)], start_new_session=True, preexec_fn=self.first,
                               env={"INVOCATION_ID": "x", "JOURNAL_STREAM": "1:2"}, stdin=subprocess.DEVNULL, check=False, capture_output=True)
+        self.said = done.stderr.decode()
         logs = [file for file in (self.root / "home/lhr-jobs/430/log.txt", memory / "log.txt") if file.exists()]
         return done.returncode, logs[0].read_text(encoding="utf-8") if logs else None, memory
 
@@ -181,6 +185,8 @@ class Start(Folder):
     def test_it_behaves_as_in_a_shell(self):
         self.program("plain.sh", "echo no first line; umask; exit 3")
         self.assertEqual(self.start("./plain.sh")[:2], (3, "no first line\n0027\n"))
+        # The log is a file, and no program of ours stands between.
+        self.assertEqual(self.start("stat", "-L", "-c", "%F", "/proc/self/fd/1")[1].splitlines()[-1], "regular file")
         self.assertEqual(self.start("bash", "-c", "set -o pipefail; yes | head -1 > /dev/null; echo $?")[1].splitlines()[-1], "141")
 
     def test_a_command_that_cannot_start_says_why_in_the_log(self):
@@ -195,6 +201,24 @@ class Start(Folder):
         self.program("home", "this file stands where the folder should be")
         code, log, memory = self.start("sh", "-c", "echo it runs; exit 5")
         self.assertEqual((code, log, (memory / "log.txt").exists()), (5, "it runs\n", True))
+
+    def test_a_log_in_memory_never_gets_long(self):
+        self.program("home", "this file stands where the folder should be")
+        self.text = self.text.replace("20 * 10**6", "200_000")
+        # A stop sends TERM to all processes of the job.
+        code, log, _ = self.start("bash", "-c", "trap 'sleep 0.3; echo the end; exit 6' TERM; seq 200000; kill -TERM 0; sleep 9")
+        self.assertEqual((code, log.splitlines()[-2:]), (6, ["200000", "the end"]))
+        self.assertLess(len(log), 200_000)
+        self.assertRegex(log, r"\Alhr: The disk is full.*begins again here\.\n")
+        self.assertRegex(self.said, r"\Alhr: no log in .*\n\Z")
+        # The command has no child that it does not know.
+        self.assertEqual(self.start("python3", "-c", "import os\ntry: print(os.wait())\nexcept ChildProcessError: print('none')")[1].splitlines()[-1], "none")
+
+    def test_a_job_goes_on_when_the_memory_for_its_log_is_full_too(self):
+        self.program("home", "this file stands where the folder should be")
+        self.first = lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (100_000, 100_000))
+        code, log, _ = self.start("bash", "-c", "seq 200000 && exit 6")
+        self.assertEqual((code, len(log)), (6, 100_000))
 
     def test_the_log_says_that_a_second_try_begins(self):
         self.assertEqual(self.start("echo", "hello", **{"try": 2})[1], "\nlhr: try 2. It starts from the beginning.\nhello\n")

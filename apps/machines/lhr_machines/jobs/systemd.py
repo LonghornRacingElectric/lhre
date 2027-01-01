@@ -8,17 +8,22 @@ waits until the new process runs. In a frozen group that is never, and then syst
 machine hangs. We saw this on hil.
 """
 
+import contextlib
 import errno
 import grp
 import importlib.resources
 import json
+import logging
 import os
 import pathlib
 import pwd
+import queue
 import re
 import shutil
 import signal
+import socket
 import subprocess
+import threading
 import time
 import urllib.parse
 
@@ -31,6 +36,8 @@ from lhr_machines.sample.files import ask, folders, read
 KILL_AFTER = 30  # seconds from TERM to KILL
 LINGER = "/var/lib/systemd/linger"
 PROCESSES = 5000  # that one job can take over
+DOCKER_STARTS = 1  # second that Docker gets to take an order. It does the work without us
+UPDATES = 10  # tries
 
 # What differs between a service and a shell over ssh, and matters for a campaign.
 LIKE_A_SHELL = [
@@ -55,6 +62,7 @@ class Systemd:
         self.bin, self._lib = f"{state}/bin", f"{state}/lib"
         self._cgroups, self._proc, self._docker = cgroups, proc, docker
         self._containers = Containers()
+        self._orders = None  # ids of jobs whose containers must stop
         self.threads = os.cpu_count()
         self.memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
         self.boot_id = read(f"{proc}/sys/kernel/random/boot_id").strip()
@@ -156,7 +164,10 @@ class Systemd:
         self._low_disk(spare)
 
     def hold(self, number, spare, pids, title):
-        """Move running processes into a job. Returns the control group that they are in now."""
+        """Let systemd move running processes into a job. It does that a moment later: `moved` says when.
+
+        Returns their new control group.
+        """
         scope = self._main(number, "scope")
         self._call("busctl", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
                    "org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))", scope, "fail",
@@ -164,13 +175,23 @@ class Systemd:
                    "Description", "s", title, "CollectMode", "s", "inactive-or-failed", "IOAccounting", "b", "true",
                    "TimeoutStopUSec", "t", str(KILL_AFTER * 10**6), "0")
         self._low_disk(spare)
-        cgroup = f"{self.cgroup(number, spare)}/{scope}"
-        # systemd answers before it moves them.
-        for _ in range(100):
-            if self.alive(cgroup):
-                return cgroup
-            time.sleep(0.05)
-        raise SystemdError("the processes did not move in 5 s")
+        return f"{self.cgroup(number, spare)}/{scope}"
+
+    def moved(self, pids, cgroup):
+        """The uids of all processes in `cgroup`, or None while one of `pids` runs outside it."""
+        owners = [owner for pid in pids if (owner := self._owner(pid))]
+        if any(owner["cgroup"] != cgroup for owner in owners):
+            return None
+        return self.users_in(cgroup)
+
+    def let_go(self, number, cgroup):
+        """After a move that failed: systemd keeps a scope for ever if nothing was ever in it.
+
+        With a process in it, it stays. To stop it, systemd would end that process, and it can belong
+        to somebody else.
+        """
+        if not self.alive(cgroup):
+            self.stop(self._main(number, "scope"))
 
     def _low_disk(self, spare):
         # The disks of hil ignore the weight, and obey this. Older kernels do not have it.
@@ -189,6 +210,15 @@ class Systemd:
     def alive(self, cgroup):
         """True while a process is in it, also in a container."""
         return "populated 1" in (read(f"{cgroup}/cgroup.events") or "")
+
+    def instance(self, cgroup):
+        """A number for this start of a service or a container. The next one can have the same name, and has
+        another number. None when it is gone.
+        """
+        try:
+            return os.stat(cgroup).st_ino
+        except OSError:
+            return None
 
     def usage(self, cgroup):
         """What a control group used until now, or None when it is gone."""
@@ -233,7 +263,7 @@ class Systemd:
     def docker_has(self, job_id):
         """True while Docker is not done with the containers of a job that is gone. Their names are busy so long."""
         query = urllib.parse.quote(json.dumps({
-            "label": [f"lhr.job={job_id}"], "status": ["running", "paused", "removing", "created"]}))
+            "label": [f"lhr.job={job_id}"], "status": ["running", "restarting", "paused", "removing", "created"]}))
         try:
             found = ask(self._docker, "docker", f"/containers/json?all=1&filters={query}")
             busy = [one for one in found if one["State"] != "created"]
@@ -245,6 +275,51 @@ class Systemd:
         except OSError:
             return False
         return bool(busy)
+
+    def end_containers(self, job_id):
+        """`docker stop` for the containers of a job, and no new start for them, also after a restart of Docker.
+
+        Without it, Docker starts a container with a restart policy again after each end. A Docker that
+        hangs must not hold the loop, so a thread does this, one job after the other.
+        """
+        if self._orders is None:
+            self._orders = queue.SimpleQueue()
+            threading.Thread(target=self._obey_orders, daemon=True).start()
+        # A job of the Beam machine can start again with its number before we are there. So only what is there now.
+        self._orders.put((job_id, time.time()))
+
+    def _obey_orders(self):
+        while True:
+            job_id, now = self._orders.get()
+            query = urllib.parse.quote(json.dumps({"label": [f"lhr.job={job_id}"], "status": ["running", "restarting", "paused"]}))
+            try:
+                found = [one["Id"] for one in ask(self._docker, "docker", f"/containers/json?filters={query}") if one["Created"] <= now]
+                for one in found:
+                    self._order(f"/containers/{one}/stop?t={KILL_AFTER}", {})
+                for one in found:
+                    # `always` also means: after the next start of Docker. Docker answers 500, and changes nothing, if
+                    # the container ends in the same moment.
+                    for _ in range(UPDATES):
+                        if self._order(f"/containers/{one}/update", {"RestartPolicy": {"Name": "no"}}) != 500:
+                            break
+                        time.sleep(0.2)
+            except OSError:
+                pass  # There is no Docker, or it hangs. The KILL after 30 s ends its containers too.
+            except Exception:
+                logging.exception("the containers of %s", job_id)
+
+    def _order(self, url, body):
+        """Send an order to Docker. Returns the status, or None: it goes on, and we do not wait for the end."""
+        body = json.dumps(body)
+        with socket.socket(socket.AF_UNIX) as link:
+            link.settimeout(DOCKER_STARTS)
+            link.connect(self._docker)
+            link.sendall(f"POST {url} HTTP/1.0\r\nHost: docker\r\nContent-Type: application/json\r\n"
+                         f"Content-Length: {len(body)}\r\n\r\n{body}".encode())
+            with contextlib.suppress(TimeoutError):
+                head = link.recv(1000).split()
+                return int(head[1]) if len(head) > 1 else None
+        return None
 
     def ended(self, number):
         """How the main process ended, or None while it runs or when systemd does not know it."""
@@ -275,6 +350,10 @@ class Systemd:
         self._write(cgroup, "cgroup.kill", "1")
 
     def freeze(self, cgroup, on):
+        # Our own jobs are slices. To stop the service of somebody else, systemd can start its ExecStop in this
+        # group, and wait for it. In a frozen group that is for ever, and systemd of the whole machine hangs.
+        if on and cgroup.endswith(".service"):
+            raise SystemdError("lhr never freezes a service")
         self._write(cgroup, "cgroup.freeze", "1" if on else "0")
 
     def _write(self, cgroup, name, text):
@@ -330,9 +409,10 @@ class Systemd:
         return int(found[1], 8) if found else 0o022
 
     def _owner(self, pid):
-        """`uid` and `cgroup` of a process, or None. The uid is None if it has the rights of two users."""
+        """`uid` and `cgroup` of a process that runs, or None. The uid is None if it has the rights of two users."""
         status, group = read(f"{self._proc}/{pid:d}/status"), read(f"{self._proc}/{pid:d}/cgroup")
-        if not status or not group:
+        # One that ended and that nobody has asked about yet (Z) is still in the list, and never moves.
+        if not status or not group or re.search(r"^State:\s+[ZX]", status, re.MULTILINE):
             return None
         uids = set(re.search(r"^Uid:((?:\s+\d+)+)$", status, re.MULTILINE)[1].split())
         # A user can name a control group. We write into this folder, so it must be one of the kernel.
@@ -346,14 +426,19 @@ class Systemd:
         owner, stat = self._owner(pid), read(f"{self._proc}/{pid:d}/stat")
         if owner is None or not stat:
             return None
-        since_boot = int(stat.rpartition(")")[2].split()[19]) / os.sysconf("SC_CLK_TCK")
+        start = _start(stat)
         boot = int(re.search(r"^btime (\d+)", read(f"{self._proc}/stat"), re.MULTILINE)[1])
         try:
             folder = os.readlink(f"{self._proc}/{pid:d}/cwd")
         except OSError:
             folder = ""
         return {**owner, "command": (read(f"{self._proc}/{pid:d}/cmdline") or "").rstrip("\0").split("\0"),
-                "folder": folder, "started_at": boot + since_boot}
+                "folder": folder, "start": start, "started_at": boot + start / os.sysconf("SC_CLK_TCK")}
+
+    def runs(self, pid, start):
+        """True while this process runs, and not another one that got its number later."""
+        stat = read(f"{self._proc}/{pid:d}/stat")
+        return bool(stat) and _start(stat) == start and self._owner(pid) is not None
 
     def tree(self, pid):
         """A process and all its children, as pid -> `uid` and `cgroup`."""
@@ -389,6 +474,11 @@ class Systemd:
         process = self.process(state["Pid"]) if state["Running"] else None
         return {"id": answer["Id"], "image": answer["Config"]["Image"], "command": [answer["Path"], *answer["Args"]],
                 "running": state["Running"], "exit_code": state["ExitCode"], "process": process}
+
+
+def _start(stat):
+    """When a process started, from /proc/<pid>/stat: in ticks since the start of the machine."""
+    return int(stat.rpartition(")")[2].split()[19])
 
 
 def _usage(text):
