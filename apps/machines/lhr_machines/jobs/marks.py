@@ -8,9 +8,9 @@ def new(machine, state="open", **fields):
             "from_at": None, "until_at": None, "until_kind": None, "job": None, "via": "lhr", **fields}
 
 
-def of_job(job):
+def of_job(job, from_at):
     """The mark while an exclusive job has the machine."""
-    return new(job["machine"], "exclusive", person=job["person"], reason=job["title"], from_at=job["started_at"],
+    return new(job["machine"], "exclusive", person=job["person"], reason=job["title"], from_at=from_at,
                until_at=job["end"]["high"], until_kind=job["end"]["kind"], job=job["id"])
 
 

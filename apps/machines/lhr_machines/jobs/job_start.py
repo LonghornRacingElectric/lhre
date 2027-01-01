@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -IS
 """The first program of a job. It runs as the person's Linux user, and then becomes the command.
 
-`agentd` copies this file to /run/lhr/lib/job-start, so an update of the tool never touches a job.
+`agentd` copies this file to /var/lib/lhr/lib/job-start, so an update of the tool never touches a job.
 """
 
 import errno

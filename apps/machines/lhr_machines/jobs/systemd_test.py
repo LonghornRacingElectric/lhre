@@ -20,6 +20,9 @@ from unittest import mock
 if sys.platform != "linux":
     raise unittest.SkipTest("systemd runs on Linux")
 
+from lhr_machines.agentd import Peer
+from lhr_machines.jobs.for_tests import ask
+from lhr_machines.jobs.queue import Queue
 from lhr_machines.jobs.systemd import Systemd, SystemdError
 
 COUNTERS = {
@@ -38,17 +41,17 @@ class Layer(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = pathlib.Path(folder.name).resolve()
         self.calls = self.root / "calls"
-        for name in ("systemctl", "systemd-run", "busctl", "docker"):
+        for name in ("systemctl", "systemd-run", "busctl", "docker", "loginctl"):
             program = self.root / "bin" / name
             program.parent.mkdir(exist_ok=True)
             program.write_text(f'#!/bin/sh\nprintf "%s\\n" "{name} $*" >> {self.calls}\n[ -z "$SAYS" ] || {{ echo "$SAYS" >&2; exit 1; }}\n'
-                               f'case "$*" in *ExecMainCode*) printf "$SHOWS";; esac\n')
+                               f'case "$*" in *ExecMainCode*|*is-system-running*) printf "$SHOWS";; esac\n')
             program.chmod(0o755)
         path = mock.patch.dict(os.environ, {"PATH": f"{self.root}/bin:{os.environ['PATH']}"})
         path.start()
         self.addCleanup(path.stop)
         (self.root / "run/lhr").mkdir(parents=True)
-        self.systemd = Systemd(self.root / "run/lhr", cgroups=str(self.root / "cg"), docker=str(self.root / "no.sock"))
+        self.systemd = Systemd(self.root / "run/lhr", self.root / "var", cgroups=str(self.root / "cg"), docker=str(self.root / "no.sock"))
         self.uid, self.gid = os.getuid(), os.getgid()
 
     def called(self):
@@ -67,13 +70,13 @@ class Layer(unittest.TestCase):
         self.assertEqual(self.systemd.cgroup(430, False), f"{self.root}/cg/lhr.slice/lhr-j430.slice")
         self.assertEqual(self.systemd.cgroup(430, True), f"{self.root}/cg/lhrspare.slice/lhrspare-j430.slice")
         # On a computer with people, one limit holds for all, so all are in one slice.
-        beam = Systemd(self.root, cgroups="/cg", together=True)
+        beam = Systemd(self.root, self.root, cgroups="/cg", together=True)
         self.assertEqual([beam.cgroup(1, False), beam.cgroup(2, True)],
                          ["/cg/lhr.slice/lhr-j1.slice", "/cg/lhr.slice/lhr-spare.slice/lhr-spare-j2.slice"])
         beam.limit_all(3e10)
         self.assertEqual(self.called(), "systemctl set-property --runtime lhr.slice MemoryMax=30000000000 MemorySwapMax=0\n")
         # systemd puts a-b-c.slice into a-b.slice
-        test = Systemd(self.root, prefix="lhrtest-b", cgroups="/cg")
+        test = Systemd(self.root, self.root, prefix="lhrtest-b", cgroups="/cg")
         self.assertEqual(test.cgroup(1, True), "/cg/lhrtestspare.slice/lhrtestspare-b.slice/lhrtestspare-b-j1.slice")
 
     def test_the_size_of_this_machine(self):
@@ -87,8 +90,9 @@ class Layer(unittest.TestCase):
         call = self.called()
         for name in ("lhrspare.slice", "lhr.slice"):
             self.assertRegex(call, rf" {name}.* CPUQuota=1200% MemoryMax=16000000000 MemorySwapMax=0")
+        # Ubuntu 24.04 starts no program from /run.
         for name in ("bin/docker", "lib/job-start"):
-            self.assertTrue(os.access(self.root / "run/lhr" / name, os.X_OK), name)
+            self.assertTrue(os.access(self.root / "var" / name, os.X_OK), name)
 
     def test_the_call_that_starts_a_job(self):
         self.systemd.start(430, 1000, 1001, False, "hil-430 Gate laps")
@@ -123,7 +127,7 @@ class Layer(unittest.TestCase):
         self.assertEqual((victim.read_text(), file.is_symlink(), oct(file.stat().st_mode & 0o777), oct(old.stat().st_mode & 0o777)),
                          ("keep", False, "0o600", "0o700"))
         start = json.loads(file.read_text(encoding="utf-8"))
-        self.assertEqual((start["set"], start["bin"]), ({"HOME": "/h", "LHR_RUN": str(old)}, f"{self.root}/run/lhr/bin"))
+        self.assertEqual((start["set"], start["bin"]), ({"HOME": "/h", "LHR_RUN": str(old)}, f"{self.root}/var/bin"))
         self.assertTrue(self.systemd.can_start(430))
         self.systemd.forget(430)
         self.assertFalse(self.systemd.can_start(430))
@@ -167,8 +171,86 @@ class Layer(unittest.TestCase):
         self.assertEqual([self.systemd.alive(str(group)), self.systemd.alive("/gone")], [True, False])
         self.systemd.freeze(str(group), True)
         self.systemd.kill(str(group))
-        self.assertEqual(((group / "cgroup.freeze").read_text(), (group / "cgroup.kill").read_text()), ("1", "1"))
+        self.assertEqual(((group / "cgroup.freeze").read_text().strip(), (group / "cgroup.kill").read_text()), ("1", "1"))
         self.systemd.freeze("/gone", True)
+
+    def test_a_control_group_that_ends_at_this_moment_is_no_error(self):
+        group = self.group("lhr.slice/lhr-j430.slice")
+        with mock.patch("os.write", side_effect=OSError(19, "No such device")):  # what the kernel said in 3 of 40 stops
+            self.systemd.freeze(str(group), False)
+        with mock.patch("os.write", side_effect=OSError(5, "Input/output error")), self.assertRaises(OSError):
+            self.systemd.freeze(str(group), False)
+
+    def test_root_writes_only_into_files_that_the_kernel_made(self):
+        (self.root / "home").mkdir()
+        self.systemd.freeze(str(self.root / "home"), True)
+        self.assertEqual(list((self.root / "home").iterdir()), [])
+        (self.root / "victim").write_text("keep")
+        (self.root / "home/cgroup.freeze").symlink_to(self.root / "victim")
+        with self.assertRaises(OSError):
+            self.systemd.freeze(str(self.root / "home"), True)
+        self.assertEqual((self.root / "victim").read_text(), "keep")
+
+    def make_process(self, pid, cgroup, uids="1000 1000 1000 1000", parent=1):
+        folder = self.root / "proc" / str(pid)
+        folder.mkdir(parents=True)
+        (self.root / "proc/stat").write_text("cpu 1\nbtime 1798400000\n")
+        (folder / "stat").write_text(f"{pid} (a) b) S {parent} " + "0 " * 17 + "500 0\n")
+        (folder / "status").write_text(f"Name:\tx\nUid:\t{chr(9).join(uids.split())}\nGid:\t1\t1\t1\t1\n")
+        (folder / "cmdline").write_bytes(b"python\0sweep.py\0")
+        (folder / "cgroup").write_text(f"0::{cgroup}\n")
+        (folder / "cwd").symlink_to("/work")
+        self.systemd._proc = str(self.root / "proc")
+
+    def test_a_process_and_its_owner(self):
+        self.group("user.slice/user-1000.slice/session-5.scope")
+        self.make_process(77, "/user.slice/user-1000.slice/session-5.scope")
+        self.make_process(78, "/user.slice/user-1000.slice/session-5.scope", "1000 0 0 0", parent=77)
+        found = self.systemd.process(77)
+        self.assertEqual((found["uid"], found["command"], found["folder"], found["cgroup"]),
+                         (1000, ["python", "sweep.py"], "/work", f"{self.root}/cg/user.slice/user-1000.slice/session-5.scope"))
+        self.assertEqual({pid: one["uid"] for pid, one in self.systemd.tree(77).items()}, {77: 1000, 78: None})  # sudo
+        self.assertTrue(self.systemd.in_a_login(found["cgroup"], 1000))
+        self.assertTrue(self.systemd.in_a_login(found["cgroup"], 0))
+        self.assertFalse(self.systemd.in_a_login(found["cgroup"], 100))
+        self.assertFalse(self.systemd.in_a_login(f"{self.root}/cg/system.slice/docker.service", 0))
+        with mock.patch("lhr_machines.jobs.systemd.PROCESSES", 1), self.assertRaisesRegex(SystemdError, "more than 1 processes"):
+            self.systemd.tree(77)
+
+    def test_who_may_use_docker(self):
+        for gid, mine in [(self.gid, True), (2**31, False)]:
+            with mock.patch("grp.getgrnam", lambda name, gid=gid: mock.Mock(gr_gid=gid)):
+                self.assertEqual((self.systemd.may_use_docker(self.uid), self.systemd.may_use_docker(0)), (mine, True))
+
+    def test_a_control_group_outside_the_tree_of_the_kernel_is_none(self):
+        (self.root / "victim").mkdir()
+        self.group("a.slice")
+        for pid, cgroup in enumerate(["/a.slice/../../victim", "/gone.slice", "", "/../victim"], 80):
+            self.make_process(pid, cgroup)
+            self.assertIsNone(self.systemd.process(pid), cgroup)
+
+    def test_files_in_shared_memory_stay_after_a_logout(self):
+        name = self.systemd.user(self.uid)[0]
+        with mock.patch("lhr_machines.jobs.systemd.LINGER", str(self.root)), mock.patch.object(
+                self.systemd, "user", lambda uid: (name, "/h", "/bin/sh")):
+            self.systemd.keep_files_of(1000)
+            self.assertEqual(self.called(), f"loginctl enable-linger {name}\n")
+            (self.root / name).touch()
+            self.systemd.keep_files_of(1000)
+            (self.root / name).unlink()
+            self.systemd.keep_files_of(0)  # Ubuntu never deletes the files of a system user
+            self.assertEqual(self.called(), "")
+
+    def test_the_programs_of_jobs_survive_a_full_disk(self):
+        self.systemd.prepare({})
+        with mock.patch("lhr_machines.jobs.systemd.write", side_effect=OSError(28, "No space left on device")):
+            self.systemd.prepare({})  # they are there already, so there is nothing to write
+
+    def test_the_machine_shuts_down(self):
+        with mock.patch.dict(os.environ, {"SHOWS": "stopping\\n"}):
+            self.assertTrue(self.systemd.is_stopping())
+        with mock.patch.dict(os.environ, {"SHOWS": "degraded\\n"}):
+            self.assertFalse(self.systemd.is_stopping())
 
     def test_the_end_as_systemd_says_it(self):
         for code, status, exit_code, name in [(1, 0, 0, None), (1, 125, 125, None), (2, 15, 143, "SIGTERM"), (3, 11, 139, "SIGSEGV"), (2, 40, 168, "signal 40")]:
@@ -232,13 +314,42 @@ class Layer(unittest.TestCase):
     def test_a_process_and_its_children(self):
         with subprocess.Popen(["sh", "-c", "sleep 60 & echo $!; wait"], stdout=subprocess.PIPE, text=True) as parent:
             child = int(parent.stdout.readline())
+            self.systemd._cgroups = "/sys/fs/cgroup"
             try:
-                self.assertEqual(self.systemd.tree(parent.pid), [parent.pid, child])
+                self.assertEqual(list(self.systemd.tree(parent.pid)), [parent.pid, child])
+                self.assertEqual({one["uid"] for one in self.systemd.tree(parent.pid).values()}, {self.uid})
                 found = self.systemd.process(parent.pid)
                 self.assertEqual((found["uid"], found["command"][:2], found["folder"]), (self.uid, ["sh", "-c"], os.getcwd()))
             finally:
                 os.kill(child, 9)
         self.assertIsNone(self.systemd.process(parent.pid))
+
+
+class Attack(Layer):
+    """A person gives agentd a path in place of a process. Each of these worked before."""
+
+    def test_a_path_is_no_pid(self):
+        evil, victim = self.root / "home/evil", self.root / "victim"
+        for folder in (evil, victim):
+            folder.mkdir(parents=True)
+        self.make_process(1, "/")
+        for file in (self.root / "proc/1").iterdir():
+            if not file.is_symlink():
+                (evil / file.name).write_bytes(file.read_bytes())
+        (evil / "cwd").symlink_to("/")
+        (self.root / "secret").write_text("root only")
+        (evil / "cmdline").unlink()
+        (evil / "cmdline").symlink_to(self.root / "secret")
+        (evil / "cgroup").write_text("0::/../victim\n")
+        queue = Queue(self.root / "state", {"name": "hil", "takes_jobs": True}, self.systemd, lambda pid: None, lambda: 0)
+        self.addCleanup(queue.close)
+        peer = Peer(1, self.uid, self.gid)
+        answers = [ask(queue, {"op": "adopt", "args": {"pid": "../home/evil", "title": "x"}, "person": "Ada Park", "why": "x"}, peer)]
+        for op in ("pause", "resume", "stop"):
+            answers.append(ask(queue, {"op": op, "args": {"id": "hil-1"}, "person": "Ada Park", "why": "x"}, peer))
+        self.assertNotIn("root only", json.dumps(answers))
+        self.assertEqual(list(victim.iterdir()), [])
+        self.assertFalse(any(answer["ok"] for answer in answers))
 
 
 if __name__ == "__main__":

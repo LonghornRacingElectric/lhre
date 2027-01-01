@@ -264,16 +264,21 @@ there.
 `{"op": ..., "args": {...}, "person": ..., "why": ...}` gives
 `{"ok": true, "result": ...}` or `{"ok": false, "error": "...", "hint": "..."}`.
 `agentd` reads the caller's process from the socket (`SO_PEERCRED`) and finds
-the login from it.
+the login from it. `{"ok": true}` can also have a `warning` for the person.
+
+`jobs/door.py` is the one list of the fields of each request, with type, range
+and length. A request with another field or a wrong type is refused. An end or a
+mark may be at most 2 years away. `until_at` is there exactly when `until_kind` is
+`declared` or `approximate`.
 
 | `op` | `args` | Result |
 | --- | --- | --- |
 | `submit` | `title`, `command` (list), `cwd`, `env` (object, never stored), `needs`, `after`, `end`, `agent`, `tool`, `refs`, `personal`, `now` | the job |
-| `adopt` | `pid` or `container`, `title`, `end`, ... | the job |
-| `list` | `states`, `limit` | jobs |
+| `adopt` | `pid` or `container`, `title`, `end`, ... | the job. Only processes in a login of the caller. A container needs root or the group `docker`, and a service needs root |
+| `list` | `states`, `limit` | jobs, without `log_tail` and without the `items` of the units. `status` too |
 | `get` | `id` | the job |
 | `wait` | `id`, `timeout` | the job. Answers when it ends or at the timeout |
-| `log` | `id`, `offset` | `text`, `next`, `ended` |
+| `log` | `id`, `offset` (negative: bytes from the end) | `text`, `next`, `ended` |
 | `stop`, `pause`, `resume`, `start_now` | `id` | the job |
 | `set_end` | `id`, `end` | the job |
 | `mark` | `machine`, `state`, `until_at`, `until_kind` | the mark |
@@ -295,6 +300,8 @@ the login from it.
 - A `docker` wrapper comes first on `PATH`. It adds
   `--cgroup-parent lhr-j430.slice` and the label `lhr.job=hil-430` to `run` and
   `create`. For Compose, it adds an override file with `cgroup_parent`.
+  It refuses `compose up` and other calls that would make running containers again
+  inside the job, because they would end with the job.
 - Progress is a printed line:
   `=== [12/54] ekf_kill_v5_r1` starts or counts a unit,
   `=== [12/54] ekf_kill_v5_r1 exit 1` ends it,

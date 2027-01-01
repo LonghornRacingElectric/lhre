@@ -5,6 +5,7 @@ a crash, and SQLite has the history.
 """
 
 import json
+import logging
 import os
 import pathlib
 import sqlite3
@@ -13,6 +14,18 @@ from lhr_machines.contract import ENDED
 
 TABLE = """CREATE TABLE IF NOT EXISTS jobs (
     number INTEGER PRIMARY KEY, state TEXT, kind TEXT, ended_at REAL, record TEXT, own TEXT)"""
+INDEX = "CREATE INDEX IF NOT EXISTS jobs_of_a_kind ON jobs (kind, number)"
+
+
+def load(path):
+    """The JSON of a file of ours. None if there is no such file, or if a power cut left a broken one."""
+    try:
+        return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except ValueError as error:
+        logging.warning("%s is broken, so agentd goes on without it: %s", path, error)
+        return None
 
 
 def write(path, text, mode=0o644, beside=None):
@@ -48,6 +61,7 @@ class Store:
             self._db.execute("PRAGMA journal_mode = WAL")
             self._db.execute("PRAGMA synchronous = NORMAL")
             self._db.execute(TABLE)
+            self._db.execute(INDEX)
         except sqlite3.Error:
             self.close()
             raise
@@ -86,12 +100,12 @@ class Store:
 
     def save(self, number, record, own):
         """Keep a job. /run first: it is the newest after a crash."""
-        write(self._live / f"{number}.json", json.dumps({"record": record, "own": own}), 0o600)
-        self._must_save(number, record, own)
+        if record["state"] not in ENDED:
+            record = {**record, "log_tail": ""}  # The log itself has it, and many jobs can run.
+        texts = json.dumps(record), json.dumps(own)
+        write(self._live / f"{number}.json", '{"record": %s, "own": %s}' % texts, 0o600)
+        self._unsaved[number] = (record["state"], record["kind"], record["ended_at"], *texts)
         self.flush()
-
-    def _must_save(self, number, record, own):
-        self._unsaved[number] = (record["state"], record["kind"], record["ended_at"], json.dumps(record), json.dumps(own))
 
     def flush(self):
         """Write to the disk what is not there yet."""
@@ -114,18 +128,18 @@ class Store:
                           *ENDED, *ENDED)
         found = {number: (json.loads(record), json.loads(own)) for number, record, own in rows}
         for file in self._live.glob("*.json"):
-            kept = json.loads(file.read_text(encoding="utf-8"))
-            number = int(file.stem)
+            number, kept = int(file.stem), load(file)
+            if not kept:
+                continue
             if number not in found or kept["record"]["rev"] >= found[number][0]["rev"]:
-                found[number] = (kept["record"], kept["own"])
-                self._must_save(number, *found[number])
+                record, own = found[number] = (kept["record"], kept["own"])
+                self._unsaved[number] = (record["state"], record["kind"], record["ended_at"], json.dumps(record), json.dumps(own))
         return found
 
     def last_number(self):
         """The highest number that a job ever had."""
         found = self._read("SELECT max(number) FROM jobs")
-        kept = int(self._number.read_text(encoding="ascii")) if self._number.exists() else 0
-        return max([kept, (found[0][0] or 0) if found else 0, *(int(file.stem) for file in self._live.glob("*.json"))])
+        return max([load(self._number) or 0, (found[0][0] or 0) if found else 0, *(int(file.stem) for file in self._live.glob("*.json"))])
 
     def keep_number(self, number):
         try:

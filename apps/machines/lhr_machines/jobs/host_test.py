@@ -22,7 +22,7 @@ class Beam(Machine):
 
     def screens(self, state, memory=50 * GB):
         """One line from the program on the screens."""
-        answer = self.queue.handle({"op": "host", "args": {"state": state, "max_memory": memory}}, Peer(1, 0, 0))
+        answer = self.host(state, memory)
         self.assertTrue(answer["ok"], answer)
         return answer["result"]
 
@@ -95,11 +95,11 @@ class States(Beam):
 
     def test_a_new_agentd_knows_what_the_screens_said_last(self):
         job = self.run_job()
-        self.clock.at += 3
+        self.jump(3)
         self.start_agentd()
         self.pass_time(1)
         self.assertEqual((self.states(job), self.unit(job).frozen), (["running"], False))
-        self.clock.at += 30
+        self.jump(30)
         self.start_agentd()
         self.pass_time(1)
         self.assertEqual(self.states(job), ["paused"])
@@ -113,17 +113,16 @@ class States(Beam):
         for peer, args in [(self.peer, {"state": "free"}), (Peer(1, 0, 0), {"state": "away"}), (Peer(1, 0, 0), {"state": "free", "max_memory": "all"}),
                            (Peer(1, 0, 0), {"state": "free", "max_memory": 0})]:
             with self.subTest(args):
-                self.assertFalse(self.queue.handle({"op": "host", "args": args}, peer)["ok"])
+                self.assertFalse(self.call("host", args, peer=peer)["ok"])
         self.start_agentd(yields=False)
-        answer = self.queue.handle({"op": "host", "args": {"state": "free"}}, Peer(1, 0, 0))
-        self.refused(answer, "yields")
+        self.refused(self.host("free"), "yields")
         self.assertEqual(self.states(self.run_job()), ["running"])  # and no call is needed there
 
     def test_the_answer_says_what_runs(self):
         job = self.run_job(title="Gate laps", person="Ada Park")
         self.run_job(96)
         self.unit(job).memory_peak = 7 * GB
-        self.clock.at += 5
+        self.jump(5)
         self.unit(job).cpu = 60
         answer = self.screens("free")
         self.assertEqual(answer, {"jobs": [{"id": job, "title": "Gate laps", "person": "Ada Park", "end": contract.UNKNOWN_END, "state": "running"}],
@@ -146,7 +145,7 @@ class BackInLine(Beam):
 
     def test_a_job_that_had_to_stop_starts_again_as_the_same_job(self):
         first, second = self.run_job(40, title="Gate laps"), self.run_job(40)
-        self.print(first, "=== step build exit 0\n=== [1/9] a exit 0\n")
+        self.print(first, "=== step build exit 0\n=== [1/9] a exit 0\n=== [2/9] b exit 1")
         super().pass_time(1)
         self.queue._set_mark(marks.new("beam-machine", "reserved", person="Dee Ito", from_at=self.clock.at))
         self.screens("used")
@@ -161,13 +160,13 @@ class BackInLine(Beam):
         self.screens("free")
         self.assertEqual(self.states(first, second), ["running", "queued"])  # its old place in the line
         self.assertEqual(self.systemd.starts, [1, 1])
-        self.print(first, "=== [1/9] a exit 0\n=== [2/9] b exit 0\n")
+        self.print(first, "\n=== [1/9] a exit 0\n=== [2/9] b exit 0\n")
         self.finish(first)
         super().pass_time(1)
         self.assertEqual((self.states(first), self.job(first)["units"]["done"]), (["finished"], 2))
 
     def test_it_comes_back_exactly_as_it_was_after_the_environment_was_off(self):
-        runs, waits = self.run_job(40, env={"SEED": "3"}, command=("bash", "gate.sh", "a b")), self.run_job(40)
+        runs, waits = self.run_job(40, env={"SEED": "4"}, command=("bash", "gate.sh", "a b")), self.run_job(40)
         before = [dict(self.systemd.filed[number]) for number in (1, 2)]
         self.systemd.boot_id, self.systemd.units, self.systemd.files = "b2", {}, {}
         (self.root / "run/lhr/host.json").unlink()
@@ -193,6 +192,9 @@ class BackInLine(Beam):
                 self.assertEqual(self.states(job), ["stopped"])
                 self.assertIn("File it again", self.job(job)["reason"])
                 self.screens("free")
+        # We do not search for secrets in a text of this size, because that takes too long.
+        for args in ({"command": ["echo", *["ab"] * 11_000]}, {"command": ["true"], "env": {"A": "b " * 60_000}}):
+            self.assertIn("looks like a secret", self.call("submit", {"title": "x", "cwd": "/w", **args})["warning"])
         answer = self.call("submit", {"title": "x", "command": ["true"], "cwd": "/w", "env": {"PATH": "/bin", "SSH_ASKPASS": "/x"}})
         self.assertNotIn("warning", answer)
 
@@ -215,7 +217,8 @@ class BackInLine(Beam):
         self.assertEqual((self.states(job), self.job(job)["reason"]), (["stopped"], "stopped by Ben Ortiz: not needed"))
 
     def test_work_that_lhr_did_not_start_does_not_come_back(self):
-        self.systemd.processes[7] = {"uid": self.peer.uid, "command": ["x"], "folder": "/", "started_at": NOON, "cgroup": "/cg/user.slice/s"}
+        self.systemd.processes[7] = {"uid": self.peer.uid, "command": ["x"], "folder": "/", "started_at": NOON,
+                                     "cgroup": f"/cg/user.slice/user-{self.peer.uid}.slice/s"}
         self.assertTrue(self.call("adopt", {"pid": 7, "title": "x"})["ok"])
         self.screens("used")
         self.systemd.units["/cg/lhr-j1.slice/scope"].alive = False

@@ -3,6 +3,9 @@
 It has no network, only two Unix sockets and files. systemd owns the jobs, so a stop, a crash or an
 update of this process changes nothing for them. CONTRACT.md has the calls and the files.
 
+Any user of the machine can open a socket. So each line goes through `jobs/door.py` first, and no
+caller gets more than its share: of connections, of memory and of time.
+
     python3 -m lhr_machines.agentd [--config /etc/lhr/machine.toml]
 """
 
@@ -12,22 +15,28 @@ import logging
 import os
 import pathlib
 import pwd
+import resource
 import selectors
 import signal
 import socket
 import struct
+import sys
 import time
 import tomllib
 from typing import NamedTuple
 
 from lhr_machines import contract, sample
-from lhr_machines.jobs import Queue, Systemd
+from lhr_machines.jobs import Queue, Systemd, door
 from lhr_machines.jobs.store import write
 from lhr_machines.sample.logins import Logins
 
-LONGEST_REQUEST = 8 * 2**20  # the variables of a shell can be large
+LONGEST_REQUEST = 4 * 2**20  # bytes. Linux starts no command with more than 2 MB of words and variables
 LONGEST_WAIT = 3600
 CI_WAIT = 60
+CALLERS, CALLERS_OF_ONE = 600, 200  # open connections, of all users and of one
+HELD_FOR_ONE = 48 * 2**20  # bytes of requests and answers that we keep for one user
+SLOW = 30  # seconds for a request to come in, and for an answer to go out
+LOOK_FOR_UNIT = 10  # seconds
 
 
 class Peer(NamedTuple):
@@ -43,9 +52,10 @@ class Caller:
     def __init__(self, link, ci):
         self.link, self.ci = link, ci
         self.peer = Peer(*struct.unpack("3i", link.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)))
-        self.heard, self.answer = b"", b""
+        self.heard, self.answer = bytearray(), b""
         self.request = None
         self.until = None  # set while it waits for a job or for the machine
+        self.too_slow_at = time.monotonic() + SLOW  # None while it waits
 
 
 class Outbox:
@@ -59,18 +69,20 @@ class Outbox:
 
     def add(self, kind, record):
         # A newer record of the same job takes the place of the one that waits.
-        self._kept[kind, record.get("id") or self._name(kind)] = record
+        self._kept[kind, record.get("id") or self._time()] = record
         self.write()
 
-    def _name(self, kind):
+    def _time(self):
         self._last = max(self._clock(), self._last + 1e-6)  # the order of the names is the order of the records
-        return f"{self._last:.6f}-{kind}.json"
+        return f"{self._last:.6f}"
 
     def write(self):
         for (kind, key), record in list(self._kept.items()):
+            # With the job in the name, `push` can drop an old record of a job without reading it.
+            name = f"{self._time()}-{key}-job.json" if kind == "job" else f"{self._time()}-{kind}.json"
             try:
                 # `push` owns the folder, so the new file starts beside it.
-                write(self._folder / self._name(kind), json.dumps(record), beside=self._folder.parent)
+                write(self._folder / name, json.dumps(record), beside=self._folder.parent)
             except OSError as error:
                 logging.warning("outbox: %s", error)
                 self._kept = {k: v for k, v in self._kept.items() if k[0] not in ("sample", "work")}
@@ -82,26 +94,27 @@ class Agentd:
     def __init__(self, config, root="/", prefix="lhr", clock=time.time):
         root = pathlib.Path(root)
         self._config, self._clock = config, clock
-        self._run, folder = root / "run/lhr", root / "var/lib/lhr"
+        self._run, self._state = root / "run/lhr", root / "var/lib/lhr"
         self._run.mkdir(parents=True, exist_ok=True)
-        self._outbox = Outbox(folder / "outbox", clock)
+        self._outbox = Outbox(self._state / "outbox", clock)
+        self._problems = {}  # what broke: the last text, so that one fault is one event
         # People sit at a machine with `yields`. A program on its screens says when jobs may run (`host`),
         # and sends its load. Here is only an environment for jobs, so agentd writes only their records.
         self._only_jobs = config.get("yields", False)
-        systemd = Systemd(self._run, prefix, together=self._only_jobs)
+        systemd = Systemd(self._run, self._state, prefix, together=self._only_jobs)
         if config.get("takes_jobs"):
-            systemd.prepare(config.get("caps", {}))
-        if self._only_jobs:
-            login_of, unfiled = Logins(config).of_process, lambda: 0
-        else:
-            self._sampler = sample.Sampler(config, clock)
-            login_of, unfiled = self._sampler.login_of, self._sampler.unfiled
-            write(folder / "about.json", json.dumps(sample.about(config)))
-        self._queue = Queue(root, config, systemd, login_of, unfiled, clock)
+            # On a full disk, the programs from before still work.
+            self._guard("prepare", lambda: systemd.prepare(config.get("caps", {})))
+        # The queue must run also when the collector or the disk does not.
+        self._sampler, self._logins = None, Logins(config)
+        if not self._only_jobs:
+            self._guard("sample", self._start_sampler)
+            self._guard("about", self._write_about)
+        self._queue = Queue(root, config, systemd, self._login_of, self._unfiled, clock)
+        self._ci_uid = self._find_ci_user()
         self._selector = selectors.DefaultSelector()
         self._callers = set()
-        self._stopping = False
-        self._problems = {}  # what broke: the last text, so that one fault is one event
+        self._stopping = self._gives_way = False
         interval = config.get("interval", 10)
         now = time.monotonic()
         # (seconds between two, when next, what)
@@ -109,32 +122,63 @@ class Agentd:
         if not self._only_jobs:
             self._timers += [[interval, now + interval, self._sample], [max(30, interval), now + interval + 0.5, self._work]]
         if config.get("stop_when_unit"):
-            self._timers.append([5, now, self._stop_for_unit])
+            self._timers.append([5, now, self._look_for_unit])
+
+    def _start_sampler(self):
+        self._sampler = sample.Sampler(self._config, self._clock)
+
+    def _login_of(self, pid):
+        return self._sampler.login_of(pid) if self._sampler else self._logins.of_process(pid)
+
+    def _unfiled(self):
+        return self._sampler and self._sampler.unfiled()
+
+    def _write_about(self):
+        write(self._state / "about.json", json.dumps(sample.about(self._config)))
+
+    def _find_ci_user(self):
+        """The Linux user of CI, or None. It may use only ci.sock, and no other user may use that."""
+        name = self._config.get("ci_user")
+        try:
+            return pwd.getpwnam(name).pw_uid if name else None
+        except KeyError:
+            logging.warning("There is no Linux user %s, so there is no socket for CI", name)
+            return None
 
     # The loop
 
     def run(self):
-        """Answer and measure until a signal says stop."""
-        for name, ci in (("agentd.sock", False), ("ci.sock", True)):
-            if not ci or self._config.get("ci_user"):
-                self._listen(self._run / name, ci)
+        """Answer and measure until a signal says stop. Returns True if another unit needs the computer."""
+        self._listen(self._run / "agentd.sock", ci=False)
+        if self._ci_uid is not None:
+            self._listen(self._run / "ci.sock", ci=True)
         for number in (signal.SIGTERM, signal.SIGINT):
             signal.signal(number, self._stop)
         while not self._stopping:
             pause = min(at for _, at, _ in self._timers) - time.monotonic()
             for key, _ in self._selector.select(max(0, pause)):
-                key.data(key.fileobj)
-            for timer in self._timers:
-                every, at, do = timer
-                if time.monotonic() >= at:
-                    self._guard(do.__name__.strip("_"), do)
-                    timer[1] = max(at + every, time.monotonic())
+                key.data()
+                self._run_timers()  # also between two of many callers
+            self._run_timers()
         for caller in [caller for caller in self._callers if caller.until]:
-            self._answer_wait(caller, last=True)
+            self._serve(caller, lambda one: self._answer_wait(one, last=True))
+        for key in list(self._selector.get_map().values()):
+            key.fileobj.close()
+        self._selector.close()
+        for name in ("agentd.sock", "ci.sock"):
+            (self._run / name).unlink(missing_ok=True)
         self._queue.close()
+        return self._gives_way
 
     def _stop(self, *_):
         self._stopping = True
+
+    def _run_timers(self):
+        for timer in self._timers:
+            every, at, do = timer
+            if time.monotonic() >= at:
+                self._guard(do.__name__.strip("_"), do)
+                timer[1] = max(at + every, time.monotonic())
 
     def _guard(self, name, do):
         """A fault in one part must not end the others: the queue goes on without a collector."""
@@ -142,9 +186,9 @@ class Agentd:
             do()
             self._problems.pop(name, None)
         except Exception as error:
-            logging.exception("%s failed", name)
             text = f"{name} failed: {error!r}"
             if self._problems.get(name) != text:
+                logging.exception("%s failed", name)
                 self._problems[name] = text
                 self._event(text)
 
@@ -152,12 +196,15 @@ class Agentd:
         if self._only_jobs:
             return  # The journal has it.
         self._outbox.add("event", {"schema": contract.SCHEMA, "machine": self._config["name"], "at": self._clock(),
-                                   "kind": "collector", "text": text})
+                                   "kind": "collector", "text": text[:1000]})
 
     def _tick(self):
         self._queue.tick()
         self._send()
         self._outbox.write()
+        now = time.monotonic()
+        for caller in [caller for caller in self._callers if caller.too_slow_at and now >= caller.too_slow_at]:
+            self._close(caller)
 
     def _send(self):
         """Put what changed into the outbox, and answer those who waited for it."""
@@ -168,23 +215,24 @@ class Agentd:
             logging.warning(text)
             self._event(text)
         for caller in [caller for caller in self._callers if caller.until]:
-            self._answer_wait(caller)
+            self._serve(caller, self._answer_wait)
 
     def _sample(self):
+        if self._sampler is None:
+            self._start_sampler()
+            return
         self._queue.sample = self._sampler.sample(self._queue.active())
         self._outbox.add("sample", self._queue.sample)
         for event in self._sampler.events():
             self._outbox.add("event", event)
 
     def _work(self):
-        self._outbox.add("work", self._sampler.work(self._queue.active()))
+        if self._sampler:
+            self._outbox.add("work", self._sampler.work(self._queue.active()))
 
-    def _stop_for_unit(self):
-        """On the Orin, the car needs the computer for itself."""
-        events = pathlib.Path("/sys/fs/cgroup/system.slice", self._config["stop_when_unit"], "cgroup.events")
-        if events.exists() and "populated 1" in events.read_text(encoding="ascii"):
-            logging.warning("%s runs, so agentd stops", self._config["stop_when_unit"])
-            self._stopping = True
+    def _look_for_unit(self):
+        if is_active(self._config["stop_when_unit"]):
+            self._stopping = self._gives_way = True
 
     # The sockets
 
@@ -193,68 +241,92 @@ class Agentd:
         listener = socket.socket(socket.AF_UNIX)
         listener.bind(str(path))
         path.chmod(0o666)  # `_do` looks at the user
-        listener.listen(64)
+        listener.listen(1024)  # With a short line, a client in a burst gets an error at once.
         listener.setblocking(False)
-        self._selector.register(listener, selectors.EVENT_READ, lambda one: self._accept(one, ci))
+        self._selector.register(listener, selectors.EVENT_READ,
+                                lambda: self._guard("accept", lambda: self._accept(listener, ci)))
 
     def _accept(self, listener, ci):
         link, _ = listener.accept()
-        link.setblocking(False)
-        caller = Caller(link, ci)
+        try:
+            link.setblocking(False)
+            caller = Caller(link, ci)
+            if len(self._callers) >= CALLERS or sum(one.peer.uid == caller.peer.uid for one in self._callers) >= CALLERS_OF_ONE:
+                link.close()
+                return
+        except OSError:
+            link.close()
+            raise
         self._callers.add(caller)
-        self._selector.register(link, selectors.EVENT_READ, lambda _: self._hear(caller))
+        self._selector.register(link, selectors.EVENT_READ, lambda: self._serve(caller, self._hear))
+
+    def _serve(self, caller, do):
+        """A fault with one caller ends only its connection."""
+        try:
+            do(caller)
+        except Exception:
+            logging.exception("a fault with a caller (uid %s)", caller.peer.uid)
+            self._close(caller)
 
     def _hear(self, caller):
         try:
             data = caller.link.recv(65536)
         except OSError:
             data = b""
-        if not data:  # The caller is gone. That ends its wait, and nothing else.
+        if not data or caller.request:  # It is gone, or it goes on after its one line.
             self._close(caller)
             return
         caller.heard += data
-        if caller.request is not None:
-            return
-        line, end, _ = caller.heard.partition(b"\n")
-        if end:
-            self._do(caller, line)
+        if b"\n" in data:
+            line, _, more = bytes(caller.heard).partition(b"\n")
+            caller.heard = bytearray()
+            if more:
+                self._close(caller)
+            else:
+                self._do(caller, line)
         elif len(caller.heard) > LONGEST_REQUEST:
-            self._answer(caller, {"ok": False, "error": "The request is too long.", "hint": None})
+            self._answer(caller, door.refusal(door.Refused("The request is too long.")))
+        elif self._held_for(caller) > HELD_FOR_ONE:
+            self._close(caller)
+
+    def _held_for(self, caller):
+        """Bytes that we keep for all callers of the same user."""
+        return sum(len(one.heard) + len(one.answer) for one in self._callers if one.peer.uid == caller.peer.uid)
 
     def _do(self, caller, line):
-        ci_user = self._config.get("ci_user")
-        is_ci = bool(ci_user) and caller.peer.uid == pwd.getpwnam(ci_user).pw_uid
+        answer = None
         try:
-            caller.request = request = json.loads(line)
-            op, args = request["op"], request.get("args") or {}
-            if is_ci != caller.ci and caller.peer.uid != 0:
-                answer = {"ok": False, "error": "This socket is not for your Linux user.", "hint": None}
-            elif caller.ci:
-                answer = self._ci(caller, op, args)
-            elif op == "wait":
-                answer = self._queue.handle({**request, "op": "get"}, caller.peer)
-                if answer["ok"] and answer["result"]["state"] in contract.ACTIVE:
-                    caller.until = time.monotonic() + min(args.get("timeout") or LONGEST_WAIT, LONGEST_WAIT)
-                    answer = None
+            caller.request = request = door.check(line)
+            caller.too_slow_at = None
+            if (caller.peer.uid == self._ci_uid) != caller.ci and caller.peer.uid != 0:
+                raise door.Refused("This socket is not for your Linux user.")
+            if caller.ci != request.op.startswith("ci_"):
+                raise door.Refused("This socket takes only ci_start and ci_end." if caller.ci else "This call is for ci.sock.")
+            if request.op == "ci_start":
+                if self._queue.ci_start(request.args):
+                    answer = {"go": True}
+                else:
+                    caller.until = time.monotonic() + CI_WAIT
+            elif request.op == "ci_end":
+                self._queue.ci_end()
+                answer = {"ok": True, "result": None}
+            elif request.op == "wait":
+                job = self._queue.job(request.args["id"])
+                if job["state"] in contract.ACTIVE:
+                    longest = LONGEST_WAIT if request.args["timeout"] is None else min(request.args["timeout"], LONGEST_WAIT)
+                    caller.until = time.monotonic() + longest
+                else:
+                    answer = {"ok": True, "result": job}
             else:
                 answer = self._queue.handle(request, caller.peer)
-        except Exception as error:  # A strange request, or a fault of ours. agentd must go on.
+        except door.Refused as error:
+            answer = door.refusal(error)
+        except Exception as error:  # A fault of ours. The caller must hear of it, and agentd goes on.
             logging.exception("a request failed")
-            answer = {"ok": False, "error": f"agentd could not do this: {error!r}", "hint": "Its journal has more."}
+            answer = door.refusal(door.Refused(f"agentd could not do this: {repr(error)[:300]}", "Its journal has more."))
         self._send()  # first, so that what we answer is on its way to the team
         if answer is not None:
             self._answer(caller, answer)
-
-    def _ci(self, caller, op, args):
-        if op == "ci_start":
-            if self._queue.ci_start(args):
-                return {"go": True}
-            caller.until = time.monotonic() + CI_WAIT
-            return None
-        if op == "ci_end":
-            self._queue.ci_end()
-            return {"ok": True, "result": None}
-        return {"ok": False, "error": "This socket takes only ci_start and ci_end.", "hint": None}
 
     def _answer_wait(self, caller, last=False):
         """Answer a caller that waits, if its job ended or its time is over. `last`: agentd stops.
@@ -263,15 +335,16 @@ class Agentd:
         """
         over = last or time.monotonic() >= caller.until
         if caller.ci:
-            go = self._queue.ci_start(caller.request.get("args") or {})
+            go = self._queue.ci_start(caller.request.args)
             if go or over:
                 self._answer(caller, {"go": go})
             return
-        answer = self._queue.handle({**caller.request, "op": "get"}, caller.peer)
-        if over or answer["result"]["state"] in contract.ENDED:
-            self._answer(caller, answer)
+        record = self._queue.job(caller.request.args["id"])
+        if over or record["state"] in contract.ENDED:
+            self._answer(caller, {"ok": True, "result": record})
 
     def _answer(self, caller, answer):
+        caller.request = caller.request or True  # Whatever else comes now ends the connection.
         caller.until = None
         caller.answer = json.dumps(answer).encode() + b"\n"
         self._write(caller)
@@ -281,22 +354,38 @@ class Agentd:
         try:
             while caller.answer:
                 caller.answer = caller.answer[caller.link.send(caller.answer):]
+                caller.too_slow_at = time.monotonic() + SLOW
         except BlockingIOError:
-            events, call = selectors.EVENT_WRITE, lambda _: self._write(caller)
-            if caller.link in self._selector.get_map():
-                self._selector.modify(caller.link, events, call)
-            else:
-                self._selector.register(caller.link, events, call)
-            return
+            if self._held_for(caller) <= HELD_FOR_ONE:
+                caller.too_slow_at = caller.too_slow_at or time.monotonic() + SLOW
+                self._selector.modify(caller.link, selectors.EVENT_WRITE, lambda: self._serve(caller, self._write))
+                return
         except OSError:
             pass  # The caller is gone.
         self._close(caller)
 
     def _close(self, caller):
-        self._callers.discard(caller)
-        if caller.link in self._selector.get_map():
+        if caller in self._callers:
+            self._callers.discard(caller)
             self._selector.unregister(caller.link)
-        caller.link.close()
+            caller.link.close()
+
+
+def is_active(unit, place="/sys/fs/cgroup/system.slice"):
+    """True while a service has processes. This costs one look at a file."""
+    try:
+        with open(f"{place}/{unit}/cgroup.events", encoding="ascii") as file:
+            return "populated 1" in file.read()
+    except OSError:
+        return False
+
+
+def wait_for_end_of(unit):
+    """On the Orin, the car needs the computer for itself. So do nothing until its service has ended."""
+    if is_active(unit):
+        logging.warning("%s runs, so agentd waits", unit)
+        while is_active(unit):
+            time.sleep(LOOK_FOR_UNIT)
 
 
 def main():
@@ -307,7 +396,13 @@ def main():
     args = words.parse_args()
     config = tomllib.loads(pathlib.Path(args.config).read_text(encoding="utf-8"))
     os.umask(0o022)
-    Agentd(config, args.root, args.prefix).run()
+    if config.get("stop_when_unit"):
+        wait_for_end_of(config["stop_when_unit"])
+    hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+    resource.setrlimit(resource.RLIMIT_NOFILE, (min(4096, hard), hard))  # for `CALLERS`, and files
+    if Agentd(config, args.root, args.prefix).run():
+        # All files and sockets are closed. A new process waits, and then starts with what it finds.
+        os.execv(sys.executable, [sys.executable, "-m", "lhr_machines.agentd", *sys.argv[1:]])
 
 
 if __name__ == "__main__":

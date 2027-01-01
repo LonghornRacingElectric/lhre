@@ -8,6 +8,8 @@ waits until the new process runs. In a frozen group that is never, and then syst
 machine hangs. We saw this on hil.
 """
 
+import errno
+import grp
 import importlib.resources
 import json
 import os
@@ -27,6 +29,8 @@ from lhr_machines.sample.containers import Containers
 from lhr_machines.sample.files import ask, folders, read
 
 KILL_AFTER = 30  # seconds from TERM to KILL
+LINGER = "/var/lib/systemd/linger"
+PROCESSES = 5000  # that one job can take over
 
 # What differs between a service and a shell over ssh, and matters for a campaign.
 LIKE_A_SHELL = [
@@ -43,10 +47,12 @@ class SystemdError(Exception):
 
 
 class Systemd:
-    def __init__(self, run, prefix="lhr", cgroups="/sys/fs/cgroup", proc="/proc", docker="/run/docker.sock",
+    def __init__(self, run, state, prefix="lhr", cgroups="/sys/fs/cgroup", proc="/proc", docker="/run/docker.sock",
                  together=False):
         # `prefix` is the one place for the names of units and slices.
         self.run, self.prefix, self._together = pathlib.Path(run), prefix, together
+        # The programs for jobs are on the disk, because Ubuntu 24.04 starts nothing from /run.
+        self.bin, self._lib = f"{state}/bin", f"{state}/lib"
         self._cgroups, self._proc, self._docker = cgroups, proc, docker
         self._containers = Containers()
         self.threads = os.cpu_count()
@@ -90,11 +96,7 @@ class Systemd:
     # Start
 
     def prepare(self, caps):
-        """Write the small programs that jobs use, and set the weights and the caps."""
-        source = importlib.resources.files("lhr_machines.jobs")
-        for name, place in (("docker_wrapper.py", "bin/docker"), ("job_start.py", "lib/job-start")):
-            (self.run / place).parent.mkdir(parents=True, exist_ok=True)
-            write(self.run / place, source.joinpath(name).read_text(encoding="utf-8"), 0o755)
+        """Set the weights and the caps, and write the small programs that jobs use."""
         (self.run / "start").mkdir(exist_ok=True)
         limits = []
         if caps.get("max_threads"):
@@ -104,6 +106,13 @@ class Systemd:
         self._call("systemctl", "set-property", "--runtime", self._low_slice(), "CPUWeight=idle", "IOWeight=1", *limits)
         if limits:
             self._call("systemctl", "set-property", "--runtime", f"{self.prefix}.slice", *limits)
+        source = importlib.resources.files("lhr_machines.jobs")
+        for name, place in (("docker_wrapper.py", f"{self.bin}/docker"), ("job_start.py", f"{self._lib}/job-start")):
+            text, file = source.joinpath(name).read_text(encoding="utf-8"), pathlib.Path(place)
+            # Only if it is new: on a full disk, the one from before still works.
+            if not file.exists() or file.read_text(encoding="utf-8") != text:
+                file.parent.mkdir(parents=True, exist_ok=True)
+                write(file, text, 0o755)
 
     def limit_all(self, memory):
         """The most memory for all jobs, when they are `together`."""
@@ -112,7 +121,7 @@ class Systemd:
     def file(self, number, uid, gid, start):
         """Keep what a job needs for its start: in memory, and only its person can read it."""
         set_ = {**start["set"], "LHR_RUN": f"{self.run}/start/{number}"}
-        self.folder(number, uid, gid, json.dumps({**start, "bin": f"{self.run}/bin", "set": set_}))
+        self.folder(number, uid, gid, json.dumps({**start, "bin": self.bin, "set": set_}))
 
     def folder(self, number, uid, gid, start=None):
         """A folder in memory for one job. Only its person can read it."""
@@ -143,7 +152,7 @@ class Systemd:
                    f"--unit={self._main(number, 'service')}", f"--slice={self.slice(number, spare)}",
                    f"--uid={uid}", f"--gid={gid}", f"--description={title}",
                    *(f"--property={p}" for p in properties),
-                   str(self.run / "lib/job-start"), str(self.run / "start" / str(number)))
+                   f"{self._lib}/job-start", str(self.run / "start" / str(number)))
         self._low_disk(spare)
 
     def hold(self, number, spare, pids, title):
@@ -270,56 +279,111 @@ class Systemd:
 
     def _write(self, cgroup, name, text):
         try:
-            with open(f"{cgroup}/{name}", "w", encoding="ascii") as file:
-                file.write(text)
-        except FileNotFoundError:
-            pass  # It ended a moment ago. The next tick sees that.
+            # It never makes a file: in a folder that is not a control group, root would leave one behind.
+            file = os.open(f"{cgroup}/{name}", os.O_WRONLY | os.O_NOFOLLOW)
+            try:
+                os.write(file, text.encode())
+            finally:
+                os.close(file)
+        except OSError as error:
+            # It ended a moment ago. The next tick sees that.
+            if error.errno not in (errno.ENOENT, errno.ENODEV):
+                raise
 
-    def forget(self, number):
+    def forget(self, number, ran=True):
         """After the end: the name of the unit and the folder in memory are free again."""
-        self._call_if_loaded("reset-failed", self._main(number, "service"))
+        if ran:
+            self._call_if_loaded("reset-failed", self._main(number, "service"))
         shutil.rmtree(self.run / "start" / str(number), ignore_errors=True)
 
     # People and their processes
 
     def user(self, uid):
-        """(name, home, shell)"""
-        found = pwd.getpwuid(uid)
+        """(name, home, shell), or None for a number without an account"""
+        try:
+            found = pwd.getpwuid(uid)
+        except KeyError:
+            return None
         return found.pw_name, found.pw_dir, found.pw_shell
+
+    def keep_files_of(self, uid):
+        """Else Ubuntu deletes the files of a user in /dev/shm at the last logout, also under a running job."""
+        name = self.user(uid)[0]
+        if uid >= 1000 and not os.path.exists(f"{LINGER}/{name}"):
+            self._call("loginctl", "enable-linger", name)
+
+    def is_stopping(self):
+        """True while the machine shuts down. systemd ends all jobs then, and starts none."""
+        done = subprocess.run(["systemctl", "is-system-running"], check=False, text=True, stdin=subprocess.DEVNULL,
+                              capture_output=True)
+        return done.stdout.strip() == "stopping"
+
+    def may_use_docker(self, uid):
+        try:
+            account, group = pwd.getpwuid(uid), grp.getgrnam("docker")
+        except KeyError:
+            return uid == 0
+        return uid == 0 or group.gr_gid in os.getgrouplist(account.pw_name, account.pw_gid)
 
     def umask(self, pid):
         found = re.search(r"^Umask:\s*(\d+)", read(f"{self._proc}/{pid}/status") or "", re.MULTILINE)
         return int(found[1], 8) if found else 0o022
 
+    def _owner(self, pid):
+        """`uid` and `cgroup` of a process, or None. The uid is None if it has the rights of two users."""
+        status, group = read(f"{self._proc}/{pid:d}/status"), read(f"{self._proc}/{pid:d}/cgroup")
+        if not status or not group:
+            return None
+        uids = set(re.search(r"^Uid:((?:\s+\d+)+)$", status, re.MULTILINE)[1].split())
+        # A user can name a control group. We write into this folder, so it must be one of the kernel.
+        path = group.strip().rpartition("\n")[2].partition("::")[2]
+        if not path.startswith("/") or ".." in path.split("/") or not os.path.isdir(f"{self._cgroups}{path}"):
+            return None
+        return {"uid": int(uids.pop()) if len(uids) == 1 else None, "cgroup": f"{self._cgroups}{path.rstrip('/')}"}
+
     def process(self, pid):
         """What a running process is, or None: uid, command, folder, start and control group."""
-        stat, status = read(f"{self._proc}/{pid}/stat"), read(f"{self._proc}/{pid}/status")
-        if stat is None or status is None:
+        owner, stat = self._owner(pid), read(f"{self._proc}/{pid:d}/stat")
+        if owner is None or not stat:
             return None
         since_boot = int(stat.rpartition(")")[2].split()[19]) / os.sysconf("SC_CLK_TCK")
         boot = int(re.search(r"^btime (\d+)", read(f"{self._proc}/stat"), re.MULTILINE)[1])
-        return {"uid": int(re.search(r"^Uid:\s*(\d+)", status, re.MULTILINE)[1]),
-                "command": (read(f"{self._proc}/{pid}/cmdline") or "").rstrip("\0").split("\0"),
-                "folder": os.readlink(f"{self._proc}/{pid}/cwd"), "started_at": boot + since_boot,
-                "cgroup": self._cgroups + read(f"{self._proc}/{pid}/cgroup").strip().partition("::")[2]}
+        try:
+            folder = os.readlink(f"{self._proc}/{pid:d}/cwd")
+        except OSError:
+            folder = ""
+        return {**owner, "command": (read(f"{self._proc}/{pid:d}/cmdline") or "").rstrip("\0").split("\0"),
+                "folder": folder, "started_at": boot + since_boot}
 
     def tree(self, pid):
-        """A process and all its children."""
+        """A process and all its children, as pid -> `uid` and `cgroup`."""
         children = {}
         for name in folders(self._proc):
-            stat = read(f"{self._proc}/{name}/stat") if name.isdigit() else None
+            stat = read(f"{self._proc}/{name}/stat") if name.isdecimal() else None
             if stat:
                 children.setdefault(int(stat.rpartition(")")[2].split()[1]), []).append(int(name))
         found = [pid]
         for parent in found:
             found += children.get(parent, [])
-        return found
+            if len(found) > PROCESSES:
+                raise SystemdError(f"it has more than {PROCESSES} processes")
+        return {one: owner for one in found if (owner := self._owner(one))}
+
+    def users_in(self, cgroup):
+        """The uids of all processes in a control group."""
+        owners = map(self._owner, map(int, (read(f"{cgroup}/cgroup.procs") or "").split()))
+        return {owner["uid"] for owner in owners if owner}
+
+    def in_a_login(self, cgroup, uid):
+        """True if this control group belongs to a login of this user. For root, of any user."""
+        place = f"{self._cgroups}/user.slice/user-"
+        return cgroup.startswith(f"{place}{uid}.slice/" if uid else place)
 
     def container(self, name):
-        """`id`, `image`, `command`, `started_at` text, `cgroup` and the exit code of a container, or None."""
+        """`id`, `image`, `command`, `process` and the exit code of a container, or None."""
         try:
             answer = ask(self._docker, "docker", f"/containers/{name}/json")
-        except OSError:
+        except (OSError, ValueError):
             return None
         state = answer["State"]
         process = self.process(state["Pid"]) if state["Running"] else None

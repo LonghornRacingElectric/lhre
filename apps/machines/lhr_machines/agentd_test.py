@@ -1,5 +1,6 @@
 """agentd with real sockets and real files, on a fake machine."""
 
+import contextlib
 import json
 import os
 import pathlib
@@ -57,7 +58,7 @@ class Case(unittest.TestCase):
         self.root = pathlib.Path(folder.name)
         self.systemd, self.sampler = FakeSystemd(self.root), FakeSampler()
         self.systemd.prepare = lambda caps: None
-        for name, value in [("agentd.Systemd", lambda run, prefix, together: self.systemd),
+        for name, value in [("agentd.Systemd", lambda run, state, prefix, together: self.systemd),
                             ("agentd.sample.Sampler", lambda config, clock: self.sampler),
                             ("agentd.sample.about", lambda config: {"threads": 48}), ("agentd.signal.signal", lambda *_: None)]:
             patch = mock.patch(f"lhr_machines.{name}", value)
@@ -80,11 +81,6 @@ class Case(unittest.TestCase):
     def stop(self):
         self.agentd._stop()
         self.thread.join(10)
-        for caller in list(self.agentd._callers):
-            self.agentd._close(caller)
-        for key in list(self.agentd._selector.get_map().values()):
-            key.fileobj.close()  # the kernel does this for a process that is gone
-        self.agentd._selector.close()
 
     def connect(self, name="agentd.sock"):
         link = socket.socket(socket.AF_UNIX)
@@ -95,7 +91,7 @@ class Case(unittest.TestCase):
             try:
                 link.connect(str(self.root / "run/lhr" / name))
                 return link
-            except (FileNotFoundError, ConnectionRefusedError):
+            except (FileNotFoundError, ConnectionRefusedError, BlockingIOError):
                 if time.monotonic() > end:
                     raise
                 time.sleep(0.01)
@@ -120,6 +116,13 @@ class Case(unittest.TestCase):
         # The exit code first: agentd runs beside this test.
         self.systemd.exits[number] = {"at": NOON, "exit_code": code, "signal": None}
         self.systemd.units[f"/cg/lhr-j{number}.slice"].alive = False
+
+    def wait_for(self, what):
+        end = time.monotonic() + 10
+        while not (found := what()):
+            self.assertLess(time.monotonic(), end, "too slow")
+            time.sleep(0.02)
+        return found
 
     def is_quiet(self, link, seconds=0.3):
         return not select.select([link], [], [], seconds)[0]
@@ -160,16 +163,111 @@ class Calls(Case):
         self.assertEqual(self.call("wait", {"id": job})["result"]["exit_code"], 7)
 
     def test_strange_requests_break_nothing(self):
-        with self.assertLogs(level="ERROR"):
-            for text in [b"hello\n", b"[]\n", b"{}\n", b'{"op": "__init__"}\n', b'{"op": "get", "args": {"id": {}}}\n',
+        deep = b"[" * 58_000 + b"]" * 58_000
+        with self.assertNoLogs(level="ERROR"):  # a user must not fill the journal
+            for text in [b"hello\n", b"[]\n", b"{}\n", b"\n", b'{"op": "__init__"}\n', b'{"op": "get", "args": {"id": {}}}\n',
                          b'{"op": "get", "args": [1]}\n', b'{"op": "wait", "args": {"id": "hil-9"}}\n',
-                         b'{"op": "submit", "args": {"title": 5, "command": "true", "cwd": 7}}\n']:
-                with self.subTest(text):
+                         b'{"op": "submit", "args": {"title": 5, "command": "true", "cwd": 7}}\n', b'{"op": "ci_start"}\n',
+                         b'{"op": "status", "why": ' + deep + b"}\n",
+                         b'{"op": "mark", "args": {"state": "closed", "until_kind": "declared"}, "person": "B", "why": "x"}\n',
+                         b'{"op": "mark", "args": {"state": "closed"}, "person": {"a": 1}, "why": "x"}\n']:
+                with self.subTest(text[:80]):
                     link = self.connect()
                     link.sendall(text)
                     self.assertFalse(self.hear(link)["ok"])
-        self.connect().close()
-        self.assertEqual(self.call("nothing")["error"], "There is no call 'nothing'.")
+            self.connect().close()
+            time.sleep(1.2)  # a tick later, all still works
+            self.assertEqual(self.call("status")["result"]["machines"][0]["mark"]["state"], "open")
+        self.assertIn("op must be one of submit", self.call("nothing")["error"])
+
+    def is_closed(self, link):
+        try:
+            return link.recv(1) == b""
+        except ConnectionResetError:
+            return True
+
+    def test_one_user_cannot_take_all_connections(self):
+        links = [self.connect() for _ in range(agentd.CALLERS_OF_ONE + 30)]
+        self.assertTrue(all(self.is_closed(link) for link in links[-30:]))
+        self.assertTrue(self.is_quiet(links[0], 0))
+        for link in links:
+            link.close()
+        end = time.monotonic() + 10
+        while self.is_closed(link := self.connect_and_ask()):  # until agentd has seen that they are gone
+            self.assertLess(time.monotonic(), end)
+
+    def connect_and_ask(self):
+        link = self.connect()
+        with contextlib.suppress(BrokenPipeError):
+            self.send(link, "status")
+        return link
+
+    def test_a_caller_that_says_more_than_one_line_is_gone(self):
+        link = self.connect()
+        link.sendall(b'{"op": "status"}\nmore')
+        self.assertTrue(self.is_closed(link))
+        link = self.send(self.connect(), "wait", {"id": self.run_job()})
+        time.sleep(0.3)
+        link.sendall(b"more")
+        self.assertTrue(self.is_closed(link))
+
+    def test_a_request_without_an_end(self):
+        with mock.patch.object(agentd, "LONGEST_REQUEST", 1000):
+            link = self.connect()
+            link.sendall(b"x" * 2000)
+            self.assertEqual(self.hear(link)["error"], "The request is too long.")
+
+    def test_a_caller_that_is_slow_is_gone(self):
+        with mock.patch.object(agentd, "SLOW", 1.5):
+            speaks = self.connect()
+            speaks.sendall(b'{"op": ')
+            self.assertTrue(self.is_closed(speaks))
+            job, listens = self.run_job(title="x"), self.connect()
+            with mock.patch.object(agentd.Queue, "_do_get", lambda *_: "y" * 9_000_000):
+                self.send(listens, "get", {"id": job})
+                time.sleep(3.5)
+                heard = 0
+                while part := listens.recv(2**20):
+                    heard += len(part)
+                self.assertLess(heard, 9_000_000)
+            waits = self.send(self.connect(), "wait", {"id": job})
+            self.assertTrue(self.is_quiet(waits, 3))  # but a job may take as long as it wants
+
+    def test_one_user_cannot_fill_the_memory(self):
+        with mock.patch.object(agentd, "HELD_FOR_ONE", 300_000):
+            links = [self.connect() for _ in range(4)]
+            for link in links:
+                link.sendall(b"x" * 100_000)
+            end = time.monotonic() + 5
+            while self.is_quiet(links[3], 0) and self.is_quiet(links[2], 0) and time.monotonic() < end:
+                time.sleep(0.05)
+            self.assertTrue(self.is_closed(links[2]) if not self.is_quiet(links[2], 0) else self.is_closed(links[3]))
+            self.assertTrue(self.is_quiet(links[0], 0))
+
+    def test_a_fault_with_one_caller_ends_only_that_one(self):
+        with mock.patch.object(agentd.Agentd, "_do", side_effect=ValueError("strange")), self.assertLogs(level="ERROR") as said:
+            self.assertTrue(self.is_closed(self.send(self.connect(), "status")))
+            self.wait_for(lambda: said.output)
+        with mock.patch.object(agentd, "Caller", side_effect=OSError(24, "Too many open files")), self.assertLogs(level="ERROR") as said:
+            self.assertTrue(self.is_closed(self.connect()))
+            self.wait_for(lambda: said.output)
+        self.assertTrue(self.call("status")["ok"])
+
+    def test_a_queue_that_is_busy_with_many_callers_still_ticks(self):
+        self.run_job()
+        links = [self.connect() for _ in range(150)]
+        self.call("status")  # now all of them are in
+        with mock.patch.object(agentd.Queue, "_do_list", lambda *_: time.sleep(0.02) or []), mock.patch.object(
+                agentd.Queue, "_do_status", lambda *_: time.sleep(0.5)):
+            first = self.send(self.connect(), "status")
+            time.sleep(0.2)
+            for link in links:  # they wait together, and need 3 s
+                self.send(link, "list")
+            self.hear(first)
+            self.finish(1, 0)
+            time.sleep(1.5)
+            self.assertEqual(self.agentd._queue._jobs[1]["state"], "finished")
+            self.assertEqual([self.hear(link)["ok"] for link in links], [True] * 150)
 
     def test_a_large_request_in_parts(self):
         link = self.connect()
@@ -182,13 +280,6 @@ class Calls(Case):
 
 
 class Files(Case):
-    def wait_for(self, what):
-        end = time.monotonic() + 10
-        while not (found := what()):
-            self.assertLess(time.monotonic(), end, "too slow")
-            time.sleep(0.02)
-        return found
-
     def test_the_outbox_has_plain_records_in_order(self):
         job = self.run_job()
         self.call("pause", {"id": job})
@@ -197,6 +288,9 @@ class Files(Case):
         self.assertEqual([record["state"] for record in records], ["running", "paused"])
         self.assertEqual(sorted(record["rev"] for record in records), [record["rev"] for record in records])
         self.assertEqual([mark["state"] for mark in self.files("mark")], ["closed"])
+        # `push` drops the old records of a job by this name.
+        names = [path.name for path in (self.root / "var/lib/lhr/outbox").glob("*-job.json")]
+        self.assertEqual([name.split("-", 1)[1] for name in names], ["hil-1-job.json"] * 2)
         self.assertEqual(json.loads((self.root / "var/lib/lhr/about.json").read_text(encoding="utf-8")), {"threads": 48})
 
     def test_a_fault_of_the_collector_does_not_hold_the_queue_and_the_team_sees_it_once(self):
@@ -212,6 +306,43 @@ class Files(Case):
 
     def states(self, job):
         return self.call("get", {"id": job})["result"]["state"]
+
+    def test_it_starts_on_a_full_disk_and_without_a_collector(self):
+        self.stop()
+        full = OSError(28, "No space left on device")
+        with mock.patch.object(agentd, "write", side_effect=full), mock.patch("lhr_machines.jobs.queue.write", side_effect=full), \
+                mock.patch.object(agentd.sample, "Sampler", side_effect=RecursionError("a thousand groups")), self.assertLogs(level="WARNING"):
+            self.systemd.prepare = mock.Mock(side_effect=full)
+            self.start()
+            self.assertEqual(self.states(self.run_job()), "running")
+            self.call("mark", {"state": "closed"})
+        self.wait_for(lambda: self.files("job") and self.files("event"))
+
+    def test_it_makes_room_for_a_unit_that_needs_the_computer(self):
+        self.stop()
+        with mock.patch.object(agentd, "is_active", lambda unit: unit == "lhr-car.service"), mock.patch.object(
+                agentd.Agentd, "run", lambda one, run=agentd.Agentd.run: self.__dict__.update(gave_way=run(one))):
+            self.start(stop_when_unit="lhr-car.service")
+            self.thread.join(10)
+        self.assertTrue(self.gave_way)
+        self.assertEqual(sorted(path.name for path in (self.root / "run/lhr").glob("*.sock")), [])
+        self.start()
+
+    def test_it_waits_until_the_unit_has_ended(self):
+        group, sleeps = self.root / "lhr-car.service", []
+        group.mkdir()
+        (group / "cgroup.events").write_text("populated 1\nfrozen 0\n")
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            if len(sleeps) == 3:
+                (group / "cgroup.events").write_text("populated 0\nfrozen 0\n")
+        is_active = agentd.is_active
+        with mock.patch.object(agentd, "is_active", lambda unit: is_active(unit, self.root)), mock.patch.object(
+                agentd.time, "sleep", sleep), self.assertLogs(level="WARNING"):
+            agentd.wait_for_end_of("lhr-car.service")
+        self.assertEqual(sleeps, [10, 10, 10])
+        self.assertFalse(agentd.is_active("lhr-nothing.service", self.root))
 
     def test_the_parts_fit_together_on_this_machine(self):
         """The real collector, with the calls that the queue and the loop make."""
@@ -236,13 +367,13 @@ class BeamMachine(Case):
                                   input='{"state": "free", "max_memory": 2.2e11}\r\n\r\nnot json\r\n[1]\r\n{"state": "hold"}\r\n',
                                   env={"LHR_SOCKET": str(self.root / "run/lhr/agentd.sock"), "PYTHONPATH": str(HERE.parent)})
         answers = [json.loads(line) for line in link.stdout.splitlines()]
-        self.assertEqual([answer.get("heard") for answer in answers], [{"state": "free", "max_memory": 2.2e11}, None, None, {"state": "hold"}])
+        self.assertEqual([answer.get("heard") for answer in answers], [{"state": "free", "max_memory": 2.2e11}, None, None, {"state": "hold", "max_memory": None}])
         self.assertIn("I cannot read this line", answers[1]["error"])
         with self.assertNoLogs(level="ERROR"):  # there is no collector here
             self.assertTrue(self.call("submit", job)["ok"])
             self.assertTrue(self.call("mark", {"state": "paused"})["ok"])
             time.sleep(0.5)
-        self.assertEqual({path.name.split("-")[1] for path in (self.root / "var/lib/lhr/outbox").iterdir()}, {"job.json"})
+        self.assertEqual({path.name.rpartition("-")[2] for path in (self.root / "var/lib/lhr/outbox").iterdir()}, {"job.json"})
         self.assertFalse((self.root / "var/lib/lhr/about.json").exists())
 
     def test_an_answer_comes_before_the_next_line(self):
@@ -275,10 +406,10 @@ class Outbox(unittest.TestCase):
     def test_a_link_from_push_never_leads_to_a_file_of_root(self):
         victim = self.state / "victim"
         victim.write_text("keep")
-        for name in (f"{NOON:.6f}-job.json", f"{NOON:.6f}-job.json.new"):
+        for name in (f"{NOON:.6f}-hil-1-job.json", f"{NOON:.6f}-hil-1-job.json.new"):
             (self.state / "outbox" / name).symlink_to(victim)
         self.outbox.add("job", {"id": "hil-1"})
-        file = self.state / "outbox" / f"{NOON:.6f}-job.json"
+        file = self.state / "outbox" / f"{NOON:.6f}-hil-1-job.json"
         self.assertEqual((victim.read_text(), file.is_symlink(), json.loads(file.read_text(encoding="utf-8"))), ("keep", False, {"id": "hil-1"}))
 
     def test_a_record_of_a_job_waits_for_a_full_disk_and_a_sample_does_not(self):
@@ -287,7 +418,7 @@ class Outbox(unittest.TestCase):
             self.outbox.add("job", {"id": "hil-1", "rev": 1})
             self.outbox.add("job", {"id": "hil-1", "rev": 2})
         self.outbox.write()
-        self.assertEqual([name.split("-")[1] for name in self.names()], ["job.json"])
+        self.assertEqual([name.split("-", 1)[1] for name in self.names()], ["hil-1-job.json"])
         self.assertEqual(json.loads((self.state / "outbox" / self.names()[0]).read_text(encoding="utf-8"))["rev"], 2)
 
 

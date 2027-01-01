@@ -13,14 +13,17 @@ if sys.platform != "linux":
     raise unittest.SkipTest("jobs run on Linux")
 
 HERE = pathlib.Path(__file__).parent
-# It prints its arguments and what Compose reads, and answers `config --services` as Compose does.
+# It prints its arguments and what Compose reads, and answers `config` and `ps` as the real one.
 DOCKER = """#!/usr/bin/python3 -IS
 import json, os, sys
 args = sys.argv[1:]
-if args[-2:] == ["config", "--services"]:
+if args[-3:] == ["config", "--format", "json"]:
     if os.environ.get("BAD") or ("-" in args and not sys.stdin.read()):
         sys.exit(15)
-    print("sim\\nlate" if "*" in args else "sim")  # `late` has a profile
+    print(json.dumps({"name": "stack", "services": {"sim": {}, "late": {}} if "*" in args else {"sim": {}}}))  # `late` has a profile
+    sys.exit()
+if "label=com.docker.compose.project=stack" in args:
+    print(os.environ.get("RUNS", ""))
     sys.exit()
 files = [args[i + 1] for i, word in enumerate(args) if word == "-f"] or os.environ.get("COMPOSE_FILE", "").split(":")
 print(json.dumps({"args": args, "files": files, "input": sys.stdin.read()}))
@@ -121,6 +124,18 @@ class Docker(Folder):
     def test_compose_with_its_file_on_the_input(self):
         answer = self.docker("compose", "-f", "-", "up", text="services: {}\n" * 9000)
         self.assertEqual((answer["files"][0], answer["input"]), ("-", "services: {}\n" * 9000))
+
+    def test_a_service_that_runs_already_does_not_move_into_the_job(self):
+        """Compose would make it again in the group of the job, and the end of the job would end it."""
+        ours, theirs = "stack-sim-1 hil-430", "stack-web-1 "
+        for words in (["up", "-d"], ["create"], ["run", "sim"]):
+            with self.subTest(words):
+                done = subprocess.run(["docker", "compose", "-f", "a.yml", *words], env={**self.env, "RUNS": f"{ours}\n{theirs}"},
+                                      cwd=self.root, capture_output=True, text=True, check=False)
+                self.assertEqual((done.returncode, done.stdout), (1, ""))
+                self.assertIn("stack-web-1 of the project stack runs already, outside this job", done.stderr)
+                self.assertEqual(self.docker("compose", "-f", "a.yml", *words, RUNS=ours)["args"][-len(words):], words)
+        self.docker("compose", "-f", "a.yml", "run", "--no-deps", "sim", RUNS=theirs)
 
     def test_a_compose_file_with_an_error_gives_the_error_of_compose(self):
         self.assertEqual(self.docker("compose", "-f", "a.yml", "up", BAD="1", code=1)["args"], ["compose", "-f", "a.yml", "up"])

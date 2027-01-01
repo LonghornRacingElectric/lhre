@@ -2,7 +2,7 @@
 """`docker` inside a job. It puts new containers into the job's control group and changes nothing else.
 
 Then it becomes the real docker, so signals, the exit code, the input and the terminal are untouched.
-`agentd` copies this file to /run/lhr/bin/docker.
+`agentd` copies this file to /var/lib/lhr/bin/docker.
 """
 
 import json
@@ -76,13 +76,16 @@ def compose(docker, args, at, env, group, label):
         os.write(memory, sys.stdin.buffer.read())
         os.dup2(memory, 0)
         os.lseek(0, 0, os.SEEK_SET)
-    asked = subprocess.run([docker, *args[1:command], "--profile", "*", "config", "--services"],
+    asked = subprocess.run([docker, *args[1:command], "--profile", "*", "config", "--format", "json"],
                            check=False, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     if "-" in files:
         os.lseek(0, 0, os.SEEK_SET)
     if asked.returncode:
         return args, env  # The real command stops with the same error, and says it.
-    services = {name: {"cgroup_parent": group, "labels": [label]} for name in asked.stdout.split()}
+    project = json.loads(asked.stdout)
+    if args[command] != "run" or "--no-deps" not in args[command:]:
+        refuse_to_take_over([docker, *args[1:at - 1]], project["name"], env)
+    services = {name: {"cgroup_parent": group, "labels": [label]} for name in project.get("services") or {}}
     text = json.dumps({"services": services}, sort_keys=True)
     # The same text has the same name. Otherwise Compose makes running containers again.
     extra = f"{env['LHR_RUN']}/compose-{zlib.crc32(text.encode()):x}.json"
@@ -94,6 +97,21 @@ def compose(docker, args, at, env, group, label):
     sign = env.get("COMPOSE_PATH_SEPARATOR", ":")
     used = env.get("COMPOSE_FILE") or from_env_file(folder) or sign.join(default_files(folder))
     return args, {**env, "COMPOSE_FILE": f"{used}{sign}{extra}"}
+
+
+def refuse_to_take_over(docker, project, env):
+    """Compose makes a running container again when its control group is another one. So a service that
+    runs already would move into the job, and end with it."""
+    asked = subprocess.run([*docker, "ps", "--filter", f"label=com.docker.compose.project={project}",
+                            "--filter", "label=com.docker.compose.oneoff=False", "--format", '{{.Names}} {{.Label "lhr.job"}}'],
+                           check=False, env=env, text=True, stdout=subprocess.PIPE)
+    outside = [line.split(" ")[0] for line in asked.stdout.splitlines()
+               if line and line.partition(" ")[2] != env["LHR_JOB_ID"]]
+    if outside:
+        print(f"lhr: {outside[0]} of the project {project} runs already, outside this job. This command would put it into\n"
+              "the job, and it would end with the job. To deploy a service, do not use lhr. For a copy of your own, add\n"
+              "-p OTHER_NAME. For a run beside the service, use `docker compose run --no-deps`.", file=sys.stderr, flush=True)
+        sys.exit(1)
 
 
 def note_time(env):

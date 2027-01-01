@@ -2,6 +2,9 @@
 
 It can stop between any two lines. Each change is first a record and then an act, and each tick
 compares the record with what systemd says. `calls.py` has the requests of people.
+
+Many people share one loop. So nothing here may take long because of one job or one person: each
+look at a log, and each start of a job, has a share of a tick.
 """
 
 import json
@@ -13,14 +16,15 @@ import time
 from lhr_machines import contract
 from lhr_machines.contract import (ACTIVE, ENDED, FAILED, FINISHED, LOG_TAIL, LOST, PAUSED, QUEUED, RUNNING,
                                    STARTING, STOPPED, UNKNOWN_END)
-from lhr_machines.jobs import estimate, filing, logs, marks, progress, untrusted
-from lhr_machines.jobs.calls import Calls
+from lhr_machines.jobs import door, estimate, filing, logs, marks, progress, untrusted
+from lhr_machines.jobs.calls import ACTIONS, Calls
 from lhr_machines.jobs.host import Host
 from lhr_machines.jobs.job import Job
-from lhr_machines.jobs.store import Store, write
+from lhr_machines.jobs.store import Store, load, write
 from lhr_machines.jobs.systemd import KILL_AFTER, SystemdError
 
 MEASURE, SEND = 10, 30  # seconds between two looks at the counters, and two records without news
+PROGRESS = 5  # seconds between two records of a job that only print its progress
 STALLED_AFTER, STALLED_THREADS = 900, 0.05
 DISTURBED_THREADS = 2
 GIVE_WAY = 300  # seconds between a claim of the machine and the stop
@@ -30,14 +34,22 @@ CREATE_TAKES = 10  # seconds that Docker can need to make a container on a full 
 CLOCKS_DIFFER = 60  # seconds between two machines
 LATE_CONTAINERS = 120  # Docker can start a container a moment after its job ended
 KEEP = 50  # ended jobs that stay in memory
+YEAR = 366 * 86400  # No estimate is longer.
+STARTS = 5  # in one tick
+LINES, LINES_OF_ONE = 2000, 500  # of progress in one tick, from all jobs and from one
+FAR_BEHIND = 20 * logs.PART  # A job that prints faster than we read: skip what is between
+CATCH_UP = 30  # seconds to read the rest of a log when its job has ended
+IN_DETAIL = 20  # jobs at the head of the line. Those behind them only know who is before them
 
 
 class Queue(Calls, Host):
-    def __init__(self, root, config, systemd, login_of, unfiled, clock=time.time):
+    def __init__(self, root, config, systemd, login_of, unfiled, clock=time.time, ticks=time.monotonic):
         root = pathlib.Path(root)
         self._folder, self._run_folder = root / "var/lib/lhr", root / "run/lhr"
         self._config, self._systemd = config, systemd
-        self._login_of, self._unfiled, self._clock = login_of, unfiled, clock
+        self._login_of, self._unfiled = login_of, unfiled
+        # The time of day is for people. Somebody can set it, so `_ticks` measures how long something takes.
+        self._clock, self._ticks = clock, ticks
         self.name, self._caps = config["name"], config.get("caps", {})
         # A cap makes the machine smaller.
         self._threads = min(systemd.threads, self._caps.get("max_threads") or systemd.threads)
@@ -50,13 +62,19 @@ class Queue(Calls, Host):
         self._told_to_stop = set()  # since the start of agentd, so a stop is sent again after a crash
         self._late = {}  # number: (job, until when we look for late containers)
         self._ci = None
-        self._measured_at = self._sent_at = clock()
+        self._measured_at = self._sent_at = self._saved_progress_at = ticks()
+        self._progressed = set()  # numbers of jobs that printed something since the last record
+        self._lines, self._turn = LINES, 0  # what is left of this tick
+        self._line_is_old, self._line_was = True, None
+        self._machine_stops = False
         self.sample = None  # the last one, for `status`
-        kept = self._folder / "mark.json"
-        self._mark = json.loads(kept.read_text(encoding="utf-8")) if kept.exists() else marks.new(self.name)
+        kept = load(self._folder / "mark.json") or {}
+        self._mark = untrusted.mark(kept.get("mark"), self.name, clock())
+        self._from_server = kept.get("from_server")  # its last mark for this machine, so that it counts once
         self._jobs = {number: Job(number, *kept) for number, kept in self._store.jobs().items()}
         self._host, self._host_cpu, self._limit = self._read_host(), None, None
         self._warnings = []
+        self._marked_at = max([self._mark["from_at"] or 0, *(job.own["mark_at"] or 0 for job in self._jobs.values())])
         self._go_on()
         self._last = self._store.last_number()
 
@@ -69,8 +87,10 @@ class Queue(Calls, Host):
                     continue
                 # What a job needs for its start, such as its variables, is only in memory.
                 self._end(job, LOST, f"{self.name} restarted" + ("" if job.on else " before it started. File it again"))
-            elif job.on and not job.ending:
-                self._systemd.freeze(job.own["cgroup"], job["state"] == PAUSED)
+            elif job.on:
+                job.record["log_tail"] = self._tail(job)
+                if not job.ending:
+                    self._systemd.freeze(job.own["cgroup"], job["state"] == PAUSED)
 
     # For agentd
 
@@ -80,6 +100,8 @@ class Queue(Calls, Host):
 
     def changed(self):
         """(kind, record) pairs to send since the last call."""
+        if not self._to_send and not self._marks_to_send:
+            return []
         found = [("job", self._jobs[number].record) for number in sorted(self._to_send)]
         found += [("mark", mark) for mark in self._marks_to_send]
         self._to_send, self._marks_to_send = set(), []
@@ -98,20 +120,30 @@ class Queue(Calls, Host):
 
     def tick(self):
         """Compare each record with the machine. Call it each second."""
-        now = self._clock()
+        if self._machine_stops:
+            return  # systemd ends all jobs now. After the start, they are lost, and not failed.
+        now, ticks = self._clock(), self._ticks()
         self._read_status()
-        for job in [job for job in self._jobs.values() if job.on]:
+        running = [job for job in self._jobs.values() if job.on]
+        # Each tick begins with another job, so that one that prints much does not take the time of the others.
+        self._lines, self._turn = LINES, self._turn + 1
+        first = self._turn % len(running) if running else 0
+        for job in running[first:] + running[:first]:
             self._guard(job, self._watch)
         if marks.is_over(self._mark, now):
-            self._set_mark(marks.new(self.name, from_at=now))
+            self._set_mark(marks.new(self.name, from_at=self._newest_mark()))
             self._marks_to_send.append(self._mark)
         self._obey_host()
         self._hold_jobs()
         self._schedule()
-        if now - self._measured_at >= MEASURE:
-            self._measure(now)
+        if ticks - self._measured_at >= MEASURE:
+            self._measure(ticks)
             self._store.flush()
-        self._stop_late_containers(now)
+        if ticks - self._saved_progress_at >= PROGRESS:
+            self._saved_progress_at = ticks
+            for number in list(self._progressed):
+                self._save(self._jobs[number])
+        self._stop_late_containers(ticks)
 
     def _guard(self, job, do):
         """A fault with one job must not hold the others."""
@@ -131,7 +163,7 @@ class Queue(Calls, Host):
         next_ = any(job.exclusive and job["state"] == QUEUED and job.own["in_line"] for job in self._jobs.values())
         if next_ or self.mark()["state"] in ("exclusive", "closed"):
             return False
-        self._ci = {**args, "at": self._clock()}
+        self._ci = {**args, "at": self._ticks()}
         return True
 
     def ci_end(self):
@@ -139,14 +171,21 @@ class Queue(Calls, Host):
         self._schedule()
 
     def _ci_runs(self):
-        return self._ci is not None and self._clock() - self._ci["at"] < CI_LONGEST
+        return self._ci is not None and self._ticks() - self._ci["at"] < CI_LONGEST
 
     # The line
 
     def mark(self):
         """What holds for this machine now: an exclusive job, or what a person declared."""
         alone = self._alone()
-        return marks.of_job(alone.record) if alone and not self._claimed(alone) else self._mark
+        if alone and not self._claimed(alone):
+            return marks.of_job(alone.record, alone.own["mark_at"] or alone["started_at"])
+        return self._mark
+
+    def _newest_mark(self):
+        """A time for a mark of this machine. The newest mark wins everywhere, so it is later than all before it."""
+        self._marked_at = max(self._clock(), self._marked_at + 0.001)
+        return self._marked_at
 
     def _alone(self):
         return next((job for job in self._jobs.values() if job.exclusive and job.on), None)
@@ -158,43 +197,64 @@ class Queue(Calls, Host):
 
     def _schedule(self):
         """Start what may start, in order, and write down why the others wait."""
+        situation = (self._mark["from_at"], self._mark["state"], self.host_state(), self._why_not_now(), self._ci_runs(), self._memory)
+        if self._machine_stops or not (self._line_is_old or situation != self._line_was):
+            return  # A thousand jobs can wait, and a look at all of them each second costs too much.
+        self._line_is_old, self._line_was = False, situation
         waiting = sorted((job for job in self._jobs.values() if job["state"] == QUEUED),
                          key=lambda job: ("skipped_line" not in job["notes"], job.number))
-        first = None  # the first job that waits for a place. Nobody passes it
-        for job in waiting:
-            reason, in_line = self._waits_for(job, first)
-            if reason is None:
+        mark, closed, running = self.mark(), self._why_not_now(), [job for job in self._jobs.values() if job.on]
+        first = before = None  # the first job that waits for a place, which nobody passes, and the last one seen
+        starts = 0
+        for n, job in enumerate(waiting):
+            shut = marks.why_not(mark, job["person"]) or closed
+            reason, in_line = self._waits_for(job, shut, running, first)
+            if reason is None and starts < STARTS:
+                starts += 1
                 self._start(job)
+                if self._machine_stops:
+                    return
+                mark, running = self.mark(), [job for job in self._jobs.values() if job.on]
                 continue
-            if in_line and first is None:
+            if reason is None:
+                reason, self._line_is_old = "starts in a moment", True
+            elif in_line and first is None:
                 first = job
-            end = self._expected_end(job)
-            if (reason, in_line, end) != (job["reason"], job.own["in_line"], job["end"]):
-                job.record.update(reason=reason, end=end)
+            elif before and (reason == "in line" or n >= IN_DETAIL and not reason.startswith("after ")):
+                # Only the job before it. With more, each start would change the records of all that wait.
+                reason = f"in line after {before['id']}"
+            before = job
+            if (reason, in_line) != (job["reason"], job.own["in_line"]):
+                job.record["reason"] = reason
                 job.own["in_line"] = in_line
                 self._save(job)
+        self._expect(waiting)
 
-    def _waits_for(self, job, first):
-        """(why the job cannot start now, or None; whether the jobs behind it wait for it)"""
+    def _waits_for(self, job, shut, running, first):
+        """(why the job cannot start now, or None; whether the jobs behind it wait for it)
+
+        `shut` says why nothing of this person may start, `first` is the first job that waits for a place.
+        """
         needs, now = job["needs"], "skipped_line" in job["notes"]
-        before = [name for name in job["after"] if self.job(name)["state"] in ACTIVE]
+        # A job that is not in memory has ended long ago.
+        before = [name for name in job["after"] if (other := self._jobs.get(int(name.rpartition("-")[2]))) and other["state"] in ACTIVE]
         if before:
-            return f"after {' and '.join(before)}", False
-        if reason := marks.why_not(self.mark(), job["person"]) or self._why_not_now():
-            return reason, False
-        others = [other for other in self._jobs.values() if other.on and (job.spare or not other.spare)]
+            return f"after {' and '.join(before[:5])}", False
+        if shut:
+            return shut, False
         if first and not job.spare and not now:
-            return f"in line after {first['id']}", True
+            return "in line", True
+        others = [other for other in running if job.spare or not other.spare]
         if job.exclusive:
             names = [other["id"] for other in others if other["state"] != PAUSED]
             names += ["a CI job"] if self._ci_runs() else []
-            return (f"needs {self.name} alone, after {' and '.join(names)}" if names else None), True
+            return (f"needs {self.name} alone, after {_names(names)}" if names else None), True
         if now or not others:
             return None, True
         # A frozen job uses no threads, and keeps its memory.
         threads = max(0, self._threads - sum(o["needs"]["threads"] for o in others if o["state"] != PAUSED))
         memory = max(0, self._memory - sum(o["needs"]["memory"] for o in others))
-        beside = " and ".join(other["id"] for other in others)
+        beside = _names([other["id"] for other in others])
         if needs["threads"] > threads:
             return f"needs {needs['threads']} threads, {threads} are free beside {beside}", not job.spare
         if needs["memory"] > memory:
@@ -202,11 +262,11 @@ class Queue(Calls, Host):
         return None, True
 
     def _start(self, job):
-        now = self._clock()
-        job.record.update(state=STARTING, reason=None, started_at=int(now))
-        job.own.update(in_line=False, busy_at=now)
+        job.record.update(state=STARTING, reason=None, started_at=int(self._clock()))
+        job.own.update(in_line=False, busy_at=self._ticks(), began=self._ticks())
         if job["end"]["kind"] == "estimate":
             job.record["end"] = dict(UNKNOWN_END)
+        self._line_is_old = True
         self._save(job)
         self._launch(job)
 
@@ -215,50 +275,61 @@ class Queue(Calls, Host):
         try:
             self._systemd.start(job.number, own["uid"], own["gid"], own["low"], f"{job['id']} {job['title']}")
         except SystemdError as error:
-            if "already" not in str(error):
-                self._end(job, FAILED, f"systemd did not start it: {error}")
-            # Else a start from before a crash is on its way, and the next tick sees it.
+            if "already" in str(error):
+                return  # A start from before a crash is on its way, and the next tick sees it.
+            if self._is_shutdown():
+                job.record.update(state=QUEUED, started_at=None, reason=f"{self.name} shuts down")
+                self._save(job)
+                return
+            self._end(job, FAILED, door.plain(f"systemd did not start it: {error}", door.REASON))
             return
         job.record["state"] = RUNNING
         self._guess(job)
         self._save(job)
         self._has_machine(job)
 
+    def _is_shutdown(self):
+        """Ask only when something ended or did not start: each question is a program that runs."""
+        self._machine_stops = self._machine_stops or self._systemd.is_stopping()
+        return self._machine_stops
+
     def _has_machine(self, job):
         """Say that an exclusive job has the machine, and freeze the spare jobs."""
         if job.exclusive:
             if (self._unfiled() or 0) > DISTURBED_THREADS:
                 self._note(job, "disturbed", True)
-            self._marks_to_send.append(marks.of_job(job.record))
+            job.own["mark_at"] = self._newest_mark()
+            self._marks_to_send.append(marks.of_job(job.record, job.own["mark_at"]))
+            self._save(job)
             self._hold_jobs()
 
     # Jobs that give way
 
-    def _must_hold(self, job):
+    def _must_hold(self, job, alone=None):
         """Who freezes this job now: ("claim", "host" or "alone", person, reason), or None."""
         if self._claimed(job):
             return "claim", self._mark["person"], f"{self._mark['person']} has {self.name}"
         if reason := self._why_not_now():
             return "host", None, reason
-        alone = self._alone()
+        alone = alone or self._alone()
         if alone and job.spare:
             return "alone", alone["person"], f"{alone['id']} has {self.name} alone"
         return None
 
     def _hold_jobs(self):
         """Freeze what must give way, and let it go on when the reason is over."""
-        now = self._clock()
+        ticks, alone = self._ticks(), self._alone()
         for job in [job for job in self._jobs.values() if job["state"] in (RUNNING, PAUSED) and not job.ending]:
-            kind, person, reason = self._must_hold(job) or (None, None, None)
+            kind, person, reason = self._must_hold(job, alone) or (None, None, None)
             if kind != "claim":
                 job.own["give_way_at"] = None
             elif job.own["give_way_at"] is None:
-                job.own["give_way_at"] = now + GIVE_WAY
+                job.own["give_way_at"] = ticks + GIVE_WAY
             if kind and job["state"] == RUNNING:
                 if person:  # A hand on the mouse is often a mistake, and no news for the team.
                     self._act(job, "pause", person, reason)
                 self._pause(job, kind, reason)
-            elif kind == "claim" and now >= job.own["give_way_at"]:
+            elif kind == "claim" and ticks >= job.own["give_way_at"]:
                 self._act(job, "stop", person, f"gave way to {person}")
                 self._stop(job, f"gave way to {person}")
             elif not kind and job.own["held"] in ("claim", "alone", "host"):
@@ -267,17 +338,17 @@ class Queue(Calls, Host):
                 self._resume(job)
 
     def _pause(self, job, held, reason):
-        job.own["held"] = held
+        job.own["held"], self._line_is_old = held, True
         if job["state"] != PAUSED:
-            job.own["paused_at"] = self._clock()
+            job.own["paused_at"] = self._ticks()
         job.record.update(state=PAUSED, reason=reason)
         self._save(job)
         self._systemd.freeze(job.own["cgroup"], True)
 
     def _resume(self, job):
-        now = self._clock()
-        job.own["paused"] += now - job.own["paused_at"]
-        job.own.update(held=None, paused_at=None, busy_at=now)
+        ticks, self._line_is_old = self._ticks(), True
+        job.own["paused"] += ticks - job.own["paused_at"]
+        job.own.update(held=None, paused_at=None, busy_at=ticks)
         job.record.update(state=RUNNING, reason=None)
         self._save(job)
         self._systemd.freeze(job.own["cgroup"], False)
@@ -286,7 +357,7 @@ class Queue(Calls, Host):
 
     def _watch(self, job):
         """Has it started, has it ended, is all of it gone?"""
-        now, own = self._clock(), job.own
+        ticks, own = self._ticks(), job.own
         alive = self._systemd.alive(own["cgroup"])
         if job["state"] == STARTING:
             if not alive and self._systemd.can_start(job.number):
@@ -295,7 +366,7 @@ class Queue(Calls, Host):
             job.record["state"] = RUNNING
             self._save(job)
             self._has_machine(job)
-        self._read_progress(job)
+        more = self._read_progress(job)
         if own["over"] is None:
             self._look_for_end(job, alive)
             if job["state"] in ENDED:
@@ -303,16 +374,22 @@ class Queue(Calls, Host):
         if (own["stop"] or own["over"]) and job.number not in self._told_to_stop:
             self._send_stop(job)
         if own["over"] and not alive:
+            gone = ticks - own["gone_at"]
             # Docker is done a few seconds later. Until then, the next job cannot use the same names.
             busy = self._systemd.docker_has(job["id"]) or (
-                own["stop"] and now - self._systemd.docker_called_at(job.number) < CREATE_TAKES)
-            if not busy or now - own["gone_at"] > KILL_AFTER + DOCKER_LAG:
+                own["stop"] and self._clock() - self._systemd.docker_called_at(job.number) < CREATE_TAKES)
+            if more and gone > CATCH_UP:
+                # It printed more than we can read in time. Its last lines say how it ended.
+                own["offset"] = max(own["offset"], untrusted.size(self._log(job)) - logs.PART)
+                self._read_progress(job)
+                more = False
+            if not more and (not busy or gone > KILL_AFTER + DOCKER_LAG):
                 self._finish(job)
             return
-        since = [at for at in (own["stop"] and own["stop"]["at"], own["gone_at"]) if at]
+        since = [at for at in (own["stop"] and own["stop"]["at"], own["gone_at"]) if at is not None]
         if not since:
-            self._check_end(job, now)
-        elif now - min(since) > KILL_AFTER:
+            self._check_end(job, self._clock())
+        elif ticks - min(since) > KILL_AFTER:
             self._systemd.kill(own["cgroup"])
 
     def _look_for_end(self, job, alive):
@@ -325,6 +402,8 @@ class Queue(Calls, Host):
             own["over"] = {"at": self._clock(), "exit_code": container and container["exit_code"], "signal": None}
         elif alive and not self._systemd.main_is_gone(job.number, own["uid"]):
             return
+        elif not own["stop"] and self._is_shutdown():
+            return
         else:
             own["over"] = self._systemd.ended(job.number)
             if own["over"] is None and alive:
@@ -335,7 +414,7 @@ class Queue(Calls, Host):
             # After a stop, systemd forgets the job and its exit code at once.
             own["over"] = own["over"] or {"at": self._clock(), "exit_code": None, "signal": None}
         own["over"]["usage"] = self._systemd.usage(own["cgroup"])
-        own["gone_at"] = self._clock()
+        own["gone_at"] = self._ticks()
         self._save(job)
         self._send_stop(job)
 
@@ -345,7 +424,7 @@ class Queue(Calls, Host):
         With `again`, the job goes back into the line afterwards.
         """
         if job.own["stop"] is None or (job.own["again"] and not again):
-            job.own["stop"] = {"at": (job.own["stop"] or {"at": self._clock()})["at"], "reason": reason}
+            job.own["stop"] = {"at": (job.own["stop"] or {"at": self._ticks()})["at"], "reason": reason}
             job.own["again"] = again
             job.record["reason"] = reason
             # The counters of work that we did not start are gone when it ends.
@@ -364,12 +443,10 @@ class Queue(Calls, Host):
         """All of it is gone. Say how it ended."""
         own, over = job.own, job.own["over"]
         if own["again"]:
-            self._read_progress(job)
             self._put_back(job)
             return
         if over["usage"]:
             self._use(job, over["usage"])
-        self._read_progress(job)
         bad = next((step for step in job["steps"] if step["exit_code"]), None)
         job.record["exit_code"] = code = over["exit_code"]
         if own["stop"]:
@@ -387,31 +464,29 @@ class Queue(Calls, Host):
         self._end(job, state, reason, over["at"])
 
     def _end(self, job, state, reason, at=None):
-        was_on, now = job.on, self._clock()
-        if was_on:
-            self._read_progress(job)
-        job.record.update(state=state, reason=reason, ended_at=int(at or now),
+        was_on, self._line_is_old = job.on, True
+        job.record.update(state=state, reason=reason, ended_at=int(at or self._clock()),
                           commit=job["commit"] or self._systemd.commit(job.number, job.own["uid"]))
         if job["end"]["kind"] == "estimate":
             job.record["end"] = dict(UNKNOWN_END)
         if was_on:
             progress.end(job.record, job["ended_at"])
             job.record["log_tail"] = self._tail(job)
-            self._late[job.number] = (job, now + LATE_CONTAINERS)
+            self._late[job.number] = (job, self._ticks() + LATE_CONTAINERS)
         self._save(job)
-        self._systemd.forget(job.number)
+        self._systemd.forget(job.number, was_on)
         self._again_file(job.number).unlink(missing_ok=True)
         if was_on and job.exclusive:
-            # The newest mark wins everywhere, so what a person declared before must be newer now.
-            self._set_mark({**self._mark, "from_at": now})
+            # What a person declared before counts again.
+            self._set_mark({**self._mark, "from_at": self._newest_mark()})
             self._marks_to_send.append(self._mark)
 
-    def _stop_late_containers(self, now):
+    def _stop_late_containers(self, ticks):
         for number, (job, until) in list(self._late.items()):
             if self._systemd.alive(job.own["cgroup"]):
                 self._systemd.stop(job.own["unit"])
                 self._systemd.kill(job.own["cgroup"])
-            elif now > until:
+            elif ticks > until:
                 self._systemd.docker_has(job["id"])  # It removes a container that came late and never started.
                 del self._late[number]
 
@@ -433,17 +508,17 @@ class Queue(Calls, Host):
 
     # Counters
 
-    def _measure(self, now):
-        seconds, self._measured_at = min(now - self._measured_at, 2 * MEASURE), now
+    def _measure(self, ticks):
+        seconds, self._measured_at = min(ticks - self._measured_at, 2 * MEASURE), ticks
         running = [job for job in self._jobs.values() if job.on]
         threads = {}
         for job in running:
             usage = self._systemd.usage(job.own["cgroup"])
             if usage is None:
                 continue
-            before, job.own["cpu"] = job.own["cpu"], [now, usage["cpu_seconds"]]
-            if before and now > before[0]:
-                threads[job.number] = (usage["cpu_seconds"] - before[1]) / (now - before[0])
+            before, job.own["cpu"] = job.own["cpu"], [ticks, usage["cpu_seconds"]]
+            if before and ticks > before[0]:
+                threads[job.number] = (usage["cpu_seconds"] - before[1]) / (ticks - before[0])
             self._use(job, usage)
             job.record["commit"] = job["commit"] or self._systemd.commit(job.number, job.own["uid"])
             job.record["image"] = job["image"] or self._systemd.image(job.own["cgroup"])
@@ -451,16 +526,18 @@ class Queue(Calls, Host):
         for job in running:
             if job.exclusive and job["state"] == RUNNING and unfiled > DISTURBED_THREADS:
                 self._note(job, "disturbed", True)
-        send = now - self._sent_at >= SEND
+        send = ticks - self._sent_at >= SEND
         for job in running:
             if job.number in threads and job["state"] == RUNNING:
-                self._beside(job, seconds, unfiled, threads, now)
+                self._beside(job, seconds, unfiled, threads, ticks)
             self._guess(job)
             if send:
                 job.record["log_tail"] = self._tail(job)
                 self._save(job)
         if send:
-            self._sent_at = now
+            self._sent_at = ticks
+            self._expect(sorted((job for job in self._jobs.values() if job["state"] == QUEUED),
+                                key=lambda job: ("skipped_line" not in job["notes"], job.number)))
 
     def _use(self, job, usage):
         # Without memory.peak, the counters give the memory of now.
@@ -468,7 +545,7 @@ class Queue(Calls, Host):
         job.record["used"] = {"cpu_seconds": usage["cpu_seconds"], "memory_peak": peak, "disk_written": usage["disk_written"]}
         job.own["out_of_memory"] = usage["out_of_memory"]
 
-    def _beside(self, job, seconds, unfiled, threads, now):
+    def _beside(self, job, seconds, unfiled, threads, ticks):
         """The load of others while it runs, and whether it does anything itself."""
         others = {number: used for number, used in threads.items() if number != job.number}
         other = unfiled + sum(others.values())
@@ -476,10 +553,10 @@ class Queue(Calls, Host):
         total, time_, most = job.own["other"] = [total + other * seconds, time_ + seconds, max(most, other)]
         names = [*(job["other_load"] or {"jobs": []})["jobs"],
                  *(self._jobs[number]["id"] for number, used in others.items() if used >= 0.1)]
-        job.record["other_load"] = {"mean": round(total / time_, 1), "max": round(most, 1), "jobs": list(dict.fromkeys(names))}
+        job.record["other_load"] = {"mean": round(total / time_, 1), "max": round(most, 1), "jobs": list(dict.fromkeys(names))[:50]}
         if threads[job.number] >= STALLED_THREADS:
-            job.own["busy_at"] = now
-        self._note(job, "stalled", now - job.own["busy_at"] >= STALLED_AFTER)
+            job.own["busy_at"] = ticks
+        self._note(job, "stalled", ticks - job.own["busy_at"] >= STALLED_AFTER)
 
     def _note(self, job, name, on):
         if on == (name in job["notes"]):
@@ -493,45 +570,59 @@ class Queue(Calls, Host):
         """A new estimate for a job that runs."""
         if job["end"]["kind"] not in ("estimate", "unknown"):
             return
-        now = self._clock()
-        start = job["started_at"] + job.own["paused"] + (now - job.own["paused_at"] if job.own["paused_at"] else 0)
-        found = estimate.duration(job.own["history"], job["units"], now - start)
-        if not found or start + found[1] <= now or "stalled" in job["notes"]:
+        now, own = self._clock(), job.own
+        ran = self._ticks() - own["began"] - own["paused"] - (self._ticks() - own["paused_at"] if own["paused_at"] else 0)
+        found, start = estimate.duration(own["history"], job["units"], ran), now - ran
+        if not found or start + found[1] <= now or found[1] > YEAR or "stalled" in job["notes"]:
             job.record["end"] = dict(UNKNOWN_END)
         else:
             job.record["end"] = {"kind": "estimate", "low": int(max(now, start + found[0])),
                                  "high": int(start + found[1]), "basis": found[2]}
 
-    def _expected_end(self, job):
-        """The estimate for a job that waits: when the jobs before it end, and then its own time."""
-        if job["end"]["kind"] not in ("estimate", "unknown"):
-            return job["end"]
-        found = estimate.duration(job.own["history"], None, 0)
-        if job["after"]:
-            before = [self.job(name) for name in job["after"]]
-        else:
-            before = [other.record for other in self._jobs.values()
-                      if other.on or (other["state"] == QUEUED and other.number < job.number)]
-        ends = [record["end"] for record in before if record["state"] in ACTIVE]
-        if not found or not ends or any(end["low"] is None for end in ends):
-            return dict(UNKNOWN_END)
-        return {"kind": "estimate", "low": int(max(end["low"] for end in ends) + found[0]),
-                "high": int(max(end["high"] for end in ends) + found[1]), "basis": found[2]}
+    def _expect(self, waiting):
+        """Estimates for the first jobs in the line: when the jobs before them end, and then their own time."""
+        ends = [job["end"] for job in self._jobs.values() if job.on and not job.spare]
+        known = bool(ends) and all(end["low"] is not None for end in ends)
+        low, high = (max(end["low"] for end in ends), max(end["high"] for end in ends)) if known else (None, None)
+        for job in waiting[:IN_DETAIL]:
+            end = job["end"]
+            if end["kind"] in ("estimate", "unknown"):
+                start, latest = low, high
+                if job["after"]:
+                    others = [other["end"] for name in job["after"]
+                              if (other := self._jobs.get(int(name.rpartition("-")[2]))) and other["state"] in ACTIVE]
+                    known = bool(others) and all(other["low"] is not None for other in others)
+                    start, latest = (max(o["low"] for o in others), max(o["high"] for o in others)) if known else (None, None)
+                found = estimate.duration(job.own["history"], None, 0)
+                if not found or start is None or latest + found[1] > self._clock() + YEAR:
+                    end = dict(UNKNOWN_END)
+                else:
+                    end = {"kind": "estimate", "low": int(start + found[0]), "high": int(latest + found[1]), "basis": found[2]}
+                # A minute more or less is no news.
+                if end["kind"] != job["end"]["kind"] or end["low"] and max(
+                        abs(end["low"] - job["end"]["low"]), abs(end["high"] - job["end"]["high"])) >= 60:
+                    job.record["end"] = end
+                    self._save(job)
+            if not job.spare:
+                low, high = job["end"]["low"], job["end"]["high"]
 
     # Records and files
 
     def _act(self, job, what, person, why):
-        job["actions"].append({"at": int(self._clock()), "what": what, "person": person, "reason": why})
+        if what == "stop" or len(job["actions"]) < 2 * ACTIONS:
+            job["actions"].append({"at": int(self._clock()), "what": what, "person": person, "reason": why})
 
     def _save(self, job):
         job.record["rev"] += 1
+        self._progressed.discard(job.number)
         self._store.save(job.number, job.record, job.own)
         self._to_send.add(job.number)
 
     def _set_mark(self, mark):
         self._mark = mark
+        self._marked_at = max(self._marked_at, mark["from_at"] or 0)
         try:
-            write(self._folder / "mark.json", json.dumps(mark))
+            write(self._folder / "mark.json", json.dumps({"mark": mark, "from_server": self._from_server}))
         except OSError as error:
             self._store.news.append(f"The mark of {self.name} is not on the disk, and a restart forgets it: {error}")
 
@@ -545,15 +636,23 @@ class Queue(Calls, Host):
         if (about.st_ino, about.st_mtime_ns) == self._status_is:
             return
         self._status_is = about.st_ino, about.st_mtime_ns
-        found = untrusted.status(file)
+        now = self._clock()
+        found = untrusted.status(file, now)
         if found is None:
             self._store.news.append("The last answer of the server is not valid, so the one before it counts")
             return
         self._status = found
         mark = next((m["mark"] for m in self._status["machines"] if m["name"] == self.name), None)
-        # A mark with a job comes from here, so we know more about it than the server. And a mark from
-        # the future would win against all others.
-        if mark and not mark["job"] and marks.is_newer(mark, self._mark) and mark["from_at"] <= self._clock() + CLOCKS_DIFFER:
+        # A mark with a job comes from here, so we know more about it than the server.
+        if not mark or mark["job"] or mark == self._from_server:
+            return
+        self._from_server = mark
+        late = (mark["from_at"] or 0) - now
+        if late > CLOCKS_DIFFER:
+            # Our clock is slow. Each mark counts once, and from now on, so that it does not win for ever.
+            self._store.news.append(f"The clock of {self.name} is {late:.0f} s behind the clock of the server")
+            self._set_mark({**mark, "from_at": self._newest_mark()})
+        elif marks.is_newer(mark, self._mark):
             self._set_mark(mark)
 
     def _log(self, job):
@@ -565,43 +664,44 @@ class Queue(Calls, Host):
         return logs.tail(self._log(job), job.own["uid"], LOG_TAIL)
 
     def _read_progress(self, job):
-        """Read the new lines of the log. Each line counts from now, and not from after the end."""
-        own, changed = job.own, False
-        now = own["over"]["at"] if own["over"] else self._clock()
-        while True:
-            lines, offset = logs.lines(self._log(job), own["uid"], own["offset"])
-            if offset == own["offset"]:
-                break
-            own.update(offset=offset, busy_at=now)
+        """Read the next lines of the log. True if there are more, which the next tick reads."""
+        own, path = job.own, self._log(job)
+        if not self._lines:
+            return True
+        size = untrusted.size(path)
+        if size - own["offset"] > FAR_BEHIND:
+            own["offset"] = size - logs.PART
+        lines, offset, more = logs.progress(path, own["uid"], own["offset"], min(self._lines, LINES_OF_ONE))
+        if offset != own["offset"]:
+            own.update(offset=offset, busy_at=self._ticks())
+        if lines:
+            self._lines -= len(lines)
+            # Each line counts from now, and not from after the end.
+            now = int(own["over"]["at"] if own["over"] else self._clock())
             for line in lines:
-                if line.startswith("=== "):
-                    own["parallel"] = progress.read(job.record, line, int(now), own["parallel"])
-                    changed = True
-        if changed:
+                own["parallel"] = progress.read(job.record, line, now, own["parallel"])
             self._guess(job)
-            self._save(job)
+            self._progressed.add(job.number)
+        return more
 
     def job(self, name):
         """The record of a job, or Refused."""
-        machine, _, number = str(name).rpartition("-")
-        if machine != self.name or not number.isdecimal():
-            raise filing.Refused(f"{name} is not a job of {self.name}.", "`lhr jobs --all` shows the jobs.")
+        machine, _, number = name.rpartition("-")
+        if machine != self.name:
+            raise door.Refused(f"{name} is not a job of {self.name}.", "`lhr jobs --all` shows the jobs.")
         known = self._jobs.get(int(number))
         record = known.record if known else self._store.get(int(number))[0]
         if record is None:
-            raise filing.Refused(f"There is no job {name}.", "`lhr jobs --all` shows the jobs.")
+            raise door.Refused(f"There is no job {name}.", "`lhr jobs --all` shows the jobs.")
         return record
 
     def handle(self, request, peer):
-        """One request from the socket. `peer` has pid, uid and gid of the caller."""
+        """Do one `door.Request`. `peer` has pid, uid and gid of the caller."""
         self._warnings = []
         try:
-            call = getattr(self, f"_do_{request.get('op')}", None)
-            if call is None:
-                raise filing.Refused(f"There is no call {request.get('op')!r}.")
-            result = call(request.get("args") or {}, request.get("person"), request.get("why"), peer)
+            result = getattr(self, f"_do_{request.op}")(request.args, request.person, request.why, peer)
         except contract.Invalid as error:
-            return {"ok": False, "error": str(error), "hint": getattr(error, "hint", None)}
+            return door.refusal(error)
         if self._store.problem:
             self._warnings.append(f"The disk of {self.name} has no record of this: {self._store.problem}")
         return {"ok": True, "result": result, **({"warning": " ".join(self._warnings)} if self._warnings else {})}
@@ -609,3 +709,8 @@ class Queue(Calls, Host):
 
 def _gb(size):
     return f"{size / 1e9:.{0 if size >= 1e10 else 1}f} GB"
+
+
+def _names(names):
+    """`hil-1 and hil-2`. A reason must stay short, also beside a hundred jobs."""
+    return " and ".join(names) if len(names) <= 4 else f"{' and '.join(names[:3])} and {len(names) - 3} more"

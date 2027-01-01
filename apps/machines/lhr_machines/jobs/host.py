@@ -7,10 +7,11 @@ without the notice on the screens. So silence counts as a person.
 import json
 
 from lhr_machines.contract import QUEUED
-from lhr_machines.jobs.filing import Refused, secret_in
-from lhr_machines.jobs.store import write
+from lhr_machines.jobs import untrusted
+from lhr_machines.jobs.door import Refused
+from lhr_machines.jobs.filing import secret_in
+from lhr_machines.jobs.store import load, write
 
-STATES = ("used", "asking", "free", "hold")
 SILENT_HOLD, SILENT_USED = 20, 60  # seconds without a word
 CLOSE = 0.98  # of the memory. Above it, the kernel would soon end a process of its own choice
 SAME = 0.02  # a smaller rise of the limit is not worth a call to systemd
@@ -21,16 +22,13 @@ class Host:
 
     def _read_host(self):
         """The last call from before a restart of agentd, so that a restart does not freeze the jobs."""
-        kept = self._run_folder / "host.json"
-        if kept.exists():
-            return json.loads(kept.read_text(encoding="utf-8"))
-        return {"state": "hold", "at": self._clock(), "max_memory": None}
+        return load(self._run_folder / "host.json") or {"state": "hold", "at": self._ticks(), "max_memory": None}
 
     def host_state(self):
-        """What counts now: one of STATES, or None on a machine without people."""
+        """What counts now: `used`, `asking`, `free` or `hold`. None on a machine without people."""
         if not self._yields:
             return None
-        silent = self._clock() - self._host["at"]
+        silent = self._ticks() - self._host["at"]
         if silent >= SILENT_USED:
             return "used"
         return "hold" if silent >= SILENT_HOLD else self._host["state"]
@@ -39,7 +37,7 @@ class Host:
         """Why nothing runs on this computer now, or None."""
         if self.host_state() in (None, "free"):
             return None
-        if self._clock() - self._host["at"] >= SILENT_HOLD:
+        if self._ticks() - self._host["at"] >= SILENT_HOLD:
             return f"the program on the screens of {self.name} does not answer"
         return {"used": f"somebody uses {self.name}", "hold": f"somebody is at {self.name}",
                 "asking": f"{self.name} asks if somebody still uses it"}[self._host["state"]]
@@ -49,16 +47,14 @@ class Host:
             raise Refused(f"Nobody sits at {self.name}. This call is for a machine with `yields`.")
         if peer.uid != 0:
             raise Refused("Only root may say who is at the computer.")
-        state, limit = args.get("state"), args.get("max_memory")
-        if state not in STATES or not (limit is None or (type(limit) in (int, float) and limit > 0)):
-            raise Refused(f"This says nothing about the computer: {args!r}")
+        state, limit = args["state"], args["max_memory"]
         running = [job for job in self._jobs.values() if job.on]
         if state in ("hold", "used"):
             # Before any record, because a person waits for the computer.
             for job in running:
                 if not job.ending:
                     self._systemd.freeze(job.own["cgroup"], True)
-        self._host = {"state": state, "at": self._clock(), "max_memory": limit and int(limit)}
+        self._host = {"state": state, "at": self._ticks(), "max_memory": limit and int(limit)}
         write(self._run_folder / "host.json", json.dumps(self._host))
         self._fit_memory()
         self._obey_host()
@@ -66,7 +62,7 @@ class Host:
         self._schedule()
         running = [job for job in self._jobs.values() if job.on]
         used = [self._systemd.now(job.own["cgroup"]) for job in running]
-        cpu, now = sum(seconds for seconds, _ in used), self._clock()
+        cpu, now = sum(seconds for seconds, _ in used), self._ticks()
         before, self._host_cpu = self._host_cpu, (now, cpu)
         threads = (cpu - before[1]) / (now - before[0]) if before and now > before[0] else 0
         return {"jobs": [{name: job[name] for name in ("id", "title", "person", "end", "state")} for job in running],
@@ -135,16 +131,18 @@ class Host:
 
     def _put_back(self, job):
         """Ready to start one more time, with its number as the place in the line."""
-        start = json.loads(self._again_file(job.number).read_text(encoding="utf-8"))
+        start = load(self._again_file(job.number))
         self._systemd.forget(job.number)
         self._systemd.file(job.number, job.own["uid"], job.own["gid"], {**start, "try": job.own["tries"]})
         job.start_over(self._systemd.boot_id)
+        job.own["offset"] = untrusted.size(self._log(job))  # The next try counts for itself.
+        self._line_is_old = True
         self._told_to_stop.discard(job.number)
         self._save(job)
 
     def _environment_was_off(self, job):
         """After a start of the Linux environment: True if this job goes on, in the line."""
-        if not self._again_file(job.number).exists():
+        if load(self._again_file(job.number)) is None:
             return False
         if job.on:
             job.own["tries"] += 1

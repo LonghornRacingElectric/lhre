@@ -42,6 +42,8 @@ class Job:
         self.own.update(FRESH, other=[0, 0, 0])
 
 
-# What `own` says about one run of a job.
+# What `own` says about one run of a job. Its times are seconds since the start of the machine
+# (`Queue._ticks`), because somebody can set the clock while a job runs.
 FRESH = {"in_line": False, "held": None, "give_way_at": None, "paused_at": None, "paused": 0, "parallel": None, "stop": None,
+         "began": None, "mark_at": None,
          "again": False, "gone_at": None, "over": None, "cpu": None, "other": [0, 0, 0], "out_of_memory": 0}

@@ -7,12 +7,23 @@ import tempfile
 import unittest
 
 from lhr_machines.agentd import Peer
+from lhr_machines.jobs import door
 from lhr_machines.jobs.queue import Queue
 from lhr_machines.jobs.store import write
 from lhr_machines.jobs.systemd import SystemdError
 
 NOON = 1798480800  # Dec 28, 2026, 12:00 in Austin
 GB = 10**9
+ROOT = Peer(1, 0, 0)
+
+
+def ask(queue, request, peer):
+    """One request, through the door and to the queue, as agentd does it."""
+    try:
+        request = door.check(json.dumps(request))
+    except door.Refused as error:
+        return door.refusal(error)
+    return queue.handle(request, peer)
 
 
 class Clock:
@@ -52,9 +63,14 @@ class FakeSystemd:
         self.limit = None  # the memory for all jobs
         self.fails = None  # what systemd answers to the next start
         self.containers = {}
+        self.asked = []  # names that went to Docker
         self.processes = {}
         self.docker = set()  # job ids that Docker still lists
         self.docker_calls = {}  # number: the time of the last `docker run`
+        self.in_docker_group = True
+        self.stopping = False  # the machine shuts down
+        self.looks = 0  # how often somebody asked systemd about the machine
+        self.bin = "/var/lib/lhr/bin"
 
     def slice(self, number, spare):
         return f"lhr{'spare' if spare else ''}-j{number}.slice"
@@ -129,10 +145,11 @@ class FakeSystemd:
         self.units[cgroup].kills += 1
 
     def freeze(self, cgroup, on):
+        self.writes = [*getattr(self, "writes", []), cgroup]
         if cgroup in self.units:
             self.units[cgroup].frozen = on
 
-    def forget(self, number):
+    def forget(self, number, ran=True):
         self.files.pop(number, None)
         self.exits.pop(number, None)
 
@@ -149,9 +166,29 @@ class FakeSystemd:
         return self.processes.get(pid)
 
     def tree(self, pid):
-        return [pid, pid + 1]
+        """A process and the one after it, if there is one."""
+        return {one: self.processes[one] for one in (pid, pid + 1) if one in self.processes}
+
+    def users_in(self, cgroup):
+        return self.moved_users if self.moved_users is not None else {self.processes[pid]["uid"] for pid in self.held}
+
+    moved_users = None
+
+    def in_a_login(self, cgroup, uid):
+        return cgroup.startswith(f"/cg/user.slice/user-{uid}.slice/" if uid else "/cg/user.slice/user-")
+
+    def may_use_docker(self, uid):
+        return uid == 0 or self.in_docker_group
+
+    def keep_files_of(self, uid):
+        self.lingers = uid
+
+    def is_stopping(self):
+        self.looks += 1
+        return self.stopping
 
     def container(self, name):
+        self.asked.append(name)
         return self.containers.get(name)
 
 
@@ -164,7 +201,8 @@ class Machine(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = pathlib.Path(folder.name)
-        self.clock, self.systemd = Clock(), FakeSystemd(self.root)
+        # The time of day, which somebody can set, and the seconds since the start of the machine.
+        self.clock, self.ticks, self.systemd = Clock(), Clock(5000), FakeSystemd(self.root)
         self.unfiled, self.login = 0.0, {"at": NOON - 60, "from": "ada-pc", "person": "Ada Park", "key": "ada (lhr)"}
         self.peer = Peer(100, os.getuid(), 1000)
         self.start_agentd()
@@ -175,17 +213,18 @@ class Machine(unittest.TestCase):
         if hasattr(self, "queue"):
             self.queue.close()  # the kernel does this for a process that is gone
         self.config = {**self.config, **config}
-        self.queue = Queue(self.root, self.config, self.systemd, lambda pid: self.login, lambda: self.unfiled, self.clock)
+        self.queue = Queue(self.root, self.config, self.systemd, lambda pid: self.login, lambda: self.unfiled,
+                           self.clock, self.ticks)
 
-    def call(self, op, args=None, person="Ben Ortiz", why="a reason"):
-        return self.queue.handle({"op": op, "args": args or {}, "person": person, "why": why}, self.peer)
+    def call(self, op, args=None, person="Ben Ortiz", why="a reason", peer=None):
+        return ask(self.queue, {"op": op, "args": args or {}, "person": person, "why": why}, peer or self.peer)
 
     def run_job(self, threads=1, memory=GB, title="Gate laps", command=("bash", "run.sh"), why=None, person=None, **args):
         """File a job and return its id."""
         needs = {"threads": threads, "memory": memory, **{k: args.pop(k) for k in ("exclusive", "spare") if k in args}}
         if needs.get("exclusive") or args.get("personal"):
             args.setdefault("end", {"kind": "declared", "low": self.clock.at + 3600, "high": self.clock.at + 3600})
-        answer = self.call("submit", {"title": title, "command": list(command), "cwd": "/work", "env": {"KEY": "v"},
+        answer = self.call("submit", {"title": title, "command": list(command), "cwd": "/work", "env": {"SEED": "3"},
                                       "needs": needs, **args}, person, why)
         self.assertTrue(answer["ok"], answer)
         return answer["result"]["id"]
@@ -213,11 +252,22 @@ class Machine(unittest.TestCase):
         unit.main_gone, unit.alive = True, not gone
         self.systemd.exits[number] = {"at": self.clock.at, "exit_code": code, "signal": signal}
 
+    def jump(self, seconds):
+        """Time goes on without agentd."""
+        self.ticks.at += seconds
+        self.clock.at += seconds
+
+    def host(self, state, memory=None):
+        """One line from the program on the screens of a machine where people sit."""
+        return self.call("host", {"state": state, "max_memory": memory}, peer=ROOT)
+
     def pass_time(self, seconds, step=1):
         """Time goes on, with a tick of agentd each `step` seconds."""
-        end = self.clock.at + seconds
-        while self.clock.at < end:
-            self.clock.at = min(end, self.clock.at + step)
+        end = self.ticks.at + seconds
+        while self.ticks.at < end:
+            more = min(end - self.ticks.at, step)
+            self.ticks.at += more
+            self.clock.at += more
             self.queue.tick()
 
     def print(self, name, text):
