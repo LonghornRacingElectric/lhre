@@ -37,12 +37,12 @@ const few = () => {
   const a = data('now');
   a.machines = [a.machines[0], a.machines.find(m => m.power || m.sample?.power), a.machines.find(m => m.name === 'beam-machine')];
   a.jobs = [a.jobs[0], a.jobs.find(j => j.state === 'queued'), a.jobs.find(j => j.id === 'hil-423'), a.jobs.find(j => j.state === 'stopped')];
-  for (const m of a.machines) m.spark.points = m.spark.points.slice(-12);
+  for (const m of a.machines) { m.spark.points = m.spark.points.slice(-12); m.more = 340; }
   a.attention = a.attention.slice(0, 2);
   return a;
 };
 const oneJob = name => { const a = data(name); a.units.items = a.units.items.slice(-6); a.load = { ...shortLoad(), from: a.started_at, by_job: {} }; a.actions = [{ at: a.started_at + 60, what: 'pause', person: 'Ben Ortiz', reason: 'demo' }]; a.other_load ||= { mean: 2, max: 3, jobs: ['hil-9'] }; a.after = ['hil-1']; a.notes = ['past_end']; return a; };
-const oneMachine = () => { const a = data('machine'); a.jobs = a.jobs.slice(0, 2); a.spark = null; a.marks = [{ ...a.mark, state: 'closed', person: 'Ben Ortiz', reason: 'new disk', from_at: a.sample.at - 900 }, { ...a.mark, state: 'reserved', person: 'Dee Ito', from_at: a.sample.at - 9000 }]; return a; };
+const oneMachine = () => { const a = data('machine'); a.jobs = a.jobs.slice(0, 2); a.more = 340; a.spark = null; a.marks = [{ ...a.mark, state: 'closed', person: 'Ben Ortiz', reason: 'new disk', from_at: a.sample.at - 900 }, { ...a.mark, state: 'reserved', person: 'Dee Ito', from_at: a.sample.at - 9000 }]; return a; };
 
 /** Without its number, a job is not found. */
 const drawJob = a => { const job = shape.job(a); return job && draw(ctx => jobPage({ job, now: shape.now(few()) }, ctx)); };

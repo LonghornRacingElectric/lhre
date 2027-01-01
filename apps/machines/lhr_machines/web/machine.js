@@ -6,7 +6,7 @@ import {
   toField, unfiledBars, when,
 } from './logic.js';
 import { claimBlock } from './claim.js';
-import { OWNER_WORDS, icon, jobPath, legend, lineChart, look, machineChart, machinePath, markTag, path } from './parts.js';
+import { OWNER_WORDS, icon, jobPath, legend, lineChart, look, machineChart, machinePath, markTag, moreJobs, path } from './parts.js';
 
 const specs = m => [m.os, [m.cpu, m.threads && `${m.threads} threads`, m.memory && bytes(m.memory), m.gpu].filter(Boolean).join(', ')].filter(Boolean).join('. ');
 
@@ -148,6 +148,7 @@ export function machinePage({ machine: m, load, jobs, search }, ctx) {
     m.yields ? claimBlock(m, m.jobs, ctx) : held && h('p', { class: `banner ${m.mark.state}` }, markTag(m.mark, mark.word), h('span', null, [m.mark.person, m.mark.reason].filter(Boolean).join(': ')),
       m.mark.job && h('a', { class: 'n', href: jobPath(m.mark.job) }, m.mark.job), h('span', { class: 'soft' }, [mark.since, mark.end].filter(Boolean).join(', '))),
     m.threads && m.collector !== 'none' ? [rangeBar(m, range, ctx.now), charts(m, load, jobs, range, ctx)] : h('p', { class: 'empty' }, m.collector === 'none' ? 'Nobody measures the load of this machine.' : 'The load of this machine is unknown.'),
+    moreJobs(m),
     h('div', { class: 'two' }, h('div', null, m.collector !== 'none' && workTable(m, ctx), history(m, ctx)), h('div', null, disks(m), conditions(m, ctx))),
   ];
 }

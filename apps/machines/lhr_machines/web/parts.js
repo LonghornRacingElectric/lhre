@@ -101,6 +101,9 @@ export function jobTable(jobs, ctx, { label, sortLink = null }) {
     }))));
 }
 
+/** The jobs of a machine that the answer leaves out, because the server sends at most 200 for each. */
+export const moreJobs = m => m.more > 0 && h('p', { class: 'more-jobs', key: `more ${m.name}` }, 'and ', h('a', { href: `/jobs?machine=${encodeURIComponent(m.name)}` }, `${plural(m.more, 'more job')} on ${m.name}`));
+
 /* ---- charts ---- */
 
 /** The fills that svg needs by name. They stand once in the page. */

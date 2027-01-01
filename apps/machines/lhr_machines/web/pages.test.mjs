@@ -67,6 +67,23 @@ test('a silent collector is named, and its old numbers are dimmed', () => {
   assert.equal(find(page, 'dl', 'dim').length, 1);
 });
 
+test('the jobs that the answer leaves out are counted, with a way to them', () => {
+  const links = page => page.filter(n => n.tag === 'a' && / more jobs? on /.test(inside(n))).map(n => [inside(n), n.attrs.href]);
+  const some = a => { a.machines.find(m => m.name === 'hil').more = 340; a.machines.find(m => m.name === 'jet-sone').more = 1; a.machines.find(m => m.name === 'beam-machine').more = 0; };
+  assert.deepEqual(links(now(some)), [['340 more jobs on hil', '/jobs?machine=hil'], ['1 more job on jet-sone', '/jobs?machine=jet-sone']]);
+  assert.match(text(now(some)), /and +340 more jobs on hil/);
+  assert.match(text(machine(m => { m.more = 340; })), /and +340 more jobs on hil/);
+  assert.deepEqual(links(machine(m => { m.more = 340; })), [['340 more jobs on hil', '/jobs?machine=hil']]);
+  // None, a server that does not send the number yet, and a wrong number.
+  for (const more of [0, undefined, null, -3, '340', 1e300, { tag: 'meta' }]) {
+    assert.deepEqual(links(now(a => { for (const m of a.machines) m.more = more; })), []);
+    assert.deepEqual(links(machine(m => { m.more = more; })), []);
+  }
+  // Nobody may read "No job runs" while the answer leaves jobs out.
+  const noJobs = more => text(now(a => { a.jobs = []; a.machines[0].more = more; })).includes('No job runs or waits.');
+  assert.deepEqual([noJobs(0), noJobs(5)], [true, false]);
+});
+
 test('a page without machines, jobs or an answer from GitHub', () => {
   const words = text(now(a => Object.assign(a, { machines: [], jobs: [], attention: [], ci: null })));
   for (const fact of ['Nothing needs a look.', 'No machine has sent data yet.', 'No job runs or waits.', 'unknown']) assert.ok(words.includes(fact), fact);

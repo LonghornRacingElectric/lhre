@@ -6,7 +6,7 @@ import {
   sortJobs, sparkPoints, threadCells, threads, when,
 } from './logic.js';
 import { claimBlock } from './claim.js';
-import { axisLabels, icon, jobPath, jobTable, legend, look, machineChart, machinePath, markTag } from './parts.js';
+import { axisLabels, icon, jobPath, jobTable, legend, look, machineChart, machinePath, markTag, moreJobs } from './parts.js';
 
 const ATTENTION = 6;
 
@@ -100,7 +100,7 @@ export function nowPage({ now: data, search }, ctx) {
   // The computer that everybody can claim comes first, because most members of the team look for it only.
   const machines = data.machines.toSorted((a, b) => Boolean(b.yields) - Boolean(a.yields));
   const measured = machines.filter(m => m.threads && m.sample && m.spark), away = machines.filter(gone);
-  const other = machines.filter(m => !measured.includes(m) && !gone(m)), list = sortJobs(data.jobs.filter(active), null, ctx.now);
+  const other = machines.filter(m => !measured.includes(m) && !gone(m)), list = sortJobs(data.jobs.filter(active), null, ctx.now), more = data.machines.map(moreJobs).filter(Boolean);
   return [
     h('div', { class: 'top' }, h('h1', null, 'What is running'), ctx.age,
       h('nav', { class: 'seg', 'aria-label': 'Time before now' }, Object.entries(PAST).map(([key, [text]]) =>
@@ -117,6 +117,6 @@ export function nowPage({ now: data, search }, ctx) {
     !data.machines.length && h('p', { class: 'empty' }, 'No machine has sent data yet.'),
     measured.length > 0 && h('div', { class: 'key-row' }, h('ul', { class: 'key' }, h('li', null, h('i', { class: 'sw cell' }), 'One small cell is one CPU thread')), legend('filed', 'ci', 'unfiled', measured.some(m => m.yields) && 'people', 'system', 'done', 'next')),
     h('section', null, h('h2', { class: 'gap-top' }, 'Running and waiting'),
-      list.length ? jobTable(list, ctx, { label: 'Running and waiting jobs' }) : h('p', { class: 'empty' }, 'No job runs or waits.')),
+      list.length ? jobTable(list, ctx, { label: 'Running and waiting jobs' }) : !more.length && h('p', { class: 'empty' }, 'No job runs or waits.'), more),
   ];
 }
