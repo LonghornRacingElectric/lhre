@@ -1,0 +1,12 @@
+<!-- "Are you still using this computer?" Texts with a name or a time come from Question.cs. -->
+<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Style="{DynamicResource Card}" Width="860" Padding="48,42,48,44">
+  <StackPanel>
+    <TextBlock x:Name="Title" Style="{DynamicResource CardHead}" FontSize="42" LineHeight="52" Margin="0,0,0,6"/>
+    <TextBlock x:Name="Text" Style="{DynamicResource CardText}" FontSize="25" LineHeight="36"/>
+    <TextBlock x:Name="Count" FontFamily="{DynamicResource Number}" FontSize="74" LineHeight="84" Foreground="{DynamicResource Navy}" Margin="-3,20,0,20"/>
+    <StackPanel Orientation="Horizontal">
+      <Button x:Name="Still" Style="{DynamicResource Main}" Height="54" FontSize="23" Padding="26,0" Content="Still here"/>
+      <Button x:Name="Done" Style="{DynamicResource Button}" Height="54" FontSize="23" Padding="26,0" Margin="14,0,0,0" Content="I’m done"/>
+    </StackPanel>
+  </StackPanel>
+</Border>
