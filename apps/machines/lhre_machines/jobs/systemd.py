@@ -66,6 +66,10 @@ class Systemd:
         self.threads = os.cpu_count()
         self.memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
         self.boot_id = read(f"{proc}/sys/kernel/random/boot_id").strip()
+        if together:
+            # WSL keeps its kernel for a minute after an environment ends. So an environment that comes back soon
+            # has the same id, and only its first process is new.
+            self.boot_id += f"-{_start(read(f'{proc}/1/stat'))}"
 
     # Names
 

@@ -80,6 +80,16 @@ class Layer(unittest.TestCase):
         test = Systemd(self.root, self.root, prefix="lhretest-b", cgroups="/cg")
         self.assertEqual(test.cgroup(1, True), "/cg/lhretestspare.slice/lhretestspare-b.slice/lhretestspare-b-j1.slice")
 
+    def test_an_environment_that_comes_back_in_the_same_kernel_is_a_new_start(self):
+        ids = []
+        for start in (300, 300, 9100):
+            for name, text in (("sys/kernel/random/boot_id", "b1\n"), ("1/stat", f"1 (systemd) S {'0 ' * 18}{start} 0 0\n")):
+                path = self.root / "proc" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="ascii")
+            ids.append([Systemd(self.root, self.root, proc=str(self.root / "proc"), together=together).boot_id for together in (True, False)])
+        self.assertEqual(ids, [["b1-300", "b1"], ["b1-300", "b1"], ["b1-9100", "b1"]])
+
     def test_the_size_of_this_machine(self):
         memory = int(pathlib.Path("/proc/meminfo").read_text(encoding="ascii").split()[1]) * 1024
         self.assertEqual((self.systemd.threads, self.systemd.memory), (os.cpu_count(), memory))
