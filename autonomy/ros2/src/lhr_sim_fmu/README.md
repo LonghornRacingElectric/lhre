@@ -101,6 +101,11 @@ sets all of them before the FMU initializes. This works for the Lite FMU, the
 ready-made Lite FMU and the Orion FMU. Each one then gives the same outputs, bit for
 bit, as an FMU that was built with that tire.
 
+The run uses the grip in the file as it is. It does not scale the tire to the
+friction of a road, as the front Ackermann study and BeamNG do. A tire fit holds
+the grip of its test rig, which can be higher than the grip of our pavement. So do
+not use these runs for limit speeds or braking distances.
+
 The switch is off by default, so that the gate and a shared result never use a
 private tire. The metrics CSV records it in the `fmu_private_tire` column, and the
 provenance in its `private_tire` entry. Do not share the bags, metrics or logs of a

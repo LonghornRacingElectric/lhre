@@ -36,13 +36,13 @@ AREAS = {
     "car": r"vehicle/(?!autonomy\.yml$|loader/)|simulation/bobsim$|simulation/tools/|simulation/Makefile$|simulation/docker-compose\.yml$|tools/ci/init_bobsim\.sh$",
     # The two FMUs of our car. The builds take minutes, so not all of simulation/.
     "fmu": r"vehicle/(?!autonomy\.yml$|loader/)|simulation/bobsim$|simulation/tools/(build_fmu|compare_fmu|fmu_model|invalidation)\.py$|simulation/Makefile$|simulation/docker-compose\.yml$|tools/ci/init_bobsim\.sh$",
-    # The FMU plant loads fmu_model.py when it starts.
+    # The FMU plant loads three files of simulation/tools/ when it starts.
     # Every autonomy job runs the image's install script. No autonomy job reads
     # the iPhone app or the website. A Markdown page alone skips them, because
     # they take about 25 min. Two tests read pages: lhr_phone_estop's reads the
     # protocol page, which still counts, and lhr_mission_manager's
     # test_mission_docs.py also runs in the Docs job.
-    "autonomy": r"autonomy/docs/plans/phone-estop-protocol\.md$|autonomy/(?!ios/|website/|.*\.md$)|simulation/bobsim$|simulation/tools/fmu_model\.py$|vehicle/(?!.*\.md$)|tools/ci/autonomy_image/install_deps\.sh$|tools/ci/init_bobsim\.sh$",
+    "autonomy": r"autonomy/docs/plans/phone-estop-protocol\.md$|autonomy/(?!ios/|website/|.*\.md$)|simulation/bobsim$|simulation/tools/(fmu_model|fmu_tires|private_tire)\.py$|vehicle/(?!.*\.md$)|tools/ci/autonomy_image/install_deps\.sh$|tools/ci/init_bobsim\.sh$",
     # The app's tests also run the Python reference checker and its vectors, and
     # compare the fault names with the list in lhr_safety. The Mac job is slow,
     # and no test reads a page, so a page skips it.
