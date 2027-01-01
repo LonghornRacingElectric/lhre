@@ -3,7 +3,9 @@
 import contextlib
 import io
 import json
+import re
 import unittest
+from unittest import mock
 
 from tools.ci import pr_conflicts
 
@@ -74,6 +76,30 @@ class PrConflictsTest(unittest.TestCase):
     def test_a_pr_number_reads_only_that_pr(self):
         self.assertEqual(run([pr("MERGEABLE")], number="7")[0].asked, [("view", "7")])
         self.assertEqual(run([pr("MERGEABLE")])[0].asked, [("list", "--state")])
+
+
+class GhTest(unittest.TestCase):
+    """The whole step, with a stand-in for the `gh` program."""
+
+    def step(self, *answers):
+        """`answers`: (exit code, stdout, stderr) of each call."""
+        results = [mock.Mock(returncode=code, stdout=out, stderr=err) for code, out, err in answers]
+        with (
+            mock.patch.object(pr_conflicts.subprocess, "run", side_effect=results),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            pr_conflicts.main("o/r")
+
+    def test_an_error_from_github_fails_the_job_and_says_why(self):
+        for error in ("HTTP 403: rate limit", "gh: Not Found (HTTP 404)"):
+            with self.subTest(error), self.assertRaisesRegex(SystemExit, re.escape(error)):
+                self.step((1, "", f"{error}\n"))
+
+    def test_a_label_that_another_run_took_off_first_is_fine(self):
+        resolved = (0, json.dumps([pr("MERGEABLE", labeled=True)]), "")
+        self.step(resolved, (1, "", "gh: Not Found (HTTP 404)"))
+        with self.assertRaisesRegex(SystemExit, "HTTP 500"):
+            self.step(resolved, (1, "", "HTTP 500"))
 
 
 if __name__ == "__main__":

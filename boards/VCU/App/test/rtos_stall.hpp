@@ -12,15 +12,24 @@
 
 namespace vcu::test {
 
-// A bus whose Send never returns, like a driver stuck on a dead peripheral.
-// The task that sends on it stops making progress.
+// A bus that works for its first frames, then never returns from Send, like a
+// peripheral that dies while the car drives. The task that sends on it stops
+// making progress.
 class StuckCan final : public lhal::CanBus {
  public:
+  explicit StuckCan(int good_frames = 0) : good_frames_(good_frames) {}
   lhal::Status Send(const lhal::CanFrame& /*frame*/) override {
+    if (good_frames_ > 0) {
+      --good_frames_;
+      return lhal::Status::kOk;
+    }
     for (;;) vTaskDelay(pdMS_TO_TICKS(1000));
   }
   bool Receive(lhal::CanFrame* /*out*/) override { return false; }
   void SetRxCallback(RxCallback /*callback*/, void* /*context*/) override {}
+
+ private:
+  int good_frames_;
 };
 
 // Watchdog feeds counted once every task deadline has long passed, and again

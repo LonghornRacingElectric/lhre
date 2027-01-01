@@ -10,6 +10,7 @@
 #
 # Usage: tools/ci/retry_fetch.sh <command> [args...]
 # RETRY_FETCH_DELAY sets the wait in seconds before the second run (15 s).
+# no set -e: the script reads the exit code of the command and decides.
 set -uo pipefail
 
 if [ "$#" -eq 0 ]; then

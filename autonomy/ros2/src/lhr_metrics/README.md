@@ -185,6 +185,11 @@ and is not used; a bag without `/clock` keeps its receive times. See the
 [gate tools](../../../testing/tools/gate/README.md#sim-time-not-wall-time)
 for the run this fixed.
 
+`clock_pause` gives the longest real time between two `/clock` messages after
+the go. No sim time shows such a pause, so both scorers fail a run with a pause
+of 1 s or more
+([why](../../../testing/tools/gate/README.md#sim-time-not-wall-time)).
+
 ## Footprint, boundaries and contacts
 
 `course.py` latches the same scene truth as the centerline, including orange

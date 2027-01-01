@@ -22,7 +22,7 @@ SSH tunnel: `ssh -L 1885:localhost:1885 <server>`. Port 1883 is for the car only
 | Topic                       | Payload        | Unit              | Example  |
 |-----------------------------|----------------|-------------------|----------|
 | `lhre/dash/lapDelta`       | JSON number    | seconds           | `-0.45`  |
-| `lhre/dash/energyDelta`    | JSON number    | Wh                | `3.2`    |
+| `lhre/dash/energyDelta`    | JSON number    | Wh, used minus budget | `3.2` (over budget, red) |
 | `lhre/dash/lapsRemaining`  | JSON number    | laps (fractional) | `15.3`   |
 | `lhre/dash/targetPower`    | JSON number    | kW                | `32`     |
 | `lhre/dash/lapTrigger`     | JSON number    | monotonic counter | `7`      |
@@ -69,7 +69,10 @@ can confirm the uplink and mirror the driver's screen:
   **retained, QoS 1** from the Dash tab's "Push S/F to car" button (sourced from
   the Track Builder gate). Once loaded, dashd watches `dynamics.gps` and bumps
   the lap counter when the car's path crosses the line — so **the per-lap reset
-  no longer depends on the link at all.** The gate is cached to disk
+  no longer depends on the link at all.** The next crossing counts only after the
+  car has been 15 m from the last one, because the GPS position of a parked car
+  wanders across the line. A crossing before that starts the lap time and energy
+  again, with no new lap. The gate is cached to disk
   (`DASHD_SFGATE_PATH`, default `/tmp/BEVO_dash_sfgate.json`) so it also survives
   a reboot if the broker drops its retained copy.
 - **`layout`** — the website-authored **lap-card layout** (a `LapCardLayout` JSON
@@ -82,6 +85,11 @@ can confirm the uplink and mirror the driver's screen:
   driver screen never blanks. Schema/renderer: `dashd/frontend/src/dashLayout.ts`
   + `LapCardRenderer.tsx` (shared with the website editor; that copy is the
   source of truth).
+
+- **`message`** — one driver message, as `{"msg": {…}, "durationS": 6}`. The dash
+  shows it for `durationS` seconds. With 0, a negative number, or a time too long
+  for the clock, it stays until the next message or `{"clear": true}`. Not
+  retained.
 
 ## Payload format
 

@@ -33,4 +33,5 @@ telemetry code does not show. [README.md](README.md) has the targets.
 
 | Task | Skill |
 | ---- | ----- |
+| Write or fix a test | [write-tests](../../docs/skills/write-tests/SKILL.md) |
 | Make a GoPro video of a drive day with telemetry drawn on it | [drive-day-overlay-video](docs/skills/drive-day-overlay-video/SKILL.md) |

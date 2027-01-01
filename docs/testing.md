@@ -66,6 +66,7 @@ except coverage, which is reported, not enforced.
 | Autonomy sanitizers (`address,undefined`, `thread`: one job each) | Memory errors and undefined behavior in autonomy C++ gtests, and data races in its core gtests | from `autonomy/ros2/`, after `colcon build` and `source install/setup.bash`: `scripts/sanitize.sh address,undefined`, then `thread` ([how](../autonomy/ros2/src/lhr_cpp/README.md#sanitizers)) |
 | Lint: Python (ruff) | Undefined names, unused imports, swallowed exceptions, unchecked subprocesses, unsafe calls. Stale `noqa` fails. | `uv run --group lint ruff check` |
 | Lint: shell (shellcheck) | Word splitting, unused variables, masked failures in scripts | see [tools/lint](../tools/lint/README.md) |
+| Shell scripts stop on a failure | A script with no `set -e` and no reason, and `command \| tee` without `pipefail` | `bash tools/lint/shell_stops_on_failure.sh` |
 | No switched-off tests | `flaky = True` or `enable_tests = False` in BUILD files, `DISABLED_` or `GTEST_SKIP` in C++, unconditional skips in Python | see [tools/lint](../tools/lint/README.md) |
 | Skill stubs | Agent skill stubs in `.claude/skills` and `.agents/skills` that differ from the skills they point to | `python3 tools/skills/sync.py --check` |
 | Lint: workflows (actionlint) | Broken expressions and job references in CI, shellcheck on `run:` blocks | `uv run --group lint actionlint` |
@@ -74,7 +75,7 @@ except coverage, which is reported, not enforced.
 | BEVO dash frontend | The kiosk UI's Vitest tests (driver messages from the trackside site, first render, the built page), a type-check and the build | `cd apps/BEVO/dashd/frontend && npm ci --ignore-scripts && npm test && npm run build` |
 | Telemetry viewer | A type-check of the app, the drive-day viewer's vitest suite (session conversion, timeline, laps, sectors) and the video helper | see the [viewer README](../apps/telemetry/analysis/database/viewer_tool/README.md#tests) |
 | Grafana Kafka plugin | Type and lint errors, failing jest and Go tests, and a frontend or backend that does not build | in `apps/telemetry/stack/ingest/grafana-kafka-datasource`: `npm ci --ignore-scripts`, `npm run test:ci`, `npm run build`, `go test ./pkg/...` |
-| logsync | A server that does not start or answer correctly over HTTP. The transfer from the car is not tested. | see the [logsync README](../apps/telemetry/stack/logsync/README.md#test) |
+| logsync | A server that does not start or answer correctly over HTTP, and a transfer that loses bytes when the link drops. The SSH connection to the car is not tested. | see the [logsync README](../apps/telemetry/stack/logsync/README.md#test) |
 | Autonomous website | A page that does not build | see the [website README](../autonomy/website/README.md#build-it) |
 | HIL dashboard | API, SSH transport, browser state and resource bounds; Python worker/workload tests run in Linux Bazel | `node --test apps/job_runner/*.test.mjs`; `bazel test //apps/job_runner:runner_test` |
 | Docs | Broken links and nav entries to missing files. The [nav hook](../tools/docs/README.md) and its tests catch a shared ADR number, a broken ADR or campaign format, and a missing placeholder. A page in no nav entry is only logged. | `uv run --group docs mkdocs build --strict`; `uv run --group docs python -m unittest tools.docs.nav_hook_test` |

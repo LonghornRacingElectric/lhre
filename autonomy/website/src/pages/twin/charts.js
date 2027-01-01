@@ -35,16 +35,6 @@ chart('wipe', el => {
   go(); el.append(box);
 });
 
-const tire = l => (el, data) => xy(el, {
-  title: `${fmt(l)} N wheel load`, height: small,
-  x: { label: 'Slip angle (deg)', min: 0, max: 12.4, ticks: [0, 4, 8, 12] }, y: { label: 'Lateral force (% of the fit\'s peak)', min: 0, max: 115, ticks: [0, 25, 50, 75, 100] },
-  series: [{ name: 'PAC2002 fit', color: 'm', dots: false, points: [] }, { color: 'mute', width: 6, dots: false, points: data.tire[l].pac }, { name: 'Twin', color: 'a', line: false, dots: true, r: 4, points: data.tire[l].twin }],
-  table: { head: ['Slip angle (deg)', 'Twin (% of the peak of the fit)'], rows: data.tire[l].twin },
-});
-chart('tire300', tire(300));
-chart('tire650', tire(650));
-chart('tire1100', tire(1100));
-
 chart('pitch', (el, data) => xy(el, {
   title: 'Pitch per g of longitudinal acceleration', height: small,
   x: { label: 'Frequency (Hz)', min: .4, max: 8, ticks: [1, 2, 3, 4, 5, 6, 7, 8] }, y: { label: 'Gain (deg/g)', min: 0, max: 2.4 },

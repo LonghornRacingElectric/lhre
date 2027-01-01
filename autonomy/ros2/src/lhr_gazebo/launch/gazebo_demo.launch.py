@@ -18,7 +18,7 @@ import os
 from uuid import uuid4
 import xml.etree.ElementTree as ET
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import get_package_share_directory, PackageNotFoundError
 from launch import LaunchContext, LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
@@ -36,6 +36,7 @@ from lhr_lidar_cone_detector.ground_plane import (
     DEFAULT_GROUND_MODEL, GROUND_FIT_DEFAULTS, GROUND_MODELS)
 from lhr_skidpad_planner.defaults import PLANNER_DEFAULTS, TOPIC_DEFAULTS
 from lhr_vehicle import load_vehicle
+from lhr_vehicle.dds import keep_port_locks
 import yaml
 
 
@@ -117,8 +118,8 @@ def _find_world(context: LaunchContext):
         share_path = os.path.join(pkg_share, 'worlds', expected)
         if os.path.isfile(share_path):
             return share_path
-    except Exception:
-        pass
+    except PackageNotFoundError:
+        pass  # not installed: the caller reports the missing world
 
     return ''
 
@@ -959,6 +960,8 @@ def _launch_setup(context: LaunchContext):
 
     return [
         *notices,
+        # Without it, a node that crashes can block the other nodes for 2 s, many times.
+        keep_port_locks(),
         SetEnvironmentVariable('GZ_SIM_RESOURCE_PATH', resource_path),
         *([SetEnvironmentVariable('GZ_PARTITION', partition),
            LogInfo(msg=f'FMU Gazebo transport partition: {partition}')] if partition else []),

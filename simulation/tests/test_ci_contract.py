@@ -290,6 +290,9 @@ def test_make_car_and_the_acceptance_have_targets():
     assert "tools/car.py" in _dry_run("car", "T=standard-eval-four-post")
     acceptance = _dry_run("four-post-acceptance", "T=standard-eval-four-post")
     assert "tools/four_post_acceptance.py out/car/standard-eval-four-post" in acceptance
+    candidate = _dry_run("four-post-acceptance", "VEHICLE=out/stiff/vehicle.yml")
+    assert "-e BOBSIM_VEHICLE=out/stiff/vehicle.yml " in candidate
+    assert "tools/four_post_acceptance.py out/car/standard-eval-four-post--stiff" in candidate
 
 
 def test_four_post_job_runs_make_car_then_the_acceptance(jobs):

@@ -13,9 +13,10 @@ import { useDash } from '../context/DashContext';
 const ConnectivityIndicator: React.FC = () => {
     const { data } = useDash();
 
-    const lapDelta = data?.mqtt.lapDelta;
-    const energyDelta = data?.mqtt.energyDelta;
-    const lapsRemaining = data?.mqtt.lapsRemaining;
+    // No frame from dashd means no telemetry, the same as a null value.
+    const lapDelta = data?.mqtt.lapDelta ?? null;
+    const energyDelta = data?.mqtt.energyDelta ?? null;
+    const lapsRemaining = data?.mqtt.lapsRemaining ?? null;
     const signalStrength = data?.can.signalStrength;
 
     const telemetryStatus =

@@ -30,6 +30,7 @@ from tools.invalidation import (
     study_sources,
     tire_files,
 )
+from tools.private_tire import describe
 
 TOOLCHAIN_FILE = Path("/etc/bobsim/toolchain.json")
 GIT_REPOS = ("lhre", "bobsim", "boblib")
@@ -169,6 +170,7 @@ def main(argv: list[str] | None = None, layout: Layout | None = None) -> int:
             file=sys.stderr,
         )
         return 1
+    print(describe(os.environ.get("BOBSIM_VEHICLE") or (layout or Layout.default()).repo / "vehicle" / "vehicle.yml"))
     for warning in _bundle_warnings(record["bundle"]):
         print(f"provenance.py: warning: {warning}", file=sys.stderr)
     unavailable = record["invalidation"]["unavailable"]

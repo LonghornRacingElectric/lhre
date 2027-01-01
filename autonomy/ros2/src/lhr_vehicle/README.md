@@ -360,11 +360,9 @@ What to know:
   more than 150 ms, Fast DDS deletes the port of the reader, and the reader makes a new one. The
   messages of the stop are lost. In a test with 26 stops of 300 ms while processes joined, this
   occurred 1 time and lost 33 messages at 100 Hz. It did not occur with the default (1000 ms).
-- **A node that did not run for 1 s or more can stay deaf.** It runs and it publishes, but it gets
-  no message until it starts again. This is a fault in Fast DDS 2.14
-  ([eProsima/Fast-DDS#6569](https://github.com/eProsima/Fast-DDS/issues/6569)), and no release has
-  a fix ([#715](https://github.com/LonghornRacingElectric/lhre/issues/715)). `SIGSTOP` for a time
-  gave this result:
+- **Without the [port lock library](#dds-port-locks), a node that did not run for 1 s or more can
+  stay deaf.** It runs and it publishes, but it gets no message until it starts again. `SIGSTOP`
+  for a time gave this result:
 
   | Stop | Deaf with 150 ms (this profile) | Deaf with 1000 ms (default) |
   | --- | --- | --- |
@@ -388,6 +386,79 @@ the profile, and that a profile of the user wins. It also starts a node and read
 segment, the size of its ports, the wake time of its readers and its UDP sockets. It does not check
 the port that all domains share. It does this with
 `LOCALHOST` too, because `rmw_fastrtps` then adds its own transports to those of the profile.
+
+## DDS port locks
+
+`liblhr_dds_port_lock.so` repairs three faults of Fast DDS 2.14. No release has a fix
+([#715](https://github.com/LonghornRacingElectric/lhre/issues/715)). In all of them, a process that
+crashes blocks the processes that send to it:
+
+| The process | Without the library, a process that sends to it | Fault |
+| --- | --- | --- |
+| Ends or crashes | Stops in `publish()` for 2 s, at the same moment as the others, and again and again for up to 20 s | [6569](https://github.com/eProsima/Fast-DDS/issues/6569) |
+| Crashes while it reads a message | **Can stop in `publish()` and never continue** | [6485](https://github.com/eProsima/Fast-DDS/issues/6485) |
+| Crashes while it has a lock of its port | Stops in `publish()` for 1 s to 3 s | [6727](https://github.com/eProsima/Fast-DDS/issues/6727) |
+
+So a viewer that crashes can stop the heartbeat of `safety_node`, which stops the car. The first
+fault also makes a node deaf that did not run for 1 s or more.
+
+Each process has a port in shared memory, and the others write their messages there. The library
+changes the locks of that port:
+
+- **The lock with a name.** Fast DDS deletes the name together with the port. A process that waits
+  for the lock at that moment keeps the old lock, and the next process makes a new one. Then two
+  processes change the port at the same time. The library keeps the name. It deletes the name only
+  after a wait of 2 s, because then the owner of the lock died.
+- **The locks in the memory of the port.** Fast DDS makes normal locks. When the owner dies, the
+  others wait for them for 1 s. To clean the port of a dead process, Fast DDS also takes one of
+  them two times, and then it waits for itself without an end. The library makes them robust and
+  recursive (`PTHREAD_MUTEX_ROBUST`, `PTHREAD_MUTEX_RECURSIVE`). A lock of a dead owner then fails
+  at once, and Fast DDS makes a new port. A thread can take the same lock two times.
+
+`car_base.launch.py`, `gazebo_demo.launch.py` and `mvs_demo.launch.py` put the library in
+`LD_PRELOAD` with `lhr_vehicle.dds.keep_port_locks()`. In a new launch file that starts a stack, do
+this before the first process:
+
+```python
+from lhr_vehicle.dds import keep_port_locks
+
+LaunchDescription([keep_port_locks(), ...])
+```
+
+Measured on 2026-12-28 with nine processes that send to one process. "Only the name" is the library
+without the change to the locks in the memory of the port:
+
+| Test | Without the library | Only the name | With the library |
+| --- | --- | --- | --- |
+| `SIGKILL` of the process that receives: kills that blocked the others | 44 of 140 | 1 of 280, and that sender never continued | 0 of 280 |
+| The same kills on the Orin, with eight tests at the same time | 54 of 200 | 11 of 200 | 0 of 200 |
+| Longest time that a sender was blocked in the 20 s after a kill, on the Orin | 10.4 s | 3.0 s | 0.0 s |
+| `SIGSTOP` of 3 s: process stayed deaf | 27 of 200 | 0 of 200 | 0 of 196 |
+| `SIGSTOP` of 1 s: process stayed deaf | 11 of 200 | 0 of 200 | 0 of 196 |
+
+What to know:
+
+- **A process that is paused, but not dead, can block the others for 2 s.** This occurs when it has
+  a lock of its port at that moment: in 3 of 392 pauses. The library cannot take the lock of
+  a process that still runs.
+- **One wait of 2 s can stay after a crash.** The lock with a name is not robust. If a process dies
+  while it opens or closes a port, the next process that opens the port waits for 2 s one time.
+- **The [DDS profile](#dds-profile) makes the first fault more frequent.** With the default settings
+  of Fast DDS, 3 of 140 kills blocked the others. The profile is still better, because of the other
+  results in its table.
+- **A process that did not start from the launch file does not have the library**, for example
+  `ros2 bag record` in another shell. With one such sender in the test, 1 of 140 kills blocked the
+  others.
+- **Each port leaves a lock file of 32 bytes in `/dev/shm`** until a reboot. The next process with
+  that port uses it again.
+- **Delete the library when Fast DDS has a fix for all three.** `test_fast_dds_still_has_the_fault`
+  and `test_fast_dds_still_waits_for_a_dead_reader` in `test/test_dds_port_lock.py` then fail.
+
+`test/test_dds_port_lock.py` starts real nodes. It checks that the locks of the ports stay, that a
+node starts when the owner of its locks died, and that the library changes no other lock. It also
+kills a reader during a message, and a reader that has a lock, and measures `publish()` of the
+sender. `test/lock_hook.cpp` puts the two processes in that order, because it is rare without help.
+The tests of the launch files check that the first process already has the library.
 
 ## Viewers
 

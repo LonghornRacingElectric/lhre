@@ -20,7 +20,7 @@ import os
 from pathlib import Path
 import sys
 
-from lhr_metrics.bag_time import on_sim_time
+from lhr_metrics.bag_time import clock_pause, MAX_CLOCK_PAUSE_S, on_sim_time
 from lhr_metrics.course import CourseEnvelope
 from lhr_metrics.reference import world_geometry
 from lhr_metrics.skidpad import skidpad_world, SkidpadCourse
@@ -93,7 +93,7 @@ FIELDS = [
     'commands_stop',
     'stop_time_s', 'stop_dist_m', 'pdr_dist_m', 'within_pdr',
     'max_v_after_stop', 'off_course', 'cones_hit', 'false_trip', 'drove_m', 'visible_after_s',
-    'latency_from_visible_s', 'overrides', 'passed',
+    'latency_from_visible_s', 'clock_pause_s', 'clock_ran', 'overrides', 'passed',
 ]
 
 # result: what the run shows. Only the first four (and the three clean ones)
@@ -209,6 +209,7 @@ def overrides(launch_args, extra=()):
 def score(data, case, fence, launch_args=(), course=None):
     """Score one run from {topic: [(receive time, msg)]}."""
     limits = trip_limits(launch_args)
+    pause = clock_pause(data)
     data = on_sim_time(data)
     mission = [(t, m.data) for t, m in data.get('/lhr/mission/status', [])]
     truth = [(t, m.pose.pose.position.x, m.pose.pose.position.y,
@@ -275,6 +276,8 @@ def score(data, case, fence, launch_args=(), course=None):
            'tripped': trip[1] if trip else '', 'drove_m': f'{drove:.1f}',
            'match': str(result == 'caught'),
            'false_trip': str(result in ('early_trip', 'false_trip'))}
+    if pause is not None:
+        row.update(clock_pause_s=f'{pause:.3f}', clock_ran=str(pause < MAX_CLOCK_PAUSE_S))
     if fault_t is not None and result in ('caught', 'wrong_check', 'missed'):
         # A missed fault still says which tier it tested.
         v = next((s for t, _, _, s in reversed(truth) if t <= fault_t), math.nan)
@@ -367,7 +370,8 @@ def at_speed(v_at_fault, v_max):
 
 def passed(row):
     """Require completion or all the fault checks on the same run, at the gate's settings."""
-    if row.get('overrides'):
+    # A pause of the sim clock hides the same delay in every time of the row.
+    if row.get('overrides') or row.get('clock_ran') == 'False':
         return False
     if row['case'] == 'clean':
         return row['result'] == 'clean'
@@ -428,7 +432,7 @@ def main():
         settings = overrides(launch_args, settings)
         row = score(read(args.bag), args.case, args.fence, launch_args=launch_args,
                     course=load_course(args.track, args.seed, launch_args))
-    except Exception as e:  # a bad bag still gets a row, so it is not lost
+    except Exception as e:  # noqa: BLE001 - a bad bag still gets a row, so it is not lost
         print(f'analyze_run: {args.bag}: {e}', file=sys.stderr)
         row, status = {'case': args.case, 'result': 'error'}, 1
     reason = next((word.split('=', 1)[1] for word in end.split()

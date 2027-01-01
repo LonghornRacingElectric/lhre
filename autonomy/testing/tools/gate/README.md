@@ -314,6 +314,15 @@ standstill, and failed a stop that had stayed under 0.17 m/s
 (`imu_drop_v3_r2` in Sim v2). A bag without `/clock` keeps its receive
 times throughout.
 
+Sim time has one blind spot. When `/clock` stops for a moment, the sim time
+stops too, so each latency of the run stays good. On the car, that moment is
+real. So a run fails when `/clock` stops for 1 s or more after the go
+(`clock_pause_s` in `results.csv`). Such a pause is not normal: in 519 gate and
+fault runs, the longest was 0.17 s. Find the cause before you run it again. In
+35 more runs, `/clock` stopped for 2 s, because a fault of Fast DDS blocked the
+simulator after a node died
+([DDS port locks](../../../ros2/src/lhr_vehicle/README.md#dds-port-locks)).
+
 Wall clocks left in the path, and why they stay:
 
 - The cleanup waits between runs (process exit, `sleep 2`). They separate
@@ -390,7 +399,7 @@ Each gate run gets a pass or fail per check:
 | `cte` | `max_cte` at most 1.0 m | metrics |
 | `ekf` | `max_pos_error` at most 0.5 m | metrics |
 | `lap_time` | at most 1.5 times the course's reference lap; always passes for acceleration and skidpad | metrics, world |
-| `health` | no node other than metrics dies or exits before teardown, no `EMERGENCY`, and the sim did not hang. The failure list names the safety check that tripped (`tripped` in `results.csv`) | launch log, bag, `end.txt` |
+| `health` | no node other than metrics dies or exits before teardown, no `EMERGENCY`, the sim did not hang, and `/clock` never stopped for 1 s or more after the go ([why](#sim-time-not-wall-time)). The failure list names the safety check that tripped (`tripped` in `results.csv`) | launch log, bag, `end.txt` |
 | `pose_lag` | on the FMU plant, no rendered LiDAR or camera frame more than 100 ms behind its FMU pose, and none after the first matched frame that matched no FMU pose. `n/a` on another plant | bag, else launch log; `args.txt` |
 | `stuck_tilt` | on the FMU plant, `sim_fmu` counted no stuck-tilt episode: roll or pitch above 0.25 degrees held for 2 s with the car below 0.1 m/s. `n/a` on another plant | bag (`/lhr/sim/stuck_tilt`, else the body joints); `args.txt` |
 | `camera` | with camera fusion on, the camera gave a color to at least 80 % of the cones of the map (`cones_colored` of `cones_mapped`). `n/a` without fusion | bag (`/lhr/perception/cones_fused`); `args.txt` |

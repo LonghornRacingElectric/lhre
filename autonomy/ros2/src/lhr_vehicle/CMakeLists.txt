@@ -67,6 +67,20 @@ function(lhr_vehicle_flags target)
 endfunction()
 lhr_vehicle_flags(vehicle)
 
+# LD_PRELOAD gives it to the nodes of a launch (lhr_vehicle/dds.py). It is not part of the
+# exported loader, and no sanitizer: it must load into programs that have none.
+function(lhr_add_preload_library target source)
+  add_library(${target} SHARED ${source})
+  target_compile_features(${target} PRIVATE cxx_std_20)
+  target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
+  if(LHR_WERROR)
+    target_compile_options(${target} PRIVATE -Werror)
+  endif()
+  target_link_libraries(${target} PRIVATE ${CMAKE_DL_LIBS})
+endfunction()
+lhr_add_preload_library(lhr_dds_port_lock src/dds_port_lock.cpp)
+install(TARGETS lhr_dds_port_lock LIBRARY DESTINATION lib)
+
 install(DIRECTORY include/ "${LHR_VEHICLE_LOADER}/cpp/include/"
   DESTINATION include/${PROJECT_NAME})
 install(TARGETS vehicle EXPORT ${PROJECT_NAME}Targets
@@ -111,6 +125,8 @@ if(BUILD_TESTING)
   add_executable(vehicle_dump test/vehicle_dump.cpp)
   target_link_libraries(vehicle_dump PRIVATE vehicle)
   lhr_vehicle_flags(vehicle_dump)
+  # test_dds_port_lock.py gives it to the processes that it starts. Not installed.
+  lhr_add_preload_library(lock_hook test/lock_hook.cpp)
   # A package linking lhr_vehicle::vehicle, built and run against this
   # install, so a broken export fails here rather than in the first port.
   add_test(NAME consumer
@@ -124,7 +140,8 @@ if(BUILD_TESTING)
   # directory, which otherwise is the build folder.
   ament_add_pytest_test(pytest test
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 900
-    ENV LHR_VEHICLE_DUMP=$<TARGET_FILE:vehicle_dump>)
+    ENV LHR_VEHICLE_DUMP=$<TARGET_FILE:vehicle_dump>
+        LHR_LOCK_HOOK=$<TARGET_FILE:lock_hook>)
 endif()
 
 ament_package()

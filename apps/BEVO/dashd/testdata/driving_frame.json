@@ -1,0 +1,25 @@
+{
+  "seq": 1,
+  "can": {
+    "speed": 59.993, "power": 45, "odometer": null, "soc": 78, "temperature": 44,
+    "signalStrength": null,
+    "shutdown": [true, true, true, true, true, true, true, true, true, true],
+    "prndl": "D", "posContactor": true, "negContactor": true, "prechargeContactor": false,
+    "brakeBias": 50, "apps": 62.5, "bpps": 1.5, "brakePressureFront": 12, "brakePressureRear": 9,
+    "motorTemp": 64, "inverterTemp": 52, "coolantTemp": 38.5,
+    "cellTempMax": 44, "cellTempAvg": 41, "cellTempMin": 38,
+    "hvVoltage": 451.5, "hvCurrent": 101, "lvVoltage": 25.5, "lvCurrent": 9.5,
+    "wheelSpeedFL": 71, "wheelSpeedFR": 72, "wheelSpeedRL": 73, "wheelSpeedRR": 74,
+    "regenEnabled": true, "eventMode": 4,
+    "cellVMax": 3.75, "cellVMin": 3.5, "cellVSpread": 0.25,
+    "vcuNetEnergyWh": 4120, "vcuRegenEnergyWh": 615
+  },
+  "mqtt": {
+    "lapDelta": -0.42, "energyDelta": -12, "energyDeltaStatic": 7, "lapsRemaining": 8,
+    "targetPower": 30, "targetPowerStale": false, "lapTrigger": 0, "lapCardMs": 4000
+  },
+  "pacing": {
+    "lapEnergyWh": 0, "budgetDeltaWh": 0, "lapElapsedS": 0, "lapNumber": 1,
+    "lastLapNumber": null, "lastLapTimeS": null, "lastLapEnergyWh": null, "lapBudgetWh": 225
+  }
+}

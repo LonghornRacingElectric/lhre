@@ -180,7 +180,7 @@ class Jetperf:
         # stdin closed, so a y/n prompt fails instead of hanging every caller
         # queued on the lock. Its own errors are echoed on stdout as "Error:".
         proc = subprocess.run(self.p.jetson_clocks + list(args), stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, check=False)
         noise = [line for line in proc.stdout.splitlines() if 'Error' in line]
         noise += [line for line in proc.stderr.splitlines()
                   if not any(known in line for known in ORIN_RESTORE_NOISE)]
@@ -210,7 +210,7 @@ class Jetperf:
             try:
                 self._restore()
                 self._set_applied(STOCK)
-            except (Exception, SystemExit):
+            except (Exception, SystemExit):  # noqa: BLE001, S110 - the raise below reports it
                 pass
             raise
         self._set_applied(want)
@@ -335,7 +335,7 @@ class Jetperf:
             if held:
                 try:
                     self._as_root(['release', name], lambda: self.release(name))
-                except (Exception, SystemExit) as err:
+                except (Exception, SystemExit) as err:  # noqa: BLE001 - printed below
                     # The command's exit code matters more, and the hold dies
                     # with this process: the next jetperf call drops it.
                     print(f'jetperf: could not release {name} ({err}); the next '
@@ -408,7 +408,7 @@ def main(argv=None, env=None, out=None):
             parser.error('run needs a command, e.g. jetperf run -- ./run_pending.sh')
         return perf.run(cmd, GPU if args.gpu_only else FULL)
     if paths.elevate:
-        return subprocess.run(paths.elevate + argv).returncode
+        return subprocess.run(paths.elevate + argv, check=False).returncode
     if args.command == 'hold':
         perf.hold(args.name, GPU if args.gpu_only else FULL, pid=args.pid)
     elif args.command == 'release':

@@ -6,6 +6,7 @@ import pytest
 from beamng.generator import build as b
 from beamng.generator import jbeam_doc
 from beamng.generator import tire as T
+from beamng.generator.model import tire_file
 from beamng.paths import VEHICLE
 
 JBEAM = f"vehicles/{VEHICLE}/{VEHICLE}.jbeam"
@@ -13,6 +14,8 @@ R10 = json.loads((Path(__file__).parent / "data" / "r10_airless_tire.json").read
 # The pressure-wheel options that the air part changes or adds to the airless tire of r10. The refit is in the README,
 # Round 9 results. The r10 tire kept 12 psi, but its dragCoef 0 turned the pressure off.
 AIR_KEYS = {"pressurePSI", "wheelSideBeamSpringExpansion", "dragCoef", *b.AIR_SIDE_REINF}
+# These follow the .tir file that the car loads, so the r10 rows do not have them.
+FRICTION_KEYS = {"frictionCoef", "slidingFrictionCoef", "noLoadCoef", "fullLoadCoef", "loadSensitivitySlope"}
 
 
 @pytest.fixture(scope="module")
@@ -33,16 +36,16 @@ def _options(section):
     return out
 
 
-def test_air_part_has_air_and_changes_only_the_air_keys(jbeam):
+def test_air_part_has_air_and_changes_only_the_air_keys(model, jbeam):
     air = _options(jbeam[jbeam_doc.TIRE_PART]["pressureWheels"])
     airless = _options(R10["pressureWheels"])
-    assert list(air)[:len(airless)] == list(airless)
-    assert {k for k in air if air.get(k) != airless.get(k)} == AIR_KEYS
+    assert [k for k in air if k not in FRICTION_KEYS][:len(airless)] == list(airless)
+    assert {k for k in air if air.get(k) != airless.get(k)} == AIR_KEYS | FRICTION_KEYS
     assert air["enableTireSideReinfBeams"] is True and airless["enableTireSideReinfBeams"] is False
     # dragCoef 0 turns the tire pressure groups off in the game.
     assert airless["dragCoef"] == 0 and 0 < air["dragCoef"] <= 0.1
     # The air part sets 9.75 psi, so the car holds the real car's 8.9 psi at rest. The .tir fit stays at 12 psi.
-    tir = T.read_tir(b.TIRE_DIR / "16x7p5_10_12psi.tir")
+    tir = T.read_tir(tire_file(model.car, "front"))
     assert air["pressurePSI"] == pytest.approx(9.75, abs=0.01)
     assert tir["IP"] / T.PA_PER_PSI == pytest.approx(12.0, abs=0.01)
     assert airless["pressurePSI"] == pytest.approx(12.0, abs=0.01)

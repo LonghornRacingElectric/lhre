@@ -719,6 +719,18 @@ TEST_F(VcuAppTest, UsbMonitorPrintsOnConnectAndStreamsAtOneHz) {
             std::string::npos);
 }
 
+TEST_F(VcuAppTest, UsbConsoleAnswersACommand) {
+  b_.usb.set_connected(true);
+  app_->Step();
+  b_.usb.TakeTx();
+  const std::string line = "/launch arm\r";
+  b_.usb.InjectRx(reinterpret_cast<const uint8_t*>(line.data()), line.size());
+  b_.Run(*app_, 6);
+  const auto tx = b_.usb.TakeTx();
+  const std::string answer(tx.begin(), tx.end());
+  EXPECT_NE(answer.find("launch request queued"), std::string::npos) << answer;
+}
+
 TEST_F(VcuAppTest, UsbStatusAlwaysResumesOnReconnect) {
   app_->Step();
   b_.usb.TakeTx();

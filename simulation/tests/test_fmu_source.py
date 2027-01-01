@@ -1,11 +1,13 @@
 import dataclasses
 import hashlib
 import json
+import math
 import re
 import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from bobsim.build.modelica_generator import plan_modelica_stack
 from tools import build_fmu
@@ -95,6 +97,27 @@ def test_orion_imu_reads_specific_force_at_its_mount_in_the_chassis_frame():
     for index, axis in enumerate('XYZ', start=1):
         assert f'imuAcceleration{axis} = imuSpecificForce[{index}];' in model
         assert f'imuAngularRate{axis} = chassis.bodyAngularVelocity[{index}];' in model
+
+
+def _rear_axle_state(position, yaw, velocity):
+    """Solve the wrapper's rear axle equations for a car at this place, heading and world velocity."""
+    model = ' '.join(model_text('FixtureVehicle', .5).split())
+    values = {'atan2': math.atan2, 'sin': math.sin, 'cos': math.cos,
+              'rearPosition': (None, *position), 'forwardAxis': (None, math.cos(yaw), math.sin(yaw), 0.),
+              'velocity': dict(zip(('rearX', 'rearY'), velocity, strict=True))}
+    for name in ('rearX', 'rearY', 'rearYaw', 'rearU', 'rearV'):
+        text = re.search(rf'; {name} = (.+?);', model)[1].replace('Modelica.Math.', '')
+        text = re.sub(r'der\((\w+)\)', r"velocity['\1']", text)
+        values[name] = eval(text, {'__builtins__': {}}, values)  # noqa: S307 the text is this repo's own
+    return tuple(values[name] for name in ('rearX', 'rearY', 'rearYaw', 'rearU', 'rearV'))
+
+
+@pytest.mark.parametrize('heading_deg', [0, 90, -135])
+def test_orion_reports_forward_and_left_speed_in_the_heading_of_the_car(heading_deg):
+    """A car that drives at 10 m/s and slides 2 m/s to its left, at any heading."""
+    yaw = math.radians(heading_deg)
+    velocity = (10*math.cos(yaw) - 2*math.sin(yaw), 10*math.sin(yaw) + 2*math.cos(yaw))
+    assert _rear_axle_state((3., 4., .2), yaw, velocity) == pytest.approx((3., 4., yaw, 10., 2.))
 
 
 def repository(path, content):
@@ -220,3 +243,7 @@ def export_fmu(stage, output, *, timeout_s, name, model):
     for key, name in (('record_sha256', 'record.mo'), ('model_sha256', 'model.mo'), ('fmu_sha256', 'OrionFMI.fmu')):
         assert manifest[key] == hashlib.sha256((output/name).read_bytes()).hexdigest()
     assert {key: manifest[key] for key in identity(plan)} == identity(plan)
+    tire = SIM/'bobsim/bobsim/vehicle/tires/16x7p5_10_12psi.tir'
+    assert manifest['tires'] == {tire.name: hashlib.sha256(tire.read_bytes()).hexdigest()}
+    front_bias = yaml.safe_load((SIM.parent/'vehicle/vehicle.yml').read_text())['brake']['front_bias']
+    assert f'frontBrakeBias = {front_bias:.17g})' in (output/'model.mo').read_text()

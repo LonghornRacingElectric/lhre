@@ -12,7 +12,7 @@ from tools import vehicle_checks as vc
 REPO = Path(__file__).resolve().parents[2]
 VEHICLE = yaml.safe_load((REPO / "vehicle" / "vehicle.yml").read_text(encoding="utf-8"))
 BUNDLE = yaml.safe_load((REPO / "vehicle" / "bundle.yml").read_text(encoding="utf-8"))
-TIRE = "vehicle/tires/16x7p5_10_12psi.tir"
+TIRE = "simulation/bobsim/bobsim/vehicle/tires/16x7p5_10_12psi.tir"
 BOBSIM_VEHICLE = yaml.safe_load((REPO / "simulation" / "bobsim" / "vehicle.yml").read_text(encoding="utf-8"))
 
 
@@ -44,6 +44,16 @@ def _rename(section, old, new, scale=1.0):
         for key in section:
             node = node[key]
         node[new] = node.pop(old) * scale
+
+    return change
+
+
+def _scale(path, factor):
+    def change(vehicle):
+        node = vehicle
+        for key in path[:-1]:
+            node = node[key]
+        node[path[-1]] *= factor
 
     return change
 
@@ -155,6 +165,25 @@ BAD = [
         "bobsim_rejects",
     ),
     ("driver mass in grams", _set(("driver_mass", "mass_kg"), 65770.912), "driver_mass.mass_kg", "unit_implausible"),
+    ("sprung mass in pounds", _scale(("sprung_mass", "mass_kg"), 2.2046), "(car with driver).mass_kg", "unit_implausible"),
+    (
+        "springs in N/mm",
+        _scale(("front", "actuation", "shock", "spring_table", "table", 1, 1), 1e-3),
+        "front.actuation.shock.spring_table.table",
+        "unit_implausible",
+    ),
+    (
+        "bar rate per degree",
+        _scale(("front", "actuation", "stabar", "rate_n_m_per_rad"), np.pi / 180),
+        "front.actuation.stabar.rate_n_m_per_rad",
+        "unit_implausible",
+    ),
+    (
+        "tire rate in N/mm",
+        _scale(("rear", "tire", "vertical_stiffness_n_per_m"), 1e-3),
+        "rear.tire.vertical_stiffness_n_per_m",
+        "unit_implausible",
+    ),
     (
         "rear axle ahead of front",
         _set(("rear", "suspension", "wheel_center_m"), [0.5, 0.606, 0.2]),

@@ -45,6 +45,7 @@
 # Optional  : gps_classifier lap_timer track_mapper kafka_test gg_plot car_status board_health events_faults
 # Apps      : viewer (pm2)  logsync (docker)  oauth2_proxy (docker)
 
+# no set -e: the menu must survive a failed command, so each step handles its own.
 set -uo pipefail
 
 # ----------------------------------------------------------------------------- config

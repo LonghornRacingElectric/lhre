@@ -42,7 +42,7 @@ import re
 import sys
 
 from lhr_gazebo.imported_tracks import COURSES
-from lhr_metrics.bag_time import on_sim_time
+from lhr_metrics.bag_time import clock_pause, MAX_CLOCK_PAUSE_S, on_sim_time
 from lhr_metrics.course import CourseEnvelope
 from lhr_metrics.reference import imported_reference, paired_centerline, world_geometry
 from lhr_metrics.reference_lap import reference_lap
@@ -98,7 +98,7 @@ FIELDS = (['id', 'kind', 'event', 'track_style', 'seed', 'outcome', 'lap_time_s'
            'stop_dist_m', 'stop_time_s', 'max_v_after_stop', 'stops_before_finish',
            'first_stop_s', 'truth_finish_s', 'mission_finish_s', 'finish_gap_m', 'finished',
            'finished_after_s', 'emergency', 'tripped', 'ebs', 'ebs_at_finish',
-           'early_exits', 'end', 'sim_s', 'wall_s', 'max_pose_lag_s', 'pose_lag_frames',
+           'early_exits', 'end', 'sim_s', 'wall_s', 'clock_pause_s', 'max_pose_lag_s', 'pose_lag_frames',
            'pose_lag_unmatched', 'pose_lag_source', 'stuck_tilt_episodes', 'stuck_tilt_max_deg',
            'stuck_tilt_source', 'cones_mapped', 'cones_colored', 'camera_source',
            'invalid_reason'] + CHECKS + ['passed'])
@@ -503,6 +503,7 @@ def score(run_dir, run_id):
     if os.path.isdir(bag):
         try:
             topics = read(bag)
+            row['clock_pause_s'] = clock_pause(topics)
             row.update(start_timing(topics))
             row.update(finish_and_stop(topics, event))
             if event == 'autocross' and 'truth_finish_s' in row:
@@ -511,7 +512,7 @@ def score(run_dir, run_id):
                 world = world_file(metrics, campaign)
                 if world:
                     row.update(after_finish(topics, row['truth_finish_s'], world))
-        except Exception as error:  # an unreadable bag fails the run, it never crashes the score
+        except Exception as error:  # noqa: BLE001 - an unreadable bag fails the run, it never crashes the score
             row['invalid_reason'] = f'bag: {error}'
     plant = launch_value(run_dir, 'plant', 'gazebo')
     row.update(pose_lag(topics.get(POSE_LAG_TOPIC), os.path.join(run_dir, 'launch.log'), plant))
@@ -522,6 +523,10 @@ def score(run_dir, run_id):
     row['early_exits'] = ';'.join(early_exits(os.path.join(run_dir, 'launch.log')))
     row.update(run_end(os.path.join(run_dir, 'end.txt')))
     return row
+
+
+def clock_stopped(row):
+    return (number(row.get('clock_pause_s')) or 0.0) >= MAX_CLOCK_PAUSE_S
 
 
 def after(row, what):
@@ -560,9 +565,10 @@ def judge(row, baselines):
         'cones': row.get('cones_hit') == '0' and row.get('cones_hit_after_finish', 0) == 0,
         'cte': cte is not None and cte <= MAX_CTE_M,
         'ekf': ekf is not None and ekf <= MAX_EKF_ERROR_M,
-        # A hung sim proves nothing, whatever its metrics say.
+        # A hung sim proves nothing, whatever its metrics say. A shorter pause of
+        # its clock hides the same delay in every time of the run.
         'health': (not row['early_exits'] and not row.get('emergency')
-                   and row.get('end') != 'hung'),
+                   and row.get('end') != 'hung' and not clock_stopped(row)),
         # Only the FMU plant renders sensors from another process's pose.
         'pose_lag': row.get('pose_lag_source', 'n/a') == 'n/a' or (
             lag is not None and lag <= MAX_POSE_LAG_S
@@ -614,8 +620,9 @@ def main(out):
                     'finished_after_s'):
             if isinstance(row.get(key), float):
                 row[key] = f'{row[key]:.2f}'
-        if isinstance(row.get('max_pose_lag_s'), float):
-            row['max_pose_lag_s'] = f'{row["max_pose_lag_s"]:.3f}'
+        for key in ('max_pose_lag_s', 'clock_pause_s'):
+            if isinstance(row.get(key), float):
+                row[key] = f'{row[key]:.3f}'
     with open(os.path.join(out, 'results.csv'), 'w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=FIELDS, extrasaction='ignore')
         writer.writeheader()
@@ -729,6 +736,7 @@ def main(out):
                 and f'cones hit after the finish: {r["cone_ids_after_finish"]}',
                 r.get('off_track_after_finish') == '' and 'no course to score the stop on',
                 r.get('end') == 'hung' and f'sim clock stopped at {r["sim_s"]} s',
+                clock_stopped(r) and f'sim clock paused for {r["clock_pause_s"]} s',
                 number(r.get('pose_lag_unmatched'))
                 and f'{r["pose_lag_unmatched"]} sensor frames matched no FMU pose',
                 r['brake'] == 'FAIL' and f'spring brake: {r["ebs"] or "never on"}',

@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 HOOK = Path(__file__).with_name("pre-push")
+INSTALL = Path(__file__).with_name("install.sh")
 OLD, NEW, ZERO = "a" * 40, "b" * 40, "0" * 40
 
 
@@ -101,6 +102,50 @@ class PrePushTest(unittest.TestCase):
     def test_new_main_on_an_empty_remote_passes(self):
         result = self.push(("refs/heads/main", NEW, "refs/heads/main", ZERO), ancestor=1)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class InstallTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR"))
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.hooks = self.tmp / "hooks"
+        git = self.tmp / "git"
+        git.write_text(
+            '#!/bin/sh\ncase "$*" in\n'
+            f'  "rev-parse --show-toplevel") echo "{self.tmp}" ;;\n'
+            f'  "rev-parse --git-path hooks") echo "{self.hooks}" ;;\n'
+            '  "config --local core.hooksPath tools/githooks") exit "$FAKE_WRITE" ;;\n'
+            "  *) exit 1 ;;\nesac\n"
+        )
+        git.chmod(0o755)
+
+    def install(self, write_code=0):
+        """The exit code, and whether the script says that it installed the hooks."""
+        done = subprocess.run(
+            [shutil.which("bash"), str(INSTALL)],
+            env={"PATH": f"{self.tmp}:/usr/bin:/bin", "FAKE_WRITE": str(write_code)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return done.returncode, "Git hooks installed" in done.stdout
+
+    def test_a_clone_with_no_hooks_folder_gets_the_hooks(self):
+        self.assertEqual(self.install(), (0, True))
+
+    def test_a_config_that_git_cannot_write_is_not_reported_as_installed(self):
+        self.assertEqual(self.install(write_code=4), (4, False))
+
+    def test_a_fresh_clone_has_only_sample_hooks_and_gets_the_hooks(self):
+        self.hooks.mkdir()
+        (self.hooks / "pre-commit.sample").write_text("")
+        self.assertEqual(self.install(), (0, True))
+
+    def test_a_hook_of_your_own_is_not_replaced(self):
+        self.hooks.mkdir()
+        (self.hooks / "pre-commit").write_text("")
+        self.assertEqual(self.install(), (0, False))
 
 
 if __name__ == "__main__":

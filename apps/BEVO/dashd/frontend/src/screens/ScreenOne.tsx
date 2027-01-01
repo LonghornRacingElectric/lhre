@@ -100,11 +100,14 @@ const ScreenOne: React.FC = () => {
     // RENDER HELPERS
     // -------------------------------------------------------------------------
 
-    const getDeltaColor = (val: number | null | undefined, inverse: boolean = false) => {
+    // Lower is better for both deltas: a faster lap, or less energy than the budget.
+    const getDeltaColor = (val: number | null | undefined) => {
         if (val === null || val === undefined || val === 0) return "var(--fg-muted)";
-        if (val < 0) return inverse ? "#FF3333" : "#00FF66";
-        return inverse ? "#00FF66" : "#FF3333";
+        return val < 0 ? "#00FF66" : "#FF3333";
     };
+
+    // Round once, then split, so that 12.97 reads "13.0" and not "12.0".
+    const [energyDeltaWhole, energyDeltaTenths] = Math.abs(energyDelta ?? 0).toFixed(1).split('.');
 
     // Format a nullable number, showing "--" when null
     const fmt = (val: number | null | undefined, decimals: number = 0): string => {
@@ -205,7 +208,7 @@ const ScreenOne: React.FC = () => {
                         {/* Zero marker (dead center) */}
                         <div style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: '2px', background: 'var(--bar-center)', transform: 'translateX(-50%)', zIndex: 2 }} />
                         {/* Fill */}
-                        <div style={{
+                        <div data-testid="rate-fill" style={{
                             position: 'absolute',
                             top: 0, bottom: 0,
                             left: lapDeltaRate !== null && lapDeltaRate < 0
@@ -255,7 +258,7 @@ const ScreenOne: React.FC = () => {
             }}>
                 {/* Fill bar — inset 4px on three sides, anchored to bottom.
                     Scale: 0–60 °C (cell temperature limit). */}
-                <div style={{
+                <div data-testid="temp-fill" style={{
                     position: 'absolute',
                     bottom: 4,
                     left: 4,
@@ -314,7 +317,7 @@ const ScreenOne: React.FC = () => {
                 justifyContent: 'space-between'
             }}>
                 {/* Fill bar — inset 4px on three sides, anchored to bottom */}
-                <div style={{
+                <div data-testid="soc-fill" style={{
                     position: 'absolute',
                     bottom: 4,
                     left: 4,
@@ -378,7 +381,7 @@ const ScreenOne: React.FC = () => {
                     <div style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: '2px', background: 'var(--bar-center)', transform: 'translateX(-50%)', zIndex: 2 }} />
                     {/* Fill — green left = under budget, red right = over budget */}
                     {pacing.budgetDeltaWh !== null && (
-                        <div style={{
+                        <div data-testid="energy-budget-fill" style={{
                             position: 'absolute',
                             top: 0, bottom: 0,
                             left: pacing.budgetDeltaWh < 0
@@ -535,7 +538,7 @@ const ScreenOne: React.FC = () => {
                         {/* Zero marker (where regen meets drive) */}
                         <div style={{ position: 'absolute', left: `${REGEN_PCT}%`, top: 0, bottom: 0, width: '2px', background: 'var(--bar-center)', transform: 'translateX(-50%)', zIndex: 2 }} />
                         {/* Fill */}
-                        <div style={{
+                        <div data-testid="power-fill" style={{
                             position: 'absolute',
                             top: 0, bottom: 0,
                             left: safePower < 0
@@ -769,7 +772,7 @@ const ScreenOne: React.FC = () => {
                                 fontSize: '3rem',
                                 fontWeight: 'bold',
                                 lineHeight: 1,
-                                color: getDeltaColor(energyDelta, true),
+                                color: getDeltaColor(energyDelta),
                                 width: '20px',
                                 textAlign: 'center'
                             }}>.</div>
@@ -783,12 +786,12 @@ const ScreenOne: React.FC = () => {
                                 fontSize: '3rem',
                                 fontWeight: 'bold',
                                 lineHeight: 1,
-                                color: getDeltaColor(energyDelta, true),
+                                color: getDeltaColor(energyDelta),
                                 marginRight: '10px',
                                 textAlign: 'right',
                                 whiteSpace: 'nowrap'
                             }}>
-                                {energyDelta > 0 ? "+" : energyDelta < 0 ? "-" : ""}{Math.floor(Math.abs(energyDelta))}
+                                {energyDelta > 0 ? "+" : energyDelta < 0 ? "-" : ""}{energyDeltaWhole}
                             </div>
 
                             {/* Fraction Part */}
@@ -800,12 +803,12 @@ const ScreenOne: React.FC = () => {
                                 fontSize: '3rem',
                                 fontWeight: 'bold',
                                 lineHeight: 1,
-                                color: getDeltaColor(energyDelta, true),
+                                color: getDeltaColor(energyDelta),
                                 marginLeft: '10px',
                                 textAlign: 'left',
                                 whiteSpace: 'nowrap'
                             }}>
-                                {Math.abs(energyDelta).toFixed(1).split('.')[1]} <span style={{fontSize: '1.5rem', marginLeft: '5px', verticalAlign: 'middle', color: 'var(--fg-muted)'}}>Wh</span>
+                                {energyDeltaTenths} <span style={{fontSize: '1.5rem', marginLeft: '5px', verticalAlign: 'middle', color: 'var(--fg-muted)'}}>Wh</span>
                             </div>
                         </div>
                     ) : (

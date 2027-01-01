@@ -1,6 +1,6 @@
 """DFU Util Toolchain for Flashing"""
 
-load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 
 filegroup(
     name = "dfu_flashing_script",
@@ -16,6 +16,31 @@ py_binary(
     visibility = ["//visibility:public"],
     deps = [
         "@lhre_pypi//bazel_runfiles",
+        "@lhre_pypi//pyserial",
+    ],
+)
+
+py_library(
+    name = "flash_lib",
+    srcs = ["flash.py"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "@lhre_pypi//bazel_runfiles",
+        "@lhre_pypi//pyserial",
+    ],
+)
+
+# The stand-in for dfu-util is a shell script, so this test does not run on Windows.
+py_test(
+    name = "flash_test",
+    size = "small",
+    srcs = ["flash_test.py"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":flash_lib",
         "@lhre_pypi//pyserial",
     ],
 )

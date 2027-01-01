@@ -11,6 +11,7 @@
 
 #include "app/vcu_app.hpp"
 #include "lhre_can_vcu.hpp"
+#include "longhorn/math.hpp"
 #include "safety/faults.hpp"
 #include "test/bench.hpp"
 
@@ -328,6 +329,45 @@ TEST_F(ControlLoopTest, TorqueCutClearsTheAccelerationLimiterTrim) {
   s = app_->snapshot();
   ASSERT_GT(s.torque.power_limited, 0.0f);
   EXPECT_FLOAT_EQ(s.torque.traction, s.torque.power_limited);
+}
+
+// The dash and the pit read energy and charge from these two frames. The
+// car plays a steady 100 A from 500 V, which is 50 kW, and then brakes at a
+// lower bus voltage.
+TEST_F(ControlLoopTest, EnergyOnTheBusIsBusVoltageTimesCurrentOverTime) {
+  b_.Energize();
+  b_.dc_bus_voltage = 500.0f;
+  b_.dc_bus_current = 100.0f;
+  b_.Run(*app_, 200);  // the first current frame has arrived
+  msg::EnergyEstimate before;
+  ASSERT_TRUE(b_.LastFrame(b_.car, &before));
+  b_.Run(*app_, 7200);  // 50 kW for 7.2 s is 100 Wh
+  msg::EnergyEstimate after;
+  ASSERT_TRUE(b_.LastFrame(b_.car, &after));
+  EXPECT_NEAR(after.net_energy() - before.net_energy(), 100.0f, 2.0f);
+  EXPECT_EQ(after.regen_energy_raw, 0u);
+
+  b_.dc_bus_voltage = 400.0f;
+  b_.dc_bus_current = -50.0f;  // regen: 20 kW back for 3.6 s is 20 Wh
+  b_.Run(*app_, 200);
+  ASSERT_TRUE(b_.LastFrame(b_.car, &before));
+  b_.Run(*app_, 3600);
+  ASSERT_TRUE(b_.LastFrame(b_.car, &after));
+  EXPECT_NEAR(before.net_energy() - after.net_energy(), 20.0f, 1.0f);
+  EXPECT_NEAR(after.regen_energy() - before.regen_energy(), 20.0f, 1.0f);
+}
+
+TEST_F(ControlLoopTest, ChargeOnTheBusFollowsTheLowestCellOfARestingPack) {
+  b_.Energize();
+  b_.Run(*app_, b_.params.battery.rest_time_ms + 20000);
+  msg::VcuState state;
+  ASSERT_TRUE(b_.LastFrame(b_.car, &state));
+  const vcu::BatteryParams& p = b_.params.battery;
+  const float at_lowest_cell = longhorn::Lookup1D(
+      p.soe_from_cell_voltage, vcu::kLookupPoints, p.soe_min_cell_v,
+      p.soe_max_cell_v, 3.9f);  // the bench's min_cell_voltage
+  ASSERT_GT(at_lowest_cell, 5.0f);
+  EXPECT_NEAR(state.state_of_charge_estimate(), at_lowest_cell, 1.0f);
 }
 
 class RegenArbitrationTest : public ControlLoopTest {

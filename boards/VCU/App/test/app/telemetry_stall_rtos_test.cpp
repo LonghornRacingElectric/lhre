@@ -10,7 +10,8 @@ namespace {
 TEST(TelemetryStallRtos, WatchdogIsNotFedOnceTheTelemetryTaskStalls) {
   static lhal::host::CanNetwork network;
   static lhal::host::Can critical(&network);
-  static vcu::test::StuckCan data;  // the telemetry task sends here
+  // The telemetry task sends here, and gets through some passes first.
+  static vcu::test::StuckCan data(20);
 
   const vcu::test::WatchdogFeeds feeds =
       vcu::test::RunTasksWith(&critical, &data);

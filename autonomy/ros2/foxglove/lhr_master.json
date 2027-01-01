@@ -354,7 +354,7 @@
     },
     "Indicator!drivemission": {
       "foxglovePanelTitle": "Mission",
-      "path": "/lhr/mission/status.data",
+      "path": "/foxglove_script/mission_state.state",
       "style": "background",
       "fontSize": 20,
       "rules": [
@@ -387,6 +387,12 @@
           "rawValue": "OFF",
           "color": "#555555",
           "label": "OFF"
+        },
+        {
+          "operator": "=",
+          "rawValue": "OLD",
+          "color": "#ff7f0e",
+          "label": "MISSION STATUS OLD"
         }
       ],
       "fallbackColor": "#3a3a44",
@@ -394,21 +400,27 @@
     },
     "Indicator!drivesafety": {
       "foxglovePanelTitle": "Safety",
-      "path": "/lhr/safety/status.level",
+      "path": "/foxglove_script/safety_state.state",
       "style": "background",
       "fontSize": 20,
       "rules": [
         {
           "operator": "=",
-          "rawValue": "0",
+          "rawValue": "OK",
           "color": "#2ca02c",
           "label": "SAFETY OK"
         },
         {
-          "operator": ">",
-          "rawValue": "0",
+          "operator": "=",
+          "rawValue": "TRIP",
           "color": "#d62728",
           "label": "SAFETY TRIP"
+        },
+        {
+          "operator": "=",
+          "rawValue": "OLD",
+          "color": "#ff7f0e",
+          "label": "SAFETY STATUS OLD"
         }
       ],
       "fallbackColor": "#3a3a44",
@@ -1466,7 +1478,7 @@
     },
     "Indicator!msmission": {
       "foxglovePanelTitle": "Mission",
-      "path": "/lhr/mission/status.data",
+      "path": "/foxglove_script/mission_state.state",
       "style": "background",
       "fontSize": 20,
       "rules": [
@@ -1499,6 +1511,12 @@
           "rawValue": "OFF",
           "color": "#555555",
           "label": "OFF"
+        },
+        {
+          "operator": "=",
+          "rawValue": "OLD",
+          "color": "#ff7f0e",
+          "label": "MISSION STATUS OLD"
         }
       ],
       "fallbackColor": "#3a3a44",
@@ -1506,21 +1524,27 @@
     },
     "Indicator!mssafety": {
       "foxglovePanelTitle": "Safety",
-      "path": "/lhr/safety/status.level",
+      "path": "/foxglove_script/safety_state.state",
       "style": "background",
       "fontSize": 20,
       "rules": [
         {
           "operator": "=",
-          "rawValue": "0",
+          "rawValue": "OK",
           "color": "#2ca02c",
           "label": "SAFETY OK"
         },
         {
-          "operator": ">",
-          "rawValue": "0",
+          "operator": "=",
+          "rawValue": "TRIP",
           "color": "#d62728",
           "label": "SAFETY TRIP"
+        },
+        {
+          "operator": "=",
+          "rawValue": "OLD",
+          "color": "#ff7f0e",
+          "label": "SAFETY STATUS OLD"
         }
       ],
       "fallbackColor": "#3a3a44",
@@ -2317,6 +2341,14 @@
     "lhr-pose-lag": {
       "name": "Sensor pose lag",
       "sourceCode": "import { Input } from \"./types\";\n\n// /lhr/sim/fmu_pose_lag is JSON text, one record per rendered sensor frame.\n// Each sensor's latest lag is carried forward so every series stays a line.\nexport const inputs = [\"/lhr/sim/fmu_pose_lag\"];\nexport const output = \"/foxglove_script/pose_lag\";\n\ntype PoseLag = {\n  lidar_lag_s: number;\n  left_lag_s: number;\n  right_lag_s: number;\n  late_samples: number;\n  unmatched: number;\n};\n\nconst latest: Record<string, number> = {};\nlet unmatched = 0;\nlet late = 0;\n\nexport default function script(event: Input<\"/lhr/sim/fmu_pose_lag\">): PoseLag | undefined {\n  let d: Record<string, unknown>;\n  try {\n    d = JSON.parse(event.message.data) as Record<string, unknown>;\n  } catch {\n    return undefined;\n  }\n  const topic = typeof d[\"topic\"] === \"string\" ? d[\"topic\"] : \"\";\n  if (typeof d[\"lag_sec\"] === \"number\") latest[topic] = d[\"lag_sec\"];\n  if (d[\"matched\"] === false) unmatched += 1;\n  if (typeof d[\"late_samples\"] === \"number\") late = d[\"late_samples\"];\n  const lag = (t: string): number => latest[t] ?? NaN;\n  return {\n    lidar_lag_s: lag(\"/lhr/lidar/gazebo_points\"),\n    left_lag_s: lag(\"/lhr/sensor/zed2i/left/image_rect\"),\n    right_lag_s: lag(\"/lhr/sensor/zed2i/right/image_rect\"),\n    late_samples: late,\n    unmatched,\n  };\n}\n"
+    },
+    "lhr-mission-state": {
+      "name": "Mission state or OLD",
+      "sourceCode": "import { Input } from \"./types\";\n\n// The Mission indicators read this topic. An indicator keeps its last value when\n// the messages stop, so it would show the state of a dead mission_manager. Foxglove\n// runs a script only when a message arrives. So the other topics are the clock:\n// they show how old the last message is.\nexport const inputs = [\"/lhr/mission/status\", \"/lhr/vehicle/odom\"];\nexport const output = \"/foxglove_script/mission_state\";\n\nconst WATCHED = \"/lhr/mission/status\";\n// mission_manager sends each 0.1 s.\nconst OLD_S = 1.0;\n\nconst received: Record<string, number> = {};\nlet state = \"\";\n\nexport default function script(\n  event: Input<\"/lhr/mission/status\"> | Input<\"/lhr/vehicle/odom\">,\n): { state: string } {\n  const now = event.receiveTime.sec + event.receiveTime.nsec / 1e9;\n  // After a seek back, forget the messages that came later than this one.\n  if (now < (received[event.topic] ?? now)) {\n    for (const topic of Object.keys(received)) {\n      if (received[topic]! > now) delete received[topic];\n    }\n  }\n  received[event.topic] = now;\n  if (event.topic === WATCHED) {\n    state = event.message.data;\n  }\n  const last = received[WATCHED];\n  // Foxglove can start the script again, for example when a topic appears. An empty\n  // state gives the \"no status\" label, and not the value that the panel had before.\n  if (last === undefined) return { state: \"\" };\n  const age = Math.max(...Object.values(received)) - last;\n  return { state: age > OLD_S ? \"OLD\" : state };\n}\n"
+    },
+    "lhr-safety-state": {
+      "name": "Safety state or OLD",
+      "sourceCode": "import { Input } from \"./types\";\n\n// The Safety indicators read this topic. An indicator keeps its last value when\n// the messages stop, so it would show the state of a dead safety_node. Foxglove\n// runs a script only when a message arrives. So the other topics are the clock:\n// they show how old the last message is.\nexport const inputs = [\"/lhr/safety/status\", \"/lhr/mission/status\", \"/lhr/vehicle/odom\"];\nexport const output = \"/foxglove_script/safety_state\";\n\nconst WATCHED = \"/lhr/safety/status\";\n// safety_node sends each 0.05 s.\nconst OLD_S = 1.0;\n\nconst received: Record<string, number> = {};\nlet state = \"\";\n\nexport default function script(\n  event: Input<\"/lhr/safety/status\"> | Input<\"/lhr/mission/status\"> | Input<\"/lhr/vehicle/odom\">,\n): { state: string } {\n  const now = event.receiveTime.sec + event.receiveTime.nsec / 1e9;\n  // After a seek back, forget the messages that came later than this one.\n  if (now < (received[event.topic] ?? now)) {\n    for (const topic of Object.keys(received)) {\n      if (received[topic]! > now) delete received[topic];\n    }\n  }\n  received[event.topic] = now;\n  if (event.topic === WATCHED) {\n    state = event.message.level === 0 ? \"OK\" : \"TRIP\";\n  }\n  const last = received[WATCHED];\n  // Foxglove can start the script again, for example when a topic appears. An empty\n  // state gives the \"no status\" label, and not the value that the panel had before.\n  if (last === undefined) return { state: \"\" };\n  const age = Math.max(...Object.values(received)) - last;\n  return { state: age > OLD_S ? \"OLD\" : state };\n}\n"
     }
   },
   "playbackConfig": {

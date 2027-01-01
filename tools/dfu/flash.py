@@ -2,6 +2,7 @@ import argparse
 import sys
 import os
 import re
+import subprocess
 import serial
 import serial.tools.list_ports
 import time
@@ -45,28 +46,15 @@ def find_first_path_for_device_regex(data_string, device_id="0483:df11"):
 
 
 def run_command(command, ignore_error=False):
-    """Runs a shell command and prints its output."""
-    print(f"{bcolors.BOLD}Running: {command}{bcolors.ENDC}")
-    # Use sys.stdout.write and flush for potentially better real-time output
-    process = os.popen(command)  # noqa: S605 pre-existing when the lint gate went on
-    while True:
-        # Read in chunks to avoid blocking on large output
-        output_chunk = process.read(4096)
-        if not output_chunk:
-            break
-        # Use sys.stdout directly; prompt_toolkit will handle patching if necessary
-        sys.stdout.write(output_chunk)
-        sys.stdout.flush()  # Ensure output is shown immediately
-    status = process.close()
-    if status:
-        exit_code = status >> 8  # Common way to get exit code from popen status
-        if exit_code != 0 and not ignore_error:
-            # Use stderr for error messages to keep stdout cleaner if redirected
-            sys.stderr.write(
-                f"{bcolors.FAIL}Command failed with exit code {exit_code}{bcolors.ENDC}\n"
-            )
-            sys.stderr.flush()
-            exit(exit_code)
+    """Runs a command. If it fails, exits with its exit code."""
+    print(f"{bcolors.BOLD}Running: {' '.join(command)}{bcolors.ENDC}", flush=True)
+    exit_code = subprocess.run(command, check=False).returncode
+    if exit_code and not ignore_error:
+        sys.stderr.write(
+            f"{bcolors.FAIL}Command failed with exit code {exit_code}. "
+            f"The board may hold no complete firmware.{bcolors.ENDC}\n"
+        )
+        sys.exit(exit_code)
 
 
 def main():
@@ -88,8 +76,6 @@ def main():
     print(f"Resolved DFU Util Path:  {dfu_util_exe_actual_path}")
     print(f"Resolved Firmware Path: {firmware_elf_actual_path}")
     print("-----------------------------------------------------------------")
-
-    firmware_elf_arg = firmware_elf_actual_path.replace("\\", "/")  # noqa: F841 pre-existing when the lint gate went on
 
     try:
         print(bcolors.OKCYAN + "--- Finding Device Serial Port ---" + bcolors.ENDC)
@@ -154,8 +140,10 @@ def main():
                 )
                 print("Proceeding to DFU update anyway.")
 
-        process = os.popen(f"{dfu_util_exe_actual_path} --list")  # noqa: S605 pre-existing when the lint gate went on
-        dfu_path = find_first_path_for_device_regex(process.read())
+        listing = subprocess.run(
+            [dfu_util_exe_actual_path, "--list"], stdout=subprocess.PIPE, text=True, check=False
+        )
+        dfu_path = find_first_path_for_device_regex(listing.stdout)
         if dfu_path is None:
             sys.stderr.write(
                 "No STM32 ROM DFU device (0483:df11) detected. "
@@ -165,15 +153,14 @@ def main():
             return 1
         # This firmware boots from bank 1.
         for bank_addr in ["0x08000000"]:
-            dfu_command = (
-                f'{dfu_util_exe_actual_path} -a 0 -p "{dfu_path}" '
-                f'--dfuse-address {bank_addr} -D "{firmware_elf_actual_path}"'
-            )
             print(f"{bcolors.OKBLUE}--- Flashing to {bank_addr} ---{bcolors.ENDC}")
-            run_command(dfu_command, ignore_error=False)
+            run_command([
+                dfu_util_exe_actual_path, "-a", "0", "-p", dfu_path,
+                "--dfuse-address", bank_addr, "-D", firmware_elf_actual_path,
+            ])
 
         run_command(
-            f'{dfu_util_exe_actual_path} -a 0 -p "{dfu_path}" -s :leave',
+            [dfu_util_exe_actual_path, "-a", "0", "-p", dfu_path, "-s", ":leave"],
             ignore_error=True,
         )
 

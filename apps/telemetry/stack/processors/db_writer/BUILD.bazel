@@ -1,4 +1,4 @@
-load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("@telemetry_stack_reqs//:requirements.bzl", "requirement")
 load("//apps/telemetry:compatibility.bzl", "NOT_WINDOWS")
 load("//apps/telemetry:container.bzl", "telemetry_service_image")
@@ -24,6 +24,15 @@ py_binary(
         requirement("python-dotenv"),
         requirement("SQLAlchemy"),
     ],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+py_test(
+    name = "db_writer_test",
+    size = "small",
+    srcs = ["db_writer_test.py"],
+    imports = ["../../.."],
+    deps = [":db_writer_binary", requirement("protobuf"), requirement("SQLAlchemy")],
     target_compatible_with = NOT_WINDOWS,
 )
 

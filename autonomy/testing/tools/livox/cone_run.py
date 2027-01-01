@@ -40,7 +40,7 @@ def record(name, secs):
             with np.load(npz) as d:
                 d["imu_t"]
             break
-        except Exception:
+        except Exception:  # noqa: BLE001 - a half-written file: try again until the deadline
             time.sleep(0.5)
     return int(re.search(r"lost (\d+) packets", line).group(1))
 

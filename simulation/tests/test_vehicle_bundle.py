@@ -12,7 +12,8 @@ from tools import bundle as vb
 SIM = Path(__file__).resolve().parents[1]
 REPO = SIM.parent
 TIRE = "16x7p5_10_12psi"
-MEMBERS = ("vehicle/vehicle.yml", "vehicle/bundle.yml", f"vehicle/tires/{TIRE}.tir")
+TIRE_PATH = f"simulation/bobsim/bobsim/vehicle/tires/{TIRE}.tir"
+MEMBERS = ("vehicle/vehicle.yml", "vehicle/bundle.yml", TIRE_PATH)
 CANDIDATE_LINE = "candidate: software checks passed. Not hardware approval."
 HEX64 = "0" * 64
 
@@ -20,8 +21,8 @@ HEX64 = "0" * 64
 @pytest.fixture
 def root(tmp_path):
     root = tmp_path / "repo"
-    (root / "vehicle" / "tires").mkdir(parents=True)
     for rel in MEMBERS:
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO / rel, root / rel)
     return root
 
@@ -120,18 +121,18 @@ def test_a_crlf_copy_fails_with_a_hint(root):
 
 
 def test_tire_hash_must_match_the_bytes(root):
-    tire = root / "vehicle" / "tires" / f"{TIRE}.tir"
+    tire = root / TIRE_PATH
     tire.write_bytes(tire.read_bytes() + b"!\n")
     assert ("members.tires[0].sha256", "sha256_mismatch") in _codes(_check(root))
 
 
 def test_missing_member_file_fails(root):
-    (root / "vehicle" / "tires" / f"{TIRE}.tir").unlink()
+    (root / TIRE_PATH).unlink()
     assert ("members.tires[0].sha256", "missing_file") in _codes(_check(root))
 
 
 def test_the_tire_that_the_vehicle_loads_must_be_the_bundle_tire(root):
-    tire = root / "vehicle" / "tires" / f"{TIRE}.tir"
+    tire = root / TIRE_PATH
     tire.write_bytes(tire.read_bytes() + b"!\n")
     bundle = _edit(root, lambda data: data["members"]["tires"][0].update(sha256=_sha(tire)))
     codes = _codes(_check(root, bundle))
@@ -154,7 +155,11 @@ def test_a_tire_cannot_list_an_axle_that_uses_another_tire(root):
 
 
 def test_released_needs_the_approval_record(root):
-    bundle = _edit(root, lambda data: data.update(status="released"))
+    def release_with_an_unknown_license(data):
+        data["status"] = "released"
+        data["members"]["tires"][0]["license"] = _leaf(None, "unavailable", "no record")
+
+    bundle = _edit(root, release_with_an_unknown_license)
     codes = _codes(_check(root, bundle))
     for path in ("release.approved_by", "release.decision_ref", "release.date"):
         assert (path, "release_blocked") in codes
@@ -406,12 +411,12 @@ def test_a_candidate_copy_needs_its_own_bundle_id(root, monkeypatch, capsys):
 )
 def test_a_tire_is_restricted_unless_declared_public(root, license, restricted):
     bundle = _edit(root, lambda data: data["members"]["tires"][0].update(license=license))
-    assert (f"vehicle/tires/{TIRE}.tir" in bundle.restricted_files()) is restricted
+    assert (TIRE_PATH in bundle.restricted_files()) is restricted
 
 
-def test_the_committed_tire_is_restricted(capsys):
+def test_the_committed_tire_is_public(capsys):
     assert vb.main(["restricted"]) == 0
-    assert f"vehicle/tires/{TIRE}.tir" in capsys.readouterr().out.splitlines()
+    assert TIRE_PATH not in capsys.readouterr().out.splitlines()
 
 
 def test_dependency_keys_follow_values_not_notes(root):

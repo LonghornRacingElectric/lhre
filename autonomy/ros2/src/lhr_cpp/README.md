@@ -131,6 +131,27 @@ Add the member to each new shell, and this test
 EXPECT_EQ(lhr_cpp::changeable_parameters(shell), std::vector<std::string>{});
 ```
 
+## Test a Python node through its topics
+
+`lhr_cpp.topic_test` runs a Python node beside a peer that only knows the
+topics. A test that calls a callback and puts a fake in place of a publisher
+still passes when a topic name, a message type or a QoS is wrong. This one
+does not:
+
+```python
+from lhr_cpp.topic_test import running
+
+with running(SimKinematic, {'update_hz': 100.0}) as graph:
+    odom = graph.listen(Odometry, '/lhr/vehicle/odom')
+    graph.publish(AckermannDriveStamped, '/lhr/vehicle/cmd', command)
+    graph.wait_for(lambda: odom)
+```
+
+`listen` and `publish` fail when the node has no matching topic. Add
+`<test_depend>lhr_cpp</test_depend>` to the package. The
+[kinematic simulator's test](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_sim_kinematic/test/test_topics.py)
+is a full example.
+
 ## Lint
 
 Autonomy C++ has one style and one set of static checks

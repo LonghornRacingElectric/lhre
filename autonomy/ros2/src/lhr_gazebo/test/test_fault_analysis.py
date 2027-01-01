@@ -355,6 +355,44 @@ def test_each_committed_kind_of_course_can_be_scored(track, on, off):
         assert analyze.stop_on_course(truth, 0., course)['off_course'] == off_course
 
 
+def _clock(pause):
+    """Return a /clock from 0 s to 8 s that stops at the fault, at 5 s, for pause seconds."""
+    return [(t, NS(clock=NS(sec=int(t), nanosec=round(t % 1. * 1e9))))
+            for t in (i / 100 for i in range(801)) if not 5. < t < 5. + pause]
+
+
+@pytest.mark.parametrize(('pause', 'ran'), [(.17, True), (.99, True), (1., False), (2., False)])
+def test_a_run_fails_when_the_clock_of_the_simulation_stops(pause, ran):
+    """Every latency is in sim time, so no other field shows the pause (#715)."""
+    data = _lidar_drop()
+    expected = {**analyze.score(data, 'lidar_drop', 20., course=_straight()),
+                'clock_pause_s': f'{pause:.3f}', 'clock_ran': str(ran)}
+    data['/clock'] = _clock(pause)
+    row = analyze.score(data, 'lidar_drop', 20., course=_straight())
+    assert row == expected
+    row.update(at_speed='True', v_max='5')
+    assert analyze.passed(row) is ran
+
+
+@pytest.mark.parametrize('ran', ['True', 'False'])
+def test_a_clean_lap_needs_a_clock_that_runs(ran):
+    row = {'case': 'clean', 'result': 'clean', 'clock_ran': ran}
+    assert analyze.passed(row) is (ran == 'True')
+
+
+def test_summary_names_the_runs_whose_clock_stopped(tmp_path, monkeypatch, capsys):
+    common = {'case': 'imu_drop', 'v_max': '5', 'result': 'caught'}
+    rows = [{**common, 'id': 'imu_drop_v5_r1', 'clock_pause_s': '0.090', 'clock_ran': 'True'},
+            {**common, 'id': 'imu_drop_v5_r2', 'clock_pause_s': '2.004', 'clock_ran': 'False'},
+            {'id': 'clean_s1', 'case': 'clean', 'v_max': '5', 'result': 'clean',
+             'clock_pause_s': '1.020', 'clock_ran': 'False'}]
+    _, out = _summary(tmp_path, monkeypatch, capsys, rows)
+    assert out.split('clock stopped for 1 s or more, so these runs fail: ')[1].splitlines()[0] == (
+        'imu_drop_v5_r2 (2.004 s), clean_s1 (1.020 s)')
+    _, out = _summary(tmp_path, monkeypatch, capsys, rows[:1])
+    assert 'clock stopped' not in out
+
+
 DRIVING, EMERGENCY, FINISHED = (NS(data=s) for s in ('DRIVING', 'EMERGENCY', 'FINISHED'))
 
 

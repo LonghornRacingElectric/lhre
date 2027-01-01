@@ -43,6 +43,11 @@ const CAN_STALE_TIMEOUT: Duration = Duration::from_secs(3);
 /// of phantom Wh into the lap total.
 const MAX_ENERGY_DT_S: f64 = 0.5;
 
+/// How far (m) the car must go from its last crossing before the next GPS lap
+/// counts. In the logs from 17 and 18 October 2026, the fixes of a parked car
+/// were at most about 13 m from its middle position. A skidpad circle goes 18 m away.
+const GPS_LAP_REARM_M: f64 = 15.0;
+
 /// How often dashd publishes its driver-facing state to `lhre/dash/state` for
 /// the trackside mirror / link-health panel.
 const STATE_PUBLISH_HZ: u64 = 2;
@@ -373,8 +378,7 @@ impl MqttState {
     /// stale; targetPower is the exception — it's held last-known (with a
     /// staleness flag) so a dropout doesn't strip the driver's pacing
     /// reference. lap_trigger is filled in by the WS sender from lap_count.
-    fn to_mqtt_data(&self) -> MqttData {
-        let now = Instant::now();
+    fn to_mqtt_data(&self, now: Instant) -> MqttData {
         let target_power_age = now.duration_since(self.last_target_power);
         MqttData {
             lap_delta: self
@@ -426,6 +430,9 @@ struct DashState {
     sf_gate: Option<[f64; 4]>,
     /// Previous GPS fix (lat, lon), for segment-crossing detection.
     last_gps: Option<(f64, f64)>,
+    /// Where the car crossed the line for its last GPS lap. None once the car
+    /// has been GPS_LAP_REARM_M away, which lets the next crossing count.
+    lap_crossing: Option<(f64, f64)>,
     /// Monotonic lap count — bumped by a GPS crossing or a trackside lapTrigger.
     /// Emitted to the frontend as mqtt.lapTrigger.
     lap_count: u64,
@@ -471,6 +478,256 @@ struct DashState {
 }
 
 impl DashState {
+    fn new(now: Instant) -> Self {
+        Self {
+            can: CanData::default(),
+            boot: now,
+            disk_free_mb: None,
+            disk_total_mb: None,
+            // Start stale so the dash shows "--" until cand actually connects.
+            last_can_update: now - CAN_STALE_TIMEOUT,
+            last_qualified_soc: None,
+            mqtt: MqttState::new(),
+            sf_gate: None,
+            last_gps: None,
+            lap_crossing: None,
+            lap_count: 0,
+            last_offcar_trigger: None,
+            lap_energy_wh: 0.0,
+            lap_budget_wh: 0.0,
+            lap_budget_target_wh: None,
+            lap_start: now,
+            last_energy_update: None,
+            last_lap: None,
+            layout: None,
+            park_layout: None,
+            driving_layout: None,
+            messages: None,
+            active_message: None,
+            message_expiry: None,
+            screen_override: None,
+            last_prndl: None,
+        }
+    }
+
+    /// Take one snapshot from cand: the car values, the lap energy and the lap count.
+    fn on_sensor_data(&mut self, data: &ArtemisSensorData, now: Instant) {
+        // GPS comes in dynamics.gps as [lat, lon] (cand NMEA).
+        let gps = data
+            .dynamics
+            .as_ref()
+            .filter(|d| d.gps.len() >= 2)
+            .map(|d| (d.gps[0] as f64, d.gps[1] as f64))
+            // (0,0) is the no-fix sentinel — ignore it.
+            .filter(|&(lat, lon)| lat != 0.0 || lon != 0.0);
+
+        let can_data = extract_can_data(data, &mut self.last_qualified_soc);
+        let power = can_data.power;
+        let new_prndl = can_data.prndl;
+        self.can = can_data;
+        self.last_can_update = now;
+
+        // A real gear change clears any trackside screen
+        // override — the override is a debug convenience, and
+        // the driver moving the shifter must always win so we
+        // can't strand them on the wrong screen at speed.
+        if let (Some(prev), Some(cur)) = (self.last_prndl, new_prndl) {
+            if prev != cur && self.screen_override.is_some() {
+                println!("[DASHD] clearing screen override (PRNDL {} -> {})", prev, cur);
+                self.screen_override = None;
+            }
+        }
+        self.last_prndl = new_prndl;
+
+        // Integrate energy for this lap: Wh += kW * dt(s) / 3.6.
+        // Regen (negative power) credits back. Budget tracks
+        // targetPower over the same steps so the comparison is
+        // apples-to-apples. Clamp dt so a stall can't dump a
+        // phantom slug of energy.
+        if let Some(prev) = self.last_energy_update {
+            let dt = now.duration_since(prev).as_secs_f64().min(MAX_ENERGY_DT_S);
+            if dt > 0.0 {
+                if let Some(p) = power {
+                    self.lap_energy_wh += (p as f64) * dt / 3.6;
+                    if let Some(tp) = self.mqtt.target_power {
+                        self.lap_budget_wh += (tp as f64) * dt / 3.6;
+                    }
+                }
+            }
+        }
+        self.last_energy_update = Some(now);
+
+        // On-car lap detection: close the lap when the path
+        // between consecutive fixes crosses the gate. The fixes of a car that
+        // stands on the line wander across it, so a crossing counts only after
+        // the car has left the line.
+        if let Some(cur) = gps {
+            if self.lap_crossing.is_some_and(|p| distance_m(p, cur) >= GPS_LAP_REARM_M) {
+                self.lap_crossing = None;
+            }
+            if let (Some(gate), Some(prev)) = (self.sf_gate, self.last_gps) {
+                if segments_cross(prev, cur, gate) {
+                    if self.lap_crossing.is_none() {
+                        self.complete_lap(now, None);
+                        self.lap_crossing = Some(cur);
+                        println!("[DASHD] GPS lap crossing -> lap {}", self.lap_count);
+                    } else {
+                        // Still at the line: the lap starts when the car leaves,
+                        // so a wait there is not in its time or energy.
+                        self.start_lap(now);
+                    }
+                }
+            }
+            self.last_gps = Some(cur);
+        }
+    }
+
+    /// Build the frame the browser gets.
+    fn dash_message(&self, seq: u64, now: Instant) -> DashMessage {
+        let can = if now.duration_since(self.last_can_update) > CAN_STALE_TIMEOUT {
+            CanData::default()
+        } else {
+            self.can.clone()
+        };
+        let mut mqtt = self.mqtt.to_mqtt_data(now);
+        // lap_trigger is the local monotonic lap count
+        // (GPS- or trackside-driven). Always fresh.
+        mqtt.lap_trigger = Some(self.lap_count as f32);
+        let pacing = self.pacing(now);
+        let layout = self.layout.clone();
+        let park_layout = self.park_layout.clone();
+        let driving_layout = self.driving_layout.clone();
+        // Expire a timed message before forwarding it.
+        let message = match self.message_expiry {
+            Some(exp) if now >= exp => None,
+            _ => self.active_message.clone(),
+        };
+        let screen_override = self.screen_override.clone();
+        DashMessage { seq, can, mqtt, pacing, layout, park_layout, driving_layout, message, screen_override }
+    }
+
+    /// Show or clear a driver message: `{ clear?, durationS?, msg }`. 0 s stays until cleared.
+    fn on_driver_message(&mut self, v: &serde_json::Value, now: Instant) {
+        if v.get("clear").and_then(|c| c.as_bool()).unwrap_or(false) {
+            self.active_message = None;
+            self.message_expiry = None;
+        } else {
+            let dur = v.get("durationS").and_then(|d| d.as_f64()).unwrap_or(0.0);
+            self.active_message = v.get("msg").cloned();
+            // A time too long for the clock stays until cleared, like 0 s. A panic
+            // here poisons the state lock and stops the whole dash.
+            self.message_expiry = Duration::try_from_secs_f64(dur)
+                .ok()
+                .filter(|d| !d.is_zero())
+                .and_then(|d| now.checked_add(d));
+        }
+    }
+
+    /// Take one numeric trackside value. Returns the text to send on `ack/<field>`.
+    fn on_trackside_number(&mut self, field: &str, val: f32, now: Instant) -> Option<String> {
+        let mut ack = None;
+        match field {
+            "lapDelta" => {
+                self.mqtt.lap_delta = Some(val);
+                self.mqtt.last_lap_delta = now;
+            }
+            "energyDelta" => {
+                self.mqtt.energy_delta = Some(val);
+                self.mqtt.last_energy_delta = now;
+            }
+            "energyDeltaStatic" => {
+                self.mqtt.energy_delta_static = Some(val);
+                self.mqtt.last_energy_delta_static = now;
+            }
+            "lapsRemaining" => {
+                self.mqtt.laps_remaining = Some(val);
+                self.mqtt.last_laps_remaining = now;
+            }
+            "lapCardMs" => {
+                // How long the full-screen lap card stays up (ms).
+                // Retained config — held last-known, no staleness.
+                self.mqtt.lap_card_ms = Some(val);
+            }
+            "lapBudgetWh" => {
+                // Live per-lap energy budget pushed by trackside; held
+                // and surfaced on the lap card as the BUDGET readout.
+                self.lap_budget_target_wh = Some(val);
+            }
+            "targetPower" => {
+                self.mqtt.target_power = Some(val);
+                self.mqtt.last_target_power = now;
+                // Echo back so trackside knows the car heard the budget.
+                ack = Some(val.to_string());
+            }
+            "lapTrigger" => {
+                // Trackside is the AUTHORITATIVE lap count. The
+                // website publishes its `liveState.laps.length`
+                // (the absolute number of completed laps from its
+                // own counter); we adopt it directly into
+                // `lap_count` so the dash and the website always
+                // display the same number.
+                //
+                // Treatment:
+                //   - +1 increment (normal lap)  -> complete_lap,
+                //     fire the dash card. This MUST cover lap 1
+                //     too (the prior 'first publish = silent
+                //     baseline' branch swallowed every session's
+                //     first card). lapReset already drops
+                //     lap_count to 0, so 1 > 0 fires correctly.
+                //   - multi-lap jump  -> adopt silently. The
+                //     trackside drain re-publishes the website's
+                //     authoritative count after a dashd reboot,
+                //     and we don't want a card with bogus
+                //     time/energy for laps that never ran here.
+                //   - same or backwards -> ignore (republish of a
+                //     value we already processed).
+                let new_count = val.round().max(0.0) as u64;
+                self.last_offcar_trigger = Some(val);
+                if new_count > self.lap_count + 1 {
+                    self.lap_count = new_count;
+                    println!("[DASHD] Trackside lapTrigger {} adopted with no card", val);
+                } else if new_count > self.lap_count {
+                    self.complete_lap(now, Some(new_count));
+                    let lap = self.lap_count;
+                    println!("[DASHD] Trackside lapTrigger {} -> lap {}", val, lap);
+                    ack = Some(lap.to_string());
+                }
+            }
+            "lapCount" => {
+                // Absolute lap-count correction from trackside (its
+                // SELECTED completed-lap count). Adopt in EITHER
+                // direction with NO card and no integrator reset —
+                // this is how the dash count follows a DESELECT on
+                // the live list (lapTrigger above is forward-only and
+                // would ignore a backward value).
+                let new_count = val.round().max(0.0) as u64;
+                self.lap_count = new_count;
+                self.last_offcar_trigger = Some(val);
+                ack = Some(new_count.to_string());
+                println!("[DASHD] Trackside lapCount -> lap_count {}", new_count);
+            }
+            "lapReset" => {
+                // Trackside started a new session: drop both the
+                // baseline and the running lap_count. The next
+                // lapTrigger publish (typically 1) becomes the new
+                // baseline at lap 1, not "ignored because
+                // 1 < stale_count". Without this a fresh website
+                // session would have its first ~N clicks silently
+                // dropped while dashd was still pinned at the prior
+                // session's high water mark.
+                self.last_offcar_trigger = None;
+                self.lap_count = 0;
+                self.lap_energy_wh = 0.0;
+                self.lap_budget_wh = 0.0;
+                self.lap_start = now;
+                self.last_lap = None;
+                println!("[DASHD] Trackside lapReset -> counters cleared");
+            }
+            _ => {} // ignore unknown subtopics
+        }
+        ack
+    }
+
     /// Close the in-progress lap: snapshot its time + energy for the card,
     /// set the counter, and reset the per-lap integrators. Called from both
     /// lap sources (on-car GPS crossing, trackside lapTrigger) so the energy
@@ -488,6 +745,11 @@ impl DashState {
             self.lap_energy_wh as f32,
         ));
         self.lap_count = next_count;
+        self.start_lap(now);
+    }
+
+    /// Start the time and the energy of the running lap at zero.
+    fn start_lap(&mut self, now: Instant) {
         self.lap_energy_wh = 0.0;
         self.lap_budget_wh = 0.0;
         self.lap_start = now;
@@ -548,6 +810,15 @@ fn segments_cross(prev: (f64, f64), cur: (f64, f64), gate: [f64; 4]) -> bool {
     let d4 = orient(a, b, d); // gate-2   vs car path
     ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0))
         && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0))
+}
+
+/// Distance in metres between two (lat, lon) fixes on a flat earth, which is
+/// exact enough at the size of a track.
+fn distance_m(a: (f64, f64), b: (f64, f64)) -> f64 {
+    const M_PER_DEG: f64 = 111_195.0;
+    let north = (b.0 - a.0) * M_PER_DEG;
+    let east = (b.1 - a.1) * M_PER_DEG * a.0.to_radians().cos();
+    north.hypot(east)
 }
 
 fn sfgate_path() -> String {
@@ -883,66 +1154,7 @@ fn ipc_reader_loop(state: Arc<Mutex<DashState>>) {
                     }
 
                     match ArtemisSensorData::decode(&msg_buf[..]) {
-                        Ok(data) => {
-                            // GPS comes in dynamics.gps as [lat, lon] (cand NMEA).
-                            let gps = data
-                                .dynamics
-                                .as_ref()
-                                .filter(|d| d.gps.len() >= 2)
-                                .map(|d| (d.gps[0] as f64, d.gps[1] as f64))
-                                // (0,0) is the no-fix sentinel — ignore it.
-                                .filter(|&(lat, lon)| lat != 0.0 || lon != 0.0);
-
-                            let now = Instant::now();
-                            let mut locked = state.lock().unwrap();
-                            let can_data = extract_can_data(&data, &mut locked.last_qualified_soc);
-                            let power = can_data.power;
-                            let new_prndl = can_data.prndl;
-                            locked.can = can_data;
-                            locked.last_can_update = now;
-
-                            // A real gear change clears any trackside screen
-                            // override — the override is a debug convenience, and
-                            // the driver moving the shifter must always win so we
-                            // can't strand them on the wrong screen at speed.
-                            if let (Some(prev), Some(cur)) = (locked.last_prndl, new_prndl) {
-                                if prev != cur && locked.screen_override.is_some() {
-                                    println!("[DASHD] clearing screen override (PRNDL {} -> {})", prev, cur);
-                                    locked.screen_override = None;
-                                }
-                            }
-                            locked.last_prndl = new_prndl;
-
-                            // Integrate energy for this lap: Wh += kW * dt(s) / 3.6.
-                            // Regen (negative power) credits back. Budget tracks
-                            // targetPower over the same steps so the comparison is
-                            // apples-to-apples. Clamp dt so a stall can't dump a
-                            // phantom slug of energy.
-                            if let Some(prev) = locked.last_energy_update {
-                                let dt = now.duration_since(prev).as_secs_f64().min(MAX_ENERGY_DT_S);
-                                if dt > 0.0 {
-                                    if let Some(p) = power {
-                                        locked.lap_energy_wh += (p as f64) * dt / 3.6;
-                                        if let Some(tp) = locked.mqtt.target_power {
-                                            locked.lap_budget_wh += (tp as f64) * dt / 3.6;
-                                        }
-                                    }
-                                }
-                            }
-                            locked.last_energy_update = Some(now);
-
-                            // On-car lap detection: close the lap when the path
-                            // between consecutive fixes crosses the gate.
-                            if let Some(cur) = gps {
-                                if let (Some(gate), Some(prev)) = (locked.sf_gate, locked.last_gps) {
-                                    if segments_cross(prev, cur, gate) {
-                                        locked.complete_lap(now, None);
-                                        println!("[DASHD] GPS lap crossing -> lap {}", locked.lap_count);
-                                    }
-                                }
-                                locked.last_gps = Some(cur);
-                            }
-                        }
+                        Ok(data) => state.lock().unwrap().on_sensor_data(&data, Instant::now()),
                         Err(e) => eprintln!("[DASHD] Protobuf decode error: {}", e),
                     }
                 }
@@ -982,29 +1194,7 @@ fn ws_server_loop(state: Arc<Mutex<DashState>>) {
                             let tick_start = Instant::now();
                             seq += 1;
 
-                            let message = {
-                                let locked = state.lock().unwrap();
-                                let can = if locked.last_can_update.elapsed() > CAN_STALE_TIMEOUT {
-                                    CanData::default()
-                                } else {
-                                    locked.can.clone()
-                                };
-                                let mut mqtt = locked.mqtt.to_mqtt_data();
-                                // lap_trigger is the local monotonic lap count
-                                // (GPS- or trackside-driven). Always fresh.
-                                mqtt.lap_trigger = Some(locked.lap_count as f32);
-                                let pacing = locked.pacing(Instant::now());
-                                let layout = locked.layout.clone();
-                                let park_layout = locked.park_layout.clone();
-                                let driving_layout = locked.driving_layout.clone();
-                                // Expire a timed message before forwarding it.
-                                let message = match locked.message_expiry {
-                                    Some(exp) if Instant::now() >= exp => None,
-                                    _ => locked.active_message.clone(),
-                                };
-                                let screen_override = locked.screen_override.clone();
-                                DashMessage { seq, can, mqtt, pacing, layout, park_layout, driving_layout, message, screen_override }
-                            };
+                            let message = state.lock().unwrap().dash_message(seq, Instant::now());
 
                             let json = match serde_json::to_string(&message) {
                                 Ok(j) => j,
@@ -1056,7 +1246,7 @@ fn send_can_mode_command(event_mode: u8) -> std::io::Result<()> {
     req[0..4].copy_from_slice(&VCU_MODE_COMMAND_ID.to_le_bytes());
     req[4] = 8; // DLC
     req[5] = event_mode; // data[0]; data[1..8] reserved
-    let mut stream = UnixStream::connect(CAND_TX_SOCKET_PATH)?;
+    let mut stream = UnixStream::connect(env_or_default("DASHD_CAND_TX_SOCKET", CAND_TX_SOCKET_PATH))?;
     stream.write_all(&req)?;
     stream.flush()?;
     Ok(())
@@ -1236,17 +1426,7 @@ fn mqtt_subscriber_loop(state: Arc<Mutex<DashState>>) {
                     if field == "message" {
                         match serde_json::from_str::<serde_json::Value>(payload_str) {
                             Ok(v) => {
-                                let mut locked = state.lock().unwrap();
-                                if v.get("clear").and_then(|c| c.as_bool()).unwrap_or(false) {
-                                    locked.active_message = None;
-                                    locked.message_expiry = None;
-                                } else {
-                                    let dur = v.get("durationS").and_then(|d| d.as_f64()).unwrap_or(0.0);
-                                    locked.active_message = v.get("msg").cloned();
-                                    locked.message_expiry = if dur > 0.0 {
-                                        Some(Instant::now() + Duration::from_secs_f64(dur))
-                                    } else { None };
-                                }
+                                state.lock().unwrap().on_driver_message(&v, Instant::now());
                             }
                             Err(e) => eprintln!("[DASHD] MQTT bad message payload: {}", e),
                         }
@@ -1317,121 +1497,15 @@ fn mqtt_subscriber_loop(state: Arc<Mutex<DashState>>) {
                         }
                     };
 
-                    let now = Instant::now();
-                    let mut locked = state.lock().unwrap();
-                    match field {
-                        "lapDelta" => {
-                            locked.mqtt.lap_delta = Some(val);
-                            locked.mqtt.last_lap_delta = now;
-                        }
-                        "energyDelta" => {
-                            locked.mqtt.energy_delta = Some(val);
-                            locked.mqtt.last_energy_delta = now;
-                        }
-                        "energyDeltaStatic" => {
-                            locked.mqtt.energy_delta_static = Some(val);
-                            locked.mqtt.last_energy_delta_static = now;
-                        }
-                        "lapsRemaining" => {
-                            locked.mqtt.laps_remaining = Some(val);
-                            locked.mqtt.last_laps_remaining = now;
-                        }
-                        "lapCardMs" => {
-                            // How long the full-screen lap card stays up (ms).
-                            // Retained config — held last-known, no staleness.
-                            locked.mqtt.lap_card_ms = Some(val);
-                        }
-                        "lapBudgetWh" => {
-                            // Live per-lap energy budget pushed by trackside; held
-                            // and surfaced on the lap card as the BUDGET readout.
-                            locked.lap_budget_target_wh = Some(val);
-                        }
-                        "targetPower" => {
-                            locked.mqtt.target_power = Some(val);
-                            locked.mqtt.last_target_power = now;
-                            // Echo back so trackside knows the car heard the budget.
-                            let _ = client.publish(
-                                format!("{}ack/targetPower", MQTT_TOPIC_PREFIX),
-                                QoS::AtMostOnce,
-                                true,
-                                val.to_string(),
-                            );
-                        }
-                        "lapTrigger" => {
-                            // Trackside is the AUTHORITATIVE lap count. The
-                            // website publishes its `liveState.laps.length`
-                            // (the absolute number of completed laps from its
-                            // own counter); we adopt it directly into
-                            // `lap_count` so the dash and the website always
-                            // display the same number.
-                            //
-                            // Treatment:
-                            //   - +1 increment (normal lap)  -> complete_lap,
-                            //     fire the dash card. This MUST cover lap 1
-                            //     too (the prior 'first publish = silent
-                            //     baseline' branch swallowed every session's
-                            //     first card). lapReset already drops
-                            //     lap_count to 0, so 1 > 0 fires correctly.
-                            //   - multi-lap jump  -> adopt silently. The
-                            //     trackside drain re-publishes the website's
-                            //     authoritative count after a dashd reboot,
-                            //     and we don't want a card with bogus
-                            //     time/energy for laps that never ran here.
-                            //   - same or backwards -> ignore (republish of a
-                            //     value we already processed).
-                            let new_count = val.round().max(0.0) as u64;
-                            locked.last_offcar_trigger = Some(val);
-                            if new_count > locked.lap_count + 1 {
-                                locked.lap_count = new_count;
-                                println!("[DASHD] Trackside lapTrigger {} adopted silently (multi-lap jump from {})", val, locked.lap_count);
-                            } else if new_count > locked.lap_count {
-                                locked.complete_lap(now, Some(new_count));
-                                let lap = locked.lap_count;
-                                println!("[DASHD] Trackside lapTrigger {} -> lap {}", val, lap);
-                                let _ = client.publish(
-                                    format!("{}ack/lapTrigger", MQTT_TOPIC_PREFIX),
-                                    QoS::AtMostOnce,
-                                    true,
-                                    lap.to_string(),
-                                );
-                            }
-                        }
-                        "lapCount" => {
-                            // Absolute lap-count correction from trackside (its
-                            // SELECTED completed-lap count). Adopt in EITHER
-                            // direction with NO card and no integrator reset —
-                            // this is how the dash count follows a DESELECT on
-                            // the live list (lapTrigger above is forward-only and
-                            // would ignore a backward value).
-                            let new_count = val.round().max(0.0) as u64;
-                            locked.lap_count = new_count;
-                            locked.last_offcar_trigger = Some(val);
-                            let _ = client.publish(
-                                format!("{}ack/lapCount", MQTT_TOPIC_PREFIX),
-                                QoS::AtMostOnce,
-                                true,
-                                new_count.to_string(),
-                            );
-                            println!("[DASHD] Trackside lapCount -> lap_count {}", new_count);
-                        }
-                        "lapReset" => {
-                            // Trackside started a new session: drop both the
-                            // baseline and the running lap_count. The next
-                            // lapTrigger publish (typically 1) becomes the new
-                            // baseline at lap 1, not "ignored because
-                            // 1 < stale_count". Without this a fresh website
-                            // session would have its first ~N clicks silently
-                            // dropped while dashd was still pinned at the prior
-                            // session's high water mark.
-                            locked.last_offcar_trigger = None;
-                            locked.lap_count = 0;
-                            locked.lap_energy_wh = 0.0;
-                            locked.lap_budget_wh = 0.0;
-                            locked.lap_start = now;
-                            locked.last_lap = None;
-                            println!("[DASHD] Trackside lapReset -> counters cleared");
-                        }
-                        _ => {} // ignore unknown subtopics
+                    // Tell trackside what the car heard.
+                    let ack = state.lock().unwrap().on_trackside_number(field, val, Instant::now());
+                    if let Some(ack) = ack {
+                        let _ = client.publish(
+                            format!("{}ack/{}", MQTT_TOPIC_PREFIX, field),
+                            QoS::AtMostOnce,
+                            true,
+                            ack,
+                        );
                     }
                 }
                 Ok(Event::Incoming(Incoming::Disconnect)) => {
@@ -1562,35 +1636,13 @@ fn disk_monitor_loop(state: Arc<Mutex<DashState>>) {
 
 fn main() -> Result<()> {
     let state = Arc::new(Mutex::new(DashState {
-        can: CanData::default(),
-        boot: Instant::now(),
-        disk_free_mb: None,
-        disk_total_mb: None,
-        // Start stale so the dash shows "--" until cand actually connects.
-        last_can_update: Instant::now() - CAN_STALE_TIMEOUT,
-        last_qualified_soc: None,
-        mqtt: MqttState::new(),
-        // Restore the last gate from disk; the retained MQTT topic will refresh
-        // it once the broker connects.
+        // Restore the last gate and layouts from disk. The retained MQTT topics
+        // refresh them once the broker connects.
         sf_gate: load_sf_gate(),
-        last_gps: None,
-        lap_count: 0,
-        last_offcar_trigger: None,
-        lap_energy_wh: 0.0,
-        lap_budget_wh: 0.0,
-        lap_budget_target_wh: None,
-        lap_start: Instant::now(),
-        last_energy_update: None,
-        last_lap: None,
-        // Restore the last layout from disk; the retained MQTT topic refreshes it.
         layout: load_layout(),
         park_layout: load_park_layout(),
         driving_layout: load_driving_layout(),
-        messages: None,
-        active_message: None,
-        message_expiry: None,
-        screen_override: None,
-        last_prndl: None,
+        ..DashState::new(Instant::now())
     }));
 
     let ipc_state = Arc::clone(&state);
@@ -1618,3 +1670,6 @@ fn main() -> Result<()> {
         thread::park();
     }
 }
+
+#[cfg(test)]
+mod tests;
