@@ -25,7 +25,7 @@ class Batches(unittest.TestCase):
         status, answer = self.post({"machine": "hil", "about": ABOUT, "records": batch})
         self.assertEqual((status, answer["ok"], answer["refused"], answer["requests"]), (200, True, [], []))
         machine = self.machine()
-        self.assertEqual(machine["sample"], example("sample.json"))
+        self.assertEqual(machine["sample"], {**example("sample.json"), "idle_for": None})
         self.assertEqual(machine["work"], example("work.json"))
         self.assertEqual(machine["events"], [event])
         self.assertEqual(machine["mark"]["person"], "Ben Ortiz")
@@ -139,7 +139,7 @@ class Batches(unittest.TestCase):
             "job": [job(title=""), job(person=None), job(state="done"), job(rev="x"), job(rev=10**30), job(notes=[[]]),
                     job(end={}), job(end={"kind": "estimate", "low": "x", "high": None}), job(needs={}),
                     {**job(), "units": {"items": None}}, {**job(), "id": "hil-"}, {**job(), "id": "hil-4/../x"}, {"machine": "hil"}],
-            "mark": [mark(state="mine"), mark(from_at=None), mark(until_at="soon")],
+            "mark": [mark(state="mine"), mark(from_at=None), mark(until_at="soon"), mark(via="post"), mark(from_at=NOW + 301)],
             "event": [{"machine": "hil", "at": NOW, "kind": "party", "text": "x"}, {"machine": "hil", "at": NOW, "kind": "boot"}],
         }
         batch = [entry for kind, records in bad.items() for entry in entries(kind, records)]
@@ -150,9 +150,61 @@ class Batches(unittest.TestCase):
         self.assertEqual(self.machine()["sample"]["at"], NOW - 5)
         self.assertEqual(self.get("/api/v1/jobs")[1]["jobs"], [])
 
+    def test_no_wrong_field_breaks_the_answers(self):
+        """Each field of each record once absent and once with each wrong value. Taken or refused, the API goes on."""
+        work = example("work.json")
+        work["groups"] = work["groups"][2:3]
+        unit = {"name": "gate", "started_at": NOW - 9, "ended_at": NOW - 5, "exit_code": 1}
+        records = {"sample": sample(NOW, jobs={"hil-430": 0.1}), "work": work, "mark": mark(state="exclusive", job="hil-430"),
+                   "job": {**job(), "units": {"total": 2, "done": 2, "failed": 1, "parallel": 1, "items": [unit]}},
+                   "event": {"machine": "hil", "at": NOW, "kind": "disk", "text": "x"}}
+
+        def paths(value):
+            for key in value if isinstance(value, dict) else range(len(value)):
+                yield [key]
+                if isinstance(value[key], (dict, list)):
+                    yield from ([key, *more] for more in paths(value[key]))
+
+        def changed(value, path, other):
+            head, *rest = path
+            copy = value.copy()
+            if rest:
+                copy[head] = changed(value[head], rest, other)
+            elif other == "absent":
+                del copy[head]
+            else:
+                copy[head] = other
+            return copy
+
+        number, taken, view = 0, dict.fromkeys(records, 0), self.running.view
+        for kind, record in records.items():
+            for path in paths(record):
+                for other in ("absent", None, "x", -1, 0.5, True, [], {}, [None], {"a": None}):
+                    number += 1
+                    # Each record is newer than the one before, so the answers use it.
+                    for name in {"sample": ["at"], "work": ["at"], "event": ["at"], "mark": ["from_at"]}.get(kind, []):
+                        record[name] = NOW - 9000 + number
+                    if kind == "job":
+                        record["id"] = f"hil-{number}"
+                    wrong = changed(record, path, other)
+                    try:
+                        good = ingest.check({"kind": kind, "record": wrong}, "hil", self.running.door.known, NOW)
+                    except ingest.Invalid:
+                        continue
+                    with self.subTest(kind=kind, path=path, other=other):
+                        taken[kind] += not self.running.store.add("hil", None, [good], NOW)
+                        overview = view.now()
+                        answers = [overview, view.machine("hil", overview), view.jobs(limit=1), view.load("hil", NOW - 9000)]
+                        if kind == "job":
+                            answers.append(view.job(wrong["id"]))
+                        json.dumps(answers)
+                        self.running.store.writer.execute("DELETE FROM job")  # Or each answer has hundreds of them.
+        self.assertGreaterEqual(min(taken.values()), 3, taken)
+
     def test_a_body_that_is_no_batch_is_an_error(self):
         for body in (b"", b"{", b"[]", b"{}", b'{"records": {}}', b"[" * 10**5,
-                     b'{"machine": "hil", "records": [], "about": 5}', b'{"machine": "hil", "records": [], "about": {"cpu": 5}}'):
+                     b'{"machine": "hil", "records": [], "about": 5}', b'{"machine": "hil", "records": [], "about": {"cpu": 5}}',
+                     b'{"machine": "hil", "records": [], "want": "people"}'):
             with self.subTest(body[:40]):
                 self.assertEqual(self.post(body)[0], 400)
         good = gzip.compress(b'{"machine": "hil", "records": []}')

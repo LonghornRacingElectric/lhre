@@ -156,7 +156,7 @@ class Beam(unittest.TestCase):
 
     def marks(self, word, quiet_since=None, now=900, **mark):
         machine = {"name": "beam-machine", "sample": None,
-                   "mark": {"state": "open", "person": None, "from_at": None, "via": None, **mark}}
+                   "mark": {"state": "open", "person": None, "from_at": None, "via": None, "job": None, **mark}}
         return [(m["state"], m["person"], m["from_at"], m["via"])
                 for m in beam.marks(machine, word, "Dee Ito", quiet_since, now)]
 
@@ -183,6 +183,11 @@ class Beam(unittest.TestCase):
             with self.subTest(state):
                 self.assertEqual(self.marks(self.ON, state=state, from_at=400), [])
                 self.assertEqual(self.marks(self.OFF, state=state, from_at=400), [])
+
+    def test_an_exclusive_job_gives_way_to_a_claim(self):
+        job = {"state": "exclusive", "job": "beam-machine-12", "person": "Ben Ortiz", "from_at": 400}
+        self.assertEqual(self.marks(self.ON, **job), [("reserved", "Dee Ito", 500, "slack")])
+        self.assertEqual(self.marks(self.OFF, **job), [])
 
     def test_only_a_claim_from_slack_times_out_here(self):
         now, claim = 4 * 3600, {"state": "reserved", "person": "Dee Ito", "from_at": 500}

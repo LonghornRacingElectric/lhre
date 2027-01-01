@@ -3,7 +3,7 @@
 import itertools
 
 from ..contract import ACTIVE, ENDED, OWNERS, Invalid
-from . import attention
+from . import attention, marks
 
 MINUTE, DAY = 60, 86400
 NO_CAPS = {"max_threads": None, "max_memory": None, "allow_exclusive": True, "low_priority": False, "ask": None}
@@ -13,23 +13,12 @@ SPARK_STEP, SPARK_POINTS = 300, 144
 STEPS = (20, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
 SOURCES = {600: 365 * DAY, 60: 30 * DAY, 10: 2 * DAY}
 JOBS_IN_LOAD = 20
-# A rule needs the minutes of the last ten.
-RULE_MINUTES = 11
+# A rule needs the minutes of the last ten, and a computer that people sit at those of the last thirty.
+IN_USE = 30 * MINUTE
 
 
 class NotFound(Exception):
     pass
-
-
-def mark_now(marks, machine, now):
-    """The mark that holds. A declared end is exact, so the mark ends by itself."""
-    mark = marks[0] if marks else None
-    opened = None
-    if mark and mark["until_kind"] == "declared" and mark["until_at"] is not None and mark["until_at"] <= now:
-        mark, opened = None, mark["until_at"]
-    keys = ("machine", "state", "person", "reason", "from_at", "until_at", "until_kind", "job")
-    mark = mark or {"machine": machine, "state": "open", "from_at": opened}
-    return {key: mark.get(key) for key in keys}
 
 
 def measured(sample, filed):
@@ -46,8 +35,19 @@ def _free(text, low=None, high=None):
     return {"low": low, "high": high, "text": text}
 
 
-def free(machine, jobs, unfiled, now):
-    """When the machine is likely free: a time range, and words that say why or what comes next."""
+def in_use(machine, now):
+    """True if somebody uses a computer that people sit at. CONTRACT.md says what counts as use."""
+    sample = machine["sample"]
+    idle_for = sample.get("idle_for") if sample else None
+    return (idle_for is not None and idle_for < IN_USE) or any(
+        owners["unfiled"] > attention.UNFILED for at, owners, _ in machine["minutes"] if at >= now - IN_USE)
+
+
+def free(machine, jobs, blocked, now):
+    """When the machine is likely free: a time range, and words that say why or what comes next.
+
+    `blocked` says why nobody knows, for example work that nobody filed.
+    """
     mark = machine["mark"]
     if not machine["takes_jobs"]:
         return _free("takes no jobs")
@@ -61,8 +61,8 @@ def free(machine, jobs, unfiled, now):
         return _free("unknown, offline")
     if machine["collector"] != "ok":
         return _free("unknown, no data")
-    if unfiled:
-        return _free("unknown, work is unfiled")
+    if blocked:
+        return _free(f"unknown, {blocked}")
     # A spare job never makes another job wait.
     running = [j for j in jobs if j["state"] in ACTIVE and j["state"] != "queued" and not j["needs"]["spare"]]
     waiting = sorted((j for j in jobs if j["state"] == "queued" and not j["needs"]["spare"]), key=lambda j: j["filed_at"])
@@ -80,8 +80,10 @@ def free(machine, jobs, unfiled, now):
 class View:
     def __init__(self, store, config, tailnet, ci, clock):
         self.store, self.tailnet, self.ci, self.clock = store, tailnet, ci, clock
-        self.people = config.get("people", {})
+        self.people = {email.lower(): name for email, name in config.get("people", {}).items()}
         self.config = {machine["name"]: machine for machine in config.get("machine", [])}
+        # Only the config says this. What a machine says about itself gives nobody any rights.
+        self.yields = {name for name, machine in self.config.items() if machine.get("yields")}
         # After a pause of the server, give the machines time to send before one counts as silent.
         self.started_at = clock()
 
@@ -101,12 +103,12 @@ class View:
             facts.setdefault("memory", sample["memory"]["total"])
             online = True if collector == "ok" else online
             seen_at = max(sample["at"], seen_at or 0)
-        mark = mark_now(self.store.marks(name, 1), name, now)
         return {
             "name": name,
             **{k: facts.get(k) for k in ("role", "os", "cpu", "threads", "memory", "gpu", "version")},
             "online": online, "last_seen_at": seen_at, "collector": collector,
-            "takes_jobs": bool(facts.get("takes_jobs")), "yields": bool(facts.get("yields")), "mark": mark,
+            "takes_jobs": bool(facts.get("takes_jobs")), "yields": name in self.yields,
+            "mark": marks.current(self.store.marks(name, 1), name, now),
             "sample": sample, "caps": {**NO_CAPS, **(facts.get("caps") or {})},
         }
 
@@ -123,20 +125,23 @@ class View:
         recent = self.store.recent_jobs(now - DAY)
         machines = [self._machine(name, sent.get(name, {}), now) for name in dict.fromkeys([*self.config, *sorted(sent)])]
         shown = self.store.attention()
-        items = attention.items([{
+        known = [{
             **machine, "work": (sent.get(machine["name"]) or {}).get("work"),
-            "minutes": self.store.minutes(machine["name"], now - RULE_MINUTES * MINUTE, machine["mark"]["job"]),
+            "minutes": self.store.minutes(machine["name"], now - IN_USE - MINUTE, machine["mark"]["job"]),
             "events": self.store.events(machine["name"], 50, ("disk", "boot")),
-        } for machine in machines], recent, shown, now)
+        } for machine in machines]
+        items = attention.items(known, recent, shown, now)
         keys = {item["key"]: item["at"] for item in items}
         if keys != shown:
             self.store.keep_attention(keys)
-        for machine in machines:
+        for machine, more in zip(machines, known, strict=True):
             name, sample = machine["name"], machine["sample"]
             own = [job for job, _ in recent if job["machine"] == name]
             runs = any(job["state"] in ("starting", "running") for job in own)
             machine["measured"] = measured(sample, runs) if machine["collector"] == "ok" else None
-            machine["free"] = free(machine, own, f"unfiled:{name}" in keys, now)
+            blocked = "work is unfiled" if f"unfiled:{name}" in keys else "somebody uses it" if (
+                machine["yields"] and in_use(more, now)) else None
+            machine["free"] = free(machine, own, blocked, now)
             machine["spark"] = self._spark(name, now) if sample else None
         return {"schema": 1, "at": now, "machines": machines, "jobs": _in_order([job for job, _ in recent]),
                 "attention": items, "ci": self.ci.state()}
@@ -216,8 +221,33 @@ class View:
             load = self.load(job["machine"], job["started_at"], job["ended_at"], 300, job["id"])
         return {**job, "load": load}
 
+    def _known(self, email):
+        """The names that we know for an email, the one from the config first. Slack can have another one."""
+        email = (email or "").lower()
+        return [name for name in dict.fromkeys((self.people.get(email), self.store.name_of(email))) if name]
+
+    def _names(self, email):
+        """Each name that a claim of this person can carry. The first one is the one for a new claim."""
+        return self._known(email) or [name for name in [(email or "").partition("@")[0]] if name]
+
     def me(self, email):
-        return {"email": email, "person": self.people.get(email)}
+        return {"email": email, "person": next(iter(self._known(email)), None), "names": self._names(email)}
+
+    def claim(self, name, email):
+        """The person claims a computer. The answer is the new mark."""
+        return self._mark(name, email, marks.claim)
+
+    def release(self, name, email):
+        """The person gives the computer back. The answer is the mark that ended."""
+        return self._mark(name, email, marks.release)
+
+    def _mark(self, name, email, change):
+        if name not in self.yields:
+            raise NotFound(f"no computer with the name {name} can be claimed")
+        if not email:
+            raise Invalid("only a person can claim a computer")
+        names = self._names(email)
+        return self.store.change_mark(name, lambda newest: change(newest, name, names, self.clock()))
 
 
 def _in_order(jobs):

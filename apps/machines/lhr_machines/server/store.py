@@ -6,9 +6,11 @@ minutes up to date. So a late sample needs no special care, and a coarse row is 
 
 import contextlib
 import json
+import pathlib
 import sqlite3
 import sys
 import threading
+import time
 import zlib
 
 from ..contract import EVENTS, Invalid
@@ -19,7 +21,10 @@ KEPT = {10: 2 * DAY, 60: 30 * DAY, 600: 365 * DAY}
 WORK_KEPT = 7 * DAY
 EVENTS_KEPT = 365 * DAY
 LIMIT = 2 * 10**9
-VERSION = 1
+BACKUPS = 7
+# 10:00 UTC is 4 or 5 in the morning in Austin.
+NIGHT = 10 * 3600
+VERSION = 2
 
 TABLES = """
 CREATE TABLE machine (name TEXT PRIMARY KEY, about TEXT, sample TEXT, work TEXT, folders TEXT);
@@ -41,6 +46,7 @@ CREATE TABLE mark (
 CREATE TABLE event (
   machine TEXT, at REAL, kind TEXT, text TEXT, PRIMARY KEY (machine, at, kind, text)) WITHOUT ROWID;
 CREATE TABLE attention (key TEXT PRIMARY KEY, at REAL) WITHOUT ROWID;
+CREATE TABLE person (number INTEGER PRIMARY KEY, id TEXT, name TEXT, email TEXT);
 """
 
 # The mean of the samples in a group of rows. `n` is the number of samples in one row. A row of
@@ -65,6 +71,7 @@ def _unpack(data):
 
 class Store:
     def __init__(self, path):
+        self.path = pathlib.Path(path)
         self.writer, self.reader = (
             sqlite3.connect(path, isolation_level=None, check_same_thread=False) for _ in range(2))
         self.write_lock, self.read_lock = threading.Lock(), threading.Lock()
@@ -179,6 +186,19 @@ class Store:
         db.execute("INSERT OR IGNORE INTO mark (machine, from_at, body) VALUES (?, ?, ?)",
                    (mark["machine"], mark["from_at"], dump(mark)))
 
+    def change_mark(self, machine, change):
+        """Store a new mark. `change` makes (mark, answer) from the newest mark, and no other comes between."""
+        with self._writing() as db:
+            mark, answer = change(_marks(db, machine, 1))
+            self._mark(db, mark, None)
+        return answer
+
+    def _people(self, db, record, now):
+        """All members of the Slack workspace. Their emails stay in this file."""
+        db.execute("DELETE FROM person")
+        db.executemany("INSERT INTO person (id, name, email) VALUES (?, ?, ?)",
+                       [(p["id"], p["name"], p["email"] and p["email"].lower()) for p in record["people"]])
+
     def _event(self, db, event, now):
         db.execute("INSERT OR IGNORE INTO event VALUES (?, ?, ?, ?)",
                    (event["machine"], event["at"], event["kind"], event["text"]))
@@ -218,6 +238,27 @@ class Store:
             with self._writing() as db:
                 db.execute("DELETE FROM work WHERE machine = ? AND at < ?", (machine, before))
 
+    def back_up(self, now):
+        """Copy the whole database into the folder `backup` beside it, once a night. Keep the last 7.
+
+        The copy is one look at the data, and nobody waits for it.
+        """
+        folder = self.path.parent / "backup"
+        target = folder / f"machines-{time.strftime('%Y-%m-%d', time.gmtime(now - NIGHT))}.sqlite"
+        if target.exists():
+            return
+        folder.mkdir(exist_ok=True)
+        new = folder / "new.sqlite"
+        new.unlink(missing_ok=True)
+        with contextlib.closing(sqlite3.connect(self.path)) as source, contextlib.closing(sqlite3.connect(new)) as copy:
+            source.backup(copy)
+            found = copy.execute("PRAGMA quick_check(1)").fetchone()[0]
+        if found != "ok":
+            raise sqlite3.DatabaseError(f"the copy is damaged, so the older ones stay: {found}")
+        new.replace(target)
+        for old in sorted(folder.glob("machines-????-??-??.sqlite"))[:-BACKUPS]:
+            old.unlink()
+
     def size(self):
         """The bytes in use. SQLite fills dropped pages again, so the file does not shrink."""
         (pages,), (free,), (page,) = (
@@ -240,8 +281,17 @@ class Store:
 
     def marks(self, machine, limit):
         """The marks of a machine, newest first."""
-        return [json.loads(body) for body, in self.read(
-            "SELECT body FROM mark WHERE machine = ? ORDER BY from_at DESC, number DESC LIMIT ?", machine, limit)]
+        with self.read_lock:
+            return _marks(self.reader, machine, limit)
+
+    def people(self):
+        """The id and the name of each member. Never the email."""
+        return [{"id": number, "name": name} for number, name in self.read("SELECT id, name FROM person ORDER BY number")]
+
+    def name_of(self, email):
+        """The name of the member with this email, in small letters, or None."""
+        rows = self.read("SELECT name FROM person WHERE email = ? ORDER BY number LIMIT 1", email)
+        return rows[0][0] if rows else None
 
     def events(self, machine, limit, kinds=EVENTS):
         """The events of a machine, newest first."""
@@ -320,6 +370,11 @@ class Store:
             finally:
                 self.reader.execute("COMMIT")
         return {at: row for at, *row in rows}, jobs
+
+
+def _marks(db, machine, limit):
+    return [json.loads(body) for body, in db.execute(
+        "SELECT body FROM mark WHERE machine = ? ORDER BY from_at DESC, number DESC LIMIT ?", (machine, limit)).fetchall()]
 
 
 def _roll_up(db, machine, source, step, at):

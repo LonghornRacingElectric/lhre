@@ -14,11 +14,13 @@ import urllib.parse
 from ..contract import Invalid
 from . import ingest
 from .access import Refused
+from .marks import Taken
 from .store import dump
 from .view import NotFound
 
 # The tunnel keeps a connection open for 90 s. If we close it first, it sends a request into the closed one.
 IDLE = 120
+POST_BODY = 1024
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2",
          ".txt": "text/plain; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json"}
@@ -63,6 +65,11 @@ class Cached:
                 self.at = self.clock()
             return self.value
 
+    def forget(self):
+        """Make the value again at the next call."""
+        with self.lock:
+            self.at = None
+
 
 def read_site(folder=None):
     """{path: Answer} of the files of the site. A request can get only these, so no path leads out."""
@@ -104,7 +111,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def log_request(self, code="-", size="-"):
         if int(code) >= 400 and int(code) != 404:
-            super().log_request(code, size)
+            # Without the question, because a person can search for an email.
+            self.log_message("%s %s %s", self.command, self.path.partition("?")[0], int(code))
 
     def end_headers(self):
         for name, value in SECURITY.items():
@@ -131,8 +139,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def fail(self, status, text):
-        self.send(status, to_json({"ok": False, "error": text}))
+    def fail(self, status, text, **more):
+        self.send(status, to_json({"ok": False, "error": text, **more}))
+
+    def length(self, default=""):
+        """The length of the body, or None if the request does not say it."""
+        length = self.headers.get("Content-Length", default)
+        return int(length) if length.isascii() and length.isdigit() and "Transfer-Encoding" not in self.headers else None
+
+    def refuse(self, status, text, length):
+        """Read a part of the body away first. Without that, the sender sees a broken connection and no reason."""
+        left = min(length, 4 * ingest.BODY)
+        while left > 0 and (data := self.rfile.read(min(left, 1 << 16))):
+            left -= len(data)
+        self.fail(status, text)
 
     def answer(self, build):
         """Send what `build` returns, or the error that it raises."""
@@ -142,6 +162,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.fail(404, str(error))
         except Invalid as error:
             self.fail(400, str(error))
+        except Taken as error:
+            self.fail(409, str(error), person=error.person)
         except ConnectionError:
             raise
         except Exception:
@@ -151,9 +173,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 class Site(Handler):
-    """GET only. `self.server` has `who`, `view`, `overview` and `files`."""
+    """The pages and the API. `self.server` has `who`, `view`, `overview`, `files` and `origins`."""
 
-    PAGES = re.compile(r"/|/jobs/?|/[mj]/[\w.-]+/?")
+    PAGES = re.compile(r"/|/(?:jobs|how)/?|/[mj]/[\w.-]+/?")
 
     def do_GET(self):
         # A body of a GET would be read as the next request on this connection.
@@ -173,6 +195,41 @@ class Site(Handler):
             return self.answer(lambda: self.api(path.removeprefix("/api/v1/").split("/"), query, email))
         file = self.server.files.get("/index.html" if self.PAGES.fullmatch(path) else path)
         return self.send(200, file) if file else self.fail(404, "no such page")
+
+    def do_POST(self):
+        """Claim a computer or give it back. Nothing else on the site changes anything."""
+        # Until the body is read, the connection cannot take another request.
+        keep, self.close_connection = not self.close_connection, True
+        length = self.length("0")
+        if length is None:
+            return self.fail(411, "the request needs a Content-Length")
+        try:
+            email = self.server.who(self.headers)
+        except Refused as error:
+            self.log_error("refused: %s", error)
+            return self.refuse(403, str(error), length)
+        # The browser sends the sign-in also when another web site makes it ask. But it says which site
+        # asks, and only our own site can send JSON without a question first.
+        if self.headers.get_content_type() != "application/json":
+            return self.refuse(415, "the request is not application/json", length)
+        if self.headers.get("Origin") not in self.server.origins:
+            return self.refuse(400, "the request does not come from the site", length)
+        if length > POST_BODY:
+            return self.refuse(413, f"the body is over {POST_BODY} bytes", length)
+        self.rfile.read(length)
+        self.close_connection = not keep
+        return self.answer(lambda: self.change(urllib.parse.unquote(self.path).split("/"), email))
+
+    def change(self, path, email):
+        match path:
+            case ["", "api", "v1", "machines", name, "claim"]:
+                mark = self.server.view.claim(name, email)
+            case ["", "api", "v1", "machines", name, "release"]:
+                mark = self.server.view.release(name, email)
+            case _:
+                raise NotFound("no such call")
+        self.server.overview.forget()
+        return to_json(mark)
 
     def api(self, path, query, email):
         view = self.server.view
@@ -204,36 +261,29 @@ class Site(Handler):
 
 
 class Ingest(Handler):
-    """POST /ingest only. `self.server` has `tokens`, `store`, `names`, `overview`, `clock` and `busy`."""
+    """POST /ingest only. `self.server` has `tokens`, `store`, `known`, `overview`, `clock` and `busy`."""
 
     timeout = 30
 
     def do_POST(self):
         # Until the body is read, the connection cannot take another request.
         keep, self.close_connection = not self.close_connection, True
-        length = self.headers.get("Content-Length", "")
-        if not (length.isascii() and length.isdigit()):
+        length = self.length()
+        if length is None:
             return self.fail(411, "the request needs a Content-Length")
         sender = ingest.machine_of(self.server.tokens, self.headers.get("Authorization"))
         if sender is None:
             self.log_error("refused: wrong token")
-            return self.refuse(401, "the token is not known", int(length))
+            return self.refuse(401, "the token is not known", length)
         if self.path != "/ingest":
-            return self.refuse(404, "no such call", int(length))
-        if int(length) > ingest.BODY:
-            return self.refuse(413, f"the body is over {ingest.BODY} bytes", int(length))
-        data = self.rfile.read(int(length))
-        if len(data) < int(length):
+            return self.refuse(404, "no such call", length)
+        if length > ingest.BODY:
+            return self.refuse(413, f"the body is over {ingest.BODY} bytes", length)
+        data = self.rfile.read(length)
+        if len(data) < length:
             return None  # The sender went away.
         self.close_connection = not keep
         return self.answer(lambda: self.take(sender, data))
-
-    def refuse(self, status, text, length):
-        """Read a part of the body away first. Without that, the sender sees a broken connection and no reason."""
-        left = min(length, 4 * ingest.BODY)
-        while left > 0 and (data := self.rfile.read(min(left, 1 << 16))):
-            left -= len(data)
-        self.fail(status, text)
 
     def take(self, sender, data):
         now = self.server.clock()
@@ -245,14 +295,17 @@ class Ingest(Handler):
             good, refused = [], []
             for number, entry in enumerate(body["records"]):
                 try:
-                    good.append(ingest.check(entry, sender, self.server.names, now))
+                    good.append(ingest.check(entry, sender, self.server.known, now))
                 except Invalid as error:
                     refused.append(f"record {number}: {error}")
             refused += self.server.store.add(sender, ingest.check_about(body.get("about")), good, now)
         for text in refused:
             self.log_error("refused from %s: %s", sender, text)
         # `requests` will carry stop requests from the site. Today nothing makes one.
-        head = dump({"ok": True, "refused": refused, "requests": []})
+        answer = {"ok": True, "refused": refused, "requests": []}
+        if "people" in body.get("want", []) and self.server.known.get(sender):
+            answer["people"] = self.server.store.people()
+        head = dump(answer)
         return Answer(head[:-1].encode() + b',"status":' + self.server.overview.get()[1].body + b"}")
 
 
@@ -262,15 +315,15 @@ def run(server):
     return thread
 
 
-def site(address, who, view, overview, files):
+def site(address, who, view, overview, files, origins):
     server = Server(address, Site)
-    server.who, server.view, server.overview, server.files = who, view, overview, files
+    server.who, server.view, server.overview, server.files, server.origins = who, view, overview, files, origins
     return server
 
 
-def machines(address, tokens, names, store, overview, clock):
+def machines(address, tokens, known, store, overview, clock):
     server = Server(address, Ingest)
-    server.tokens, server.names, server.store, server.overview, server.clock = tokens, names, store, overview, clock
+    server.tokens, server.known, server.store, server.overview, server.clock = tokens, known, store, overview, clock
     server.busy = threading.Lock()
     return server
 

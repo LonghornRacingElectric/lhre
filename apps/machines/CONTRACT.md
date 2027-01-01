@@ -328,7 +328,9 @@ again with another `filed_at`.
 `push` writes `status` to `/var/lib/lhr/inbox/status.json`, which `agentd` reads.
 A mark for a machine can come from the machine itself, from another machine
 (`lhr close red-mesa` on hil) or from the bot (a claim in Slack). The newest
-`from_at` wins, also for the queue on that machine.
+`from_at` wins, also for the queue on that machine. Clocks differ, so who writes
+a mark uses a `from_at` later than that of the mark that it replaces. The server
+refuses a mark more than 5 minutes in the future.
 `requests` is empty today. Later it carries stop requests from the site.
 
 The bot also sends one record of the kind `people` each hour: `{"people":
@@ -352,8 +354,8 @@ Access signature. All calls are `GET`, except the two that claim a computer.
 | `/api/v1/machines/{name}/load?from=&to=&points=` | `t[]`, `busy[]`, `by_owner`, `by_job`, `memory[]`, `gpu[]`, `temp[]`, with gaps as null |
 | `/api/v1/jobs?state=&person=&machine=&q=&from=&to=&limit=&before=` | `jobs[]`, newest first |
 | `/api/v1/jobs/{id}` | the job with units, steps and log tail. `load` is its own load, in the form of `/load` |
-| `/api/v1/me` | `email`, `person` |
-| `POST /api/v1/machines/{name}/claim` | The mark. Only for a machine with `yields`. The person is the one who signed in |
+| `/api/v1/me` | `email`, `person`, `names` (each name of that person, because a claim can carry any) |
+| `POST /api/v1/machines/{name}/claim` | The mark. Only for a machine with `yields`, which only `server.toml` can say. The person is the one who signed in. 409 with the name if somebody else has it, or if a person closed it |
 | `POST /api/v1/machines/{name}/release` | The mark that ended. Only the person who has the claim |
 
 The server takes a `POST` only with `Content-Type: application/json` and with an
@@ -372,8 +374,8 @@ A machine in `/now` has: `name`, `role`, `os`, `cpu`, `threads`, `memory`,
 `measured` (`idle`, `busy`, `full` or null), the last `sample`, `free` (`low`,
 `high`, `text`), `spark` (busy threads by owner, one point each 5 minutes, for
 the last 12 hours), `takes_jobs`, `yields`, `caps` and `version`. Without data
-for 7 days, `collector` becomes `none`. `ci` has `running[]`, `queued[]` and
-`last`.
+for 7 days, `collector` becomes `none`. `ci` has `running[]`, `queued[]`,
+`waiting` (their number) and `last`.
 
 An `attention` item has `key`, `level` (`bad`, `look`), `machine`, `job`, `text`,
 `at`, `detail`. The server makes it with one list of rules

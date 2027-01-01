@@ -1,6 +1,7 @@
 """The load over time: the coarse rows against a mean made here from the same samples."""
 
 import random
+import sqlite3
 import unittest
 
 from lhr_machines.server import store, view
@@ -181,6 +182,58 @@ class Load(unittest.TestCase):
         self.assertEqual(again.machines(), self.store.machines())
         self.assertEqual(again.job("hil-430"), job())
         self.assertEqual(again.marks("hil", 5), [mark()])
+
+
+class Backup(unittest.TestCase):
+    MORNING = 1798452000  # Dec 28, 2026, 10:00 UTC.
+
+    def setUp(self):
+        self.running = Running(self)
+        self.store, self.folder = self.running.store, self.running.path.parent / "backup"
+
+    def names(self):
+        return sorted(path.name for path in self.folder.iterdir())
+
+    def test_one_backup_a_night_and_the_last_seven_stay(self):
+        self.store.back_up(self.MORNING - 1)
+        self.assertEqual(self.names(), ["machines-2026-12-27.sqlite"])
+        self.store.back_up(self.MORNING)
+        self.assertEqual(self.names(), ["machines-2026-12-27.sqlite", "machines-2026-12-28.sqlite"])
+        (self.folder / "before-the-move.sqlite").write_text("of a person", encoding="utf-8")
+        for hour in range(-1, 9 * 24):
+            self.store.back_up(self.MORNING + hour * 3600)
+        self.assertEqual(self.names(), ["before-the-move.sqlite", *(f"machines-{day}.sqlite" for day in (
+            "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04", "2027-01-05"))])
+
+    def test_a_backup_is_the_whole_database_of_that_moment(self):
+        self.store.add("hil", None, [("job", example("job_failed.json")), ("sample", sample(NOW - 60, filed=3)), ("mark", mark())], NOW)
+        self.store.back_up(NOW)
+        self.store.add("hil", None, [("job", job(5))], NOW)
+        self.store.back_up(NOW + 3600)  # Once a night is enough.
+        copy = store.Store(self.folder / "machines-2026-12-28.sqlite")
+        self.addCleanup(copy.close)
+        self.assertEqual(copy.job("hil-423"), example("job_failed.json"))
+        self.assertEqual((copy.machines(), copy.marks("hil", 5)), (self.store.machines(), [mark()]))
+        self.assertIsNone(copy.job("hil-5"))
+
+    def test_a_copy_that_was_cut_off_is_no_backup(self):
+        self.folder.mkdir()
+        (self.folder / "new.sqlite").write_bytes(b"half of a copy")
+        self.store.back_up(NOW)
+        self.assertEqual(self.names(), ["machines-2026-12-28.sqlite"])
+
+    def test_a_damaged_copy_does_not_push_out_a_good_one(self):
+        self.store.add("hil", None, [("job", job(n)) for n in range(200)], NOW)
+        for day in range(8):
+            self.store.back_up(NOW + day * DAY)
+        good = self.names()
+        self.store.writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        with self.running.path.open("r+b") as file:
+            file.seek(20 * 4096)
+            file.write(b"x" * 4096 * 20)
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "damaged|malformed"):
+            self.store.back_up(NOW + 9 * DAY)
+        self.assertEqual([name for name in self.names() if name != "new.sqlite"], good)
 
 
 class Jobs(unittest.TestCase):

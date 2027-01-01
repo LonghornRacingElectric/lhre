@@ -15,7 +15,8 @@ from .view import View
 HERE = pathlib.Path(__file__).parent
 EXAMPLES = HERE.parents[1] / "testdata"
 NOW = 1798483440  # Dec 28, 2026, 12:44 PM in Austin. The time of testdata/now.json.
-TOKENS = {"hil": "token-of-hil", "jet-sone": "token-of-jet", "bot": "token-of-bot"}
+TOKENS = {"hil": "token-of-hil", "jet-sone": "token-of-jet", "bot": "token-of-bot", "beam-machine": "token-of-beam"}
+SITE = "https://jobs.example.org"
 CONFIG = {
     "people": {"ada@example.org": "Ada Park", "ada-gh": "Ada Park"},
     "machine": [{"name": "red-mesa", "role": "Simulation", "os": "Ubuntu 24.04", "takes_jobs": True},
@@ -57,7 +58,7 @@ def job(number=430, **fields):
 
 def mark(machine="hil", state="closed", from_at=NOW - 60, **fields):
     return {"machine": machine, "state": state, "person": "Ben Ortiz", "reason": "timing run", "from_at": from_at,
-            "until_at": None, "until_kind": None, "job": None, **fields}
+            "until_at": None, "until_kind": None, "job": None, "via": None, **fields}
 
 
 def entries(kind, records):
@@ -80,9 +81,9 @@ class Running:
         self.view = View(self.store, config, self.tailnet, self.ci, self.clock)
         overview = listen.overview_of(self.view)
         overview.seconds = 0  # Each call sees the newest data. One test checks the real time.
-        names = {m["name"] for m in config["machine"]} | {"hil", "jet-sone"}
-        self.site = listen.site(("127.0.0.1", 0), who, self.view, overview, files or {})
-        self.door = listen.machines(("127.0.0.1", 0), TOKENS, names, self.store, overview, self.clock)
+        known = {"hil": False, "jet-sone": False, **{m["name"]: m.get("yields", False) for m in config["machine"]}}
+        self.site = listen.site(("127.0.0.1", 0), who, self.view, overview, files or {}, {SITE})
+        self.door = listen.machines(("127.0.0.1", 0), TOKENS, known, self.store, overview, self.clock)
         for server in (self.site, self.door):
             threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
             test.addCleanup(server.server_close)
@@ -115,6 +116,7 @@ class Running:
 
     def send(self, kind, *records, sender="hil"):
         """Send records as a machine. The server must take all of them."""
-        status, answer = self.post({"machine": sender, "about": ABOUT, "records": entries(kind, records)}, TOKENS[sender])
+        about = None if sender == "bot" else ABOUT
+        status, answer = self.post({"machine": sender, "about": about, "records": entries(kind, records)}, TOKENS[sender])
         assert (status, answer["refused"]) == (200, []), answer
         return answer["status"]

@@ -14,11 +14,16 @@ from ..contract import Invalid
 
 BODY = 4 << 20
 UNPACKED = 8 << 20
-RECORD = {"sample": 64 << 10, "work": 512 << 10, "job": 2 << 20, "mark": 16 << 10, "event": 16 << 10}
-# A machine with a wrong clock must not put its samples in the future, where they stay the newest.
+RECORD = {"sample": 64 << 10, "work": 512 << 10, "job": 2 << 20, "mark": 16 << 10, "event": 16 << 10,
+          "people": 1 << 20}
+# A machine with a wrong clock must not put its records in the future, where they stay the newest.
 AHEAD = 300
 ABOUT = {"role": str, "os": str, "cpu": str, "threads": float, "memory": float, "gpu": str,
          "takes_jobs": bool, "yields": bool, "caps": dict, "version": str}
+
+
+# The name of the Slack bot, which has a token like a machine.
+BOT = "bot"
 
 
 def machine_of(tokens, header):
@@ -48,6 +53,8 @@ def read_body(data):
         raise Invalid(f"the body is not JSON: {error}") from error
     if not isinstance(body, dict) or not isinstance(body.get("records"), list):
         raise Invalid("the body needs a list of records")
+    if not isinstance(body.get("want", []), list):
+        raise Invalid("`want` is not a list")
     return body
 
 
@@ -66,11 +73,14 @@ def _nested(value, left):
 
 
 def _need(what, record, **fields):
-    """Raise Invalid unless each field has its type. A tuple is a type that may also be null."""
+    """Raise Invalid unless each field has its type. A tuple is a type that may also be null.
+
+    Such a field that is absent becomes null, so the rest of the server can read each field.
+    """
     if not isinstance(record, dict):
         raise Invalid(f"{what} is not an object")
     for name, kind in fields.items():
-        value = record.get(name)
+        value = record.setdefault(name, None)
         if not (value is None and isinstance(kind, tuple)) and not _is(value, kind[0] if isinstance(kind, tuple) else kind):
             raise Invalid(f"{what}: {name} has a wrong value")
 
@@ -79,7 +89,7 @@ NUMBER, TEXT = (float,), (str,)
 
 
 def _sample(sample):
-    _need("sample", sample, at=float, interval=float, cpu=dict, memory=dict, gpu=list, disks=list, temps=dict)
+    _need("sample", sample, at=float, interval=float, cpu=dict, memory=dict, gpu=list, disks=list, temps=dict, idle_for=NUMBER)
     _need("sample", sample["cpu"], threads=float, busy=float, by_owner=dict, by_job=dict, pressure=NUMBER, load1=NUMBER)
     _need("sample", sample["cpu"]["by_owner"], **dict.fromkeys(contract.OWNERS, float))
     _need("sample", sample["cpu"]["by_job"], **dict.fromkeys(sample["cpu"]["by_job"], float))
@@ -115,9 +125,11 @@ def _job(job):
 
 
 def _mark(mark):
-    _need("mark", mark, state=str, person=TEXT, reason=TEXT, from_at=float, until_at=NUMBER, until_kind=TEXT, job=TEXT)
+    _need("mark", mark, state=str, person=TEXT, reason=TEXT, from_at=float, until_at=NUMBER, until_kind=TEXT, job=TEXT, via=TEXT)
     if mark["state"] not in contract.MARKS:
         raise Invalid(f"mark: unknown state {mark['state']!r}")
+    if mark["via"] not in (None, *contract.VIA):
+        raise Invalid(f"mark: unknown way {mark['via']!r}")
 
 
 def _event(event):
@@ -126,7 +138,14 @@ def _event(event):
         raise Invalid(f"event: unknown kind {event['kind']!r}")
 
 
-CHECKS = {"sample": _sample, "work": _work, "job": _job, "mark": _mark, "event": _event}
+def _people(record):
+    # No text from here can go into an error, because an email must not get into the log.
+    _need("people", record, people=list)
+    for person in record["people"]:
+        _need("people: a person", person, id=str, name=str, email=TEXT)
+
+
+CHECKS = {"sample": _sample, "work": _work, "job": _job, "mark": _mark, "event": _event, "people": _people}
 
 
 def check_about(about):
@@ -140,7 +159,10 @@ def check_about(about):
 
 
 def check(entry, sender, machines, now):
-    """(kind, record) of one entry, or Invalid. `machines` has the names that a mark may use."""
+    """(kind, record) of one entry, or Invalid.
+
+    `machines` has the names that a mark may use, each with True if people sit at that machine.
+    """
     try:
         return _check(entry, sender, machines, now)
     except (AttributeError, KeyError, TypeError) as error:
@@ -155,8 +177,13 @@ def _check(entry, sender, machines, now):
     if kind == "mark":
         if machine not in machines:
             raise Invalid(f"mark: no machine has the name {machine!r}")
+        if machines.get(sender) and machine != sender:
+            # Anybody who sits at that computer can read its token.
+            raise Invalid(f"mark: {sender} can mark only itself")
     elif machine != sender:
         raise Invalid(f"{kind}: {sender} cannot send a record of {machine!r}")
+    if kind == "people" and sender != BOT:
+        raise Invalid(f"people: only {BOT} can send them")
     if _nested(record, 8):
         raise Invalid(f"{kind}: too many lists inside each other")
     # The name of a process can have bytes that are not text. They become question marks.
@@ -165,6 +192,7 @@ def _check(entry, sender, machines, now):
         raise Invalid(f"{kind}: {len(text)} bytes are more than the limit of {RECORD[kind]}")
     record = json.loads(text)
     CHECKS[kind](record)
-    if kind in ("sample", "work", "event") and record["at"] > now + AHEAD:
-        raise Invalid(f"{kind}: its time is {record['at'] - now:.0f} s ahead of the server. Check the clock of {sender}.")
+    at = {"sample": "at", "work": "at", "event": "at", "mark": "from_at"}.get(kind)
+    if at and record[at] > now + AHEAD:
+        raise Invalid(f"{kind}: its time is {record[at] - now:.0f} s ahead of the server. Check the clock of {sender}.")
     return kind, record

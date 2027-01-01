@@ -16,8 +16,9 @@ import sys
 import threading
 import time
 import tomllib
+import urllib.parse
 
-from . import listen, outside
+from . import ingest, listen, outside
 from .access import Access, Refused
 from .store import Store
 from .view import View
@@ -50,8 +51,16 @@ def development(host, marker):
         # Another web site can point its own name at this address. Its requests have that name here.
         if headers.get("Host", "").rpartition(":")[0] not in ("localhost", "127.0.0.1"):
             raise Refused("the sign-in is off, so open this server as localhost")
-        return None
+        return "developer@localhost"
     return who
+
+
+def site_of(config):
+    """The address of the site, as a browser writes it in `Origin`. Only from there can people claim a computer."""
+    site = config.get("site", "")
+    if site != f"https://{urllib.parse.urlsplit(site).netloc.lower()}" or site == "https://":
+        raise SystemExit('server.toml needs the address of the site without a path, such as site = "https://jobs.example.org".')
+    return site
 
 
 def every(seconds, work, stop):
@@ -63,12 +72,13 @@ def every(seconds, work, stop):
     threading.Thread(target=loop, daemon=True).start()
 
 
-def drop_old(store):
-    try:
-        store.drop_old(time.time())
-    except sqlite3.Error as error:
-        # The next hour tries again.
-        print(f"cannot drop old load: {error}", file=sys.stderr, flush=True)
+def tidy(store):
+    """Drop old load, and make the backup of the night. An error is tried again in the next hour."""
+    for what, work in (("drop old load", store.drop_old), ("make the backup", store.back_up)):
+        try:
+            work(time.time())
+        except (sqlite3.Error, OSError) as error:
+            print(f"cannot {what}: {error}", file=sys.stderr, flush=True)
 
 
 def serve(path, without_sign_in, stop):
@@ -79,7 +89,9 @@ def serve(path, without_sign_in, stop):
     web, door = address_of(config["web"]), address_of(config["ingest"])
     if without_sign_in:
         who = development(web[0], DEVELOPMENT.expanduser())
+        origins = {f"http://{host}:{web[1]}" for host in ("localhost", "127.0.0.1")}
     else:
+        origins = {site_of(config)}
         access = Access(config["access"]["team"], config["access"]["audience"])
 
         def who(headers):
@@ -91,12 +103,12 @@ def serve(path, without_sign_in, stop):
     tailnet, ci = outside.Tailnet(), outside.Ci(people)
     view = View(store, config, tailnet, ci, time.time)
     overview = listen.overview_of(view)
-    names = {m["name"] for m in config.get("machine", [])} | set(tokens) - {"bot"}
-    servers = [listen.site(web, who, view, overview, listen.read_site()),
-               listen.machines(door, tokens, names, store, overview, time.time)]
+    known = {name: name in view.yields for name in (*view.config, *tokens) if name != ingest.BOT}
+    servers = [listen.site(web, who, view, overview, listen.read_site(), origins),
+               listen.machines(door, tokens, known, store, overview, time.time)]
     every(outside.TAILNET_EVERY, tailnet.update, stop)
     every(outside.CI_EVERY, ci.update, stop)
-    every(3600, lambda: drop_old(store), stop)
+    every(3600, lambda: tidy(store), stop)
     for server in servers:
         listen.run(server)
     print("site on {}:{}, machines on {}:{}".format(*servers[0].server_address[:2], *servers[1].server_address[:2]),

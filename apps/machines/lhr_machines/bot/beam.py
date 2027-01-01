@@ -53,8 +53,8 @@ def marks(machine, word, person, quiet_since, now):
     current = machine["mark"]
     new = {"schema": 1, "machine": machine["name"], "job": None, "until_at": None}
     opened = {**new, "state": "open", "person": None, "reason": None, "until_kind": None}
-    if current["state"] not in ("open", "reserved"):
-        return []  # A claim does not open a machine that somebody closed.
+    if current["state"] not in ("open", "reserved") and not current["job"]:
+        return []  # A claim does not open a machine that a person closed. An exclusive job gives way.
     if word and word["at"] > (current["from_at"] or 0):
         if word["users"]:
             return [{**new, "state": "reserved", "person": person, "reason": None, "from_at": word["at"],

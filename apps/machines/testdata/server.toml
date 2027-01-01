@@ -2,6 +2,8 @@
 web = "127.0.0.1:8091"
 ingest = "127.0.0.1:8092"
 database = "/mnt/data/lhr-machines/machines.sqlite"
+# The address that people open. Claims from another address are refused.
+site = "https://machines.example.org"
 
 [access]
 team = "example"
@@ -22,6 +24,14 @@ os = "Linux"
 tailscale = "raspberrypi"
 takes_jobs = false
 
+# People sit at this computer, so our jobs give way there. Only this file can say so.
+[[machine]]
+name = "beam-machine"
+role = "FEA and CFD"
+yields = true
+
 [slack]
 channel = "#jobs-log"
 beam_channel = "#beam-machine"
+# Repeat claims from the computer and from the site in `beam_channel`.
+beam_posts = true

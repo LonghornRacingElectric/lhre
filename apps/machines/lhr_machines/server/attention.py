@@ -49,6 +49,8 @@ def notes(job, failed, shown, now):
 
 def unfiled(machine, shown, now):
     """Work that nobody filed, for 8 of the last 10 minutes. It ends when 2 or fewer of them have it."""
+    if machine["yields"]:
+        return  # People sit at this computer, and nobody files what they do.
     key = f"unfiled:{machine['name']}"
     if machine["mark"]["state"] in ("reserved", "exclusive", "closed") and not machine["mark"]["job"]:
         return  # One person has this machine, so nobody files work on it.

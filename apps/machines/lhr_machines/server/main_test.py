@@ -8,19 +8,22 @@ import os
 import pathlib
 import re
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import unittest
 import urllib.error
 import urllib.request
 
-from lhr_machines.server.__main__ import development, main
+from lhr_machines.server.__main__ import development, main, site_of, tidy
 from lhr_machines.server.access import Refused
 from lhr_machines.server.for_tests import HERE
 
 CONFIG = """
+site = "https://jobs.example.org"
 web = "127.0.0.1:0"
 ingest = "127.0.0.1:0"
 database = '{folder}/machines.sqlite'
@@ -64,6 +67,32 @@ class Development(unittest.TestCase):
                         {"Host": "localhost:8091", "X-Forwarded-For": "1.2.3.4"}, {"Host": "localhost:8091", "CF-Ray": "1"}):
             with self.subTest(headers), self.assertRaises(Refused):
                 who(headers)
+
+
+class Settings(unittest.TestCase):
+    def test_the_address_of_the_site_is_what_a_browser_calls_its_origin(self):
+        self.assertEqual(site_of({"site": "https://jobs.example.org"}), "https://jobs.example.org")
+        for wrong in ({}, {"site": ""}, {"site": "https://"}, {"site": "https://jobs.example.org/"}, {"site": "http://jobs.example.org"},
+                      {"site": "jobs.example.org"}, {"site": "https://Jobs.example.org"}, {"site": "https://jobs.example.org/now"}):
+            with self.subTest(wrong), self.assertRaisesRegex(SystemExit, "address of the site"):
+                site_of(wrong)
+
+    def test_an_error_in_the_night_stops_nothing(self):
+        class Store:
+            done = []
+
+            def drop_old(self, now):
+                raise sqlite3.OperationalError("locked")
+
+            def back_up(self, now):
+                self.done.append(now)
+                raise OSError("disk full")
+
+        log = io.StringIO()
+        with contextlib.redirect_stderr(log):
+            tidy(Store())
+        self.assertEqual(len(Store.done), 1)
+        self.assertEqual(log.getvalue(), "cannot drop old load: locked\ncannot make the backup: disk full\n")
 
 
 class Command(unittest.TestCase):
@@ -118,6 +147,12 @@ class Command(unittest.TestCase):
                                          {"Authorization": "Bearer token-of-hil"})
         with urllib.request.urlopen(request, timeout=10) as answer:
             self.assertTrue(json.load(answer)["ok"])
+        for _ in range(100):
+            if list((path.parent / "backup").glob("machines-*.sqlite")):
+                break
+            time.sleep(0.1)
+        else:
+            self.fail("no backup was made")
         process.terminate()
         self.assertEqual(process.wait(timeout=10), 0)
 

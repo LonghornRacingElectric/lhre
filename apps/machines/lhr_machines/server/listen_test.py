@@ -11,7 +11,7 @@ import unittest
 
 from lhr_machines.server import listen
 from lhr_machines.server.access import Refused
-from lhr_machines.server.for_tests import Clock, Running, example, job
+from lhr_machines.server.for_tests import SITE, Clock, Running, example, job
 
 
 def site_folder(test):
@@ -48,12 +48,18 @@ class Site(unittest.TestCase):
                     status, _, body = self.running.ask(self.running.site, "GET", path, headers=headers)
                     self.assertEqual((status, json.loads(body)["error"]), (403, "no Cloudflare Access signature"))
 
+    def test_a_post_without_the_signature_changes_nothing(self):
+        for what in ("claim", "release"):
+            status, _, body = self.running.ask(self.running.site, "POST", f"/api/v1/machines/red-mesa/{what}", b"{}", {
+                "Content-Type": "application/json", "Origin": SITE, "Cf-Access-Authenticated-User-Email": "ada@example.org"})
+            self.assertEqual((status, json.loads(body)["error"]), (403, "no Cloudflare Access signature"))
+
     def test_me_is_the_person_of_the_signature(self):
         body = self.ask("/api/v1/me", Cf_Access_Authenticated_User_Email="eve@example.org")[2]
-        self.assertEqual(json.loads(body), {"email": "ada@example.org", "person": "Ada Park"})
+        self.assertEqual(json.loads(body), {"email": "ada@example.org", "person": "Ada Park", "names": ["Ada Park"]})
 
     def test_pages_and_files(self):
-        for path in ("/", "/jobs", "/jobs?state=failed", "/m/hil", "/j/hil-430", "/index.html"):
+        for path in ("/", "/jobs", "/how", "/jobs?state=failed", "/m/hil", "/j/hil-430", "/index.html"):
             with self.subTest(path):
                 status, headers, body = self.ask(path)
                 self.assertEqual((status, headers["Content-Type"], body), (200, "text/html; charset=utf-8", b"<p>Machines</p>"))
@@ -79,7 +85,7 @@ class Site(unittest.TestCase):
                 self.assertNotIn("unsafe", policy)
                 self.assertEqual((headers["X-Content-Type-Options"], headers["Referrer-Policy"]), ("nosniff", "no-referrer"))
         self.assertTrue(all("private" in headers["Cache-Control"] for status, headers, _ in calls[:3]))
-        self.assertEqual([status for status, *_ in calls], [200, 200, 404, 501, 501, 403])
+        self.assertEqual([status for status, *_ in calls], [200, 200, 404, 501, 415, 403])
 
     def test_gzip_and_etag(self):
         status, headers, packed = self.ask("/now.js", Accept_Encoding="gzip, br")
