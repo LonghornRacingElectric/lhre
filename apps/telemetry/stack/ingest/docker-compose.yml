@@ -126,7 +126,7 @@ services:
       - /run/postgresql
 
   grafana:
-    image: ${TELEMETRY_GRAFANA_IMAGE:-lhre/telemetry-grafana:11.3.0}
+    image: ${TELEMETRY_GRAFANA_IMAGE:-lhre/telemetry-grafana:13.4.1}
     container_name: grafana
     restart: unless-stopped
     env_file:
@@ -144,6 +144,8 @@ services:
       GF_AUTH_PROXY_HEADERS: 'Role:X-Telemetry-Role'
       GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS: 'lhre-kafka-datasource,lhre-artemis-datasource'
       GF_PATHS_PLUGINS: /usr/share/grafana/lhre-plugins
+      # Do not download Grafana's own apps at each start. The dashboards use none.
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
     volumes:
       - grafana_storage:/var/lib/grafana
       - ./grafana-provisioning:/etc/grafana/provisioning/datasources:ro

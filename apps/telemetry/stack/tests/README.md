@@ -123,6 +123,8 @@ and executes a maximum query through Grafana's actual backend datasource.
 It provisions the shipped Artemis board-health dashboard and executes its
 targets through Grafana, checking that current-age tiles recover while the
 plot retains the maximum dropout age within a bucket.
+It compares the running Grafana version with the image tag, and loads every
+dashboard file in the repo through Grafana.
 It also restarts the gateway over retained JSON feed messages and verifies that
 new live events are served without replay. An undecodable native record reports
 a coverage gap; later records remain consumed, and the real writer recovers

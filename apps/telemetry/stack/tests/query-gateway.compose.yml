@@ -77,18 +77,19 @@ services:
       db: {condition: service_healthy}
       kafka: {condition: service_healthy}
   grafana:
-    image: lhre/telemetry-grafana:11.3.0
+    image: lhre/telemetry-grafana:13.4.1
     ports: ["127.0.0.1:33000:3000"]
     environment:
       GF_SECURITY_ADMIN_PASSWORD: gateway-test-password
       GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS: lhre-artemis-datasource
       GF_PATHS_PLUGINS: /usr/share/grafana/lhre-plugins
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
       QUERY_API_TOKEN: gateway-test-token
     volumes:
       - grafana_state:/var/lib/grafana
       - ../ingest/grafana-provisioning/artemis.yml:/etc/grafana/provisioning/datasources/artemis.yml:ro
       - ../ingest/grafana-dashboard-provisioning:/etc/grafana/provisioning/dashboards:ro
-      - ../../analysis/database/dashboards/artemis:/var/lib/grafana/dashboards/artemis:ro
+      - ../../analysis/database/dashboards:/var/lib/grafana/dashboards:ro
     depends_on: [query_gateway]
 volumes:
   grafana_state:

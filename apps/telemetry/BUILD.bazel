@@ -153,7 +153,7 @@ telemetry_upstream_image(
     tars = ["//apps/telemetry/stack/kafka:artemis_grafana_plugin_tar"],
     executable = "/usr/share/grafana/bin/grafana",
     image = "@telemetry_grafana_linux_amd64",
-    repo_tags = ["lhre/telemetry-grafana:11.3.0"],
+    repo_tags = ["lhre/telemetry-grafana:13.4.1"],
     visibility = ["//visibility:public"],
 )
 
