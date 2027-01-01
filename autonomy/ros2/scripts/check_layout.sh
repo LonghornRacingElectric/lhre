@@ -78,6 +78,14 @@ if unknown:
           f'{", ".join(tabs)}', file=sys.stderr)
     sys.exit(2)
 
+# The scripts in the layout make topics inside Foxglove. It runs a script only when
+# each of its input topics is there.
+scripts = {}
+for script in layout.get('userNodes', {}).values():
+    inputs, output = (re.search(rf'export const {name} = (.*?);', script['sourceCode'], re.S)[1]
+                      for name in ('inputs', 'output'))
+    scripts[json.loads(output)] = re.findall(r'"(.*?)"', inputs)
+
 reader = SequentialReader()
 reader.open(StorageOptions(uri=bag_dir, storage_id='mcap'),
             ConverterOptions('', ''))
@@ -128,16 +136,16 @@ for tab, panel_ids in tabs.items():
         print(f'  {title}')
         has_data = checked = False
         for kind, name in dict.fromkeys(names(panel)):
-            # The layout's own user scripts make these inside Foxglove.
-            if name.startswith('/foxglove_script/'):
-                print(f'    skip  {kind:<6} {name}')
-                continue
-            present = name in (types if kind == 'topic' else frames)
-            print(f'    {"ok  " if present else "MISS"}  {kind:<6} {name}')
-            missing += not present
+            there = types if kind == 'topic' else frames
+            needs = scripts.get(name, [name])
+            for need in needs:
+                print(f'    {"ok  " if need in there else "MISS"}  {kind:<6} {need}'
+                      + (f' for {name}' if name in scripts else ''))
+            lost = [need for need in needs if need not in there]
+            missing += len(lost)
             if kind == 'topic':
                 checked = True
-                has_data = has_data or present
+                has_data = has_data or not lost
         if checked and not has_data:
             blank.append(f'{tab}: {title}')
 

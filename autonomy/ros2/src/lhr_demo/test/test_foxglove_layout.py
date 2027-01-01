@@ -3,6 +3,9 @@
 import json
 from pathlib import Path
 import re
+import subprocess
+
+from rosbag2_py import ConverterOptions, SequentialWriter, StorageOptions, TopicMetadata
 
 AUTONOMY = Path(__file__).resolve().parents[4]
 LAYOUT = json.loads((AUTONOMY / 'ros2' / 'foxglove' / 'lhr_master.json').read_text())
@@ -93,3 +96,36 @@ def test_the_drive_tab_draws_a_live_sensor_bench_session():
     for mode in images:
         assert mode['imageTopic'].removesuffix('/compressed') in published, mode
         assert mode['calibrationTopic'] in published, mode
+
+
+def test_the_mission_and_safety_indicators_show_old_messages():
+    """An indicator keeps its last value, so a dead safety_node would stay SAFETY OK."""
+    scripts = {re.search(r'export const output = "(.*)"', script['sourceCode'])[1]
+               for script in LAYOUT['userNodes'].values()}
+    for tab in ('Drive', 'Mission and safety'):
+        panels = {PANELS[panel].get('foxglovePanelTitle'): PANELS[panel] for panel in _tabs()[tab]
+                  if panel.startswith('Indicator!')}
+        for title in ('Mission', 'Safety'):
+            assert _topics(panels[title]) == {f'/foxglove_script/{title.lower()}_state'}
+            assert _topics(panels[title]) <= scripts
+            colors = {rule['rawValue']: rule['color'] for rule in panels[title]['rules']}
+            assert list(colors.values()).count(colors['OLD']) == 1
+            assert panels[title]['fallbackColor'] != colors['OLD']
+
+
+def test_the_layout_check_follows_a_script_to_its_topics(tmp_path):
+    """Without this, a renamed safety topic would blank the indicator and pass the check."""
+    bag = str(tmp_path / 'bag')
+    writer = SequentialWriter()
+    writer.open(StorageOptions(uri=bag, storage_id='mcap'), ConverterOptions('', ''))
+    for i, (topic, kind) in enumerate([
+            ('/lhr/mission/status', 'std_msgs/msg/String'),
+            ('/lhr/vehicle/odom', 'nav_msgs/msg/Odometry')]):
+        writer.create_topic(TopicMetadata(i, topic, kind, 'cdr'))
+    writer.close()
+    done = subprocess.run(
+        [AUTONOMY / 'ros2' / 'scripts' / 'check_layout.sh', bag, 'Drive'],
+        capture_output=True, text=True, timeout=60)
+    assert done.returncode == 1, done.stderr
+    assert 'Drive: Safety\n' in done.stderr
+    assert 'Drive: Mission\n' not in done.stderr
