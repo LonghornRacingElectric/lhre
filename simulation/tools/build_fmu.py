@@ -9,7 +9,7 @@ import tempfile
 from bobsim.build.modelica_generator import plan_modelica_stack
 from bobsim.vehicle.vehicle_io import load_yaml
 from tools.fmu_model import BOBLIB_SHA, identity, model_text
-from tools.invalidation import git, sha256_file
+from tools.invalidation import Layout, git, sha256_file, tire_files
 
 
 def git_sha(path):
@@ -65,8 +65,7 @@ def build(source, output, vehicle_path, bobsim_root):
         'schema': 'lhre.fmu.v1', 'fmu_sha256': sha256_file(artifact),
         **identity(plan), 'bobsim_sha': git_sha(bobsim_root),
         'vehicle_sha256': sha256_file(vehicle_path),
-        'tires': {str(path.relative_to(vehicle_path.parent)): sha256_file(path)
-                  for path in sorted((vehicle_path.parent/'tires').glob('*.tir'))},
+        'tires': {path.name: sha256_file(path) for path in tire_files(vehicle, Layout.default()).values()},
     }
     (output/'provenance.json').write_text(json.dumps(manifest, indent=2)+'\n')
     print(f'Built {artifact}; provenance.json records the car and upstream commits', flush=True)

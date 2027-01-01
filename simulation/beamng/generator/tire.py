@@ -69,6 +69,19 @@ def vertical_stiffness_of(sidewall):
     return float(np.interp(sidewall, side, vert))
 
 
+# The range of the tire grip scale in the tuning menu. The game can clamp a config outside it.
+GRIP_RANGE = (0.4, 1.6)
+
+
+def grip_scale(tir, friction):
+    scale = round(friction / (mu_lateral(tir, tir["FNOMIN"]) * tir.get("LMUY", 1.0)), 4)
+    low, high = GRIP_RANGE
+    if not low <= scale <= high:
+        raise ValueError(f"a friction of {friction:g} needs a grip scale of {scale:g} on this tire, outside the "
+                         f"{low:g} to {high:g} of the tuning menu")
+    return scale
+
+
 PA_PER_PSI = 6894.757
 
 
@@ -84,7 +97,7 @@ def tire_settings(tir, radius, vertical_stiffness, mu_scale=1.0):
         "frictionCoef": friction,
         "slidingFrictionCoef": friction,
         "mu_nominal": mu,
-        # The inflation pressure of the TTC test, from the .tir file's IP in Pa.
+        # The tire's inflation pressure, from the .tir file's IP in Pa.
         "pressurePSI": round(tir["IP"] / PA_PER_PSI, 2) if "IP" in tir else None,
         "wheelSideBeamSpring": sidewall_spring(vertical_stiffness),
         "vertical_stiffness": vertical_stiffness_of(sidewall_spring(vertical_stiffness)),

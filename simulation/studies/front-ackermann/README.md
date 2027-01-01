@@ -16,6 +16,13 @@ the corner solver and other modules that it uses
 `run.py` works on BobSim `c3af773`. Its lap inputs are now in `study.yml`, with
 the values of this run, because BobSim removed one of them.
 
+This run used an earlier tire, with a grip scale of 0.623. The committed
+car now loads a synthetic placeholder tire, so do not replace this record
+with a run on it. `study.yml` now holds the peak friction of the road, and
+`run.py` calculates the grip scale of the tire that it loads. To run again
+on a team tire, use a [private tire](../../../vehicle/private/README.md)
+and a variant (`V=<name>`).
+
 ## Why
 
 - **Pro, not anti.** Every variant, rear model and brake bias keeps −50% out of the robust region. Its worst case is the 3.5 m steady cell, where it loses <!-- out:readme.json#anti50_apex_3p5|.1f -->−12.4<!-- /out -->% of grip against parallel steer and <!-- out:readme.json#lsd_anti50_apex_3p5|.1f -->−18.0<!-- /out -->% with the LSD.

@@ -123,7 +123,7 @@ def test_missing_image_id_is_null(tree):
     assert record["image"] == {"id": None}
 
 
-def test_main_writes_provenance_json(tree, tmp_path, monkeypatch):
+def test_main_writes_provenance_json(tree, tmp_path, monkeypatch, capsys):
     out = tmp_path / "out"
     for name, value in {**_env(tree), "OUT_DIR": str(out)}.items():
         monkeypatch.setenv(name, value)
@@ -131,6 +131,7 @@ def test_main_writes_provenance_json(tree, tmp_path, monkeypatch):
     text = (out / "provenance.json").read_text(encoding="utf-8")
     assert text.endswith("\n")
     assert json.loads(text)["schema"] == provenance.SCHEMA
+    assert "Tire: demo_front, demo_rear (from " in capsys.readouterr().out
 
 
 def _set_bundle(repo, change):

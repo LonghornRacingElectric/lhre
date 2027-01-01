@@ -16,8 +16,10 @@ The checks use three references:
   vehicle bundle `orion-baseline-3`. A run of BobSim `d486bd3`, the pin
   on main since #522, gave the same numbers within 1% (hil,
   2026-12-14).
-- **The tire data**: the PAC2002 fit (`.tir` file) of the Tire Test
-  Consortium (TTC) data, on the tire rig in BeamNG.
+- **The tire data**: the PAC2002 `.tir` file of that time, on the tire rig
+  in BeamNG. Since then the committed car loads BobSim's synthetic example
+  tire, with less grip and less cornering stiffness. These results are not
+  for that tire.
 
 ## Summary
 
@@ -124,7 +126,7 @@ and [Approximations](README.md#approximations) have the details.
 | Drag | The map, a CdA of about 1.27 m^2 | A coastdown on 2026-07-23 gave 0.938 m^2 |
 | Brake torque | BobLib's default limit of 1500 N m | Not in `vehicle.yml` |
 | Wheel spin inertia | 0.16 kg m^2 | `vehicle.yml` gives 0.02 kg m^2, which looks too low |
-| Grip of the Drive day 12/08 config | 0.45 times the TTC grip | An estimate of that day's track from the replay, not a measurement |
+| Grip of the Drive day 12/08 config | A peak tire friction of 1.08 | An estimate of that day's track from the replay, not a measurement |
 | Battery | 6 kWh | An assumption |
 
 ## Not checked

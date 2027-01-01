@@ -47,8 +47,10 @@ evaluations, through `make car`. See [tests.md](tests.md#ci).
   BobSim target on our car, use `make car T=...`. See
   [Run a BobSim target on our car](#run-a-bobsim-target-on-our-car).
 - Relative paths in our car (`paths.boblib`, `paths.tire_templates`)
-  resolve against the BobSim root, wherever the file is. That is why
-  `tire_templates` is `../../vehicle/tires`.
+  resolve against the BobSim root, wherever the file is. So
+  `tire_templates: bobsim/vehicle/tires` is BobSim's synthetic example
+  tire. To run on a private tire, see
+  [vehicle/private](../../vehicle/private/README.md).
 
 ### Run a BobSim target on our car
 
@@ -254,7 +256,7 @@ BobLib work. Until it exists, keep `legacy`.
 ## The Lite tier
 
 BobSim `f8a35b7` (#228) replaced the DynPy lap, GGV and YMD models with
-BobLib's compact vehicle. Three things to know:
+BobLib's compact vehicle. Four things to know:
 
 - **Our car stops it.** The Lite vehicle needs
   `native.halfshaft_inertia_kg_m2`, and our `vehicle.yml` does not have it.
@@ -263,6 +265,10 @@ BobLib's compact vehicle. Three things to know:
 - **The build stops in our image.** At this pin, the Lite build needs
   SUNDIALS 7 and looks for OpenModelica's runtime in a folder that Ubuntu
   does not use. The fix is in BobSim and BobLib.
+- **It ignores `paths.tire_templates`.** It looks for the tire name in
+  `bobsim/vehicle/tires/` only. So `make car` refuses a tire from another
+  folder that has the name of a BobSim tire, and a Lite target stops on any
+  other name. The fix is in BobSim.
 - **The numbers change.** It is another model, so a GGV or a lap from DynPy
   does not compare with one from Lite. Name the BobSim commit with each
   result.

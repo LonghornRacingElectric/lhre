@@ -68,7 +68,11 @@ def grid(spec):
     return np.arange(spec["start"], spec["stop"], spec["step"])
 
 
-def load_inputs(path, vehicle, quick=False):
+def grip_scale(tir, friction):
+    return round(friction / abs(tir["PDY1"]), 4)
+
+
+def load_inputs(path, vehicle, tir, quick=False):
     study = load(path)
     front, car, lsd, method = study["front_geometry"], value(study["car"]), value(study["lsd"]), value(study["method"])
     sweep = value(study["sweep"])
@@ -96,7 +100,8 @@ def load_inputs(path, vehicle, quick=False):
             "cg_height": car["cg_height_in"] * IN_TO_M, "front_static_frac": car["front_static_frac"],
         },
         team_camber_deg=car["camber_case_deg"], static_camber_deg=camber.pop(), static_toe_deg=toe.pop(),
-        mu=value(study["tire"]["grip_scale"]), mu_sensitivity=value(study["tire"]["grip_scale_sensitivity"]),
+        mu=grip_scale(tir, value(study["tire"]["road_friction"])),
+        mu_sensitivity=grip_scale(tir, value(study["tire"]["road_friction_sensitivity"])),
         brake_bias=value(study["brakes"]["front_bias_nominal"]),
         planned_diff=(lsd["preload_nm"], lsd["lock"]),
         qss_speeds_mps=tuple(grid(speeds)) + speeds["then"],
@@ -1376,7 +1381,9 @@ def main():
     out = Path(os.environ["OUT_DIR"])
     vehicle_path = Path(os.environ["BOBSIM_VEHICLE"])
     orion = load_yaml(vehicle_path)
-    inputs = load_inputs(args.config, orion, args.quick)
+    tir_path = tire_templates_root(orion) / f"{orion['front']['tire']['template']}.tir"
+    tir = parse_tir(tir_path)
+    inputs = load_inputs(args.config, orion, tir, args.quick)
     base = with_front(orion, inputs)
     (out / "vehicle_front.yml").write_text(yaml.safe_dump(base, sort_keys=False), encoding="utf-8")
 
@@ -1398,8 +1405,6 @@ def main():
     curves.update({f"{p:+d}%": ConstantAckermann(p, ggv.track_front, ggv.wheelbase) for p in inputs.ackermann_pct})
     curves[inputs.design] = TableCurve(base_table)
     outer_max = float(base_table[-1, 2])
-    tir_path = tire_templates_root(base) / f"{base['front']['tire']['template']}.tir"
-    tir = parse_tir(tir_path)
     nominal_tire = inputs.tire(tir, NOMINAL[0])
     ggv.lltd = balanced_lltd(ggv, nominal_tire, curves[BASELINE], outer_max, inputs)
     nominal_car = Car(ggv, (nominal_tire,) * 4, ggv.lltd, inputs)

@@ -120,7 +120,7 @@ The script gets these environment variables:
 
 | Variable | Value |
 | -------- | ----- |
-| `BOBSIM_VEHICLE` | `/lhre/vehicle/vehicle.yml` |
+| `BOBSIM_VEHICLE` | `/lhre/vehicle/vehicle.yml`. A variant on a [private tire](../../vehicle/private/README.md) gets a copy of it |
 | `OUT_DIR` | `out/.staging/<name>`. It exists before `run.py` starts. |
 | `STUDY` | `<name>` |
 | `STUDY_VARIANT` | The variant name `V`. Empty for the main run. |
