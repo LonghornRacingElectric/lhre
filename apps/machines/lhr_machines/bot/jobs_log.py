@@ -37,6 +37,8 @@ def clock(at, now):
 
 
 def duration(seconds):
+    if seconds < 60:
+        return f"{round(seconds)} s"
     minutes = round(seconds / 60)
     return f"{minutes} min" if minutes < 60 else f"{minutes // 60} h {minutes % 60:02d} min"
 

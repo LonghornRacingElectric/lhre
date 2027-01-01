@@ -122,6 +122,10 @@ class JobsLog(unittest.TestCase):
         self.sync(job(430))
         self.assertEqual(len(self.slack.messages), 1)
 
+    def test_durations(self):
+        for seconds, text in ((0, "0 s"), (59, "59 s"), (60, "1 min"), (3599, "1 h 00 min"), (7260, "2 h 01 min")):
+            self.assertEqual(jobs_log.duration(seconds), text)
+
     def test_a_long_title_is_cut(self):
         self.sync(job(430, title="x" * 50_000))
         self.assertLess(len(self.slack.messages["1"]), 1000)
