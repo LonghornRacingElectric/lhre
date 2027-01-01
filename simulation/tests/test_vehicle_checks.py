@@ -12,7 +12,7 @@ from tools import vehicle_checks as vc
 REPO = Path(__file__).resolve().parents[2]
 VEHICLE = yaml.safe_load((REPO / "vehicle" / "vehicle.yml").read_text(encoding="utf-8"))
 BUNDLE = yaml.safe_load((REPO / "vehicle" / "bundle.yml").read_text(encoding="utf-8"))
-TIRE = "vehicle/tires/16x7p5_10_12psi.tir"
+TIRE = "simulation/bobsim/bobsim/vehicle/tires/16x7p5_10_12psi.tir"
 BOBSIM_VEHICLE = yaml.safe_load((REPO / "simulation" / "bobsim" / "vehicle.yml").read_text(encoding="utf-8"))
 
 

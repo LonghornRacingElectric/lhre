@@ -25,6 +25,8 @@ help:
 	@echo "make bobsim T=<target>     Run a BobSim make target on BobSim's own car"
 	@echo "make car T=<target>        Run a BobSim target on //vehicle into out/car/<target>/"
 	@echo "                           VEHICLE=out/<name>/vehicle.yml runs a candidate copy instead"
+	@echo "make private-tire          Write a car copy with the .tir file in vehicle/private/"
+	@echo "                           make car and study variants use it. TIRE=synthetic stops that"
 	@echo "make four-post-acceptance  Check the FourPost outputs of make car (T=<target>)"
 	@echo "make new-study S=<name>    Copy the study template to studies/<name>/"
 	@echo "make study S=<name>        Run a study, update its record, and say if the answer changed"
@@ -88,8 +90,23 @@ unit:
 	@test -z "$$(git -C bobsim status --porcelain --ignore-submodules=none)" || { echo "bobsim/ has local changes after the tests. Tests must not write into BobSim."; git -C bobsim status --short --ignore-submodules=none; exit 1; }
 
 COMMITTED_VEHICLE := ../vehicle/vehicle.yml
-CAR_VEHICLE = $(or $(VEHICLE),$(COMMITTED_VEHICLE))
-CAR_ENV = $(if $(VEHICLE),-e BOBSIM_VEHICLE=$(VEHICLE))
+PRIVATE_VEHICLE := out/private-tire/vehicle.yml
+# A private tire in vehicle/private/ is the default of local runs. A study with no V writes a record that you
+# commit, so it keeps the committed car.
+TIRE ?= $(if $(wildcard ../vehicle/private/*.tir),private,synthetic)
+$(if $(filter-out private synthetic,$(TIRE)),$(error TIRE=$(TIRE) is not private or synthetic))
+USE_PRIVATE = $(if $(VEHICLE),,$(filter private,$(TIRE)))
+CAR_VEHICLE = $(or $(VEHICLE),$(if $(USE_PRIVATE),$(PRIVATE_VEHICLE)),$(COMMITTED_VEHICLE))
+CAR_ENV = $(if $(filter-out $(COMMITTED_VEHICLE),$(CAR_VEHICLE)),-e BOBSIM_VEHICLE=$(CAR_VEHICLE))
+STUDY_PRIVATE = $(if $(V),$(filter private,$(TIRE)))
+# BobSim resolves a relative path from its own root, so a study gets the full path in the container.
+STUDY_ENV = $(if $(STUDY_PRIVATE),-e BOBSIM_VEHICLE=/lhre/simulation/$(PRIVATE_VEHICLE))
+WRITE_PRIVATE = $(RUN) sim python tools/private_tire.py
+
+.PHONY: private-tire
+private-tire:
+	$(WRITE_PRIVATE)
+
 car_out = out/car/$(1)$(if $(filter-out $(COMMITTED_VEHICLE),$(CAR_VEHICLE)),--$(patsubst out/%/,%,$(dir $(CAR_VEHICLE))))
 
 # compose sets BOBSIM_VEHICLE to //vehicle for our tools. Emptying it here
@@ -103,6 +120,7 @@ bobsim:
 # named here on the host, the only side that can ask docker.
 car:
 	@test -n "$(T)" || { echo "Set T=<bobsim target>, for example T=standard-eval-four-post."; exit 1; }
+	$(if $(USE_PRIVATE),$(WRITE_PRIVATE))
 	image=$$($(COMPOSE) config --images sim 2>/dev/null | head -n 1); \
 	$(RUN) -e LHRE_IMAGE="$$image" -e LHRE_IMAGE_ID="$$(docker image inspect --format '{{.Id}}' "$$image" 2>/dev/null)" \
 		sim python tools/car.py '$(T)' '$(CAR_VEHICLE)' '$(call car_out,$(T))'
@@ -120,7 +138,8 @@ study:
 	@test -n "$(S)" || { echo "Set S=<study name>."; exit 1; }
 	@test -f studies/$(S)/run.py || { echo "studies/$(S)/run.py does not exist."; exit 1; }
 	@test -z "$(ARGS)" || test -n "$(V)" || { echo "Set V=<variant name> with ARGS."; exit 1; }
-	$(RUN) -e STUDY=$(S) -e STUDY_VARIANT=$(V) -e OUT_DIR=out/.staging/$(STUDY_OUT) -e STUDY_WORKERS=$(STUDY_WORKERS) \
+	$(if $(STUDY_PRIVATE),$(WRITE_PRIVATE))
+	$(RUN) $(STUDY_ENV) -e STUDY=$(S) -e STUDY_VARIANT=$(V) -e OUT_DIR=out/.staging/$(STUDY_OUT) -e STUDY_WORKERS=$(STUDY_WORKERS) \
 		-e BOBSIM_SHA=$(BOBSIM_SHA) -e BOBLIB_SHA=$(BOBLIB_SHA) -e LHRE_SHA=$$(git -C .. rev-parse HEAD 2>/dev/null) -e LHRE_REQUIRE_GIT=$(LHRE_REQUIRE_GIT) \
 		-e LHRE_IMAGE_ID=$$(docker image inspect --format '{{.Id}}' $$($(COMPOSE) config --images sim 2>/dev/null) 2>/dev/null) sim \
 		sh -c 'rm -rf out/.staging/$(STUDY_OUT) && python tools/provenance.py studies/$(S)/run.py $(ARGS) && python studies/$(S)/run.py $(ARGS) \

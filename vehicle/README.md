@@ -7,7 +7,7 @@ simulation and autonomy. Other packages can use it too.
 | ---- | ------------- |
 | `vehicle.yml` | Mass, CG, inertia, suspension, tires, aero and powertrain. Schema `boblib.vehicle.v1`. |
 | `bundle.yml` | Which car `vehicle.yml` is, and how much of that is known. Schema `lhre.vehicle-bundle.v1`. See [The bundle](#the-bundle). |
-| `tires/*.tir` | Tire models that `vehicle.yml` names. |
+| `private/` | A place for a private tire file, which git ignores. See [private/README.md](private/README.md). |
 | `autonomy.yml` | The numbers that BobSim does not use: body box, wheel width, steering and speed limits, brakes and sensor mounts. Autonomy reads all of them. The BeamNG model reads the steering limits. Schema `lhr.vehicle.v2`. Not a bundle member. |
 | `loader/` | The Python and C++ loaders for `autonomy.yml` and `vehicle.yml`, with no ROS. See [loader/README.md](loader/README.md). |
 
@@ -27,8 +27,8 @@ simulation and autonomy. Other packages can use it too.
   It takes the steering lock and rate from `autonomy.yml`, through the
   Python loader in [`loader/`](loader/README.md). See
   [simulation/beamng](../simulation/beamng/README.md#how-the-model-maps-vehicleyml).
-- **Bazel:** depend on `//vehicle:vehicle.yml`, `//vehicle:bundle.yml` or
-  `//vehicle:tires`. All are public.
+- **Bazel:** depend on `//vehicle:vehicle.yml` or `//vehicle:bundle.yml`.
+  Both are public.
 
 ## The bundle
 
@@ -108,6 +108,10 @@ not hardware approval.
 
 ### Tire data
 
+The committed car loads the tire file in the BobSim submodule. lhre holds
+no copy, because BobSim is GPL-3.0 and lhre is MIT. To run on a tire that
+cannot be public, put it in [private/](private/README.md).
+
 A tire is restricted unless its license is `public` with status `measured`,
 `cad_export` or `declared`. A missing license means restricted. Run
 `python tools/bundle.py restricted` in the container to list the restricted
@@ -115,7 +119,10 @@ files. Do not upload them as CI artifacts. Record their hashes instead.
 
 ### The current bundle
 
-`orion-baseline-3` is a `candidate`. `vehicle.yml` equals the BobSim
+`orion-baseline-5` is a `candidate`. Its tire is BobSim's synthetic
+example, a placeholder with no measured data. Do not use it for lap time,
+grip limits or setup choices. `orion-baseline-4` and earlier had another
+tire, so their results do not compare with this one. `vehicle.yml` equals the BobSim
 `4da577a` baseline ("Orion" in BobSim) except `paths`,
 `modelica_initialization`, `diff_kineticFrictionRatio` and the dampers. That
 ratio is 1, the BobLib default since BobLib #61. 0.85 drove a stick-slip
@@ -127,8 +134,7 @@ other clicks per corner, but BobSim's TTX25 dataset has no measured curve
 for them. `orion-baseline-2` had linear `damper_table` rows.
 
 No record gives a suspension revision, CAD or
-SVN reference, z datum, setup name, tire license, tire source or torque
-reaction. The driven axle and the regen axle are `assumed` rear from the
+SVN reference, z datum, setup name or torque reaction. The driven axle and the regen axle are `assumed` rear from the
 BobSim driveline record. Run `make check-vehicle` to list every open entry.
 
 ## Change it
@@ -153,7 +159,9 @@ To check a changed car without a commit, see
 
 - Entries under `paths:` resolve from the BobSim root (`simulation/bobsim`),
   not from this directory. That is why the tire path is
-  `../../vehicle/tires`.
+  `bobsim/vehicle/tires`, the folder of BobSim's example tire. A BobSim pin
+  bump can change that file. Then `make check-vehicle` fails until the
+  bundle has the new hash and a new `bundle_id`.
 - `modelica_initialization: legacy` sets how the Modelica model of this
   car starts. See
   [simulation/docs/bobsim.md](../simulation/docs/bobsim.md#modelica-initialization).

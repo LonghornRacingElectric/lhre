@@ -1,5 +1,5 @@
 schema: lhre.vehicle-bundle.v1
-bundle_id: orion-baseline-4
+bundle_id: orion-baseline-5
 status: candidate
 superseded_by: null
 release:
@@ -18,26 +18,23 @@ release:
 members:
   vehicle:
     path: vehicle/vehicle.yml
-    sha256: f0ad1ef6d6b86996255ed0a4bd48621efe853e3fb810764424962d669b118911
+    sha256: a2c6a8a1838adbbf3a6f2ff35696dd7340c1556196fb9945777e4c7dc972d287
     schema: boblib.vehicle.v1
   tires:
     - id: 16x7p5_10_12psi
-      path: vehicle/tires/16x7p5_10_12psi.tir
-      sha256: f38da74e929e4a1aa4e7101a4f524c21768ce05d7f74b8e83d2fbb63ac6b34d0
+      path: simulation/bobsim/bobsim/vehicle/tires/16x7p5_10_12psi.tir
+      sha256: ec2731a77279cd230f5dc01a91551986a8e1c1ffb4b48d22fa66d6c860c6417e
       axles: [front, rear]
       license:
-        value: null
-        status: unavailable
-        source: >-
-          The .tir header names no owner and no license. BobSim (GPL-3.0) holds the same bytes,
-          but that does not license the tire data. A missing license means restricted.
+        value: public
+        status: declared
+        source: BobSim is GPL-3.0 and ships this file. lhre reads it from the submodule and holds no copy.
       source:
-        value: null
-        status: unavailable
+        value: BobSim synthetic example tire
+        status: declared
         source: >-
-          The .tir header gives PAC2002, "Tire 16x7.5", 82737 Pa, rim radius 0.127 m and a test speed
-          of 12 m/s. It names no manufacturer, test or fit. The bytes equal BobSim fe03bab
-          common/tire_templates/16x7p5_10_12psi.tir.
+          The .tir header and BobSim's bobsim/vehicle/README.md. It is a placeholder with no measured tire data,
+          not a model of Orion's tire.
   sources:
     - id: bobsim-4da577a-vehicle
       kind: copied-model

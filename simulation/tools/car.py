@@ -17,7 +17,7 @@ from pathlib import Path
 
 import yaml
 
-from tools import car_identity
+from tools import car_identity, private_tire
 
 BOBSIM = Path("bobsim")
 COMMITTED_VEHICLE = "../vehicle/vehicle.yml"
@@ -433,7 +433,7 @@ def main(argv):
         (out / CACHE).mkdir(exist_ok=True)
         (out / CACHE / UNFINISHED).touch()
         shutil.copy(vehicle, out / "vehicle.yml")
-        print(f"\n== make car: Run make -C bobsim {target} on {vehicle}")
+        print(f"\n== make car: Run make -C bobsim {target} on {vehicle}\n{private_tire.describe(vehicle)}")
         facts["target_status"] = run_target(target, out / "vehicle.yml", out)
         if facts["target_status"] != 0:
             failures.append(f"make -C bobsim {target} failed with exit status {facts['target_status']}.")

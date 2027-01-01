@@ -1,0 +1,34 @@
+# Private tire
+
+Put one private tire file here, with any name that ends in `.tir`. Git
+ignores it, so it stays on your machine. Ask the vehicle dynamics lead
+for the team's file.
+
+The committed car uses the synthetic example tire in BobSim. It is a
+public placeholder with no measured data. It is good for checks that a
+simulation runs. Do not use it for lap time, grip limits or setup choices.
+
+## What uses it
+
+| Command, from `simulation/` | Tire |
+| --- | --- |
+| `make car T=<target>` | The private tire when this folder has one, or else the synthetic tire |
+| `make study S=<name> V=<variant>` | The same |
+| `make study S=<name>` | The synthetic tire, because you commit the record |
+| `make fmu`, `make test`, CI | The synthetic tire |
+| `python -m beamng.generator` | The synthetic tire. Add `--vehicle out/private-tire/vehicle.yml` for the private tire |
+
+`TIRE=private` and `TIRE=synthetic` select a tire for `make car` and for a
+study variant. `make private-tire` writes only the car copy,
+`out/private-tire/vehicle.yml`, with its bundle. Each run prints the tire
+that it loads. The run folder of a private tire ends in `--private-tire`.
+
+## Limits
+
+- Do not share the outputs of a private run: `out/`, generated Modelica
+  records, compiled models and BeamNG mods hold numbers from the tire file.
+- A grip scale belongs to one tire. lhre records the peak friction of a
+  surface instead, and each tool calculates the scale for the tire that
+  it loads.
+- Two `.tir` files here are an error, because the tool cannot know which
+  one you want.

@@ -2,18 +2,20 @@ import io
 import json
 import math
 import random
+import re
 import zipfile
 from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 
 from beamng.drive import abuse
 from beamng.generator import __main__ as cli
 from beamng.generator import build as b
 from beamng.generator import aero, crash, jbeam_doc, tire
 from beamng.generator import model as car_model
-from beamng.generator.model import CORNERS, GRAVITY, corner_point, mirror, to_beamng
+from beamng.generator.model import CORNERS, GRAVITY, VEHICLE_YML, corner_point, mirror, tire_file, to_beamng
 from beamng.paths import VEHICLE
 
 JBEAM = f"vehicles/{VEHICLE}/{VEHICLE}.jbeam"
@@ -344,7 +346,7 @@ def test_sidewall_calibration_is_monotonic_and_capped():
 
 def test_tire_friction_matches_the_pac2002_peak(model):
     for axle, t in model.derived["tire"].items():
-        tir = tire.read_tir(b.TIRE_DIR / f"{model.car.axles[axle].tire_template}.tir")
+        tir = tire.read_tir(tire_file(model.car, axle))
         assert t["mu_nominal"] == pytest.approx(abs(tir["PDY1"]), rel=0.05)
         assert t["frictionCoef"] * tire.PEAK_GROUND_FRICTION == pytest.approx(t["mu_nominal"], rel=1e-6)
 
@@ -682,7 +684,7 @@ def test_tread_and_hub_nodes_stay_inside_the_stability_budget(model):
 
 def test_load_sensitivity_is_normalised_at_the_measured_load_share(model):
     t = model.derived["tire"]["front"]
-    f0 = tire.read_tir(b.TIRE_DIR / f"{model.car.axles['front'].tire_template}.tir")["FNOMIN"] * tire.LOAD_SENSITIVITY_SHARE
+    f0 = tire.read_tir(tire_file(model.car, "front"))["FNOMIN"] * tire.LOAD_SENSITIVITY_SHARE
     coef = t["fullLoadCoef"] + (t["noLoadCoef"] - t["fullLoadCoef"]) * math.exp(-t["loadSensitivitySlope"] * f0)
     assert coef == pytest.approx(1.0, rel=1e-9)
 
@@ -1114,26 +1116,46 @@ def test_frame_variant_has_no_shell(frame_model):
 
 
 def test_grip_scale_is_the_bobsim_comparison_grip(model, doc):
-    # BobSim reads LMUY from the .tir and no comparison config scales it, so the game's default is the raw fit too.
+    # BobSim reads LMUY from the .tir and no comparison config scales it, so the game's default is the file as it is too.
     assert b.GRIP_SCALE == 1.0
-    tir = tire.read_tir(b.TIRE_DIR / f"{model.car.axles['front'].tire_template}.tir")
+    tir = tire.read_tir(tire_file(model.car, "front"))
     assert tir["LMUY"] == 1.0
     t = model.derived["tire"]["front"]
     assert t["frictionCoef"] * tire.PEAK_GROUND_FRICTION == pytest.approx(tire.mu_lateral(tir, tir["FNOMIN"]))
 
 
-def test_tire_friction_follows_the_tir_lmuy():
-    tir = tire.read_tir(b.TIRE_DIR / "16x7p5_10_12psi.tir")
+def test_tire_friction_follows_the_tir_lmuy(model):
+    tir = tire.read_tir(tire_file(model.car, "front"))
     base = tire.tire_settings(tir, 0.2, 100000.0)
     scaled = tire.tire_settings(dict(tir, LMUY=0.5), 0.2, 100000.0)
     assert scaled["frictionCoef"] == pytest.approx(0.5 * base["frictionCoef"])
+
+
+@pytest.mark.parametrize("peak", [0.7, 1.05, 2.0])
+def test_the_configs_give_each_tire_the_friction_of_the_surface(model, tmp_path, peak):
+    # A scale that was set for one tire gives another tire the wrong grip, so the scale must follow the loaded file.
+    text = tire_file(model.car, "front").read_text(encoding="utf-8")
+    changed = re.sub(r"(?m)^(PDY1\s*=).*$", rf"\1 {-peak}", text)
+    assert changed != text or peak == 1.05
+    (tmp_path / "other.tir").write_text(changed, encoding="utf-8")
+    car = yaml.safe_load(VEHICLE_YML.read_text(encoding="utf-8"))
+    car["paths"]["tire_templates"] = str(tmp_path)
+    for axle in ("front", "rear"):
+        car[axle]["tire"]["template"] = "other"
+    (tmp_path / "vehicle.yml").write_text(yaml.safe_dump(car), encoding="utf-8")
+    other = b.build(tmp_path / "vehicle.yml", with_meshes=False)
+    for config, friction in ((jbeam_doc.REALISTIC_CONFIG, b.ROAD_FRICTION),
+                             (jbeam_doc.DRIVE_DAY_1208_CONFIG, b.DRIVE_DAY_1208_FRICTION)):
+        grip = json.loads(other.files[f"vehicles/{VEHICLE}/{config}.pc"])["vars"][jbeam_doc.GRIP_VARIABLE]
+        assert grip * other.derived["tire"]["front"]["mu_nominal"] == pytest.approx(friction, rel=1e-3)
+    assert other.derived["tire"]["front"]["mu_nominal"] == pytest.approx(peak)
 
 
 def test_grip_is_a_tuning_variable(model, doc):
     header, row = doc["variables"][0], doc["variables"][1]
     var = dict(zip(header, row, strict=False))
     assert var["name"] == jbeam_doc.GRIP_VARIABLE and var["type"] == "range" and var["default"] == 1.0
-    assert var["min"] <= b.ROAD_GRIP_SCALE < 1.0 <= var["max"]
+    assert all(var["min"] <= grip <= var["max"] for grip in model.derived["config_grip"].values())
     friction = {k: v for r in doc["pressureWheels"][1:] if isinstance(r, dict) for k, v in r.items()}
     t = model.derived["tire"]["front"]
     for key in jbeam_doc.GRIP_KEYS:
@@ -1173,7 +1195,7 @@ def test_realistic_config_has_the_cfd_aero_the_road_grip_and_the_cfd_damper_trim
     base = f"vehicles/{VEHICLE}"
     pc = json.loads(model.files[f"{base}/{jbeam_doc.REALISTIC_CONFIG}.pc"])
     assert pc["parts"] == {jbeam_doc.AERO_SLOT: jbeam_doc.AERO_PARTS["cfd"]}
-    assert pc["vars"] == pytest.approx({jbeam_doc.GRIP_VARIABLE: b.ROAD_GRIP_SCALE,
+    assert pc["vars"] == pytest.approx({jbeam_doc.GRIP_VARIABLE: model.derived["config_grip"]["road"],
                                         jbeam_doc.DAMPER_VARIABLE: b.CFD_DAMPER_SCALE_AIR / b.DAMPER_SCALE_AIR}, abs=1e-4)
     assert (b.CFD_DAMPER_SCALE_AIR, b.DAMPER_SCALE_AIR) == (1.35, 1.13)
     info = json.loads(model.files[f"{base}/info_{jbeam_doc.REALISTIC_CONFIG}.json"])
@@ -1191,10 +1213,10 @@ def test_drive_day_1208_config_has_the_25_percent_part_grip_and_its_damper_trim(
     pc = json.loads(model.files[f"{base}/{jbeam_doc.DRIVE_DAY_1208_CONFIG}.pc"])
     assert pc["parts"] == {jbeam_doc.AERO_SLOT: jbeam_doc.AERO_PARTS["cfd25"],
                            jbeam_doc.GOPRO_SLOT: jbeam_doc.GOPRO_PART}
-    assert pc["vars"] == pytest.approx({jbeam_doc.GRIP_VARIABLE: 0.45,
+    assert pc["vars"] == pytest.approx({jbeam_doc.GRIP_VARIABLE: model.derived["config_grip"]["drive_day_1208"],
                                         jbeam_doc.DAMPER_VARIABLE: b.CFD25_DAMPER_SCALE_AIR / b.DAMPER_SCALE_AIR},
                                        abs=1e-4)
-    assert b.DRIVE_DAY_1208_GRIP_SCALE == 0.45
+    assert b.DRIVE_DAY_1208_FRICTION == 1.08
     var = {row[0]: dict(zip(doc["variables"][0], row, strict=False)) for row in doc["variables"][1:]}
     for name, value in pc["vars"].items():
         assert var[name]["min"] <= value <= var[name]["max"]
@@ -1203,7 +1225,7 @@ def test_drive_day_1208_config_has_the_25_percent_part_grip_and_its_damper_trim(
     # The other configs keep their aero: the default is vehicle.yml, Realistic is the team CFD balance.
     real = json.loads(model.files[f"{base}/{jbeam_doc.REALISTIC_CONFIG}.pc"])
     assert real["parts"] == {jbeam_doc.AERO_SLOT: jbeam_doc.AERO_PARTS["cfd"]}
-    assert real["vars"][jbeam_doc.GRIP_VARIABLE] == b.ROAD_GRIP_SCALE == 0.623 and b.DEFAULT_AERO == "yml"
+    assert b.ROAD_FRICTION == 1.50 and b.DEFAULT_AERO == "yml"
 
 
 def test_one_pedal_driving_is_off_so_the_pedal_reaches_the_vcu_controller(doc):

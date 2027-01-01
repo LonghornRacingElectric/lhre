@@ -116,7 +116,7 @@ def test_each_number_of_a_candidate_reaches_its_place_in_the_modelica_record(can
 def test_each_axle_gets_the_tire_file_that_vehicle_yml_names(candidate, tmp_path):
     _, vehicle = candidate
     vehicle = copy.deepcopy(vehicle)
-    source = REPO / "vehicle" / "tires" / f"{vehicle['front']['tire']['template']}.tir"
+    source = SIM / "bobsim" / "bobsim" / "vehicle" / "tires" / f"{vehicle['front']['tire']['template']}.tir"
     grip = {"front": "-1.25", "rear": "-1.75"}
     for axle, value in grip.items():
         text = re.sub(r"(?m)^(\s*PDY1\s*=\s*)\S+", rf"\g<1>{value}", source.read_text(encoding="utf-8"))

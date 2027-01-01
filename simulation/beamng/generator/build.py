@@ -7,7 +7,7 @@ import numpy as np
 
 from beamng.generator import aero, crash, frame, tire
 from beamng.generator.kinematics import Corner, dihedral, unit
-from beamng.generator.model import CORNERS, GRAVITY, TIRE_DIR, corner_point, load_car, mirror, to_beamng
+from beamng.generator.model import CORNERS, GRAVITY, corner_point, load_car, mirror, tire_file, to_beamng
 from beamng.paths import BEAMNG, SIMULATION, VEHICLE
 
 VCU_FILE = BEAMNG / "generator" / "data" / "orion_vcu.json"
@@ -155,15 +155,17 @@ CHASSIS_VARIANTS = {
     "core": {"pickup_weight": 1.5, "frame_mass_scale": 0.0, "frame_node_min": 0.1, "budget_passes": 0},
 }
 CHASSIS = "core"
-# Scale on the .tir peak friction, on top of its LMUY. 1.0 is the raw TTC fit, the grip at which the BobSim
-# comparison runs (no BobSim config scales LMUY or LMUX). The team's road scale, 0.623, comes from the
-# front-ackermann study (simulation/studies/front-ackermann/study.yml) and is unreviewed.
+# Scale on the .tir peak friction, on top of its LMUY. 1.0 is the .tir file as it is, the grip at which the BobSim
+# comparison runs (no BobSim config scales LMUY or LMUX).
 GRIP_SCALE = 1.0
-ROAD_GRIP_SCALE = 0.623
-# The grip scale of the Drive day 12/08 config. It is an estimate of that day's track from the 12/08 replay, not a
-# measurement. With the rear tires' sliding friction at 1.4 times their peak, 0.45 gives the fewest spins and the most
+# The peak lateral friction of a surface at the nominal wheel load. A grip scale fits only the tire that it was set
+# for, so the configs take their scale from tire.grip_scale. The team's road friction comes from the front-ackermann
+# study (simulation/studies/front-ackermann/study.yml) and is unreviewed.
+ROAD_FRICTION = 1.50
+# The friction of the Drive day 12/08 config. It is an estimate of that day's track from the 12/08 replay, not a
+# measurement. With the rear tires' sliding friction at 1.4 times their peak, it gives the fewest spins and the most
 # held slides, and less grip spins more (see the README, "Rear sliding friction").
-DRIVE_DAY_1208_GRIP_SCALE = 0.45
+DRIVE_DAY_1208_FRICTION = 1.08
 # The rear tires' sliding friction over their peak friction. The ground's sliding friction is 0.70 against 0.98 static,
 # so past the peak a sliding tire lost up to 12% of its force, and the rear spun where the car held a slide. 1.4 cancels
 # that drop at the rear. It is a deliberate compromise, not a tire measurement (see the README, "Rear sliding
@@ -1039,8 +1041,8 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
     if chassis in crash.CRASH_CHASSIS:
         crash.mark(nodes, beams, frame_names, SHELL_PREFIX)
     tir = {}
-    for axle_name, axle in car.axles.items():
-        tir[axle_name] = tire.read_tir(TIRE_DIR / f"{axle.tire_template}.tir")
+    for axle_name in car.axles:
+        tir[axle_name] = tire.read_tir(tire_file(car, axle_name))
     # The wings put their load into the frame at their mounts. On the 0.1 kg frame nodes of the core variant the
     # mounts moved 1.1 mm against the core at 27 m/s, so there the four lowest core nodes take it, as the box did.
     wing_nodes = frame_info["mount_nodes"]["front_wing"] + frame_info["mount_nodes"]["rear_wing"]
@@ -1067,6 +1069,8 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
         "brake_couples": brake_couples(car, nodes),
         "tire": {k: tire.tire_settings(v, car.axles[k].wheel_radius, car.axles[k].tire_vertical_stiffness, mu_scale)
                  for k, v in tir.items()},
+        "config_grip": {name: tire.grip_scale(tir["front"], friction) for name, friction in
+                        (("road", ROAD_FRICTION), ("drive_day_1208", DRIVE_DAY_1208_FRICTION))},
         "wheel_mass": _wheel_mass(),
         "omega_max": OMEGA_MAX,
         "kingpin_dampers": kingpin_dampers(nodes),

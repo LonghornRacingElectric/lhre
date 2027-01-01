@@ -258,7 +258,7 @@ def lhre(tmp_path):
     _write(root / "vehicle" / "bundle.yml", BUNDLE.format(sha256=hashlib.sha256(OUR_VEHICLE.encode()).hexdigest()))
     _write(root / "vehicle" / "tires" / "fake_tire.tir", "FAKE TIRE\n")
     sim = root / "simulation"
-    for name in ("Makefile", "tools/car.py", "tools/car_identity.py"):
+    for name in ("Makefile", "tools/car.py", "tools/car_identity.py", "tools/private_tire.py"):
         _write(sim / name, (SIM / name).read_text(encoding="utf-8"))
     _write(sim / "tools" / "bundle.py", FAKE_BUNDLE_CHECK)
     bobsim = sim / "bobsim"
@@ -336,6 +336,7 @@ def test_make_car_hands_bobsim_our_vehicle_and_leaves_bobsim_untouched(lhre):
     result = _make_car(lhre, "ok")
     assert result.returncode == 0, result.stdout + result.stderr
 
+    assert "Tire: fake_tire (from " in result.stdout
     bobsim = lhre / "simulation" / "bobsim"
     out = _out(lhre, "ok")
     our_vehicle = lhre / "vehicle" / "vehicle.yml"

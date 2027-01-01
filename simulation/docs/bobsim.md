@@ -47,8 +47,10 @@ evaluations, through `make car`. See [tests.md](tests.md#ci).
   BobSim target on our car, use `make car T=...`. See
   [Run a BobSim target on our car](#run-a-bobsim-target-on-our-car).
 - Relative paths in our car (`paths.boblib`, `paths.tire_templates`)
-  resolve against the BobSim root, wherever the file is. That is why
-  `tire_templates` is `../../vehicle/tires`.
+  resolve against the BobSim root, wherever the file is. So
+  `tire_templates: bobsim/vehicle/tires` is BobSim's synthetic example
+  tire. To run on a private tire, see
+  [vehicle/private](../../vehicle/private/README.md).
 
 ### Run a BobSim target on our car
 

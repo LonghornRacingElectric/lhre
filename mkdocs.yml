@@ -135,6 +135,7 @@ nav:
   - Simulation:
       - Overview: simulation/README.md
       - Vehicle: vehicle/README.md
+      - Private Tire: vehicle/private/README.md
       - Vehicle Loader: vehicle/loader/README.md
       - Docs: simulation/docs/README.md
       - Studies: simulation/docs/studies.md

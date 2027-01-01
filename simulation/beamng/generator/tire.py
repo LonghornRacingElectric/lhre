@@ -69,6 +69,11 @@ def vertical_stiffness_of(sidewall):
     return float(np.interp(sidewall, side, vert))
 
 
+def grip_scale(tir, friction):
+    """The scale that gives this tire a peak lateral friction at its nominal load."""
+    return round(friction / (mu_lateral(tir, tir["FNOMIN"]) * tir.get("LMUY", 1.0)), 4)
+
+
 PA_PER_PSI = 6894.757
 
 
@@ -84,7 +89,7 @@ def tire_settings(tir, radius, vertical_stiffness, mu_scale=1.0):
         "frictionCoef": friction,
         "slidingFrictionCoef": friction,
         "mu_nominal": mu,
-        # The inflation pressure of the TTC test, from the .tir file's IP in Pa.
+        # The tire's inflation pressure, from the .tir file's IP in Pa.
         "pressurePSI": round(tir["IP"] / PA_PER_PSI, 2) if "IP" in tir else None,
         "wheelSideBeamSpring": sidewall_spring(vertical_stiffness),
         "vertical_stiffness": vertical_stiffness_of(sidewall_spring(vertical_stiffness)),
