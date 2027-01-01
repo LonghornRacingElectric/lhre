@@ -20,12 +20,15 @@ class Secrets(unittest.TestCase):
             ("curl --token abc -v", "curl --token *** -v"),
             ("x --api-key 'a b' y", "x --api-key *** y"),
             ("echo password: abc", "echo password: ***"),
+            ("psql postgres://ada:abc@db:5432/x", "psql postgres://ada:***@db:5432/x"),
+            ("sshpass -p abc ssh hil", "sshpass -p *** ssh hil"),
         ]:
             with self.subTest(command):
                 self.assertEqual(contract.hide_secrets(command), text)
 
     def test_other_words_stay(self):
-        for command in ["python token.py --n 20", "run --token --verbose", "bash tokenize.sh input"]:
+        for command in ["python token.py --n 20", "run --token --verbose", "bash tokenize.sh input",
+                        "curl http://db:5432/a@b", "docker run -p 80:80 image"]:
             with self.subTest(command):
                 self.assertEqual(contract.hide_secrets(command), command)
 

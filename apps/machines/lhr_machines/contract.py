@@ -89,18 +89,21 @@ _VALUE = r"""(?:'[^']*'|"[^"]*"|[^\s'"]+)"""
 _ASSIGNED = re.compile(rf"(?i)({_NAME}\s*[=:]\s*){_VALUE}")
 _OPTION = re.compile(rf"(?i)((?:^|\s)--?{_NAME}\s+)(?!-){_VALUE}")
 _BEARER = re.compile(rf"(?i)(\bbearer\s+){_VALUE}")
+_ADDRESS = re.compile(r"(://[^\s/:@]*:)[^\s/@]+(?=@)")
+_SSHPASS = re.compile(rf"(\bsshpass\s+-p\s*){_VALUE}")
 
 
 def hide_secrets(command):
     """One line of text from a command, without the values of secrets.
 
-    It hides the value in `--token X`, `--token=X`, `TOKEN=X`, `password: X` and `Bearer X`.
+    It hides the value in `--token X`, `--token=X`, `TOKEN=X`, `password: X`, `Bearer X`,
+    `://user:X@host` and `sshpass -p X`.
     """
     if isinstance(command, (list, tuple)):
         # In one word, all after the sign is the value, also when it has spaces.
         words = [re.sub(rf"(?is)^({_NAME}=).*", r"\1***", str(word)) for word in command]
         command = " ".join(word if word.endswith("=***") else shlex.quote(word) for word in words)
-    for pattern in (_BEARER, _ASSIGNED, _OPTION):
+    for pattern in (_BEARER, _ASSIGNED, _OPTION, _ADDRESS, _SSHPASS):
         command = pattern.sub(r"\1***", command)
     return command
 
