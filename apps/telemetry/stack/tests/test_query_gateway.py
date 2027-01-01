@@ -3,6 +3,7 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import re
 import subprocess
 import csv
 from pathlib import Path
@@ -90,6 +91,20 @@ class QueryGatewayTest(unittest.TestCase):
             self.assertTrue(response["results"]["A"].get("frames"), response)
             fields = response["results"]["A"]["frames"][0]["schema"]["fields"]
             self.assertTrue(fields[1]["config"].get("unit"), fields)
+
+    def test_grafana_version_and_every_provisioned_dashboard(self):
+        compose = Path(os.environ["QUERY_TEST_COMPOSE"])
+        # The image tag is written by hand, beside a digest in MODULE.bazel.
+        tag = re.search(r"lhre/telemetry-grafana:(\S+)", compose.read_text())[1]
+        health = self.wait_for(lambda: call("/api/health", grafana=True))
+        self.assertEqual((health["version"], health["database"]), (tag, "ok"))
+        files = list((compose.parent / "../../analysis/database/dashboards").glob("**/*.json"))
+        sources = {json.loads(path.read_text())["uid"]: path.name for path in files}
+        self.assertGreater(len(sources), 40)
+        for uid, name in sources.items():
+            with self.subTest(dashboard=name):
+                loaded = self.wait_for(lambda uid=uid: call(f"/api/dashboards/uid/{uid}", grafana=True))
+                self.assertTrue(loaded["dashboard"]["panels"])
 
     def wait_for(self, operation, predicate=lambda value: bool(value), timeout=45):
         deadline = time.monotonic() + timeout
