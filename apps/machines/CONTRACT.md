@@ -209,7 +209,7 @@ records of the computer itself.
   minutes. So a small simulation overnight counts too.
 - All other programs together, without the services of Windows, had more than 4
   threads of load.
-- A program used the GPU.
+- A program used more than 10% of the GPU for a minute.
 
 | State | Screens | Jobs |
 | --- | --- | --- |
@@ -222,10 +222,13 @@ records of the computer itself.
 - `asking` ends in `free` after 5 minutes, or in `used` with any input. The
   claim then ends with `via: timeout`. An overnight simulation counts as use, so
   it is never asked and never disturbed.
-- `hold` becomes `used` with a name, or when there is more input in the next 5
-  minutes. Without both, it was a bump, and the jobs go on.
+- `hold` becomes `used` with a name, or after 5 minutes if there was input later
+  than the first 30 s. Without both, it was a bump, and the jobs go on.
 - "I'm done" on the computer, `off` in Slack and the same button on the site make
-  the computer `free` after 1 minute without input.
+  the computer `free` after 1 minute without input. This lapses if somebody is
+  still active 5 minutes later.
+- "Keep it free until tomorrow" is a claim with a declared end at 8 AM. Nobody is
+  asked before a declared end.
 - A claim comes from the card, from #beam-machine or from the site. Each one is a
   mark `reserved`. The bot repeats in #beam-machine what did not come from there.
 
