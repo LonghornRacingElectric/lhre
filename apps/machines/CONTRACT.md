@@ -376,12 +376,20 @@ Access signature. All calls are `GET`, except the two that claim a computer.
 | `/api/v1/now` | `at`, `machines[]`, `jobs[]` (active, and ended in the last 24 h), `attention[]`, `ci` |
 | `/api/v1/machines/{name}` | the machine, its last work groups, disks, events, marks |
 | `/api/v1/machines/{name}/load?from=&to=&points=` | `t[]`, `busy[]`, `by_owner`, `by_job`, `memory[]`, `gpu[]`, `temp[]`, with gaps as null |
+| `/api/v1/timeline?from=&to=&points=` | What the time axis of the first page shows, for all machines in one answer, see below |
 | `/api/v1/jobs?state=&person=&machine=&q=&from=&to=&limit=&before=` | `jobs[]`, newest first |
 | `/api/v1/jobs/{id}` | the job with units, steps and log tail. `load` is its own load, in the form of `/load` |
 | `/api/v1/use?from=&to=` | How much of the time each machine is online and in use, see below |
 | `/api/v1/me` | `email`, `person`, `names` (each name of that person, because a claim can carry any) |
 | `POST /api/v1/machines/{name}/claim` | The mark. Only for a machine with `yields`, which only `server.toml` can say. The person is the one who signed in. 409 with the name if somebody else has it, or if a person closed it |
 | `POST /api/v1/machines/{name}/release` | The mark that ended. Only the person who has the claim |
+
+`/timeline` is for a reader who moves the time axis. It has `from`, `to`, `step`, `t[]`
+and `machines[]` with `name`, `threads`, `by_owner` (as in `/load`, null for a gap) and
+`marks[]` (each with `ended_at`, or null while it holds). `jobs[]` has the jobs of all
+machines that waited or ran in that time, as in `/now`, at most 500, the longest
+first, and `more` counts the others. `points` is at most 400. The range is at most
+31 days.
 
 `/use` answers the question "do we waste our computers?". Without `from` and `to`
 it takes the last 7 days. It has `from`, `to`, `team` and `machines[]`. Each of
