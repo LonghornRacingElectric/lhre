@@ -131,7 +131,7 @@ function header(page, data) {
   const machines = (data.now?.machines || []).filter(m => m.collector !== 'none'), q = page.tab === '/jobs' ? readFilters(location.search).q : '';
   const tab = (href, text) => h('a', { key: href, href, 'aria-current': page.tab === href ? 'page' : null }, text);
   return h('header', { key: 'header' },
-    h('a', { class: 'skip', href: '#main' }, 'Go to the content'), h('a', { class: 'name', href: '/' }, 'LHR machines'),
+    h('a', { class: 'skip', href: '#main' }, 'Go to the content'), h('a', { class: 'name', href: '/' }, h('img', { src: '/logo.svg', alt: 'LHR Autonomous', width: '105', height: '32' }), 'Machines'),
     h('nav', { 'aria-label': 'Pages', after: showTab }, tab('/', 'Now'), tab('/jobs', 'Jobs'), machines.map(m => tab(`/m/${encodeURIComponent(m.name)}`, m.name))),
     h('form', { role: 'search', onsubmit: e => { e.preventDefault(); go(`/jobs?${new URLSearchParams({ q: e.target.elements.q.value.trim() })}`); } },
       h('input', { name: 'q', type: 'search', 'aria-label': 'Find a job, person or folder', placeholder: 'Find a job, person or folder', value: q || '' })),
