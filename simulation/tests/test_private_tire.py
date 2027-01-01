@@ -77,6 +77,18 @@ def test_there_must_be_one_private_file(tmp_path, names):
         pt.find_tire(tmp_path)
 
 
+def test_a_private_tire_cannot_have_the_name_of_a_bobsim_tire(repo):
+    # BobSim's Lite targets find a tire by its name in BobSim's own folder, so they would run on the example tire.
+    pt.find_tire(repo / "vehicle/private").rename(repo / "vehicle/private" / EXAMPLE.name)
+    with pytest.raises(ValueError, match="Rename the file"):
+        pt.write_candidate(repo, repo / "out")
+    assert not (repo / "out").exists()
+
+
+def test_the_committed_car_may_use_the_name_of_its_own_tire():
+    pt.check_names(REPO / "vehicle/vehicle.yml")
+
+
 def test_each_run_says_which_tire_it_loads(repo):
     private = pt.write_candidate(repo, repo / "out")
     assert "private, do not share" in pt.describe(private)

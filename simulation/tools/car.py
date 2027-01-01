@@ -203,6 +203,10 @@ def check_candidate(vehicle):
     command = [sys.executable, "tools/bundle.py", "check", "--bundle", str(bundle), "--vehicle", vehicle]
     if subprocess.call(command) != 0:
         raise Stop(f"make car: {vehicle} fails the candidate check. Fix the problems above, then run make car again.")
+    try:
+        private_tire.check_names(vehicle)
+    except (OSError, ValueError) as error:
+        raise Stop(f"make car: {error}") from error
 
 
 def clear_run_folder(out):

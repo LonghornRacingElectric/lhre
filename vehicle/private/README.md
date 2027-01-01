@@ -30,5 +30,13 @@ that it loads. The run folder of a private tire ends in `--private-tire`.
 - A grip scale belongs to one tire. lhre records the peak friction of a
   surface instead, and each tool calculates the scale for the tire that
   it loads.
+- The file name must differ from each tire in `bobsim/vehicle/tires/`. At
+  this pin, BobSim's Lite targets (`lap-eval*`, `envelope-*`,
+  `opt-envelope`) look for the name in that folder only. With the same name
+  they would run on the synthetic tire, so `make` refuses it.
+- The Lite targets cannot load a private tire yet. They stop with a missing
+  file. They also do not run on our car yet for
+  [other reasons](../../simulation/docs/bobsim.md#the-lite-tier). The
+  standard evaluations, the FourPost targets and the studies load it.
 - Two `.tir` files here are an error, because the tool cannot know which
   one you want.

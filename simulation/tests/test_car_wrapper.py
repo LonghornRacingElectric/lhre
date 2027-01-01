@@ -474,6 +474,18 @@ def test_make_car_stops_before_the_target_on_a_candidate_that_fails_the_check(lh
     assert _bobsim_status(lhre) == ""
 
 
+def test_make_car_stops_on_a_candidate_tire_with_the_name_of_another_bobsim_tire(lhre):
+    _candidate(lhre)
+    bobsim = lhre / "simulation" / "bobsim"
+    _write(bobsim / "bobsim/vehicle/tires/fake_tire.tir", "BOBSIM'S OWN TIRE\n")
+    _git(bobsim, "add", "-A")
+    _git(bobsim, "commit", "-q", "-m", "example tire")
+    result = _make_car(lhre, "ok", "VEHICLE=out/cand/vehicle.yml")
+    assert result.returncode != 0
+    assert "Rename the file" in result.stderr
+    assert not _out(lhre, "ok--cand").exists()
+
+
 def test_make_car_fails_without_a_vehicle_bundle(lhre):
     (lhre / "vehicle" / "bundle.yml").unlink()
     _git(lhre, "commit", "-q", "-am", "no bundle")

@@ -14,6 +14,7 @@ from bobsim.vehicle.vehicle_io import load_yaml, repo_root, require_side, tire_t
 REPO = Path(__file__).resolve().parents[2]
 NAME = "private-tire"
 PRIVATE = Path("vehicle/private")
+EXAMPLES = "bobsim/vehicle/tires"
 AXLES = ("front", "rear")
 
 
@@ -29,8 +30,28 @@ def find_tire(folder):
     return found[0]
 
 
+def check_name(tire):
+    """Refuse a tire that has the name of another tire in BobSim.
+
+    BobSim's Lite targets look for the name in BobSim's own folder and ignore paths.tire_templates, so they would run
+    on BobSim's file with no message. With a name that BobSim does not have, they stop.
+    """
+    example = repo_root() / EXAMPLES / tire.name
+    if example.is_file() and example.read_bytes() != tire.read_bytes():
+        raise ValueError(f"{tire} has the name of another tire in BobSim, and some BobSim targets would load that one. "
+                         "Rename the file.")
+
+
+def check_names(vehicle_path):
+    vehicle = load_yaml(vehicle_path)
+    for axle in AXLES:
+        name = tire_template_name(vehicle, require_side(vehicle, axle))
+        check_name(tire_templates_root(vehicle) / f"{name}.tir")
+
+
 def write_candidate(repo, out):
     tire = find_tire(repo / PRIVATE)
+    check_name(tire)
     vehicle = yaml.safe_load((repo / "vehicle/vehicle.yml").read_text(encoding="utf-8"))
     # Relative to the BobSim root, so the copy loads in the container and on the host.
     vehicle["paths"]["tire_templates"] = f"../../{PRIVATE.as_posix()}"
@@ -62,7 +83,7 @@ def describe(vehicle_path):
     folder = tire_templates_root(vehicle).resolve()
     if folder == (REPO / PRIVATE).resolve():
         kind = "private, do not share the outputs"
-    elif folder == (repo_root() / "bobsim/vehicle/tires").resolve():
+    elif folder == (repo_root() / EXAMPLES).resolve():
         kind = "synthetic placeholder from BobSim, not for lap time, grip limits or setup choices"
     else:
         kind = f"from {folder}"
