@@ -7,7 +7,7 @@
   "results": [
     ["3.25x", "faster model step after LU reuse and a longer-lived Jacobian"],
     ["0.06 mm", "largest pose change that this speedup caused in 30 s of slalom"],
-    ["0.38 deg/g", "understeer gradient of the Orion model at 15 m/s"],
+    ["0.38 deg/g", "understeer gradient of the Orion model at 15 m/s, with a tire of another compound"],
     ["35 / 35", "acceptance runs passed in simulation with this model as the plant"],
     ["38 ms", "oldest car pose behind any sensor frame in those runs"]
   ],
