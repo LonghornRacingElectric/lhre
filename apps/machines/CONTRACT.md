@@ -378,9 +378,27 @@ Access signature. All calls are `GET`, except the two that claim a computer.
 | `/api/v1/machines/{name}/load?from=&to=&points=` | `t[]`, `busy[]`, `by_owner`, `by_job`, `memory[]`, `gpu[]`, `temp[]`, with gaps as null |
 | `/api/v1/jobs?state=&person=&machine=&q=&from=&to=&limit=&before=` | `jobs[]`, newest first |
 | `/api/v1/jobs/{id}` | the job with units, steps and log tail. `load` is its own load, in the form of `/load` |
+| `/api/v1/use?from=&to=` | How much of the time each machine is online and in use, see below |
 | `/api/v1/me` | `email`, `person`, `names` (each name of that person, because a claim can carry any) |
 | `POST /api/v1/machines/{name}/claim` | The mark. Only for a machine with `yields`, which only `server.toml` can say. The person is the one who signed in. 409 with the name if somebody else has it, or if a person closed it |
 | `POST /api/v1/machines/{name}/release` | The mark that ended. Only the person who has the claim |
+
+`/use` answers the question "do we waste our computers?". Without `from` and `to`
+it takes the last 7 days. It has `from`, `to`, `team` and `machines[]`. Each of
+them has:
+
+| Field | Meaning |
+| --- | --- |
+| `online` | Share of the time (0 to 1) in which the machine was online. A machine with a collector is online while samples arrive. For the others, the server looks at Tailscale each minute |
+| `in_use` | Share of its online time in which the machine was in use: a filed job ran, or 5% of the threads or more were busy, or (Beam) somebody used the mouse or keys in the last 30 minutes |
+| `load` | Busy threads as a share of all threads, mean over its online time |
+| `by_owner` | `load`, split into `filed`, `ci`, `unfiled`, `system` |
+| `days[]` | The same four for each day in Austin time, with `at`, or null for a day without data |
+| `up_since` | When the machine last started, or null. Not in `team` |
+| `tracked_since` | The first data that we have. Time before it never counts |
+
+A value that nobody measured is null, and never 0. `team` is the mean over the
+machines that take jobs or `yields`, weighted by their threads.
 
 The server takes a `POST` only with `Content-Type: application/json` and with an
 `Origin` that is the site itself. So no other web site can send one in the name of
