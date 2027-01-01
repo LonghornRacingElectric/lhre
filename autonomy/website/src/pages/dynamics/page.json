@@ -3,11 +3,11 @@
   "menu": "Vehicle dynamics",
   "share": {"title": "A multibody model of Orion", "line": "A 3.25x faster model step, in the loop with the full stack", "col": 440, "size": 58, "lane": 476},
   "summary": "How a Modelica multibody model of our race car drives the autonomy simulator: linkages, tires, solver cost, co-simulation with Gazebo and a comparison with the car.",
-  "abstract": "Our autonomy stack drives a multibody model of Orion: suspension linkages from the real hardpoints, Magic Formula tires with relaxation states, tabulated damper curves, a clutch-type differential and an electric powertrain, written in Modelica in the open-source BobSim and BobLib projects. We export the model as a Functional Mock-up Unit, step it in lockstep with Gazebo every 20 ms, and let its six-degree-of-freedom body pose carry the LiDAR, the cameras and the IMU. Two changes to the solver runtime cut the cost of a 20 ms step from 140.9 to 43.3 ms and moved the pose by 0.06 mm over a 30 s slalom. The same toolchain computes the handling numbers of the car each week and compared steering geometries for our next car. The stack passed 35 of 35 acceptance runs in simulation with this model as the plant.",
+  "abstract": "Our autonomy stack drives a multibody model of Orion: suspension linkages from the real hardpoints, Magic Formula tires with relaxation states, tabulated damper curves, a clutch-type differential and an electric powertrain, written in Modelica in the open-source BobSim and BobLib projects. We export the model as a Functional Mock-up Unit, step it in lockstep with Gazebo every 20 ms, and let its six-degree-of-freedom body pose carry the LiDAR, the cameras and the IMU. Two changes to the solver runtime cut the cost of a 20 ms step from 140.9 to 43.3 ms and moved the pose by 0.06 mm over a 30 s slalom. The same toolchain computes the handling numbers of the car each week and compared steering geometries for our next car. The stack passed 35 of 35 acceptance runs in simulation with this model as the plant. The tire file behind the multibody results on this page is a fit of another compound than the Hoosier R20 that the car runs, so their numbers belong to that tire.",
   "results": [
     ["3.25x", "faster model step after LU reuse and a longer-lived Jacobian"],
     ["0.06 mm", "largest pose change that this speedup caused in 30 s of slalom"],
-    ["0.38 deg/g", "understeer gradient of the Orion model at 15 m/s, with a tire of another compound"],
+    ["0.38 deg/g", "understeer gradient of the Orion model at 15 m/s"],
     ["35 / 35", "acceptance runs passed in simulation with this model as the plant"],
     ["38 ms", "oldest car pose behind any sensor frame in those runs"]
   ],
