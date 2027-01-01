@@ -5,6 +5,7 @@ must know: a job that failed or was lost, work that somebody else stopped, or a 
 """
 
 import datetime
+import sys
 import zoneinfo
 
 AUSTIN = zoneinfo.ZoneInfo("America/Chicago")
@@ -12,14 +13,23 @@ COLORS = {"queued": "#64767f", "starting": "#00709e", "running": "#00709e", "pau
           "finished": "#64767f", "failed": "#b3202c", "lost": "#b3202c", "stopped": "#64767f"}
 
 
+# Slack takes about one message a second in a channel. Jobs over this wait for the next round.
+NEW_IN_A_ROUND = 8
+
+
 def escape(text):
     """Text from a person or a job. Slack reads mentions and links only between < and >."""
-    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    text = str(text)
+    text = text if len(text) <= 300 else f"{text[:300]}..."
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def clock(at, now):
     """`12:17 PM`, with the day if it is not today."""
-    time = datetime.datetime.fromtimestamp(at, AUSTIN)
+    try:
+        time = datetime.datetime.fromtimestamp(at, AUSTIN)
+    except (ValueError, OverflowError, OSError, TypeError):
+        return "an unknown time"
     text = time.strftime("%I:%M %p").lstrip("0")
     if time.date() == datetime.datetime.fromtimestamp(now, AUSTIN).date():
         return text
@@ -109,32 +119,39 @@ NOTHING = {"state": None, "actions": 0, "notes": []}
 
 
 def sync(jobs, memory, now, site, slack, channel, people):
-    """Bring the channel up to date with `jobs`. `memory` maps a job to its message, and changes.
+    """Bring the channel up to date with `jobs`. `memory["jobs"]` maps a job to its message, and changes.
 
     `people` maps a person to a Slack user id. Returns the number of calls to Slack.
     """
-    calls = 0
+    calls = new = 0
+    posted = memory.setdefault("jobs", {})
     for job in sorted(jobs, key=lambda j: j["filed_at"]):
-        known = memory.get(job["id"])
-        if known is None and job["filed_at"] < memory["since"]:
-            continue  # Older than the bot.
-        body = message(job, now, site)
+        known = posted.get(job["id"])
+        if known is None and (job["filed_at"] < memory["since"] or new == NEW_IN_A_ROUND):
+            continue  # Older than the bot, or too many at once.
+        try:
+            body, found = message(job, now, site), events(job, known or NOTHING)
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:
+            # A strange record must not hide the other jobs.
+            print(f"cannot show {job['id']}: {error!r}", file=sys.stderr, flush=True)
+            continue
         if known is None:
+            new += 1
             ts = slack("chat.postMessage", channel=channel, unfurl_links=False, **body)["ts"]
-            known = memory[job["id"]] = {"ts": ts, "body": body, "at": now, **NOTHING}
+            known = posted[job["id"]] = {"ts": ts, "body": body, "at": now, **NOTHING}
             calls += 1
         elif body != known["body"] and (job["state"] != known["state"] or now - known["at"] >= 60):
             # Progress changes often. One edit a minute is enough, but a new state shows at once.
             slack("chat.update", channel=channel, ts=known["ts"], **body)
             known.update(body=body, at=now)
             calls += 1
-        for text, loud in events(job, known):
+        for text, loud in found:
             ping = f"<@{people[job['person']]}> " if loud and job["person"] in people else ""
             slack("chat.postMessage", channel=channel, thread_ts=known["ts"], reply_broadcast=loud,
                   unfurl_links=False, text=f"{ping}{job['id']}: {text}")
             calls += 1
         known.update(remember(job))
     active = {job["id"] for job in jobs}
-    for old in [k for k in memory if k != "since" and k not in active and now - memory[k]["at"] > 7 * 86400]:
-        del memory[old]
+    for old in [k for k in posted if k not in active and now - posted[k]["at"] > 7 * 86400]:
+        del posted[old]
     return calls

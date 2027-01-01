@@ -6,13 +6,14 @@
 # It changes only /opt/lhr, the units with lhr- in their name, and /usr/local/bin/lhr. It never
 # touches /etc/lhr, the records in /var/lib/lhr, the database, or a job that runs.
 set -eu
+umask 077
 
 role=$1
 source=$(cd "$(dirname "$0")/.." && pwd)
 units=/etc/systemd/system
 
 setting() { # FILE EXPRESSION: one value of a config file
-    python3 -c 'import sys, tomllib; c = tomllib.load(open(sys.argv[1], "rb")); print(eval(sys.argv[2]))' "$1" "$2"
+    python3 -I -c 'import sys, tomllib; c = tomllib.load(open(sys.argv[1], "rb")); print(eval(sys.argv[2]))' "$1" "$2"
 }
 
 account() { # NAME: a user that can do nothing else
@@ -27,7 +28,7 @@ copy_code() { # COMMIT
     find "/opt/lhr/$1.new" -name '*_test.py' -delete
     chown -R root:root "/opt/lhr/$1.new"
     chmod -R u=rwX,go=rX "/opt/lhr/$1.new"
-    python3 -m compileall -q "/opt/lhr/$1.new/lhr_machines"
+    python3 -I -m compileall -q "/opt/lhr/$1.new/lhr_machines"
     rm -rf "/opt/lhr/$1"
     mv "/opt/lhr/$1.new" "/opt/lhr/$1"
     ln -sfn "$1" /opt/lhr/current.new
@@ -44,6 +45,7 @@ case $role in
 machine)
     need /etc/lhr/machine.toml
     need /etc/lhr/token
+    chmod 644 /etc/lhr/machine.toml
     account lhr-push
     chown root:lhr-push /etc/lhr/token
     chmod 640 /etc/lhr/token
@@ -52,10 +54,11 @@ machine)
     install -d -o lhr-push -g lhr-push -m 700 /var/lib/lhr/outbox /var/lib/lhr/inbox
     copy_code "$2"
     server=$(setting /etc/lhr/machine.toml '__import__("urllib.parse").parse.urlsplit(c["server"]).hostname')
-    install -d "$units/lhr-push.service.d"
+    install -d -m 755 "$units/lhr-push.service.d"
     printf '[Service]\nIPAddressAllow=%s\n' "$server" > "$units/lhr-push.service.d/server.conf"
-    cp "$source"/deploy/units/lhr-machines.target "$source"/deploy/units/lhr-agentd.service \
-        "$source"/deploy/units/lhr-push.service "$units/"
+    chmod 644 "$units/lhr-push.service.d/server.conf"
+    install -m 644 "$source"/deploy/units/lhr-machines.target "$source"/deploy/units/lhr-agentd.service \
+        "$source"/deploy/units/lhr-push.service "$source"/deploy/units/run-lhr-start.mount "$units/"
     # A job gets the environment of its caller. So this sets no variable, and -I keeps the caller's
     # PYTHONPATH and a json.py in the current folder out of lhr.
     cat > /usr/local/bin/lhr << 'END'
@@ -78,14 +81,20 @@ server)
     folder=$(dirname "$(setting /etc/lhr/server.toml 'c["database"]')")
     install -d -o lhr-server -g lhr-server -m 700 "$folder"
     copy_code "$2"
-    install -d "$units/lhr-machines-server.service.d"
+    install -d -m 755 "$units/lhr-machines-server.service.d"
     printf '[Service]\nReadWritePaths=%s\n' "$folder" > "$units/lhr-machines-server.service.d/database.conf"
-    cp "$source"/deploy/units/lhr-machines-server.service "$source"/deploy/units/lhr-machines-bot.service "$units/"
+    chmod 644 "$units/lhr-machines-server.service.d/database.conf"
+    install -m 644 "$source"/deploy/units/lhr-machines-server.service "$source"/deploy/units/lhr-machines-bot.service "$units/"
     systemctl daemon-reload
     systemctl enable --quiet lhr-machines-server.service
     systemctl restart lhr-machines-server.service
     # Without a Slack token, the site runs without the bot.
-    if [ -f /etc/lhr/slack-token ]; then
+    if [ -f /etc/lhr/slack-token ] && [ -f /etc/lhr/bot.toml ]; then
+        account lhr-bot
+        chown root:root /etc/lhr/slack-token
+        chmod 600 /etc/lhr/slack-token
+        chown root:lhr-bot /etc/lhr/bot.toml
+        chmod 640 /etc/lhr/bot.toml
         systemctl enable --quiet lhr-machines-bot.service
         systemctl restart lhr-machines-bot.service
     fi
@@ -95,7 +104,8 @@ server)
 remove-machine)
     systemctl disable --now lhr-machines.target lhr-agentd.service lhr-push.service
     rm -rf "$units"/lhr-machines.target "$units"/lhr-agentd.service "$units"/lhr-push.service \
-        "$units"/lhr-push.service.d /usr/local/bin/lhr
+        "$units"/lhr-push.service.d "$units"/run-lhr-start.mount /usr/local/bin/lhr
+    # The mount itself stays until the next start of the machine, because a job that runs has its folder there.
     [ -f "$units/lhr-machines-server.service" ] || rm -rf /opt/lhr
     systemctl daemon-reload
     echo "Removed. /etc/lhr and the records in /var/lib/lhr are still there. Jobs that run go on."

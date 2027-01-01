@@ -45,8 +45,10 @@ Never put these files or a token in the repo. They have names and addresses.
 
 `server.toml` has an
 [example](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/machines/testdata/server.toml)
-too. The bot runs only if `/etc/lhr/slack-token` exists. It writes in
-`#beam-machine` only with `beam_posts = true`.
+too. The bot has its own file `/etc/lhr/bot.toml`
+([example](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/machines/testdata/bot.toml))
+and its own Linux user. It runs only if that file and `/etc/lhr/slack-token` exist.
+It writes in `#beam-machine` only with `beam_posts = true`.
 
 ## Remove it
 

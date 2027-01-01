@@ -103,6 +103,29 @@ class JobsLog(unittest.TestCase):
         self.sync(job(427))
         self.assertEqual(self.slack.messages, {})
 
+    def test_a_strange_job_does_not_hide_the_others(self):
+        for strange in ({"actions": None}, {"end": {"kind": "declared", "low": 1e18, "high": 1e18}}, {"units": 5},
+                        {"refs": None}, {"actions": [{}]}):
+            with self.subTest(strange):
+                self.setUp()
+                self.sync(job(430, **strange), job(429), now=NOW)
+                self.assertIn("hil-429", "".join(self.slack.messages.values()))
+
+    def test_many_jobs_come_in_rounds(self):
+        jobs = [{**job(430), "id": f"hil-{n}"} for n in range(500, 520)]
+        for posted in (8, 16, 20, 20):
+            self.sync(*jobs)
+            self.assertEqual(len(self.slack.messages), posted)
+
+    def test_the_bot_remembers_other_things_too(self):
+        self.memory["beam"] = {"state": "open", "person": None, "from_at": None}
+        self.sync(job(430))
+        self.assertEqual(len(self.slack.messages), 1)
+
+    def test_a_long_title_is_cut(self):
+        self.sync(job(430, title="x" * 50_000))
+        self.assertLess(len(self.slack.messages["1"]), 1000)
+
     def test_text_of_a_job_cannot_call_the_channel(self):
         body = json.dumps(jobs_log.message(job(430, title="<!channel> & <@U2>"), NOW, SITE))
         self.assertNotIn("<!channel>", body)

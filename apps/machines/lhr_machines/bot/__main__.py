@@ -1,4 +1,4 @@
-"""The bot: `python -m lhr_machines.bot /etc/lhr/server.toml`. It runs beside the server.
+"""The bot: `python -m lhr_machines.bot /etc/lhr/bot.toml`. It runs beside the server.
 
 It is a client of the server like a machine, with the name and the token `bot`. So it needs no
 other access, and a stop of the bot or of Slack changes nothing for the jobs.
@@ -24,9 +24,9 @@ def ask(config, records):
     """Send [(kind, record)] to the server. The answer is its status."""
     records = [{"kind": kind, "record": record} for kind, record in records]
     request = urllib.request.Request(
-        config["bot"]["server"] + "/ingest",
+        config["server"] + "/ingest",
         data=json.dumps({"machine": "bot", "records": records}).encode(),
-        headers={"Authorization": f"Bearer {config['tokens']['bot']}", "Content-Type": "application/json"})
+        headers={"Authorization": f"Bearer {config['token']}", "Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=20) as reply:
         return json.load(reply)["status"]
 

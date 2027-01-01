@@ -4,12 +4,13 @@ After=lhr-machines-server.service
 Wants=lhr-machines-server.service
 
 [Service]
-ExecStart=/usr/bin/python3 -m lhr_machines.bot /etc/lhr/server.toml
+ExecStart=/usr/bin/python3 -m lhr_machines.bot /etc/lhr/bot.toml
 Environment=PYTHONPATH=/opt/lhr/current PYTHONDONTWRITEBYTECODE=1
 Restart=always
 RestartSec=30
-User=lhr-server
-# server.toml names the token as /run/credentials/lhr-machines-bot.service/slack-token.
+# Another user than the server, so that the server cannot read the token of Slack.
+User=lhr-bot
+# bot.toml names the token as /run/credentials/lhr-machines-bot.service/slack-token.
 LoadCredential=slack-token:/etc/lhr/slack-token
 StateDirectory=lhr-machines-bot
 NoNewPrivileges=yes

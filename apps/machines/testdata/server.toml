@@ -29,9 +29,3 @@ takes_jobs = false
 name = "beam-machine"
 role = "FEA and CFD"
 yields = true
-
-[slack]
-channel = "#jobs-log"
-beam_channel = "#beam-machine"
-# Repeat claims from the computer and from the site in `beam_channel`.
-beam_posts = true
