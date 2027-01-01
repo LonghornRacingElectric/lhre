@@ -150,7 +150,7 @@ def _put(path, data, mode):
 def _has(path, data):
     """True if the machine has this file already, with the same content."""
     try:
-        return path.read_bytes() == data
+        return path.is_file() and path.read_bytes() == data  # A pipe would never end.
     except OSError:
         return False
 

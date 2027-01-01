@@ -97,16 +97,19 @@ _HIDDEN = [re.compile(rf"(?i){pattern}{_VALUE}") for pattern in (
     rf"((?:^|\s)--?{_NAME}\s+)(?!--)",
     r"""((?:^|\s)(?:-u|--user|--proxy-user)[\s=]*["']?(?!\d+:\d+(?:\s|$))[^\s:'"]{1,100}:)""",
     r"(\bsshpass\s+-p\s*)",
-)] + [re.compile(r"(://[^\s/:@]*:)[^\s/@]+(?=@)")]
+)] + [re.compile(r"(://[^\s/:@]*:)[^\s/@]+(?=@)"), re.compile(r"(://)[^\s/:@]{20,}(?=@)")]
 _OPTION = re.compile(rf"(?i)--?{_NAME}")
 _SET = re.compile(rf"(?is)((?:--?)?{_NAME}=).+")
+_INSIDE = re.compile(rf"""(?i)((?<![\w-]){_NAME}["']?[=:])\S+""")
 # Any user can start a process with a very long word, and the search for a name takes much longer
 # with each letter of a word. One such process stopped the collector of hil for 32 s.
 _LONG = re.compile(r"[\w-]{200,}")
+LETTERS, WORDS = 20_000, 2_000  # what lies after them is cut, so that the search has an end
 
 
 def _cut(text):
     """Keep both ends of a very long word. The name of a secret can be at its end."""
+    text = text if len(text) <= LETTERS else f"{text[:LETTERS]}..."
     return _LONG.sub(lambda word: f"{word[0][:80]}...{word[0][-80:]}", text)
 
 
@@ -118,19 +121,23 @@ def _hide(text):
 
 def _hide_words(words):
     """Hide in each word before it gets quotes, because quotes inside quotes hide the value from a search."""
-    before = ""
-    for word in map(_cut, map(str, words)):
-        if _OPTION.fullmatch(before) or before == "-p" and "sshpass" in words:
+    before, sshpass = "", any(str(word).endswith("sshpass") for word in words[:WORDS])
+    for word in map(_cut, map(str, words[:WORDS])):
+        if _OPTION.fullmatch(before) or before == "-p" and sshpass:
             hidden = "***"
+        elif sshpass and word.startswith("-p"):
+            hidden = "-p" if word == "-p" else "-p***"
         elif before in ("-u", "--user", "--proxy-user"):
             user, colon, password = word.partition(":")
             hidden = f"{user}:***" if colon and not (user + password).isdecimal() else word
         elif found := _SET.fullmatch(word):
             hidden = f"{found[1]}***"
+        elif not re.search(r"\s", word):
+            hidden = _hide(_INSIDE.sub(r"\1***", word))  # No shell reads this word again, so a & is a part of it.
         else:
             hidden = _hide(word)
         before = word
-        yield hidden if "***" in hidden and not re.search(r"\s", hidden) else shlex.quote(hidden)
+        yield hidden if re.fullmatch(r"[\w@%+=:,./*~-]*\*\*\*[\w@%+=:,./*~-]*", hidden) else shlex.quote(hidden)
 
 
 def hide_secrets(command):

@@ -35,6 +35,10 @@ class Secrets(unittest.TestCase):
             (["curl", "--user", "ada:a b", "http://x"], "curl --user ada:*** http://x"),
             ("curl -H 'Authorization: Basic abc='", "curl -H 'Authorization: Basic ***'"),
             (["x", "--key", "abc"], "x --key ***"),
+            (["sshpass", "-pabc", "ssh", "-p", "22", "hil"], "sshpass -p*** ssh -p *** hil"),
+            (["/usr/bin/sshpass", "-p", "abc", "ssh"], "/usr/bin/sshpass -p *** ssh"),
+            (["curl", "-d", "user=a&password=ab&cd"], "curl -d 'user=a&password=***'"),
+            (["git", "clone", "https://ghp_0123456789abcdefghijkl@github.com/x"], "git clone https://***@github.com/x"),
             ("PRIVATE_KEY=abc x", "PRIVATE_KEY=*** x"),
             ("PGPASS=abc x", "PGPASS=*** x"),
             ("x --passphrase=abc", "x --passphrase=***"),
@@ -46,7 +50,8 @@ class Secrets(unittest.TestCase):
     def test_other_words_stay(self):
         for command in ["python token.py --n 20", "run --token --verbose", "bash tokenize.sh input",
                         "curl http://db:5432/a@b", "docker run -p 80:80 image", "docker run -u 1000:1000 image",
-                        "train.py --passes 3 --keys a,b --monkey=x", "ssh -i ~/.ssh/id_key hil", "make keyboard=us"]:
+                        "train.py --passes 3 --keys a,b --monkey=x", "ssh -i ~/.ssh/id_key hil", "make keyboard=us",
+                        "git clone ssh://git@github.com/x"]:
             with self.subTest(command):
                 self.assertEqual(contract.hide_secrets(command), command)
 

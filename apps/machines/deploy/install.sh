@@ -27,8 +27,8 @@ copy_code() { # COMMIT
     echo "$1" > "/opt/lhr/$1.new/VERSION"
     find "/opt/lhr/$1.new" -name '*_test.py' -delete
     chown -R root:root "/opt/lhr/$1.new"
-    chmod -R u=rwX,go=rX "/opt/lhr/$1.new"
     python3 -I -m compileall -q "/opt/lhr/$1.new/lhr_machines"
+    chmod -R u=rwX,go=rX "/opt/lhr/$1.new"
     rm -rf "/opt/lhr/$1"
     mv "/opt/lhr/$1.new" "/opt/lhr/$1"
     ln -sfn "$1" /opt/lhr/current.new
@@ -67,6 +67,13 @@ machine)
     chmod 644 "$units/lhr-push.service.d/server.conf"
     install -m 644 "$source"/deploy/units/lhr-machines.target "$source"/deploy/units/lhr-agentd.service \
         "$source"/deploy/units/lhr-push.service "$source"/deploy/units/run-lhr-start.mount "$units/"
+    # One user must not fill the memory that all jobs share. The kernel of the Orin has no quota for that.
+    quota="$units/run-lhr-start.mount.d"
+    if grep -qs '^CONFIG_TMPFS_QUOTA=y' "/boot/config-$(uname -r)"; then
+        install -d -m 755 "$quota"
+        printf '[Mount]\nOptions=size=1G,mode=0755,nosuid,nodev,noexec,usrquota_block_hardlimit=100M\n' > "$quota/quota.conf"
+        chmod 644 "$quota/quota.conf"
+    fi
     # A job gets the environment of its caller. So this sets no variable, and -I keeps the caller's
     # PYTHONPATH and a json.py in the current folder out of lhr.
     cat > /usr/local/bin/lhr << 'END'
@@ -116,7 +123,8 @@ server)
 remove-machine)
     off lhr-machines.target lhr-agentd.service lhr-push.service
     rm -rf "$units"/lhr-machines.target "$units"/lhr-agentd.service "$units"/lhr-push.service \
-        "$units"/lhr-push.service.d "$units"/run-lhr-start.mount /usr/local/bin/lhr
+        "$units"/lhr-push.service.d "$units"/run-lhr-start.mount \
+        "$units"/run-lhr-start.mount.d /usr/local/bin/lhr
     # The mount itself stays until the next start of the machine, because a job that runs has its folder there.
     [ -f "$units/lhr-machines-server.service" ] || rm -rf /opt/lhr
     systemctl daemon-reload

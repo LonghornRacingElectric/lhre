@@ -23,6 +23,8 @@ PrivateTmp=yes
 NoNewPrivileges=yes
 ProtectClock=yes
 ProtectKernelModules=yes
+# Closes /proc/sys. The control groups stay writable.
+ProtectKernelTunables=yes
 CPUQuota=25%
 MemoryMax=256M
 TasksMax=64

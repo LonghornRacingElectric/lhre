@@ -4,13 +4,13 @@ It is a client of the server like a machine, with the name and the token `bot`. 
 other access, and a stop of the bot or of Slack changes nothing for the jobs.
 """
 
+import http.client
 import json
 import os
 import pathlib
 import sys
 import time
 import tomllib
-import urllib.error
 import urllib.request
 
 from . import beam, jobs_log
@@ -83,7 +83,7 @@ def main(path):
                 temporary = memory_file.with_suffix(".new")
                 temporary.write_text(json.dumps(memory), encoding="utf-8")
                 os.replace(temporary, memory_file)
-        except (urllib.error.URLError, TimeoutError, SlackError) as error:
+        except (OSError, http.client.HTTPException, ValueError, SlackError) as error:
             print(f"{error}. Next try in {EVERY} s.", file=sys.stderr, flush=True)
         time.sleep(EVERY)
 
