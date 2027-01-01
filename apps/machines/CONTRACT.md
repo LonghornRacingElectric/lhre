@@ -443,12 +443,54 @@ last 24 h, a job that is stalled or past its end, unfiled load over 4 threads
 for 10 minutes (not while one person has the machine), a disk over 90%, a collector that is silent, an exclusive
 machine with other load, a failed mount.
 
+## Join, leave, and any machine
+
+**Join.** `deploy.py NAME --join --role "Simulation"` adds a machine in one
+command. It needs ssh and `sudo` on the machine and on the server. It asks for
+nothing that it can find out. The machine makes its token itself, and only the
+SHA-256 of it goes to the server, into the table `token` of the database
+(`name`, `sha256`, `added_at`, `ended_at`). The running server takes it at once,
+without a restart. `[tokens]` in `server.toml` goes on to work. A second `--join`
+of a machine that is there changes nothing but the version, and a machine that
+left can join again with a new token. Without options a machine takes jobs, with
+no caps.
+
+**Leave.** `lhre leave [MACHINE] --why "..."`:
+
+1. `agentd` (op `leave`, with `now`) closes the machine with `leaves: true` in the
+   mark. New jobs are refused, and jobs in line stop with the reason.
+2. What runs goes on until its end. With `--now`, it stops too. The command waits,
+   and says what it waits for. Ctrl-C leaves the machine closed, and a second
+   `lhre leave` goes on from there. `lhre open` takes it all back.
+3. The last job is gone: `agentd` writes a record `leave` (`machine`, `at`,
+   `person`, `why`). The server ends the token of that machine, and takes the
+   machine off `/now`, `/use` and the menu. Its jobs stay in `/jobs`.
+4. The command calls `sudo sh /opt/lhre/current/deploy/install.sh leave`. That
+   removes the tool, `/etc/lhre`, `/var/lib/lhre` and the two users, but no output of a
+   job. `agentd` never removes itself, because each Linux user can call it.
+
+A machine that cannot reach the server leaves too. Then `python -m
+lhre_machines.server end NAME` on the server does step 3.
+
+**Any machine.** `lhre run --on any` takes the machine where the job starts first:
+
+- It looks only at machines that are online with a fresh sample, take jobs, are
+  open, and have no `ask`, no `yields` and no `only_by_name = true` in their config.
+  The Orin has that, because its CPU is another one and its runs are measurements.
+- The job must fit in the machine and its caps.
+- Of those where it starts now, it takes the one with the most free threads. If
+  there is none, it takes the one that is free first, and the job waits there. An
+  unknown end counts as last.
+- It says which machine it took, and why. A refusal says what each machine lacks.
+
+It works on a laptop, because only a laptop reaches all machines.
+
 ## Config
 
 On each machine, `/etc/lhre/machine.toml`: `name`, `role`, `takes_jobs`,
 `interval`, `short_commands`, `caps`, `services` (names that count as system), `people` (Tailscale
 login or key fingerprint to person), `server`, `stop_when_unit` (the Orin:
-`lhr-car.service`).
+`lhr-car.service`), `only_by_name`.
 
 On the server, `/etc/lhre/server.toml`: `people`, `machines` without a collector,
 tokens, Access audience, Slack. Names of people, tokens and addresses are never
