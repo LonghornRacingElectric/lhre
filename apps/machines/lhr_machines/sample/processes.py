@@ -16,6 +16,7 @@ MOST_GROUPS, MOST_PROCESSES = 200, 1000
 LONGEST_INPUT = 2048  # bytes of a command line, of which the record shows 400
 PATIENCE = 1  # seconds for all command lines of one look
 MOST_STUCK = 8
+_RSS = re.compile(r"^(RssAnon|RssShmem):\s+(\d+) kB$", re.M)
 
 
 @dataclass(slots=True)
@@ -49,6 +50,20 @@ def process(proc, pid):
     rest = text[end + 2:].split()
     return Process(int(pid), plain(text[start + 1:end], 64), int(rest[11]) + int(rest[12]), int(rest[19]),
                    int(rest[16]), int(rest[21]) * mmap.PAGESIZE)
+
+
+def held(proc, members):
+    """Bytes of memory that are really in these processes: their own, and shared with others.
+
+    Two processes that began as one can share a part, and then it counts twice. The exact number would
+    cost a hundred times more.
+    """
+    own = shared = 0
+    for one in members:
+        sizes = dict(_RSS.findall(read(f"{proc}/{one.pid}/status") or ""))
+        own += int(sizes.get("RssAnon", 0)) * 1024
+        shared += int(sizes.get("RssShmem", 0)) * 1024
+    return own, shared
 
 
 class Commands:

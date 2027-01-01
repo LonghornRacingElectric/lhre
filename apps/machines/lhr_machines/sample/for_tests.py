@@ -10,7 +10,7 @@ import tempfile
 import threading
 from unittest import mock
 
-from lhr_machines.sample import Sampler, hardware
+from lhr_machines.sample import Sampler
 
 BOOT = 1_796_436_445
 USERS = """root:x:0:0:root:/root:/bin/bash
@@ -36,7 +36,7 @@ class FakeMachine:
         folder = tempfile.TemporaryDirectory(prefix="lhr")
         test.addCleanup(folder.cleanup)
         # Without this, a test on hil would read the real graphics card.
-        driver = mock.patch.object(hardware.ctypes, "CDLL", _no_driver)
+        driver = mock.patch.object(ctypes, "CDLL", _no_driver)
         driver.start()
         test.addCleanup(driver.stop)
         self.test, self.root, self.threads, self.uptime = test, pathlib.Path(folder.name), threads, uptime
@@ -77,11 +77,11 @@ class FakeMachine:
         self.put(f"{base}/cgroup.procs", "".join(f"{pid}\n" for pid in pids))
         self.memory(path, memory, cache)
 
-    def memory(self, path, memory, cache=0):
-        """Bytes that a group uses, and the file cache that the kernel adds to them."""
+    def memory(self, path, memory, cache=0, shared=0):
+        """Bytes that a group uses, `shared` of them shared, and the file cache that the kernel adds to them."""
         self.put(f"sys/fs/cgroup/{path}/memory.current", f"{memory + cache}\n")
         self.put(f"sys/fs/cgroup/{path}/memory.stat",
-                 f"anon {memory}\nfile {cache}\nshmem 0\ninactive_file {cache // 2}\n"
+                 f"anon {memory - shared}\nfile {cache}\nshmem {shared}\ninactive_file {cache // 2}\n"
                  f"active_file {cache - cache // 2}\nslab_reclaimable 0\nslab_unreclaimable 0\n")
 
     def _usage(self, path):
@@ -109,12 +109,14 @@ class FakeMachine:
         self.waited += round(waited * 1e6)
         self._clock()
 
-    def process(self, pid, words, ticks=0, started=50_000, nice=0, pages=100, cwd=None, uid=1000, name=None):
+    def process(self, pid, words, ticks=0, started=50_000, nice=0, pages=100, cwd=None, uid=1000, name=None, own=0,
+                shared=0):
         name = name or words[0].rpartition("/")[2][:15]
         self.put(f"proc/{pid}/stat", f"{pid} ({name}) R 1 1 1 0 -1 4194368 303 0 0 0 {ticks - ticks // 3} {ticks // 3} "
                                      f"0 0 {20 + nice} {nice} 1 0 {started} 2098499584 {pages} 18446744073709551615 1\n")
         self.put(f"proc/{pid}/cmdline", "\0".join(words) + "\0")
-        self.put(f"proc/{pid}/status", f"Name:\t{name}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
+        self.put(f"proc/{pid}/status", f"Name:\t{name}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n"
+                                       f"RssAnon:\t  {own // 1024} kB\nRssFile:\t 77 kB\nRssShmem:\t  {shared // 1024} kB\n")
         link = self.root / f"proc/{pid}/cwd"
         if cwd and not link.is_symlink():
             link.symlink_to(cwd)

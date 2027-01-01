@@ -13,13 +13,13 @@ from collections import deque
 from fnmatch import fnmatchcase
 
 from lhr_machines.contract import OWNERS, PROCESSES, SCHEMA
-from lhr_machines.sample import cgroups, hardware
+from lhr_machines.sample import cgroups, graphics, hardware
 from lhr_machines.sample.about import threads
 from lhr_machines.sample.containers import Containers
 from lhr_machines.sample.files import number, plain, read, table
 from lhr_machines.sample.large_folders import LargeFolders
 from lhr_machines.sample.logins import Logins
-from lhr_machines.sample.processes import MOST_PROCESSES, TICKS, Commands, processes, user
+from lhr_machines.sample.processes import MOST_PROCESSES, TICKS, Commands, held, processes, user
 
 # A service below both limits goes into one group with the kernel.
 SMALL_CPU, SMALL_MEMORY = 0.05, 500e6
@@ -48,9 +48,10 @@ class Sampler:
         self._tree = cgroups.Tree(f"{sys}/fs/cgroup", self._containers.get, self._is_service)
         self._commands = Commands(proc)
         self._events, self._faults = [], {}  # a part that fails: the last text, so that one fault is one event
-        self._nvidia = self._part("GPU", lambda: hardware.Nvidia(sys))
+        self._graphics = self._part("GPU", lambda: graphics.Graphics(proc, sys, self._root, clock))
         self._large = LargeFolders(config.get("folders", []), clock())
         self._people = {}  # folder: the last person who worked in it
+        self._moved = {}  # path of a job: bytes of it that the kernel counts for a login
         self._loads = deque()  # of the last minute: (end, length, unfiled threads)
         self._missing = set()
         self._waited = self._part("pressure", self._waiting)
@@ -79,7 +80,15 @@ class Sampler:
         while self._loads[0][0] <= new.seconds - 60:
             self._loads.popleft()
         total, used = self._memory()
-        gpu = self._part("GPU", lambda: self._nvidia.read() + hardware.jetson_gpu(self._proc, self._sys), [])
+        gpu, missing = self._part("GPU", lambda: self._graphics.read(), ([], {}))
+        temps = self._part("temperatures", lambda: hardware.temperatures(self._sys, gpu), {"cpu": None, "gpu": None})
+        if temps["cpu"] is None:
+            missing["temps.cpu"] = "no sensor"
+        if waited is None:
+            missing["cpu.pressure"] = "this kernel does not count it"
+        if any(path not in self._moved for path, _ in _adopted(new)):  # `work` counts them each time
+            self._moved = self._part("adopted memory", lambda: self._count_moved(new), {})
+        moved = sum(part for path, part in self._moved.items() if path in new.groups)
         return {
             "schema": SCHEMA, "kind": "sample", "machine": self._config["name"], "at": int(self._clock()),
             "boot_id": self._part("boot id", lambda: read(f"{self._proc}/sys/kernel/random/boot_id").strip()),
@@ -91,11 +100,11 @@ class Sampler:
             },
             "memory": {
                 "total": total, "used": used,
-                "by_owner": self._part("memory", lambda: self._tree.memory_by_owner(new, used), dict.fromkeys(OWNERS)),
+                "by_owner": self._part("memory", lambda: self._tree.memory_by_owner(new, used, moved), dict.fromkeys(OWNERS)),
             },
-            "gpu": gpu,
+            "gpu": gpu, "missing": missing,
             "disks": self._part("disks", lambda: hardware.disks(hardware.mounts(self._proc), self._root), []),
-            "temps": self._part("temperatures", lambda: hardware.temperatures(self._sys, gpu), {"cpu": None, "gpu": None}),
+            "temps": temps,
             "power": self._part("power", lambda: hardware.power(self._sys, self._root)),
         }
 
@@ -111,12 +120,14 @@ class Sampler:
         for members in found.values():
             members.sort(key=lambda one: (-(share[one.pid, one.started] or 0), -one.memory))
         users = self._part("users", self._users, {})
+        self._moved = self._part("adopted memory", lambda: self._count_moved(new), {})
         # A group without processes just ended.
         paths = [path for path, members in found.items() if members]
         lines = {path: new.groups[path] for path in paths[:MOST_LINES]}
         more = [group for path, group in new.groups.items() if group.owner == "unfiled" and path not in lines
                 and found.get(path) != [] and not group.key.startswith("service:")]
         groups = self._describe_all(lines, found, cpu, share, users)
+        self._give_back(lines, found, groups)
         groups += self._rest(more, cpu, sum(owners.values()), groups)
         groups.sort(key=lambda group: -group["cpu"])
         self._part("mounts", self._check_mounts)
@@ -168,6 +179,35 @@ class Sampler:
         """Total and used bytes. `used` leaves out the file cache."""
         memory = table(read(f"{self._proc}/meminfo"))
         return memory["MemTotal"] * 1024, (memory["MemTotal"] - memory["MemAvailable"]) * 1024
+
+    def _count_moved(self, reading):
+        """{path of an adopted job: bytes that it holds and that the kernel counts for a login}.
+
+        `lhr adopt` moves processes into the job. Their memory from before stays with the old group, also
+        after that login has ended.
+        """
+        jobs = _adopted(reading)
+        if not jobs:
+            return {}
+        logins = f"{self._tree.root}/user.slice"
+        # What the kernel counts for the logins, and none of their processes has.
+        left = sum(cgroups.held(logins)) - sum(held(self._proc, processes(self._proc, logins)))
+        moved = {}
+        for path, _ in jobs:
+            part = sum(held(self._proc, processes(self._proc, path))) - sum(cgroups.held(path))
+            moved[path] = max(min(part, left), 0)
+            left -= moved[path]
+        return moved
+
+    def _give_back(self, lines, found, groups):
+        """Take the memory of adopted jobs away from the lines of the logins that they came from."""
+        left = sum(part for path, part in self._moved.items() if path in lines)
+        for (path, group), record in zip(lines.items(), groups, strict=True):
+            if left and group.key.startswith("login:"):
+                # Own memory that none of the processes here has. It belongs to those that moved away.
+                part = min(max(cgroups.held(path)[0] - held(self._proc, found[path])[0], 0), left, record["memory"])
+                record["memory"] -= part
+                left -= part
 
     def _waiting(self):
         """Microseconds that a task waited for CPU since the start. None without that counter (Orin)."""
@@ -258,7 +298,7 @@ class Sampler:
                 del self._people[next(iter(self._people))]
         return {
             "key": group.key, "owner": group.owner, "job": job and job["id"], "title": title,
-            "cpu": round(cpu, 2), "memory": cgroups.memory(group.path), "cpu_seconds": round(group.usage / 1e6, 1),
+            "cpu": round(cpu, 2), "memory": cgroups.memory(group.path) + self._moved.get(group.path, 0), "cpu_seconds": round(group.usage / 1e6, 1),
             "started_at": job["started_at"] if job else self._booted + min(one.started for one in members) // TICKS,
             "nice": members[0].nice, "folder": folder, "login": login,
             "container": container and {"name": container["name"], "image": container["image"]},
@@ -340,6 +380,13 @@ class Sampler:
     def _event(self, kind, text, at=None):
         self._events.append({"schema": SCHEMA, "machine": self._config["name"],
                              "at": int(at or self._clock()), "kind": kind, "text": text})
+
+
+def _adopted(reading):
+    """(path, group) of each job whose processes came from a login."""
+    # A container or a service stays in its own group, and its memory too.
+    return [(path, group) for path, group in reading.groups.items()
+            if group.job and "adopted" in group.job["notes"] and group.top.startswith("lhr")]
 
 
 def _line(key, owner, title, cpu, memory):

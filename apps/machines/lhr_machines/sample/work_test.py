@@ -74,6 +74,22 @@ class Work(unittest.TestCase):
         self.assertEqual(group["login"], job["login"])
         self.assertEqual({(one["pid"], one["user"]) for one in group["processes"]}, {(10, "sam"), (11, "12345")})
 
+    def test_the_lines_of_an_adopted_job_and_of_its_old_login(self):
+        m, machine = 1_024_000, self.machine
+        job = contract.new_job(id="hil-430", machine="hil", title="Tire sweep", person="Ada Park", filed_at=1, notes=["adopted"])
+        machine.group("lhr.slice/lhr-j430.slice", pids=[10], memory=2 * m)
+        machine.process(10, ["python", "sweep.py"], own=21 * m)
+        # Login 5 began the job. Login 6 has a file of its own in /dev/shm, which no process has open.
+        machine.group(LOGIN, pids=[20], memory=20 * m)
+        machine.process(20, ["sleep", "9"], own=m)
+        machine.group(f"{USER}/session-6.scope", pids=[30])
+        machine.memory(f"{USER}/session-6.scope", 3 * m, shared=2 * m)
+        machine.process(30, ["bash"], own=m)
+        machine.memory("user.slice", 23 * m, shared=2 * m)
+        groups = machine.sampler().work({"lhr-j430.slice": job})["groups"]
+        self.assertEqual({group["key"]: group["memory"] for group in groups},
+                         {"job:hil-430": 21 * m, "login:5": m, "login:6": 3 * m, "service:other": 15 * m})
+
     def test_a_slice_of_a_job_that_ended_is_still_filed(self):
         # Its number starts like the number of a job that runs.
         job = contract.new_job(id="hil-430", machine="hil", title="Tire sweep", person="Ada Park", filed_at=1)

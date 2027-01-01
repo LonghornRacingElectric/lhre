@@ -13,6 +13,7 @@ LOGIN = f"{USER}/session-5.scope"
 DOCKER = "system.slice/docker-{}ffff.scope"
 JOB = contract.new_job(id="hil-430", machine="hil", title="Tire sweep", person="Ada Park", filed_at=1)
 ACTIVE = {"lhr-j430.slice": JOB}
+M = 1_024_000
 
 
 @unittest.skipUnless(sys.platform == "linux", "the collector reads Linux control groups")
@@ -160,6 +161,51 @@ class Load(unittest.TestCase):
         memory = machine.sampler().sample(ACTIVE)["memory"]
         self.assertEqual((memory["total"], memory["used"]), (65_536_000, 40_960_000))
         self.assertEqual(memory["by_owner"], {"filed": 9_000_000, "ci": 0, "unfiled": 14_000_000, "system": 17_960_000})
+
+    def adopted(self, own=(12, 8), shared=1):
+        """Job hil-430, whose two processes came from login 5. It holds 21 M, and the kernel counts 19.5 M of it there."""
+        machine = self.machine
+        machine.group("lhr.slice/lhr-j430.slice", pids=[10, 11], memory=3 * M // 2)
+        machine.memory("lhr.slice", 3 * M // 2)
+        machine.process(10, ["python", "sweep.py"], own=own[0] * M, shared=shared * M)
+        machine.process(11, ["python", "sweep.py"], own=own[1] * M)
+        machine.group(LOGIN, pids=[20], memory=20 * M)
+        machine.memory("user.slice", 20 * M, shared=M)
+        machine.process(20, ["bash"], own=M // 2)
+        return {"lhr-j430.slice": {**JOB, "notes": ["adopted"]}}
+
+    def test_the_memory_of_an_adopted_job_belongs_to_the_job(self):
+        active = self.adopted()
+        sampler = self.machine.sampler()
+        expected = {"filed": 21 * M, "ci": 0, "unfiled": M // 2, "system": 37 * M // 2}
+        self.assertEqual(sampler.sample(active)["memory"]["by_owner"], expected)
+        sampler.work(active)
+        self.assertEqual(sampler.sample(active)["memory"]["by_owner"], expected)
+        # When the job ends, its memory is free, and nobody gets it.
+        self.machine.end("lhr.slice/lhr-j430.slice")
+        self.machine.memory("lhr.slice", 0)
+        self.machine.memory("user.slice", M // 2)
+        self.assertEqual(sampler.sample({})["memory"]["by_owner"]["filed"], 0)
+
+    def test_a_part_that_two_processes_share_does_not_count_twice_without_a_limit(self):
+        # Each process began as a copy of one. Together they say 31 M, but the logins miss only 19.5 M.
+        active = self.adopted(own=(15, 15))
+        by_owner = self.machine.sampler().sample(active)["memory"]["by_owner"]
+        self.assertEqual((by_owner["filed"], by_owner["unfiled"]), (21 * M, M // 2))
+
+    def test_a_job_that_did_not_come_from_a_login_keeps_its_own_count(self):
+        self.adopted()
+        by_owner = self.machine.sampler().sample(ACTIVE)["memory"]["by_owner"]  # without the note
+        self.assertEqual((by_owner["filed"], by_owner["unfiled"]), (3 * M // 2, 20 * M))
+
+    def test_an_adopted_container_keeps_its_own_count(self):
+        self.adopted()
+        scope = DOCKER.format("aaaaaaaaaaaa")
+        self.machine.group(scope, pids=[30], memory=2 * M)
+        self.machine.process(30, ["gz"], own=9 * M)
+        job = {**JOB, "notes": ["adopted"]}
+        by_owner = self.machine.sampler().sample({scope.rpartition("/")[2]: job})["memory"]["by_owner"]
+        self.assertEqual((by_owner["filed"], by_owner["unfiled"]), (7 * M // 2, 20 * M))
 
     def test_the_pressure_is_the_share_of_time_that_a_task_waited(self):
         sampler = self.machine.sampler()

@@ -19,7 +19,8 @@ for the titles and the commands.
 | `processes.py` | The title and the commands of a group |
 | `logins.py` | From which computer and by whom a login came |
 | `containers.py` | The names of containers, from the socket of Docker |
-| `hardware.py` | Temperature, GPU, power and the clocks of the Orin |
+| `graphics.py` | Each graphics card, and why one of its values is missing |
+| `hardware.py` | Temperature, disks, power and the clocks of the Orin |
 | `large_folders.py` | The 30 largest folders in the config list `folders`, one look each night |
 | `about.py` | What the machine is |
 | `files.py` | All reads: kernel files, files of a user, and local services |
@@ -32,6 +33,32 @@ for the titles and the commands.
   counts, but its name can be missing.
 - On hil it uses 0.3% of one thread, and on the Orin 0.04% (Dec 31, 2026). Measure
   again after a change. On the Orin it runs beside the car stack.
+
+## We never wake hardware to measure it
+
+A question to a driver can wake a graphics card, or keep it awake. In its first
+night, the collector kept the card of red-mesa awake with one question each 10 s.
+That cost about 22 W. Before, the card slept 98% of the time. So:
+
+- Look at `power/runtime_status` first. A card that sleeps gets no question. Its
+  load is 0, and `missing` says "the GPU sleeps".
+- A card that can sleep and does nothing gets 30 s without a question. So its
+  load can show up to 30 s late.
+- Do not read a drive: no SMART values, no temperature of an SSD. The size of a
+  file system comes from the memory of the kernel, and that wakes no disk.
+- Before you add a sensor, compare `runtime_suspended_time` of the device before
+  and after the read.
+
+Only the nightly look at large folders reads a disk, and only in the folders of
+the config list `folders`.
+
+## Memory of an adopted job
+
+`lhr adopt` moves processes, but the kernel keeps their old memory with the login
+that they came from. So for these jobs we add up the memory of the processes, and
+take the same amount away from the logins. Processes that began as copies of one
+share a part, which counts twice here. On hil the sum was 1% above the exact
+number, and the exact number takes 100 times longer.
 
 ## Root reads what users write
 

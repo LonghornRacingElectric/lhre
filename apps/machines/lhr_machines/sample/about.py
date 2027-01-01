@@ -3,7 +3,7 @@
 import logging
 import re
 
-from lhr_machines.sample import hardware
+from lhr_machines.sample import graphics
 from lhr_machines.sample.files import read, table
 
 
@@ -16,7 +16,7 @@ def about(config, proc="/proc", sys="/sys", root="/"):
         "cpu": _value(lambda: _cpu(proc)),
         "threads": _value(lambda: threads(read(f"{proc}/stat"))),
         "memory": _value(lambda: table(read(f"{proc}/meminfo"))["MemTotal"] * 1024),
-        "gpu": _value(lambda: _gpu(proc, sys)),
+        "gpu": _value(lambda: _gpu(proc, sys, root)),
         "takes_jobs": config.get("takes_jobs", False),
         "yields": config.get("yields", False),
         "caps": config.get("caps", {}),
@@ -38,9 +38,8 @@ def _system(root):
     return f"{system['NAME']} {system['VERSION_ID']}"
 
 
-def _gpu(proc, sys):
-    cards = hardware.Nvidia(sys).read() + hardware.jetson_gpu(proc, sys)
-    return ", ".join(card["name"] for card in cards) or None
+def _gpu(proc, sys, root):
+    return ", ".join(graphics.Graphics(proc, sys, root).names()) or None
 
 
 def threads(stat):
@@ -52,7 +51,7 @@ def _cpu(proc):
     text = read(f"{proc}/cpuinfo")
     name = re.search(r"^model name\s*: (.*)$", text, re.M)
     if not name:  # ARM has only numbers there
-        return hardware.board(proc)
+        return graphics.board(proc)
     sockets = len(set(re.findall(r"^physical id\s*: (\d+)$", text, re.M)))
     short = re.sub(r"\((?:R|TM)\)|\bCPU\b|@.*|\d+-Cores?( Processor)?|\bProcessor\b|\bIntel\b|\bAMD\b"
                    r"|with Radeon Graphics", "", name[1])

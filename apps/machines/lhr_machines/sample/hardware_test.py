@@ -1,46 +1,15 @@
-"""Graphics cards, temperatures, power and what a machine is. The Orin files hold what jet-sone gave."""
+"""Temperatures, power and what a machine is. The Orin files hold what jet-sone gave."""
 
-import contextlib
-import io
+import ctypes
 import sys
 import unittest
 from unittest import mock
 
-from lhr_machines.sample import about, hardware
+from lhr_machines.sample import about
 from lhr_machines.sample.for_tests import FakeMachine
+from lhr_machines.sample.graphics_test import Library
 
 INTEL = "processor\t: 0\nmodel name\t: Intel(R) Xeon(R) CPU E5-2650 v4 @ 2.20GHz\nphysical id\t: {}\n"
-
-
-class Library:
-    """The functions of NVIDIA's library that we call, with the order of its header file."""
-
-    def __init__(self, start=0, temperature=0):
-        self._start, self._temperature = start, temperature
-
-    def nvmlInit_v2(self):
-        return self._start
-
-    def nvmlDeviceGetCount_v2(self, count):
-        count._obj.value = 1
-
-    def nvmlDeviceGetHandleByIndex_v2(self, index, card):
-        card._obj.value = 77
-
-    def nvmlDeviceGetName(self, card, name, size):
-        name.value = b"Quadro M4000"
-
-    def nvmlDeviceGetUtilizationRates(self, card, rates):
-        rates[0], rates[1] = 61, 7  # of the cores, of the memory bus
-        return 0
-
-    def nvmlDeviceGetMemoryInfo(self, card, memory):
-        memory[0], memory[1], memory[2] = 8000, 5000, 3000  # total, free, used
-        return 0
-
-    def nvmlDeviceGetTemperature(self, card, sensor, value):
-        value._obj.value = 41
-        return self._temperature
 
 
 @unittest.skipUnless(sys.platform == "linux", "the collector reads Linux files")
@@ -84,8 +53,7 @@ class Hardware(unittest.TestCase):
         self.machine.put("sys/class/thermal/thermal_zone1/temp", "51093\n")
         record = self.machine.sampler().sample({})
         self.assertEqual((record["gpu"][0]["temp"], record["temps"]["gpu"]), (51.1, 51.1))
-        with mock.patch.object(hardware.ctypes, "CDLL", return_value=Library()):  # an Orin has the library too
-            self.assertEqual(len(self.machine.sampler().sample({})["gpu"]), 1)
+        self.assertEqual(record["missing"], {"gpu.mem_used": "shares the memory of the machine"})
 
     def test_pinned_clocks(self):
         self.jetson()
@@ -94,26 +62,21 @@ class Hardware(unittest.TestCase):
             self.clocks(cpu, gpu)
             self.assertEqual(self.machine.sampler().sample({})["power"]["clocks"], clocks)
 
-    def test_an_nvidia_card(self):
+    def test_a_pc(self):
         for number, value in enumerate((59000, 73000)):
             self.machine.put(f"sys/class/thermal/thermal_zone{number}/type", "x86_pkg_temp\n")
             self.machine.put(f"sys/class/thermal/thermal_zone{number}/temp", f"{value}\n")
-        with mock.patch.object(hardware.ctypes, "CDLL", return_value=Library()):
-            record = self.machine.sampler().sample({})
-        self.assertEqual(record["gpu"], [{"name": "Quadro M4000", "util": 61, "mem_used": 3000, "mem_total": 8000, "temp": 41}])
+        with mock.patch.object(ctypes, "CDLL", return_value=Library()):
+            sampler = self.machine.sampler()
+        record = sampler.sample({})
+        self.assertEqual([card["util"] for card in record["gpu"]], [61])
         self.assertEqual(record["temps"], {"cpu": 73.0, "gpu": 41})
-        self.assertIsNone(record["power"])
+        self.assertEqual((record["power"], record["missing"]), (None, {}))
 
-    def test_a_value_that_the_card_does_not_give_is_null(self):
-        with mock.patch.object(hardware.ctypes, "CDLL", return_value=Library(temperature=3)):  # 3: not supported
-            record = self.machine.sampler().sample({})
-        self.assertEqual((record["gpu"][0]["temp"], record["temps"]["gpu"], record["gpu"][0]["util"]), (None, None, 61))
-
-    def test_a_driver_that_does_not_start_is_told(self):
-        said = io.StringIO()
-        with mock.patch.object(hardware.ctypes, "CDLL", return_value=Library(start=18)), contextlib.redirect_stderr(said):
-            self.assertEqual(self.machine.sampler().sample({})["gpu"], [])
-        self.assertIn("error 18", said.getvalue())
+    def test_why_a_value_is_missing(self):
+        (self.machine.root / "proc/pressure/cpu").unlink()
+        self.assertEqual(self.machine.sampler().sample({})["missing"],
+                         {"temps.cpu": "no sensor", "cpu.pressure": "this kernel does not count it"})
 
     def test_an_amd_processor_has_another_sensor(self):
         self.machine.put("sys/class/hwmon/hwmon2/name", "k10temp\n")
@@ -129,7 +92,7 @@ class Hardware(unittest.TestCase):
     def test_about_a_pc(self):
         config = {"name": "hil", "role": "Simulation and CI", "takes_jobs": True, "caps": {"allow_exclusive": True}}
         self.machine.put("opt/lhr/current/VERSION", "f7045df2\n")
-        with mock.patch.object(hardware.ctypes, "CDLL", return_value=Library()):
+        with mock.patch.object(ctypes, "CDLL", return_value=Library()):
             self.assertEqual(self.about(config, INTEL.format(0) + INTEL.format(1)), {
                 "role": "Simulation and CI", "os": "Ubuntu 26.04", "cpu": "2x Xeon E5-2650 v4", "threads": 48,
                 "memory": 65_536_000, "gpu": "Quadro M4000", "takes_jobs": True, "yields": False,

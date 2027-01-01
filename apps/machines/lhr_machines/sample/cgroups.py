@@ -26,6 +26,7 @@ from lhr_machines.sample.files import folders, read
 
 _CONTAINER = re.compile(r"docker-([0-9a-f]{12})[0-9a-f]*\.scope")
 _CACHE = re.compile(r"^(?:active_file|inactive_file|slab_reclaimable) (\d+)$", re.M)
+_HELD = re.compile(r"^(anon|shmem) (\d+)$", re.M)
 _SESSION = re.compile(r"session-(\w+)\.scope")
 _LOGIN = re.compile(r"/user\.slice/user-\d+\.slice/session-(\w+)\.scope(?:/|$)")
 _USER = re.compile(r"user-(\d+)\.slice")
@@ -72,6 +73,12 @@ def memory(path):
     if now is None or parts is None:
         return 0
     return max(int(now) - sum(map(int, _CACHE.findall(parts))), 0)
+
+
+def held(path):
+    """Bytes of memory of processes that the kernel counts for a group: their own, and shared with others."""
+    sizes = dict(_HELD.findall(read(f"{path}/memory.stat") or ""))
+    return int(sizes.get("anon", 0)), int(sizes.get("shmem", 0))
 
 
 def _top_owner(top):
@@ -140,8 +147,8 @@ class Tree:
                     group.owner, group.name = "system", self.service_logins[path]
             reading.groups[path] = group
 
-    def memory_by_owner(self, reading, used):
-        """Bytes for each owner. They add up to `used`."""
+    def memory_by_owner(self, reading, used, moved):
+        """Bytes for each owner. They add up to `used`. `moved` is how many count for a login, but are in a job."""
         owners = dict.fromkeys(OWNERS, 0)
         for top in reading.tops:
             if _top_owner(top) != "system":
@@ -151,6 +158,8 @@ class Tree:
                 part = memory(group.path)
                 owners[group.owner] += part
                 owners[_top_owner(group.top)] -= part
+        owners["filed"] += moved
+        owners["unfiled"] -= moved
         # What is not in a login, a job or CI is system.
         owners = {owner: max(part, 0) for owner, part in owners.items()}
         return {owner: int(part) for owner, part in _fit({**owners, "system": 0}, used)[0].items()}
