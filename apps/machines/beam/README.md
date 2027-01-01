@@ -137,6 +137,7 @@ other people. It counts after the next start of WSL.
 | The question never comes | The log names the program that counts as use |
 | A claim does not arrive | `cannot send` or `The clock of this computer` in the log. The records wait in `outbox\` |
 | No jobs run | Lines with `Linux:` in the log |
+| The notice goes away, and nobody is there | `the notice got` in the log says what touched it. Without that line, an input went to another program |
 
 ## Limits
 
