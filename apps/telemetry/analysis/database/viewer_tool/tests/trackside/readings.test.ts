@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { enrichOrionLiveSample, normalizeLivePayload } from "../../src/lib/motec/live";
+import { createOrionSnapshot } from "../../src/lib/motec/orionSnapshot";
 import { energyTrace, observedPowerKw, previousEnergySample, vcuEnergyDeltaWh } from "../../src/lib/trackside/readings";
 
 it("calculates drive and regenerative power between energy reports despite unrelated traffic", () => {
@@ -65,4 +66,68 @@ it("draws the same energy as the lap total when some frames have no counters", (
   // A short window starts from its own first reading.
   expect(energyTrace(samples, 2).at(-1)?.energyWh).toBe(6);
   expect(energyTrace([], 60)).toEqual([]);
+});
+
+it("takes the power over at least half a second", () => {
+  // 1 Wh each 100 ms is 36 kW. The last two frames came 20 ms apart, which alone would be 180 kW.
+  const samples = [0, 1, 2, 3, 4, 5, 6].map((i) => artemis(i / 10, 1000 + i, 0));
+  samples.push(artemis(0.62, 1007, 0));
+  expect(observedPowerKw(samples)).toBeCloseTo((6 * 3.6) / 0.52);
+  expect(observedPowerKw(samples.slice(0, 5))).toBeNull();
+});
+
+// The raw Orion feed sends one group of values in each frame, and 0 for a value that is not set.
+const wh = (samples: NonNullable<ReturnType<ReturnType<typeof createOrionSnapshot>["sample"]>>[]) =>
+  energyTrace(samples, 600).at(-1)?.energyOutWh;
+const replay = (frames: [number, Record<string, unknown>][]) => {
+  const snapshot = createOrionSnapshot();
+  return frames.map(([seconds, tables]) => {
+    snapshot.merge({ time: start + seconds * 1000, ...tables });
+    return snapshot.sample("orion")!;
+  });
+};
+
+it("counts raw Orion energy before the car has used regen", () => {
+  const samples = replay([
+    [0, { controls: { netEnergy: 100, regenEnergy: 0 } }],
+    [1, { controls: { netEnergy: 104, regenEnergy: 0 } }],
+  ]);
+  expect(wh(samples)).toBe(4);
+});
+
+it("counts raw Orion energy when other frames come between two counts", () => {
+  const other = (seconds: number): [number, Record<string, unknown>] => [seconds, { dynamics: { gpsSpeed: 20 } }];
+  const samples = replay([
+    [0, { controls: { netEnergy: 1000, regenEnergy: 10 } }],
+    other(0.5), other(1), other(1.5), other(1.9),
+    [2, { controls: { netEnergy: 1040, regenEnergy: 10 } }], // 72 kW
+    other(2.1),
+    [2.6, { controls: { netEnergy: 1042, regenEnergy: 10 } }],
+  ]);
+  expect(wh(samples)).toBe(42);
+  // The other values of the car stay in each sample.
+  expect(samples[5].speed).toBe(20);
+});
+
+it("does not start at 0 when a raw Orion frame has no counters", () => {
+  const samples = replay([
+    [0, { controls: { netEnergy: 0, regenEnergy: 0, motorSpeed: 50 } }],
+    [60, { controls: { netEnergy: 1400, regenEnergy: 20 } }],
+    [61, { controls: { netEnergy: 0, regenEnergy: 0, motorSpeed: 50 } }],
+    [62, { controls: { netEnergy: 1403, regenEnergy: 20 } }],
+  ]);
+  expect(wh(samples)).toBe(3);
+});
+
+it("keeps the last value of a raw Orion field when a frame has 0 for it", () => {
+  const samples = replay([[0, { pack: { hvPackV: 420, hvC: 50 } }], [1, { pack: { hvPackV: 0, hvC: 60 } }]]);
+  expect(samples[1]).toMatchObject({ hv_pack_v: 420, hv_c: 60 });
+});
+
+it("keeps energy that came in a frame between two samples", () => {
+  const snapshot = createOrionSnapshot();
+  snapshot.merge({ time: start, controls: { netEnergy: 500, regenEnergy: 5 } });
+  snapshot.merge({ time: start + 50, dynamics: { gpsSpeed: 20 } });
+  expect(snapshot.sample("orion")!.values).toMatchObject({ net_energy: 500, regen_energy: 5 });
+  expect(snapshot.sample("orion")!.values).not.toHaveProperty("net_energy");
 });

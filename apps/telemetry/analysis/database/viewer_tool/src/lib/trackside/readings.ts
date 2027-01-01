@@ -4,6 +4,9 @@ import type { LiveSample } from "./types";
 // as 0, then the real count again), not driving. LAPDOG uses the same limit.
 export const MAX_COUNTER_KW = 200;
 
+// Frame times are not exact, so a shorter time between two readings says little.
+const MIN_STEP_MS = 500;
+
 // Unrelated pool updates must not replace the previous GPS or energy reading.
 export function previousGpsSample(samples: readonly LiveSample[], before: number) {
   for (let i = samples.length - 1; i >= 0; i--) {
@@ -34,16 +37,17 @@ export function vcuEnergyDeltaWh(previous: LiveSample | null, sample: LiveSample
   if (![prevNet, prevRegen, curNet, curRegen].every(Number.isFinite)) return { outDeltaWh: 0, inDeltaWh: 0 };
   const outDeltaWh = Math.max(0, (curNet - prevNet) + (curRegen - prevRegen));
   const inDeltaWh = Math.max(0, curRegen - prevRegen);
-  // Frame times are not exact, so a step gets at least 500 ms (27.8 Wh). A frame
-  // read as 0 steps by the full count, which is far more than that.
-  const capWh = (MAX_COUNTER_KW * 1000 * Math.max(500, sample.t - previous.t)) / 3_600_000;
+  // A step gets at least MIN_STEP_MS (27.8 Wh). A frame read as 0 steps by the full
+  // count, which is far more than that.
+  const capWh = (MAX_COUNTER_KW * 1000 * Math.max(MIN_STEP_MS, sample.t - previous.t)) / 3_600_000;
   if (outDeltaWh > capWh || inDeltaWh > capWh) return { outDeltaWh: 0, inDeltaWh: 0 };
   return { outDeltaWh, inDeltaWh };
 }
 
 export function observedPowerKw(samples: readonly LiveSample[]) {
   const current = previousEnergySample(samples);
-  const previous = current && previousEnergySample(samples, current.t);
+  // At 10 Hz, one step of 1 Wh is 36 kW, and two late frames look like a peak.
+  const previous = current && previousEnergySample(samples, current.t - MIN_STEP_MS + 1);
   if (!current || !previous) return null;
   const { outDeltaWh, inDeltaWh } = vcuEnergyDeltaWh(previous, current);
   if (outDeltaWh === 0 && inDeltaWh === 0) return null;
