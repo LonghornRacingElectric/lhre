@@ -10,6 +10,7 @@ import zoneinfo
 from lhr_machines.contract import Invalid
 
 HOUR, DAY = 3600, 86400
+FAR = 2 * 366 * DAY  # an end after that is a typing error
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
           "October", "November", "December")
 FORMS = 'Type "Jan 4 18:00", "20:00", "+3h", "~Jan 4" (about that day), or never with --why.'
@@ -23,9 +24,18 @@ _DATE = re.compile(rf"(?:([a-z]+)\.? (\d{{1,2}})|(\d{{1,2}}) ([a-z]+)\.?)(?:,? (
 
 def parse_duration(text):
     """Seconds in "9m", "1h30m" or "+2d"."""
+    seconds = _seconds(text)
+    if seconds is None:
+        raise Invalid(f'"{text}" is not a duration. Type 90s, 9m, 3h, 1h30m or 2d.')
+    if seconds > FAR:
+        raise Invalid(f'"{text}" is more than 2 years.')
+    return seconds
+
+
+def _seconds(text):
     match = _DURATION.fullmatch(text.replace(" ", ""))
     if not match:
-        raise Invalid(f'"{text}" is not a duration. Type 90s, 9m, 3h, 1h30m or 2d.')
+        return None
     days, hours, minutes, seconds = (float(part or 0) for part in match.groups())
     return days * DAY + hours * HOUR + minutes * 60 + seconds
 
@@ -38,15 +48,17 @@ def parse_end(text, now):
     about = text.startswith("~")
     low, high = _moment(text.lstrip("~ "), now, about)
     if high <= now:
-        raise Invalid(f'"{text}" is over. It is {clock(now)} on {day(now)} in Austin.')
+        raise Invalid(f'"{text}" is over. It is {clock(now)} on {day(now, now)} in Austin.')
+    if high > now + FAR:
+        raise Invalid(f'"{text}" is more than 2 years away. For work without a planned end, type never, and --why TEXT.')
     return {"kind": "approximate" if about else "declared", "low": low, "high": high, "basis": None}
 
 
 def _moment(text, now, about):
     """The first and the last second that `text` can mean."""
     today = _austin(now)
-    if _DURATION.fullmatch(text.replace(" ", "")):
-        at = int(now + parse_duration(text))
+    if (seconds := _seconds(text)) is not None:
+        at = int(now + min(seconds, 2 * FAR))  # the number can be too large for a time
         return at, at
     if re.match(r"\d{4}-\d\d-\d\d.\d\d:\d\d", text):
         try:
@@ -118,7 +130,11 @@ def _zone():
 
 
 def _austin(at):
-    return datetime.datetime.fromtimestamp(at, _zone())
+    """The clock in Austin. None for null, and for a number that is no time: one bad record must not hide the others."""
+    try:
+        return datetime.datetime.fromtimestamp(at, _zone())
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
 
 
 def _utc(moment, text):
@@ -128,26 +144,33 @@ def _utc(moment, text):
     return first
 
 
-def day(at):
-    """Jan 4"""
+def day(at, now):
+    """Jan 4, and Jan 4 2028 if it is far away."""
     moment = _austin(at)
-    return f"{MONTHS[moment.month - 1][:3]} {moment.day}"
+    if not moment:
+        return "unknown"
+    return f"{MONTHS[moment.month - 1][:3]} {moment.day}" + (f" {moment.year}" if abs(at - now) > 300 * DAY else "")
 
 
 def clock(at):
     """7:40 PM"""
     moment = _austin(at)
+    if not moment:
+        return "unknown"
     return f"{moment.hour % 12 or 12}:{moment.minute:02} {'AM' if moment.hour < 12 else 'PM'}"
 
 
 def moment(at, now):
     """7:40 PM today, and Jan 4, 7:40 PM on another day."""
-    return clock(at) if _austin(at).date() == _austin(now).date() else f"{day(at)}, {clock(at)}"
+    there = _austin(at)
+    return clock(at) if not there or there.date() == _austin(now).date() else f"{day(at, now)}, {clock(at)}"
 
 
 def span(low, high, now):
     """12:59 to 1:18 PM"""
     first, last = moment(low, now), moment(high, now)
+    if "unknown" in (first, last):
+        return "unknown"
     if first == last:
         return first
     if _austin(low).date() == _austin(high).date():
@@ -161,19 +184,22 @@ def end(job_end, now):
     """How a job's `end` reads after a name: "ends about Jan 4"."""
     kind, low, high = job_end["kind"], job_end["low"], job_end["high"]
     if kind == "indefinite":
-        return "has no end" + (f", you are asked again on {day(high)}" if high else "")
-    if kind == "unknown" or high is None:
+        return "has no end" + (f", you are asked again on {day(high, now)}" if _austin(high) else "")
+    if kind == "unknown" or not _austin(low) or not _austin(high):
         return "end unknown"
     if high < now:
         return f"late, {'estimate' if kind == 'estimate' else 'end'} was {moment(high, now)}"
     if kind == "approximate":
-        return f"ends about {day(high) if low != high else moment(high, now)}"
+        return f"ends about {day(high, now) if low != high else moment(high, now)}"
     return f"ends {span(low, high, now)}"
 
 
 def spent(seconds):
     """2 h 7 min"""
-    seconds = int(seconds)
+    try:
+        seconds = int(seconds)
+    except (ValueError, OverflowError):
+        return "an unknown time"
     if seconds < 90:
         return f"{seconds} s"
     minutes = round(seconds / 60)
@@ -187,7 +213,7 @@ def spent(seconds):
 
 def parse_size(text):
     """Bytes in "16G", "16GB" or "500M"."""
-    match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([MGT])i?B?", text.strip(), re.IGNORECASE)
+    match = re.fullmatch(r"(\d{1,9}(?:\.\d+)?)\s*([MGT])i?B?", text.strip(), re.IGNORECASE)
     if not match:
         raise Invalid(f'"{text}" is not a size. Type 16G or 500M.')
     return int(float(match[1]) * 1000 ** ("MGT".index(match[2].upper()) + 2))

@@ -9,6 +9,7 @@ import os
 import pathlib
 import shlex
 import shutil
+import sys
 import tempfile
 import time
 
@@ -20,7 +21,7 @@ from lhr_machines.cli.words import Refused
 NOT_DONE = 124  # as the command `timeout` does
 STOPS = 40  # seconds. agentd kills after 30 what does not stop by itself
 MOVED = 10  # seconds
-CHUNK = 4096  # a shorter answer of `log` means that there is no more text now
+TAILS = (2**16, 2**20)  # bytes from the end of a log. The second only if the first has not enough lines
 
 
 def run(args, request):
@@ -31,7 +32,7 @@ def _print(args, record, lines):
     if args.json:
         print(json.dumps(record))
     else:
-        print("\n".join(lines))
+        print("\n".join(map(text.plain, lines)))
 
 
 def _brief(job):
@@ -64,7 +65,7 @@ def _run(args, request):
     notes = []
     if request["files"]:
         folder = folder if args.folder else _new_folder()
-        notes = _write(request["files"], folder)
+        notes = _write(request["files"], folder, args.overwrite, request["argv"])
     command = [os.path.expanduser(word) if word.startswith("~/") else word for word in args.run]
     _check(command, folder, request)
     job = _ask("submit", args, request, {**call, "command": command, "cwd": str(folder), "env": dict(os.environ),
@@ -74,9 +75,9 @@ def _run(args, request):
     if not (args.json and args.wait):
         warning = text.unfiled(ask("status"), job["machine"])
         _print(args, _brief(job), [*text.filed(job, now, notes), *([warning] if warning else [])])
-    if not args.wait:
-        return 0
-    return _end_of(job["id"], None, args)
+    if args.wait:
+        return _end_of(job["id"], None, args)
+    return text.exit_code(job) if job["ended_at"] is not None else 0
 
 
 def _check(command, folder, request):
@@ -106,9 +107,9 @@ def _new_folder():
     return folder
 
 
-def _write(files, folder):
+def _write(files, folder, overwrite, argv):
     """Put the files of --send in `folder`. Returns what the person should know."""
-    notes = []
+    notes, ready = [], []
     for file in files:
         name, data = file["name"], file["data"]
         plain = data.removeprefix(b"\xef\xbb\xbf")
@@ -117,12 +118,41 @@ def _write(files, folder):
             # bash takes the \r as a part of each command, and a mark before #! hides it.
             data = plain.replace(b"\r\n", b"\n")
             notes.append(f"Changed the Windows line endings of {name}.")
-        # A new file and a rename: bash reads a script while it runs, so a running one must not change.
-        part = folder / f".{name}.part"
-        part.write_bytes(data)
-        part.chmod(0o755 if script else 0o644)
-        part.replace(folder / name)
+        if not _has(folder / name, data):
+            ready.append((folder / name, data, 0o755 if script else 0o644))
+    there = [path.name for path, _, _ in ready if os.path.lexists(path)]
+    if there and not overwrite:
+        raise Refused(f"{folder} has another {' and another '.join(there)}. --send does not replace a file without a word.",
+                      words.fixed(argv, "--overwrite"))
+    try:
+        for path, data, mode in ready:
+            _put(path, data, mode)
+    except OSError as error:
+        raise Refused(f"I cannot write {path}: {error.strerror}.") from None
     return notes
+
+
+def _put(path, data, mode):
+    """A new file and a rename: bash reads a script while it runs, so a running one must not change."""
+    if path.exists():
+        mode = path.stat().st_mode & 0o777  # a private file stays private
+    file, part = tempfile.mkstemp(dir=path.parent, prefix=".lhr-")
+    try:
+        with os.fdopen(file, "wb") as out:
+            out.write(data)
+        os.chmod(part, mode)
+        os.replace(part, path)
+    except OSError:
+        os.unlink(part)
+        raise
+
+
+def _has(path, data):
+    """True if the machine has this file already, with the same content."""
+    try:
+        return path.read_bytes() == data
+    except OSError:
+        return False
 
 
 def _adopt(args, request):
@@ -160,26 +190,46 @@ def _end_of(job_id, longest, args):
 
 
 def _log(args, request):
-    def read(offset):
-        return ask("log", {"id": args.id, "offset": offset})
+    part = {}  # the last answer of agentd
 
-    part = read(0)
-    said = part["text"]
-    while len(part["text"]) >= CHUNK:
-        part = read(part["next"])
-        said += part["text"]
+    def read(offset):
+        part.update(ask("log", {"id": args.id, "offset": offset}))
+        # JSON writes a control character as letters, so there the text can stay as it is.
+        return part["text"] if args.json else text.plain_lines(part["text"])
+
+    def until_now(offset):
+        read(-1)
+        size = part["next"]  # the end as it is now, because a job can print faster than we read
+        yield read(offset)
+        while part["text"] and part["next"] < size:
+            yield read(part["next"])
+
+    def last_lines():
+        # From the end: a log can have gigabytes, and agentd serves other people too.
+        for length in TAILS:
+            said = "".join(until_now(-length))
+            if part["next"] <= length or said.count("\n") > args.lines:
+                break
+        else:
+            print(f"These are less than {args.lines} lines: only the last 1 MB of the log. -n 0 shows all of it.", file=sys.stderr)
+        return "".join(said.splitlines(keepends=True)[-args.lines:])
+
+    def parts():
         if args.lines:
-            said = "".join(said.splitlines(keepends=True)[-args.lines:])
-    if args.lines:
-        said = "".join(said.splitlines(keepends=True)[-args.lines:])
+            yield last_lines()
+        else:
+            yield from until_now(0)
+        while args.follow and not args.json and (part["text"] or not part["ended"]):
+            if not part["text"]:
+                time.sleep(1)
+            yield read(part["next"])
+
     if args.json:
+        said = "".join(parts())
         print(json.dumps({"id": args.id, "text": said, "ended": part["ended"]}))
         return 0
-    print(said, end="", flush=True)
-    while args.follow and not part["ended"]:
-        time.sleep(1)
-        part = read(part["next"])
-        print(part["text"], end="", flush=True)
+    for said in parts():
+        print(said, end="", flush=True)
     return 0
 
 
@@ -202,8 +252,7 @@ def _jobs(args, request):
     now = time.time()
     jobs = [job for job in ask("status")["jobs"]
             if (args.all or job["state"] in contract.ACTIVE) and args.on in (None, job["machine"])]
-    rows = [["JOB", "STATE", "PERSON", "WHY", "RUNS", "END"], *(text.job_row(job, now) for job in jobs)]
-    _print(args, {"jobs": [_brief(job) for job in jobs]}, text.table(rows) if jobs else ["No jobs."])
+    _print(args, {"jobs": [_brief(job) for job in jobs]}, text.jobs(jobs, now) if jobs else ["No jobs."])
     return 0
 
 

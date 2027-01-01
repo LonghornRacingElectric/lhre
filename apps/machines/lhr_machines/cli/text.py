@@ -1,9 +1,32 @@
 """What `lhr` prints for a person or an agent: the table of machines, and the lines about jobs."""
 
+import re
+
 from lhr_machines import contract
 from lhr_machines.cli import when
 
 HEAVY = 4  # threads of unfiled work that a filer should know about
+
+
+# What a record with a wrong value raises. One such record must not hide the others.
+BAD = (KeyError, TypeError, ValueError, AttributeError, OverflowError)
+
+# Colors, links and moves of a terminal: a whole sequence, so that no `[31m` stays.
+_SEQUENCE = re.compile(r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|(?:\x1b\]|\x9d)[^\x07\x1b\x9c\n]*(?:\x07|\x1b\\|\x9c)"
+                       r"|\x1b[ -/]*[0-~]")
+# All other control characters, and the ones that turn the direction of text or that nobody sees.
+_CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff"
+                      "\U000e0000-\U000e007f]")
+
+
+def plain_lines(text):
+    """Text of another person for a terminal. Only line ends and tabs stay of what controls it."""
+    return _CONTROL.sub("", _SEQUENCE.sub("", re.sub("\r\n?", "\n", text)))
+
+
+def plain(text):
+    """As `plain_lines`, but one line, so that a name or a title cannot add lines of its own."""
+    return re.sub(r"[\n\t]+", " ", plain_lines(str(text)))
 
 
 def of(job):
@@ -25,13 +48,15 @@ def threads(number):
 
 
 def filed(job, now, notes=()):
-    """The four lines after `lhr run`."""
+    """The lines after `lhr run`, at most four with the warning."""
     end = when.end(job["end"], now)
     basis = f" (from {job['end']['basis']})" if job["end"]["kind"] == "estimate" and job["end"]["basis"] else ""
     if job["state"] == contract.QUEUED:
         state = f"waits: {job['reason'] or 'the machine is in use'}"
-    else:
+    elif job["state"] in (contract.STARTING, contract.RUNNING):
         state = "runs now"
+    else:  # It failed at its start, or the machine froze it at once.
+        state = f"{'is ' if job['state'] == contract.PAUSED else ''}{job['state']}: {job['reason'] or 'no reason is known'}"
     lines = [f"{job['id']} {state}. For {of(job)}. {end[0].upper()}{end[1:]}{basis}."]
     if job["command"]:
         needs = job["needs"]
@@ -41,11 +66,13 @@ def filed(job, now, notes=()):
             "nothing else may run" if needs["exclusive"] else "", "lowest priority" if needs["spare"] else "") if part)
         sent = "".join(f" {note}" for note in notes)
         lines.append(f"Command: {short(job['command'])} in {job['folder']} ({share}).{sent}")
-    lines.append(f"Output: {job['out']} on {job['machine']}. Wait for the end: lhr wait {job['id']}")
+    after = f"Wait for the end: lhr wait {job['id']}" if job["ended_at"] is None else f"Its log: lhr log {job['id']}"
+    lines.append(f"Output: {job['out']} on {job['machine']}. {after}")
     return lines
 
 
 def short(text, length=120):
+    text = plain(text)  # first, because the cut must count what a person sees
     return text if len(text) <= length else f"{text[:length - 3]}..."
 
 
@@ -104,13 +131,25 @@ def changed(job, what):
     return line + (f": {job['reason']}." if job["reason"] else ".")
 
 
-def job_row(job, now):
+def jobs(found, now):
+    """One line for each job."""
+    rows = [["JOB", "STATE", "PERSON", "WHY", "RUNS", "END"]]
+    for job in found:
+        try:
+            rows.append(_job_row(job, now))
+        except BAD:
+            rows.append([job.get("id"), job.get("state"), "?", "this record has a wrong value", "?", "?"])
+    return table(rows)
+
+
+def _job_row(job, now):
     at = job["ended_at"] or job["started_at"] or job["filed_at"]
     ending = when.moment(at, now) if job["ended_at"] else when.end(job["end"], now)
     return [job["id"], job["state"], of(job), short(job["title"], 60), progress(job) or "-", ending]
 
 
 def table(rows):
+    rows = [[plain(cell) for cell in row] for row in rows]
     widths = [max(len(row[n]) for row in rows) for n in range(len(rows[0]))]
     return ["  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip() for row in rows]
 
@@ -120,10 +159,13 @@ def free(status, now):
     rows = [["MACHINE", "STATE", "STARTS NOW", "IDLE", "MEMORY", "GPU", "DISK", "ALL FREE", "WHO"]]
     others = []
     for machine in status["machines"]:
-        if machine["takes_jobs"]:
-            rows.append(_machine_row(machine, [job for job in status["jobs"] if job["machine"] == machine["name"]], now))
-        else:
+        if not machine["takes_jobs"]:
             others.append(machine["name"])
+            continue
+        try:
+            rows.append(_machine_row(machine, [job for job in status["jobs"] if job["machine"] == machine["name"]], now))
+        except BAD:
+            rows.append([machine["name"], *"???????", "its record has a wrong value"])
     lines = [*table(rows), "STARTS NOW is what a new job gets at once. It counts only filed jobs. IDLE is measured."]
     if others:
         lines.append(f"Take no jobs: {', '.join(others)}")
@@ -160,7 +202,10 @@ def _room(machine, jobs):
     active = [job for job in jobs if job["state"] in contract.ACTIVE and not job["needs"]["spare"]]
     if any(job["state"] == contract.QUEUED for job in active):
         return "waits in line"
-    left = has - sum(job["needs"]["threads"] for job in active if job["state"] != contract.PAUSED)
+    try:
+        left = has - sum(job["needs"]["threads"] for job in active if job["state"] != contract.PAUSED)
+    except BAD:
+        return "?"
     return f"up to {threads(left)}" if left > 0 else "waits in line"
 
 
@@ -175,7 +220,7 @@ def _who(machine, sample, jobs):
     parts = []
     if mark["state"] != "open" and not mark["job"]:
         parts.append(f"{mark['person']}: {mark['reason']}")
-    parts += [f"{job['id']} {job['person']}{job['agent'] and '/' + job['agent'] or ''}, {threads(job['needs']['threads'])}"
+    parts += [f"{job['id']} {job['person']}{f"/{job['agent']}" if job['agent'] else ''}, {threads(job['needs']['threads'])}"
               for job in jobs if job["state"] in contract.ACTIVE and job["state"] != contract.QUEUED]
     waiting = sum(job["state"] == contract.QUEUED for job in jobs)
     if waiting:

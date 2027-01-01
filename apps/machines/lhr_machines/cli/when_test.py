@@ -59,6 +59,12 @@ class Ends(unittest.TestCase):
                 when.parse_end(text, NOW)
         self.assertEqual(when.parse_end("19:31", NOW)["low"], NOW + 60)
 
+    def test_a_time_far_away_is_refused(self):
+        for text in ["+99999999d", f"+{'9' * 400}d", "+733d", "~+733d", "Jan 4 2031 18:00", "9999-12-31 23:59"]:
+            with self.subTest(text[:20]), self.assertRaisesRegex(Invalid, "more than 2 years away"):
+                when.parse_end(text, NOW)
+        self.assertEqual(when.parse_end("+731d", NOW)["high"], NOW + 731 * 86400)  # two years with a leap day
+
     def test_a_time_that_does_not_exist_is_refused(self):
         for text in ["Feb 30 10:00", "Jan 4 24:30", "13 PM", "Jan 4 18:60"]:
             with self.subTest(text), self.assertRaisesRegex(Invalid, "exist"):
@@ -73,13 +79,13 @@ class Durations(unittest.TestCase):
     def test_durations(self):
         for text, seconds in [("9m", 540), ("90s", 90), ("1h30m", 5400), ("1.5h", 5400), ("2d", 172800)]:
             self.assertEqual(when.parse_duration(text), seconds)
-        for text in ["9", "", "+", "m", "1:30"]:
+        for text in ["9", "", "+", "m", "1:30", "99999d", "9" * 400 + "h"]:
             with self.subTest(text), self.assertRaises(Invalid):
                 when.parse_duration(text)
 
     def test_sizes(self):
         self.assertEqual([when.parse_size(text) for text in ("16G", "1.5 GB", "500M")], [16 * 10**9, 15 * 10**8, 5 * 10**8])
-        for text in ("16", "G", "16K"):
+        for text in ("16", "G", "16K", "9" * 400 + "G"):
             with self.subTest(text), self.assertRaises(Invalid):
                 when.parse_size(text)
         self.assertEqual([when.size(number) for number in (1.24e12, 35.4e9, 8e8)], ["1.2 TB", "35 GB", "800 MB"])
@@ -103,6 +109,22 @@ class Words(unittest.TestCase):
         self.assertEqual(end("indefinite", None, austin(2027, 1, 7, 19)), "has no end, you are asked again on Jan 7")
         self.assertEqual(end("unknown"), "end unknown")
         self.assertEqual(end("declared", NOW - 60, NOW - 60), "late, end was 7:29 PM")
+
+    def test_a_number_that_is_no_time_reads_as_unknown(self):
+        for at in (NOW + 99999999 * 86400, 1e300, float("inf"), float("nan"), -1e300, None, "x"):
+            with self.subTest(at):
+                self.assertEqual([when.clock(at), when.day(at, NOW), when.moment(at, NOW)], ["unknown"] * 3)
+                self.assertEqual([when.span(at, NOW, NOW), when.span(NOW, at, NOW)], ["unknown"] * 2)
+                for kind in ("declared", "approximate", "estimate"):
+                    for low, high in ((at, at), (NOW + 60, at), (at, NOW + 60)):
+                        self.assertEqual(when.end({"kind": kind, "low": low, "high": high, "basis": None}, NOW), "end unknown")
+        self.assertEqual(when.end({"kind": "indefinite", "low": None, "high": 1e300, "basis": None}, NOW),
+                         "has no end")
+        self.assertEqual([when.spent(float("inf")), when.spent(float("nan"))], ["an unknown time"] * 2)
+
+    def test_a_time_far_away_has_its_year(self):
+        self.assertEqual(when.moment(austin(2028, 7, 4, 18, zone=CDT), NOW), "Jul 4 2028, 6:00 PM")
+        self.assertEqual(when.moment(austin(2027, 7, 4, 18, zone=CDT), NOW), "Jul 4, 6:00 PM")
 
 
 if __name__ == "__main__":

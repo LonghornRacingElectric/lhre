@@ -28,6 +28,8 @@ class FakeAgentd:
         self.path, self.folder, self.login = str(path), pathlib.Path(folder), login
         self.calls = []  # each request, as it came
         self.warning = None  # what an answer says beside its result
+        self.at_start = None  # fields of the next jobs, which then do not run
+        self.grows = 0  # so many looks at a log find one more line, as if the job prints all the time
         self.jobs = {}
         self.status = json.loads((EXAMPLES / "now.json").read_text(encoding="utf-8"))
         self.status["jobs"] = []
@@ -112,6 +114,9 @@ class FakeAgentd:
             job = self._new(request, call)
             job.update(command=contract.hide_secrets(call["command"]), folder=call["cwd"], after=call["after"])
             self.jobs[job["id"]] = job
+            if self.at_start:
+                job.update(self.at_start)
+                return job
             busy = sum(other["needs"]["threads"] for other in self.jobs.values()
                        if other["state"] == "running" and other is not job)
             if not call["now"] and (call["after"] or (busy and busy + job["needs"]["threads"] > THREADS)):
@@ -144,15 +149,23 @@ class FakeAgentd:
         return job
 
     def _get(self, request, id):
-        return {**self._job(id), "log_tail": self._text(id)}
+        return {**self._job(id), "log_tail": self._text(id)[-64 * 1024:].decode(errors="replace")}
 
     def _text(self, job_id):
         log = pathlib.Path(self._job(job_id)["out"]) / "log"
-        return log.read_text(encoding="utf-8") if log.exists() else ""
+        return log.read_bytes() if log.exists() else b""
 
     def _log(self, request, id, offset):
-        text = self._text(id).encode()[offset:offset + 64 * 1024]
-        return {"text": text.decode(), "next": offset + len(text), "ended": self._job(id)["ended_at"] is not None}
+        """At most 256 kB, as agentd. A negative offset counts from the end."""
+        if self.grows and offset != -1:  # -1 asks for the size
+            self.grows -= 1
+            with open(pathlib.Path(self._job(id)["out"]) / "log", "a", encoding="utf-8") as log:
+                log.write("more\n")
+        text = self._text(id)
+        start = max(0, len(text) + offset) if offset < 0 else offset
+        part = text[start:start + 2**18]
+        return {"text": part.decode(errors="replace"), "next": start + len(part),
+                "ended": self._job(id)["ended_at"] is not None}
 
     def _stop(self, request, id):
         """The answer comes before the job has ended, as in agentd, which gives it 30 s."""

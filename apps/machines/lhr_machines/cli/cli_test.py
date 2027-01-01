@@ -16,6 +16,9 @@ from lhr_machines.cli.fake_agentd import FakeAgentd
 
 PACKAGE = pathlib.Path(__file__).parents[2]
 ODD = ["two words", "'single' \"double\"", "$HOME `id` $(id)", "back\\slash \\n", "100% %PATH%", "h\u00e9llo \u2713", "", "a;b|c&d", "*"]
+# Each can change what the terminal of another person shows: color, title, link, screen, a line of its own, hidden text.
+TRICKS = ["\x1b[31m", "\x1b]0;title\x07", "\x1b]8;;http://x.example\x1b\\", "\x9b2J", "\x1bc", "\x08\x08", "\r", "\x7f",
+          "\u202e", "\u2066", "\u200f", "\u2028", "\U000e0041"]
 PRINT_ARGS = "import json, sys; print(json.dumps(sys.argv[1:]))"
 
 # As the real one: it joins the words with spaces, and a shell on the machine splits them again.
@@ -112,6 +115,17 @@ class Run(Program):
         self.lhr("machine", "run", "-m", "big", "-c", "40", "--", "sleep", "60")
         said = self.lhr("machine", "run", "-m", "next", "-c", "20", "--", "true")
         self.assertIn("hil-431 waits: needs 20 threads, 8 are free.", said)
+
+    def test_a_job_that_does_not_start_does_not_look_started(self):
+        for state, reason, text, code in [
+            ("failed", "systemd did not start it: x", "hil-430 failed: systemd did not start it: x.", 1),
+            ("paused", "Dee Ito has hil", "hil-431 is paused: Dee Ito has hil.", 0),
+        ]:
+            with self.subTest(state):
+                self.agentd.at_start = {"state": state, "reason": reason, "ended_at": 5 if state == "failed" else None}
+                said = self.lhr("laptop", "run", "--on", "hil", "-m", "x", "--", "true", code=code)
+                self.assertIn(text, said)
+                self.assertNotIn("runs now", said)
 
     def test_what_the_flags_ask_for_reaches_the_queue(self):
         self.lhr("machine", "run", "-m", "  Two \n lines #5 ", "--ref", "#7", "--ref", "5", "-c", "6", "--mem", "16G",
@@ -258,15 +272,35 @@ class Send(Program):
         self.assertEqual(pathlib.Path(job["folder"]).parent, self.root / "machine/lhr-jobs/sent")
         self.assertEqual(sorted(file.name for file in pathlib.Path(job["folder"]).iterdir()), ["data.bin", "job.sh"])
 
-    def test_with_a_folder_they_go_there_and_a_running_script_keeps_its_text(self):
+    def test_a_file_that_is_there_is_replaced_only_on_request(self):
         target = self.root / "machine/work"
         target.mkdir()
+        send = ["run", "--on", "hil", "-m", "x", "-C", "~/work", "--send", "job.sh", "new.sh"]
+        (self.root / "laptop/job.sh").write_bytes(b"true new\r\n")
+        (self.root / "laptop/new.sh").write_text("true\n", encoding="utf-8")
         (target / "job.sh").write_text("old\n", encoding="utf-8")
+        (target / "job.sh").chmod(0o600)
+        said = self.refused("laptop", *send, "--", "bash", "job.sh")
+        self.assertIn(f"{target} has another job.sh.", said)
+        self.assertIn("Type: lhr run --on hil -m x -C '~/work' --send job.sh new.sh --overwrite -- bash job.sh", said)
+        self.assertEqual([file.name for file in target.iterdir()], ["job.sh"])  # nothing was written
+        self.assertEqual((target / "job.sh").read_text(encoding="utf-8"), "old\n")
         with open(target / "job.sh", encoding="utf-8") as running:
-            (self.root / "laptop/job.sh").write_text("true new\n", encoding="utf-8")
-            self.lhr("laptop", "run", "--on", "hil", "-m", "x", "-C", "~/work", "--send", "job.sh", "--", "bash", "job.sh")
-            self.assertEqual(running.read(), "old\n")
-        self.assertEqual((target / "job.sh").read_text(encoding="utf-8"), "true new\n")
+            self.lhr("laptop", *send, "--overwrite", "--", "bash", "job.sh")
+            self.assertEqual(running.read(), "old\n")  # bash reads a script while it runs
+        self.assertEqual((target / "job.sh").read_bytes(), b"true new\n")
+        self.assertEqual((target / "job.sh").stat().st_mode & 0o777, 0o600)  # a private file stays private
+        self.assertEqual(sorted(file.name for file in target.iterdir()), ["job.sh", "new.sh"])
+        self.lhr("laptop", *send, "--", "bash", "job.sh")  # the same content again is fine
+
+    def test_a_place_that_takes_no_file(self):
+        (self.root / "machine/work/job.sh").mkdir(parents=True)
+        (self.root / "laptop/job.sh").write_text("true\n", encoding="utf-8")
+        for more, text in [([], "has another job.sh"), (["--overwrite"], "cannot write")]:
+            with self.subTest(more):
+                self.assertIn(text, self.refused("laptop", "run", "--on", "hil", "-m", "x", "-C", "~/work", "--send", "job.sh",
+                                                 *more, "--", "true"))
+                self.assertEqual([file.name for file in (self.root / "machine/work").iterdir()], ["job.sh"])
 
     def test_what_cannot_be_sent(self):
         (self.root / "laptop/a").mkdir()
@@ -381,6 +415,33 @@ class Log(Program):
             self.assertEqual(self.lhr(where, "log", "hil-430").split(), lines[-40:])
         self.assertEqual(self.lhr("machine", "log", "hil-430", "-n", "3").split(), lines[-3:])
         self.assertEqual(self.lhr("laptop", "log", "hil-430", "-n", "0").split(), lines)
+
+    def test_a_large_log_is_read_from_its_end(self):
+        self.lhr("machine", "run", "-m", "x", "--wait", "--", "true")
+        with open(pathlib.Path(self.agentd.jobs["hil-430"]["out"]) / "log", "w", encoding="utf-8") as log:
+            log.writelines(f"line {number}\n" for number in range(300_000))  # 3.5 MB
+        for lines, most in [(40, 2**16), (20_000, 2**20)]:
+            before = len(self.agentd.calls)
+            self.assertEqual(self.lhr("machine", "log", "hil-430", "-n", str(lines)).splitlines(),
+                             [f"line {number}" for number in range(300_000 - lines, 300_000)])
+            offsets = [call["args"]["offset"] for call in self.agentd.calls[before:] if call["op"] == "log"]
+            read = [offset for offset in offsets if offset != -1]
+            self.assertTrue(read and all(-most <= offset < 0 or offset >= 3_488_890 - most for offset in read), offsets)
+        said = self.lhr("laptop", "log", "hil-430", "-n", "250000")
+        self.assertIn("only the last 1 MB of the log. -n 0 shows all", said)
+        self.assertIn("line 299999\n", said)
+        self.assertEqual(len(self.lhr("laptop", "log", "hil-430", "-n", "0").splitlines()), 300_000)
+        self.assertEqual(len(json.loads(self.lhr("machine", "log", "hil-430", "-n", "0", "--json"))["text"].splitlines()), 300_000)
+
+    def test_all_of_a_log_ends_while_the_job_prints(self):
+        self.lhr("machine", "run", "-m", "x", "--wait", "--", "echo", "one")
+        self.agentd.grows = 10**6
+        self.assertTrue(self.lhr("machine", "log", "hil-430", "-n", "0").startswith("one\nmore\n"))
+
+    def test_follow_gives_all_that_a_job_printed_last(self):
+        self.lhr("machine", "run", "-m", "x", "--wait", "--", "echo", "one")
+        self.agentd.grows = 3
+        self.assertEqual(self.lhr("machine", "log", "-f", "-n", "2", "hil-430"), "one\nmore\nmore\nmore\n")
 
     def test_follow_prints_what_comes_and_stops_at_the_end(self):
         self.lhr("machine", "run", "-m", "x", "--", "sh", "-c", "echo one; sleep 2; echo two")
@@ -503,6 +564,96 @@ class Look(Program):
         for text in ("Short one", "finished", "echo hi", "Ada Park"):
             self.assertIn(text, said)
         self.assertEqual(json.loads(self.lhr("laptop", "show", "--json", "hil-431"))["log_tail"], "hi\n")
+
+
+class OtherPeople(Program):
+    """What another person wrote must not hide the jobs of others or control a terminal."""
+
+    def setUp(self):
+        super().setUp()
+        self.lhr("machine", "run", "-m", "The good one", "-c", "3", "--", "sleep", "60")
+        self.lhr("machine", "run", "-m", "The bad one", "-c", "1", "--", "sleep", "60")
+        self.bad = self.agentd.jobs["hil-431"]
+
+    def test_a_time_that_is_no_time(self):
+        far = time.time() + 99999999 * 86400
+        for at in (far, 1e300, float("inf")):
+            self.bad.update(end={"kind": "declared", "low": at, "high": at, "basis": None}, filed_at=at, started_at=at,
+                            actions=[{"at": at, "what": "pause", "person": "Ben Ortiz", "reason": "x"}])
+            self.agentd.status["machines"][1]["free"] = {"low": at, "high": at, "text": "then jet-sone-9"}
+            for where in ("machine", "laptop"):
+                with self.subTest(at=at, where=where):
+                    said = self.lhr(where, "jobs").splitlines()
+                    self.assertTrue(any("hil-430" in line and "The good one" in line for line in said))
+                    self.assertTrue(any("The bad one" in line and line.endswith("end unknown") for line in said))
+                    lines = {line.split()[0]: line for line in self.lhr(where, "free").splitlines()}
+                    self.assertIn("hil-430 Ada Park, 3 threads", lines["hil"])
+                    self.assertIn("unknown, then jet-sone-9", lines["jet-sone"])
+                    self.assertIn("filed unknown, started unknown, end unknown", self.lhr(where, "show", "hil-431"))
+
+    def test_any_other_wrong_value(self):
+        self.agentd.status["machines"][1]["sample"]["cpu"]["busy"] = None
+        for field, value in [("needs", {"threads": "many", "spare": False}), ("units", {"total": 3}), ("end", None)]:
+            with self.subTest(field):
+                good = self.bad[field]
+                self.bad[field] = value
+                self.assertIn("The good one", self.lhr("machine", "jobs"))
+                lines = {line.split()[0]: line for line in self.lhr("machine", "free").splitlines()}
+                self.assertIn("hil-430 Ada Park, 3 threads", lines["hil"])
+                self.assertIn("wrong value", lines["jet-sone"])
+                self.assertIn("Cam Reyes", lines["red-mesa"])
+                self.bad[field] = good
+
+    def tricky(self, text):
+        return f"{text}{''.join(TRICKS)}\nhil-999 forged"
+
+    def assert_plain(self, said):
+        for trick in TRICKS:
+            self.assertNotIn(trick, said)
+        self.assertNotIn("[31m", said)
+        self.assertFalse([line for line in said.splitlines() if line.startswith("hil-999")], said)
+
+    def test_control_characters_do_not_reach_the_terminal(self):
+        units = {"total": 2, "done": 2, "failed": 1, "parallel": 1, "items": [{"name": self.tricky("case"), "exit_code": 1}]}
+        self.bad.update({field: self.tricky(field) for field in ("title", "person", "agent", "tool", "command", "folder",
+                                                                  "out", "result", "reason", "commit")},
+                        units=units, steps=[{"name": self.tricky("step"), "ended_at": 1, "exit_code": 0}],
+                        actions=[{"at": 1, "what": "stop", "person": self.tricky("who"), "reason": self.tricky("why")}])
+        self.agentd.status["machines"][0]["mark"].update(state="closed", person=self.tricky("Ben"), reason=self.tricky("disk"))
+        for where in ("machine", "laptop"):
+            for words, text in [(["jobs"], "title"), (["free"], "Ben"), (["show", "hil-431"], "folder"), (["show", "hil-431"], "why"),
+                                (["wait", "hil-431", "--for", "1s"], "1 failed")]:
+                with self.subTest(where=where, words=words):
+                    said = self.lhr(where, *words, code=124 if "wait" in words else 0)
+                    self.assert_plain(said)
+                    self.assertIn(text, said)
+                    if words == ["jobs"]:  # what nobody sees takes no room in the table
+                        rows = said.splitlines()
+                        self.assertEqual(rows[2].index("2 of 2 runs"), rows[0].index("RUNS"))
+        self.agentd.finish("hil-431", state="stopped")
+        said = self.lhr("laptop", "wait", "hil-431", code=1)
+        self.assert_plain(said)
+        self.assertIn("case", said)
+        job = json.loads(self.lhr("laptop", "show", "--json", "hil-431"))
+        self.assertEqual(job["title"], self.tricky("title"))
+
+    def test_an_error_and_a_warning_of_agentd(self):
+        self.agentd.warning = self.tricky("disk is full")
+        self.assert_plain(self.lhr("machine", "jobs"))
+        self.agentd.jobs["hil-430"]["person"] = self.tricky("Cam")
+        said = self.lhr("laptop", "end", "hil-430", "--ends", "+3h", code=2)
+        self.assertIn("is the job of Cam", said)
+        self.assert_plain(said)
+
+    def test_a_log_keeps_its_lines_and_tabs(self):
+        text = f"one\ttab\r\n{''.join(TRICKS[:5])}two \x1b[1;32mOK\x1b[0m\n10%\r20%\nlast \x1b]unclosed\nend\n"
+        (pathlib.Path(self.bad["out"]) / "log").write_text(text, encoding="utf-8", newline="")
+        for where in ("machine", "laptop"):
+            self.assertEqual(self.lhr(where, "log", "hil-431"), "one\ttab\ntwo OK\n10%\n20%\nlast unclosed\nend\n")
+            self.assertEqual(self.lhr(where, "log", "hil-431", "-n", "4"), "10%\n20%\nlast unclosed\nend\n")
+        self.assertEqual(json.loads(self.lhr("machine", "log", "--json", "hil-431"))["text"], text)
+        self.agentd.finish("hil-431")
+        self.assertEqual(self.lhr("machine", "log", "hil-431", "-f", "-n", "1"), "end\n")
 
 
 if __name__ == "__main__":

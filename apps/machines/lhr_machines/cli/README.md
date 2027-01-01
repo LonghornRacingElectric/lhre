@@ -64,7 +64,14 @@ job, a mark and a machine are those of [CONTRACT.md](../../CONTRACT.md).
 - `lhr` takes the name that you type. It does not prove who you are. `agentd`
   records the ssh login beside it.
 - `--send` copies files of at most 50 MB in all, and no folders. In scripts, it
-  changes Windows line endings to those of Linux.
+  changes Windows line endings to those of Linux. With `-C`, it refuses to
+  replace a file that has other content, unless you add `--overwrite`.
+- All that a job starts ends with the job, so `lhr` cannot deploy a service.
+- `lhr log` reads at most the last 1 MB, and says so if you asked for more lines
+  than that has. `-n 0` shows the whole log.
+- An end can be at most 2 years away.
+- Text of other people loses its control characters before it reaches your
+  terminal. That includes colors in a log. With `--json` it stays as it is.
 - Windows PowerShell 5.1 removes double quotes inside a word before `lhr` sees
   them. `lhr` finds this only for `bash -c`. Put such a command in a script.
 - Git Bash changes `/data/x` to a path of Windows. `lhr` changes it back, but

@@ -7,6 +7,7 @@ import json
 import sys
 
 from lhr_machines.cli import laptop, link, machine, ssh, words
+from lhr_machines.cli.text import plain, plain_lines
 from lhr_machines.contract import Invalid
 
 WRONG, NO_CONTACT = 2, 255  # exit codes. words.AFTER explains all of them
@@ -52,6 +53,9 @@ def _with_errors(argv, run):
     if "--json" in words.split(argv)[0]:
         print(json.dumps({"error": text, "fix": fix, "hint": hint}))
     else:
-        lines = [f"lhr: {text}", *([f"Type: {fix}"] if fix else []), *([hint] if hint else [])]
-        print("\n".join(lines), file=sys.stderr)
+        # An error of agentd can have words of another person, so it stays one line. One of ssh can have more.
+        print(f"lhr: {plain(text) if code == WRONG else plain_lines(text)}", file=sys.stderr)
+        for line in (fix and f"Type: {plain_lines(fix)}", hint and plain(hint)):
+            if line:
+                print(line, file=sys.stderr)
     return code

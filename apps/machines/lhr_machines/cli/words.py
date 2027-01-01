@@ -82,6 +82,12 @@ def _threads(text):
     return int(text)
 
 
+def _count(text):
+    if not text.isdecimal():
+        raise argparse.ArgumentTypeError(f'"{text}" is not a number of lines')
+    return int(text)
+
+
 def _ref(text):
     if not re.fullmatch(r"#?\d+", text):
         raise argparse.ArgumentTypeError(f'"{text}" is not an issue or a pull request. Type for example "#577"')
@@ -134,11 +140,13 @@ def _parser():
 
     new = command("run", "start a command on a machine, or put it in line",
                   'lhr run --on hil -m "Crash cases with the new lock, #577" -c 48 --send again2.sh -- bash again2.sh',
-                  "It goes on when you leave.\nThe command comes after --.")
+                  "It goes on when you leave.\nThe command comes after --.\n"
+                  "All that it starts ends with it, also a container with -d. So never start or update a service with lhr.")
     job(new, "why you run it, one line. Required. The team reads it")
     new.add_argument("-C", dest="folder", metavar="DIR", help="start in this folder of the machine. Else in your home there, or where you are")
     new.add_argument("--send", nargs="+", action="extend", default=[], metavar="FILE",
-                     help="copy files of this computer to a new folder on the machine, and start there")
+                     help="copy files of this computer to a new folder on the machine, and start there. With -C, to that folder")
+    new.add_argument("--overwrite", action="store_true", help="--send with -C may replace files that are there")
     new.add_argument("--after", action="append", default=[], type=_job, metavar="ID", help="wait until this job has ended")
     new.add_argument("--now", action="store_true", help="skip the line. Needs --why")
     new.add_argument("--wait", action="store_true", help="wait for the end too, as `lhr wait` does")
@@ -152,7 +160,7 @@ def _parser():
     new = command("log", "what a job printed", "lhr log hil-430 -f")
     new.add_argument("id", type=_job, metavar="ID")
     new.add_argument("-f", "--follow", action="store_true", help="go on until the job ends")
-    new.add_argument("-n", "--lines", type=int, default=40, metavar="N", help="the last N lines (40), also before -f. 0 is all")
+    new.add_argument("-n", "--lines", type=_count, default=40, metavar="N", help="the last N lines (40), also before -f. 0 is all")
 
     new = command("show", "all about one job", "lhr show hil-430")
     new.add_argument("id", type=_job, metavar="ID")

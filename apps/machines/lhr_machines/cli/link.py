@@ -7,6 +7,7 @@ import socket
 import sys
 import time
 
+from lhr_machines.cli.text import plain
 from lhr_machines.cli.words import Refused
 
 CONFIG = "/etc/lhr/machine.toml"
@@ -42,7 +43,7 @@ def ask(op, args=None, person=None, why=None, seconds=ANSWER):
     if not answer["ok"]:
         raise Refused(answer["error"], hint=answer.get("hint"))
     if answer.get("warning"):  # It worked, but the person must know something.
-        print(answer["warning"], file=sys.stderr)
+        print(plain(answer["warning"]), file=sys.stderr)
     return answer["result"]
 
 

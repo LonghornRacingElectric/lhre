@@ -56,13 +56,20 @@ lhr run --on hil -m "Crash cases with the new lock, #577" -c 48 --send cases.sh 
   the command starts there. It changes the Windows line endings of scripts in
   the copy.
 - `-C '~/sweeps'` starts the command in a folder that the machine has. Without
-  `-C` and `--send`, it starts in the home folder.
+  `-C` and `--send`, it starts in the home folder. With both, the files go to
+  the folder of `-C`. `lhr` refuses to replace a file there, unless you add
+  `--overwrite`.
 - `-c` is the number of threads that the work uses. Without it, `lhr` takes the
   number of the last job with this command, else a quarter of the machine. A job
   waits in line until that many are free beside the other jobs. Work that is not
   filed does not count. So a job can start at once and still be slow. Then `lhr`
   prints a warning.
 - `--agent NAME` is a short name for you, if your person has more than one agent.
+
+**Never start or update a service with `lhr`.** All that a job starts ends with
+the job: background processes, and containers from `docker run -d` or
+`docker compose up -d` too. Such a job takes the service down when it ends.
+Deploy a service as its own README says.
 
 Add these when they fit:
 
