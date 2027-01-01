@@ -1,0 +1,251 @@
+"""The commands of `lhr` on a machine. Each one asks agentd and prints the answer.
+
+`request` holds what the caller's side found: `argv`, `person`, `tool`, `files` and `only_there`
+(words of the command that are files on the laptop).
+"""
+
+import json
+import os
+import pathlib
+import shlex
+import shutil
+import tempfile
+import time
+
+from lhr_machines import contract
+from lhr_machines.cli import link, text, when, words
+from lhr_machines.cli.link import ask
+from lhr_machines.cli.words import Refused
+
+NOT_DONE = 124  # as the command `timeout` does
+STOPS = 40  # seconds. agentd kills after 30 what does not stop by itself
+MOVED = 10  # seconds
+CHUNK = 4096  # a shorter answer of `log` means that there is no more text now
+
+
+def run(args, request):
+    return COMMANDS[args.command](args, request)
+
+
+def _print(args, record, lines):
+    if args.json:
+        print(json.dumps(record))
+    else:
+        print("\n".join(lines))
+
+
+def _brief(job):
+    """A job for --json. Without the log: an agent pays for each word that it reads."""
+    return {key: value for key, value in job.items() if key != "log_tail"}
+
+
+def _ask(op, args, request, call):
+    """A call that changes something, so agentd must know who asks and why."""
+    return ask(op, call, person=args.person or request["person"], why=args.why)
+
+
+def _submission(args, request, now):
+    """What run, adopt and shell have in common."""
+    return {
+        "title": " ".join(args.title.split()), "agent": args.agent, "tool": request["tool"], "refs": args.ref,
+        "personal": args.personal, "production": args.production, "stop_at_end": args.stop_at_end,
+        "needs": {"threads": args.threads, "memory": args.mem, "gpu": args.gpu, "exclusive": args.exclusive,
+                  "spare": args.spare},
+        "end": when.parse_end(args.ends, now) if args.ends else None,
+    }
+
+
+def _run(args, request):
+    now = time.time()
+    call = _submission(args, request, now)
+    folder = pathlib.Path(args.folder or os.getcwd()).expanduser().absolute()
+    if not folder.is_dir():
+        raise Refused(f"The machine has no folder {folder}. -C takes a folder of the machine.")
+    notes = []
+    if request["files"]:
+        folder = folder if args.folder else _new_folder()
+        notes = _write(request["files"], folder)
+    command = [os.path.expanduser(word) if word.startswith("~/") else word for word in args.run]
+    _check(command, folder, request)
+    job = _ask("submit", args, request, {**call, "command": command, "cwd": str(folder), "env": dict(os.environ),
+                                         "after": args.after, "now": args.now})
+    if "filed" in request:
+        request["filed"](job["id"])
+    if not (args.json and args.wait):
+        warning = text.unfiled(ask("status"), job["machine"])
+        _print(args, _brief(job), [*text.filed(job, now, notes), *([warning] if warning else [])])
+    if not args.wait:
+        return 0
+    return _end_of(job["id"], None, args)
+
+
+def _check(command, folder, request):
+    """Refuse what would fail at its first second, when nobody looks any more."""
+    missing = [word for word in request["only_there"] if not (folder / word).exists()]
+    if missing:
+        raise Refused(f"{missing[0]} is on your computer, but not in {folder} on the machine. Send it too.",
+                      words.fixed(request["argv"], "--send", *missing))
+    program = command[0]
+    # A job also finds programs here. `ssh hil COMMAND` does not, because it reads no ~/.profile.
+    own = [str(pathlib.Path.home() / name) for name in (".local/bin", "bin", ".cargo/bin")]
+    if shutil.which(str(folder / program) if "/" in program else program, path=os.pathsep.join([*os.get_exec_path(), *own])):
+        return
+    if " " in program.strip():
+        before = words.split(request["argv"])[0]
+        raise Refused(f'The command is one word with spaces: "{program}". Take away the quotes around it.',
+                      words.fixed([*before, "--", *shlex.split(program), *command[1:]]))
+    raise Refused(f'The machine has no command "{program}". For shell words such as cd, && or a pipe, '
+                  "write a script, or use: bash -c 'FIRST && SECOND'")
+
+
+def _new_folder():
+    parent = pathlib.Path.home() / "lhr-jobs" / "sent"
+    parent.mkdir(parents=True, exist_ok=True)
+    folder = pathlib.Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=parent))
+    folder.chmod(0o755)  # a container reads it as another user
+    return folder
+
+
+def _write(files, folder):
+    """Put the files of --send in `folder`. Returns what the person should know."""
+    notes = []
+    for file in files:
+        name, data = file["name"], file["data"]
+        plain = data.removeprefix(b"\xef\xbb\xbf")
+        script = plain.startswith(b"#!") or name.endswith((".sh", ".bash", ".py"))
+        if script and plain.replace(b"\r\n", b"\n") != data:
+            # bash takes the \r as a part of each command, and a mark before #! hides it.
+            data = plain.replace(b"\r\n", b"\n")
+            notes.append(f"Changed the Windows line endings of {name}.")
+        # A new file and a rename: bash reads a script while it runs, so a running one must not change.
+        part = folder / f".{name}.part"
+        part.write_bytes(data)
+        part.chmod(0o755 if script else 0o644)
+        part.replace(folder / name)
+    return notes
+
+
+def _adopt(args, request):
+    now = time.time()
+    job = _ask("adopt", args, request, {**_submission(args, request, now), "pid": args.pid, "container": args.container})
+    _print(args, _brief(job), [*text.filed(job, now), "Its exit code stays unknown, because lhr did not start it."])
+    return 0
+
+
+def _shell(args, request):
+    job = _ask("shell", args, request, {**_submission(args, request, time.time()), "cwd": os.getcwd()})
+    print(f"{job['id']}: all that you start in this shell belongs to this job. To end it, type exit.", flush=True)
+    # systemd moves this process into the job a moment later. What starts before that stays outside.
+    late = time.monotonic() + MOVED
+    while pathlib.Path(job["cgroup"]).name not in pathlib.Path("/proc/self/cgroup").read_text(encoding="utf-8"):
+        if time.monotonic() > late:
+            raise Refused(f"systemd did not move this shell into {job['id']}. Try again.")
+        time.sleep(0.01)
+    program = os.environ.get("SHELL", "/bin/bash")
+    os.execve(program, [program], {**os.environ, **job["env"], "PATH": f"{job['bin']}:{os.environ['PATH']}"})
+
+
+def _wait(args, request):
+    return _end_of(args.id, args.longest, args)
+
+
+def _end_of(job_id, longest, args):
+    job = link.wait(job_id, longest)
+    now = time.time()
+    if job["ended_at"] is None:
+        _print(args, _brief(job), [text.not_ended(job, now)])
+        return NOT_DONE
+    _print(args, _brief(job), text.ended(job))
+    return text.exit_code(job)
+
+
+def _log(args, request):
+    def read(offset):
+        return ask("log", {"id": args.id, "offset": offset})
+
+    part = read(0)
+    said = part["text"]
+    while len(part["text"]) >= CHUNK:
+        part = read(part["next"])
+        said += part["text"]
+        if args.lines:
+            said = "".join(said.splitlines(keepends=True)[-args.lines:])
+    if args.lines:
+        said = "".join(said.splitlines(keepends=True)[-args.lines:])
+    if args.json:
+        print(json.dumps({"id": args.id, "text": said, "ended": part["ended"]}))
+        return 0
+    print(said, end="", flush=True)
+    while args.follow and not part["ended"]:
+        time.sleep(1)
+        part = read(part["next"])
+        print(part["text"], end="", flush=True)
+    return 0
+
+
+def _show(args, request):
+    job = ask("get", {"id": args.id})
+    _print(args, job, text.show(job, time.time()))
+    return 0
+
+
+def _free(args, request):
+    status = ask("status")
+    if args.on:
+        status["machines"] = [machine for machine in status["machines"] if machine["name"] == args.on]
+    machines = [{key: value for key, value in machine.items() if key != "spark"} for machine in status["machines"]]
+    _print(args, {"machines": machines}, text.free(status, time.time()))
+    return 0
+
+
+def _jobs(args, request):
+    now = time.time()
+    jobs = [job for job in ask("status")["jobs"]
+            if (args.all or job["state"] in contract.ACTIVE) and args.on in (None, job["machine"])]
+    rows = [["JOB", "STATE", "PERSON", "WHY", "RUNS", "END"], *(text.job_row(job, now) for job in jobs)]
+    _print(args, {"jobs": [_brief(job) for job in jobs]}, text.table(rows) if jobs else ["No jobs."])
+    return 0
+
+
+def _stop(args, request):
+    _ask("stop", args, request, {"id": args.id})
+    job = link.wait(args.id, STOPS)
+    if job["ended_at"] is None:
+        raise link.NoContact(f"{args.id} got the order to stop, and is still {job['state']} after {STOPS} s. "
+                             f"Look again: lhr show {args.id}")
+    _print(args, _brief(job), text.ended(job)[:1])
+    return 0
+
+
+def _pause_or_resume(args, request):
+    if not words.JOB_ID.fullmatch(args.id):
+        return _mark(args, request)
+    job = _ask(args.command, args, request, {"id": args.id})
+    _print(args, _brief(job), [f"{job['id']} {'is frozen' if args.command == 'pause' else 'goes on'}: {args.why}."])
+    return 0
+
+
+def _end(args, request):
+    now = time.time()
+    job = _ask("set_end", args, request, {"id": args.id, "end": when.parse_end(args.ends, now), "stop_at_end": args.stop_at_end})
+    _print(args, _brief(job), [f"{job['id']} {when.end(job['end'], now)}."])
+    return 0
+
+
+def _mark(args, request):
+    """close, open, reserve, and pause or resume of a machine."""
+    now = time.time()
+    state = {"close": "closed", "open": "open", "reserve": "reserved", "pause": "paused", "resume": "open"}[args.command]
+    if getattr(args, "exclusive", False):
+        state = "exclusive"
+    end = when.parse_end(args.ends, now) if getattr(args, "ends", None) else {"kind": None, "high": None}
+    mark = _ask("mark", args, request, {"machine": getattr(args, "machine", None) or args.id, "state": state,
+                                        "until_at": end["high"], "until_kind": end["kind"]})
+    until = f" until {when.moment(mark['until_at'], now)}" if mark["until_at"] else ""
+    _print(args, mark, [f"{mark['machine']} is {mark['state']}{until}. {mark['person']}: {mark['reason']}"])
+    return 0
+
+
+COMMANDS = {"free": _free, "run": _run, "wait": _wait, "log": _log, "show": _show, "jobs": _jobs, "stop": _stop,
+            "pause": _pause_or_resume, "resume": _pause_or_resume, "end": _end, "adopt": _adopt, "shell": _shell,
+            "close": _mark, "open": _mark, "reserve": _mark}
