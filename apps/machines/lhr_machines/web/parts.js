@@ -4,7 +4,7 @@
 
 import { h } from './dom.js';
 import {
-  OWNERS, bytes, clock, duration, endText, exact, filer, fit, hasFailure, layoutBars, line, markText, notesOf, plural, range, reasonOf, short, stack, ticks,
+  OWNERS, bytes, clock, duration, endText, exact, filer, fit, hasFailure, layoutBars, line, markText, notesOf, ownerAt, plural, range, reasonOf, short, stack, ticks,
   when,
 } from './logic.js';
 
@@ -145,7 +145,7 @@ function markStrip(mark, words, x, { from, to, now, width }, y, ctx) {
   const left = where === 0 ? x0 + pad : where === 2 ? x1 + pad : x0 - pad - lead - ctx.measure(shown);
   // The strip has no edge where it goes on beyond the chart.
   const a = start < 0 ? -4 : x0 + 0.5, b = stop > width ? width + 4 : x1 - 0.5, box = { x: a, width: Math.max(3, b - a), y: y + 0.5, height: 20 * k - 1 };
-  return h('g', { class: `strip ${mark.state} ${where === 0 ? 'in' : 'out'}`, 'data-tip': `${words.who}, ${words.end}` },
+  return h('g', { class: `strip ${mark.state} ${where === 0 ? 'in' : 'out'}`, 'data-tip': [words.who, words.end].filter(Boolean).join(', ') },
     h('rect', box),
     mark.state === 'closed' && h('rect', { class: 'b-closed', ...box }),
     mark.state === 'closed' && h('rect', { class: 'plate', x: left - 4 * k, width: lead + ctx.measure(shown) + 8 * k, y: y + 2, height: 20 * k - 4 }),
@@ -176,10 +176,10 @@ export function axisLabels({ from, to, now }, width, ctx) {
  * `points` are null for a machine that nobody measures.
  */
 export function machineChart(opt, width, ctx) {
-  const { from, to, now, threads, points, jobs, mark, free, axis, loadHeight, maxRows } = opt, k = ctx.scale;
+  const { from, to, now, threads, points, jobs, mark, yields, free, axis, loadHeight, maxRows } = opt, k = ctx.scale;
   const x = t => (t - from) / (to - from) * width, span = { from, to, now, width };
   const { bars, rows, hidden } = layoutBars(jobs, { ...span, free, measure: ctx.measure, scale: k, maxRows });
-  const words = markText(mark, now), who = [`${words.word}: ${mark.person || 'unknown'}`, mark.reason].filter(Boolean).join(', ');
+  const words = markText(mark, now, yields), person = mark.person || 'somebody', who = [words.word === 'Claimed' ? person : `${words.word}: ${person}`, words.why].filter(Boolean).join(', ');
   const strip = mark.state !== 'open' && markStrip(mark, { who, end: words.end }, x, span, (axis ? 24 : 6) * k, ctx);
   const top = (axis ? 24 : 6) * k + (strip ? 25 * k : 0), barsEnd = top + rows * 24 * k + (hidden ? 18 * k : 0);
   const roof = barsEnd + 18 * k, floor = roof + loadHeight * k, height = Math.ceil(floor + 6 * k);
@@ -188,7 +188,7 @@ export function machineChart(opt, width, ctx) {
   return h('svg', { width, height, viewBox: `0 0 ${width} ${height}`, role: 'group', 'aria-label': opt.label },
     h('path', { class: 'grid', d: ticks(from, to, width, 72 * k).map(t => `M${Math.round(x(t.t)) + 0.5} ${(axis ? 20 : 2) * k}V${floor}`).join('') }),
     gaps.length > 0 && h('path', { class: 'gap', d: gaps.map(p => `M${Math.max(0, x(p.from))} ${floor - 2 * k}H${Math.min(x(p.to), x(now))}`).join('') }),
-    OWNERS.map(o => areas[o] && h('path', { class: `a-${o}`, d: areas[o] })),
+    OWNERS.map(o => areas[o] && h('path', { class: `a-${ownerAt(o, yields)}`, d: areas[o] })),
     h('path', { class: 'limit', d: `M0 ${Math.round(roof) + 0.5}H${width}` }),
     h('path', { class: 'base', d: `M0 ${Math.round(floor) + 0.5}H${width}` }),
     now >= from && now <= to && h('path', { class: 'now', d: `M${x(now)} ${(axis ? 16 : 2) * k}V${floor + 4 * k}` }),
@@ -212,15 +212,17 @@ export function lineChart({ points, valueOf, max, from, to, now }, width, ctx) {
 }
 
 const KEY = {
-  filed: ['f-run', 'Filed job'], ci: ['hatch-ci', 'CI'], unfiled: ['f-look', 'Unfiled work'], system: ['f-sys', 'System and services'],
+  filed: ['f-run', 'Filed job'], ci: ['hatch-ci', 'CI'], unfiled: ['f-look', 'Unfiled work'], people: ['f-calm', 'People’s own programs'], system: ['f-sys', 'System and services'],
   done: ['f-done', 'Ended job, red edge if something failed'], next: ['hatch-next', 'Estimate, thin to the late end'],
 };
-export const legend = (...names) => h('ul', { class: 'key' }, names.map(n => h('li', null, h('i', { class: `sw ${KEY[n][0]}` }), KEY[n][1])));
+export const legend = (...names) => h('ul', { class: 'key' }, names.filter(Boolean).map(n => h('li', null, h('i', { class: `sw ${KEY[n][0]}` }), KEY[n][1])));
 
-export const OWNER_WORDS = { filed: 'Filed', ci: 'CI', unfiled: 'Unfiled', system: 'System' };
+export const OWNER_WORDS = { filed: 'Filed', ci: 'CI', unfiled: 'Unfiled', people: 'People', system: 'System' };
+const total = point => OWNERS.reduce((sum, o) => sum + point.owners[o], 0);
 /** The values under the pointer. */
-export const readout = (point, now) => [
+export const readout = (point, now, yields) => [
   h('b', null, range(point.from, point.to, now)),
-  point.owners ? h('dl', null, ['filed', 'ci', 'unfiled', 'system'].map(o => [h('dt', null, h('i', { class: `sw ${KEY[o][0]}` }), OWNER_WORDS[o]), h('dd', { class: 'n' }, exact(point.owners[o]))]),
-    h('dt', null, 'All'), h('dd', { class: 'n' }, `${exact(OWNERS.reduce((s, o) => s + point.owners[o], 0))} threads`)) : h('p', null, 'No data came in this time.'),
+  point.owners ? h('dl', null, ['filed', 'ci', 'unfiled', 'system'].map(o => ownerAt(o, yields)).map(o => [h('dt', null, h('i', { class: `sw ${KEY[o][0]}` }), OWNER_WORDS[o]), h('dd', { class: 'n' }, exact(point.owners[o === 'people' ? 'unfiled' : o]))]),
+    h('dt', null, 'All'), h('dd', { class: 'n' }, `${exact(total(point))} threads`),
+    point.most > total(point) + 0.5 && [h('dt', null, 'At most'), h('dd', { class: 'n' }, `${exact(point.most)} threads`)]) : h('p', null, 'No data came in this time.'),
 ];

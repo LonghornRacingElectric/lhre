@@ -201,9 +201,15 @@ while nobody uses it, in a Linux environment of our own (WSL). A Windows program
 (`beam/`) decides who has the computer, shows that on its screens, and sends the
 records of the computer itself.
 
-**Used** means one of these: a mouse or a key moved in the last 30 minutes, other
-programs had more than 4 threads of load or used the GPU in the last 30 minutes,
-or somebody claimed the computer less than 30 minutes ago.
+**Used** means that one of these was true in the last 30 minutes:
+
+- A mouse or a key moved.
+- Somebody claimed the computer.
+- A program of the person who is signed in kept 0.8 threads or more busy for 10
+  minutes. So a small simulation overnight counts too.
+- All other programs together, without the services of Windows, had more than 4
+  threads of load.
+- A program used the GPU.
 
 | State | Screens | Jobs |
 | --- | --- | --- |

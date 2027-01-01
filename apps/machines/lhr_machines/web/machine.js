@@ -2,9 +2,10 @@
 
 import { h } from './dom.js';
 import {
-  RANGES, bytes, bytesOf, clock, cpuTime, duration, exact, loadPoints, markText, measuredText, percent, range as span, rangeQuery, readRange,
+  RANGES, bytes, bytesOf, clock, cpuTime, duration, exact, loadPoints, markText, measuredText, ownerAt, pastMarks, percent, range as span, rangeQuery, readRange,
   toField, unfiledBars, when,
 } from './logic.js';
+import { claimBlock } from './claim.js';
 import { OWNER_WORDS, icon, jobPath, legend, lineChart, look, machineChart, machinePath, markTag, path } from './parts.js';
 
 const specs = m => [m.os, [m.cpu, m.threads && `${m.threads} threads`, m.memory && bytes(m.memory), m.gpu].filter(Boolean).join(', ')].filter(Boolean).join('. ');
@@ -33,8 +34,8 @@ const more = (p, series) => h('dl', null,
   p.jobs.map(([id, v]) => [h('dt', { class: 'n' }, id), h('dd', { class: 'n' }, exact(v))]),
   series.map(([key, name, , text]) => [h('dt', null, name), h('dd', { class: 'n' }, text(p[key]))]));
 
-function values(points, series, now) {
-  const heads = ['From', 'To', 'Threads', 'Filed', 'CI', 'Unfiled', 'System', ...series.map(s => s[1])];
+function values(points, series, now, yields) {
+  const heads = ['From', 'To', 'Threads', 'Filed', 'CI', OWNER_WORDS[ownerAt('unfiled', yields)], 'System', ...series.map(s => s[1])];
   return h('div', { class: 'scroll tall', tabindex: '0' }, h('table', { class: 'small' },
     h('thead', null, h('tr', null, heads.map((t, i) => h('th', { scope: 'col', class: i > 1 ? 'num' : null }, t)))),
     h('tbody', null, points.toReversed().map(p => h('tr', { key: p.from }, h('th', { scope: 'row', class: 'n' }, when(p.from, now)), h('td', { class: 'n' }, clock(p.to)),
@@ -47,19 +48,19 @@ function charts(m, load, jobs, range, ctx) {
   const series = SERIES.filter(([key, , max]) => max(m) && (!load || load[key].some(v => v != null)));
   const shared = { ...range, now: ctx.now, points };
   const opt = {
-    ...shared, threads: m.threads, jobs: [...jobs, ...unfiledBars(m.work)], mark: m.mark,
+    ...shared, threads: m.threads, jobs: m.yields ? jobs : [...jobs, ...unfiledBars(m.work)], mark: m.mark, yields: m.yields,
     free: m.free, axis: true, loadHeight: ctx.small ? 120 : 190, maxRows: 24, label: `Jobs and CPU load of ${m.name}`,
     more: `/jobs?machine=${encodeURIComponent(m.name)}&from=${toField(range.from)}&to=${toField(range.to)}`,
   };
   return [
-    h('div', { class: 'plots', ...ctx.pointer({ ...range, points, drag: true, path: machinePath(m.name), more: p => more(p, series), label: `Load of ${m.name}. The arrow keys show the values. Shift and the arrow keys select a time, and Enter shows it.` }) },
+    h('div', { class: 'plots', ...ctx.pointer({ ...range, points, yields: m.yields, drag: true, path: machinePath(m.name), more: p => more(p, series), label: `Load of ${m.name}. The arrow keys show the values. Shift and the arrow keys select a time, and Enter shows it.` }) },
       h('div', { class: 'plot', draw: w => machineChart(opt, w, ctx) }),
       series.map(([key, name, max, text, last]) => h('div', { class: 'mini', key },
         h('p', null, h('span', null, name, h('span', { class: 'n soft' }, ` ${last(m)}`)), h('span', { class: 'n soft' }, text(max(m)))),
         h('div', { class: 'plot', draw: w => lineChart({ ...shared, valueOf: p => p[key], max: max(m) }, w, ctx) })))),
-    legend('filed', 'ci', 'unfiled', 'system', 'done', 'next'),
+    legend('filed', 'ci', ownerAt('unfiled', m.yields), 'system', 'done', 'next'),
     h('details', { class: 'values', key: 'values', ontoggle: e => ctx.toggle('values', e.target.open) }, h('summary', null, 'Values as a table'),
-      ctx.open.has('values') && values(points.filter(p => p.from < ctx.now), series, ctx.now)),
+      ctx.open.has('values') && values(points.filter(p => p.from < ctx.now), series, ctx.now, m.yields)),
   ];
 }
 
@@ -74,7 +75,7 @@ function workTable(m, ctx) {
         h('th', { scope: 'row', class: 'w' }, h('div', { class: g.processes.length ? 'work' : 'work single' },
           g.processes.length > 0 && h('button', { class: 'expand', 'aria-expanded': String(open), 'aria-label': `Processes of ${g.title}`, onclick: () => ctx.toggle(g.key, !open) }, h('svg', { viewBox: '0 0 10 10', 'aria-hidden': 'true' }, h('path', { class: 'chev', d: 'M3 1.5L6.5 5L3 8.5' }))),
           h('div', null, g.job ? [h('a', { class: 'n', href: jobPath(g.job) }, g.job), ' ', g.title] : g.title, open && clues.map(c => h('small', null, c))))),
-        h('td', null, g.owner === 'unfiled' ? look('Unfiled') : g.owner === 'filed' ? g.login?.person || 'Filed' : h('span', { class: 'soft' }, OWNER_WORDS[g.owner]),
+        h('td', null, g.owner === 'unfiled' && !m.yields ? look('Unfiled') : g.owner === 'filed' ? g.login?.person || 'Filed' : h('span', { class: 'soft' }, OWNER_WORDS[ownerAt(g.owner, m.yields)]),
           g.owner === 'unfiled' && g.login && h('small', null, `from ${g.login.person ? `${g.login.person}, ` : ''}${g.login.from}`)),
         h('td', { class: 'n num' }, exact(g.cpu)), h('td', { class: 'n num' }, bytes(g.memory)),
         h('td', { class: 'n' }, when(g.started_at, ctx.now)), h('td', { class: 'n' }, cpuTime(g.cpu_seconds).replace('CPU ', '')), h('td', null, PRIORITY(g.nice))),
@@ -122,28 +123,30 @@ function conditions(m, ctx) {
   ].filter(Boolean).flatMap(f => typeof f[0] === 'string' ? [f] : f);
   return [
     facts.length > 0 && h('section', null, h('h2', null, 'Conditions'), h('dl', { class: 'pairs' }, facts.map(([k, v]) => [h('dt', null, k), h('dd', { class: 'n' }, v)]))),
-    h('section', null, h('h2', null, 'Jobs here'), h('p', null, !m.takes_jobs ? 'Takes no jobs.' : limits.length ? `Takes jobs with ${limits.join(', ')}.` : 'Takes jobs without a limit.',
+    h('section', null, h('h2', null, 'Jobs here'), h('p', null, !m.takes_jobs ? 'Takes no jobs.' : `Takes jobs ${[m.yields && 'only while nobody uses it', limits.length && `with ${limits.join(', ')}`].filter(Boolean).join(', ') || 'without a limit'}.`,
+      m.yields && [' ', h('a', { href: '/how' }, 'How this works'), '.'],
       caps.ask && [' Add ', h('code', null, caps.ask), '.'], ' ', h('a', { href: `/jobs?machine=${encodeURIComponent(m.name)}` }, `All jobs on ${m.name}`))),
   ];
 }
 
 function history(m, ctx) {
-  const marks = m.marks.filter(k => k.state !== 'open');
+  const marks = pastMarks(m.marks), say = k => markText(k, ctx.now, m.yields);
+  const until = ({ mark, ended, timedOut }) => ended == null ? say(mark).end || 'has it now' : `until ${when(ended, ctx.now)}${timedOut ? ', timed out without an answer' : ''}`;
   return [
     h('section', null, h('h2', null, 'Events'), m.events.length ? h('table', null, h('thead', { class: 'sr' }, h('tr', null, h('th', { scope: 'col' }, 'Time'), h('th', { scope: 'col' }, 'Event'))),
       h('tbody', null, m.events.map(e => h('tr', { key: `${e.at} ${e.text}` }, h('td', { class: 'n time' }, when(e.at, ctx.now)), h('td', { class: 'w' }, e.text))))) : h('p', { class: 'empty' }, 'No events.')),
-    marks.length > 0 && h('section', null, h('h2', null, 'Reservations and closures'), h('table', null, h('thead', { class: 'sr' }, h('tr', null, ['From', 'Mark', 'Person and reason'].map(t => h('th', { scope: 'col' }, t)))),
-      h('tbody', null, marks.map(k => h('tr', { key: `${k.from_at} ${k.state}` }, h('td', { class: 'n time' }, k.from_at == null ? 'unknown' : when(k.from_at, ctx.now)), h('td', null, markTag(k, markText(k, ctx.now).word)),
-        h('td', { class: 'w' }, [k.person, k.reason].filter(Boolean).join(': '), h('small', null, markText(k, ctx.now).end))))))),
+    marks.length > 0 && h('section', null, h('h2', null, m.yields ? 'Who had it' : 'Reservations and closures'), h('table', null, h('thead', { class: 'sr' }, h('tr', null, (m.yields ? ['From', 'Person', 'How, and until when'] : ['From', 'Mark', 'Person and reason']).map(t => h('th', { scope: 'col' }, t)))),
+      h('tbody', null, marks.map(past => past.mark).map((k, i) => h('tr', { key: `${k.from_at} ${k.state}` }, h('td', { class: 'n time' }, when(k.from_at, ctx.now)),
+        h('td', null, say(k).word === 'Claimed' ? k.person : markTag(k, say(k).word)), h('td', { class: 'w' }, say(k).word === 'Claimed' ? say(k).why : [k.person, k.reason].filter(Boolean).join(': '), h('small', null, until(marks[i])))))))),
   ];
 }
 
 export function machinePage({ machine: m, load, jobs, search }, ctx) {
-  const range = readRange(search, ctx.now), mark = markText(m.mark, ctx.now), busy = measuredText(m, ctx.now), held = m.mark.state !== 'open';
+  const range = readRange(search, ctx.now), mark = markText(m.mark, ctx.now, m.yields), busy = measuredText(m, ctx.now), held = m.mark.state !== 'open';
   return [
-    h('div', { class: 'top' }, h('h1', null, m.name), h('span', null, !held && `${mark.word}, `, busy.look ? look(busy.text) : held ? busy.text : busy.text.toLowerCase()),
+    h('div', { class: 'top' }, h('h1', null, m.name), h('span', null, (!held || m.yields) && `${mark.word}, `, busy.look ? look(busy.text) : held && !m.yields ? busy.text : busy.text.toLowerCase()),
       h('span', { class: 'soft' }, [m.role, specs(m)].filter(Boolean).join('. ')), ctx.age),
-    held && h('p', { class: `banner ${m.mark.state}` }, markTag(m.mark, mark.word), h('span', null, [m.mark.person, m.mark.reason].filter(Boolean).join(': ')),
+    m.yields ? claimBlock(m, m.jobs, ctx) : held && h('p', { class: `banner ${m.mark.state}` }, markTag(m.mark, mark.word), h('span', null, [m.mark.person, m.mark.reason].filter(Boolean).join(': ')),
       m.mark.job && h('a', { class: 'n', href: jobPath(m.mark.job) }, m.mark.job), h('span', { class: 'soft' }, [mark.since, mark.end].filter(Boolean).join(', '))),
     m.threads && m.collector !== 'none' ? [rangeBar(m, range, ctx.now), charts(m, load, jobs, range, ctx)] : h('p', { class: 'empty' }, 'Nobody measures the load of this machine.'),
     h('div', { class: 'two' }, h('div', null, m.collector !== 'none' && workTable(m, ctx), history(m, ctx)), h('div', null, disks(m), conditions(m, ctx))),

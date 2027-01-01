@@ -164,6 +164,13 @@ export const filer = job => [job.tool, job.agent && `${job.agent} agent`, job.re
 
 /* ---- what a machine says about itself ---- */
 
+/** When a person can have a computer that gives way to people. Team jobs on it do not count. */
+export function freeForPeople(m, now) {
+  if (m.mark.state === 'reserved') return `when ${m.mark.person || 'somebody'} is off`;
+  if (m.mark.state !== 'open') return freeText(m.free, now);
+  return peopleUse(m) ? 'unknown, programs of people run on it' : 'now, team jobs give way to you';
+}
+
 /** When the next job can start. */
 export function freeText({ low, high, text }, now) {
   if (low == null) return text || 'unknown';
@@ -172,18 +179,65 @@ export function freeText({ low, high, text }, now) {
 }
 
 const MARKS = { open: 'Open', reserved: 'Reserved', exclusive: 'Exclusive', paused: 'Queue paused', closed: 'Closed' };
-export function markText(mark, now) {
+const PLACES = { slack: 'claimed in #beam-machine', computer: 'claimed at the computer', site: 'claimed on this site' };
+/**
+ * What a person declared about a machine. A machine that `yields` has people who sit at it: they
+ * claim it, and nobody asks them for an end.
+ */
+export function markText(mark, now, yields = false) {
+  const claim = yields && mark.state === 'reserved';
   const end = mark.until_kind === 'indefinite' ? 'no end given'
-    : mark.until_at == null ? 'end unknown'
+    : mark.until_at == null ? (claim ? null : 'end unknown')
       : `until ${mark.until_kind === 'approximate' ? 'about ' : ''}${chosen(mark.until_at, now)}`;
-  return { word: MARKS[mark.state], since: mark.from_at == null ? null : `since ${when(mark.from_at, now)}`, end };
+  return {
+    word: claim ? 'Claimed' : MARKS[mark.state], why: (claim && PLACES[mark.via]) || mark.reason, end,
+    since: mark.from_at == null ? null : `since ${when(mark.from_at, now)}`,
+  };
 }
+
+/** The marks that held a machine, newest first, each with its real end. `marks` has the newest first. */
+export const pastMarks = marks => marks.map((mark, i) => ({ mark, ended: marks[i - 1]?.from_at ?? null, timedOut: marks[i - 1]?.via === 'timeout' }))
+  .filter(({ mark }) => mark.state !== 'open');
+
+/** Somebody works on the computer, as its load shows. The limit is the one of the computer itself. */
+const peopleUse = m => m.collector === 'ok' && m.sample.cpu.by_owner.unfiled > 4;
+
+/**
+ * Who has a computer that people sit at, and what the reader can do: `claim` it, `release` it or nothing.
+ * `names` are the names of the reader, `jobs` is the number of team jobs that run on it.
+ */
+export function holding(m, names, jobs, now) {
+  const { mark } = m, text = markText(mark, now, true), has = [text.since, text.why, text.end].filter(Boolean).join(', ');
+  if (mark.state === 'reserved') {
+    // Two people can claim it together in Slack: `Ada Park and Ben Ortiz`.
+    const people = mark.person?.split(' and ') || [], mine = people.some(p => names.includes(p)), alone = people.length < 2;
+    return {
+      who: mine && alone ? 'You' : mark.person || 'Somebody', text: ` ${alone && !mine ? 'has' : 'have'} it ${has}.`, action: mine ? 'release' : null,
+      note: mine ? 'Team jobs may start when nobody has touched it for a minute.' : 'To use it, ask in #beam-machine.',
+    };
+  }
+  // An exclusive job gives way to a person, as each other job. What a person declared does not.
+  if (mark.state === 'closed' || (mark.state === 'exclusive' && !mark.job)) return { who: 'Nobody', text: ` may use it now. ${[mark.person, mark.reason].filter(Boolean).join(': ')}, ${text.end}.`, action: null, note: null };
+  const used = peopleUse(m);
+  const last = mark.via === 'timeout' ? ` ${mark.person ? `The claim of ${mark.person}` : 'The last claim'} timed out at ${when(mark.from_at, now)}.` : '';
+  return {
+    who: 'Nobody', action: 'claim',
+    note: used ? 'Somebody may work on it, so ask in #beam-machine first.' : 'Team jobs on it stop within a minute, and #beam-machine shows your name.',
+    text: ` has claimed it${used ? ', but programs of people run on it' : jobs ? `. ${plural(jobs, 'team job')} ${jobs === 1 ? 'runs' : 'run'} on it` : ''}.${last}`,
+  };
+}
+
+/** The names of the reader. Without one, the server takes the email before the `@`. */
+export const namesOf = me => me?.names || [me?.person || me?.email?.split('@')[0]].filter(Boolean);
+
+/** The newer of two marks: what the server says, and what the reader did a moment ago. */
+export const newerMark = (server, own) => own && own.from_at > (server.from_at ?? 0) ? own : server;
 
 /** What the machine does now, as measured, or why nobody knows. */
 export function measuredText(m, now) {
   if (m.online === false) return { text: `Offline since ${when(m.last_seen_at, now)}`, look: false };
   if (m.collector === 'silent') return { text: `No data since ${when(m.sample?.at ?? m.last_seen_at, now)}`, look: true };
-  if (m.collector === 'none') return { text: m.online ? 'Online, not measured' : 'Not measured', look: false };
+  if (m.collector === 'none') return { text: m.online ? 'Online, not measured' : 'Unknown if it is online', look: false };
   return { text: { idle: 'Idle', busy: 'Busy', full: 'Full' }[m.measured] || 'Load unknown', look: false };
 }
 
@@ -374,6 +428,9 @@ export function layoutBars(jobs, { from, to, now, width, free, measure, scale = 
   }
   return { bars, rows: rows.length, hidden };
 }
+
+/** An owner of load, in the words of a machine. At a computer that people sit at, other programs are their own work. */
+export const ownerAt = (owner, yields) => yields && owner === 'unfiled' ? 'people' : owner;
 
 /** Work that nobody filed, as a bar between the jobs. A login that does nothing gets no bar. */
 export const unfiledBars = work => (work?.groups || []).filter(g => g.owner === 'unfiled' && g.cpu >= 0.5 && g.started_at != null).map(g => ({

@@ -2,7 +2,10 @@
 
 The pages that people open at the address of the tool. They show the machines
 and the jobs. They read the web API of [CONTRACT.md](../../CONTRACT.md#web-api)
-each 10 seconds and change nothing on any machine.
+each 10 seconds.
+
+One button changes something: each member can claim a computer that people sit
+at (`yields`), and give it back. Nothing else on the site changes anything.
 
 There is no build step and no package. The server sends these files as they
 are. The browser asks no other site, and the
@@ -14,6 +17,7 @@ of the server forbids it.
 | `/?past=3h` | What is running | `now.js` |
 | `/jobs?person=&machine=&state=&time=&from=&to=&q=&sort=` | All jobs | `jobs.js` |
 | `/j/hil-430` | One job | `job.js` |
+| `/how` | How this works, for each member of the team | `how.js` |
 | `/m/hil?range=7d`, `/m/hil?from=2026-12-28T06:12&to=2026-12-28T09:40` | One machine | `machine.js` |
 
 Each filter and each time is in the address, in Austin time. So a link in
@@ -24,6 +28,7 @@ Slack shows the same page to everybody.
 | `logic.js` | The rules without the document: times, words, the time axis, the places of bars, filters |
 | `dom.js` | Makes the document equal to a tree of plain objects |
 | `parts.js` | What more than one page uses: state marks, the table of jobs, the charts |
+| `claim.js` | Who has a computer that people sit at, and the button |
 | `pointer.js` | Exact values under the pointer, and the drag that picks a time |
 | `app.js` | The address, the answers of the server, and the update |
 
@@ -40,6 +45,11 @@ Slack shows the same page to everybody.
 - Sizes are in `rem`, and charts multiply with `ctx.scale`. So the site follows
   the text size of the reader.
 - Write "unknown" for a value that is null.
+- `/how` is for a reader who has never heard of a job queue. Change it when a
+  time or a step of the Beam machine changes. It repeats the 30 and 5 minutes
+  and the 4 threads of [CONTRACT.md](../../CONTRACT.md#a-computer-that-people-sit-at-beam).
+- An update can come between two clicks. So the button ignores a second click for
+  a moment, and the last click counts until the server says something newer.
 
 ## Test
 

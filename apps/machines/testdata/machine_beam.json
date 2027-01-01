@@ -1,0 +1,1121 @@
+{
+ "name": "beam-machine",
+ "role": "FEA and CFD",
+ "os": "Windows 11",
+ "cpu": "Threadripper PRO 5995WX",
+ "threads": 128,
+ "memory": 256000000000,
+ "gpu": "Quadro P4000",
+ "online": true,
+ "last_seen_at": 1798483436,
+ "collector": "ok",
+ "takes_jobs": true,
+ "mark": {
+  "machine": "beam-machine",
+  "state": "reserved",
+  "person": "Dee Ito",
+  "reason": "claimed in Slack",
+  "from_at": 1798479600,
+  "until_at": null,
+  "until_kind": "unknown",
+  "job": null,
+  "via": "slack"
+ },
+ "measured": "busy",
+ "sample": {
+  "schema": 1,
+  "kind": "sample",
+  "machine": "beam-machine",
+  "at": 1798483436,
+  "boot_id": "b1",
+  "interval": 10,
+  "cpu": {
+   "threads": 128,
+   "busy": 41.0,
+   "by_owner": {
+    "filed": 0,
+    "ci": 0,
+    "unfiled": 40.0,
+    "system": 1.0
+   },
+   "by_job": {},
+   "pressure": null,
+   "load1": 77.9
+  },
+  "memory": {
+   "total": 256000000000,
+   "used": 96000000000,
+   "by_owner": {
+    "filed": 0,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 96000000000
+   }
+  },
+  "gpu": [
+   {
+    "name": "Quadro P4000",
+    "util": 12,
+    "mem_used": 2000000000,
+    "mem_total": 8000000000,
+    "temp": 52
+   }
+  ],
+  "disks": [
+   {
+    "mount": "C:",
+    "total": 4000000000000,
+    "used": 3400000000000,
+    "device": "nvme"
+   }
+  ],
+  "temps": {},
+  "power": null
+ },
+ "free": {
+  "low": null,
+  "high": null,
+  "text": "when Dee Ito is off"
+ },
+ "spark": {
+  "from_at": 1798440240,
+  "step": 300,
+  "points": [
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 1.4,
+    "ci": 0,
+    "unfiled": 0,
+    "system": 0.6
+   },
+   {
+    "filed": 0,
+    "ci": 0,
+    "unfiled": 40.4,
+    "system": 0.6
+   },
+   {
+    "filed": 0,
+    "ci": 0,
+    "unfiled": 40.4,
+    "system": 0.6
+   },
+   {
+    "filed": 0,
+    "ci": 0,
+    "unfiled": 40.4,
+    "system": 0.6
+   },
+   {
+    "filed": 0,
+    "ci": 0,
+    "unfiled": 40.4,
+    "system": 0.6
+   },
+   {
+    "filed": 0,
+    "ci": 0,
+    "unfiled": 40.4,
+    "system": 0.6
+   },
+   {
+    "filed": 0,
+    "ci": 0,
+    "unfiled": 40.4,
+    "system": 0.6
+   },
+   {
+    "filed": 0,
+    "ci": 0,
+    "unfiled": 40.4,
+    "system": 0.6
+   },
+   {
+    "filed": 0,
+    "ci": 0,
+    "unfiled": 40.4,
+    "system": 0.6
+   },
+   {
+    "filed": 0,
+    "ci": 0,
+    "unfiled": 40.4,
+    "system": 0.6
+   },
+   {
+    "filed": 0,
+    "ci": 0,
+    "unfiled": 40.4,
+    "system": 0.6
+   },
+   {
+    "filed": 0,
+    "ci": 0,
+    "unfiled": 40.4,
+    "system": 0.6
+   },
+   {
+    "filed": 0,
+    "ci": 0,
+    "unfiled": 40.4,
+    "system": 0.6
+   }
+  ]
+ },
+ "caps": {
+  "max_threads": null,
+  "max_memory": null,
+  "allow_exclusive": true,
+  "low_priority": false,
+  "ask": null
+ },
+ "yields": true,
+ "work": {
+  "schema": 1,
+  "machine": "beam-machine",
+  "at": 1798483432,
+  "groups": [
+   {
+    "key": "program:AnsysFWW",
+    "owner": "unfiled",
+    "job": null,
+    "title": "AnsysFWW",
+    "cpu": 36.2,
+    "memory": 61000000000,
+    "cpu_seconds": 118000,
+    "started_at": 1798480040,
+    "nice": 0,
+    "folder": null,
+    "login": null,
+    "container": null,
+    "processes": []
+   },
+   {
+    "key": "program:SLDWORKS",
+    "owner": "unfiled",
+    "job": null,
+    "title": "SLDWORKS",
+    "cpu": 3.1,
+    "memory": 9000000000,
+    "cpu_seconds": 5200,
+    "started_at": 1798479740,
+    "nice": 0,
+    "folder": null,
+    "login": null,
+    "container": null,
+    "processes": []
+   },
+   {
+    "key": "program:parsecd",
+    "owner": "unfiled",
+    "job": null,
+    "title": "parsecd",
+    "cpu": 0.7,
+    "memory": 400000000,
+    "cpu_seconds": 900,
+    "started_at": 1798397440,
+    "nice": 0,
+    "folder": null,
+    "login": null,
+    "container": null,
+    "processes": []
+   },
+   {
+    "key": "service:system",
+    "owner": "system",
+    "job": null,
+    "title": "Windows",
+    "cpu": 1.0,
+    "memory": 11000000000,
+    "cpu_seconds": 40000,
+    "started_at": 1797583440,
+    "nice": 0,
+    "folder": null,
+    "login": null,
+    "container": null,
+    "processes": []
+   }
+  ]
+ },
+ "events": [
+  {
+   "machine": "beam-machine",
+   "at": 1797583440,
+   "kind": "boot",
+   "text": "Started"
+  }
+ ],
+ "folders": [],
+ "jobs": [],
+ "marks": [
+  {
+   "machine": "beam-machine",
+   "state": "reserved",
+   "person": "Dee Ito",
+   "reason": "claimed in Slack",
+   "from_at": 1798479600,
+   "until_at": null,
+   "until_kind": "unknown",
+   "job": null,
+   "via": "slack",
+   "schema": 1
+  },
+  {
+   "schema": 1,
+   "machine": "beam-machine",
+   "state": "open",
+   "person": null,
+   "reason": null,
+   "from_at": 1798463440,
+   "until_at": null,
+   "until_kind": null,
+   "job": null,
+   "via": "timeout"
+  },
+  {
+   "schema": 1,
+   "machine": "beam-machine",
+   "state": "reserved",
+   "person": "Ben Ortiz",
+   "reason": null,
+   "from_at": 1798443440,
+   "until_at": null,
+   "until_kind": null,
+   "job": null,
+   "via": "computer"
+  },
+  {
+   "schema": 1,
+   "machine": "beam-machine",
+   "state": "open",
+   "person": null,
+   "reason": null,
+   "from_at": 1798393440,
+   "until_at": null,
+   "until_kind": null,
+   "job": null,
+   "via": "slack"
+  },
+  {
+   "schema": 1,
+   "machine": "beam-machine",
+   "state": "reserved",
+   "person": "Ada Park and Ben Ortiz",
+   "reason": null,
+   "from_at": 1798384440,
+   "until_at": null,
+   "until_kind": null,
+   "job": null,
+   "via": "slack"
+  },
+  {
+   "schema": 1,
+   "machine": "beam-machine",
+   "state": "open",
+   "person": null,
+   "reason": null,
+   "from_at": 1798333440,
+   "until_at": null,
+   "until_kind": null,
+   "job": null,
+   "via": "site"
+  },
+  {
+   "schema": 1,
+   "machine": "beam-machine",
+   "state": "reserved",
+   "person": "Ada Park",
+   "reason": null,
+   "from_at": 1798323440,
+   "until_at": null,
+   "until_kind": null,
+   "job": null,
+   "via": "site"
+  }
+ ]
+}

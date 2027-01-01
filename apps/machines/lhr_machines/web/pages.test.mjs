@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { safeHref } from './dom.js';
+import { howPage } from './how.js';
 import { jobPage } from './job.js';
 import { jobsPage } from './jobs.js';
 import { machinePage } from './machine.js';
@@ -10,12 +11,12 @@ import { nowPage } from './now.js';
 
 const data = name => JSON.parse(readFileSync(new URL(`../../testdata/${name}.json`, import.meta.url)));
 const all = (page, at = data('now').at) => {
-  const ctx = { now: at, scale: 1, small: false, measure: t => t.length * 7, open: new Set(['values', 'runs', 'job:hil-430']), pointer: () => ({}), toggle() {}, go() {}, copy() {}, more() {} };
+  const ctx = { now: at, scale: 1, small: false, measure: t => t.length * 7, open: new Set(['values', 'runs', 'job:hil-430']), pointer: () => ({}), names: ['Ada Park'], claims: new Map(), change() {}, toggle() {}, go() {}, copy() {}, more() {} };
   const nodes = [], visit = n => {
     nodes.push(n);
     for (const k of [n.attrs?.draw ? n.attrs.draw(900) : n.kids || []].flat(Infinity)) if (k != null && k !== false) visit(k);
   };
-  page(ctx).flat(Infinity).filter(Boolean).forEach(visit);
+  [page(ctx)].flat(Infinity).filter(Boolean).forEach(visit);
   return nodes;
 };
 const text = nodes => nodes.filter(n => typeof n !== 'object').join(' ').replaceAll('\u00a0', ' ');
@@ -28,7 +29,8 @@ const job = (name, change = () => {}) => { const a = { ...data(name), load: null
 const lane = (nodes, name) => inside(nodes.find(n => n.attrs?.['aria-label'] === name));
 
 test('the first page answers who uses each machine, and until when', () => {
-  const page = now(), words = text(page);
+  // A reserved machine that nobody sits at.
+  const page = now(a => { a.machines.find(m => m.name === 'beam-machine').yields = false; }), words = text(page);
   for (const fact of ['Failed: step scoring exited 125', 'Disk /home/electric/svn is 96% full', '426 Port lock', 'Crash and pause cases with the new repair, #793', 'after hil-430']) assert.ok(words.includes(fact), fact);
   assert.match(lane(page, 'hil'), /Open Full Free 12:59 to 1:18 PM, then hil-431 CPU 40 of 48 Memory 34 of 60 GB/);
   assert.match(lane(page, 'beam-machine'), /Reserved Dee Ito, end unknown Busy/);
@@ -99,10 +101,63 @@ test('the heads of the job list sort, and the address keeps the filters', () => 
   assert.ok(text(page).includes('Load more'));
 });
 
+/** The example answers, with a Beam machine that gives way to people. */
+const beam = (mark = {}, more = {}) => {
+  const a = data('now'), m = a.machines.find(x => x.name === 'beam-machine');
+  Object.assign(m, { yields: true, mark: { ...m.mark, via: 'slack', ...mark }, ...more });
+  return a;
+};
+const buttons = nodes => find(nodes, 'button', 'do').map(inside);
+
+test('the card of a claimed computer names the person, and only that person can give it back', () => {
+  const page = person => all(ctx => nowPage({ now: beam(), search: '' }, { ...ctx, names: [person] }));
+  assert.match(lane(page('Ada Park'), 'beam-machine'), /Dee Ito has it since 11:40 AM, claimed in #beam-machine\. To use it, ask in #beam-machine\./);
+  assert.deepEqual(buttons(page('Ada Park')), []);
+  assert.deepEqual(buttons(page('Dee Ito')), ['I\u2019m done']);
+});
+
+test('everybody can claim a free computer, and reads before the click what happens', () => {
+  const calls = [], page = all(ctx => nowPage({ now: beam({ state: 'open', person: null, via: 'timeout' }, { sample: null, spark: null, collector: 'none', online: null }), search: '' }, { ...ctx, names: [], change: (...a) => calls.push(a) }));
+  assert.match(lane(page, 'beam-machine'), /timed out at 11:40 AM\. Claim it Team jobs on it stop within a minute, and #beam-machine shows your name\. Unknown if it is online/);
+  find(page, 'button', 'take')[0].attrs.onclick();
+  assert.deepEqual(calls, [['beam-machine', 'claim']]);
+});
+
+test('no other machine offers a claim', () => {
+  assert.deepEqual(buttons(now(a => { a.machines.forEach(m => { m.yields = false; }); })), []);
+  assert.deepEqual(buttons(machine()), []);
+});
+
+test('an answer that says no is shown with its reason', () => {
+  const page = all(ctx => nowPage({ now: beam(), search: '' }, { ...ctx, claims: new Map([['beam-machine', { error: 'Not claimed. Ben Ortiz has it.' }]]) }));
+  const alert = page.find(n => n.attrs?.role === 'alert');
+  assert.equal(inside(alert).trim(), 'Not claimed. Ben Ortiz has it.');
+});
+
+test('programs of people on their own computer are not unfiled work', () => {
+  const a = beam(), m = a.machines.find(x => x.yields), work = { at: a.at, groups: [{ key: 'p', owner: 'unfiled', job: null, title: 'AnsysFWW', cpu: 40, memory: 9e10, cpu_seconds: 9000, started_at: a.at - 9000, nice: 0, folder: null, login: null, container: null, processes: [] }] };
+  const marks = [m.mark, { ...m.mark, state: 'open', person: null, from_at: a.at - 9000, via: 'timeout' }, { ...m.mark, person: 'Ben Ortiz', from_at: a.at - 90000, via: 'site' }];
+  const page = all(ctx => machinePage({ machine: { ...m, work, events: [], marks, folders: [], jobs: [] }, load: null, jobs: [], search: '' }, ctx)), said = text(page);
+  assert.match(inside(page.find(n => n.tag === 'tr' && n.attrs.key === 'p')), /AnsysFWW People 40\.0/);
+  assert.ok(!/unfiled/i.test(said));
+  assert.ok(said.includes('People\u2019s own programs'));
+  assert.match(said, /Ben Ortiz\s+claimed on this site\s+until 10:14 AM, timed out without an answer/);
+  assert.equal(find(all(ctx => nowPage({ now: a, search: '' }, ctx)), 'i', 'people').length, 40);
+});
+
+test('the page for everybody works without an answer of the server, and speaks plainly', () => {
+  const bare = text(all(ctx => howPage({ now: null }, ctx)));
+  for (const fact of ['Move the mouse', 'Pick your name', 'asks this after 30 minutes', 'counts down 5 minutes', 'go on after 5 minutes', 'off', '#beam-machine', '#jobs-log', 'It is never disturbed', 'not touched']) assert.ok(bare.includes(fact), fact);
+  assert.ok(!/agentd|slice|queue|cgroup|WSL|daemon/i.test(bare));
+  assert.deepEqual(buttons(all(ctx => howPage({ now: beam({ state: 'open', person: null }) }, ctx))), ['Claim it']);
+});
+
 const BAD = '<img src=x onerror=alert(1)>';
 test('text from a machine stays text, on each page', () => {
   const spoil = value => typeof value === 'string' ? BAD : Array.isArray(value) ? value.map(spoil) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, ['state', 'kind', 'owner', 'collector', 'measured', 'until_kind', 'level', 'notes', 'what', 'machine', 'id', 'after'].includes(k) ? v : spoil(v)])) : value;
-  const pages = [now(a => Object.assign(a, spoil(a))), machine(a => Object.assign(a, spoil(a))), job('job', a => Object.assign(a, spoil(a))), job('job_failed', a => Object.assign(a, spoil(a)))];
+  const spoiled = beam(), m = spoiled.machines.find(x => x.yields);
+  Object.assign(m.mark, { person: BAD, reason: BAD, via: BAD });
+  const pages = [all(ctx => howPage({ now: spoiled }, ctx)), now(a => Object.assign(a, spoil(a))), machine(a => Object.assign(a, spoil(a))), job('job', a => Object.assign(a, spoil(a))), job('job_failed', a => Object.assign(a, spoil(a)))];
   for (const page of pages) {
     assert.ok(text(page).includes(BAD));
     assert.deepEqual(page.filter(n => ['img', 'script', 'iframe', 'object', 'style'].includes(n.tag)), []);

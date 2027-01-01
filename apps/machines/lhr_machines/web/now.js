@@ -2,9 +2,10 @@
 
 import { h } from './dom.js';
 import {
-  PAST, active, bytes, bytesOf, date, duration, fullestDisk, freeText, markText, measuredText, percent, plural, readPast,
+  PAST, active, bytes, bytesOf, date, duration, freeForPeople, freeText, fullestDisk, markText, measuredText, ownerAt, percent, plural, readPast,
   sortJobs, sparkPoints, threadCells, threads, when,
 } from './logic.js';
+import { claimBlock } from './claim.js';
 import { axisLabels, icon, jobPath, jobTable, legend, look, machineChart, machinePath, markTag } from './parts.js';
 
 const ATTENTION = 6;
@@ -25,7 +26,7 @@ function attention(items, ctx) {
 const cells = (m, dim) => {
   const columns = m.threads <= 24 ? m.threads : m.threads <= 64 ? m.threads / 2 : m.threads / 4;
   return h('div', { class: `cells ${dim ? 'dim' : ''}`, 'aria-hidden': 'true', style: { 'grid-template-columns': `repeat(${Math.ceil(columns)}, 1fr)`, 'max-width': `${Math.ceil(columns) * 0.5625}rem` } },
-    threadCells(m.threads, m.sample.cpu.by_owner).map(owner => h('i', { class: owner })));
+    threadCells(m.threads, m.sample.cpu.by_owner).map(owner => h('i', { class: ownerAt(owner, m.yields) })));
 };
 
 const base = mount => mount.split('/').filter(Boolean).at(-1);
@@ -40,36 +41,38 @@ function numbers(m, now) {
     s.power && ['Clocks', [s.power.clocks, s.power.mode].filter(Boolean).join(', ') || 'unknown'],
   ].filter(Boolean);
   return [cells(m, silent), h('dl', { class: `kv ${silent ? 'dim' : ''}` },
-    h('div', { class: 'wide' }, h('dt', null, 'Free'), h('dd', null, freeText(m.free, now))),
+    h('div', { class: 'wide' }, h('dt', null, 'Free'), h('dd', null, m.yields ? freeForPeople(m, now) : freeText(m.free, now))),
     pairs.map(([k, v]) => h('div', null, h('dt', null, k), h('dd', { class: 'n', title: v }, v))))];
 }
 
 function name(m, now) {
-  const mark = markText(m.mark, now), busy = measuredText(m, now), closed = m.mark.state !== 'open';
+  const mark = markText(m.mark, now, m.yields), busy = measuredText(m, now), closed = m.mark.state !== 'open';
   return h('div', { class: 'who' },
     h('div', null, h('h2', null, h('a', { class: 'plain', href: machinePath(m.name) }, m.name)), h('small', null, m.role)),
     h('div', { class: 'use' }, markTag(m.mark, mark.word),
-      closed && m.mark.person && h('small', null, `${m.mark.person}, ${mark.end}`),
+      closed && m.mark.person && h('small', null, [m.mark.person, mark.end].filter(Boolean).join(', ')),
       h('small', null, busy.look ? look(busy.text) : busy.text)));
 }
 
 function lane(m, jobs, view, ctx) {
   const mine = jobs.filter(j => j.machine === m.name), points = sparkPoints(m.spark, ctx.now);
   const opt = {
-    ...view, now: ctx.now, threads: m.threads, points, jobs: mine, mark: m.mark, 
+    ...view, now: ctx.now, threads: m.threads, points, jobs: mine, mark: m.mark, yields: m.yields,
     free: m.free, axis: ctx.small, loadHeight: 52, maxRows: 8, label: `Jobs and CPU load of ${m.name}`, more: `/jobs?state=active&machine=${encodeURIComponent(m.name)}`,
   };
   return h('section', { class: 'lane', key: m.name, 'aria-label': m.name },
     name(m, ctx.now),
-    h('div', { class: 'plot', draw: w => machineChart(opt, w, ctx), ...ctx.pointer({ points, from: view.from, to: view.to, drag: false }) }),
-    h('div', { class: 'facts' }, numbers(m, ctx.now)));
+    h('div', { class: 'plot', draw: w => machineChart(opt, w, ctx), ...ctx.pointer({ points, from: view.from, to: view.to, drag: false, yields: m.yields }) }),
+    h('div', { class: 'facts' }, numbers(m, ctx.now)),
+    m.yields && claimBlock(m, jobs, ctx));
 }
 
-function slimLane(m, ctx) {
-  const mark = markText(m.mark, ctx.now), busy = measuredText(m, ctx.now), held = m.mark.state !== 'open';
+function slimLane(m, jobs, ctx) {
+  const mark = markText(m.mark, ctx.now, m.yields), busy = measuredText(m, ctx.now), held = m.mark.state !== 'open';
   return h('section', { class: 'lane slim', key: m.name, 'aria-label': m.name },
     h('div', { class: 'who' }, h('div', null, h('h2', null, h('a', { class: 'plain', href: machinePath(m.name) }, m.name)), h('small', null, m.role))),
-    h('div', null, markTag(m.mark, mark.word), held && h('span', { class: 'held' }, m.mark.reason), held && h('small', null, [m.mark.person, mark.since, mark.end].filter(Boolean).join(', '))),
+    m.yields ? claimBlock(m, jobs, ctx)
+      : h('div', null, markTag(m.mark, mark.word), held && h('span', { class: 'held' }, m.mark.reason), held && h('small', null, [m.mark.person, mark.since, mark.end].filter(Boolean).join(', '))),
     h('div', { class: 'facts soft' }, busy.look ? look(busy.text) : busy.text));
 }
 
@@ -94,22 +97,25 @@ function offline(machines, ctx) {
 
 export function nowPage({ now: data, search }, ctx) {
   const view = readPast(search, ctx.now), gone = m => m.online === false && m.collector === 'none';
-  const measured = data.machines.filter(m => m.sample && m.spark), away = data.machines.filter(gone);
-  const other = data.machines.filter(m => !measured.includes(m) && !gone(m)), list = sortJobs(data.jobs.filter(active), null, ctx.now);
+  // The computer that everybody can claim comes first, because most members of the team look for it only.
+  const machines = data.machines.toSorted((a, b) => Boolean(b.yields) - Boolean(a.yields));
+  const measured = machines.filter(m => m.sample && m.spark), away = machines.filter(gone);
+  const other = machines.filter(m => !measured.includes(m) && !gone(m)), list = sortJobs(data.jobs.filter(active), null, ctx.now);
   return [
     h('div', { class: 'top' }, h('h1', null, 'What is running'), ctx.age,
       h('nav', { class: 'seg', 'aria-label': 'Time before now' }, Object.entries(PAST).map(([key, [text]]) =>
         h('a', { href: key === '6h' ? '/' : `/?past=${key}`, 'aria-current': key === view.name ? 'true' : null }, text)))),
     attention(data.attention, ctx),
     h('div', { class: 'board' },
+      other.filter(m => m.yields).map(m => slimLane(m, data.jobs, ctx)),
       measured.length > 0 && !ctx.small && h('div', { class: 'axis', key: 'axis', 'aria-hidden': 'true' }, h('div'), h('div', { class: 'plot', draw: w =>
         h('svg', { width: w, height: 24 * ctx.scale }, axisLabels({ ...view, now: ctx.now }, w, ctx)) }), h('div')),
       measured.map(m => lane(m, data.jobs, view, ctx)),
-      other.map(m => slimLane(m, ctx)),
+      other.filter(m => !m.yields).map(m => slimLane(m, data.jobs, ctx)),
       ciLane(data.ci, ctx),
       away.length > 0 && offline(away, ctx)),
     !data.machines.length && h('p', { class: 'empty' }, 'No machine has sent data yet.'),
-    measured.length > 0 && h('div', { class: 'key-row' }, h('ul', { class: 'key' }, h('li', null, h('i', { class: 'sw cell' }), 'One small cell is one CPU thread')), legend('filed', 'ci', 'unfiled', 'system', 'done', 'next')),
+    measured.length > 0 && h('div', { class: 'key-row' }, h('ul', { class: 'key' }, h('li', null, h('i', { class: 'sw cell' }), 'One small cell is one CPU thread')), legend('filed', 'ci', 'unfiled', measured.some(m => m.yields) && 'people', 'system', 'done', 'next')),
     h('section', null, h('h2', { class: 'gap-top' }, 'Running and waiting'),
       list.length ? jobTable(list, ctx, { label: 'Running and waiting jobs' }) : h('p', { class: 'empty' }, 'No job runs or waits.')),
   ];

@@ -96,7 +96,56 @@ test('the mark and the load of a machine', () => {
   assert.equal(say({ measured: null }), 'Load unknown');
   assert.equal(say({ collector: 'silent', measured: null }), 'No data since 11:00 AM');
   assert.equal(say({ online: false }), 'Offline since 11:59 AM');
-  assert.equal(say({ online: null, collector: 'none' }), 'Not measured');
+  assert.equal(say({ online: null, collector: 'none' }), 'Unknown if it is online');
+});
+
+test('a computer that people sit at: who has it, and what the reader can do', () => {
+  const beam = (mark, unfiled = 0) => ({ collector: 'ok', sample: { cpu: { by_owner: { filed: 0, ci: 0, unfiled, system: 1 } } }, free: {}, mark: { state: 'reserved', person: 'Dee Ito', reason: 'claimed', from_at: NOON - HOUR, until_at: null, until_kind: null, via: 'slack', ...mark } });
+  const say = (m, person = 'Ada Park', jobs = 0) => { const { who, text, action } = L.holding(m, person ? ['ada', person] : [], jobs, NOON); return [words(who + text), action]; };
+  assert.deepEqual(say(beam()), ['Dee Ito has it since 11:00 AM, claimed in #beam-machine.', null]);
+  assert.deepEqual(say(beam(), 'Dee Ito'), ['You have it since 11:00 AM, claimed in #beam-machine.', 'release']);
+  // Two people can claim it together, and each of them can end that.
+  assert.deepEqual(say(beam({ person: 'Dee Ito and Ada Park' })), ['Dee Ito and Ada Park have it since 11:00 AM, claimed in #beam-machine.', 'release']);
+  assert.deepEqual(say(beam({ person: 'Dee Ito and Ada Park' }), 'Ben Ortiz'), ['Dee Ito and Ada Park have it since 11:00 AM, claimed in #beam-machine.', null]);
+  // A reader without a name must not get the button of a claim without a name.
+  assert.deepEqual(say(beam({ person: null, via: 'computer' }), null), ['Somebody has it since 11:00 AM, claimed at the computer.', null]);
+  assert.deepEqual(say(beam({ until_at: NOON + DAY, until_kind: 'declared', via: 'site' })), ['Dee Ito has it since 11:00 AM, claimed on this site, until Dec 29, 12 PM.', null]);
+  const open = { state: 'open', person: null, reason: null, via: 'slack' };
+  assert.deepEqual(say(beam(open)), ['Nobody has claimed it.', 'claim']);
+  assert.deepEqual(say(beam(open), null, 1), ['Nobody has claimed it. 1 team job runs on it.', 'claim']);
+  assert.deepEqual(say(beam(open), null, 2), ['Nobody has claimed it. 2 team jobs run on it.', 'claim']);
+  assert.deepEqual(say(beam(open, 4.1)), ['Nobody has claimed it, but programs of people run on it.', 'claim']);
+  assert.deepEqual(say(beam(open, 4)), ['Nobody has claimed it.', 'claim']);
+  // Nobody said "off". The page must not make it look like that.
+  assert.deepEqual(say(beam({ ...open, via: 'timeout' })), ['Nobody has claimed it. The last claim timed out at 11:00 AM.', 'claim']);
+  assert.deepEqual(say(beam({ ...open, via: 'timeout', person: 'Dee Ito' })), ['Nobody has claimed it. The claim of Dee Ito timed out at 11:00 AM.', 'claim']);
+  assert.deepEqual(say(beam({ state: 'closed', reason: 'new disk' })), ['Nobody may use it now. Dee Ito: new disk, end unknown.', null]);
+  assert.deepEqual(say(beam({ state: 'exclusive', reason: 'timing' })), ['Nobody may use it now. Dee Ito: timing, end unknown.', null]);
+  assert.deepEqual(say(beam({ state: 'exclusive', job: 'beam-machine-4' })), ['Nobody has claimed it.', 'claim']);
+  const free = m => words(L.freeForPeople(m, NOON));
+  assert.deepEqual([free(beam()), free(beam(open)), free(beam(open, 40))], ['when Dee Ito is off', 'now, team jobs give way to you', 'unknown, programs of people run on it']);
+});
+
+test('the names of the reader', () => {
+  assert.deepEqual(L.namesOf({ email: 'ada@example.org', person: 'Ada Park', names: ['Ada Park', 'Ada P'] }), ['Ada Park', 'Ada P']);
+  assert.deepEqual(L.namesOf({ email: 'ada@example.org', person: 'Ada Park' }), ['Ada Park']);
+  assert.deepEqual(L.namesOf({ email: 'ada@example.org', person: null }), ['ada']);
+  assert.deepEqual(L.namesOf(undefined), []);
+});
+
+test('the end of each claim is when the next mark began', () => {
+  const mark = (state, person, from_at, via) => ({ state, person, from_at, via });
+  const past = L.pastMarks([mark('reserved', 'C', 50, 'site'), mark('open', null, 40, 'timeout'), mark('reserved', 'B', 30, 'computer'), mark('reserved', 'A', 10, 'slack')]);
+  assert.deepEqual(past.map(p => [p.mark.person, p.ended, p.timedOut]), [['C', null, false], ['B', 40, true], ['A', 30, false]]);
+});
+
+test('what the reader did a moment ago holds until the server says something newer', () => {
+  const at = (from_at, person) => ({ from_at, person });
+  assert.equal(L.newerMark(at(10, 'server'), at(20, 'own')).person, 'own');
+  assert.equal(L.newerMark(at(20, 'server'), at(20, 'own')).person, 'server');
+  assert.equal(L.newerMark(at(30, 'server'), at(20, 'own')).person, 'server');
+  assert.equal(L.newerMark(at(null, 'server'), at(20, 'own')).person, 'own');
+  assert.equal(L.newerMark(at(10, 'server'), undefined).person, 'server');
 });
 
 test('the thread cells add up to the number beside them', () => {

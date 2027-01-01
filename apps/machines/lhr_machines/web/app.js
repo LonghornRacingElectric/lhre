@@ -1,16 +1,17 @@
 // The address, the answers of the server, and the update each 10 seconds.
 
 import { h, render } from './dom.js';
-import { clock, duration, hasFailure, jobsQuery, mergeJobs, readFilters, readRange } from './logic.js';
+import { clock, duration, hasFailure, jobsQuery, mergeJobs, namesOf, newerMark, readFilters, readRange, sentence } from './logic.js';
 import { patterns } from './parts.js';
 import { hide, pointer } from './pointer.js';
+import { howPage } from './how.js';
 import { jobPage } from './job.js';
 import { jobsPage } from './jobs.js';
 import { machinePage } from './machine.js';
 import { nowPage } from './now.js';
 
 const EVERY = 10000, TIMEOUT = 8000, PAGE = 50, PAGES = 8;
-const root = document.getElementById('app'), answers = new Map(), scrolls = new Map(), open = new Set();
+const root = document.getElementById('app'), answers = new Map(), scrolls = new Map(), open = new Set(), claims = new Map();
 let server = null; // the time of the server at a moment of our own clock
 let trouble = null, copied = null, timer = null, turn = 0, drawn = false;
 
@@ -45,6 +46,22 @@ async function jobsFrom(filters, before) {
   return { jobs, before };
 }
 
+/** Claim a computer or give it back. An error has the words for the reader. */
+async function change(name, action) {
+  let answer, body = null;
+  try {
+    answer = await fetch(`/api/v1/machines/${encodeURIComponent(name)}/${action}`, {
+      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT), headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    if (answer.type !== 'opaqueredirect') body = await answer.json();
+  } catch {
+    throw new Error('The server did not answer, so nobody knows if it worked. Look again in 10 seconds.');
+  }
+  if (answer.ok) return body;
+  if (answer.type === 'opaqueredirect' || answer.status === 401 || answer.status === 403) throw new Error('Your sign-in has ended. Load the page again.');
+  throw new Error(`${action === 'claim' ? 'Not claimed' : 'Not given back'}. ${sentence(body?.error || 'the server gave no reason').replace(/\.$/, '')}.`);
+}
+
 const api = (key, path) => ({ key, load: () => get(path) });
 const NOW = api('now', '/api/v1/now'), ME = api('me', '/api/v1/me');
 
@@ -57,6 +74,9 @@ function route(path, search) {
   const [, kind, part] = /^\/([mj])\/([^/]+)$/.exec(path) || [], id = part && name(part), safe = part && encodeURIComponent(id);
   if (path === '/') {
     return { tab: '/', title: 'Now', needs: [NOW, ME], ready: a => a.now, draw: (a, ctx) => nowPage({ now: a.now, search }, ctx) };
+  }
+  if (path === '/how') {
+    return { tab: '/how', title: 'How this works', needs: [NOW, ME], ready: () => true, draw: (a, ctx) => howPage({ now: a.now }, ctx) };
   }
   if (path === '/jobs') {
     const filters = readFilters(search), key = `jobs ${new URLSearchParams({ ...filters, sort: '' })}`;
@@ -85,7 +105,7 @@ function route(path, search) {
       needs: [NOW, ME, api(path, `/api/v1/machines/${safe}`), ...(range.from < now() ? [api(`load ${span}`, `/api/v1/machines/${safe}/load?${ask}&points=${points}`),
         api(`jobs ${span}`, `/api/v1/jobs?machine=${safe}&${ask}&limit=500`)] : [])],
       draw: (a, ctx) => {
-        const machine = answers.get(path), load = answers.get(`load ${span}`), jobs = answers.get(`jobs ${span}`);
+        const machine = held(answers.get(path)), load = answers.get(`load ${span}`), jobs = answers.get(`jobs ${span}`);
         return machinePage({ machine, load: load?.t && load, jobs: jobs?.jobs || machine.jobs || [], search }, ctx);
       },
     };
@@ -110,6 +130,7 @@ function header(page, data) {
     h('nav', { 'aria-label': 'Pages', after: showTab }, tab('/', 'Now'), tab('/jobs', 'Jobs'), machines.map(m => tab(`/m/${encodeURIComponent(m.name)}`, m.name))),
     h('form', { role: 'search', onsubmit: e => { e.preventDefault(); go(`/jobs?${new URLSearchParams({ q: e.target.elements.q.value.trim() })}`); } },
       h('input', { name: 'q', type: 'search', 'aria-label': 'Find a job, person or folder', placeholder: 'Find a job, person or folder', value: q || '' })),
+    h('a', { class: 'how-link', href: '/how', 'aria-current': page.tab === '/how' ? 'page' : null }, 'How this works'),
     h('span', { class: 'me' }, data.me?.person || data.me?.email));
 }
 
@@ -122,6 +143,9 @@ function showTab(nav) {
   nav.scrollLeft = Math.max(0, open.offsetLeft + open.offsetWidth - nav.offsetLeft - nav.clientWidth / 2);
 }
 
+/** A machine with what the reader did a moment ago, until the server says it too. */
+const held = m => m.mark ? { ...m, mark: newerMark(m.mark, claims.get(m.name)?.mark) } : m;
+
 const ageText = () => server ? `Austin time, updated ${duration((performance.now() - server.here) / 1000)} ago` : 'Austin time';
 
 const canvas = document.createElement('canvas').getContext('2d'), widths = new Map();
@@ -132,7 +156,8 @@ function measure(text) {
 }
 
 function draw() {
-  const page = here(), data = { now: answers.get('now'), me: answers.get('me') }, ready = page.ready(data);
+  const page = here(), said = answers.get('now');
+  const data = { now: said && { ...said, machines: said.machines.map(held) }, me: answers.get('me') }, ready = page.ready(data);
   const scale = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
   if (scale !== textScale || widths.size > 5000) {
     canvas.font = `600 ${12.5 * scale}px Urbanist, "Segoe UI", sans-serif`;
@@ -140,7 +165,8 @@ function draw() {
     widths.clear();
   }
   const ctx = {
-    now: now(), scale, measure, small: matchMedia('(max-width: 51em)').matches, open, copied, go,
+    now: now(), scale, measure, small: matchMedia('(max-width: 51em)').matches, open, copied, go, claims, change: changeMark,
+    names: namesOf(data.me),
     age: h('span', { class: 'soft age', id: 'age' }, ageText()),
     pointer: opt => pointer(opt, now, go),
     toggle(key, on) { if (open.has(key) !== on) { on ? open.add(key) : open.delete(key); draw(); } },
@@ -179,6 +205,26 @@ async function update() {
   draw();
   drawn = true;
   if (!document.hidden) timer = setTimeout(update, EVERY);
+}
+
+async function changeMark(name, action) {
+  const { busy, done } = claims.get(name) || {};
+  if (busy || done) return;
+  claims.set(name, { ...claims.get(name), busy: true, error: null });
+  draw();
+  const own = {};
+  try {
+    const mark = await change(name, action);
+    own.mark = action === 'claim' ? mark : { ...mark, state: 'open', person: null, reason: null, from_at: now(), until_at: null, until_kind: null, via: 'site' };
+  } catch (wrong) {
+    own.error = wrong.message;
+  }
+  claims.set(name, { ...claims.get(name), ...own, busy: false, done: true });
+  draw();
+  update();
+  if (own.error) setTimeout(() => { claims.set(name, { ...claims.get(name), error: null }); draw(); }, 30000);
+  // The button now does the opposite. So the second half of a double click must not reach it.
+  setTimeout(() => { claims.set(name, { ...claims.get(name), done: false }); }, 600);
 }
 
 async function loadMore(key) {
