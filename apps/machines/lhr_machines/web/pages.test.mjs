@@ -167,7 +167,7 @@ test('text from a machine stays text, on each page', () => {
 
 test('a link goes to this site or to GitHub only', () => {
   for (const good of ['/j/hil-430', '/?past=3h', '?range=7d', '#work', 'https://github.com/LonghornRacingElectric/lhre/issues/793']) assert.equal(safeHref(good), good);
-  for (const bad of ['javascript:alert(1)', ' javascript:alert(1)', '//evil.example', '/\\evil.example', 'https://evil.example', 'https://github.com.evil.example/', 'data:text/html,x']) assert.equal(safeHref(bad), null);
+  for (const bad of ['javascript:alert(1)', ' javascript:alert(1)', '//evil.example', '/\\evil.example', 'https://evil.example', 'https://github.com.evil.example/', 'data:text/html,x', '/\t/evil.example', '/\n/evil.example', '/j/1\\x']) assert.equal(safeHref(bad), null);
 });
 
 test('the files allow a strict Content-Security-Policy', () => {

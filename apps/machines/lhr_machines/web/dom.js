@@ -10,7 +10,8 @@ export function h(tag, attrs, ...kids) {
 
 /** The address, or null if it could run code or leave for a site that we do not know. */
 export function safeHref(url) {
-  return /^(\/(?![/\\])|\?|#|https:\/\/github\.com\/)/.test(url) ? url : null;
+  // A browser drops tabs and line ends, so `/<tab>/example.org` would leave the site.
+  return /^(\/(?![/\\])|\?|#|https:\/\/github\.com\/)[^\x00-\x20\\]*$/.test(url) ? url : null;
 }
 
 // These characters turn the direction of the text around them, so that `gnp.exe` can read as `exe.png`.
