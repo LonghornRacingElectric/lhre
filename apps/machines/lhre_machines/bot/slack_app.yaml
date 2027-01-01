@@ -1,11 +1,11 @@
 # The Slack app of the bot. In Slack: https://api.slack.com/apps, Create New App, From a manifest.
 display_information:
-  name: LHRe machines
+  name: LHRe Machines
   description: Posts jobs on the team machines, and who has the Beam machine.
   background_color: "#00324a"
 features:
   bot_user:
-    display_name: LHRe machines
+    display_name: LHRe Machines
     always_online: false
 oauth_config:
   scopes:

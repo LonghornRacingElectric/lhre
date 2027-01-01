@@ -122,6 +122,34 @@ namespace Lhre.Beam.Test
             Check.Same(true, screens.Last.Notice, "after a bump, the notice comes back");
         }
 
+        public void TheEchoOfTheNoticeIsNoTouch()
+        {
+            GoNotice();
+            computer.MoveMouse();
+            beam.Touched();
+            beam.Bumped();
+            while (!screens.Last.Notice) For(1);
+            computer.LastInput = computer.Now; // Windows counts an input when the notice takes the keyboard
+            For(1);
+            Check.Same(true, screens.Last.Notice, "nobody moved the mouse");
+            For(5);
+            computer.PressKey();
+            For(1);
+            Check.Same(false, screens.Last.Notice, "a key that went to another program");
+        }
+
+        public void AMouseMoveInTheFirstMomentOfTheNoticeIsATouch()
+        {
+            GoNotice();
+            computer.MoveMouse();
+            beam.Touched();
+            beam.Bumped();
+            while (!screens.Last.Notice) For(1);
+            computer.MoveMouse();
+            For(1);
+            Check.Same(false, screens.Last.Notice);
+        }
+
         public void TheNoticeGoesWhenTheJobsAreDone()
         {
             GoNotice();

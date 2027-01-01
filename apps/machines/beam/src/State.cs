@@ -27,6 +27,7 @@ namespace Lhre.Beam
         public double Now, LastInput;
         public string Work; // the program that counts as use now, in words (Use.Why), or null
         public bool JobsRun;
+        public bool Echo;   // an input now comes from our own notice, not from a person
     }
 
     /// <summary>Who has the computer. CONTRACT.md, "A computer that people sit at", has the rules.
@@ -76,7 +77,7 @@ namespace Lhre.Beam
 
         public void Tick(Seen s)
         {
-            bool touched = s.LastInput != LastInput;
+            bool touched = s.LastInput != LastInput && !s.Echo;
             LastInput = s.LastInput;
             bool loaded = s.Work != null;
             if (loaded) load = s.Now;

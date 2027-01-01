@@ -51,6 +51,7 @@ namespace Lhre.Beam
         const double Sample = 10, WorkEach = 30, NoteEach = 300, PeopleEach = 3600;
         const double ClockOff = 120; // seconds. The server refuses a record that is 300 s ahead
         const double CardStays = 30, ThanksStays = 8, AnswerStays = 4, JobsDoneStays = 60;
+        const double Echoes = 2;     // for so long after the notice shows, Windows can count an input that nobody made
         const double KeptFree = 8e9; // bytes that Windows keeps for the programs that somebody left open
 
         readonly Config config;
@@ -72,7 +73,9 @@ namespace Lhre.Beam
         int jobsBefore;
         string holder;  // who had the computer since it was last free
         double holderLeft = double.PositiveInfinity;
-        long mouse;
+        long mouse, noticeMouse;
+        double noticeAt = double.NegativeInfinity;
+        bool noticed;
         string heldBy;  // the program that counted as use at the last reading
         bool clockIsOff;
 
@@ -116,7 +119,7 @@ namespace Lhre.Beam
         /// <summary>The notice got a mouse move, a click or a key. Nothing waits for the next step.</summary>
         public void Touched()
         {
-            Step(computer.Now, Math.Max(computer.Now, computer.LastInput));
+            Step(computer.Now, Math.Max(computer.Now, computer.LastInput), true);
         }
 
         public void PickName(string typed)
@@ -211,10 +214,13 @@ namespace Lhre.Beam
             sender.Wake();
         }
 
-        void Step(double now, double lastInput)
+        /// <summary>`sure` is true if a person touched the notice itself.</summary>
+        void Step(double now, double lastInput, bool sure = false)
         {
             Mode before = State.Mode;
-            State.Tick(new Seen { Now = now, LastInput = lastInput, Work = use.Why, JobsRun = config.WatchOnly || linux.Jobs.Count > 0 });
+            // Windows can count an input when the notice takes the keyboard.
+            bool echo = !sure && noticed && now - noticeAt < Echoes && computer.Mouse == noticeMouse && !computer.KeysAreDown;
+            State.Tick(new Seen { Now = now, LastInput = lastInput, Work = use.Why, JobsRun = config.WatchOnly || linux.Jobs.Count > 0, Echo = echo });
             if (State.Mark.Claimed)
             {
                 holder = State.Mark.Person;
@@ -223,6 +229,7 @@ namespace Lhre.Beam
             else if (holderLeft > now) holderLeft = now;
             foreach (Mark mark in State.TakeSaid())
             {
+                if (!config.WatchOnly) log("says: " + mark.State + (mark.Person == null ? "" : " for " + mark.Person) + ", through " + mark.Via);
                 if (mark.Claimed && mark.Person != null) Write(() => memory.Claimed(mark.Person));
                 if (config.WatchOnly) log("  would say: " + Json.Write(Records.MarkRecord(config.Name, mark)));
                 else if (outbox != null)
@@ -236,6 +243,12 @@ namespace Lhre.Beam
             if (jobsBefore > 0 && linux.Jobs.Count == 0 && linux.HeardJobsAt == now && State.Mode == Mode.Free) jobsDoneUntil = now + JobsDoneStays;
             jobsBefore = linux.Jobs.Count;
             mouse = computer.Mouse;
+            if (ShowsNotice && !noticed)
+            {
+                noticeAt = now;
+                noticeMouse = mouse;
+            }
+            noticed = ShowsNotice;
             if (screens != null) screens.Show(MakeView(now));
         }
 
