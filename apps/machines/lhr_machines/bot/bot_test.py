@@ -1,0 +1,159 @@
+import json
+import pathlib
+import unittest
+
+from lhr_machines.bot import beam, jobs_log
+
+NOW_FILE = pathlib.Path(__file__).parents[2] / "testdata" / "now.json"
+STATUS = json.loads(NOW_FILE.read_text(encoding="utf-8"))
+NOW = STATUS["at"]  # Dec 28, 12:44 PM in Austin.
+SITE = "https://machines.example"
+
+
+def job(number, **changes):
+    found = next(j for j in STATUS["jobs"] if j["id"] == f"hil-{number}")
+    return {**json.loads(json.dumps(found)), **changes}
+
+
+class Channel:
+    """Slack, as the bot sees it: the messages by time, and the replies."""
+
+    def __init__(self):
+        self.messages, self.replies = {}, []
+
+    def __call__(self, method, **args):
+        if method == "chat.update":
+            self.messages[args["ts"]] = args["text"]
+            return {}
+        if "thread_ts" in args:
+            self.replies.append((args["text"], args["reply_broadcast"]))
+            return {}
+        ts = str(len(self.messages) + 1)
+        self.messages[ts] = args["text"]
+        return {"ts": ts}
+
+
+class JobsLog(unittest.TestCase):
+    def setUp(self):
+        self.slack, self.memory = Channel(), {"since": 0}
+
+    def sync(self, *jobs, now=NOW):
+        jobs_log.sync(jobs, self.memory, now, SITE, self.slack, "C1", {"Ada Park": "U1"})
+
+    def test_a_running_job_shows_its_machine_start_end_and_count(self):
+        self.sync(job(430))
+        self.assertEqual(list(self.slack.messages.values()), [
+            "hil-430 Crash and pause cases with the new repair, #793: Running on hil since 12:17 PM, "
+            "ends 12:59 PM to 1:18 PM. 8 of 20 done."])
+
+    def test_a_job_has_one_message_through_its_life(self):
+        units = job(430)["units"]
+        self.sync(job(430, state="queued", started_at=None, reason="after hil-428", units=None))
+        self.sync(job(430))
+        self.sync(job(430, state="finished", ended_at=NOW + 1320, units={**units, "done": 20}), now=NOW + 1400)
+        self.assertEqual(len(self.slack.messages), 1)
+        self.assertIn("Finished after 49 min on hil. 20 of 20 done.", self.slack.messages["1"])
+        self.assertEqual(self.slack.replies, [])
+
+    def test_progress_changes_the_message_at_most_once_a_minute(self):
+        units = job(430)["units"]
+        self.sync(job(430))
+        self.sync(job(430, units={**units, "done": 9}), now=NOW + 30)
+        self.assertIn("8 of 20", self.slack.messages["1"])
+        self.sync(job(430, units={**units, "done": 10}), now=NOW + 60)
+        self.assertIn("10 of 20", self.slack.messages["1"])
+
+    def test_a_failure_is_loud_once_and_calls_its_person(self):
+        self.sync(job(423))
+        self.sync(job(423), now=NOW + 100)
+        self.assertEqual(self.slack.replies, [
+            ("<@U1> hil-423: Failed: step scoring exited 125. 36 of 36 done, 23 failed.", True)])
+
+    def test_failed_units_of_a_finished_job_are_quiet(self):
+        self.sync(job(427))
+        self.assertEqual(self.slack.replies, [("hil-427: Finished. 20 of 20 done, 1 failed.", False)])
+
+    def test_a_stop_is_loud_only_when_somebody_else_did_it(self):
+        stop = {"at": NOW, "what": "stop", "reason": "wrong seed"}
+        self.sync(job(430, state="stopped", ended_at=NOW, actions=[{**stop, "person": "Ben Ortiz"}]))
+        self.sync(job(429, state="stopped", ended_at=NOW, actions=[{**stop, "person": "Ada Park"}]))
+        self.assertEqual(self.slack.replies, [("<@U1> hil-430: Stopped by Ben Ortiz: wrong seed", True),
+                                              ("hil-429: Stopped by Ada Park: wrong seed", False)])
+
+    def test_a_job_past_its_end_calls_its_person_once(self):
+        self.sync(job(430))
+        for later in (100, 200):
+            self.sync(job(430, notes=["past_end"]), now=NOW + later)
+        self.assertEqual(len(self.slack.replies), 1)
+        self.assertTrue(self.slack.replies[0][0].startswith("<@U1> hil-430: Past its end"))
+
+    def test_jobs_from_before_the_bot_are_not_posted(self):
+        self.memory["since"] = NOW
+        self.sync(job(427))
+        self.assertEqual(self.slack.messages, {})
+
+    def test_text_of_a_job_cannot_call_the_channel(self):
+        body = json.dumps(jobs_log.message(job(430, title="<!channel> & <@U2>"), NOW, SITE))
+        self.assertNotIn("<!channel>", body)
+        self.assertNotIn("<@U2>", body)
+        self.assertIn("&lt;!channel&gt; &amp;", body)
+
+    def test_declared_ends(self):
+        end = {"kind": "approximate", "low": NOW + 86400, "high": NOW + 86400, "basis": None}
+        self.assertEqual(jobs_log.end_text(end, NOW), "ends about Dec 29, 12:44 PM")
+        self.assertEqual(jobs_log.end_text({**end, "kind": "indefinite"}, NOW), "no end given")
+        self.assertEqual(jobs_log.end_text({**end, "kind": "unknown", "low": None}, NOW), "")
+
+
+class Beam(unittest.TestCase):
+    def claim(self, *texts):
+        """The claim after these messages, the oldest first, one each 100 s."""
+        return beam.claim([{"text": t, "ts": str(100 * i)} for i, t in enumerate(texts, 1)][::-1])
+
+    def test_the_ways_that_people_claim(self):
+        for text in ("<@U0AB|Dee Ito> on", "<@U0AB> ON", "On <@U0AB>", "<@U0AB>", "<@U0AB> on!"):
+            with self.subTest(text):
+                self.assertEqual(self.claim(text), {"users": ["U0AB"], "at": 100})
+
+    def test_talk_is_not_a_claim(self):
+        for text in ("Is anyone on beam right now?", "yo PLEASE", "<@U0AB> are you on", "thanks <@U0AB>"):
+            with self.subTest(text):
+                self.assertIsNone(self.claim(text))
+
+    def test_talk_after_a_claim_does_not_end_it_but_off_does(self):
+        self.assertEqual(self.claim("<@U1> on", "anyone on?")["at"], 100)
+        self.assertIsNone(self.claim("<@U1> on", "off. for future reference, just ask"))
+
+    def test_the_last_claim_wins(self):
+        self.assertEqual(self.claim("<@U1> on", "<@U2> on")["users"], ["U2"])
+        self.assertEqual(self.claim("<@U1> <@U2> on")["users"], ["U1", "U2"])
+
+    def test_a_claim_ends_when_the_machine_was_left(self):
+        hour = 3600
+        self.assertTrue(beam.still_held(0, 30 * hour, None, None))  # Busy, or nobody knows.
+        self.assertTrue(beam.still_held(0, 2.9 * hour, 0, None))
+        self.assertFalse(beam.still_held(0, 3 * hour, 0, None))
+        self.assertTrue(beam.still_held(5 * hour, 7 * hour, 0, None))  # Quiet before the claim does not count.
+        self.assertFalse(beam.still_held(0, hour, 0, hour))
+        self.assertTrue(beam.still_held(0, 2 * hour, 0, 60))  # Somebody types.
+
+    def marks(self, held, **mark):
+        machine = {"name": "beam-machine", "mark": {"state": "open", "reason": None, "from_at": None, **mark}}
+        return [(m["state"], m["person"], m["from_at"]) for m in beam.marks(machine, held, "Dee Ito", 900)]
+
+    def test_marks(self):
+        held = {"users": ["U1"], "at": 500}
+        ours = {"state": "reserved", "reason": "claimed in Slack", "from_at": 500}
+        self.assertEqual(self.marks(held), [("reserved", "Dee Ito", 500)])
+        self.assertEqual(self.marks(held, **ours), [])
+        self.assertEqual(self.marks(None, **ours), [("open", None, 900)])
+        self.assertEqual(self.marks(None), [])
+
+    def test_a_mark_that_a_person_set_stays(self):
+        closed = {"state": "closed", "reason": "new disk", "from_at": 600}
+        self.assertEqual(self.marks({"users": ["U1"], "at": 500}, **closed), [])
+        self.assertEqual(self.marks(None, **closed), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
