@@ -615,8 +615,8 @@ jobs:
       # Each ROS process uses 34 MB of /dev/shm, and Docker gives 64 MB
       # (autonomy/ros2/src/lhr_vehicle/README.md#dds-profile).
       options: --security-opt seccomp=unconfined --shm-size 2g
-      # ccache's store. On hil it persists between jobs; on GitHub's runner
-      # it starts empty and goes away, and nothing uses it.
+      # ccache's store on hil, where it persists between jobs. GitHub's runner
+      # starts with an empty one, and the restore step below fills it.
       volumes:
         - lhr-autonomy-ccache:/ccache
     defaults:
@@ -627,6 +627,11 @@ jobs:
       # The lhr_cpp sanitizer tests skip on a host whose kernel stops the
       # sanitizer runtime from starting. Here that has to fail instead.
       LHR_REQUIRE_SANITIZERS: "1"
+      # The image has ccache. CMake puts it in front of the compiler.
+      CCACHE_DIR: /ccache
+      CCACHE_MAXSIZE: ${{ needs.changes.outputs.autonomy_hil == 'true' && '10G' || '500M' }}
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v7
 
@@ -639,19 +644,17 @@ jobs:
           echo "BOBSIM_ROOT=$GITHUB_WORKSPACE/simulation/bobsim" >> "$GITHUB_ENV"
           echo "BOBSIM_VEHICLE=$GITHUB_WORKSPACE/vehicle/vehicle.yml" >> "$GITHUB_ENV"
 
-      # The image has ccache everywhere, but only hil keeps its store between
-      # jobs. On GitHub's runner the store starts empty, and ccache would only
-      # add its hashing time. Paths are the same every job, so hits carry over.
-      - name: Use ccache on hil
-        if: ${{ needs.changes.outputs.autonomy_hil == 'true' }}
-        run: |
-          {
-            echo "CCACHE_DIR=/ccache"
-            echo "CCACHE_MAXSIZE=10G"
-            echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
-            echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
-          } >> "$GITHUB_ENV"
-          ccache --zero-stats > /dev/null
+      # Compiled C++ from the newest run on main. A PR compiles again only what
+      # it changes (tools/ci/README.md#the-autonomy-compiler-cache). The
+      # clang-tidy job saves it, because this job can run on hil.
+      - name: Restore compiled C++
+        if: ${{ needs.changes.outputs.autonomy_hil != 'true' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: /ccache
+          key: autonomy-ccache-plain-${{ hashFiles('autonomy/ros2/src/**/*.cpp', 'autonomy/ros2/src/**/*.hpp', 'autonomy/ros2/src/**/CMakeLists.txt', 'autonomy/ros2/src/**/*.cmake', 'vehicle/loader/cpp/**', '.github/workflows/ci.yml') }}
+          restore-keys: |
+            autonomy-ccache-plain-
 
       # Dependencies come from each package.xml, so declaring one there is
       # enough. The image has all of them, so in a current image this finds
@@ -663,7 +666,9 @@ jobs:
       - name: Build
         run: |
           source /opt/ros/jazzy/setup.bash
+          ccache --zero-stats > /dev/null
           colcon build
+          ccache --show-stats
 
       # The sanitizer passes run in autonomy-sanitizers, and the tests labeled
       # clang_tidy in autonomy-clang-tidy, both beside this job.
@@ -697,9 +702,7 @@ jobs:
 
       - name: Report test results
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        run: |
-          colcon test-result --verbose
-          if [ -n "${CCACHE_DIR:-}" ]; then ccache --show-stats; fi
+        run: colcon test-result --verbose
 
   # The autonomy C++ packages again, under ASan with UBSan and under TSan,
   # which can't share a build with ASan. Same script as locally
@@ -741,6 +744,11 @@ jobs:
     env:
       # sanitize.sh fails instead of warning when the runtime can't start.
       LHR_REQUIRE_SANITIZERS: "1"
+      # The image has ccache. CMake puts it in front of the compiler.
+      CCACHE_DIR: /ccache
+      CCACHE_MAXSIZE: 500M
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v7
 
@@ -754,6 +762,17 @@ jobs:
           echo "BOBSIM_ROOT=$GITHUB_WORKSPACE/simulation/bobsim" >> "$GITHUB_ENV"
           echo "BOBSIM_VEHICLE=$GITHUB_WORKSPACE/vehicle/vehicle.yml" >> "$GITHUB_ENV"
 
+      # Compiled C++ from the newest run on main. A PR compiles again only what
+      # it changes (tools/ci/README.md#the-autonomy-compiler-cache).
+      - name: Restore compiled C++
+        id: ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: /ccache
+          key: autonomy-ccache-${{ matrix.mode == 'thread' && 'tsan' || 'asan' }}-${{ hashFiles('autonomy/ros2/src/**/*.cpp', 'autonomy/ros2/src/**/*.hpp', 'autonomy/ros2/src/**/CMakeLists.txt', 'autonomy/ros2/src/**/*.cmake', 'vehicle/loader/cpp/**', '.github/workflows/ci.yml') }}
+          restore-keys: |
+            autonomy-ccache-${{ matrix.mode == 'thread' && 'tsan' || 'asan' }}-
+
       # As in the autonomy job.
       - name: Install dependencies
         run: '"$GITHUB_WORKSPACE/tools/ci/autonomy_image/install_deps.sh" src'
@@ -765,6 +784,7 @@ jobs:
       - name: Build what sanitize.sh needs
         run: |
           source /opt/ros/jazzy/setup.bash
+          ccache --zero-stats > /dev/null
           selection=$(scripts/sanitize.sh --list)
           mapfile -t packages <<< "$selection"
           colcon build --packages-up-to "${packages[@]}"
@@ -776,6 +796,16 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           source install/setup.bash
           scripts/sanitize.sh "$MODE"
+          ccache --show-stats
+
+      # Only main's caches are visible to every PR. A PR's or a queue run's own
+      # would only push others out of the repo's 10 GB.
+      - name: Save compiled C++
+        if: ${{ steps.ccache.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
+        uses: actions/cache/save@v6
+        with:
+          path: /ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
 
   # The autonomy C++ packages' clang-tidy tests, beside the autonomy job,
   # which leaves out every test labeled clang_tidy. ament_clang_tidy gives
@@ -803,12 +833,29 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      # The image has ccache. CMake puts it in front of the compiler.
+      CCACHE_DIR: /ccache
+      CCACHE_MAXSIZE: 500M
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     defaults:
       run:
         shell: bash
         working-directory: autonomy/ros2
     steps:
       - uses: actions/checkout@v7
+
+      # Compiled C++ from the newest run on main. A PR compiles again only what
+      # it changes (tools/ci/README.md#the-autonomy-compiler-cache).
+      - name: Restore compiled C++
+        id: ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: /ccache
+          key: autonomy-ccache-plain-${{ hashFiles('autonomy/ros2/src/**/*.cpp', 'autonomy/ros2/src/**/*.hpp', 'autonomy/ros2/src/**/CMakeLists.txt', 'autonomy/ros2/src/**/*.cmake', 'vehicle/loader/cpp/**', '.github/workflows/ci.yml') }}
+          restore-keys: |
+            autonomy-ccache-plain-
 
       # As in the autonomy job.
       - name: Install dependencies
@@ -822,9 +869,20 @@ jobs:
       - name: Build the C++ packages
         run: |
           source /opt/ros/jazzy/setup.bash
+          ccache --zero-stats > /dev/null
           selection=$(scripts/sanitize.sh --list)
           mapfile -t packages <<< "$selection"
           colcon build --packages-up-to "${packages[@]}"
+          ccache --show-stats
+
+      # Only main's caches are visible to every PR. A PR's or a queue run's own
+      # would only push others out of the repo's 10 GB.
+      - name: Save compiled C++
+        if: ${{ steps.ccache.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
+        uses: actions/cache/save@v6
+        with:
+          path: /ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
 
       # ctest passes a label filter that matches nothing, so count first: a
       # run that tidied nothing must not look like one that found nothing.
@@ -1146,6 +1204,12 @@ jobs:
       - name: Test the docs nav hook
         if: ${{ !cancelled() }}
         run: uv run --group docs python -m unittest tools.docs.nav_hook_test
+
+      # A change to an autonomy page alone skips the autonomy jobs, so the
+      # one test that reads every page also runs here. It needs no ROS.
+      - name: Test the mission commands in the autonomy docs
+        if: ${{ !cancelled() }}
+        run: python3 autonomy/ros2/src/lhr_mission_manager/test/test_mission_docs.py
 
   # The server stack's integration tests need Kafka, Postgres and MQTT next
   # to them, which the remote executors cannot provide, so they are tagged

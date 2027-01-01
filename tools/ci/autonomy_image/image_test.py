@@ -152,7 +152,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(missing_from_image(job, self.dockerfile), {"gdb"})
         self.assertEqual(missing_from_image("# apt-get install gdb\n", self.dockerfile), set())
 
-    def test_the_image_has_ccache_for_hil(self):
+    def test_the_image_has_ccache(self):
         self.assertIn("ccache", apt_packages(self.dockerfile))
 
     def test_a_jobs_rosdep_finds_the_images_cache(self):
