@@ -106,8 +106,7 @@ class Calls:
         start = {"command": command, "cwd": folder, "env": env, "umask": self._systemd.umask(peer.pid),
                  "set": {"HOME": home, "USER": name, "LOGNAME": name, "SHELL": shell, **self._variables(job)}, "try": 1}
         self._systemd.file(job.number, peer.uid, peer.gid, start)
-        if self._yields:
-            self._keep_start(job, start)
+        self._keep_start(job, start)
         self._jobs[job.number] = job
         self._save(job)
         self._line_is_old = True

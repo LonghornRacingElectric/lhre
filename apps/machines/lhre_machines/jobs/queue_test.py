@@ -1136,13 +1136,35 @@ class Crash(Machine):
         self.pass_time(1)
         self.assertEqual({k: self.job(job)["units"][k] for k in ("done", "failed", "total")}, {"done": 2, "failed": 1, "total": 3})
 
-    def test_after_a_restart_of_the_machine_all_that_was_active_is_lost(self):
-        runs, waits = self.run_job(48), self.run_job(1)
-        self.systemd.boot_id, self.systemd.units, self.systemd.files = "b2", {}, {}
+    def restart(self, boot_id):
+        self.systemd.boot_id, self.systemd.units, self.systemd.files = boot_id, {}, {}
+        for file in (self.root / "run/lhre/jobs").iterdir():
+            file.unlink()
         self.start_agentd()
-        self.assertEqual(self.states(runs, waits), ["lost", "lost"])
-        self.assertIn("File it again", self.job(waits)["reason"])
-        self.assertEqual(self.systemd.starts, [1])
+        self.pass_time(2)
+
+    def test_after_a_restart_of_the_machine_what_ran_is_lost_and_what_waited_goes_on(self):
+        runs, waits, secret = self.run_job(48), self.run_job(1, env={"SEED": "4"}, command=("bash", "a b.sh")), self.run_job(1, env={"HF_TOKEN": "hunter2"})
+        before, kept = dict(self.systemd.filed[2]), self.root / "var/lib/lhre/again"
+        self.assertEqual([oct(path.stat().st_mode & 0o777) for path in (kept, kept / "2.json")], ["0o700", "0o600"])
+        self.restart("b2")
+        self.assertEqual(self.states(runs, waits, secret), ["lost", "running", "lost"])
+        self.assertEqual((self.systemd.filed[2], self.systemd.starts), (before, [1, 2]))
+        self.assertEqual(self.job(runs)["reason"], "hil restarted")
+        self.assertRegex(self.job(secret)["reason"], "HF_TOKEN looks like a secret.*File it again")
+        self.assertFalse([file for file in (self.root / "var").rglob("*") if file.is_file() and b"hunter2" in file.read_bytes()])
+        # It runs now. So after the next restart, it is lost, and it never starts a second time.
+        self.assertEqual(list(kept.iterdir()), [])
+        self.restart("b3")
+        self.assertEqual((self.states(waits), self.systemd.starts), (["lost"], [1, 2]))
+
+    def test_a_job_that_starts_when_the_power_goes_never_starts_two_times(self):
+        """The file is still there, if the machine stops between the start and the end of the file."""
+        job = self.run_job()
+        file = self.root / "var/lib/lhre/again/1.json"
+        file.write_text(json.dumps(self.systemd.filed[1]))
+        self.restart("b2")
+        self.assertEqual((self.states(job), self.systemd.starts, file.exists()), (["lost"], [1], False))
 
     def test_a_job_that_systemd_refuses_says_why(self):
         self.systemd.fails = "Failed to start transient service unit: no such user"
@@ -1164,7 +1186,8 @@ class Shutdown(Machine):
         self.systemd.boot_id, self.systemd.units, self.systemd.files = "b2", {}, {}
         self.systemd.stopping, self.systemd.fails = False, None
         self.start_agentd()
-        self.assertEqual(self.states(runs, waits), ["lost", "lost"])
+        self.pass_time(1)
+        self.assertEqual(self.states(runs, waits), ["lost", "running"])
 
     def test_a_job_that_a_person_stopped_before_is_stopped(self):
         job = self.run_job()

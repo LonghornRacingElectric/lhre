@@ -88,8 +88,8 @@ class Queue(Calls, Host):
             if job["state"] in ACTIVE and job["boot_id"] != self._systemd.boot_id:
                 if self._environment_was_off(job):
                     continue
-                # What a job needs for its start, such as its variables, is only in memory.
-                self._end(job, LOST, f"{self.name} restarted" + ("" if job.on else " before it started. File it again"))
+                why = "" if job.on else f" before it started, and {job.own['stays_away'] or 'its start is gone'}. File it again"
+                self._end(job, LOST, f"{self.name} restarted{why}")
             elif job.on:
                 job.record["log_tail"] = self._tail(job)
                 if not job.ending:
@@ -291,6 +291,8 @@ class Queue(Calls, Host):
                 return
             self._end(job, FAILED, door.plain(f"systemd did not start it: {error}", door.REASON))
             return
+        if not self._yields:
+            self._again_file(job.number).unlink(missing_ok=True)  # It never starts a second time.
         job.record["state"] = RUNNING
         self._guess(job)
         self._save(job)

@@ -173,7 +173,7 @@ lhre run --on jet-sone --exclusive --ends +1h -m "Detector latency, INT8 or FP16
 | You see | Do this |
 | ------- | ------- |
 | `failed` | Read `lhre log ID`. Repair the cause, then file it again. |
-| `lost` | The machine restarted. Nothing starts again by itself. File it again. |
+| `lost` | The machine restarted while it ran. It does not start again by itself, because half of its work is done. File it again. |
 | `Disturbed` | Work that nobody filed ran during an exclusive job. Do not use its times. |
 | `waits`, and you cannot wait | Ask your person. They can allow `--now --why TEXT`. |
 | Exit code 255 | There is no contact with the machine. The job goes on. Type `lhre wait ID` again. |

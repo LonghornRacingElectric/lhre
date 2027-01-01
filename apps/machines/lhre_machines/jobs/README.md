@@ -46,7 +46,7 @@ until `agentd` has read it.
 | --- | --- |
 | `agentd` stops or crashes | Jobs run on. Nobody can file, and containers of a job that ends wait for `agentd` |
 | The disk is full, or the database is broken | Jobs start and end. The answer has a `warning`, and the team sees an event. The log of a new job is in memory, and begins again at 20 MB |
-| The machine restarts | All active jobs are `lost`. On the Beam machine, they go back in the line |
+| The machine restarts | What ran is `lost`. What waited goes on waiting, from a file in `/var/lib/lhre/again`. With something like a secret in its start, there is no such file, and it is `lost` too. On the Beam machine, also what ran goes back in the line |
 | The machine shuts down | `agentd` does nothing from that moment on. Else it would see each end as a failure |
 | Somebody sets the clock | Nothing. `Queue._ticks` measures each duration, and not the time of day |
 | `stop_when_unit` runs (the car on the Orin) | `deploy/clear.sh` holds the start of the unit. `agentd` stops all jobs, closes its files and sockets, and looks at one file each 10 s. After 10 s, the kernel kills what is left. Jobs that waited go on after the unit ends. The stopped ones do not come back |

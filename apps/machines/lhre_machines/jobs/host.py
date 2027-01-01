@@ -138,14 +138,16 @@ class Host:
         return self._folder / "again" / f"{number}.json"
 
     def _keep_start(self, job, start):
-        """Keep the start of a job on the disk, because the Linux environment is off while people work.
+        """Keep the start of a waiting job on the disk, so that it waits on after a restart of the machine.
 
-        Secrets never go there. The computer has one account for all people.
+        Secrets never go there. A computer that people sit at has one account for all of them, and its Linux
+        environment is off while they work. So there, the start stays until the job has ended.
         """
         name = not_for_a_disk(start["command"], start["env"])
         if name:
             job.own["stays_away"] = f"{name} looks like a secret, and lhre keeps no secrets on a disk"
-            self._warnings.append(f"{name} looks like a secret. Everybody at {self.name} can read it, because they share "
+            if self._yields:
+                self._warnings.append(f"{name} looks like a secret. Everybody at {self.name} can read it, because they share "
                                   "one account. And when somebody uses the computer, this job does not come back by itself.")
             return
         try:
@@ -167,8 +169,11 @@ class Host:
         self._save(job)
 
     def _environment_was_off(self, job):
-        """After a start of the Linux environment: True if this job goes on, in the line."""
-        if load(self._again_file(job.number)) is None:
+        """After a start of the machine or of the Linux environment: True if this job goes on, in the line.
+
+        What ran on a machine without people is lost. Half of its work is done, and only its owner knows which half.
+        """
+        if (job.on and not self._yields) or load(self._again_file(job.number)) is None:
             return False
         if job.on:
             job.own["tries"] += 1

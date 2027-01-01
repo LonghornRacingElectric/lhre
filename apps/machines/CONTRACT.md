@@ -19,7 +19,7 @@ change all three in one commit.
 - A value that nobody knows is `null`. It is never `0` and never absent.
 - Everybody can see everything: the person, the folder, the full command, the
   processes and the log. Two things are never stored: environment variables
-  (except for a job that waits on [Beam](#a-computer-that-people-sit-at-beam)),
+  (except for a job that waits, in a file that only root can read),
   and the value after a word such as `password`, `token`, `secret` or `key` in
   a command. `contract.hide_secrets` finds them by name, so it cannot know each.
 - Names, commands, notes and logs are text from other people. The site escapes
@@ -130,7 +130,9 @@ with a higher `rev`. The server keeps the highest `rev` of each `id`.
   out.
 - **stopped**: a person stopped it. `actions` has the name and the reason.
 - **lost**: the machine is up and the job is gone without an exit code, or the
-  machine restarted.
+  machine restarted while it ran. Nobody knows how much of its work is done, so it
+  does not start again. A job that waited goes on waiting after a restart, unless
+  its command or its variables look like they have a secret.
 - Stalled and past its end are notes. The tool never ends a job for them.
 
 ### Ends
