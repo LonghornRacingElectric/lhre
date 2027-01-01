@@ -65,7 +65,6 @@ jobs:
       docs: ${{ steps.check.outputs.docs }}
       telemetry: ${{ steps.check.outputs.telemetry }}
       viewer: ${{ steps.check.outputs.viewer }}
-      runner: ${{ steps.check.outputs.runner }}
       machines: ${{ steps.check.outputs.machines }}
       kafka_plugin: ${{ steps.check.outputs.kafka_plugin }}
       logsync: ${{ steps.check.outputs.logsync }}
@@ -219,7 +218,7 @@ jobs:
       - name: Shell scripts (shellcheck)
         if: ${{ !cancelled() }}
         run: |
-          git ls-files -z '*.sh' '*.bash' apps/BEVO/dashd/deploy/labwc-autostart apps/job_runner/deploy/bridge tools/githooks/pre-push ':!autonomy' ':!simulation/bobsim' | xargs -0 uv run --group lint shellcheck --severity=warning
+          git ls-files -z '*.sh' '*.bash' apps/BEVO/dashd/deploy/labwc-autostart tools/githooks/pre-push ':!autonomy' ':!simulation/bobsim' | xargs -0 uv run --group lint shellcheck --severity=warning
 
       # A test that can't pass gets fixed or deleted, not switched off.
       - name: No switched-off tests
@@ -1116,20 +1115,6 @@ jobs:
       - name: Build all pages
         run: uv run --no-project --python 3.12 --with-requirements requirements.txt python build.py
 
-  job-runner:
-    name: HIL dashboard
-    timeout-minutes: 5
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.runner != 'false' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - name: Test dashboard API
-        run: node --test apps/job_runner/*.test.mjs
-
   # Not in Bazel: the tests start programs, use systemd and the sockets of the machine.
   machines:
     name: Team machines
@@ -1376,7 +1361,7 @@ jobs:
   # run never publishes or moves the deployment channel.
   publish:
     name: Publish telemetry releases to GHCR
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, grafana-kafka-plugin, logsync, autonomy-website, job-runner, machines, machines-windows]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, grafana-kafka-plugin, logsync, autonomy-website, machines, machines-windows]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'workflow_dispatch' && inputs.publish
@@ -1454,7 +1439,7 @@ jobs:
   # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, grafana-kafka-plugin, logsync, autonomy-website, job-runner, machines, machines-windows, publish]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, grafana-kafka-plugin, logsync, autonomy-website, machines, machines-windows, publish]
     if: always()
     runs-on: ubuntu-latest
     steps:

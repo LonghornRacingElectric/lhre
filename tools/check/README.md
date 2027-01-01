@@ -48,7 +48,6 @@ failures. It exits 1 if a check failed. On Windows, run it from Git Bash.
 | Every mode | [no switched-off tests, shell scripts that stop on a failure](../lint/README.md), skill stubs, docs references | `Lint` |
 | Default, `--all` | `bazel run //tools/format:check` and `bazel test //...` | `Format`, `Bazel` |
 | Default, `--all` | `mkdocs build --strict` and the nav hook test | `Docs` |
-| Default, `--all` | `node --test` on the HIL dashboard | `HIL dashboard` |
 | Default, `--all` | The Python and site tests of the team machines | `Team machines` |
 | Default, `--all` | `logsync_test.py`, which starts the logsync server and calls it | `logsync` |
 | Default, `--all` | `make -C simulation test` (smoke, then unit), if Docker runs and `simulation/bobsim` is checked out | `Simulation fast checks` |

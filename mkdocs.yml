@@ -162,7 +162,6 @@ nav:
       - Agent Instructions: simulation/AGENTS.md
   - Apps:
       - Overview: apps/README.md
-      - HIL Jobs: apps/job_runner/README.md
       - Team Machines:
           - Overview: apps/machines/README.md
           - Contract: apps/machines/CONTRACT.md

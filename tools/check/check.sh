@@ -195,7 +195,7 @@ shellcheck_changed() {
     [ -f "$f" ] || continue
     case "$f" in
       autonomy/* | simulation/bobsim/*) continue ;;
-      *.sh | *.bash | apps/BEVO/dashd/deploy/labwc-autostart | apps/job_runner/deploy/bridge | tools/githooks/pre-push) files+=("$f") ;;
+      *.sh | *.bash | apps/BEVO/dashd/deploy/labwc-autostart | tools/githooks/pre-push) files+=("$f") ;;
     esac
   done <<<"$changed"
   [ "${#files[@]}" -eq 0 ] || uv run --group lint shellcheck --severity=warning "${files[@]}"
@@ -309,10 +309,6 @@ elif [ "$mode" = changed ] || [ "$mode" = all ]; then
   if on docs && need docs uv "Install uv: https://docs.astral.sh/uv/"; then
     run "docs build (mkdocs --strict)" uv run --group docs mkdocs build --strict --site-dir "$log_dir/site"
     run "docs nav hook test" uv run --group docs python -m unittest tools.docs.nav_hook_test
-  fi
-
-  if on runner && need "HIL dashboard tests" node "Install Node.js"; then
-    run "HIL dashboard tests" node --test apps/job_runner/*.test.mjs
   fi
 
   if on machines && need "team machines" node "Install Node.js 22.7 or newer"; then

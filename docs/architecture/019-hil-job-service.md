@@ -26,7 +26,7 @@ existing public website and administrator account. Docker privileges stay on
 HIL. Keep models there and cache compact results on telemetry's SSD. The initial
 workloads publish results through bounded Docker logs without writable host
 output mounts. Account setup, resource limits and deployment checks live in the
-[runbook](../../apps/job_runner/README.md).
+[runbook](https://github.com/LonghornRacingElectric/lhre/blob/7f90f58b5c958d45ed3eab77f6e6a30930989850/apps/job_runner/README.md).
 
 Nomad remains inactive. Add the service under `apps/job_runner`, with Linux
 runner tests in Bazel and Node tests in CI.
