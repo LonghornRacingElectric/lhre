@@ -97,6 +97,13 @@ class Run(Program):
         self.assertTrue(said[2].endswith("lhr wait hil-430"))
         self.assertIn("nobody filed uses 24 of 48 threads", said[3])
 
+    def test_a_warning_of_agentd_reaches_the_person(self):
+        self.agentd.warning = "The disk of the log is full."
+        for where, on in [("machine", []), ("laptop", ["--on", "hil"])]:
+            with self.subTest(where):
+                said = self.lhr(where, "run", *on, "-m", "x", "--json", "--", "true")
+                self.assertIn("The disk of the log is full.", said)
+
     def test_light_work_that_nobody_filed_gives_no_warning(self):
         self.agentd.status["machines"][0]["sample"]["cpu"]["by_owner"]["unfiled"] = 4
         self.assertNotIn("nobody filed", self.lhr("machine", "run", "-m", "x", "--", "true"))
@@ -448,7 +455,7 @@ class Look(Program):
             self.assertIn("?", lines["red-mesa"])
             self.assertIn("up to 12 threads", lines["telem-server"])
             self.assertIn("only with --production", lines["telem-server"])
-            self.assertIn("Dee Ito: claimed in #beam-machine", lines["beam-machine"])
+            self.assertIn("Dee Ito: claimed in Slack", lines["beam-machine"])
             self.assertIn("bevo-old", lines["Take"])
 
     def test_what_can_start_now(self):

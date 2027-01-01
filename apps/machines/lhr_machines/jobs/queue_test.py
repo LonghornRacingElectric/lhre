@@ -1,0 +1,918 @@
+"""The rules of the queue, on a fake machine with 48 threads and 60 GB. CONTRACT.md has the rules."""
+
+import json
+import os
+import sys
+import time
+import unittest
+from unittest import mock
+
+if sys.platform != "linux":
+    raise unittest.SkipTest("the queue runs on Linux")
+
+from lhr_machines import contract
+from lhr_machines.agentd import Peer
+from lhr_machines.jobs import marks
+from lhr_machines.jobs.for_tests import GB, NOON, Machine, Unit
+
+
+class Line(Machine):
+    def test_a_job_starts_when_its_threads_fit_beside_the_others(self):
+        first, second, third = self.run_job(40), self.run_job(8), self.run_job(1)
+        self.assertEqual(self.states(first, second, third), ["running", "running", "queued"])
+        self.assertEqual(self.job(third)["reason"], "needs 1 threads, 0 are free beside hil-1 and hil-2")
+        self.finish(second)
+        self.pass_time(1)
+        self.assertEqual(self.states(first, second, third), ["running", "finished", "running"])
+
+    def test_memory_counts_too(self):
+        self.assertEqual(self.states(self.run_job(1, 40 * GB), self.run_job(1, 20 * GB)), ["running", "running"])
+        for job in ("hil-1", "hil-2"):
+            self.finish(job)
+        self.pass_time(1)
+        first, second, third = self.run_job(1, 40 * GB), self.run_job(1, 21 * GB), self.run_job(1, 20 * GB)
+        self.assertEqual(self.states(first, second), ["running", "queued"])
+        self.assertIn("needs 21 GB of memory, 20 GB are free", self.job(second)["reason"])
+        self.assertEqual(self.job(third)["reason"], "in line after hil-4")
+
+    def test_nobody_passes_the_first_one_in_the_line(self):
+        self.run_job(40)
+        big, small = self.run_job(20), self.run_job(1)
+        self.assertEqual(self.states(big, small), ["queued", "queued"])
+
+    def test_a_job_that_is_too_big_for_the_machine_runs_alone(self):
+        small, big = self.run_job(1), self.run_job(96, 200 * GB)
+        self.assertEqual(self.states(big), ["queued"])
+        self.finish(small)
+        self.pass_time(1)
+        self.assertEqual(self.states(big), ["running"])
+
+    def test_load_that_nobody_filed_makes_no_job_wait(self):
+        self.unfiled = 48.0
+        self.assertEqual(self.states(self.run_job(48)), ["running"])
+
+    def test_after_waits_for_the_end_and_holds_nobody_up(self):
+        first = self.run_job(1)
+        later, other = self.run_job(1, after=[first]), self.run_job(1)
+        self.assertEqual((self.states(later, other), self.job(later)["reason"]), (["queued", "running"], "after hil-1"))
+        self.finish(first, code=1)  # also after a failure
+        self.pass_time(1)
+        self.assertEqual(self.states(first, later), ["failed", "running"])
+
+    def test_now_skips_the_line_and_the_record_says_who_and_why(self):
+        self.run_job(40)
+        waits = self.run_job(20)
+        urgent = self.run_job(30, now=True, why="demo in 10 minutes")
+        self.assertEqual(self.states(waits, urgent), ["queued", "running"])
+        self.assertEqual(self.job(urgent)["notes"], ["skipped_line"])
+        self.assertEqual(self.job(urgent)["actions"], [
+            {"at": NOON, "what": "skip", "person": "Ada Park", "reason": "demo in 10 minutes"}])
+        self.call("start_now", {"id": waits}, "Ben Ortiz", "it is short")
+        self.assertEqual(self.states(waits), ["running"])
+
+    def test_now_does_not_pass_a_closed_machine(self):
+        self.call("mark", {"state": "closed"}, "Ben Ortiz", "new disk")
+        urgent = self.run_job(1, now=True, why="demo")
+        self.assertEqual((self.states(urgent), self.job(urgent)["reason"]), (["queued"], "Ben Ortiz closed hil: new disk"))
+
+
+class Exclusive(Machine):
+    def test_it_waits_for_the_others_and_then_has_the_machine_alone(self):
+        first = self.run_job(1)
+        alone, late = self.run_job(4, exclusive=True, title="Timing run"), self.run_job(1)
+        self.assertEqual(self.job(alone)["reason"], "needs hil alone, after hil-1")
+        self.assertEqual(self.states(alone, late), ["queued", "queued"])
+        self.finish(first)
+        self.pass_time(1)
+        self.assertEqual(self.states(alone, late), ["running", "queued"])
+        self.assertEqual(self.job(late)["reason"], "hil-2 has hil alone")
+        sent = [record for kind, record in self.queue.changed() if kind == "mark"][-1]
+        self.assertEqual((sent["state"], sent["job"], sent["person"], sent["reason"], sent["until_at"]),
+                         ("exclusive", "hil-2", "Ada Park", "Timing run", NOON + 3600))
+        self.finish(alone)
+        self.pass_time(2)
+        self.assertEqual(self.states(alone, late), ["finished", "running"])
+        sent = [record for kind, record in self.queue.changed() if kind == "mark"][-1]
+        self.assertEqual((sent["state"], sent["job"]), ("open", None))
+        self.assertGreater(sent["from_at"], NOON + 1)  # newer than the mark of the job, or the server keeps that one
+
+    def test_what_a_person_declared_before_comes_back_after_it(self):
+        self.call("mark", {"state": "reserved", "until_at": NOON + 9000, "until_kind": "declared"}, "Ada Park", "capture")
+        alone = self.run_job(1, exclusive=True)
+        self.assertEqual(self.queue.mark()["job"], alone)
+        self.finish(alone)
+        self.pass_time(1)
+        self.assertEqual((self.queue.mark()["state"], self.queue.mark()["until_at"]), ("reserved", NOON + 9000))
+
+    def test_a_spare_job_freezes_and_goes_on_after_it(self):
+        spare, alone = self.run_job(48, spare=True), self.run_job(1, exclusive=True)
+        self.assertEqual(self.states(spare, alone), ["paused", "running"])
+        self.assertTrue(self.unit(spare).frozen)
+        self.assertEqual(self.job(spare)["reason"], "hil-2 has hil alone")
+        self.refused(self.call("resume", {"id": spare}), "hil-2 has hil alone")
+        self.finish(alone)
+        self.pass_time(1)
+        self.assertEqual((self.states(spare), self.unit(spare).frozen), (["running"], False))
+        self.assertEqual([action["what"] for action in self.job(spare)["actions"]], ["pause", "resume"])
+
+    def test_a_spare_job_that_a_person_paused_stays_paused_after_it(self):
+        spare = self.run_job(1, spare=True)
+        self.call("pause", {"id": spare})
+        alone = self.run_job(1, exclusive=True)
+        self.finish(alone)
+        self.pass_time(1)
+        self.assertEqual((self.states(spare), self.unit(spare).frozen), (["paused"], True))
+
+    def test_other_load_disturbs_only_an_exclusive_job_and_only_above_two_threads(self):
+        normal = self.run_job(1)
+        self.unfiled = 9.0
+        self.pass_time(30)
+        self.finish(normal)
+        self.unfiled = 2.0
+        alone = self.run_job(1, exclusive=True)
+        self.pass_time(30)
+        self.assertEqual([self.job(normal)["notes"], self.job(alone)["notes"]], [[], []])
+        self.unfiled = 2.1
+        self.pass_time(10)
+        self.assertEqual(self.job(alone)["notes"], ["disturbed"])
+
+
+class Spare(Machine):
+    def test_it_never_makes_another_job_wait(self):
+        running = self.run_job(48, 60 * GB, spare=True)
+        waiting = self.run_job(48, 60 * GB, spare=True)
+        normal = self.run_job(48, 60 * GB)
+        self.assertEqual(self.states(running, waiting, normal), ["running", "queued", "running"])
+
+    def test_it_waits_for_a_place_itself_and_uses_what_the_line_leaves(self):
+        self.run_job(40)
+        self.run_job(20)  # the first in the line
+        small, big = self.run_job(8, spare=True), self.run_job(1, spare=True)
+        self.assertEqual(self.states(small, big), ["running", "queued"])
+
+    def test_it_runs_in_the_slice_that_stands_beside_all_other_work(self):
+        self.run_job(1, spare=True)
+        self.run_job(1)
+        self.assertEqual(list(self.queue.active()), ["lhrspare-j1.slice", "lhr-j2.slice"])
+
+
+class People(Machine):
+    def test_a_stop_needs_a_name_and_a_reason(self):
+        job = self.run_job(1)
+        for op in ("stop", "pause", "resume", "start_now"):
+            with self.subTest(op):
+                self.refused(self.call(op, {"id": job}, person=None), "--for NAME")
+                self.refused(self.call(op, {"id": job}, why=None), "--why TEXT")
+        self.assertEqual((self.unit(job).terms, self.job(job)["actions"]), (0, []))
+
+    def test_a_stop_says_who_and_why_and_waits_until_all_is_gone(self):
+        job = self.run_job(1)
+        self.call("stop", {"id": job}, "Ben Ortiz", "wrong branch")
+        self.assertEqual(self.unit(job).terms, 1)
+        self.finish(job, 143, "SIGTERM", gone=False)
+        self.pass_time(29)
+        self.assertEqual((self.states(job), self.unit(job).kills), (["running"], 0))
+        self.pass_time(3)
+        self.assertEqual(self.states(job), ["running"])
+        self.assertGreater(self.unit(job).kills, 0)  # a container that ignores TERM
+        self.unit(job).alive = False
+        self.pass_time(1)
+        record = self.job(job)
+        self.assertEqual((record["state"], record["reason"], record["exit_code"]),
+                         ("stopped", "stopped by Ben Ortiz: wrong branch", 143))
+        self.assertEqual(record["ended_at"], NOON)  # the end of the main process
+        self.assertEqual(record["actions"], [{"at": NOON, "what": "stop", "person": "Ben Ortiz", "reason": "wrong branch"}])
+
+    def test_after_a_stop_systemd_can_forget_the_exit_code(self):
+        job = self.run_job()
+        self.call("stop", {"id": job})
+        self.unit(job).alive = False
+        self.pass_time(1)
+        self.assertEqual((self.states(job), self.job(job)["exit_code"]), (["stopped"], None))
+
+    def test_a_job_in_the_line_stops_at_once(self):
+        self.run_job(48)
+        job = self.run_job(1)
+        self.call("stop", {"id": job}, "Ben Ortiz", "not needed")
+        self.assertEqual((self.states(job), self.systemd.starts), (["stopped"], [1]))
+        self.refused(self.call("stop", {"id": job}), "has ended already")
+
+    def test_a_pause_frees_the_threads_and_keeps_the_memory(self):
+        job, threads, memory = self.run_job(48, 30 * GB), self.run_job(40, GB), self.run_job(1, 40 * GB)
+        self.call("pause", {"id": job}, "Ben Ortiz", "timing run first")
+        self.assertEqual(self.states(job, threads, memory), ["paused", "running", "queued"])
+        self.assertTrue(self.unit(job).frozen)
+        self.call("resume", {"id": job})
+        self.assertEqual((self.states(job), self.unit(job).frozen, self.job(job)["reason"]), (["running"], False, None))
+
+    def test_the_end_of_the_main_process_ends_its_containers(self):
+        job = self.run_job(1)
+        self.unit(job).main_gone = True  # systemd did not see it yet
+        self.pass_time(1)
+        self.assertEqual((self.states(job), self.unit(job).terms), (["running"], 0))
+        self.finish(job, gone=False)
+        self.pass_time(1)
+        self.assertEqual((self.states(job), self.unit(job).terms), (["running"], 1))
+        self.unit(job).alive = False
+        self.systemd.docker = {job}  # Docker needs a moment to see it
+        self.pass_time(2)
+        self.assertEqual(self.states(job), ["running"])
+        self.systemd.docker = set()
+        self.pass_time(1)
+        self.assertEqual(self.states(job), ["finished"])
+
+    def test_a_stop_waits_for_a_container_that_docker_still_makes(self):
+        """Docker shows it only when it is ready, seconds after the job is gone."""
+        stopped, ended = self.run_job(), self.run_job()
+        self.pass_time(20)
+        self.systemd.docker_calls = {1: self.clock.at, 2: self.clock.at}
+        self.call("stop", {"id": stopped})
+        self.finish(stopped, 143, "SIGTERM")
+        self.finish(ended)
+        self.pass_time(9)
+        self.assertEqual(self.states(stopped, ended), ["running", "finished"])
+        self.pass_time(1)
+        self.assertEqual(self.states(stopped), ["stopped"])
+
+    def test_a_container_that_docker_starts_after_the_end_is_stopped(self):
+        job = self.run_job(1)
+        self.finish(job)
+        self.pass_time(2)
+        self.unit(job).alive = True
+        self.pass_time(1)
+        self.assertGreater(self.unit(job).kills, 0)
+
+    def test_the_end_of_somebody_elses_job_needs_a_reason(self):
+        job, end = self.run_job(1), {"kind": "declared", "low": NOON + 60, "high": NOON + 60}
+        self.refused(self.call("set_end", {"id": job, "end": end}, "Ben Ortiz", None), "--why TEXT")
+        self.assertTrue(self.call("set_end", {"id": job, "end": end}, "Ada Park", None)["ok"])
+        self.assertEqual((self.job(job)["end"]["high"], self.job(job)["actions"][0]["what"]), (NOON + 60, "end"))
+
+
+class Filing(Machine):
+    def test_what_is_missing_comes_back_with_the_flag_to_add(self):
+        end = {"kind": "declared", "low": NOON + 60, "high": NOON + 60}
+        ask = {"title": "x", "command": ["true"], "cwd": "/w", "env": {}}
+        for args, words in [({"title": " "}, ["-m"]), ({"command": []}, ["--"]), ({"personal": True}, ["--personal", "--ends"]),
+                            ({"needs": {"exclusive": True}}, ["--exclusive", "--ends"]), ({"now": True}, ["--why"]),
+                            ({"end": {"kind": "indefinite"}}, ["--why"]), ({"end": {**end, "high": NOON}}, ["over"]),
+                            ({"needs": {"exclusive": True, "spare": True}, "end": end}, ["--spare"]),
+                            ({"after": ["hil-77"]}, ["no job hil-77"]), ({"needs": {"threads": 0}}, ["-c"])]:
+            with self.subTest(args):
+                self.refused(self.call("submit", {**ask, **args}, why=None), *words)
+        self.login = None
+        self.refused(self.call("submit", ask, person=None), "--for NAME")
+        self.assertEqual(self.run_job(person="Cam Reyes"), "hil-1")  # a refusal uses no number
+
+    def test_the_record_has_what_the_team_sees(self):
+        command = ("bash", "run.sh", "--token", "abc", "8")
+        job = self.job(self.run_job(6, 5 * GB, "Gate  laps,\n #577", command, agent="tire", tool="Codex", refs=["#589", "#577"],
+                                    cwd=str(self.root / "home/agents"), personal=True))
+        contract.check_job(job)
+        self.assertEqual((job["title"], job["person"], job["agent"], job["refs"], job["folder"], job["out"]),
+                         ("Gate laps, #577", "Ada Park", "tire", ["#577", "#589"], "~/agents", "~/lhr-jobs/1"))
+        self.assertEqual((job["command"], job["login"], job["filed_at"]), ("bash run.sh --token *** 8", self.login, NOON))
+
+    def test_secrets_and_variables_are_in_no_file_but_the_one_for_the_start(self):
+        self.run_job(48)
+        self.run_job(1, command=("x", "--token", "hunter2"), env={"API": "hunter3"})
+        self.assertEqual(self.systemd.files[2]["env"], {"API": "hunter3"})
+        self.queue._store._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        texts = [file.read_bytes() for file in self.root.rglob("*") if file.is_file()]
+        self.assertGreater(len(texts), 1)
+        self.assertFalse([text for text in texts if b"hunter" in text])
+
+    def test_a_very_long_word_in_a_command_does_not_hold_the_queue(self):
+        start = time.process_time()
+        job = self.job(self.run_job(command=("x", "a" * 200000, "--token", "b" * 200000, "/p" * 99999)))
+        self.assertLess(time.process_time() - start, 2)
+        self.assertTrue(job["command"].startswith("x aaa"))
+        self.assertNotIn("bbb", job["command"])
+
+    def test_without_numbers_a_job_gets_those_of_the_last_one_like_it(self):
+        ask = {"title": "x", "command": ["bash", "run.sh", "1"], "cwd": "/w", "env": {}, "needs": {}}
+        first = self.call("submit", ask)["result"]
+        self.assertEqual((first["needs"]["threads"], first["needs"]["memory"]), (12, 15 * GB))  # a quarter of the machine
+        like = self.run_job(7, command=("bash", "run.sh", "2"))
+        self.unit(like).memory_peak = 3 * GB
+        self.finish(like)
+        self.pass_time(1)
+        again = self.call("submit", ask)["result"]
+        self.assertEqual((again["needs"]["threads"], again["needs"]["memory"]), (7, 3 * GB))
+
+
+class Caps(Machine):
+    config = {"name": "telem-server", "takes_jobs": True, "caps": {
+        "max_threads": 12, "max_memory": 16 * GB, "allow_exclusive": False, "low_priority": True, "ask": "--production"}}
+
+    def test_the_machine_is_as_small_as_its_caps_and_asks_for_the_flag(self):
+        self.refused(self.call("submit", {"title": "x", "command": ["true"], "cwd": "/w"}), "--production", "12 threads")
+        first, second = self.run_job(8, production=True), self.run_job(5, production=True)
+        self.assertEqual(self.states(first, second), ["running", "queued"])
+        self.assertEqual(list(self.queue.active()), ["lhrspare-j1.slice"])  # low priority
+        end = {"kind": "declared", "low": NOON + 60, "high": NOON + 60}
+        self.refused(self.call("submit", {"title": "x", "command": ["true"], "cwd": "/w", "production": True,
+                                          "needs": {"exclusive": True}, "end": end}), "no exclusive jobs")
+
+    def test_a_machine_without_a_queue_takes_nothing(self):
+        self.start_agentd(takes_jobs=False)
+        self.refused(self.call("submit", {"title": "x", "command": ["true"], "cwd": "/w"}), "takes no jobs")
+
+
+class WithServer(Machine):
+    def mark(self, state, person, at, **more):
+        return marks.new("hil", state, person=person, reason="claimed in Slack", from_at=at, **more)
+
+    def server_marks(self, mark):
+        self.server_says(machines=[{"name": "hil", "mark": mark}, {"name": "red-mesa", "mark": marks.new("red-mesa")}])
+        self.pass_time(1)
+
+
+class Marks(WithServer):
+    def test_what_each_state_lets_start(self):
+        for state, ada, ben in [("reserved", "running", "queued"), ("paused", "queued", "queued"),
+                                ("closed", "queued", "queued"), ("exclusive", "queued", "queued")]:
+            with self.subTest(state):
+                self.assertTrue(self.call("mark", {"state": state}, "Ada Park", "capture")["ok"])
+                jobs = self.run_job(person="Ada Park"), self.run_job(person="Ben Ortiz")
+                self.assertEqual(self.states(*jobs), [ada, ben])
+                self.call("mark", {"state": "open"}, "Ada Park", "done")
+                self.assertEqual(self.states(*jobs), ["running", "running"])
+
+    def test_running_jobs_go_on_when_the_queue_is_paused(self):
+        job = self.run_job()
+        self.call("mark", {"state": "paused"})
+        self.pass_time(400)
+        self.assertEqual((self.states(job), self.unit(job).frozen), (["running"], False))
+
+    def test_a_mark_needs_a_name_a_reason_and_a_machine_that_exists(self):
+        self.refused(self.call("mark", {"state": "closed"}, person=None), "--for NAME")
+        self.refused(self.call("mark", {"state": "closed"}, why=None), "--why TEXT")
+        self.refused(self.call("mark", {"state": "closed", "machine": "hli"}), "There is no machine hli", "hil")
+
+    def test_a_mark_ends_at_its_exact_end_only(self):
+        for kind, state in [("declared", "open"), ("approximate", "closed"), ("indefinite", "closed")]:
+            with self.subTest(kind):
+                until = self.clock.at + 60
+                self.call("mark", {"state": "closed", "until_at": until, "until_kind": kind})
+                self.pass_time(59)
+                self.assertEqual(self.queue.mark()["state"], "closed")
+                self.pass_time(1)
+                self.assertEqual(self.queue.mark()["state"], state)
+
+    def test_the_newest_mark_wins_wherever_it_comes_from(self):
+        self.server_marks(self.mark("closed", "Ben Ortiz", NOON - 50))
+        self.assertEqual(self.queue.mark()["state"], "closed")
+        self.call("mark", {"state": "open"}, "Ada Park", "it works again")
+        self.server_marks(self.mark("closed", "Ben Ortiz", NOON - 40))  # the server does not know ours yet
+        self.assertEqual(self.queue.mark()["state"], "open")
+        self.server_marks(self.mark("closed", "Ben Ortiz", self.clock.at + 1))
+        self.assertEqual(self.queue.mark()["state"], "closed")
+        self.start_agentd()
+        self.assertEqual(self.queue.mark()["state"], "closed")
+
+    def test_our_own_exclusive_job_does_not_come_back_from_the_server(self):
+        job = self.run_job(exclusive=True)
+        ours = self.queue.mark()
+        self.finish(job)
+        self.pass_time(1)
+        self.server_marks({**ours, "from_at": self.clock.at + 5})
+        self.assertEqual(self.queue.mark()["state"], "open")
+
+    def test_a_mark_for_another_machine_goes_out_and_changes_nothing_here(self):
+        self.server_marks(None)
+        self.queue.changed()
+        self.call("mark", {"state": "closed", "machine": "red-mesa"}, "Ada Park", "game server")
+        self.assertEqual([(kind, mark["machine"], mark["state"]) for kind, mark in self.queue.changed()],
+                         [("mark", "red-mesa", "closed")])
+        self.assertEqual(self.queue.mark()["state"], "open")
+
+
+class GiveWay(WithServer):
+    config = {"name": "hil", "takes_jobs": True, "yields": True}
+
+    def pass_time(self, seconds, step=1):
+        """The program on the screens says all the time that the computer is free."""
+        for _ in range(0, seconds, step):
+            self.queue.handle({"op": "host", "args": {"state": "free"}}, Peer(1, 0, 0))
+            super().pass_time(min(seconds, step))
+
+    def start_agentd(self, **config):
+        super().start_agentd(**config)
+        self.queue.handle({"op": "host", "args": {"state": "free"}}, Peer(1, 0, 0))
+
+    def test_a_claim_freezes_at_once_and_stops_after_five_minutes(self):
+        ours, theirs = self.run_job(person="Ada Park"), self.run_job(person="Dee Ito")
+        self.server_marks(self.mark("reserved", "Dee Ito", NOON + 1))
+        self.assertEqual((self.states(ours, theirs), self.unit(ours).frozen), (["paused", "running"], True))
+        self.pass_time(299)
+        self.assertEqual(self.unit(ours).terms, 0)
+        self.pass_time(2)
+        self.assertEqual((self.unit(ours).terms, self.unit(ours).frozen), (1, False))
+        self.finish(ours, 143, "SIGTERM")
+        self.pass_time(1)
+        self.assertEqual((self.job(ours)["state"], self.job(ours)["reason"]), ("stopped", "gave way to Dee Ito"))
+        self.assertEqual(self.states(theirs), ["running"])
+
+    def test_the_jobs_go_on_when_the_claim_ends_before_that(self):
+        job = self.run_job(person="Ada Park")
+        self.server_marks(self.mark("reserved", "Dee Ito", NOON + 1))
+        self.pass_time(200)
+        self.server_marks(self.mark("open", None, self.clock.at))
+        self.assertEqual((self.states(job), self.unit(job).frozen), (["running"], False))
+        self.server_marks(self.mark("reserved", "Dee Ito", self.clock.at))
+        self.pass_time(200)  # the five minutes start again
+        self.assertEqual(self.unit(job).terms, 0)
+
+    def test_a_claim_of_two_people_is_for_both(self):
+        job = self.run_job(person="Ben Ortiz")
+        self.server_marks(self.mark("reserved", "Dee Ito and Ben Ortiz", NOON + 1))
+        self.assertEqual(self.states(job), ["running"])
+
+    def test_an_exclusive_job_gives_way_too(self):
+        job = self.run_job(exclusive=True)
+        self.server_marks(self.mark("reserved", "Dee Ito", NOON + 1))
+        self.assertEqual((self.states(job), self.queue.mark()["person"]), (["paused"], "Dee Ito"))
+
+    def test_a_machine_that_does_not_yield_lets_them_run(self):
+        self.start_agentd(yields=False)
+        job = self.run_job()
+        self.server_marks(self.mark("reserved", "Dee Ito", NOON + 1))
+        self.pass_time(400)
+        self.assertEqual(self.states(job), ["running"])
+
+
+class Ends(Machine):
+    def test_how_a_job_ended(self):
+        for end, lines, state, reason in [
+            ({}, "", "finished", None), ({"code": 3}, "", "failed", "exit 3"),
+            ({"code": 139, "signal": "SIGSEGV"}, "", "failed", "killed by SIGSEGV"),
+            ({}, "=== step build exit 0\n=== step scoring exit 125\nALLDONE\n", "failed", "step scoring exited 125"),
+            ({}, "=== [1/2] a exit 1\n=== [2/2] b exit 0\n", "finished", None)]:
+            with self.subTest(reason or lines):
+                job = self.run_job()
+                self.print(job, lines)
+                self.finish(job, **end)
+                self.pass_time(1)
+                record = contract.check_job(self.job(job))
+                self.assertEqual((record["state"], record["reason"], record["exit_code"]), (state, reason, end.get("code", 0)))
+
+    def test_a_job_without_memory_failed_whatever_its_script_says(self):
+        job = self.run_job()
+        self.unit(job).out_of_memory = 2
+        self.finish(job)
+        self.pass_time(1)
+        self.assertEqual(self.job(job)["state"], "failed")
+        self.assertIn("memory ran out", self.job(job)["reason"])
+
+    def test_a_job_that_is_gone_without_an_exit_code_is_lost(self):
+        job = self.run_job()
+        self.unit(job).alive = False
+        self.pass_time(1)
+        self.assertEqual(self.states(job), ["lost"])
+
+    def test_a_job_past_its_end_goes_on_with_a_note(self):
+        job = self.run_job(personal=True)
+        for _ in range(35):
+            self.unit(job).cpu += 100
+            self.pass_time(100, 100)
+        self.pass_time(99, 99)
+        self.assertEqual(self.job(job)["notes"], [])
+        self.pass_time(1)
+        self.assertEqual((self.states(job), self.job(job)["notes"]), (["running"], ["past_end"]))
+        self.call("set_end", {"id": job, "end": {"kind": "declared", "low": NOON + 9999, "high": NOON + 9999}}, "Ada Park", None)
+        self.assertEqual(self.job(job)["notes"], [])
+
+    def test_it_stops_at_its_end_only_when_its_person_asked_for_that(self):
+        job = self.run_job(personal=True, stop_at_end=True)
+        self.pass_time(3600, 60)
+        self.assertEqual(self.unit(job).terms, 1)
+        self.finish(job, 143, "SIGTERM")
+        self.pass_time(1)
+        self.assertEqual(self.states(job), ["stopped"])
+
+    def test_a_job_without_an_end_is_asked_again_each_week(self):
+        job, week = self.run_job(end={"kind": "indefinite"}, why="game server"), 7 * 86400
+        self.assertEqual((self.job(job)["end"]["high"], self.job(job)["end"]["basis"]), (NOON + week, "game server"))
+        self.pass_time(week - 1, week)
+        self.assertEqual(self.job(job)["actions"], [])
+        self.pass_time(1)
+        self.pass_time(week - 1, week)
+        self.assertEqual([action["what"] for action in self.job(job)["actions"]], ["ask"])
+        self.pass_time(1)
+        self.assertEqual([action["what"] for action in self.job(job)["actions"]], ["ask", "ask"])
+        self.assertEqual((self.states(job), "past_end" in self.job(job)["notes"]), (["running"], True))
+
+    def test_a_job_that_does_nothing_for_15_minutes_is_stalled_until_it_does(self):
+        quiet, works, prints = self.run_job(), self.run_job(), self.run_job()
+        for minute in range(15):
+            self.assertEqual([self.job(job)["notes"] for job in (quiet, works, prints)], [[], [], []], minute)
+            self.print(prints, "still here\n")
+            for _ in range(6):
+                self.unit(quiet).cpu += 0.4  # 4% of one thread
+                self.unit(works).cpu += 0.6
+                self.pass_time(10)
+        self.assertEqual([self.job(job)["notes"] for job in (quiet, works, prints)], [["stalled"], [], []])
+        self.print(quiet, "line\n")
+        self.pass_time(20)
+        self.assertEqual(self.job(quiet)["notes"], [])
+
+
+class Measured(Machine):
+    def test_what_others_did_beside_it(self):
+        job, other = self.run_job(), self.run_job()
+        self.unfiled = 1.0
+        for seconds, threads in [(100, 2), (100, 6)]:
+            for _ in range(seconds // 10):
+                self.unit(job).cpu += 50
+                self.unit(other).cpu += threads * 10
+                self.pass_time(10)
+        beside = self.job(job)["other_load"]
+        self.assertEqual((beside["max"], beside["jobs"]), (7.0, [other]))
+        self.assertAlmostEqual(beside["mean"], 5.0, delta=0.2)
+        self.assertEqual(self.job(job)["used"]["cpu_seconds"], 1000)
+
+    def test_an_estimate_from_earlier_jobs_and_then_from_the_count(self):
+        earlier = self.run_job(command=("bash", "gate.sh", "1"))
+        self.print(earlier, "=== parallel 2\n" + "".join(f"=== [{n}/10] lap{n}\n" for n in range(1, 11)))
+        for _ in range(20):
+            self.unit(earlier).cpu += 100
+            self.pass_time(50, 50)
+        self.finish(earlier)
+        self.pass_time(1)
+        job = self.run_job(command=("bash", "gate.sh", "2"))
+        self.assertEqual(self.job(job)["end"]["kind"], "unknown")  # one run without a count says too little
+        start = self.clock.at
+        self.print(job, "=== parallel 2\n=== [1/20] a\n")
+        self.pass_time(1)
+        end = self.job(job)["end"]  # 100 s for each of 20 laps
+        self.assertEqual((end["kind"], end["basis"]), ("estimate", "hil-1"))
+        self.assertAlmostEqual(end["low"] - start, 1200, delta=3)
+        self.assertAlmostEqual(end["high"] - start, 2800, delta=3)
+        self.print(job, "".join(f"=== [{n}/20] lap{n} exit 0\n" for n in range(1, 16)))
+        self.clock.at = start + 1599
+        self.pass_time(1)
+        end = self.job(job)["end"]  # 1600 x (20 + 1) / (15 + 1) = 2100 s, and 15% around it
+        self.assertEqual(end["basis"], "15 of 20 runs")
+        self.assertAlmostEqual(end["low"] - start, 1785, delta=3)
+        self.assertAlmostEqual(end["high"] - start, 2415, delta=3)
+
+    def test_an_estimate_never_starts_in_the_past(self):
+        job = self.run_job()
+        self.print(job, "".join(f"=== [{n}/10] lap{n} exit 0\n" for n in range(1, 8)))
+        self.pass_time(1)
+        self.pass_time(999, 999)  # 1000 x (10 + 1/2) / (7 + 1/2) = 1400 s, and 40% around it: 840 to 1960 s
+        self.assertEqual(self.job(job)["end"]["low"], self.clock.at)
+        self.assertAlmostEqual(self.job(job)["end"]["high"], NOON + 1960, delta=3)
+
+    def test_a_quiet_job_goes_out_only_each_30_seconds(self):
+        self.run_job()
+        self.pass_time(30)
+        self.queue.changed()
+        self.pass_time(29)
+        self.assertEqual(self.queue.changed(), [])
+        self.pass_time(1)
+        self.assertEqual(len(self.queue.changed()), 1)
+
+    def test_a_short_exclusive_job_hears_of_load_that_was_there_before(self):
+        self.unfiled = 44.0
+        self.assertEqual(self.job(self.run_job(exclusive=True))["notes"], ["disturbed"])
+
+    def test_each_change_goes_out_with_a_higher_number(self):
+        job = self.run_job()
+        first = [(kind, record["id"], record["state"]) for kind, record in self.queue.changed()]
+        self.assertEqual(first, [("job", job, "running")])
+        before = self.job(job)["rev"]
+        self.assertEqual(self.queue.changed(), [])
+        self.call("pause", {"id": job})
+        self.assertEqual([record["state"] for _, record in self.queue.changed()], ["paused"])
+        self.assertGreater(self.job(job)["rev"], before)
+
+
+class Ci(Machine):
+    def test_ci_waits_for_an_exclusive_job_and_for_one_that_is_next(self):
+        self.assertTrue(self.queue.ci_start({"run": 1}))
+        alone = self.run_job(exclusive=True)
+        self.assertEqual(self.job(alone)["reason"], "needs hil alone, after a CI job")
+        self.assertFalse(self.queue.ci_start({"run": 2}))
+        self.queue.ci_end()
+        self.assertEqual(self.states(alone), ["running"])
+        self.assertFalse(self.queue.ci_start({"run": 2}))
+        self.finish(alone)
+        self.pass_time(1)
+        self.assertTrue(self.queue.ci_start({"run": 2}))
+
+    def test_a_ci_job_that_never_says_its_end_holds_nobody_for_ever(self):
+        self.queue.ci_start({"run": 1})
+        alone = self.run_job(exclusive=True)
+        self.pass_time(3599, 60)
+        self.assertEqual(self.states(alone), ["queued"])
+        self.pass_time(1)
+        self.assertEqual(self.states(alone), ["running"])
+
+
+class Adopt(Machine):
+    def process(self, cgroup, uid=None):
+        return {"uid": self.peer.uid if uid is None else uid, "command": ["python", "sweep.py"], "folder": "/work",
+                "started_at": NOON - 500, "cgroup": cgroup}
+
+    def test_the_processes_of_a_login_move_into_the_job(self):
+        self.systemd.processes[7660] = self.process("/cg/user.slice/user-1000.slice/session-5.scope")
+        job = self.call("adopt", {"pid": 7660, "title": "Sweep"}, "Ada Park", None)["result"]
+        self.assertEqual((self.systemd.held, job["notes"], job["started_at"], job["command"]),
+                         ([7660, 7661], ["adopted"], NOON - 500, "python sweep.py"))
+        scope = self.systemd.units["/cg/lhr-j1.slice/scope"]
+        scope.alive = False
+        self.pass_time(1)
+        self.assertEqual((self.states("hil-1"), self.job("hil-1")["exit_code"]), (["finished"], None))
+        self.assertIn("nobody knows its exit code", self.job("hil-1")["reason"])
+
+    def test_a_container_stays_where_docker_looks_for_it(self):
+        scope = f"docker-{'ab' * 32}.scope"
+        self.systemd.units[f"/cg/{scope}"] = self.systemd.units[f"/cg/system.slice/{scope}"] = Unit()
+        box = {"id": "ab" * 32, "image": "sim:1", "command": ["run_gate.sh"], "exit_code": 0,
+               "process": self.process(f"/cg/system.slice/{scope}", uid=0)}
+        self.systemd.containers = {"gate": box, "ab" * 32: box}
+        job = self.call("adopt", {"container": "gate", "title": "Gate"}, "Ada Park", None)["result"]
+        self.assertEqual((list(self.queue.active()), job["image"]), ([scope], "sim:1"))
+        self.refused(self.call("adopt", {"pid": 9, "title": "Gate"}), "no process 9")
+        self.systemd.processes[9] = box["process"]
+        self.refused(self.call("adopt", {"pid": 9, "title": "Gate"}), "part of hil-1 already")
+        self.call("stop", {"id": job["id"]})
+        self.assertEqual(self.systemd.units[f"/cg/{scope}"].terms, 1)
+        self.systemd.units[f"/cg/{scope}"].alive = False
+        self.systemd.containers["ab" * 32] = {**box, "exit_code": 143}
+        self.pass_time(1)
+        self.assertEqual((self.states("hil-1"), self.job("hil-1")["exit_code"]), (["stopped"], 143))
+
+    def test_the_system_and_the_work_of_other_users_are_no_jobs(self):
+        self.systemd.processes = {1: self.process("/cg/system.slice/docker.service"), 2: self.process("/cg/user.slice/x", uid=77),
+                                  3: self.process("/cg/ci.slice/user@1001.service")}
+        self.refused(self.call("adopt", {"pid": 1, "title": "x"}), "part of the machine")
+        self.refused(self.call("adopt", {"pid": 2, "title": "x"}), "another Linux user")
+        self.refused(self.call("adopt", {"pid": 3, "title": "x"}), "part of the machine")
+
+    def test_a_shell_is_a_job_until_it_ends(self):
+        answer = self.call("shell", {"title": "gdb", "cwd": "/work"}, "Ada Park", None)["result"]
+        self.assertEqual((self.systemd.held, answer["cgroup"]), ([100], "/cg/lhr-j1.slice"))
+        self.assertEqual((answer["env"]["LHR_SLICE"], answer["env"]["LHR_JOB_ID"]), ("lhr-j1.slice", "hil-1"))
+        self.systemd.units["/cg/lhr-j1.slice/scope"].alive = False
+        self.pass_time(1)
+        self.assertEqual((self.states("hil-1"), self.job("hil-1")["reason"]), (["finished"], None))
+        self.call("mark", {"state": "closed"}, "Ben Ortiz", "new disk")
+        self.refused(self.call("shell", {"title": "gdb"}), "cannot wait in line", "new disk")
+
+
+class Crash(Machine):
+    """agentd dies between two lines. The machine goes on, and a new agentd reads what it finds."""
+
+    def test_nothing_changes_for_jobs_that_run_wait_or_are_frozen(self):
+        runs, frozen, waits = self.run_job(20), self.run_job(28), self.run_job(40)
+        self.call("pause", {"id": frozen})
+        self.start_agentd()
+        self.assertEqual(len(self.queue.changed()), 3)  # perhaps the last changes did not reach the outbox
+        self.pass_time(1)
+        self.assertEqual(self.states(runs, frozen, waits), ["running", "paused", "queued"])
+        self.assertEqual(self.systemd.starts, [1, 2])
+        self.finish(runs)
+        self.pass_time(1)
+        self.assertEqual(self.states(waits), ["running"])
+        self.assertEqual(self.run_job(), "hil-4")
+
+    def test_a_crash_before_the_start_reaches_systemd(self):
+        with mock.patch.object(self.systemd, "start", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.run_job()
+        self.start_agentd()
+        self.pass_time(2)
+        self.assertEqual((self.states("hil-1"), self.systemd.starts), (["running"], [1]))
+
+    def test_a_crash_after_systemd_started_it(self):
+        start = self.systemd.start
+
+        def start_and_die(*args):
+            start(*args)
+            raise KeyboardInterrupt
+        for ended in (False, True):
+            with self.subTest(ended=ended):
+                with mock.patch.object(self.systemd, "start", side_effect=start_and_die), self.assertRaises(KeyboardInterrupt):
+                    self.run_job()
+                job = f"hil-{1 + ended}"
+                if ended:
+                    self.finish(job, 4)
+                self.start_agentd()
+                self.pass_time(2)
+                self.assertEqual(self.states(job), ["failed" if ended else "running"])
+        self.assertEqual((self.systemd.starts, self.job("hil-2")["exit_code"]), ([1, 2], 4))
+
+    def test_a_start_from_before_the_crash_that_is_still_on_its_way(self):
+        with mock.patch.object(self.systemd, "start", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.run_job()
+        self.start_agentd()
+        self.systemd.fails = "Unit lhr-j1-main.service was already loaded or has a fragment file."
+        self.pass_time(1)
+        self.assertEqual(self.states("hil-1"), ["starting"])
+        self.systemd.units["/cg/lhr-j1.slice"] = Unit()
+        self.pass_time(1)
+        self.assertEqual(self.states("hil-1"), ["running"])
+
+    def test_a_job_that_ended_meanwhile_keeps_its_exit_code(self):
+        job = self.run_job()
+        self.finish(job, 5)
+        self.clock.at += 900
+        self.start_agentd()
+        self.pass_time(1)
+        self.assertEqual((self.job(job)["exit_code"], self.job(job)["ended_at"]), (5, NOON))
+
+    def test_a_stop_goes_on(self):
+        job = self.run_job()
+        with mock.patch.object(self.systemd, "stop", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.call("stop", {"id": job}, "Ben Ortiz", "wrong branch")
+        self.start_agentd()
+        self.pass_time(1)
+        self.assertEqual(self.unit(job).terms, 1)
+        self.pass_time(31)
+        self.assertGreater(self.unit(job).kills, 0)
+        self.finish(job, 137, "SIGKILL")
+        self.pass_time(1)
+        self.assertEqual((self.job(job)["state"], self.job(job)["reason"]), ("stopped", "stopped by Ben Ortiz: wrong branch"))
+
+    def test_a_crash_between_the_record_of_a_pause_and_the_freeze(self):
+        job = self.run_job()
+        with mock.patch.object(self.systemd, "freeze", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.call("pause", {"id": job})
+        self.start_agentd()
+        self.assertEqual((self.states(job), self.unit(job).frozen), (["paused"], True))
+
+    def test_the_progress_does_not_count_twice(self):
+        job = self.run_job()
+        self.print(job, "=== [1/3] a exit 0\n=== [2/3] b ex")
+        self.pass_time(1)
+        self.start_agentd()
+        self.print(job, "it 1\n")
+        self.pass_time(1)
+        self.assertEqual({k: self.job(job)["units"][k] for k in ("done", "failed", "total")}, {"done": 2, "failed": 1, "total": 3})
+
+    def test_after_a_restart_of_the_machine_all_that_was_active_is_lost(self):
+        runs, waits = self.run_job(48), self.run_job(1)
+        self.systemd.boot_id, self.systemd.units, self.systemd.files = "b2", {}, {}
+        self.start_agentd()
+        self.assertEqual(self.states(runs, waits), ["lost", "lost"])
+        self.assertIn("File it again", self.job(waits)["reason"])
+        self.assertEqual(self.systemd.starts, [1])
+
+    def test_a_job_that_systemd_refuses_says_why(self):
+        self.systemd.fails = "Failed to start transient service unit: no such user"
+        job = self.run_job()
+        self.assertEqual(self.states(job), ["failed"])
+        self.assertIn("no such user", self.job(job)["reason"])
+
+
+class Disk(Machine):
+    def fill(self):
+        """SQLite gives the error of a full disk at the next new page."""
+        pages = self.queue._store._db.execute("PRAGMA page_count").fetchone()[0]
+        self.queue._store._db.execute(f"PRAGMA max_page_count = {pages}")
+
+    def test_a_full_disk_stops_no_job_and_the_person_hears_about_it(self):
+        self.run_job(title="before")
+        self.fill()
+        self.finish("hil-1", 6)
+        answer = self.call("submit", {"title": "x" * 200, "command": ["y"] * 9000, "cwd": "/w"})
+        self.assertEqual(answer["result"]["state"], "running")
+        self.assertIn("full", answer["warning"])
+        self.assertIn("full", self.queue.news()[0])
+        self.finish("hil-2", 3)
+        self.pass_time(1)
+        self.start_agentd()  # the record is only in memory now, and a new agentd finds it there
+        self.assertEqual((self.job("hil-1")["exit_code"], self.job("hil-2")["exit_code"]), (6, 3))
+        self.assertNotIn("warning", self.call("get", {"id": "hil-2"}))
+        self.pass_time(11)
+        self.assertEqual(self.queue._store.get(2)[0]["exit_code"], 3)
+
+    def test_a_broken_database_is_put_aside_and_numbers_go_on(self):
+        job, over = self.run_job(40), self.run_job()
+        self.finish(over)
+        self.pass_time(1)
+        self.queue.close()
+        file = self.root / "var/lib/lhr/jobs.sqlite"
+        file.write_bytes(b"this is not a database" * 500)
+        self.start_agentd()
+        self.assertEqual(self.states(job), ["running"])
+        self.assertIn("broken", self.queue.news()[0])
+        self.assertEqual(self.run_job(), "hil-3")
+        self.assertEqual(next(file.parent.glob("jobs.sqlite.broken-*")).read_bytes()[:10], b"this is no")
+
+
+class Read(Machine):
+    def test_the_log_comes_in_parts_and_never_cuts_a_letter(self):
+        job = self.run_job()
+        self.print(job, "one\n")
+        part = self.call("log", {"id": job, "offset": 0})["result"]
+        self.assertEqual(part, {"text": "one\n", "next": 4, "ended": False})
+        with open(self.root / "home/lhr-jobs/1/log.txt", "ab") as log:
+            log.write("°".encode()[:1])
+        part = self.call("log", {"id": job, "offset": 4})["result"]
+        self.assertEqual((part["text"], part["next"]), ("", 4))
+
+    def test_a_link_in_place_of_the_log_shows_nothing(self):
+        job = self.run_job()
+        secret = self.root / "secret"
+        secret.write_text("root only\n")
+        folder = self.root / "home/lhr-jobs/1"
+        folder.mkdir(parents=True)
+        (folder / "log.txt").symlink_to(secret)
+        self.assertEqual(self.call("log", {"id": job})["result"]["text"], "")
+        self.finish(job)
+        self.pass_time(1)
+        self.assertEqual(self.job(job)["log_tail"], "")
+
+    def test_old_jobs_are_still_there(self):
+        for _ in range(55):
+            self.finish(self.run_job())
+            self.pass_time(1)
+        self.queue.changed()
+        self.print("hil-1", "old\n")
+        self.assertEqual((self.states("hil-1"), self.call("log", {"id": "hil-1"})["result"]["text"]), (["finished"], "old\n"))
+        found = self.call("list", {"states": ["finished"], "limit": 60})["result"]
+        self.assertEqual([found[0]["id"], found[-1]["id"], len(found)], ["hil-55", "hil-1", 55])
+
+    def test_status_has_this_machine_now_and_the_others_from_the_server(self):
+        (self.root / "var/lib/lhr/about.json").write_text(json.dumps({"role": "Simulation", "threads": 48}))
+        other = {"id": "jet-sone-3", "machine": "jet-sone", "state": "running"}
+        self.server_says(machines=[{"name": "hil", "mark": None, "measured": "idle", "online": False}, {"name": "jet-sone"}],
+                         jobs=[other, {"id": "hil-1", "machine": "hil", "state": "queued"}])
+        self.pass_time(1)
+        job = self.run_job(personal=True)
+        status = self.call("status")["result"]
+        here = status["machines"][0]
+        self.assertEqual((status["machine"], here["name"], here["role"], here["online"], here["mark"]["state"]),
+                         ("hil", "hil", "Simulation", True, "open"))
+        self.assertEqual(here["free"], {"low": NOON + 3600 + 1, "high": NOON + 3600 + 1, "text": ""})
+        self.assertEqual([(j["id"], j["state"]) for j in status["jobs"]], [(job, "running"), ("jet-sone-3", "running")])
+
+
+class Untrusted(WithServer):
+    """`push` and the person of a job can write in some folders that agentd reads as root."""
+
+    def test_a_status_of_any_form_breaks_nothing(self):
+        job = self.run_job()
+        file = self.root / "var/lib/lhr/inbox/status.json"
+        file.parent.mkdir()
+        good = self.mark("closed", "Ben Ortiz", NOON + 1)
+        for text in ["", "[]", "7", "{", '{"machines": 5, "jobs": []}', "[" * 100000, '{"machines": [3, null, {"name": 4}], "jobs": [[]]}',
+                     json.dumps({"machines": [{"name": "hil", "mark": {"state": "closed", "from_at": "soon"}}], "jobs": []}),
+                     json.dumps({"machines": [{"name": "hil", "mark": {"state": ["closed"], "from_at": NOON}}], "jobs": []}),
+                     json.dumps({"machines": [{"name": "hil", "mark": {**good, "from_at": 1e300}}], "jobs": []}),
+                     json.dumps({"machines": [{"name": "hil", "mark": {**good, "from_at": NOON + 5000}}], "jobs": []}),
+                     json.dumps({"machines": [{"name": "hil", "mark": good}], "jobs": []}) + " " * (9 * 2**20)]:
+            with self.subTest(text[:80]):
+                file.write_text(text, encoding="utf-8")
+                file.rename(file.with_suffix(".2"))
+                file.with_suffix(".2").rename(file)
+                self.pass_time(1)
+                self.assertEqual((self.queue.mark()["state"], self.states(job)), ("open", ["running"]))
+                self.assertEqual(self.call("status")["result"]["machines"][0]["name"], "hil")
+        self.server_says(machines=[{"name": "hil", "mark": {**good, "person": {"a": 1}, "until_kind": "declared", "extra": 1}}])
+        self.pass_time(1)
+        self.assertEqual(self.queue.mark(), {**good, "person": None})
+
+    def test_a_link_in_place_of_the_status_is_not_followed(self):
+        real = self.root / "elsewhere.json"
+        real.write_text(json.dumps({"machines": [{"name": "hil", "mark": self.mark("closed", "Ben Ortiz", NOON)}], "jobs": []}))
+        (self.root / "var/lib/lhr/inbox").mkdir()
+        (self.root / "var/lib/lhr/inbox/status.json").symlink_to(real)
+        self.pass_time(1)
+        self.assertEqual(self.queue.mark()["state"], "open")
+
+    def test_a_person_here_wins_against_a_mark_with_a_wrong_clock(self):
+        self.server_marks(self.mark("closed", "Ben Ortiz", self.clock.at + 50))
+        self.assertEqual(self.queue.mark()["state"], "closed")
+        self.call("mark", {"state": "open"}, "Ada Park", "it works")
+        self.server_marks({**self.mark("closed", "Ben Ortiz", NOON + 50)})  # once more, from an old answer
+        self.assertEqual(self.queue.mark()["state"], "open")
+
+    def test_a_pipe_in_place_of_the_log_holds_nobody(self):
+        job = self.run_job()
+        folder = self.root / "home/lhr-jobs/1"
+        folder.mkdir(parents=True)
+        os.mkfifo(folder / "log.txt")
+        self.pass_time(1)
+        self.assertEqual(self.call("log", {"id": job})["result"]["text"], "")
+
+    def test_a_fault_with_one_job_does_not_hold_the_others(self):
+        bad, good = self.run_job(), self.run_job()
+        self.finish(bad)
+        self.systemd.exits[1] = {"strange": 1}
+        self.finish(good)
+        with self.assertLogs(level="ERROR"):
+            self.pass_time(2)
+        self.assertEqual(self.states(good), ["finished"])
+        self.assertEqual(len([text for text in self.queue.news() if bad in text]), 1)
+
+    def test_strange_signs_in_a_text_reach_neither_systemd_nor_the_database(self):
+        job = self.job(self.run_job(title="a\0b\ud800\x1b[2J", command=("x\udc80",), person="Ada\nPark"))
+        self.assertEqual((job["title"], job["command"], job["person"]), ("a b? [2J", "'x?'", "Ada Park"))
+
+
+if __name__ == "__main__":
+    unittest.main()

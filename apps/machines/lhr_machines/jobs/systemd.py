@@ -1,0 +1,335 @@
+"""The only code that touches systemd, the control groups and the processes of a job.
+
+systemd owns the jobs. agentd can stop, crash or change at any time, and no job notices. systemd
+also keeps the exit code of a job until we have read it.
+
+Never let systemd start something in the control group of a job, for example with ExecStopPost. It
+waits until the new process runs. In a frozen group that is never, and then systemd of the whole
+machine hangs. We saw this on hil.
+"""
+
+import importlib.resources
+import json
+import os
+import pathlib
+import pwd
+import re
+import shutil
+import signal
+import subprocess
+import time
+import urllib.parse
+
+from lhr_machines.jobs import untrusted
+from lhr_machines.jobs.store import write
+from lhr_machines.sample.cgroups import memory
+from lhr_machines.sample.containers import Containers
+from lhr_machines.sample.files import ask, folders, read
+
+KILL_AFTER = 30  # seconds from TERM to KILL
+
+# What differs between a service and a shell over ssh, and matters for a campaign.
+LIKE_A_SHELL = [
+    "IgnoreSIGPIPE=no",  # `yes | head -1` must end
+    "OOMPolicy=continue",  # one process without memory does not end the others
+    "LimitNOFILE=65536:524288",
+    "LimitCORE=0:infinity",  # no core files from kill tests
+    "TasksMax=infinity",
+]
+
+
+class SystemdError(Exception):
+    """systemd said no. The text is its own."""
+
+
+class Systemd:
+    def __init__(self, run, prefix="lhr", cgroups="/sys/fs/cgroup", proc="/proc", docker="/run/docker.sock",
+                 together=False):
+        # `prefix` is the one place for the names of units and slices.
+        self.run, self.prefix, self._together = pathlib.Path(run), prefix, together
+        self._cgroups, self._proc, self._docker = cgroups, proc, docker
+        self._containers = Containers()
+        self.threads = os.cpu_count()
+        self.memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+        self.boot_id = read(f"{proc}/sys/kernel/random/boot_id").strip()
+
+    # Names
+
+    def _first(self, spare):
+        """The first part of the names of slices.
+
+        A spare job has its own slice at the top, because a weight counts only between neighbors. In an
+        environment that has only our jobs, all are `together`, so that one limit holds for all.
+        """
+        if not spare:
+            return self.prefix
+        if self._together:
+            return f"{self.prefix}-spare"
+        first, dash, rest = self.prefix.partition("-")
+        return f"{first}spare{dash}{rest}"
+
+    def _low_slice(self):
+        """The slice with the low weight."""
+        name = self._first(True)
+        return f"{name if self._together else name.partition('-')[0]}.slice"
+
+    def slice(self, number, spare):
+        return f"{self._first(spare)}-j{number}.slice"
+
+    def cgroup(self, number, spare):
+        return self._path(self.slice(number, spare))
+
+    def _path(self, slice_):
+        """The folder of a slice. systemd puts a-b-c.slice into a-b.slice, and that into a.slice."""
+        parts = slice_.removesuffix(".slice").split("-")
+        return "/".join([self._cgroups, *(f"{'-'.join(parts[:n])}.slice" for n in range(1, len(parts) + 1))])
+
+    def _main(self, number, kind):
+        return f"{self.prefix}-j{number}-main.{kind}"
+
+    # Start
+
+    def prepare(self, caps):
+        """Write the small programs that jobs use, and set the weights and the caps."""
+        source = importlib.resources.files("lhr_machines.jobs")
+        for name, place in (("docker_wrapper.py", "bin/docker"), ("job_start.py", "lib/job-start")):
+            (self.run / place).parent.mkdir(parents=True, exist_ok=True)
+            write(self.run / place, source.joinpath(name).read_text(encoding="utf-8"), 0o755)
+        (self.run / "start").mkdir(exist_ok=True)
+        limits = []
+        if caps.get("max_threads"):
+            limits.append(f"CPUQuota={caps['max_threads'] * 100}%")
+        if caps.get("max_memory"):
+            limits += [f"MemoryMax={caps['max_memory']}", "MemorySwapMax=0"]
+        self._call("systemctl", "set-property", "--runtime", self._low_slice(), "CPUWeight=idle", "IOWeight=1", *limits)
+        if limits:
+            self._call("systemctl", "set-property", "--runtime", f"{self.prefix}.slice", *limits)
+
+    def limit_all(self, memory):
+        """The most memory for all jobs, when they are `together`."""
+        self._call("systemctl", "set-property", "--runtime", f"{self.prefix}.slice", f"MemoryMax={int(memory)}", "MemorySwapMax=0")
+
+    def file(self, number, uid, gid, start):
+        """Keep what a job needs for its start: in memory, and only its person can read it."""
+        set_ = {**start["set"], "LHR_RUN": f"{self.run}/start/{number}"}
+        self.folder(number, uid, gid, json.dumps({**start, "bin": f"{self.run}/bin", "set": set_}))
+
+    def folder(self, number, uid, gid, start=None):
+        """A folder in memory for one job. Only its person can read it."""
+        folder = self.run / "start" / str(number)
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(mode=0o700)
+        if start:
+            with os.fdopen(os.open(folder / "start.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
+                file.write(start)
+                os.fchown(file.fileno(), uid, gid)
+        # The last step. From here on, the person can put a link in place of any name in it.
+        os.chown(folder, uid, gid)
+
+    def log_in_memory(self, number):
+        """Where a job writes its log when the disk is full."""
+        return f"{self.run}/start/{number}/log.txt"
+
+    def can_start(self, number):
+        """False when the job took its start file, so it ran already."""
+        return (self.run / "start" / str(number) / "start.json").exists()
+
+    def start(self, number, uid, gid, spare, title):
+        """Start the main process of a job. It returns when the process runs."""
+        properties = [*LIKE_A_SHELL, "RemainAfterExit=yes", "IOAccounting=yes", f"TimeoutStopSec={KILL_AFTER}"]
+        if spare:
+            properties += ["IOSchedulingClass=idle", "OOMScoreAdjust=500"]
+        self._call("systemd-run", "--quiet", "--no-ask-password", "--service-type=exec",
+                   f"--unit={self._main(number, 'service')}", f"--slice={self.slice(number, spare)}",
+                   f"--uid={uid}", f"--gid={gid}", f"--description={title}",
+                   *(f"--property={p}" for p in properties),
+                   str(self.run / "lib/job-start"), str(self.run / "start" / str(number)))
+        self._low_disk(spare)
+
+    def hold(self, number, spare, pids, title):
+        """Move running processes into a job. Returns the control group that they are in now."""
+        scope = self._main(number, "scope")
+        self._call("busctl", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+                   "org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))", scope, "fail",
+                   "6", "Slice", "s", self.slice(number, spare), "PIDs", "au", str(len(pids)), *map(str, pids),
+                   "Description", "s", title, "CollectMode", "s", "inactive-or-failed", "IOAccounting", "b", "true",
+                   "TimeoutStopUSec", "t", str(KILL_AFTER * 10**6), "0")
+        self._low_disk(spare)
+        cgroup = f"{self.cgroup(number, spare)}/{scope}"
+        # systemd answers before it moves them.
+        for _ in range(100):
+            if self.alive(cgroup):
+                return cgroup
+            time.sleep(0.05)
+        raise SystemdError("the processes did not move in 5 s")
+
+    def _low_disk(self, spare):
+        # The disks of hil ignore the weight, and obey this. Older kernels do not have it.
+        file = f"{self._path(self._low_slice())}/io.prio.class"
+        if spare and os.path.exists(file):
+            pathlib.Path(file).write_text("idle")
+
+    def _call(self, *command):
+        done = subprocess.run(command, check=False, text=True, stdin=subprocess.DEVNULL, capture_output=True)
+        if done.returncode:
+            raise SystemdError(done.stderr.strip() or f"{command[0]} exit {done.returncode}")
+        return done.stdout
+
+    # While it runs
+
+    def alive(self, cgroup):
+        """True while a process is in it, also in a container."""
+        return "populated 1" in (read(f"{cgroup}/cgroup.events") or "")
+
+    def usage(self, cgroup):
+        """What a control group used until now, or None when it is gone."""
+        parts = [read(f"{cgroup}/{name}") for name in ("cpu.stat", "memory.events", "io.stat")]
+        # A kernel before 5.19, for example in WSL, has no memory.peak.
+        peak = read(f"{cgroup}/memory.peak") or read(f"{cgroup}/memory.current")
+        return _usage("\n".join([*(part or "" for part in parts), f"memory_peak {peak}"])) if parts[0] and peak else None
+
+    def now(self, cgroup):
+        """(thread-seconds until now, bytes now without the file cache)"""
+        found = re.search(r"^usage_usec (\d+)", read(f"{cgroup}/cpu.stat") or "usage_usec 0", re.MULTILINE)
+        return int(found[1]) / 1e6, memory(cgroup)
+
+    def memory_of_all(self):
+        """Bytes that all jobs use, when they are `together`."""
+        return memory(self._path(f"{self.prefix}.slice"))
+
+    def image(self, cgroup):
+        """The image of the first container in it, or None."""
+        found = next((name for name in folders(cgroup) if name.startswith("docker-")), None)
+        return self._containers.get(found[7:19])["image"] if found else None
+
+    def commit(self, number, uid):
+        text = untrusted.read(f"{self.run}/start/{number}/commit", uid, 0, 99).decode(errors="replace")
+        return text if re.fullmatch(r"[0-9a-f]{8,40}", text) else None
+
+    # The end
+
+    def main_is_gone(self, number, uid):
+        """True when the main process ended. Its children and containers can still run."""
+        pid = untrusted.read(f"{self.run}/start/{number}/pid", uid, 0, 99).decode(errors="replace")
+        # The number can belong to another process by now, and that one is not in our slice.
+        return pid.isdecimal() and f"-j{number}.slice/" not in (read(f"{self._proc}/{pid}/cgroup") or "")
+
+    def docker_called_at(self, number):
+        """When the job asked for its last container, or 0."""
+        try:
+            return os.lstat(f"{self.run}/start/{number}/docker").st_mtime
+        except FileNotFoundError:
+            return 0
+
+    def docker_has(self, job_id):
+        """True while Docker is not done with the containers of a job that is gone. Their names are busy so long."""
+        query = urllib.parse.quote(json.dumps({
+            "label": [f"lhr.job={job_id}"], "status": ["running", "paused", "removing", "created"]}))
+        try:
+            found = ask(self._docker, "docker", f"/containers/json?all=1&filters={query}")
+            busy = [one for one in found if one["State"] != "created"]
+            for one in found:
+                # The job ended between the create and the start of `docker run --rm`. Nobody else removes this one.
+                if one not in busy and ask(self._docker, "docker", f"/containers/{one['Id']}/json")["HostConfig"]["AutoRemove"]:
+                    self._call("docker", "rm", one["Id"])
+                    busy.append(one)
+        except OSError:
+            return False
+        return bool(busy)
+
+    def ended(self, number):
+        """How the main process ended, or None while it runs or when systemd does not know it."""
+        text = self._call("systemctl", "show", "--timestamp=unix", self._main(number, "service"),
+                          "--property=ExecMainCode,ExecMainStatus,ExecMainExitTimestamp")
+        found = dict(line.split("=", 1) for line in text.splitlines())
+        if not found["ExecMainExitTimestamp"]:
+            return None
+        at, status = float(found["ExecMainExitTimestamp"].lstrip("@")), int(found["ExecMainStatus"])
+        if int(found["ExecMainCode"]) == os.CLD_EXITED:
+            return {"at": at, "exit_code": status, "signal": None}
+        name = next((known.name for known in signal.Signals if known == status), f"signal {status}")
+        return {"at": at, "exit_code": 128 + status, "signal": name}
+
+    def stop(self, unit):
+        """TERM to all in it. systemd does the rest, and this returns at once."""
+        self._call_if_loaded("--no-block", "stop", unit)
+
+    def _call_if_loaded(self, *words):
+        try:
+            self._call("systemctl", *words)
+        except SystemdError as error:
+            if "not loaded" not in str(error):  # It is gone already.
+                raise
+
+    def kill(self, cgroup):
+        """KILL to all in it, containers too."""
+        self._write(cgroup, "cgroup.kill", "1")
+
+    def freeze(self, cgroup, on):
+        self._write(cgroup, "cgroup.freeze", "1" if on else "0")
+
+    def _write(self, cgroup, name, text):
+        try:
+            with open(f"{cgroup}/{name}", "w", encoding="ascii") as file:
+                file.write(text)
+        except FileNotFoundError:
+            pass  # It ended a moment ago. The next tick sees that.
+
+    def forget(self, number):
+        """After the end: the name of the unit and the folder in memory are free again."""
+        self._call_if_loaded("reset-failed", self._main(number, "service"))
+        shutil.rmtree(self.run / "start" / str(number), ignore_errors=True)
+
+    # People and their processes
+
+    def user(self, uid):
+        """(name, home, shell)"""
+        found = pwd.getpwuid(uid)
+        return found.pw_name, found.pw_dir, found.pw_shell
+
+    def umask(self, pid):
+        found = re.search(r"^Umask:\s*(\d+)", read(f"{self._proc}/{pid}/status") or "", re.MULTILINE)
+        return int(found[1], 8) if found else 0o022
+
+    def process(self, pid):
+        """What a running process is, or None: uid, command, folder, start and control group."""
+        stat, status = read(f"{self._proc}/{pid}/stat"), read(f"{self._proc}/{pid}/status")
+        if stat is None or status is None:
+            return None
+        since_boot = int(stat.rpartition(")")[2].split()[19]) / os.sysconf("SC_CLK_TCK")
+        boot = int(re.search(r"^btime (\d+)", read(f"{self._proc}/stat"), re.MULTILINE)[1])
+        return {"uid": int(re.search(r"^Uid:\s*(\d+)", status, re.MULTILINE)[1]),
+                "command": (read(f"{self._proc}/{pid}/cmdline") or "").rstrip("\0").split("\0"),
+                "folder": os.readlink(f"{self._proc}/{pid}/cwd"), "started_at": boot + since_boot,
+                "cgroup": self._cgroups + read(f"{self._proc}/{pid}/cgroup").strip().partition("::")[2]}
+
+    def tree(self, pid):
+        """A process and all its children."""
+        children = {}
+        for name in folders(self._proc):
+            stat = read(f"{self._proc}/{name}/stat") if name.isdigit() else None
+            if stat:
+                children.setdefault(int(stat.rpartition(")")[2].split()[1]), []).append(int(name))
+        found = [pid]
+        for parent in found:
+            found += children.get(parent, [])
+        return found
+
+    def container(self, name):
+        """`id`, `image`, `command`, `started_at` text, `cgroup` and the exit code of a container, or None."""
+        try:
+            answer = ask(self._docker, "docker", f"/containers/{name}/json")
+        except OSError:
+            return None
+        state = answer["State"]
+        process = self.process(state["Pid"]) if state["Running"] else None
+        return {"id": answer["Id"], "image": answer["Config"]["Image"], "command": [answer["Path"], *answer["Args"]],
+                "running": state["Running"], "exit_code": state["ExitCode"], "process": process}
+
+
+def _usage(text):
+    """cpu.stat, memory.events, io.stat and our line `memory_peak`, one after the other."""
+    counters = dict(re.findall(r"^(\w+) (\d+)$", text, re.MULTILINE))
+    return {"cpu_seconds": int(counters["usage_usec"]) / 1e6, "memory_peak": int(counters["memory_peak"]),
+            "disk_written": sum(map(int, re.findall(r"\bwbytes=(\d+)", text))),
+            "out_of_memory": int(counters.get("oom_kill", 0))}

@@ -131,7 +131,7 @@ class Work(unittest.TestCase):
 
     def test_secrets_and_long_commands(self):
         self.machine.group(LOGIN, pids=[10])
-        self.machine.process(10, ["curl", "--token", "abc123", "x" * 500])
+        self.machine.process(10, ["curl", "--token", "abc123", *["xxx"] * 200])
         command = self.group(self.machine.sampler().work({}), "login:5")["processes"][0]["command"]
         self.assertTrue(command.startswith("curl --token *** xxx"), command)
         self.assertEqual(len(command), 400)

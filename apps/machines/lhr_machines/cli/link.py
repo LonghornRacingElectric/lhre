@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import socket
+import sys
 import time
 
 from lhr_machines.cli.words import Refused
@@ -40,6 +41,8 @@ def ask(op, args=None, person=None, why=None, seconds=ANSWER):
     answer = json.loads(line)
     if not answer["ok"]:
         raise Refused(answer["error"], hint=answer.get("hint"))
+    if answer.get("warning"):  # It worked, but the person must know something.
+        print(answer["warning"], file=sys.stderr)
     return answer["result"]
 
 

@@ -27,6 +27,7 @@ class FakeAgentd:
     def __init__(self, path, folder, login="Ada Park"):
         self.path, self.folder, self.login = str(path), pathlib.Path(folder), login
         self.calls = []  # each request, as it came
+        self.warning = None  # what an answer says beside its result
         self.jobs = {}
         self.status = json.loads((EXAMPLES / "now.json").read_text(encoding="utf-8"))
         self.status["jobs"] = []
@@ -78,7 +79,8 @@ class FakeAgentd:
                 request = json.loads(line)
                 self.calls.append(request)
                 try:
-                    answer = {"ok": True, "result": getattr(self, f"_{request['op']}")(request, **request["args"])}
+                    answer = {"ok": True, "result": getattr(self, f"_{request['op']}")(request, **request["args"]),
+                              "warning": self.warning}
                 except contract.Invalid as error:
                     answer = {"ok": False, "error": str(error), "hint": "lhr jobs shows the jobs."}
                 try:
