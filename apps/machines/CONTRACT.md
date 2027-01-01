@@ -219,6 +219,9 @@ the login from it.
 
 - `LHR_JOB_ID` and `LHR_OUT` are set. The job runs in `lhr-j430.slice` as the
   service `lhr-j430-main.service`, as the Linux user that filed it.
+  A spare job runs in `lhrspare-j430.slice`. `lhrspare.slice` stands beside all
+  other work of the machine, because systemd compares the weight of a slice only
+  with its neighbors.
 - A `docker` wrapper comes first on `PATH`. It adds
   `--cgroup-parent lhr-j430.slice` and the label `lhr.job=hil-430` to `run` and
   `create`. For Compose, it adds an override file with `cgroup_parent`.
