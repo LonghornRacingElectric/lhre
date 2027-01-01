@@ -7,6 +7,7 @@ Many people share one loop. So nothing here may take long because of one job or 
 look at a log, and each start of a job, has a share of a tick.
 """
 
+import contextlib
 import json
 import logging
 import os
@@ -38,6 +39,7 @@ YEAR = 366 * 86400  # No estimate is longer.
 STARTS = 5  # in one tick
 MOST_RUNNING = 50  # jobs of one Linux user. More only on a machine with more threads
 LINES, LINES_OF_ONE = 2000, 500  # of progress in one tick, from all jobs and from one
+UNKNOWN_NUMBERS = 20  # that we skip after a restart of the machine, so that no two jobs have one number
 FAR_BEHIND = 20 * logs.PART  # A job that prints faster than we read: skip what is between
 CATCH_UP = 30  # seconds to read the rest of a log when its job has ended
 IN_DETAIL = 20  # jobs at the head of the line. Those behind them only know who is before them
@@ -61,6 +63,7 @@ class Queue(Calls, Host):
         self._status, self._status_is = {"machines": [], "jobs": []}, None
         self._faults = {}  # number: the last fault with this job
         self._marks_to_send, self._to_send = [], set()
+        self._goodbye = []  # the record `leave`, until it is sent
         self._told_to_stop = set()  # since the start of agentd, so a stop is sent again after a crash
         self._late = {}  # number: (job, until when we look for late containers)
         self._ci = None
@@ -73,6 +76,9 @@ class Queue(Calls, Host):
         self.sample = None  # the last one, for `status`
         kept = load(self._folder / "mark.json") or {}
         self._mark = untrusted.mark(kept.get("mark"), self.name, clock())
+        # Only this file says that the machine leaves, and never a mark that came from the server.
+        self._mark["leaves"] = (kept.get("mark") or {}).get("leaves") is True
+        self._left = kept.get("left") is True  # the server knows it, or will soon
         self._from_server = kept.get("from_server")  # its last mark for this machine, so that it counts once
         self._jobs = {number: Job(number, *kept) for number, kept in self._store.jobs().items()}
         self._host, self._host_cpu, self._limit = self._read_host(), None, None
@@ -80,6 +86,12 @@ class Queue(Calls, Host):
         self._marked_at = max([self._mark["from_at"] or 0, *(job.own["mark_at"] or 0 for job in self._jobs.values())])
         self._go_on()
         self._last = self._store.last_number()
+        if load(self._folder / "last-boot") not in (None, self._systemd.boot_id):
+            # If the power went away, the disk does not have the last seconds. The server can know more jobs than we do.
+            self._last += UNKNOWN_NUMBERS
+            self._store.keep_number(self._last)
+        with contextlib.suppress(OSError):
+            write(self._folder / "last-boot", json.dumps(self._systemd.boot_id))
 
     def _go_on(self):
         """After a start of agentd: bring back what a crash can have left half done."""
@@ -103,11 +115,12 @@ class Queue(Calls, Host):
 
     def changed(self):
         """(kind, record) pairs to send since the last call."""
-        if not self._to_send and not self._marks_to_send:
+        if not self._to_send and not self._marks_to_send and not self._goodbye:
             return []
         found = [("job", self._jobs[number].record) for number in sorted(self._to_send)]
         found += [("mark", mark) for mark in self._marks_to_send]
-        self._to_send, self._marks_to_send = set(), []
+        found += [("leave", leave) for leave in self._goodbye]  # After it, the server takes nothing any more.
+        self._to_send, self._marks_to_send, self._goodbye = set(), [], []
         ended = sorted(number for number, job in self._jobs.items() if job["state"] in ENDED)
         for number in ended[:-KEEP]:
             del self._jobs[number]
@@ -136,6 +149,7 @@ class Queue(Calls, Host):
         if marks.is_over(self._mark, now):
             self._set_mark(marks.new(self.name, from_at=self._newest_mark()), send=True)
         self._obey_host()
+        self._empty_line()
         self._hold_jobs()
         self._schedule()
         if ticks - self._measured_at >= MEASURE:
@@ -233,6 +247,13 @@ class Queue(Calls, Host):
                 job.own["in_line"] = in_line
                 self._save(job)
         self._expect(waiting)
+
+    def _empty_line(self):
+        """Nothing starts any more on a machine that leaves, so nobody waits for it."""
+        if self._mark["leaves"]:
+            for job in [job for job in self._jobs.values() if job["state"] == QUEUED]:
+                self._act(job, "stop", self._mark["person"], self._mark["reason"])
+                self._end(job, STOPPED, f"{self.name} leaves: {self._mark['reason']}")
 
     def _runs_many(self, uid, running):
         """True if this Linux user has so many jobs with processes that no other one may start, also with --now."""
@@ -680,7 +701,7 @@ class Queue(Calls, Host):
         self._mark = mark
         self._marked_at = max(self._marked_at, mark["from_at"] or 0)
         try:
-            write(self._folder / "mark.json", json.dumps({"mark": mark, "from_server": self._from_server}))
+            write(self._folder / "mark.json", json.dumps({"mark": mark, "from_server": self._from_server, "left": self._left}))
         except OSError as error:
             self._store.news.append(f"The mark of {self.name} is not on the disk, and a restart forgets it: {error}")
         if send:
@@ -707,7 +728,7 @@ class Queue(Calls, Host):
         self._status = found
         mark = next((m["mark"] for m in self._status["machines"] if m["name"] == self.name), None)
         # A mark with a job comes from here, so we know more about it than the server.
-        if not mark or mark["job"] or mark == self._from_server:
+        if not mark or mark["job"] or mark == self._from_server or self._left:
             return
         self._from_server = mark
         late = (mark["from_at"] or 0) - now

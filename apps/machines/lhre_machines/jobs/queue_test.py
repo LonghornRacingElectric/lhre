@@ -1158,6 +1158,19 @@ class Crash(Machine):
         self.restart("b3")
         self.assertEqual((self.states(waits), self.systemd.starts), (["lost"], [1, 2]))
 
+    def test_no_number_comes_again_after_the_power_went_away(self):
+        """The last seconds are not on the disk then. But the server has those jobs."""
+        self.assertEqual(self.run_job(), "hil-1")
+        self.start_agentd()
+        self.assertEqual(self.run_job(), "hil-2")
+        self.restart("b2")
+        self.assertEqual(self.run_job(), "hil-23")
+        self.start_agentd()
+        self.assertEqual(self.run_job(), "hil-24")
+        self.restart("b3")
+        self.restart("b4")
+        self.assertEqual(self.run_job(), "hil-65")
+
     def test_a_job_that_starts_when_the_power_goes_never_starts_two_times(self):
         """The file is still there, if the machine stops between the start and the end of the file."""
         job = self.run_job()
