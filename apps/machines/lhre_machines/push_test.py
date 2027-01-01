@@ -88,7 +88,7 @@ class Push(unittest.TestCase):
         self.assertEqual(self.left(), [])
         self.assertEqual(json.loads((self.state / "inbox" / "status.json").read_text(encoding="utf-8")), {"at": 5, "machines": []})
         self.assertFalse(self.push())
-        self.assertEqual(len(self.server.got), 1)
+        self.assertEqual([len(call["records"]) for call in self.server.got], [3, 0])  # No record goes two times.
 
     def test_it_asks_for_news_also_without_a_record(self):
         """On the Beam machine, agentd has no samples to send. But `lhre free` there shows all machines."""
