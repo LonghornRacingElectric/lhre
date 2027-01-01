@@ -172,9 +172,14 @@ You can upgrade Grafana alone. The steps below do not restart the broker, the
 database or ingest. `build ingest` loads and can restart all of them.
 
 1. Load the new image: `bazel run --config=local //apps/telemetry:grafana_load`.
-2. Keep the old image, stop Grafana and copy its volume:
+2. Keep the old image, stop Grafana and copy its volume. The block stops if a
+   backup exists, because a second run after step 3 would replace the old data
+   with the upgraded data. Delete the backup of an earlier upgrade with
+   `docker volume rm grafana_storage_backup`, and only before step 3:
 
    ```bash
+   { ! docker volume inspect grafana_storage_backup >/dev/null 2>&1 ||
+     { echo "STOP: grafana_storage_backup exists" >&2; false; }; } &&
    docker tag "$(docker inspect -f '{{.Image}}' grafana)" lhre/telemetry-grafana:rollback &&
    docker stop grafana &&
    docker volume create grafana_storage_backup &&
