@@ -127,7 +127,7 @@ namespace Lhr.Beam
             {
                 { "role", config.Role }, { "os", Hardware.Windows() }, { "cpu", Hardware.Cpu() }, { "threads", load.Threads }, { "memory", load.MemoryTotal },
                 { "gpu", load.Cards.Count == 0 ? null : load.Cards[0].Name }, { "takes_jobs", !config.WatchOnly && config.Link != null }, { "yields", true },
-                { "caps", new Dictionary<string, object>() }, { "version", Version() }
+                { "caps", new Dictionary<string, object>() }, { "version", Version() }, { "booted_at", Hardware.BootedAt(computer.Now) }
             };
         }
 

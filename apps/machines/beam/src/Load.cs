@@ -253,6 +253,14 @@ namespace Lhr.Beam
             return "start-" + (Registry.GetValue(Kernel, "BootId", null) ?? "unknown");
         }
 
+        /// <summary>When Windows started. A computer that sleeps, or shuts down with the fast start, goes on with the old start.</summary>
+        public static double BootedAt(double now)
+        {
+            return Math.Floor(now - GetTickCount64() / 1000.0);
+        }
+
+        [DllImport("kernel32.dll")] static extern ulong GetTickCount64();
+
         public static string Cpu()
         {
             var name = Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", "") as string;

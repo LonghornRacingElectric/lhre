@@ -150,6 +150,15 @@ namespace Lhr.Beam.Test
             return Json.Number(Json.Map(Json.Map(sample, part), "by_owner"), owner).Value;
         }
 
+        public void WindowsSaysWhenItStarted()
+        {
+            double now = Words.Seconds(DateTime.UtcNow), at = Hardware.BootedAt(now);
+            Check.True(at < now && at > now - 400 * 86400.0 && at == Math.Floor(at), "started at " + at);
+            // The time since the start grows with the clock, so the start stays.
+            System.Threading.Thread.Sleep(1100);
+            Check.True(Math.Abs(Hardware.BootedAt(Words.Seconds(DateTime.UtcNow)) - at) <= 1, "the start moved");
+        }
+
         public void ASampleSaysWhoseLoadItIs()
         {
             var sample = Records.Sample("beam-machine", "start-7", 1000, 12.34, load, true, One);
