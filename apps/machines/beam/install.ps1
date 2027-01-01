@@ -49,9 +49,12 @@ Register-ScheduledTask $task -Xml @"
 "@ | Out-Null
 Start-ScheduledTask $task
 
-# The limit of Linux, only when jobs run here.
+# For jobs: the command `lhre` for people who come over ssh, and the limit of Linux.
 $settings = Get-Content "$folder\beam.conf"
-if ($settings -match '^\s*watch_only\s*=\s*false\s*$' -and $settings -match '^\s*link\s*=\s*\S') {
+$bridge = "$env:LOCALAPPDATA\Microsoft\WindowsApps\lhre.cmd"  # Windows has this folder in the PATH of each account.
+Remove-Item $bridge -ErrorAction SilentlyContinue
+if ($settings -match '^\s*watch_only\s*=\s*false\s*$' -and "$settings" -match '\blink\s*=\s*wsl\.exe\s+-d\s+([\w.-]+)') {
+    [System.IO.File]::WriteAllText($bridge, "@echo off`r`nwsl.exe -d $($Matches[1]) -u ubuntu --cd ~ --exec /bin/sh /opt/lhre/current/deploy/from-windows.sh %*`r`n")
     $wsl = "$env:USERPROFILE\.wslconfig"
     if (Test-Path $wsl) { Write-Warning "$wsl was there already, and stays as it is. Our jobs need memory=220GB and processors=120 in it." }
     else {

@@ -108,8 +108,21 @@ Look for these lines after a day:
 
 ## Let jobs run
 
+The jobs run in a Linux environment of our own (WSL 2, Ubuntu 24.04). Prepare it once:
+
+1. In its `/etc/wsl.conf`, set `systemd=true` under `[boot]`, and turn `automount` and
+   `interop` off. Then a job cannot reach the files and the programs of Windows. It needs
+   the user `ubuntu`. Stop it with `wsl --terminate NAME`, so that this counts.
+2. Write `/etc/lhre/machine.toml` with the same `name`, `takes_jobs = true` and
+   `yields = true`, and the token of `beam.conf` into `/etc/lhre/token`.
+3. Unpack `lhre_machines` and `deploy` there, and run `deploy/install.sh machine COMMIT`.
+
+Then, in Windows:
+
 1. Set `watch_only = false` and `link` in `beam.conf`.
-2. Run `install.ps1` again.
+2. Run `install.ps1` again. It also makes the command `lhre` for ssh, so that
+   `lhre run --on beam-machine` works from a laptop. While people use the computer, such
+   a call starts Linux for some seconds, files the job, and Linux stops again.
 
 If no `%USERPROFILE%\.wslconfig` exists, the script writes one with 220 GB and 120
 processors. All Linux environments of the account share that limit, also those of

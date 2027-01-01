@@ -15,6 +15,8 @@ if (Test-Path $folder) { Remove-Item -Recurse -Force $folder }
 $above = Split-Path $folder
 if ((Test-Path $above) -and -not (Get-ChildItem $above)) { Remove-Item $above }
 
+Remove-Item "$env:LOCALAPPDATA\Microsoft\WindowsApps\lhre.cmd" -ErrorAction SilentlyContinue  # the command `lhre` of install.ps1
+
 # Only the file that install.ps1 wrote. With any other line, it belongs to somebody else.
 $wsl = "$env:USERPROFILE\.wslconfig"
 if ((Test-Path $wsl) -and [System.IO.File]::ReadAllText($wsl) -eq "[wsl2]`r`nmemory=220GB`r`nprocessors=120`r`n") { Remove-Item $wsl }
