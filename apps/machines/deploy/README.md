@@ -15,6 +15,9 @@ out the old commit and deploy it.
 There is no automatic update. A merge must not change a machine on which
 somebody measures something. The site shows the version of each machine.
 
+The version is a commit. A squash merge makes a new one, so the commit of a branch is
+not on `main` afterwards. Deploy each machine again from `main` after the merge.
+
 ## A new machine
 
 1. On the server, make a token: `sudo PYTHONPATH=/opt/lhre/current python3 -m
