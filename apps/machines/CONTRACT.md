@@ -385,7 +385,7 @@ Access signature. All calls are `GET`, except the two that claim a computer.
 
 `/use` answers the question "do we waste our computers?". Without `from` and `to`
 it takes the last 7 days. It has `from`, `to`, `team` and `machines[]`. Each of
-them has:
+them has its `name` and:
 
 | Field | Meaning |
 | --- | --- |
@@ -393,12 +393,15 @@ them has:
 | `in_use` | Share of its online time in which the machine was in use: a filed job ran, or 5% of the threads or more were busy, or (Beam) somebody used the mouse or keys in the last 30 minutes |
 | `load` | Busy threads as a share of all threads, mean over its online time |
 | `by_owner` | `load`, split into `filed`, `ci`, `unfiled`, `system` |
-| `days[]` | The same four for each day in Austin time, with `at`, or null for a day without data |
+| `days[]` | The same four for each day in Austin time, with `at`. A day in which the machine was off has `online` 0. A day before `tracked_since` is null |
+| `hours[]` | The same for each hour, only if the range is 7 days or less, else null. So one sees the nights |
 | `up_since` | When the machine last started, or null. Not in `team` |
 | `tracked_since` | The first data that we have. Time before it never counts |
 
 A value that nobody measured is null, and never 0. `team` is the mean over the
-machines that take jobs or `yields`, weighted by their threads.
+machines that take jobs or `yields`, weighted by their threads. Each machine in
+`/now` has `week` with `online`, `in_use`, `load` and `tracked_since` for the last
+7 days. It is at most 10 minutes old.
 
 The server takes a `POST` only with `Content-Type: application/json` and with an
 `Origin` that is the site itself. So no other web site can send one in the name of
