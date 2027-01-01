@@ -688,7 +688,7 @@ jobs:
             ../testing/2026-12-23-orin-cpp-stack/test_reports.py
 
       # The image has no JavaScript, and Foxglove runs these scripts as such.
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
