@@ -94,6 +94,11 @@ container:
 ../testing/tools/gate/run_gate.sh
 ```
 
+The runner prints `=== [3/35] skidpad_r1` when a run starts, and the same line
+with `exit 0` when it ends. [`lhr`](../../../../docs/skills/run-on-team-machines/SKILL.md)
+shows these lines as the progress of the job. `exit 0` means that the run
+finished, not that it passed.
+
 Environment variables pick the matrix: `SEEDS` (`1 2 3 4 5`), `REPEATS` (3),
 `ACCEL_REPEATS` and `SKIDPAD_REPEATS` (3 each, empty or 0 for none),
 `PHONE_REPEATS` (1, empty or 0 for none; it drives the first of `SEEDS`),

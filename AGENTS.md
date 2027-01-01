@@ -33,6 +33,37 @@ Bazel runs on the BuildBuddy executors when `.bazelrc.user` has a key
 ([README.md](README.md#remote-build-setup-buildbuddy)). With no key, add
 `--config=local` to each Bazel command. `check.sh` does this for you.
 
+## Team machines
+
+Start long or heavy work on a shared machine with `lhr`. Do not use `nohup`,
+`setsid` or `tmux` over ssh. `lhr` keeps the work alive after you leave, saves
+what it prints, and shows the team who uses the machine.
+
+```bash
+uv tool install ./apps/machines  # once, on your computer
+lhr me "FIRST LAST"              # once: you, or the person that you work for
+lhr free                         # where can I run something now?
+lhr run --on hil -m "WHY, #ISSUE" -c 16 --send job.sh -- bash job.sh  # start it, or put it in line
+lhr wait hil-430                 # return when it ends. Not 0 if something failed
+```
+
+- File all work that takes more than 5 minutes or more than 4 threads. You can
+  file smaller work too.
+- The team can read the reason, the command and the log. Do not put a secret
+  in them.
+- Do not look at a job again and again over ssh. Use `lhr wait`.
+- Start nothing on a machine that `lhr free` shows as closed, exclusive, or
+  reserved for another person.
+- Do not stop, pause or change work that you did not start, unless your
+  person tells you to.
+- Do not use `pkill` or `docker kill` with a name pattern on a shared
+  machine. Use `lhr stop`.
+- If `lhr` cannot do what you need, start the work your way. Then file it with
+  `lhr adopt`, and open an issue that says what was missing.
+
+The [run-on-team-machines](docs/skills/run-on-team-machines/SKILL.md) skill
+says which machine is for what, and how to show progress.
+
 ## Tests are the gate
 
 Agent-written code gets a lighter review than a person's, so CI must catch
@@ -146,7 +177,8 @@ skills by their descriptions in `.claude/skills/` and `.agents/skills/`.
 
 - The repo-wide skills are [verify](docs/skills/verify/SKILL.md),
   [write-tests](docs/skills/write-tests/SKILL.md),
-  [simple-technical-english](docs/skills/simple-technical-english/SKILL.md)
+  [simple-technical-english](docs/skills/simple-technical-english/SKILL.md),
+  [run-on-team-machines](docs/skills/run-on-team-machines/SKILL.md)
   and [orchestrate-subagents](docs/skills/orchestrate-subagents/SKILL.md),
   for work that splits into parallel parts.
 - Put a skill in a `docs/skills/<name>/` folder next to its code. Put a
