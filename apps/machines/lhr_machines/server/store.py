@@ -14,17 +14,18 @@ import time
 import zlib
 
 from ..contract import COMMAND, EVENTS, Invalid
+from .fields import EVENTS_KEPT, MOST_JOBS, SAMPLES_KEPT, WORK_KEPT
 
 MINUTE, DAY = 60, 86400
 # Step of the load rows, and for how long they stay.
-KEPT = {10: 2 * DAY, 60: 30 * DAY, 600: 365 * DAY}
-WORK_KEPT = 7 * DAY
-EVENTS_KEPT = 365 * DAY
+KEPT = {10: SAMPLES_KEPT, 60: 30 * DAY, 600: 365 * DAY}
 JOBS_KEPT = 2 * 365 * DAY
 LIMIT = 2 * 10**9
 # What one machine can hold, in rows and in bytes. So a machine that sends too much loses its own
 # records, and not those of the others. One year of hil with 10 jobs a day has 125 MB of logs.
-JOBS, MARKS, EVENTS_HELD, SAMPLES = 20_000, 5_000, 10_000, 50_000
+JOBS, MARKS, EVENTS_HELD = 20_000, 5_000, 10_000
+# For each step of the load. A year of hil has 53,000 rows in a step, and two jobs in each row.
+ROWS, JOB_ROWS = 60_000, 300_000
 WORK_BYTES, JOB_BYTES, LOG_BYTES = 100 * 10**6, 100 * 10**6, 250 * 10**6
 # After this many new bytes, do not wait for the next hour.
 GROWN = 100 * 10**6
@@ -194,6 +195,8 @@ class Store:
         if known and known[1] != job["filed_at"]:
             # A machine that lost its records counts from 1 again. Keep the old job.
             raise Invalid(f"job {job['id']}: another job already has this number")
+        if job["rev"] is None:  # It was wrong. Take the record, or its end could be lost.
+            job["rev"] = known[0] + 1 if known else 0
         if known and known[0] >= job["rev"]:
             return
         items = job["units"]["items"] if job["units"] else []
@@ -233,7 +236,10 @@ class Store:
             db.executemany("INSERT INTO attention VALUES (?, ?)", items.items())
 
     def drop_old(self, now, limit=LIMIT):
-        """Drop what is past its time, or more than one machine can hold. Over the limit, drop the oldest load."""
+        """Drop what is past its time, or more than one machine can hold.
+
+        Over the limit, drop the oldest load and work of the machine that holds the most, and then its logs.
+        """
         self.grown = 0
         machines = [name for name, in self.read(
             "SELECT name FROM machine UNION SELECT machine FROM job UNION SELECT machine FROM mark UNION SELECT machine FROM event")]
@@ -246,13 +252,34 @@ class Store:
         for machine in machines:
             self._drop_more(machine)
         while self.size() > limit:
-            oldest = min((at for m in machines for step in KEPT for at, in self.read(
-                "SELECT at FROM load WHERE machine = ? AND step = ? ORDER BY at LIMIT 1", m, step)), default=now)
-            if oldest > now - DAY:
-                print(f"the database has {self.size()} bytes, and no old load is left to drop", file=sys.stderr, flush=True)
+            # The next one only when the largest has nothing more to give.
+            if not any(self._give(machine, now) for machine in sorted(machines, key=self.held_by, reverse=True)):
+                print(f"the database has {self.size()} bytes, and nothing old is left to drop", file=sys.stderr, flush=True)
                 return
-            self._drop_load(machines, KEPT, oldest + DAY)
-            self._drop_work(machines, oldest + DAY)
+
+    def held_by(self, machine):
+        """About how many bytes a machine holds."""
+        return sum(number or 0 for sql in (
+            "SELECT 110 * count(*) FROM load WHERE machine = ?", "SELECT 60 * count(*) FROM job_load WHERE machine = ?",
+            "SELECT sum(length(body)) FROM work WHERE machine = ?",
+            "SELECT sum(length(body) + length(text) + ifnull(length(rest), 0)) FROM job WHERE machine = ?",
+        ) for number, in self.read(sql, machine))
+
+    def _give(self, machine, now):
+        """Drop the oldest tenth of the load and the work of a machine, else half of its logs. False if there is nothing."""
+        oldest = min(at for sql in ("SELECT min(at) FROM load WHERE machine = ?", "SELECT min(at) FROM work WHERE machine = ?")
+                     for at in (self.read(sql, machine)[0][0] or now,))
+        if oldest < now - DAY:
+            before = min(oldest + max(DAY, (now - oldest) // 10), now - DAY)
+            self._drop_load([machine], KEPT, before)
+            self._drop_work([machine], before)
+            return True
+        logs = self.read("SELECT count(rest) FROM job WHERE machine = ?", machine)[0][0]
+        if logs:
+            with self._writing() as db:
+                db.execute("UPDATE job SET rest = NULL WHERE id IN (SELECT id FROM job WHERE machine = ? AND rest IS NOT NULL "
+                           "ORDER BY ended_at IS NULL, filed_at LIMIT ?)", (machine, (logs + 1) // 2))
+        return bool(logs)
 
     def _drop_more(self, machine):
         """Drop the oldest records of a machine that holds too many. The logs of old jobs go before the jobs."""
@@ -263,10 +290,9 @@ class Store:
              "ORDER BY from_at DESC, number DESC LIMIT -1 OFFSET ?2)", MARKS),
             ("DELETE FROM event WHERE machine = ?1 AND at <= "
              "(SELECT at FROM event WHERE machine = ?1 ORDER BY at DESC LIMIT 1 OFFSET ?2)", EVENTS_HELD),
-            ("DELETE FROM job_load WHERE machine = ?1 AND step = 10 AND at <= "
-             "(SELECT at FROM load WHERE machine = ?1 AND step = 10 ORDER BY at DESC LIMIT 1 OFFSET ?2)", SAMPLES),
-            ("DELETE FROM load WHERE machine = ?1 AND step = 10 AND at <= "
-             "(SELECT at FROM load WHERE machine = ?1 AND step = 10 ORDER BY at DESC LIMIT 1 OFFSET ?2)", SAMPLES),
+            *((f"DELETE FROM {table} WHERE machine = ?1 AND step = {step} AND at <= "
+               f"(SELECT at FROM {table} WHERE machine = ?1 AND step = {step} ORDER BY at DESC LIMIT 1 OFFSET ?2)", rows)
+              for table, rows in (("load", ROWS), ("job_load", JOB_ROWS)) for step in KEPT),
             ("DELETE FROM work WHERE machine = ?1 AND at IN (SELECT at FROM (SELECT at, sum(length(body)) "
              "OVER (ORDER BY at DESC) AS held FROM work WHERE machine = ?1) WHERE held > ?2)", WORK_BYTES),
             (f"UPDATE job SET rest = NULL WHERE id IN (SELECT id FROM (SELECT id, rest IS NULL AS gone, sum(length(rest)) {line} "
@@ -474,5 +500,5 @@ def _roll_up(db, machine, source, step, at):
     db.execute("DELETE FROM job_load WHERE machine = ? AND step = ? AND at = ?", (machine, step, at))
     db.execute(
         "INSERT INTO job_load SELECT machine, ?2, ?3, job, sum(total), max(cpu_max) FROM job_load "
-        "WHERE machine = ?1 AND step = ?4 AND at >= ?3 AND at < ?3 + ?2 GROUP BY job",
-        (machine, step, at, source))
+        "WHERE machine = ?1 AND step = ?4 AND at >= ?3 AND at < ?3 + ?2 GROUP BY job ORDER BY sum(total) DESC LIMIT ?5",
+        (machine, step, at, source, MOST_JOBS))

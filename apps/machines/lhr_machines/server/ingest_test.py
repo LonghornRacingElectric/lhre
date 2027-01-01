@@ -133,9 +133,7 @@ class Batches(unittest.TestCase):
                        {**good, "cpu": {**good["cpu"], "by_job": {"hil-1": "x"}}}, {**good, "at": 10**30}, {**good, "at": True},
                        {**good, "schema": 2}],
             "work": [{**example("work.json"), "groups": None}, {**example("work.json"), "groups": [1]}],
-            "job": [job(title=""), job(title=" \n"), job(person=None), job(state="done"), job(state="finished"), job(ended_at=NOW), job(rev="x"), job(rev=10**30), job(notes=[[]]),
-                    job(end={}), job(end={"kind": "estimate", "low": "x", "high": None}), job(needs={}),
-                    {**job(), "units": {"items": None}}, {**job(), "id": "hil-"}, {**job(), "id": "hil-4/../x"}, {"machine": "hil"}],
+            "job": [job(state="done"), job(state=None), job(filed_at=None), job(filed_at="x"), job(filed_at=NOW + 86401), job(filed_at=1e999), {**job(), "id": "hil-"}, {**job(), "id": 5}, {**job(), "id": "hil-4/../x"}, {"machine": "hil"}],
             "mark": [mark(state="mine"), mark(from_at=None), mark(until_at="soon"), mark(via="post"), mark(from_at=NOW + 301)],
             "event": [{"machine": "hil", "at": NOW, "kind": "party", "text": "x"}, {"machine": "hil", "at": NOW, "kind": "boot"}],
         }

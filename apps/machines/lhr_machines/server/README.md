@@ -88,11 +88,18 @@ person their own.
   `about` does not stop the records.
 - The table in `fields.py` has each field. If you add a field to the contract, add
   it there. A field that is not there is dropped. A text that is too long is cut. A
-  wrong type, or a planned end more than 2 years away, refuses the record. A
-  number that JSON cannot carry to a browser, such as `1e999`, becomes null.
+  wrong type refuses the record. A number out of its range, or one that JSON cannot
+  carry to a browser, such as `1e999`, becomes null.
+- Only `id`, `machine`, `state` and `filed_at` can refuse a job. The record that
+  says that a job ended comes once. So each other wrong value becomes null, and an
+  end more than 2 years away becomes `unknown`. A mark with such an end is refused.
+- A sample older than 2 days is refused, and work older than 7 days.
 - A batch has at most 2,000 records and 8 MB. For more, the answer is 413.
-- One address has at most 6 open connections, and all together 48. A machine has
-  10 s to send its token, and then 60 s for the body.
+- At most 48 connections are open, and 4 for each token. A machine has 10 s to
+  send its token, and then 60 s for the body. When all 48 are open, the server
+  closes the oldest one without a valid token, and takes the new one. All users
+  and containers of a machine share its address, so an address gives no right. The
+  site does the same with its 64 connections and the sign-in.
 - A machine can send only its own records. Only a mark may name another
   machine.
 - A record more than 5 minutes in the future is refused. It would stay the
@@ -120,7 +127,8 @@ without samples stays a gap.
 
 No machine can push out the records of another one. Each one holds at most 250 MB
 of logs, 100 MB of jobs and 100 MB of work groups. Then its own oldest ones go.
-Old logs go before the jobs. Over 2 GB in all, the oldest load goes.
+Old logs go before the jobs. Over 2 GB in all, the machine that holds the most
+gives first: its oldest load and work, and then its logs.
 
 `/api/v1/now` is what each machine gets back each 10 s, and `agentd` reads at most
 8 MB. So it has at most 200 jobs and 400 kB of jobs for each machine. What runs

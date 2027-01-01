@@ -342,8 +342,10 @@ is 413.
 
 `server/fields.py` is the one list of the fields that the server takes, each with
 its type, range and length. The server drops a field that is not in it, cuts a text
-or a list that is too long, and refuses a record with a wrong type. So a new field
-needs a line there and in `web/shape.js`.
+or a list that is too long, and refuses a record with a wrong type. In a job, a
+wrong value becomes null and only `id`, `machine`, `state` and `filed_at` can
+refuse it, so that the end of a job always arrives. A new field needs a line there
+and in `web/shape.js`.
 `push` writes `status` to `/var/lib/lhr/inbox/status.json`, which `agentd` reads.
 A mark for a machine can come from the machine itself, from another machine
 (`lhr close red-mesa` on hil) or from the bot (a claim in Slack). The newest

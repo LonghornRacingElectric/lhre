@@ -1,6 +1,7 @@
 """The two HTTP servers: the site with its API, and the address where the machines send to."""
 
 import collections
+import contextlib
 import functools
 import gzip
 import hashlib
@@ -8,6 +9,7 @@ import http.server
 import importlib.resources
 import io
 import re
+import socket
 import sys
 import threading
 import time
@@ -23,8 +25,10 @@ from .view import NotFound
 # The tunnel keeps a connection open for 90 s. If we close it first, it sends a request into the closed one.
 IDLE = 120
 POST_BODY = 1024
-# Each open connection has a thread, and the unit allows 128 tasks.
-SITE_CONNECTIONS, MACHINE_CONNECTIONS, EACH_MACHINE = 64, 48, 6
+# One connection of the tunnel carries the requests of many people.
+MEMBER = "a member"
+# Each open connection has a thread, and the unit allows 128 tasks. A machine needs one or two.
+SITE_CONNECTIONS, MACHINE_CONNECTIONS, EACH_MACHINE = 64, 48, 4
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2",
          ".txt": "text/plain; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json"}
@@ -93,41 +97,84 @@ def read_site(folder=None):
     return files
 
 
+class Visit:
+    """One open connection: its address, who it is when that is known, and if it works on a request."""
+
+    def __init__(self, host):
+        self.host, self.name, self.busy = host, None, False
+
+
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 64
 
     def __init__(self, address, handler, most, each):
-        """At most `most` open connections, and `each` from one address."""
+        """At most `most` open connections, and `each` for one token."""
         super().__init__(address, handler)
         self.most, self.each = most, each
-        self.held, self.held_lock = collections.Counter(), threading.Lock()
+        # The open connections, the one that was used last at the end. All users of a machine share its
+        # address, and the tunnel shares one with all programs here. So an address says little, and only
+        # a token or a sign-in gives a right to stay.
+        self.open, self.open_lock = {}, threading.Lock()
 
     def process_request(self, request, client_address):
-        host = client_address[0]
-        with self.held_lock:
-            free = self.held.total() < self.most and self.held[host] < self.each
-            if free:
-                self.held[host] += 1
-        if not free:
+        with self.open_lock:
+            full = len(self.open) >= self.most
+            if full:
+                full = not self._make_room()
+            if not full:
+                self.open[request] = Visit(client_address[0])
+        if full:
             return self.shutdown_request(request)
         try:
             super().process_request(request, client_address)
         except BaseException:  # There was no thread for it.
-            self._let_go(host)
+            self._forget(request)
             raise
 
     def process_request_thread(self, request, client_address):
         try:
             super().process_request_thread(request, client_address)
         finally:
-            self._let_go(client_address[0])
+            self._forget(request)
 
-    def _let_go(self, host):
-        with self.held_lock:
-            self.held[host] -= 1
-            if not self.held[host]:
-                del self.held[host]
+    def _forget(self, request):
+        with self.open_lock:
+            self.open.pop(request, None)
+
+    def _make_room(self):
+        """Close the connection that is needed least. False if all of them work on something."""
+        unknown = {request: visit.host for request, visit in self.open.items() if visit.name is None}
+        if unknown:
+            # Take it from the address with the most, so that the others get time to show their token.
+            most = collections.Counter(unknown.values()).most_common(1)[0][0]
+            return self._close(next(request for request, host in unknown.items() if host == most))
+        idle = next((request for request, visit in self.open.items() if not visit.busy), None)
+        return idle is not None and self._close(idle)
+
+    def _close(self, request):
+        del self.open[request]
+        with contextlib.suppress(OSError):  # The other side was faster.
+            request.shutdown(socket.SHUT_RDWR)  # Its thread wakes up, and closes it.
+        return True
+
+    def welcome(self, request, name):
+        """This connection showed a valid token or sign-in."""
+        with self.open_lock:
+            visit = self.open.get(request)
+            if visit is None:
+                return
+            visit.name, visit.busy = name, True
+            same = [other for other, its in self.open.items() if its.name == name]
+            if self.each and len(same) > self.each:
+                self._close(next(other for other in same if other is not request))
+
+    def rest(self, request):
+        """This connection waits for its next request."""
+        with self.open_lock:
+            if visit := self.open.pop(request, None):
+                visit.busy = False
+                self.open[request] = visit
 
     def handle_error(self, request, client_address):
         # A client that goes away is not a fault of the server.
@@ -141,6 +188,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
     # Send the head and the body together. Two small packets wait 40 ms for each other.
     wbufsize = 1 << 16
     disable_nagle_algorithm = True
+
+    def handle_one_request(self):
+        super().handle_one_request()
+        self.server.rest(self.connection)
 
     def version_string(self):
         return "lhr-machines"
@@ -215,14 +266,19 @@ class Site(Handler):
 
     PAGES = re.compile(r"/|/(?:jobs|how)/?|/[mj]/[\w.-]+/?")
 
+    def sign_in(self):
+        """Who asks, or Refused. A sign-in with GitHub would replace `who`."""
+        email = self.server.who(self.headers)
+        self.server.welcome(self.connection, MEMBER)
+        return email
+
     def do_GET(self):
         # A body of a GET would be read as the next request on this connection.
         if self.headers.get("Content-Length", "0") != "0" or "Transfer-Encoding" in self.headers:
             self.close_connection = True
             return self.fail(400, "a GET request has no body")
-        # The only place that says who asks. A sign-in with GitHub would replace `who`.
         try:
-            email = self.server.who(self.headers)
+            email = self.sign_in()
         except Refused as error:
             self.log_error("refused: %s", error)
             return self.fail(403, str(error))
@@ -242,7 +298,7 @@ class Site(Handler):
         if length is None:
             return self.fail(411, "the request needs a Content-Length")
         try:
-            email = self.server.who(self.headers)
+            email = self.sign_in()
         except Refused as error:
             self.log_error("refused: %s", error)
             return self.refuse(403, str(error), length)
@@ -351,6 +407,7 @@ class Ingest(Handler):
         if sender is None:
             self.log_error("refused: wrong token")
             return self.refuse(401, "the token is not known", length)
+        self.server.welcome(self.connection, sender)
         if self.path != "/ingest":
             return self.refuse(404, "no such call", length)
         if length > ingest.BODY:
@@ -402,7 +459,7 @@ def run(server):
 
 
 def site(address, who, view, overview, files, origins):
-    server = Server(address, Site, SITE_CONNECTIONS, SITE_CONNECTIONS)  # All come from the tunnel.
+    server = Server(address, Site, SITE_CONNECTIONS, None)
     server.who, server.view, server.overview, server.files, server.origins = who, view, overview, files, origins
     return server
 

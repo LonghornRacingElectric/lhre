@@ -87,5 +87,6 @@ def check(entry, sender, machines, now):
     if kind == "job":
         if not re.fullmatch(re.escape(sender) + r"-[0-9]{1,12}", record["id"]):
             raise Invalid(f"job {record['id']!r}: the number does not belong to {sender}")
-        contract.check_job(record)
+        # A job that ended at an impossible time has ended all the same.
+        record["ended_at"] = (record["ended_at"] or now) if record["state"] in contract.ENDED else None
     return kind, record

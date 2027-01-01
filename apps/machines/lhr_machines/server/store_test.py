@@ -167,7 +167,9 @@ class Load(unittest.TestCase):
         self.store.drop_old(NOW)
         self.assertEqual(self.store.read("SELECT min(at) FROM load")[0][0] // DAY, (NOW - 300 * DAY) // DAY)
         size = self.store.size()
+        logs = self.store.read("SELECT count(rest) FROM job")
         self.store.drop_old(NOW, limit=size // 2)
+        self.assertEqual(self.store.read("SELECT count(rest) FROM job"), logs)
         self.assertLessEqual(self.store.size(), size // 2)
         oldest, newest = self.store.read("SELECT min(at), max(at) FROM load WHERE step = 600")[0]
         self.assertGreater(oldest, NOW - 250 * DAY)
