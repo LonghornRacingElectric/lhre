@@ -1,4 +1,4 @@
-# ADR-049: The team's machines share one queue, and the site only shows
+# ADR-049: Each team machine has its own queue, and the site only shows
 
 - **Status:** Accepted; supersedes [ADR-019](019-hil-job-service.md)
 - **Date:** 2026-12
@@ -18,8 +18,15 @@ it. Each person and agent who starts work here has ssh and sudo already.
 
 - Each command can be a job. `lhre` starts it, on the machine or over the ssh
   access that the person has. There is no list of workloads.
+- Each machine has its own queue. It works without the server and without the other
+  machines. `--on any` picks the machine when a person files the job, and the job
+  stays there.
 - systemd owns each job, in a control group of its own. Our programs can stop or
   change at any time, and the jobs go on.
+- After a restart of a machine, the jobs that waited go on. What ran is lost, and
+  does not start again by itself.
+- On the computer of the car, the car comes first. Its service starts when all jobs
+  are gone.
 - The queue is first come, first served. It counts only filed jobs. Measured
   load never blocks a job and never changes who may use a machine.
 - A collector on each machine measures all load, also of work that nobody filed,
@@ -30,8 +37,15 @@ it. Each person and agent who starts work here has ssh and sudo already.
   machine.
 - Python's standard library, one SQLite file and plain JavaScript. There is no
   build step and no package on a machine.
-- Cloudflare Access is the only sign-in. The server checks its signature on each
-  request.
+- Cloudflare Access is the only sign-in for now. The server checks its signature on
+  each request. Its free plan has 50 users. When all our sites have one sign-in, this
+  one takes it too, in `server/access.py`.
+- A lent machine, such as the laptop of a member, follows the same rules. Everybody
+  can close or open each machine with a name and a reason. We trust each other with
+  that. The owner takes the machine out at any time with `lhre leave`, and nothing of
+  the tool stays on it. `lhre` needs no `sudo` of a person, only its install does. The
+  site shows the load of a lent machine too, and `short_commands` keeps its commands
+  short.
 
 [apps/machines](../../apps/machines/README.md) has the parts, and
 [CONTRACT.md](../../apps/machines/CONTRACT.md) has the formats and the rules.
@@ -43,6 +57,14 @@ it. Each person and agent who starts work here has ssh and sudo already.
 - **Slurm or Nomad.** Both take a machine over and need a controller. They do not
   show work that runs beside them, and here that is most of the work. A car
   computer and an office workstation do not fit in a cluster.
+- **HTCondor.** It is made for desktops that people lend: it suspends or stops a job
+  when somebody touches the keyboard, it can empty a machine before it leaves, and
+  it picks the machine for a job. We did not try it. It needs a central manager that
+  decides what starts, and its daemons on each machine and on the computer of each
+  person who files a job. It knows how much load is not its own, but not whose it is
+  or when it ends, and that question started this project. The page, the collector and
+  the notice on the screens would still be ours. If the queue costs us more time than
+  the collector, look at HTCondor again and keep the page.
 - **Prometheus with Grafana.** It shows load, but not whose it is, when it ends
   or what waits. It is also two more services on the telemetry server.
 - **Let measured load block the queue.** One program that nobody filed could then

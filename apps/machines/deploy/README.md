@@ -60,6 +60,9 @@ python apps/machines/deploy/deploy.py hil --remove
 To switch it off for a while: `sudo systemctl stop lhre-machines.target`. Jobs go
 on in both cases.
 
+`--remove` leaves `/etc/lhre`, with the token, and the records in `/var/lib/lhre`. So
+the next install goes on as before. To take a machine out for good, use `lhre leave`.
+
 ## When something is wrong
 
 | You see | Do this |
