@@ -27,6 +27,8 @@ from lhr_machines.sample.files import folders, read
 _CONTAINER = re.compile(r"docker-([0-9a-f]{12})[0-9a-f]*\.scope")
 _CACHE = re.compile(r"^(?:active_file|inactive_file|slab_reclaimable) (\d+)$", re.M)
 _SESSION = re.compile(r"session-(\w+)\.scope")
+_LOGIN = re.compile(r"/user\.slice/user-\d+\.slice/session-(\w+)\.scope(?:/|$)")
+_USER = re.compile(r"user-(\d+)\.slice")
 
 
 @dataclass(slots=True)
@@ -51,9 +53,11 @@ class Reading:
     groups: dict = field(default_factory=dict)  # path: Group
 
 
-def session_of(path):
-    """The login session in the path of a control group, or None."""
-    found = _SESSION.search(path)
+def session_of(group):
+    """The login session of a control group such as `/user.slice/user-1000.slice/session-5.scope`, or None."""
+    # Only at this place. Below `user@1000.service`, a user can give a group each name, also that of
+    # somebody else's session.
+    found = _LOGIN.match(group)
     return found and found[1]
 
 
@@ -78,8 +82,8 @@ def _top_owner(top):
 
 def _is_person(user_slice):
     # The login screen runs as a system user, or as a user from the range of systemd above 60000.
-    uid = int(user_slice.removeprefix("user-").removesuffix(".slice"))
-    return uid == 0 or 1000 <= uid < 60000
+    found = _USER.fullmatch(user_slice)
+    return not found or int(found[1]) == 0 or 1000 <= int(found[1]) < 60000
 
 
 class Tree:
@@ -130,8 +134,8 @@ class Tree:
                 if owner != "filed":
                     names = (group.container["name"], group.container["image"] or "")
                     group.owner = "system" if any(map(self._is_service, names)) else "unfiled"
-            elif session := session_of(unit):
-                group.key, group.name = f"login:{session}", f"Login {session}"
+            elif found := _SESSION.fullmatch(unit):
+                group.key, group.name = f"login:{found[1]}", f"Login {found[1]}"
                 if path in self.service_logins:
                     group.owner, group.name = "system", self.service_logins[path]
             reading.groups[path] = group
@@ -149,7 +153,7 @@ class Tree:
                 owners[_top_owner(group.top)] -= part
         # What is not in a login, a job or CI is system.
         owners = {owner: max(part, 0) for owner, part in owners.items()}
-        return _fit({**owners, "system": 0}, used)[0]
+        return {owner: int(part) for owner, part in _fit({**owners, "system": 0}, used)[0].items()}
 
 
 def between(old, new):

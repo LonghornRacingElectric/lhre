@@ -141,6 +141,26 @@ class Hardware(unittest.TestCase):
         self.assertEqual((found["cpu"], found["gpu"], found["role"], found["takes_jobs"], found["version"]),
                          ("Jetson AGX Orin", "Jetson AGX Orin GPU", None, False, None))
 
+    def test_about_a_strange_machine(self):
+        self.machine.put("etc/os-release", "NAME=Linux\n")
+        self.machine.put("proc/cpuinfo", "")
+        root = str(self.machine.root)
+        with self.assertLogs(level="ERROR"):
+            found = about({"role": "Test"}, f"{root}/proc", f"{root}/sys", root)
+        self.assertEqual((found["role"], found["os"], found["cpu"], found["threads"]), ("Test", None, None, 48))
+
+    def test_a_sensor_that_fails_costs_only_its_value(self):
+        self.jetson()
+        self.machine.put("sys/class/hwmon/hwmon6/curr2_input", "broken\n")
+        self.machine.put("sys/class/devfreq/17000000.gpu/device/load", "\n")
+        with self.assertLogs(level="ERROR"):
+            sampler = self.machine.sampler()
+            record = sampler.sample({})
+        self.assertEqual((record["gpu"], record["power"], record["temps"]["cpu"]), ([], None, 45.3))
+        self.assertEqual({event["text"].partition(" failed")[0] for event in sampler.events()}, {"GPU", "power"})
+        (self.machine.root / "sys/class/hwmon/hwmon6/curr2_input").unlink()
+        self.assertEqual(sampler.sample({})["power"], {"watts": None, "mode": "MODE_50W", "clocks": "stock"})
+
     def test_names_of_processors(self):
         for name, short in [("AMD Ryzen 7 5800HS with Radeon Graphics", "Ryzen 7 5800HS"),
                             ("AMD Ryzen Threadripper PRO 5995WX 64-Cores", "Ryzen Threadripper PRO 5995WX"),

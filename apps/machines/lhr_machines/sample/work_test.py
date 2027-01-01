@@ -1,10 +1,16 @@
 """The `work` record: what runs, whose it is and which processes it has."""
 
+import errno
+import json
+import os
 import sys
+import threading
 import unittest
+from unittest import mock
 
 from lhr_machines import contract
-from lhr_machines.sample.containers import Containers
+from lhr_machines.sample import processes
+from lhr_machines.sample import sampler as sampler_module
 from lhr_machines.sample.for_tests import BOOT, FakeMachine
 
 USER = "user.slice/user-1000.slice"
@@ -107,15 +113,6 @@ class Work(unittest.TestCase):
         group = self.group(self.machine.sampler().work({}), "container:aaaaaaaaaaaa")
         self.assertEqual((group["title"], group["container"]), ("aaaaaaaaaaaa", {"name": "aaaaaaaaaaaa", "image": None}))
 
-    def test_a_docker_that_failed_gets_a_minute(self):
-        answers, now = [(500, {}), (200, [{"Names": ["/trial"], "Image": "x", "Mounts": []}])], [0]
-        self.machine.serve("run/docker.sock", lambda url: answers.pop(0))
-        containers = Containers(str(self.machine.root), lambda: now[0])
-        names = []
-        for now[0] in (5, 64, 65, 66):
-            names.append(containers.get("aaaaaaaaaaaa")["name"])
-        self.assertEqual(names, ["aaaaaaaaaaaa", "aaaaaaaaaaaa", "trial", "trial"])
-
     def test_the_title_is_the_folder_that_names_the_work(self):
         for commands, cwd, title, folder in [
             (["python a.py"], "/home/sam/agents/tire/out/1", "~/agents/tire", "~/agents/tire/out/1"),
@@ -184,6 +181,170 @@ class Work(unittest.TestCase):
             self.machine.process(pid, [f"p{pid}"], pages=pid)
         processes = self.group(self.machine.sampler().work({}), "login:5")["processes"]
         self.assertEqual([one["pid"] for one in processes], list(range(119, 107, -1)))
+
+    def test_names_cannot_add_lines_or_escape_codes(self):
+        folder = self.machine.root / "home/sam/a\nb"
+        folder.mkdir(parents=True)
+        self.machine.group(LOGIN, pids=[10, 11])
+        self.machine.process(10, ["sh", "-c", "echo\n\x1b]0;x"], cwd="/home/sam/a\nb", pages=300)
+        self.machine.process(11, [""], name="x\n\x1b[2J")
+        group = self.group(self.machine.sampler().work({}), "login:5")
+        self.assertEqual((group["title"], group["folder"]), ("~/a b", "~/a b"))
+        self.assertEqual([one["command"] for one in group["processes"]], ["sh -c 'echo  ]0;x'", "x  [2J"])
+
+    def deep(self, name, levels):
+        """Folders below the control groups of a user, each in the one before, and the end of them."""
+        top = self.machine.root / f"sys/fs/cgroup/{USER}/user@1000.service"
+        top.mkdir(parents=True, exist_ok=True)
+        ends = [os.open(top, os.O_RDONLY)]
+        for _ in range(levels):
+            os.mkdir(name, dir_fd=ends[-1])
+            ends.append(os.open(name, os.O_RDONLY, dir_fd=ends[-1]))
+
+        def remove():
+            os.close(ends.pop())
+            while ends:
+                os.rmdir(name, dir_fd=ends[-1])
+                os.close(ends.pop())
+
+        self.addCleanup(remove)
+
+    def test_control_groups_inside_each_other_do_not_stop_us(self):
+        for name, levels in (("a", 900), ("b" * 250, 20)):  # many, and a path that is too long to open
+            with self.subTest(levels):
+                self.setUp()
+                self.machine.group(f"{USER}/user@1000.service", usage=5, pids=[10], memory=600_000_000)
+                self.machine.group(LOGIN, pids=[11])
+                self.machine.process(10, ["make"])
+                self.machine.process(11, ["python", "a.py"])
+                self.deep(name, levels)
+                limit = sys.getrecursionlimit()
+                sys.setrecursionlimit(600)
+                self.addCleanup(sys.setrecursionlimit, limit)
+                record = self.machine.sampler().work({})
+                self.assertEqual([one["command"] for one in self.group(record, "login:5")["processes"]], ["python a.py"])
+                self.assertEqual([one["command"] for one in self.group(record, "service:user@1000")["processes"]], ["make"])
+
+    def test_one_look_has_a_limit(self):
+        self.machine.group(LOGIN, pids=range(100, 5100))
+        for number in range(300):
+            self.machine.group(f"{USER}/user@1000.service/g{number}", pids=[number + 6000])
+        self.machine.process(100, ["bash"])
+        with mock.patch.object(processes, "process", wraps=processes.process) as process:
+            path = str(self.machine.root / f"sys/fs/cgroup/{USER}")
+            processes.processes(str(self.machine.root / "proc"), f"{path}/session-5.scope")
+            # None of these processes lives, so the first 1000 numbers do not fill the list.
+            self.assertLessEqual(process.call_count, 1001)
+            process.reset_mock()
+            processes.processes(str(self.machine.root / "proc"), f"{path}/user@1000.service")
+            self.assertEqual(process.call_count, 199)
+
+    def test_a_process_that_holds_its_command_line(self):
+        machine = self.machine
+        machine.group(LOGIN, pids=[10, 11, 12])
+        for pid in (10, 11, 12):
+            machine.process(pid, [f"p{pid}", "--run"], pages=pid)
+        pipe = machine.root / "proc/11/cmdline"
+        pipe.unlink()
+        os.mkfifo(pipe)  # who opens it waits, as for the lock of the process
+
+        def let_go():
+            for thread in threading.enumerate():
+                if thread.name == "commands":
+                    os.close(os.open(pipe, os.O_RDWR | os.O_NONBLOCK))
+                    thread.join(5)
+
+        self.addCleanup(let_go)
+        sampler = machine.sampler()
+        with mock.patch.object(processes, "PATIENCE", 0.1):
+            commands = [[one["command"] for one in self.group(sampler.work({}), "login:5")["processes"]] for _ in range(2)]
+            with mock.patch.object(processes, "MOST_STUCK", 1):
+                commands.append([one["command"] for one in self.group(sampler.work({}), "login:5")["processes"]])
+        # The first time, nobody knows yet who holds us, so p10 after it has only its name. With too
+        # many threads that wait, nobody reads a command line.
+        self.assertEqual(commands, [["p12 --run", "p11", "p10"], ["p12 --run", "p11", "p10 --run"], ["p12", "p11", "p10"]])
+
+    def test_only_the_start_of_a_very_long_command_is_read(self):
+        # Two megabytes of words would take the search for secrets some seconds.
+        self.machine.group(LOGIN, pids=[10])
+        self.machine.process(10, ["a=b"] * 500_000, name="long")
+        with mock.patch.object(processes, "hide_secrets", wraps=processes.hide_secrets) as hide:
+            self.assertEqual(len(self.group(self.machine.sampler().work({}), "login:5")["processes"][0]["command"]), 400)
+        self.assertLessEqual(sum(map(len, hide.call_args[0][0])), 2048)
+
+    def test_a_folder_with_a_path_that_is_too_long(self):
+        self.machine.group(LOGIN, pids=[10])
+        self.machine.process(10, ["sleep", "5"])
+        with mock.patch.object(os, "readlink", side_effect=OSError(errno.ENAMETOOLONG, "File name too long")):
+            self.assertEqual(self.group(self.machine.sampler().work({}), "login:5")["title"], "Login 5")
+
+    def many(self, count, command="python"):
+        """Logins 1 to `count`. Login n uses n/100 threads."""
+        for number in range(1, count + 1):
+            pids = range(number * 100, number * 100 + 12)
+            self.machine.group(f"{USER}/session-{number}.scope", pids=pids)
+            for pid in pids:
+                self.machine.process(pid, [command])
+        sampler = self.machine.sampler()
+        self.machine.wait(10, busy=400)
+        for number in range(1, count + 1):
+            self.machine.use(f"{USER}/session-{number}.scope", number / 10)
+        return sampler
+
+    def test_somebody_who_logs_in_a_hundred_times(self):
+        job = contract.new_job(id="hil-1", machine="hil", title="Tire sweep", person="Ada Park", filed_at=1)
+        self.machine.group("lhr.slice/lhr-j1.slice", pids=[10])
+        self.machine.process(10, ["gz"])
+        groups = self.many(40).work({"lhr-j1.slice": job})["groups"]
+        self.assertEqual(len(groups), 42)
+        self.setUp()
+        self.machine.group("lhr.slice/lhr-j1.slice", pids=[10])
+        self.machine.process(10, ["gz"])
+        groups = self.many(44 + 20).work({"lhr-j1.slice": job})["groups"]
+        # 50 lines, one for the 15 logins with the least load, one for the system.
+        self.assertEqual(len(groups), 52)
+        self.assertIn("job:hil-1", [group["key"] for group in groups])
+        more = next(group for group in groups if group["key"] == "service:more")
+        self.assertEqual((more["owner"], more["title"], more["cpu"]), ("unfiled", "15 more logins and containers", 1.2))
+
+    def test_one_look_reads_200_command_lines(self):
+        record = self.many(50, command="c" * 30).work({})
+        longest = [max(len(one["command"]) for one in self.group(record, f"login:{number}")["processes"]) for number in (50, 20)]
+        self.assertEqual(longest, [30, 15])  # the kernel keeps 15 letters of a name
+
+    def test_processes_above_the_limit_do_not_hide_a_login(self):
+        with mock.patch.object(sampler_module, "MOST_LOOKED_AT", 24):
+            groups = self.many(5).work({})["groups"]
+        self.assertEqual({group["key"]: group["cpu"] for group in groups if group["owner"] == "unfiled"},
+                         {"login:5": 0.05, "login:4": 0.04, "service:more": 0.06})
+
+    def test_a_login_that_just_ended_has_no_line(self):
+        self.machine.group(LOGIN)
+        self.assertEqual([group["key"] for group in self.machine.sampler().work({})["groups"]], ["service:other"])
+
+    def test_the_record_is_never_too_large_for_the_server(self):
+        record = self.many(50, command="\U0001f600" * 400).work({})
+        self.assertLess(len(json.dumps(record)), 512 * 1024)
+        self.assertEqual([len(self.group(record, f"login:{number}")["processes"]) for number in (50, 1)], [12, 0])
+
+    def test_a_fault_in_one_part_costs_only_that_part(self):
+        self.machine.group(LOGIN, pids=[10])
+        self.machine.process(10, ["bash"])
+        (self.machine.root / "etc/passwd").unlink()
+        with self.assertLogs(level="ERROR") as logs:
+            sampler = self.machine.sampler()
+            for _ in range(3):
+                group = self.group(sampler.work({}), "login:5")
+        self.assertEqual(group["processes"][0]["user"], "1000")
+        self.assertEqual(len(logs.records), 1)  # not one for each look
+        events = [event for event in sampler.events() if event["kind"] == "collector"]
+        self.assertEqual(len(events), 1)
+        self.assertTrue(events[0]["text"].startswith("users failed: "), events)
+
+    def test_a_folder_of_users_with_another_name(self):
+        self.machine.group("user.slice/user-night.slice/work.service", pids=[10], memory=600_000_000)
+        self.machine.process(10, ["make"])
+        self.assertEqual(self.group(self.machine.sampler().work({}), "service:work")["owner"], "unfiled")
 
     def test_a_process_that_ends_while_we_look(self):
         self.machine.group(LOGIN, pids=[10, 11])

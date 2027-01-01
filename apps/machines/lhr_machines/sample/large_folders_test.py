@@ -5,6 +5,7 @@ import pathlib
 import sys
 import tempfile
 import threading
+import types
 import unittest
 from unittest import mock
 
@@ -37,13 +38,65 @@ class LargeFolders(unittest.TestCase):
         self.file("loose", 900_000)
         self.assertEqual(list(self.measure(".").items()), [("b", 700_000), ("a", 200_000)])
 
-    def test_a_file_with_two_names_counts_once_and_a_link_does_not_count(self):
-        big = self.file("a/one", 500_000)
+    def test_a_file_with_two_names_is_shared_and_a_link_does_not_count(self):
+        big = self.file("a/one", 800_000)
         os.link(big, self.home / "a/again")
+        self.file("c/one", 600_000)
+        os.link(self.home / "c/one", self.home / "loose")
         (self.home / "a/link").symlink_to(big)
         (self.home / "b").mkdir()
         (self.home / "b/folder").symlink_to(self.home / "a")
-        self.assertEqual(self.measure("."), {"a": 500_000, "b": 0})
+        self.assertEqual(self.measure("."), {"a": 800_000, "c": 300_000, "b": 0})
+
+    def test_a_link_that_appears_while_we_walk_leads_nowhere(self):
+        self.file("private/one", 900_000)
+        self.file("a/b/one", 200_000)
+        self.file("a/two", 300_000)
+        real = large_folders._open
+
+        def swap(name, parent=None):
+            if name == "b":  # the user is quicker than we
+                (self.home / "a/b").rename(self.home / "old")
+                (self.home / "a/b").symlink_to(self.home / "private")
+            return real(name, parent)
+
+        with mock.patch.object(large_folders, "_open", swap):
+            self.assertEqual(self.measure(".")["a"], 300_000)
+        self.assertEqual(large_folders.measure([str(self.home / "a/b")]), [])
+
+    def test_folders_inside_each_other_do_not_stop_the_night(self):
+        self.file("deep/one", 200_000)
+        self.file("other/one", 100_000)
+        last = os.open(self.home / "deep", os.O_RDONLY)
+        for _ in range(100):  # a path of 20000 characters
+            os.mkdir("b" * 200, dir_fd=last)
+            below = os.open("b" * 200, os.O_RDONLY, dir_fd=last)
+            os.close(last)
+            last = below
+        file = os.open("too deep", os.O_CREAT | os.O_WRONLY, dir_fd=last)
+        os.write(file, os.urandom(900_000))
+        os.close(file)
+        os.close(last)
+        self.assertEqual(self.measure("."), {"deep": 200_000, "other": 100_000})
+
+    def test_another_disk_below_a_folder_does_not_count(self):
+        self.file("a/one", 300_000)
+        self.file("a/mounted/one", 500_000)
+        there, real = os.stat(self.home / "a/mounted").st_ino, os.fstat
+
+        def fstat(file):
+            found = real(file)
+            return types.SimpleNamespace(st_dev=7) if found.st_ino == there else found
+
+        with mock.patch.object(large_folders.os, "fstat", fstat):
+            self.assertEqual(self.measure("."), {"a": 300_000})
+
+    def test_files_without_an_end_do_not_take_the_whole_night(self):
+        for number in range(30):
+            self.file(f"many/{number}", 100_000)
+        self.file("other/one", 100_000)
+        with mock.patch.object(large_folders, "MOST_ENTRIES", 10):
+            self.assertEqual(self.measure("."), {"many": 1_000_000, "other": 100_000})
 
     def test_a_folder_of_the_list_is_not_counted_twice(self):
         self.file("agents/tire/one", 300_000)

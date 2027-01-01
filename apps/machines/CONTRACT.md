@@ -68,13 +68,13 @@ writes one each 60 s.
 
 | Field | Notes |
 | --- | --- |
-| `key` | Stays the same while the group lives: `job:hil-430`, `login:27668`, `container:<12 characters>`, `service:<unit>`, `ci` |
+| `key` | Stays the same while the group lives: `job:hil-430`, `login:27668`, `container:<12 characters>`, `service:<unit>`, `ci`. On Beam `program:<name>`. `service:more` has what did not fit in one look |
 | `owner` | `filed`, `ci`, `unfiled` or `system` |
 | `job` | The job, or null |
 | `title` | The job's title, else the top folder (`~/sweep`), else the container or unit name |
 | `cpu`, `memory`, `cpu_seconds`, `started_at`, `nice` | |
 | `folder` | Or null |
-| `login` | `at`, `from` (computer), `person` (or null), `key` (comment of the ssh key, or null) |
+| `login` | `at`, `from` (computer), `person` (or null), `key` (comment of the ssh key, or null). The fingerprint of the key names the person. The comment is only a label, because everybody on a shared account can change it |
 | `container` | `name`, `image`, or null |
 | `processes[]` | At most 12: `pid`, `command` (at most 400 characters), `cpu`, `memory`, `started_at`, `user` |
 
@@ -393,8 +393,8 @@ machine with other load, a failed mount.
 ## Config
 
 On each machine, `/etc/lhr/machine.toml`: `name`, `role`, `takes_jobs`,
-`interval`, `short_commands`, `caps`, `services` (names that count as system), `people` (login or
-key comment to person), `server`, `stop_when_unit` (the Orin:
+`interval`, `short_commands`, `caps`, `services` (names that count as system), `people` (Tailscale
+login or key fingerprint to person), `server`, `stop_when_unit` (the Orin:
 `lhr-car.service`).
 
 On the server, `/etc/lhr/server.toml`: `people`, `machines` without a collector,

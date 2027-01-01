@@ -10,7 +10,7 @@ services = ["docker", "containerd", "ssh", "tailscaled"]
 [caps]
 allow_exclusive = true
 
-# A Tailscale login or the comment of an ssh key, and the person.
+# A Tailscale login or the fingerprint of an ssh key, and the person.
 [people]
 "ada@example.org" = "Ada Park"
-"ben (lhr)" = "Ben Ortiz"
+"SHA256:AAAAexampleAAAAexampleAAAAexampleAAAAexample" = "Ben Ortiz"

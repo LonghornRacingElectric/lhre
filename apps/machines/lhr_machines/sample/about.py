@@ -1,5 +1,6 @@
 """What a machine is. It changes only when somebody changes the machine or its config."""
 
+import logging
 import re
 
 from lhr_machines.sample import hardware
@@ -8,21 +9,38 @@ from lhr_machines.sample.files import read, table
 
 def about(config, proc="/proc", sys="/sys", root="/"):
     """`role`, `os`, `cpu`, `threads`, `memory`, `gpu`, `takes_jobs`, `yields`, `caps`, `version`."""
-    cards = hardware.Nvidia(sys).read() + hardware.jetson_gpu(proc, sys)
     root = root.rstrip("/")
-    system = dict(re.findall(r'^(\w+)="?([^"\n]*)"?$', read(f"{root}/etc/os-release"), re.M))
     return {
         "role": config.get("role"),
-        "os": f"{system['NAME']} {system['VERSION_ID']}",
-        "cpu": _cpu(proc),
-        "threads": threads(read(f"{proc}/stat")),
-        "memory": table(read(f"{proc}/meminfo"))["MemTotal"] * 1024,
-        "gpu": ", ".join(card["name"] for card in cards) or None,
+        "os": _value(lambda: _system(root)),
+        "cpu": _value(lambda: _cpu(proc)),
+        "threads": _value(lambda: threads(read(f"{proc}/stat"))),
+        "memory": _value(lambda: table(read(f"{proc}/meminfo"))["MemTotal"] * 1024),
+        "gpu": _value(lambda: _gpu(proc, sys)),
         "takes_jobs": config.get("takes_jobs", False),
         "yields": config.get("yields", False),
         "caps": config.get("caps", {}),
         "version": (read(f"{root}/opt/lhr/current/VERSION") or "").strip() or None,  # deploy/install.sh
     }
+
+
+def _value(call):
+    """What `call` finds, or None. agentd must start also on a machine where one of these files is strange."""
+    try:
+        return call()
+    except Exception:
+        logging.exception("a part of `about` is missing")
+        return None
+
+
+def _system(root):
+    system = dict(re.findall(r'^(\w+)="?([^"\n]*)"?$', read(f"{root}/etc/os-release"), re.M))
+    return f"{system['NAME']} {system['VERSION_ID']}"
+
+
+def _gpu(proc, sys):
+    cards = hardware.Nvidia(sys).read() + hardware.jetson_gpu(proc, sys)
+    return ", ".join(card["name"] for card in cards) or None
 
 
 def threads(stat):

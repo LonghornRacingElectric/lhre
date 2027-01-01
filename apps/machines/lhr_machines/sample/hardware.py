@@ -6,10 +6,12 @@ import re
 import shutil
 import sys
 
-from lhr_machines.sample.files import number, read
+from lhr_machines.sample.files import number, plain, read
 
 # The rails that add up to the whole Orin module. Memory (VDDQ) is part of the 5 V rail.
 _RAILS = {"VDD_GPU_SOC", "VDD_CPU_CV", "VIN_SYS_5V0"}
+# File systems on a disk of this machine.
+_REAL = {"ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "ntfs3"}
 
 
 def _loads(sys_):
@@ -94,11 +96,12 @@ def power(sys_, root):
     for label in glob.glob(f"{glob.escape(sys_)}/class/hwmon/hwmon*/in*_label"):
         if (read(label) or "").strip() in _RAILS:
             volts = label.removesuffix("_label")
-            amps = volts.replace("/in", "/curr")
-            watts += number(f"{volts}_input") * number(f"{amps}_input") / 1e6
+            millivolt, milliamp = number(f"{volts}_input"), number(f"{volts.replace('/in', '/curr')}_input")
+            # Without one rail, nobody knows the sum.
+            watts = None if None in (watts, millivolt, milliamp) else watts + millivolt * milliamp / 1e6
     mode = re.search(r"pmode:(\d+)", read(f"{root}/var/lib/nvpmodel/status") or "")
     names = dict(re.findall(r"POWER_MODEL ID=(\d+) NAME=(\w+)", modes))
-    return {"watts": round(watts, 1) or None, "mode": mode and names.get(str(int(mode[1]))),
+    return {"watts": round(watts, 1) if watts else None, "mode": mode and names.get(str(int(mode[1]))),
             "clocks": _clocks(sys_)}
 
 
@@ -113,12 +116,19 @@ def _clocks(sys_):
     return "stock"
 
 
+def _rows(text):
+    """The rows of /proc/mounts or /etc/fstab: device, mount point, kind, options. `\\040` is a space."""
+    rows = [line.split() for line in (text or "").splitlines() if not line.startswith("#")]
+    return [[re.sub(r"\\([0-7]{3})", lambda code: chr(int(code[1], 8)), part) for part in row[:4]]
+            for row in rows if len(row) >= 4]
+
+
 def mounts(proc):
     """Mount point and device of each real file system, each device once."""
     seen = {}
-    for line in read(f"{proc}/mounts").splitlines():
-        device, mount, kind = line.split()[:3]
-        if device.startswith("/dev/") and kind not in ("squashfs", "vfat", "iso9660"):
+    for device, mount, kind, _ in _rows(read(f"{proc}/mounts")):
+        # Only these kinds. A user can mount a file system of his own (FUSE) and call it /dev/sda.
+        if device.startswith("/dev/") and kind in _REAL:
             seen.setdefault(device, mount)  # Docker and snap mount parts of a disk again
     return {mount: device for device, mount in seen.items()}
 
@@ -127,14 +137,18 @@ def disks(found, root):
     """Total and used bytes. `total` is what people can fill, without the reserve of root."""
     answer = []
     for mount, device in found.items():
-        space = shutil.disk_usage(root + mount)
-        answer.append({"mount": mount, "total": space.used + space.free, "used": space.used, "device": device})
+        try:
+            space = shutil.disk_usage(root + mount)
+        except OSError as error:
+            print(f"no size of {mount!r}: {error}", file=sys.stderr)
+            continue
+        answer.append({"mount": plain(mount, 200), "total": space.used + space.free, "used": space.used, "device": device})
     return answer
 
 
 def missing_mounts(proc, root):
     """The mount points of /etc/fstab that are not mounted."""
-    mounted = {line.split()[1] for line in read(f"{proc}/mounts").splitlines()}
-    wanted = [line.split() for line in (read(f"{root}/etc/fstab") or "").splitlines()]
-    return sorted({row[1] for row in wanted if len(row) >= 4 and not row[0].startswith("#")
-                   and row[1].startswith("/") and "noauto" not in row[3].split(",")} - mounted)
+    mounted = {mount for _, mount, _, _ in _rows(read(f"{proc}/mounts"))}
+    wanted = {mount for _, mount, _, options in _rows(read(f"{root}/etc/fstab"))
+              if mount.startswith("/") and "noauto" not in options.split(",")}
+    return sorted(wanted - mounted)

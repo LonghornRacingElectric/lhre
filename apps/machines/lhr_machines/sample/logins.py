@@ -2,6 +2,10 @@
 
 The record of a session disappears with its last process, so each login is read once, when the
 collector first sees it. The address of the caller is never kept.
+
+The person comes from the fingerprint of the key that sshd accepted, or from the account of the
+computer in Tailscale. The comment of a key is only a label, because each user of a Linux account can
+change it. README.md says what a user can still fake.
 """
 
 import base64
@@ -13,8 +17,11 @@ import sys
 import urllib.parse
 
 from lhr_machines.sample.cgroups import session_of
-from lhr_machines.sample.files import ask, read
+from lhr_machines.sample.files import Service, plain, read, read_of_user
 
+LONGEST_NAME = 120
+LONGEST_KEYS = 256 * 1024  # bytes of authorized_keys, about 2000 keys
+NEW_LOGINS = 10  # that one look at the work traces. Each needs about 10 ms
 UNKNOWN = "unknown computer"
 # Tailscale gives this name to a computer of another network when this machine is shared into it.
 _NO_NAME = "device-of-shared-to-user"
@@ -29,25 +36,43 @@ class Logins:
         self._proc = proc
         self._root = root.rstrip("/")
         self._journal = journal or ssh_messages
+        self._tailscale = Service(f"{self._root}/run/tailscale/tailscaled.sock", "local-tailscaled.sock")
         self._known = {}
+        self._left = NEW_LOGINS
 
     def of_process(self, pid):
         """The login that started a process, or None for a service, a container or a dead process."""
-        session = session_of(read(f"{self._proc}/{pid}/cgroup") or "")
-        return session and self.of_session(session)
+        session = session_of((read(f"{self._proc}/{pid}/cgroup") or "").strip().rpartition("::")[2])
+        return session and self._of(session)
 
     def of_session(self, session):
-        """`at`, `from`, `person` and `key` of a login session, or None when it has no record."""
+        """`at`, `from`, `person` and `key` of a login session, or None when it has no record.
+
+        Somebody can log in a thousand times. So one look traces only some new logins, and the next
+        look continues.
+        """
+        if session not in self._known:
+            if not self._left:
+                return None
+            self._left -= 1
+        return self._of(session)
+
+    def keep(self, sessions):
+        """Forget all logins but these, and begin the next look."""
+        self._known = {name: login for name, login in self._known.items() if name in sessions}
+        self._left = NEW_LOGINS
+
+    def _of(self, session):
         if session not in self._known:
             text = read(f"{self._root}/run/systemd/sessions/{session}")
             if text is None:
                 return None
-            self._known[session] = self._trace(dict(re.findall(r"^(\w+)=(.*)$", text, re.M)))
+            try:
+                self._known[session] = self._trace(dict(re.findall(r"^(\w+)=(.*)$", text, re.M)))
+            except (OSError, LookupError, TypeError, ValueError) as error:
+                print(f"login {session} has no source: {error!r}", file=sys.stderr)
+                self._known[session] = None
         return self._known[session]
-
-    def keep(self, sessions):
-        """Forget all logins but these."""
-        self._known = {name: login for name, login in self._known.items() if name in sessions}
 
     def _trace(self, record):
         at = int(record["REALTIME"])
@@ -56,32 +81,34 @@ class Logins:
         if not address:
             return login
         login["from"], account = self._computer(address)
-        accepted = map(_ACCEPTED.search, self._journal(record["LEADER"], at))
-        if found := next(filter(None, accepted), None):
-            login["key"] = self._comment(record["USER"], found[1])
+        accepted = map(_ACCEPTED.match, self._journal(record["LEADER"], at))
+        found = next(filter(None, accepted), None)
         people = self._config.get("people", {})
-        login["person"] = people.get(login["key"]) or people.get(account)
+        login["person"] = people.get(found and found[1]) or people.get(account)
+        login["key"] = found and self._comment(record["USER"], found[1])
         return login
 
     def _computer(self, address):
         """The name of the computer at an address, and the Tailscale account that it belongs to."""
         name = self._config.get("computers", {}).get(address)
         try:
-            answer = ask(f"{self._root}/run/tailscale/tailscaled.sock", "local-tailscaled.sock",
-                         f"/localapi/v0/whois?addr={urllib.parse.quote(address)}:1")
+            answer = self._tailscale.ask(f"/localapi/v0/whois?addr={urllib.parse.quote(address)}:1")
         except OSError as error:  # not a Tailscale address, or no Tailscale
             print(f"no computer name for a login: {error}", file=sys.stderr)
             return name or UNKNOWN, None
         seen = answer["Node"]["ComputedName"]
-        return name or (UNKNOWN if seen == _NO_NAME else seen), answer["UserProfile"]["LoginName"]
+        return name or (UNKNOWN if seen == _NO_NAME else plain(seen, LONGEST_NAME)), answer["UserProfile"]["LoginName"]
 
     def _comment(self, user, fingerprint):
         """The comment of the key with this fingerprint in the user's list of allowed keys."""
-        users = (line.split(":") for line in (read(f"{self._root}/etc/passwd") or "").splitlines())
-        home = next((fields[5] for fields in users if fields[0] == user), None)
-        for line in (home and read(f"{self._root}{home}/.ssh/authorized_keys") or "").splitlines():
+        users = (line.split(":") for line in read(f"{self._root}/etc/passwd").splitlines())
+        fields = next((fields for fields in users if fields[0] == user), None)
+        if not fields:
+            return None
+        text = read_of_user(f"{self._root}{fields[5]}/.ssh/authorized_keys", int(fields[2]), LONGEST_KEYS)
+        for line in (text or "").splitlines():
             if (found := _KEY.search(line)) and _fingerprint(found[1]) == fingerprint:
-                return found[2].strip() or None
+                return plain(found[2], LONGEST_NAME).strip() or None
         return None
 
 
@@ -107,13 +134,14 @@ def ssh_messages(pid, at):
     if systemd.sd_journal_open(ctypes.byref(journal), 1) < 0:  # 1: of this machine only
         print("cannot open the journal: logins have no key", file=sys.stderr)
         return messages
-    match = f"_PID={pid}".encode()
-    systemd.sd_journal_add_match(journal, match, len(match))
+    # Each user can write to the journal. But journald itself adds these two, so this is a process of root.
+    for match in (f"_PID={pid}".encode(), b"_UID=0"):
+        systemd.sd_journal_add_match(journal, match, len(match))
     systemd.sd_journal_seek_realtime_usec(journal, at - 60_000_000)
     # A session writes three lines. The limit is for a process number that was used again.
     while len(messages) < 20 and systemd.sd_journal_next(journal) > 0:
         data, length = pointer(), size()
         if systemd.sd_journal_get_data(journal, b"MESSAGE", ctypes.byref(data), ctypes.byref(length)) == 0:
-            messages.append(ctypes.string_at(data, length.value).decode(errors="replace"))
+            messages.append(ctypes.string_at(data, length.value).decode(errors="replace").removeprefix("MESSAGE="))
     systemd.sd_journal_close(journal)
     return messages

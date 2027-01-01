@@ -16,6 +16,8 @@ BOOT = 1_796_436_445
 PASSWD = """root:x:0:0:root:/root:/bin/bash
 lhr-runner:x:997:984::/var/lib/lhr-runner:/usr/sbin/nologin
 sam:x:1000:1000:Sam:/home/sam:/bin/bash
+
++::::::
 """
 _load = ctypes.CDLL
 

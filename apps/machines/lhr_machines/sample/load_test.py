@@ -207,6 +207,28 @@ class DisksAndEvents(unittest.TestCase):
             disks = self.machine.sampler().sample({})["disks"]
         self.assertEqual(disks, [{"mount": "/", "total": 940, "used": 540, "device": "/dev/sdb2"}])
 
+    def test_a_file_system_of_a_user_is_no_disk(self):
+        # With FUSE, a user chooses the name of the device.
+        self.machine.put("proc/mounts", "/dev/sda1 /home/sam/mine fuse.sshfs rw,user_id=1000 0 0\n" + self.MOUNTS + "/dev/sd")
+        with mock.patch.object(shutil, "disk_usage", return_value=shutil._ntuple_diskusage(9, 5, 4)):
+            disks = self.machine.sampler().sample({})["disks"]
+        self.assertEqual([disk["mount"] for disk in disks], ["/"])
+
+    def test_a_disk_with_a_space_in_its_name_and_one_that_does_not_answer(self):
+        self.machine.put("proc/mounts", self.MOUNTS + "/dev/sdc1 /media/My\\040Disk ext4 rw 0 0\n/dev/sdd1 /gone ext4 rw 0 0\n")
+        self.machine.put("etc/fstab", "/dev/sdc1 /media/My\\040Disk ext4 defaults 0 2\n/dev/sde1 /a\\040b ext4 defaults 0 2\n")
+
+        def usage(path):
+            if path.endswith("gone"):
+                raise OSError(5, "Input/output error")
+            return shutil._ntuple_diskusage(9, 5, 4)
+
+        with mock.patch.object(shutil, "disk_usage", usage):
+            sampler = self.machine.sampler()
+            disks = sampler.sample({})["disks"]
+        self.assertEqual([disk["mount"] for disk in disks], ["/", "/media/My Disk"])
+        self.assertEqual([event["text"] for event in sampler.events()], ["Disk /a b failed to mount"])
+
     def test_a_disk_that_did_not_mount_is_told_once_and_again_when_it_is_back(self):
         sampler = self.machine.sampler()
         self.assertEqual(sampler.events(), [{"schema": 1, "machine": "hil", "at": BOOT + 1000, "kind": "disk",

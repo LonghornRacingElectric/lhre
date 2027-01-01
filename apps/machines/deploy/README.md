@@ -37,7 +37,7 @@ Never put these files or a token in the repo. They have names and addresses.
 | `interval` | Seconds between two samples. 10, and 60 on the Orin |
 | `short_commands` | `true`: show only the names of programs. Set it on the Orin, because a look at full command lines can delay a real-time node |
 | `services` | Names of services and containers that count as system. `*` is allowed. `login:PM2*` names programs that run in a login, as PM2 does |
-| `people` | Tailscale login or comment of an ssh key, and the person |
+| `people` | Tailscale login or fingerprint of an ssh key, and the person. `ssh-keygen -lf ~/.ssh/authorized_keys` lists the fingerprints |
 | `computers` | Address of a computer, and its name, when Tailscale does not give it |
 | `folders` | Folders whose large subfolders the site lists |
 | `caps` | Limits for jobs ([CONTRACT.md](../CONTRACT.md#queue-rules), rule 9) |
@@ -66,7 +66,7 @@ on in both cases.
 | --- | --- |
 | The site shows a machine as silent | `systemctl status lhr-agentd lhr-push`, then `journalctl -u lhr-push -n 50` |
 | `lhr` says that it cannot reach `agentd` | `journalctl -u lhr-agentd -n 50` |
-| The server refused a record | The log of `lhr-push` has the reason. It is a fault in our code: open an issue |
+| The server refused a record | The log of `lhr-push` has the reason. The record stays in `/var/lib/lhr/outbox` as `.refused`, or as `.broken` after a power cut. It is a fault in our code: open an issue |
 | The site says 403 | The sign-in of Cloudflare has ended, or `[access]` in `server.toml` is wrong |
 | A disk is full | `/var/lib/lhr` keeps at most 50 MB of load and one record for each job while the server is away |
 
