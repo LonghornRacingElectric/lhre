@@ -89,7 +89,7 @@ test('the status line says if one may use a machine, and until when', () => {
   const none = { needs: {}, end: end('unknown', null, null) }, hil = over => ({ name: 'hil', threads: 48, online: true, collector: 'ok', yields: false, sample: { at: NOON - 2 * HOUR }, mark: { state: 'open', person: null, until_at: null, until_kind: null }, ...over });
   const say = (over, jobs = []) => { const s = L.statusOf(hil(over), jobs, NOON); return words([s.icon, s.words, s.until].filter(Boolean).join(' | ')).replace(' | ,', ','); };
   const mark = over => ({ mark: { state: 'reserved', person: 'Dee Ito', until_at: null, until_kind: null, ...over } });
-  assert.equal(say({}), 'open | Open');
+  assert.equal(say({}), 'open | Free now');
   assert.equal(say({ ...mark({ until_kind: 'unknown' }), yields: true }), 'reserved | Claimed, no end');
   assert.equal(say(mark({ until_at: NOON + 6 * HOUR })), 'reserved | Reserved | until 6 PM');
   assert.equal(say(mark({ state: 'exclusive', until_at: NOON + 2 * HOUR, until_kind: 'approximate' })), 'exclusive | Exclusive | until about 2 PM');
@@ -97,19 +97,21 @@ test('the status line says if one may use a machine, and until when', () => {
   assert.equal(say(mark({ state: 'paused', until_kind: 'indefinite' })), 'paused | Queue paused, no end');
   assert.equal(say({ online: false, last_seen_at: NOON - 20 * DAY }), 'off | Offline since Dec 8');
   assert.equal(say({ collector: 'silent' }), 'look | No data since 10 AM');
+  // The telemetry server takes a job only when no other machine can.
+  assert.equal(say({ caps: { ask: '--production' } }), 'open | Free now, but use it last');
   // A mark of a person says more than a missing number.
   assert.equal(say({ collector: 'silent', ...mark({}) }), 'reserved | Reserved, end unknown');
   // A job of a normal size asks for a quarter of the machine.
   const run = (threads, min, over) => job({ needs: { threads }, end: end('declared', NOON + min * MIN, NOON + min * MIN), ...over });
-  assert.equal(say({}, [run(36, 60)]), 'open | Open');
-  assert.equal(say({}, [run(30, 20), run(14, 62)]), 'open | Open, next free about 12:20 PM');
-  assert.equal(say({}, [run(6, 20), run(42, 62)]), 'open | Open, next free about 1 PM');
-  assert.equal(say({}, [run(48, 62, { end: none.end })]), 'open | Open, next free unknown');
-  assert.equal(say({}, [run(48, -10)]), 'open | Open, next free unknown');
-  assert.equal(say({}, [run(48, 62, { needs: { threads: 48, spare: true } })]), 'open | Open');
-  assert.equal(say({}, [run(4, 62), run(4, 130, { state: 'queued' })]), 'open | Open, next free about 2:15 PM');
-  assert.equal(say({}, [run(4, 62), run(4, 130, { state: 'queued', ...none })]), 'open | Open, 1 job waits');
-  assert.equal(say({ more: 5 }, [run(4, 62)]), 'open | Open, 5 jobs wait');
+  assert.equal(say({}, [run(36, 60)]), 'open | Free now');
+  assert.equal(say({}, [run(30, 20), run(14, 62)]), 'queued | Free | about 12:20 PM');
+  assert.equal(say({}, [run(6, 20), run(42, 62)]), 'queued | Free | about 1 PM');
+  assert.equal(say({}, [run(48, 62, { end: none.end })]), 'queued | Full, end unknown');
+  assert.equal(say({}, [run(48, -10)]), 'queued | Full, end unknown');
+  assert.equal(say({}, [run(48, 62, { needs: { threads: 48, spare: true } })]), 'open | Free now');
+  assert.equal(say({}, [run(4, 62), run(4, 130, { state: 'queued' })]), 'queued | Free | about 2:15 PM');
+  assert.equal(say({}, [run(4, 62), run(4, 130, { state: 'queued', ...none })]), 'queued | Full, 1 job waits');
+  assert.equal(say({ more: 5 }, [run(4, 62)]), 'queued | Full, 5 jobs wait');
 });
 
 test('a computer that people sit at: who has it, and what the reader can do', () => {

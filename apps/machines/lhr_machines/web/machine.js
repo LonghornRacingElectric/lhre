@@ -60,6 +60,11 @@ function charts(m, view, tiles, ctx) {
   ];
 }
 
+/** Why no new job starts here, whatever the caps say. */
+const CLOSED = {
+  reserved: m => m.yields ? 'No job starts while somebody has it.' : `Only ${m.mark.person || 'the person who reserved it'} starts jobs now.`,
+  exclusive: () => 'No other job starts while it is exclusive.', paused: () => 'No job starts while the queue is paused.', closed: () => 'No job starts while it is closed.',
+};
 const PRIORITY = nice => nice == null ? 'unknown' : nice >= 19 ? 'lowest' : nice > 0 ? 'low' : nice < 0 ? 'high' : 'normal';
 
 function workTable(m, ctx) {
@@ -120,7 +125,7 @@ function conditions(m, ctx) {
   ].filter(Boolean).flatMap(f => typeof f[0] === 'string' ? [f] : f);
   return [
     facts.length > 0 && h('section', null, h('h2', null, 'Conditions'), h('dl', { class: 'pairs' }, facts.map(([k, v]) => [h('dt', null, k), h('dd', { class: 'n' }, v)]))),
-    h('section', null, h('h2', null, 'Jobs here'), h('p', null, !m.takes_jobs ? 'Takes no jobs.' : `Takes jobs ${[m.yields && 'only while nobody uses it', limits.length && `with ${limits.join(', ')}`].filter(Boolean).join(', ') || 'without a limit'}.`,
+    h('section', null, h('h2', null, 'Jobs here'), h('p', null, !m.takes_jobs ? 'Takes no jobs.' : CLOSED[m.mark.state] ? CLOSED[m.mark.state](m) : `Takes jobs ${[m.yields && 'only while nobody uses it', limits.length && `with ${limits.join(', ')}`].filter(Boolean).join(', ') || 'without a limit'}.`,
       m.yields && [' ', h('a', { href: '/how' }, 'How this works'), '.'],
       caps.ask && [' Add ', h('code', null, caps.ask), '.'], ' ', h('a', { href: `/jobs?machine=${encodeURIComponent(m.name)}` }, `All jobs on ${m.name}`))),
   ];

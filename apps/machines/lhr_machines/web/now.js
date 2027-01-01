@@ -98,7 +98,7 @@ export function nowPage({ now: data, view, tiles }, ctx) {
   const list = sortJobs(data.jobs.filter(active), null, ctx.now), more = data.machines.map(moreJobs).filter(Boolean), nowHead = past && h('span', { class: 'now-head' }, 'Now');
   return [
     h('div', { class: 'top' }, h('h1', null, 'What is running'), ctx.age),
-    attention(data.attention, data.jobs, ctx),
+    !ctx.small && attention(data.attention, data.jobs, ctx),
     !data.machines.length && h('p', { class: 'empty' }, 'No machine has sent data yet.'),
     h('div', { class: 'board' },
       h('div', { class: 'axis-head', key: 'head' }, axisTools(view, { path: '/', usual: USUAL }, ctx),
@@ -106,8 +106,10 @@ export function nowPage({ now: data, view, tiles }, ctx) {
       machines.map(m => machineLane(m, data.jobs, known, view, ctx)),
       ciLane(data.ci, view, ctx),
       away.length > 0 && offline(away, ctx)),
+    // On a phone, the machines come first.
+    ctx.small && attention(data.attention, data.jobs, ctx),
     known.more > 0 && h('p', { class: 'more-jobs', key: 'short' }, h('a', { href: `/jobs${viewQuery({ from: view.from, to: view.to })}` }, `${plural(known.more, 'shorter job')} of this time`)),
-    machines.some(m => m.spark) && h('div', { class: 'key-row' }, h('ul', { class: 'key' }, h('li', null, h('i', { class: 'sw cell' }), 'One small cell is one CPU thread')), legend('filed', 'ci', 'unfiled', machines.some(m => m.yields) && 'people', 'system', 'none')),
+    machines.some(m => m.spark) && h('div', { class: 'key-row' }, h('ul', { class: 'key' }, h('li', null, h('i', { class: 'sw cell' }), 'One small cell is one CPU thread')), legend('filed', 'ci', 'unfiled', machines.some(m => m.yields) && 'people', 'system', 'none', 'next', data.jobs.some(j => j.needs.exclusive) && 'alone')),
     h('section', null, h('h2', { class: 'gap-top' }, 'Running and waiting'),
       list.length ? jobTable(list, ctx, { label: 'Running and waiting jobs' }) : !more.length && h('p', { class: 'empty' }, 'No job runs or waits.'), more),
   ];

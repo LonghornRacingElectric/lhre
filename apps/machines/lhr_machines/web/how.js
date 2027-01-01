@@ -61,7 +61,7 @@ const READ = [
   [[swatch('f-run'), swatch('hatch-next')], h('b', null, 'Blue'), ' is a job that somebody announced here. Stripes are the time that it still needs, as an estimate.'],
   [[icon('look'), icon('failed')], h('b', null, 'Amber'), ' needs a look: work that nobody announced, a job past its end, a full disk. ', h('b', null, 'Red'), ' means that something failed.'],
   [[swatch('f-done'), swatch('f-calm')], h('b', null, 'Pale blue and grey'), ' need nothing: a job that ended or waits, and people\u2019s own programs.'],
-  [[icon('exclusive'), icon('reserved')], h('b', null, 'Open'), ': anyone may start jobs. ', h('b', null, 'Claimed'), ' or ', h('b', null, 'reserved'), ': one person has it. ', h('b', null, 'Exclusive'), ': it does one thing only. ', h('b', null, 'Closed'), ': do not use it.'],
+  [[icon('exclusive'), icon('reserved')], h('b', null, 'Free'), ': anyone may start jobs. ', h('b', null, 'Claimed'), ' or ', h('b', null, 'reserved'), ': one person has it. ', h('b', null, 'Exclusive'), ': it does one thing only. ', h('b', null, 'Closed'), ': do not use it.'],
 ];
 
 export function howPage({ now }, ctx) {

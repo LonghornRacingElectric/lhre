@@ -121,6 +121,8 @@ main { max-width: 102.5rem; margin: 0 auto; padding: 1.125rem 1.5rem 2.5rem; }
 
 /* ---- controls ---- */
 
+label.from { color: var(--soft); font-size: .8125rem; white-space: nowrap; }
+label.from input { margin-left: .25rem; }
 input, select, button { font: 500 .8125rem/1.25rem var(--body); color: var(--ink); }
 input, select { border: 1px solid var(--line); border-radius: 4px; background: var(--bg); padding: .1875rem .5rem; height: 1.75rem; }
 input::placeholder { color: var(--soft); opacity: 1; }
@@ -130,7 +132,7 @@ select.set { border-color: var(--brand); }
 .seg a { color: var(--soft); font-size: .8125rem; line-height: 1.625rem; padding: 0 .6875rem; white-space: nowrap; }
 .seg a + a { border-left: 1px solid var(--line); }
 .seg a[aria-disabled] { color: var(--sys); }
-.seg a[href]:hover { background: var(--band); text-decoration: none; }
+.seg a[href]:not([aria-current]):hover { background: var(--band); text-decoration: none; }
 .seg a[aria-current] { background: var(--brand); color: var(--bg); }
 .seg a:focus-visible { outline-offset: -2px; }
 .plainbutton { border: 1px solid var(--line); border-radius: 4px; background: var(--bg); padding: .1875rem .75rem; cursor: pointer; }
@@ -216,8 +218,9 @@ summary { cursor: pointer; color: var(--brand); width: fit-content; }
 .sw.f-calm { background: var(--calm); }
 .sw.f-sys { background: var(--sys); }
 .sw.f-done { background: var(--done); }
+.sw.hatch-next { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--run) 30%, var(--bg)) 0 2px, color-mix(in srgb, var(--run) 9%, var(--bg)) 2px 5px); }
+.sw.framed { box-shadow: inset 0 0 0 2px var(--ink); }
 .sw.hatch-ci { background: repeating-linear-gradient(135deg, var(--run) 0 2px, transparent 2px 4px); }
-.sw.hatch-next { background: repeating-linear-gradient(45deg, var(--run) 0 2px, transparent 2px 5px); }
 .gap-top { margin-top: 1.625rem; }
 
 /* ---- the claim of a computer ---- */
@@ -462,7 +465,15 @@ p code { white-space: nowrap; }
 .share { white-space: nowrap; }
 .share .icon { margin-left: .375rem; vertical-align: -.0625rem; }
 
-@media (max-width: 85em) { .c-memory { display: none; } }
+@media (max-width: 96em) { .c-runs .prog { display: inline-flex; flex-direction: column-reverse; gap: .125rem; } }
+@media (max-width: 85em) {
+  .c-memory { display: none; }
+  .jobs th, .jobs td { padding-right: .625rem; }
+  .jobs .c-started, .jobs .c-time { white-space: normal; }
+  .c-job { min-width: 11rem; }
+  .c-who { min-width: 9.5rem; }
+  .c-ends { min-width: 10.5rem; }
+}
 @media (max-width: 72em) {
   .jobs th, .jobs td { padding-right: .625rem; }
   .jobs .c-started { white-space: normal; }
@@ -505,7 +516,8 @@ p code { white-space: nowrap; }
   .lane { grid-template-columns: minmax(0, 1fr); }
   .lane > .who { padding: .75rem 0 .375rem; display: flex; justify-content: space-between; gap: .75rem; }
   .lane > .facts { padding: .5rem 0 .875rem; }
-  .lane .status { margin: 0; justify-content: flex-end; }
+  .lane .status { margin: 0; justify-content: flex-end; flex: none; max-width: 62%; }
+  .lane .status > .icon + span { max-width: none; }
   .lane .note-box { left: auto; right: 0; }
   .lane.slim > * { padding-bottom: 0; }
   .lane.slim > :last-child { padding-bottom: .625rem; }

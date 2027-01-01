@@ -7,6 +7,7 @@ import { howPage } from './how.js';
 import { machinePage } from './machine.js';
 import { follow } from './view.js';
 import { columns, percents, readUse, timeParts, useFrom, usePage } from './use.js';
+import { windowOf } from './view.js';
 
 const data = name => JSON.parse(readFileSync(new URL(`../../testdata/${name}.json`, import.meta.url)));
 const HOUR = 3600, DAY = 86400, NOW = data('now').at; // Monday, December 28, 2026, 12:44 PM in Austin
@@ -29,7 +30,7 @@ function answer(name = '7d', tracked = at('2026-11-02T06:00:00Z'), change = () =
   return a;
 }
 const all = (page, now = NOW) => {
-  const ctx = { now, scale: 1, small: false, measure: t => t.length * 7, open: new Set(['use-days', 'values']), pointer: opt => { for (const p of opt.points.slice(-2)) visit({ kids: [opt.title?.(p), opt.only?.(p)].flat(9).filter(Boolean) }); return {}; }, names: [], claims: new Map(), memory: () => ({}), change() {}, toggle() {}, go() {}, copy() {}, more() {} };
+  const ctx = { now, scale: 1, small: false, measure: t => t.length * 7, open: new Set(['use-days', 'values']), pointer: opt => { assert.ok(windowOf(opt).to > windowOf(opt).from); for (const p of opt.points.slice(-2)) visit({ kids: [opt.title?.(p), opt.only?.(p)].flat(9).filter(Boolean) }); return {}; }, names: [], claims: new Map(), memory: () => ({}), change() {}, toggle() {}, go() {}, copy() {}, more() {} };
   const nodes = [], visit = n => { nodes.push(n); for (const k of [n.attrs?.draw ? n.attrs.draw(600) : n.kids || []].flat(Infinity)) if (k != null && k !== false) visit(k); };
   [page(ctx)].flat(Infinity).filter(Boolean).forEach(visit);
   return nodes;

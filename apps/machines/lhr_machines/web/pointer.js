@@ -7,6 +7,7 @@
 import { h, render } from './dom.js';
 import { clock, pointAt, range } from './logic.js';
 import { readout } from './parts.js';
+import { windowOf } from './view.js';
 
 const over = document.createElement('div');
 over.className = 'over';
@@ -88,7 +89,7 @@ function wheel(e, axis) {
  * them or `only(point)` in their place, under `title(point)` or the time of the point. With `axis`, the hand moves it.
  */
 export function pointer(opt, now, axis = null) {
-  const { view } = opt, rect = e => e.currentTarget.getBoundingClientRect(), words = e => e.target.closest('[data-tip]')?.dataset.tip;
+  const view = windowOf(opt), rect = e => e.currentTarget.getBoundingClientRect(), words = e => e.target.closest('[data-tip]')?.dataset.tip;
   const moves = axis && { ondragstart: e => e.preventDefault(), onpointerdown: e => begin(e, axis), onwheel: e => wheel(e, axis) };
   return {
     ...moves, onpointerleave: hide,

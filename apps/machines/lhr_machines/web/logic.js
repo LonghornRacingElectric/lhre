@@ -272,7 +272,9 @@ export function statusOf(m, jobs, now) {
   if (mark.state !== 'open') return { icon: mark.state, words: m.yields && mark.state === 'reserved' ? 'Claimed' : MARKS[mark.state], until: mark.state === 'unknown' ? null : /^(no|end)/.test(until) ? `, ${until}` : until };
   if (m.collector === 'silent') return { icon: 'look', words: `No data${since(m.sample?.at ?? m.last_seen_at)}` };
   const next = nextFree(m, jobs, now);
-  return { icon: 'open', words: 'Open', until: next && `, ${next.at != null ? `next free about ${roughly(next.at, now)}` : next.waiting ? `${plural(next.waiting, 'job')} wait${next.waiting === 1 ? 's' : ''}` : 'next free unknown'}` };
+  if (!next) return { icon: 'open', words: 'Free now', until: m.caps?.ask ? ', but use it last' : null };
+  if (next.at != null) return { icon: 'queued', words: 'Free', until: `about ${roughly(next.at, now)}` };
+  return { icon: 'queued', words: 'Full', until: next.waiting ? `, ${plural(next.waiting, 'job')} wait${next.waiting === 1 ? 's' : ''}` : ', end unknown' };
 }
 
 /** One entry for each CPU thread: the owner of a busy one, '' for a free one. */

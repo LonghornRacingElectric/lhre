@@ -9,13 +9,15 @@ import { jobPage } from './job.js';
 import { jobsPage } from './jobs.js';
 import { machinePage } from './machine.js';
 import { nowPage } from './now.js';
+import { iconOf, jobBar } from './bars.js';
 import { axisLabels, seriesOf } from './chart.js';
+import { jobTable, shape as iconShape } from './parts.js';
 import { toField } from './logic.js';
-import { pieceOfAll, pieceOfOne, readView } from './view.js';
+import { pieceOfAll, pieceOfOne, readView, windowOf } from './view.js';
 
 const data = name => JSON.parse(readFileSync(new URL(`../../testdata/${name}.json`, import.meta.url)));
-const all = (page, at = data('now').at) => {
-  const ctx = { now: at, scale: 1, small: false, measure: t => t.length * 7, open: new Set(['values', 'runs', 'job:hil-430']), pointer: () => ({}), names: ['Ada Park'], claims: new Map(), memory: () => ({}), change() {}, toggle() {}, go() {}, copy() {}, more() {} };
+const all = (page, at = data('now').at, more = {}) => {
+  const ctx = { now: at, scale: 1, small: false, measure: t => t.length * 7, open: new Set(['values', 'runs', 'job:hil-430']), pointer: () => ({}), names: ['Ada Park'], claims: new Map(), memory: () => ({}), change() {}, toggle() {}, go() {}, copy() {}, more() {}, ...more };
   const nodes = [], visit = n => {
     nodes.push(n);
     for (const k of [n.attrs?.draw ? n.attrs.draw(900) : n.kids || []].flat(Infinity)) if (k != null && k !== false) visit(k);
@@ -43,7 +45,7 @@ test('the first page answers if one may use each machine, and until when', () =>
   // A reserved machine that nobody sits at.
   const page = now(a => { a.machines.find(m => m.name === 'beam-machine').yields = false; }), words = text(page);
   for (const fact of ['Failed: step scoring exited 125', 'Disk /home/electric/svn is 96% full', 'Crash and pause cases with the new repair, #793', 'after hil-430', 'filed 12:23 PM']) assert.ok(words.includes(fact), fact);
-  assert.match(lane(page, 'hil'), /^hil Simulation and CI Open, next free about 2 PM CPU 40 of 48 Memory 32 of 56 GB/);
+  assert.match(lane(page, 'hil'), /^hil Simulation and CI Free about 2 PM CPU 40 of 48 Memory 32 of 56 GB/);
   assert.match(lane(page, 'beam-machine'), /^beam-machine FEA and CFD Reserved, end unknown CPU/);
   assert.match(lane(page, 'red-mesa'), /^red-mesa Simulation Exclusive, no end Not measured$/);
   assert.match(lane(page, 'GitHub CI'), /^GitHub CI Hosted runners 1 running, 0 waiting Last run passed, 12:20 PM$/);
@@ -52,7 +54,7 @@ test('the first page answers if one may use each machine, and until when', () =>
 
 test('no fact stands two times in the row of a machine', () => {
   const page = now();
-  for (const name of ['hil', 'beam-machine', 'red-mesa']) assert.doesNotMatch(lane(page, name), /Busy|Idle|Full|Free|since|Game server|claimed/);
+  for (const name of ['hil', 'beam-machine', 'red-mesa']) assert.doesNotMatch(lane(page, name), /Busy|Idle|Full|Free.*Free|since|Game server|claimed/);
   // The reason of a claim is the title of its bar.
   assert.ok(text(page).includes('Game server, personal') && text(page).includes('Claimed in #beam-machine'));
 });
@@ -191,7 +193,7 @@ test('the person of a claim stands on its bar, and only that person can give the
 test('everybody can claim a free computer, and reads before the click what happens', () => {
   const calls = [], draw = told => all(ctx => nowPage({ now: beam({ state: 'open', person: null, via: 'timeout' }, { sample: null, spark: null, collector: 'none', online: null }), view: VIEW(), tiles: NOTHING }, { ...ctx, names: [], told, tell: (...a) => calls.push(['tell', ...a]), change: (...a) => calls.push(a) }));
   const press = (page, pointerType) => { const { onpointerdown, onclick } = find(page, 'button', 'small-do')[0].attrs; onpointerdown({ pointerType }); onclick(); };
-  assert.match(lane(draw(), 'beam-machine'), /^beam-machine FEA and CFD Open Claim Team jobs on it stop within a minute, and #beam-machine shows your name\. Not measured/);
+  assert.match(lane(draw(), 'beam-machine'), /^beam-machine FEA and CFD Free now Claim Team jobs on it stop within a minute, and #beam-machine shows your name\. Not measured/);
   press(draw(), 'mouse');
   // A finger cannot hover. Its first tap opens the note, and the second one claims.
   press(draw(), 'touch');
@@ -354,6 +356,37 @@ test('each answer of the server goes through the door', () => {
   assert.equal(calls.length, 9);
   for (const call of calls) assert.match(call, /['`], shape\.(now|me|jobs|job|machine|load|use|timeline)\)/);
   assert.match(code, /return shape\.mark\(body\)/);
+});
+
+test('one job has one icon, on its bar and in the lists', () => {
+  const draw = job => all(ctx => [jobTable([job], ctx, { label: 'x' })]).find(n => n.tag === 'path').attrs.d, base = NOW.jobs[0], some = { ...base.units, done: 20, failed: 1 };
+  for (const [over, icon] of [[{ state: 'finished', units: some }, 'look'], [{ state: 'finished', units: null }, 'finished'], [{ state: 'paused', units: some }, 'look'], [{ state: 'failed', units: some }, 'failed'], [{ state: 'running', notes: ['past_end'] }, 'look']]) {
+    const job = { ...base, ended_at: null, notes: [], ...over };
+    assert.equal(iconOf(job), icon);
+    assert.equal(jobBar(job, NOW.at).icon, icon);
+    assert.equal(draw(job), iconShape(icon).attrs.d);
+  }
+});
+
+test('on a phone the machines come before the list of what needs a look', () => {
+  const order = small => { const page = all(ctx => nowPage({ now: NOW, view: VIEW(), tiles: NOTHING }, ctx), NOW.at, { small }); return page.findIndex(n => n.attrs?.class === 'attention') - page.findIndex(n => n.attrs?.class === 'board'); };
+  assert.ok(order(false) < 0 && order(true) > 0);
+});
+
+test('a machine that is closed or taken does not say that it takes jobs', () => {
+  const said = mark => text(machine(a => { Object.assign(a.mark, { person: 'Dee Ito', from_at: NOW.at - 60, until_at: null, until_kind: null, ...mark }); }));
+  assert.match(said({ state: 'exclusive' }), /No other job starts while it is exclusive\./);
+  assert.match(said({ state: 'reserved' }), /Only Dee Ito starts jobs now\./);
+  assert.doesNotMatch(said({ state: 'closed' }), /Takes jobs/);
+  assert.match(said({ state: 'open' }), /Takes jobs without a limit/);
+});
+
+test('each chart with values tells the pointer its time', () => {
+  const seen = [], note = { pointer: opt => { seen.push(opt); return {}; } };
+  all(ctx => jobPage({ job: shape.job({ ...data('job'), load: data('load') }), now: NOW }, ctx), NOW.at, note);
+  all(ctx => nowPage({ now: NOW, view: VIEW(), tiles: NOTHING }, ctx), NOW.at, note);
+  assert.ok(seen.some(opt => opt.points));
+  for (const opt of seen.filter(o => o.points)) assert.ok(Number.isFinite(windowOf(opt).to - windowOf(opt).from));
 });
 
 test('the files allow a strict Content-Security-Policy', () => {

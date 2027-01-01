@@ -20,6 +20,9 @@ function free(from, long, now) {
   return { length: null, from, to: from + long };
 }
 
+/** The time of a chart. One that does not move has its `from` and `to` itself. */
+export const windowOf = chart => chart.view ?? chart;
+
 /** `usual` is the length of a page without a time in its address. */
 export function readView(search, now, usual) {
   const p = new URLSearchParams(search), from = fromField(p.get('from')), to = fromField(p.get('to')), length = p.get('range') ?? p.get('past');

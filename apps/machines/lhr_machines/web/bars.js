@@ -88,11 +88,15 @@ function timeOf(job, now, startAt) {
 
 /* ---- the bars ---- */
 
+const edgeOf = job => job.state === 'failed' || job.state === 'lost' ? 'bad' : hasFailure(job) || job.notes.includes('stalled') ? 'look' : null;
+/** One job has one icon, on its bar and in each list. */
+export const iconOf = job => edgeOf(job) === 'look' || (active(job) && job.notes.includes('past_end')) ? 'look' : job.state;
+
 export function jobBar(job, now, startAt = null) {
-  const edge = job.state === 'failed' || job.state === 'lost' ? 'bad' : hasFailure(job) || job.notes.includes('stalled') ? 'look' : null;
+  const edge = edgeOf(job);
   return {
     kind: 'job', key: job.id, job, person: job.person, title: job.title, fact: timeOf(job, now, startAt), href: `/j/${encodeURIComponent(job.id)}`,
-    icon: edge === 'look' || (active(job) && job.notes.includes('past_end')) ? 'look' : job.state, edge, alone: job.needs.exclusive,
+    icon: iconOf(job), edge, alone: job.needs.exclusive,
     order: placeInLine(job), start: job.started_at ?? job.filed_at ?? 0, ...segments(job, now, startAt),
   };
 }

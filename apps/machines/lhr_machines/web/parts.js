@@ -3,7 +3,7 @@
 // `measure` (the width of a bar label), `small` (a phone) and what the pointer does.
 
 import { h } from './dom.js';
-import { CI } from './bars.js';
+import { CI, iconOf } from './bars.js';
 import {
   OWNERS, active, bytes, duration, endText, exact, filer, notesOf, ownerAt, plural, range, reasonOf, runTime, short, when,
 } from './logic.js';
@@ -43,7 +43,7 @@ export const STATES = {
   queued: 'Queued', starting: 'Starting', running: 'Running', paused: 'Paused',
   finished: 'Finished', failed: 'Failed', stopped: 'Stopped', lost: 'Lost', unknown: 'Unknown',
 };
-export const state = job => h('span', { class: 'st' }, icon(job.state), STATES[job.state]);
+export const state = job => h('span', { class: 'st' }, icon(iconOf(job)), STATES[job.state]);
 export const look = text => h('span', { class: 'st' }, icon('look'), text);
 
 /** A person, in the same shape on each page. CI has its own shape in the same place. */
@@ -121,6 +121,7 @@ export const patterns = () => h('svg', { class: 'defs', 'aria-hidden': 'true', w
 
 const KEY = {
   filed: ['f-run', 'Filed job'], ci: ['hatch-ci', 'CI'], unfiled: ['f-look', 'Unfiled work'], people: ['f-calm', 'People\u2019s own programs'], system: ['f-sys', 'System and services'], none: ['part-none', 'Not measured'],
+  next: ['hatch-next', 'Time to come'], alone: ['framed', 'Job that must run alone'],
 };
 export const legend = (...names) => h('ul', { class: 'key' }, names.filter(Boolean).map(n => h('li', null, h('i', { class: `sw ${KEY[n][0]}` }), KEY[n][1])));
 
