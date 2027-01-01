@@ -30,6 +30,8 @@ const place = (el, left, top, height) => {
 function say(kids, x, y) {
   if (!kids) return tip.classList.remove('on');
   render(tip, kids);
+  // Measure it at the left edge. A hidden box has no width, and at the right edge it gets narrow.
+  place(tip, 0);
   const width = tip.offsetWidth, height = tip.offsetHeight, right = document.documentElement.clientWidth - 8;
   const left = x + 14 + width > right ? Math.max(8, x - 14 - width) : x + 14;
   place(tip, left, Math.max(scrollY + 8, Math.min(y + 14, scrollY + innerHeight - height - 8)));
