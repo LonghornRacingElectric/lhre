@@ -38,6 +38,7 @@ services:
       - -ec
       - |
         umask 077
+        rm -f /tmp/passwords
         : > /tmp/passwords
         if [ -n "$$MQTT_CAR_PASSWORD" ]; then mosquitto_passwd -b /tmp/passwords car "$$MQTT_CAR_PASSWORD"; fi
         chown mosquitto /tmp/passwords
