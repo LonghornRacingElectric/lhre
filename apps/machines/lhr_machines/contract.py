@@ -85,13 +85,21 @@ def check_sample(sample):
     return sample
 
 
-_NAME = r"[\w-]*(?:pass(?:wd|word)?|token|secret|api[-_]?key|credential)[\w-]*"
-_VALUE = r"""(?:'[^']*'|"[^"]*"|[^\s'"]+)"""
-_ASSIGNED = re.compile(rf"(?i)((?<![\w-]){_NAME}\s*[=:]\s*){_VALUE}")
-_OPTION = re.compile(rf"(?i)((?:^|\s)--?{_NAME}\s+)(?!-){_VALUE}")
-_BEARER = re.compile(rf"(?i)(\bbearer\s+){_VALUE}")
-_ADDRESS = re.compile(r"(://[^\s/:@]*:)[^\s/@]+(?=@)")
-_SSHPASS = re.compile(rf"(\bsshpass\s+-p\s*){_VALUE}")
+# `pass` alone is also in PGPASS, and not in `--passes 3`. `key` counts only as a whole word: SSH_KEY, --key.
+_NAME = (r"(?:[\w-]*(?:pass(?:w|phrase|code|(?![a-z]))|token|secret|api[-_]?key|credential)[\w-]*"
+         r"|(?:[\w-]*[-_])?key(?![\w-]))")
+# One word of a shell, also with quotes inside it. The last two are for a text that was cut inside quotes.
+_VALUE = r"""(?:(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s'"\\;&|)}\]])+|'[^']*$|"[^"]*$)"""
+_HIDDEN = [re.compile(rf"(?i){pattern}{_VALUE}") for pattern in (
+    r"""(\bauthorization["']?\s*[:=]\s*(?:\w+\s+)?)""",
+    r"(\bbearer\s+)",
+    rf"""((?<![\w-]){_NAME}["']?\s*[=:]\s*)""",
+    rf"((?:^|\s)--?{_NAME}\s+)(?!--)",
+    r"""((?:^|\s)(?:-u|--user|--proxy-user)[\s=]*["']?(?!\d+:\d+(?:\s|$))[^\s:'"]{1,100}:)""",
+    r"(\bsshpass\s+-p\s*)",
+)] + [re.compile(r"(://[^\s/:@]*:)[^\s/@]+(?=@)")]
+_OPTION = re.compile(rf"(?i)--?{_NAME}")
+_SET = re.compile(rf"(?is)((?:--?)?{_NAME}=).+")
 # Any user can start a process with a very long word, and the search for a name takes much longer
 # with each letter of a word. One such process stopped the collector of hil for 32 s.
 _LONG = re.compile(r"[\w-]{200,}")
@@ -102,20 +110,37 @@ def _cut(text):
     return _LONG.sub(lambda word: f"{word[0][:80]}...{word[0][-80:]}", text)
 
 
-def hide_secrets(command):
-    """One line of text from a command, without the values of secrets.
+def _hide(text):
+    for pattern in _HIDDEN:
+        text = pattern.sub(r"\1***", text)
+    return text
 
-    It hides the value in `--token X`, `--token=X`, `TOKEN=X`, `password: X`, `Bearer X`,
-    `://user:X@host` and `sshpass -p X`.
+
+def _hide_words(words):
+    """Hide in each word before it gets quotes, because quotes inside quotes hide the value from a search."""
+    before = ""
+    for word in map(_cut, map(str, words)):
+        if _OPTION.fullmatch(before) or before == "-p" and "sshpass" in words:
+            hidden = "***"
+        elif before in ("-u", "--user", "--proxy-user"):
+            user, colon, password = word.partition(":")
+            hidden = f"{user}:***" if colon and not (user + password).isdecimal() else word
+        elif found := _SET.fullmatch(word):
+            hidden = f"{found[1]}***"
+        else:
+            hidden = _hide(word)
+        before = word
+        yield hidden if "***" in hidden and not re.search(r"\s", hidden) else shlex.quote(hidden)
+
+
+def hide_secrets(command):
+    """One line of text from a command, without the values of secrets that it can know by their name.
+
+    It hides the value in `--token X`, `TOKEN=X`, `password: X`, `{"password": "X"}`, `Authorization: X`,
+    `Bearer X`, `://user:X@host`, `curl -u user:X` and `sshpass -p X`. A command as a list is safer than
+    as a text, because a list says where each word ends.
     """
-    if isinstance(command, (list, tuple)):
-        # In one word, all after the sign is the value, also when it has spaces.
-        words = [re.sub(rf"(?is)^({_NAME}=).*", r"\1***", _cut(str(word))) for word in command]
-        command = " ".join(word if word.endswith("=***") else shlex.quote(word) for word in words)
-    command = _cut(command)
-    for pattern in (_BEARER, _ASSIGNED, _OPTION, _ADDRESS, _SSHPASS):
-        command = pattern.sub(r"\1***", command)
-    return command
+    return " ".join(_hide_words(command)) if isinstance(command, (list, tuple)) else _hide(_cut(command))
 
 
 def kind_of(command):

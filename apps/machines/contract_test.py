@@ -23,13 +23,30 @@ class Secrets(unittest.TestCase):
             ("echo password: abc", "echo password: ***"),
             ("psql postgres://ada:abc@db:5432/x", "psql postgres://ada:***@db:5432/x"),
             ("sshpass -p abc ssh hil", "sshpass -p *** ssh hil"),
+            (["sshpass", "-p", "a b", "ssh", "hil"], "sshpass -p *** ssh hil"),
+            (["bash", "-c", "export API_TOKEN='a b'; x"], "bash -c 'export API_TOKEN=***; x'"),
+            (["bash", "-c", 'x --password "a \\" b" && y'], "bash -c 'x --password *** && y'"),
+            (["x", "--password", "'a'"], "x --password ***"),
+            (["x", "--token", "--abc", "-v"], "x --token *** -v"),
+            ("x --token -abc -v", "x --token *** -v"),
+            (["curl", "-d", '{"password": "abc", "n": 1}'], "curl -d '{\"password\": *** \"n\": 1}'"),
+            ("curl -d {'api_key':'abc'}", "curl -d {'api_key':***}"),
+            ("curl -u ada:abc http://x", "curl -u ada:*** http://x"),
+            (["curl", "--user", "ada:a b", "http://x"], "curl --user ada:*** http://x"),
+            ("curl -H 'Authorization: Basic abc='", "curl -H 'Authorization: Basic ***'"),
+            (["x", "--key", "abc"], "x --key ***"),
+            ("PRIVATE_KEY=abc x", "PRIVATE_KEY=*** x"),
+            ("PGPASS=abc x", "PGPASS=*** x"),
+            ("x --passphrase=abc", "x --passphrase=***"),
+            ("echo TOKEN='abc", "echo TOKEN=***"),
         ]:
             with self.subTest(command):
                 self.assertEqual(contract.hide_secrets(command), text)
 
     def test_other_words_stay(self):
         for command in ["python token.py --n 20", "run --token --verbose", "bash tokenize.sh input",
-                        "curl http://db:5432/a@b", "docker run -p 80:80 image"]:
+                        "curl http://db:5432/a@b", "docker run -p 80:80 image", "docker run -u 1000:1000 image",
+                        "train.py --passes 3 --keys a,b --monkey=x", "ssh -i ~/.ssh/id_key hil", "make keyboard=us"]:
             with self.subTest(command):
                 self.assertEqual(contract.hide_secrets(command), command)
 
@@ -45,7 +62,9 @@ class Kind(unittest.TestCase):
 
     def test_a_very_long_command_takes_no_time(self):
         for command in ("a" * 200_000, "token" * 40_000, "token-" * 40_000, "a/" * 100_000, "token " * 40_000,
-                        "--token=" * 30_000, "bearer " * 30_000, "://a:" * 40_000, "token=\"" * 30_000, " " * 200_000):
+                        "--token=" * 30_000, "bearer " * 30_000, "://a:" * 40_000, "token=\"" * 30_000, " " * 200_000, "-u a:" * 40_000,
+                        "'" * 200_000, "token='" * 30_000, "token=\\" * 30_000, "authorization: " * 20_000, "key" * 60_000,
+                        "-u " * 60_000, "a b " * 50_000):
             with self.subTest(command=command[:10]):
                 start = time.process_time()
                 contract.kind_of(command)
