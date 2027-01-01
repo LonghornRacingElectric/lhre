@@ -50,7 +50,7 @@ Register-ScheduledTask $task -Xml @"
 Start-ScheduledTask $task
 
 # For jobs: the command `lhre` for people who come over ssh, and the limit of Linux.
-$settings = Get-Content "$folder\beam.conf"
+$settings = Get-Content "$folder\beam.conf" | Where-Object { $_ -notmatch '^\s*#' }  # The example names a link, too.
 $bridge = "$env:LOCALAPPDATA\Microsoft\WindowsApps\lhre.cmd"  # Windows has this folder in the PATH of each account.
 Remove-Item $bridge -ErrorAction SilentlyContinue
 if ($settings -match '^\s*watch_only\s*=\s*false\s*$' -and "$settings" -match '\blink\s*=\s*wsl\.exe\s+-d\s+([\w.-]+)') {
