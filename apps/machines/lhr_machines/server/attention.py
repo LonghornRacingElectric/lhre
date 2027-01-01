@@ -107,6 +107,8 @@ def mounts(machine, shown, now):
                 yield _item("look", key, event["text"], shown.get(key, event["at"]))
 
 
+# A machine with very many faults must not fill the answer about all the others.
+MOST = 50
 JOB_RULES = (bad_end, failed_units, notes)
 MACHINE_RULES = (unfiled, disturbed, disks, silent, mounts)
 
@@ -126,4 +128,16 @@ def items(machines, jobs, shown, now):
     for item in found:
         if item["at"] is None:
             item["at"] = shown.get(item["key"], now)
-    return sorted(found, key=lambda item: (item["level"] != "bad", -item["at"]))
+    def worst(item):
+        return item["level"] != "bad", -item["at"]
+
+    kept, number = [], {}
+    for item in sorted(found, key=worst):
+        number[item["machine"]] = number.get(item["machine"], 0) + 1
+        if number[item["machine"]] <= MOST:
+            kept.append(item)
+    for machine, all_of_it in number.items():
+        if all_of_it > MOST:
+            key = f"more:{machine}"
+            kept.append({**_item("look", key, f"{all_of_it - MOST} more things need a look", shown.get(key, now)), "machine": machine})
+    return sorted(kept, key=worst)

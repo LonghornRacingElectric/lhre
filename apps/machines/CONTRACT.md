@@ -330,7 +330,13 @@ Answer: `{"ok": true, "refused": [], "status": <as GET /api/v1/now>, "requests":
 One bad record does not stop the batch. `refused` says which one and why, and
 `push` deletes it, because it would be refused again. The server refuses a
 sample more than 5 minutes ahead of its clock, and a job number that comes
-again with another `filed_at`.
+again with another `filed_at`. A batch has at most 2,000 records, else the answer
+is 413.
+
+`server/fields.py` is the one list of the fields that the server takes, each with
+its type, range and length. The server drops a field that is not in it, cuts a text
+or a list that is too long, and refuses a record with a wrong type. So a new field
+needs a line there and in `web/shape.js`.
 `push` writes `status` to `/var/lib/lhr/inbox/status.json`, which `agentd` reads.
 A mark for a machine can come from the machine itself, from another machine
 (`lhr close red-mesa` on hil) or from the bot (a claim in Slack). The newest
@@ -379,7 +385,8 @@ A machine in `/now` has: `name`, `role`, `os`, `cpu`, `threads`, `memory`,
 `gpu`, `online`, `last_seen_at`, `collector` (`ok`, `silent`, `none`), `mark`,
 `measured` (`idle`, `busy`, `full` or null), the last `sample`, `free` (`low`,
 `high`, `text`), `spark` (busy threads by owner, one point each 5 minutes, for
-the last 12 hours), `takes_jobs`, `yields`, `caps` and `version`. Without data
+the last 12 hours), `takes_jobs`, `yields`, `caps`, `version` and
+`more` (active and new jobs of this machine that are not in `jobs[]`, which has at most 200 for each). Without data
 for 7 days, `collector` becomes `none`. `ci` has `running[]`, `queued[]`,
 `waiting` (their number) and `last`.
 

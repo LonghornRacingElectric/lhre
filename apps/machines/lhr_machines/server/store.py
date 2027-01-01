@@ -13,14 +13,25 @@ import threading
 import time
 import zlib
 
-from ..contract import EVENTS, Invalid
+from ..contract import COMMAND, EVENTS, Invalid
 
 MINUTE, DAY = 60, 86400
 # Step of the load rows, and for how long they stay.
 KEPT = {10: 2 * DAY, 60: 30 * DAY, 600: 365 * DAY}
 WORK_KEPT = 7 * DAY
 EVENTS_KEPT = 365 * DAY
+JOBS_KEPT = 2 * 365 * DAY
 LIMIT = 2 * 10**9
+# What one machine can hold, in rows and in bytes. So a machine that sends too much loses its own
+# records, and not those of the others. One year of hil with 10 jobs a day has 125 MB of logs.
+JOBS, MARKS, EVENTS_HELD, SAMPLES = 20_000, 5_000, 10_000, 50_000
+WORK_BYTES, JOB_BYTES, LOG_BYTES = 100 * 10**6, 100 * 10**6, 250 * 10**6
+# After this many new bytes, do not wait for the next hour.
+GROWN = 100 * 10**6
+# How much of the jobs of one machine fits into the answer about all machines, and into one page of a list.
+RECENT, RECENT_BYTES, PAGE_BYTES = 200, 400_000, 4 * 10**6
+# One chart reads at most this many parts of jobs. A year of hil has about 5,000.
+LOAD_PARTS = 100_000
 BACKUPS = 7
 # 10:00 UTC is 4 or 5 in the morning in Austin.
 NIGHT = 10 * 3600
@@ -58,7 +69,15 @@ ROW = f"sum(n), {MEANS}, max(busy_max), sum(n * memory) / sum(n), max(memory_max
 
 
 def dump(value):
-    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+    # No browser can read NaN or Infinity, so they must never get out.
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+def short(job):
+    """A job for a list: without the log and the runs, and with the start of a long command."""
+    command = job["command"]
+    return {**job, "log_tail": "", "units": job["units"] and {**job["units"], "items": []},
+            "command": command if command is None or len(command) <= COMMAND else command[:COMMAND - 1] + "…"}
 
 
 def _pack(value):
@@ -75,6 +94,7 @@ class Store:
         self.writer, self.reader = (
             sqlite3.connect(path, isolation_level=None, check_same_thread=False) for _ in range(2))
         self.write_lock, self.read_lock = threading.Lock(), threading.Lock()
+        self.grown = 0
         self.writer.execute("PRAGMA journal_mode = WAL")
         self.writer.execute("PRAGMA synchronous = NORMAL")
         version = self.writer.execute("PRAGMA user_version").fetchone()[0]
@@ -123,6 +143,8 @@ class Store:
                 _roll_up(db, machine, 10, 60, at)
             for at in sorted({at // 600 * 600 for at in minutes}):
                 _roll_up(db, machine, 60, 600, at)
+        if self.grown > GROWN:
+            self.drop_old(now)
         return refused
 
     @staticmethod
@@ -149,6 +171,7 @@ class Store:
             return set()
         db.executemany("INSERT INTO job_load VALUES (?, 10, ?, ?, ?, ?)",
                        [(machine, at, job, threads, threads) for job, threads in cpu["by_job"].items()])
+        self.grown += 100 * (1 + len(cpu["by_job"]))
         last = self._last(db, machine, "sample")
         if last is None or last["at"] < sample["at"]:
             self._keep(db, machine, sample=dump(sample))
@@ -159,8 +182,9 @@ class Store:
         folders = work.pop("folders", None)
         if folders is not None:
             self._keep(db, machine, folders=dump(folders))
-        db.execute("INSERT OR REPLACE INTO work VALUES (?, ?, ?)",
-                   (machine, int(work["at"]) // MINUTE * MINUTE, _pack(work)))
+        body = _pack(work)
+        self.grown += len(body)
+        db.execute("INSERT OR REPLACE INTO work VALUES (?, ?, ?)", (machine, int(work["at"]) // MINUTE * MINUTE, body))
         last = self._last(db, machine, "work")
         if last is None or last["at"] < work["at"]:
             self._keep(db, machine, work=dump(work))
@@ -172,15 +196,15 @@ class Store:
             raise Invalid(f"job {job['id']}: another job already has this number")
         if known and known[0] >= job["rev"]:
             return
-        units = job["units"]
-        items = units["items"] if units else []
-        body = {**job, "log_tail": "", "units": units and {**units, "items": []}}
-        failed = [f"{i['name']}, exit {i['exit_code']}" for i in items if i.get("exit_code")]
+        items = job["units"]["items"] if job["units"] else []
+        body = dump(short(job))
+        rest = _pack({"log_tail": job["log_tail"], "items": items, "command": job["command"]})
+        self.grown += len(body) + len(rest)
+        failed = [f"{i['name']}, exit {i['exit_code']}" for i in items if i["exit_code"]]
         words = [job[k] for k in ("id", "title", "person", "agent", "command", "folder", "result", "reason")]
         db.execute("INSERT OR REPLACE INTO job VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (
             job["id"], job["machine"], job["rev"], job["state"], job["person"], job["filed_at"], job["ended_at"],
-            " ".join(str(w) for w in [*words, *job["refs"]] if w), dump(body), dump(failed[:3]),
-            _pack({"log_tail": job["log_tail"], "items": items})))
+            " ".join(w[:2000] for w in [*words, *job["refs"]] if w), body, dump(failed[:3]), rest))
 
     def _mark(self, db, mark, now):
         db.execute("INSERT OR IGNORE INTO mark (machine, from_at, body) VALUES (?, ?, ?)",
@@ -209,13 +233,18 @@ class Store:
             db.executemany("INSERT INTO attention VALUES (?, ?)", items.items())
 
     def drop_old(self, now, limit=LIMIT):
-        """Drop what is past its time. Over the limit, drop the oldest load first, never a job."""
-        machines = [name for name, in self.read("SELECT name FROM machine")]
+        """Drop what is past its time, or more than one machine can hold. Over the limit, drop the oldest load."""
+        self.grown = 0
+        machines = [name for name, in self.read(
+            "SELECT name FROM machine UNION SELECT machine FROM job UNION SELECT machine FROM mark UNION SELECT machine FROM event")]
         for step, kept in KEPT.items():
             self._drop_load(machines, [step], now - kept)
         self._drop_work(machines, now - WORK_KEPT)
         with self._writing() as db:
             db.execute("DELETE FROM event WHERE at < ?", (now - EVENTS_KEPT,))
+            db.execute("DELETE FROM job WHERE ended_at < ?", (now - JOBS_KEPT,))
+        for machine in machines:
+            self._drop_more(machine)
         while self.size() > limit:
             oldest = min((at for m in machines for step in KEPT for at, in self.read(
                 "SELECT at FROM load WHERE machine = ? AND step = ? ORDER BY at LIMIT 1", m, step)), default=now)
@@ -224,6 +253,29 @@ class Store:
                 return
             self._drop_load(machines, KEPT, oldest + DAY)
             self._drop_work(machines, oldest + DAY)
+
+    def _drop_more(self, machine):
+        """Drop the oldest records of a machine that holds too many. The logs of old jobs go before the jobs."""
+        # A job that has not ended goes last.
+        line = "OVER (ORDER BY ended_at IS NOT NULL, filed_at DESC, id)"
+        for sql, *values in (
+            ("DELETE FROM mark WHERE number IN (SELECT number FROM mark WHERE machine = ?1 "
+             "ORDER BY from_at DESC, number DESC LIMIT -1 OFFSET ?2)", MARKS),
+            ("DELETE FROM event WHERE machine = ?1 AND at <= "
+             "(SELECT at FROM event WHERE machine = ?1 ORDER BY at DESC LIMIT 1 OFFSET ?2)", EVENTS_HELD),
+            ("DELETE FROM job_load WHERE machine = ?1 AND step = 10 AND at <= "
+             "(SELECT at FROM load WHERE machine = ?1 AND step = 10 ORDER BY at DESC LIMIT 1 OFFSET ?2)", SAMPLES),
+            ("DELETE FROM load WHERE machine = ?1 AND step = 10 AND at <= "
+             "(SELECT at FROM load WHERE machine = ?1 AND step = 10 ORDER BY at DESC LIMIT 1 OFFSET ?2)", SAMPLES),
+            ("DELETE FROM work WHERE machine = ?1 AND at IN (SELECT at FROM (SELECT at, sum(length(body)) "
+             "OVER (ORDER BY at DESC) AS held FROM work WHERE machine = ?1) WHERE held > ?2)", WORK_BYTES),
+            (f"UPDATE job SET rest = NULL WHERE id IN (SELECT id FROM (SELECT id, rest IS NULL AS gone, sum(length(rest)) {line} "
+             "AS held FROM job WHERE machine = ?1) WHERE held > ?2 AND NOT gone)", LOG_BYTES),
+            (f"DELETE FROM job WHERE id IN (SELECT id FROM (SELECT id, row_number() {line} AS place, "
+             f"sum(length(body) + length(text)) {line} AS held FROM job WHERE machine = ?1) WHERE place > ?2 OR held > ?3)", JOBS, JOB_BYTES),
+        ):
+            with self._writing() as db:
+                db.execute(sql, (machine, *values))
 
     def _drop_load(self, machines, steps, before):
         for machine in machines:
@@ -303,22 +355,47 @@ class Store:
         return dict(self.read("SELECT key, at FROM attention"))
 
     def recent_jobs(self, since):
-        """Active jobs, and jobs that ended after `since`, each with its first failed units."""
-        return [(json.loads(body), json.loads(failed)) for body, failed in self.read(
-            "SELECT body, failed FROM job WHERE ended_at IS NULL OR ended_at > ?", since)]
+        """Active jobs, and jobs that ended after `since`, each with its first failed units.
+
+        Two values: the list, and {machine: the number of jobs that did not fit}. What runs comes
+        first, then the line in its order, then jobs with a failure, then the newest.
+        """
+        found, left, held = [], {}, {}
+        for machine, number, body, failed in self.read(
+                "WITH recent AS (SELECT rowid AS row, machine AS owner, count(*) OVER (PARTITION BY machine) AS number, "
+                "row_number() OVER (PARTITION BY machine ORDER BY ended_at IS NOT NULL, "  # A null comes first, so what runs does.
+                "CASE state WHEN 'queued' THEN filed_at END, failed = '[]' AND state IN ('finished', 'stopped'), ended_at DESC) AS place "
+                "FROM job WHERE ended_at IS NULL OR ended_at > ?) "
+                "SELECT owner, number, body, failed FROM recent JOIN job ON job.rowid = row WHERE place <= ? ORDER BY owner, place",
+                since, RECENT):
+            left.setdefault(machine, number)
+            held[machine] = held.get(machine, 0) + len(body.encode())
+            if held[machine] <= RECENT_BYTES:
+                left[machine] -= 1
+                found.append((json.loads(body), json.loads(failed)))
+        return found, left
+
+    def ended_at(self, number):
+        """When a job ended. None if it goes on, or if nobody here knows it."""
+        rows = self.read("SELECT ended_at FROM job WHERE id = ?", number)
+        return rows[0][0] if rows else None
 
     def job(self, number):
         rows = self.read("SELECT body, rest FROM job WHERE id = ?", number)
         if not rows:
             return None
-        job, rest = json.loads(rows[0][0]), _unpack(rows[0][1])
-        job["log_tail"] = rest["log_tail"]
+        job = json.loads(rows[0][0])
+        if rows[0][1] is None:
+            job["log_tail"] = f"The server dropped this old log. It can still be on {job['machine']}, in {job['out']}.\n"
+            return job
+        rest = _unpack(rows[0][1])
+        job.update(log_tail=rest["log_tail"], command=rest["command"])
         if job["units"]:
             job["units"]["items"] = rest["items"]
         return job
 
     def jobs(self, states=(), person=None, machine=None, words=(), start=None, end=None, before=None, limit=50):
-        """Jobs without logs and units, newest first. `before` is (filed_at, id) of the last one seen."""
+        """(jobs without logs and units, newest first; if there are more). `before` is (filed_at, id) of the last one seen."""
         where, values = ["1"], []
         if states:
             where.append(f"state IN ({', '.join('?' * len(states))})")
@@ -340,9 +417,15 @@ class Store:
         if before is not None:
             where.append("(filed_at, id) < (?, ?)")
             values += before
-        return [json.loads(body) for body, in self.read(
-            f"SELECT body FROM job WHERE {' AND '.join(where)} ORDER BY filed_at DESC, id DESC LIMIT ?",
-            *values, limit)]
+        found, size = [], 0
+        with self.read_lock, contextlib.closing(self.reader.execute(
+                f"SELECT body FROM job WHERE {' AND '.join(where)} ORDER BY filed_at DESC, id DESC", values)) as rows:
+            for body, in rows:
+                size += len(body)
+                if len(found) == limit or size > PAGE_BYTES:
+                    return found, True
+                found.append(json.loads(body))
+        return found, False
 
     def minutes(self, machine, since, job=None):
         """[(time, threads by owner, threads of the job)] for each minute since a time."""
@@ -366,7 +449,7 @@ class Store:
             try:
                 rows = self.reader.execute(f"SELECT at / ?1 * ?1 AS bucket, {ROW} FROM load {where} GROUP BY bucket", values).fetchall()
                 jobs = self.reader.execute("SELECT job, at / ?1 * ?1 AS bucket, sum(total), max(cpu_max) "
-                                           f"FROM job_load {where} GROUP BY job, bucket", values).fetchall()
+                                           f"FROM job_load {where} GROUP BY job, bucket LIMIT {LOAD_PARTS}", values).fetchall()
             finally:
                 self.reader.execute("COMMIT")
         return {at: row for at, *row in rows}, jobs

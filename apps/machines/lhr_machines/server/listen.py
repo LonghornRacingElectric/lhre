@@ -1,10 +1,12 @@
 """The two HTTP servers: the site with its API, and the address where the machines send to."""
 
+import collections
 import functools
 import gzip
 import hashlib
 import http.server
 import importlib.resources
+import io
 import re
 import sys
 import threading
@@ -12,7 +14,7 @@ import time
 import urllib.parse
 
 from ..contract import Invalid
-from . import ingest
+from . import fields, ingest
 from .access import Refused
 from .marks import Taken
 from .store import dump
@@ -21,6 +23,8 @@ from .view import NotFound
 # The tunnel keeps a connection open for 90 s. If we close it first, it sends a request into the closed one.
 IDLE = 120
 POST_BODY = 1024
+# Each open connection has a thread, and the unit allows 128 tasks.
+SITE_CONNECTIONS, MACHINE_CONNECTIONS, EACH_MACHINE = 64, 48, 6
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2",
          ".txt": "text/plain; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json"}
@@ -93,6 +97,38 @@ class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 64
 
+    def __init__(self, address, handler, most, each):
+        """At most `most` open connections, and `each` from one address."""
+        super().__init__(address, handler)
+        self.most, self.each = most, each
+        self.held, self.held_lock = collections.Counter(), threading.Lock()
+
+    def process_request(self, request, client_address):
+        host = client_address[0]
+        with self.held_lock:
+            free = self.held.total() < self.most and self.held[host] < self.each
+            if free:
+                self.held[host] += 1
+        if not free:
+            return self.shutdown_request(request)
+        try:
+            super().process_request(request, client_address)
+        except BaseException:  # There was no thread for it.
+            self._let_go(host)
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._let_go(client_address[0])
+
+    def _let_go(self, host):
+        with self.held_lock:
+            self.held[host] -= 1
+            if not self.held[host]:
+                del self.held[host]
+
     def handle_error(self, request, client_address):
         # A client that goes away is not a fault of the server.
         if not isinstance(sys.exception(), ConnectionError):
@@ -160,6 +196,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send(200, build())
         except NotFound as error:
             self.fail(404, str(error))
+        except ingest.TooLarge as error:
+            self.fail(413, str(error))
         except Invalid as error:
             self.fail(400, str(error))
         except Taken as error:
@@ -260,10 +298,48 @@ class Site(Handler):
         raise NotFound("no such call")
 
 
+class _Until(io.RawIOBase):
+    """Reads from a connection until a moment, also when the other side sends one byte at a time."""
+
+    def __init__(self, connection):
+        super().__init__()
+        self.connection, self.until = connection, 0
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        left = self.until - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("the sender is too slow")
+        self.connection.settimeout(left)
+        return self.connection.recv_into(buffer)
+
+
 class Ingest(Handler):
     """POST /ingest only. `self.server` has `tokens`, `store`, `known`, `overview`, `clock` and `busy`."""
 
-    timeout = 30
+    # Seconds to send the head of a request, which has the token. Between two requests, a machine can wait
+    # longer. Who has a token gets more time for the body.
+    HEAD, NEXT, BODY = 10, 30, 60
+
+    def setup(self):
+        super().setup()
+        self.rfile.close()
+        self.reads = _Until(self.connection)
+        self.rfile = io.BufferedReader(self.reads, 1 << 16)
+        self.time_for(self.HEAD)
+
+    def time_for(self, seconds):
+        self.reads.until = time.monotonic() + seconds
+
+    def handle_one_request(self):
+        super().handle_one_request()
+        self.time_for(self.NEXT)
+
+    def send(self, status, answer):
+        self.connection.settimeout(self.NEXT)
+        super().send(status, answer)
 
     def do_POST(self):
         # Until the body is read, the connection cannot take another request.
@@ -279,6 +355,7 @@ class Ingest(Handler):
             return self.refuse(404, "no such call", length)
         if length > ingest.BODY:
             return self.refuse(413, f"the body is over {ingest.BODY} bytes", length)
+        self.time_for(self.BODY)
         data = self.rfile.read(length)
         if len(data) < length:
             return None  # The sender went away.
@@ -298,9 +375,18 @@ class Ingest(Handler):
                     good.append(ingest.check(entry, sender, self.server.known, now))
                 except Invalid as error:
                     refused.append(f"record {number}: {error}")
-            refused += self.server.store.add(sender, ingest.check_about(body.get("about")), good, now)
-        for text in refused:
+            about = None
+            if body.get("about") is not None:
+                try:
+                    about = fields.clean("about", fields.ABOUT, body["about"], now)
+                except Invalid as error:
+                    refused.append(str(error))
+            refused += self.server.store.add(sender, about, good, now)
+        refused = [text[:300] for text in refused]
+        for text in refused[:10]:
             self.log_error("refused from %s: %s", sender, text)
+        if len(refused) > 10:
+            self.log_error("refused from %s: %d more", sender, len(refused) - 10)
         # `requests` will carry stop requests from the site. Today nothing makes one.
         answer = {"ok": True, "refused": refused, "requests": []}
         if "people" in body.get("want", []) and self.server.known.get(sender):
@@ -316,13 +402,13 @@ def run(server):
 
 
 def site(address, who, view, overview, files, origins):
-    server = Server(address, Site)
+    server = Server(address, Site, SITE_CONNECTIONS, SITE_CONNECTIONS)  # All come from the tunnel.
     server.who, server.view, server.overview, server.files, server.origins = who, view, overview, files, origins
     return server
 
 
 def machines(address, tokens, known, store, overview, clock):
-    server = Server(address, Ingest)
+    server = Server(address, Ingest, MACHINE_CONNECTIONS, EACH_MACHINE)
     server.tokens, server.known, server.store, server.overview, server.clock = tokens, known, store, overview, clock
     server.busy = threading.Lock()
     return server

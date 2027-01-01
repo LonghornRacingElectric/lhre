@@ -21,6 +21,11 @@ class NotFound(Exception):
     pass
 
 
+def _interval(sample):
+    """Seconds between two samples. After a sleep of the machine, one sample says hours."""
+    return min(sample["interval"], MINUTE)
+
+
 def measured(sample, filed):
     """How busy the machine is, in one word. `filed` is true while a filed job runs."""
     cpu, memory = sample["cpu"], sample["memory"]
@@ -71,6 +76,8 @@ def free(machine, jobs, blocked, now):
             return _free(f"unknown, {job['id']} gives no end")
         if job["end"]["high"] < now:
             return _free(f"unknown, {job['id']} is past its end")
+    if mark["job"] and mark["job"] not in [job["id"] for job in running]:
+        return _free(f"unknown, {mark['job']} has it alone")  # Its record did not come yet.
     if running:
         low, high = (max(max(j["end"][k] or j["end"]["high"] for j in running), now) for k in ("low", "high"))
         return _free(f"then {waiting[0]['id']}" if waiting else "no job waits", low, high)
@@ -94,7 +101,7 @@ class View:
         collector = "none"
         if sample and now - sample["at"] < GONE:
             quiet = now - max(sample["at"], self.started_at)
-            collector = "silent" if quiet > max(attention.SILENT, 3 * sample["interval"]) else "ok"
+            collector = "silent" if quiet > max(attention.SILENT, 3 * _interval(sample)) else "ok"
         else:
             sample = None
         online, seen_at = self.tailnet.state(config.get("tailscale", name))
@@ -108,8 +115,8 @@ class View:
             **{k: facts.get(k) for k in ("role", "os", "cpu", "threads", "memory", "gpu", "version")},
             "online": online, "last_seen_at": seen_at, "collector": collector,
             "takes_jobs": bool(facts.get("takes_jobs")), "yields": name in self.yields,
-            "mark": marks.current(self.store.marks(name, 1), name, now),
-            "sample": sample, "caps": {**NO_CAPS, **(facts.get("caps") or {})},
+            "mark": marks.current(self.store.marks(name, 1), name, now, self.store.ended_at),
+            "sample": sample, "caps": {**NO_CAPS, **{k: v for k, v in (facts.get("caps") or {}).items() if v is not None}},
         }
 
     def _spark(self, name, now):
@@ -122,7 +129,7 @@ class View:
     def now(self):
         now = self.clock()
         sent = self.store.machines()
-        recent = self.store.recent_jobs(now - DAY)
+        recent, left = self.store.recent_jobs(now - DAY)
         machines = [self._machine(name, sent.get(name, {}), now) for name in dict.fromkeys([*self.config, *sorted(sent)])]
         shown = self.store.attention()
         known = [{
@@ -143,6 +150,7 @@ class View:
                 machine["yields"] and in_use(more, now)) else None
             machine["free"] = free(machine, own, blocked, now)
             machine["spark"] = self._spark(name, now) if sample else None
+            machine["more"] = left.get(name, 0)
         return {"schema": 1, "at": now, "machines": machines, "jobs": _in_order([job for job, _ in recent]),
                 "attention": items, "ci": self.ci.state()}
 
@@ -162,11 +170,11 @@ class View:
         end = min(now if end is None else end, now)
         start = end - DAY if start is None else start
         sent = self.store.machines().get(name)
-        if not sent and name not in self.config:
+        if not sent and name not in self.config and job is None:
             raise NotFound(f"no machine has the name {name}")
         if not start < end or not 1 <= points <= 2000:
             raise Invalid("`from` must be before `to` and before now, and `points` from 1 to 2000")
-        interval = sent["sample"]["interval"] if sent and sent["sample"] else 10
+        interval = _interval(sent["sample"]) if sent and sent["sample"] else 10
         source, step = pick_step(start, end, points, interval, now)
         first = int(start) // step * step
         times = range(first, int(-(-end // step)) * step, step)
@@ -206,10 +214,7 @@ class View:
                 before = (float(filed_at), number)
             except ValueError as error:
                 raise Invalid("`before` takes the value from the last answer") from error
-        # One more than asked says if there is another page.
-        jobs = self.store.jobs(states, person, machine, (q or "").split(), start, end, before, limit + 1)
-        more = len(jobs) > limit
-        jobs = jobs[:limit]
+        jobs, more = self.store.jobs(states, person, machine, (q or "").split(), start, end, before, limit)
         return {"jobs": jobs, "before": f"{jobs[-1]['filed_at']}~{jobs[-1]['id']}" if more else None}
 
     def job(self, number):
@@ -247,7 +252,7 @@ class View:
         if not email:
             raise Invalid("only a person can claim a computer")
         names = self._names(email)
-        return self.store.change_mark(name, lambda newest: change(newest, name, names, self.clock()))
+        return self.store.change_mark(name, lambda newest: change(newest, name, names, self.clock(), self.store.ended_at))
 
 
 def _in_order(jobs):

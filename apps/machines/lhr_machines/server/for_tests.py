@@ -30,6 +30,13 @@ def example(name):
     return json.loads((EXAMPLES / name).read_text(encoding="utf-8"))
 
 
+def sent(name):
+    """An example of a sample or of work, as the server shows it. `kind` in the files has no meaning."""
+    record = example(name)
+    del record["kind"]
+    return {**record, **({"idle_for": None} if name == "sample.json" else {})}
+
+
 class Clock:
     def __init__(self, now=NOW):
         self.now = now

@@ -10,7 +10,8 @@ records and the API.
 | --- | --- |
 | `listen.py` | The two HTTP servers: the site with its API, and `/ingest` |
 | `access.py` | The check of the Cloudflare Access signature |
-| `ingest.py` | The token, the sizes and the fields of a batch |
+| `ingest.py` | The token, the size of a batch, and who may send which record |
+| `fields.py` | Each field of each record, with its type, range and length |
 | `store.py` | The SQLite file, its coarser load rows and what it drops |
 | `view.py` | The answers of the API |
 | `marks.py` | The mark that holds, and how somebody claims a computer on the site |
@@ -83,7 +84,15 @@ person their own.
 - A batch can come two times. The first sample of a time stays, and the job
   with the highest `rev` stays.
 - A bad record does not stop the others. The answer names it in `refused`, and
-  the log of the server too. `push` then deletes it.
+  the log of the server names the first ten. `push` then deletes it. A bad
+  `about` does not stop the records.
+- The table in `fields.py` has each field. If you add a field to the contract, add
+  it there. A field that is not there is dropped. A text that is too long is cut. A
+  wrong type, or a planned end more than 2 years away, refuses the record. A
+  number that JSON cannot carry to a browser, such as `1e999`, becomes null.
+- A batch has at most 2,000 records and 8 MB. For more, the answer is 413.
+- One address has at most 6 open connections, and all together 48. A machine has
+  10 s to send its token, and then 60 s for the body.
 - A machine can send only its own records. Only a mark may name another
   machine.
 - A record more than 5 minutes in the future is refused. It would stay the
@@ -99,15 +108,25 @@ person their own.
 | Load each 1 min | 30 days |
 | Load each 10 min | 1 year |
 | Work groups, one each minute | 7 days |
-| Jobs with the last 64 kB of log, and marks | forever |
-| Events | 1 year |
+| Jobs with the last 64 kB of log | 2 years, at most 20,000 for each machine |
+| Marks | The last 5,000 for each machine |
+| Events | 1 year, at most 10,000 for each machine |
 
 `/api/v1/machines/hil?at=1798483440` gives the work groups at that time.
 
 Each coarse row holds the mean and the maximum. A new sample updates its minute
 and its ten minutes at once, so a late sample needs no special care. A time
-without samples stays a gap. Over 2 GB, the oldest load goes first, and never a
-job.
+without samples stays a gap.
+
+No machine can push out the records of another one. Each one holds at most 250 MB
+of logs, 100 MB of jobs and 100 MB of work groups. Then its own oldest ones go.
+Old logs go before the jobs. Over 2 GB in all, the oldest load goes.
+
+`/api/v1/now` is what each machine gets back each 10 s, and `agentd` reads at most
+8 MB. So it has at most 200 jobs and 400 kB of jobs for each machine. What runs
+comes first, then the line, then jobs with a failure. `more` of a machine counts
+the others. A list of jobs has the first 400 letters of a command. The page of one
+job has all of it.
 
 Once a night, the server copies the whole file into the folder `backup` beside
 it, and keeps the last 7 copies. With one year of data (see below), a copy has

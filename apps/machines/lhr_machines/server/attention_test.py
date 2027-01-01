@@ -131,6 +131,16 @@ class Attention(Now):
         self.assertEqual(self.items(), {})
         self.assertEqual({k: self.machine()[k] for k in ("online", "last_seen_at")}, {"online": False, "last_seen_at": NOW + 60})
 
+    def test_a_sample_after_a_long_sleep_does_not_hide_a_silent_collector(self):
+        """The interval of that sample is the whole sleep. The Orin sends each 60 s, and gets three of those."""
+        for interval, quiet in ((30000, 180), (60, 180), (10, 120)):
+            at = self.clock.now = self.clock.now + 1000
+            self.send("sample", sample(at, interval=interval))
+            for after, collector in ((quiet, "ok"), (quiet + 1, "silent")):
+                self.clock.now = at + after
+                with self.subTest(interval=interval, after=after):
+                    self.assertEqual(self.machine()["collector"], collector)
+
     def test_a_collector_that_is_gone_for_a_week_is_not_silent(self):
         self.send("sample", sample(NOW))
         self.clock.now += 7 * DAY
@@ -241,6 +251,42 @@ class Machines(Now):
             self.assertEqual(self.machine("red-mesa")["mark"]["state"], "closed")
             self.clock.now = NOW + 60
             self.assertEqual(self.machine("red-mesa")["mark"]["state"], state)
+
+    def test_the_mark_of_a_job_ends_with_the_job_and_not_before(self):
+        end = {"kind": "declared", "low": NOW + 60, "high": NOW + 60, "basis": None}
+        alone = mark(state="exclusive", job="hil-7", from_at=NOW, until_at=NOW + 60, until_kind="declared")
+        self.send("sample", sample(NOW))
+
+        def shown():
+            found = self.machine()["mark"]
+            return found["state"], found["job"], self.machine()["free"]["text"]
+
+        # The mark can come before the record of its job. And a job that nobody here knows can still run.
+        self.send("mark", alone)
+        self.assertEqual(shown(), ("exclusive", "hil-7", "unknown, hil-7 has it alone"))
+        self.clock.now = NOW + 61
+        self.assertEqual(shown(), ("exclusive", "hil-7", "unknown, hil-7 has it alone"))
+        self.clock.now = NOW
+        self.send("job", job(7, end=end))
+        self.assertEqual(shown(), ("exclusive", "hil-7", "no job waits"))
+        # The job is past its declared end and goes on.
+        self.clock.now = NOW + 61
+        self.assertEqual(shown(), ("exclusive", "hil-7", "unknown, hil-7 is past its end"))
+        # The record of the end can come before the next mark.
+        self.send("job", job(7, rev=8, end=end, state="finished", ended_at=NOW + 90))
+        self.clock.now = NOW + 91
+        self.assertEqual(shown(), ("open", None, "now"))
+        self.assertEqual(self.machine()["mark"]["from_at"], NOW + 90)
+        self.send("mark", mark(state="closed", from_at=NOW + 91))
+        self.assertEqual(shown()[0], "closed")
+
+    def test_two_exclusive_jobs_in_a_row(self):
+        for number, (start, ended) in enumerate(((NOW - 100, NOW - 10), (NOW - 10.5, None)), 1):
+            self.send("job", job(number, started_at=start, ended_at=ended, state="finished" if ended else "running"))
+        self.send("mark", mark(state="exclusive", job="hil-1", from_at=NOW - 100), mark(state="open", from_at=NOW - 10),
+                  mark(state="exclusive", job="hil-2", from_at=NOW - 9.999))
+        found = self.machine()["mark"]
+        self.assertEqual((found["state"], found["job"]), ("exclusive", "hil-2"))
 
     def test_a_machine_without_a_collector_comes_from_the_config(self):
         self.running.tailnet.peers = {"raspberrypi": (False, NOW - 9000), "red-mesa": (True, NOW - 7)}

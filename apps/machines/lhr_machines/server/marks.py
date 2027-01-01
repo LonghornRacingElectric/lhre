@@ -11,11 +11,20 @@ class Taken(Exception):
         self.person = person
 
 
-def current(marks, machine, now):
-    """The mark that holds, from the newest ones. A declared end is exact, so that mark ends by itself."""
+def current(marks, machine, now, ended_at):
+    """The mark that holds, from the newest ones. `ended_at` says when a job ended, or None.
+
+    A declared end is exact, so that mark ends by itself. But a job goes on past its end. So the mark
+    of a job ends with the job, and not before. A job that nobody here knows can still run.
+    """
     mark = marks[0] if marks else {"state": "open"}
-    if mark["state"] != "open" and mark["until_kind"] == "declared" and mark["until_at"] is not None and mark["until_at"] <= now:
-        mark = {"state": "open", "from_at": mark["until_at"]}
+    if mark["state"] != "open":
+        if mark["job"]:
+            over = ended_at(mark["job"])
+        else:
+            over = mark["until_at"] if mark["until_kind"] == "declared" else None
+        if over is not None and over <= now:
+            mark = {"state": "open", "from_at": over}
     return {**dict.fromkeys(KEYS), **{key: mark[key] for key in KEYS if key in mark}, "machine": machine}
 
 
@@ -30,9 +39,9 @@ def _is_mine(mark, names):
     return any(name in names for name in (mark["person"] or "").split(" and "))
 
 
-def claim(marks, machine, names, now):
+def claim(marks, machine, names, now, ended_at):
     """(the new mark, the answer) for a person with these names. The first name is the one to show."""
-    mark = current(marks, machine, now)
+    mark = current(marks, machine, now, ended_at)
     mine = _is_mine(mark, names)
     # An exclusive job and a paused queue keep nobody away: this computer belongs to who sits at it.
     held = mark["state"] in ("reserved", "closed") or (mark["state"] == "exclusive" and not mark["job"])
@@ -44,9 +53,9 @@ def claim(marks, machine, names, now):
     return new, {key: new[key] for key in KEYS}
 
 
-def release(marks, machine, names, now):
+def release(marks, machine, names, now, ended_at):
     """(the new mark, the mark that ended)"""
-    mark = current(marks, machine, now)
+    mark = current(marks, machine, now, ended_at)
     if mark["state"] != "reserved":
         raise Taken(f"nobody has claimed {machine}", None)
     if not _is_mine(mark, names):
