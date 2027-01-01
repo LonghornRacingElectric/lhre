@@ -258,7 +258,7 @@ def lhre(tmp_path):
     _write(root / "vehicle" / "bundle.yml", BUNDLE.format(sha256=hashlib.sha256(OUR_VEHICLE.encode()).hexdigest()))
     _write(root / "vehicle" / "tires" / "fake_tire.tir", "FAKE TIRE\n")
     sim = root / "simulation"
-    for name in ("Makefile", "tools/car.py", "tools/car_identity.py"):
+    for name in ("Makefile", "tools/car.py", "tools/car_identity.py", "tools/private_tire.py"):
         _write(sim / name, (SIM / name).read_text(encoding="utf-8"))
     _write(sim / "tools" / "bundle.py", FAKE_BUNDLE_CHECK)
     bobsim = sim / "bobsim"
@@ -336,6 +336,7 @@ def test_make_car_hands_bobsim_our_vehicle_and_leaves_bobsim_untouched(lhre):
     result = _make_car(lhre, "ok")
     assert result.returncode == 0, result.stdout + result.stderr
 
+    assert "Tire: fake_tire (from " in result.stdout
     bobsim = lhre / "simulation" / "bobsim"
     out = _out(lhre, "ok")
     our_vehicle = lhre / "vehicle" / "vehicle.yml"
@@ -471,6 +472,18 @@ def test_make_car_stops_before_the_target_on_a_candidate_that_fails_the_check(lh
     assert "fails the candidate check" in result.stderr
     assert not _out(lhre, "ok--cand").exists()
     assert _bobsim_status(lhre) == ""
+
+
+def test_make_car_stops_on_a_candidate_tire_with_the_name_of_another_bobsim_tire(lhre):
+    _candidate(lhre)
+    bobsim = lhre / "simulation" / "bobsim"
+    _write(bobsim / "bobsim/vehicle/tires/fake_tire.tir", "BOBSIM'S OWN TIRE\n")
+    _git(bobsim, "add", "-A")
+    _git(bobsim, "commit", "-q", "-m", "example tire")
+    result = _make_car(lhre, "ok", "VEHICLE=out/cand/vehicle.yml")
+    assert result.returncode != 0
+    assert "Rename the file" in result.stderr
+    assert not _out(lhre, "ok--cand").exists()
 
 
 def test_make_car_fails_without_a_vehicle_bundle(lhre):

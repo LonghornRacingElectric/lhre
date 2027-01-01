@@ -2,7 +2,7 @@ import sys
 
 import numpy as np
 
-from beamng.generator.model import TIRE_DIR, load_car
+from beamng.generator.model import load_car, tire_file
 from beamng.paths import REPO, SIMULATION
 from beamng.tirerig.metrics import metrics
 
@@ -27,10 +27,10 @@ def _bobsim():
 
 def tire_path(vehicle_yml=None):
     car = load_car(vehicle_yml) if vehicle_yml else load_car()
-    names = sorted({axle.tire_template for axle in car.axles.values()})
-    if len(names) != 1:
-        raise ValueError(f"the axles use different tire templates: {names}")
-    return TIRE_DIR / f"{names[0]}.tir"
+    files = {tire_file(car, axle).resolve() for axle in car.axles}
+    if len(files) != 1:
+        raise ValueError(f"the axles use different tire templates: {sorted(file.stem for file in files)}")
+    return files.pop()
 
 
 def pac_tire(path):

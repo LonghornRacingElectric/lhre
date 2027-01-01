@@ -22,9 +22,8 @@ class CarGeometry:
 
 @lru_cache(maxsize=1)
 def car_geometry():
-    from beamng.generator import build
     from beamng.generator import tire
-    from beamng.generator.model import corner_point, load_car
+    from beamng.generator.model import corner_point, load_car, tire_file
 
     car = load_car()
     rear = corner_point(car, "rl", "wc")
@@ -33,7 +32,7 @@ def car_geometry():
     tail = float(rear[0]) - min(float(b["min"][0]) for b in boxes)
     # The widest part is the outside of a tire: half the track and half the tire width.
     wheel_edge = max(abs(float(corner_point(car, c, "wc")[1])) +
-                     tire.read_tir(build.TIRE_DIR / f"{car.axles[axle].tire_template}.tir")["WIDTH"] / 2
+                     tire.read_tir(tire_file(car, axle))["WIDTH"] / 2
                      for c, axle in (("fl", "front"), ("rl", "rear")))
     shell_edge = max(max(abs(float(b["min"][1])), abs(float(b["max"][1]))) for b in boxes)
     offsets = orion_offsets()

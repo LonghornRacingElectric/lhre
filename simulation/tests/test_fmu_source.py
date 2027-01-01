@@ -243,5 +243,7 @@ def export_fmu(stage, output, *, timeout_s, name, model):
     for key, name in (('record_sha256', 'record.mo'), ('model_sha256', 'model.mo'), ('fmu_sha256', 'OrionFMI.fmu')):
         assert manifest[key] == hashlib.sha256((output/name).read_bytes()).hexdigest()
     assert {key: manifest[key] for key in identity(plan)} == identity(plan)
+    tire = SIM/'bobsim/bobsim/vehicle/tires/16x7p5_10_12psi.tir'
+    assert manifest['tires'] == {tire.name: hashlib.sha256(tire.read_bytes()).hexdigest()}
     front_bias = yaml.safe_load((SIM.parent/'vehicle/vehicle.yml').read_text())['brake']['front_bias']
     assert f'frontBrakeBias = {front_bias:.17g})' in (output/'model.mo').read_text()

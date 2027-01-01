@@ -5,6 +5,8 @@ from pathlib import Path
 from bobsim.analyses.envelope.vehicle_loader import load_active_envelope_inputs
 from bobsim.vehicle.vehicle_io import load_yaml, repo_root, tire_templates_root
 
+from tools.private_tire import describe
+
 SCHEMA = "boblib.vehicle.v1"
 
 
@@ -28,7 +30,7 @@ def main() -> int:
             return 1
 
     inputs = load_active_envelope_inputs(path)
-    print(f"OK: {data['vehicle']['name']} loads in BobSim ({type(inputs).__name__})")
+    print(f"OK: {data['vehicle']['name']} loads in BobSim ({type(inputs).__name__}). {describe(path)}")
     return 0
 
 

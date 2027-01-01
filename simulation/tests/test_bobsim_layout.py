@@ -119,11 +119,12 @@ def test_our_car_stages_into_a_copy_of_the_pinned_boblib(tmp_path):
         assert status.stdout == "", f"staging wrote into the pinned BobLib:\n{status.stdout}"
 
 
-def test_check_vehicle_accepts_the_vehicle(monkeypatch):
+def test_check_vehicle_accepts_the_vehicle(monkeypatch, capsys):
     from tools import check_vehicle
 
     monkeypatch.setenv("BOBSIM_VEHICLE", str(VEHICLE))
     assert check_vehicle.main() == 0
+    assert "Tire: 16x7p5_10_12psi (synthetic placeholder" in capsys.readouterr().out
 
 
 def test_check_vehicle_rejects_a_missing_boblib(monkeypatch, tmp_path, capsys):

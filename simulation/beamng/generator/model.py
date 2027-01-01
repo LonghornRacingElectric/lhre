@@ -14,7 +14,7 @@ CORNERS = {"fl": ("front", 1.0), "fr": ("front", -1.0), "rl": ("rear", 1.0), "rr
 GRAVITY = 9.81
 
 VEHICLE_YML = REPO / "vehicle" / "vehicle.yml"
-TIRE_DIR = REPO / "vehicle" / "tires"
+BOBSIM = REPO / "simulation" / "bobsim"
 AUTONOMY_YML = REPO / "vehicle" / "autonomy.yml"
 VEHICLE_LOADER = REPO / "vehicle" / "loader" / "python" / "vehicle_loader" / "__init__.py"
 
@@ -151,6 +151,11 @@ def load_car(path=VEHICLE_YML, autonomy_yml=AUTONOMY_YML):
         steer_max_angle=autonomy.max_steer_rad,
         steer_max_rate=autonomy.max_steer_rate_rad_s,
     )
+
+
+def tire_file(car, axle):
+    """The .tir file of an axle. BobSim resolves a relative paths.tire_templates from its own root, so this does too."""
+    return BOBSIM / car.data["paths"]["tire_templates"] / f"{car.axles[axle].tire_template}.tir"
 
 
 def corner_point(car, corner, key):

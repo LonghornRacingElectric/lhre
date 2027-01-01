@@ -4,8 +4,3 @@ exports_files([
     "bundle.yml",
     "vehicle.yml",
 ])
-
-filegroup(
-    name = "tires",
-    srcs = glob(["tires/*.tir"]),
-)

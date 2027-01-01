@@ -107,11 +107,11 @@ def built(tmp_path):
     """
     bobsim, source = dependency_paths()
     (tmp_path/'tires').mkdir()
-    for tire in (source.parent/'tires').glob('*.tir'):
+    for tire in (bobsim/'bobsim/vehicle/tires').glob('*.tir'):
         shutil.copy(tire, tmp_path/'tires')
     vehicle = tmp_path/'vehicle.yml'
     vehicle.write_text(source.read_text().replace(
-        'tire_templates: ../../vehicle/tires', f'tire_templates: {tmp_path/"tires"}'))
+        'tire_templates: bobsim/vehicle/tires', f'tire_templates: {tmp_path/"tires"}'))
     inputs, openmodelica = current_build(bobsim, source)
     artifact = tmp_path/'OrionFMI.fmu'
     write_fmu(artifact, f'OpenModelica Compiler {openmodelica}', bobsim_sha='d89184e',
@@ -142,7 +142,7 @@ def test_a_comment_in_the_vehicle_file_needs_no_rebuild(built):
     ('vehicle.yml', 'mass_kg: 160.64', 'mass_kg: 160.65', 'car'),
     ('vehicle.yml', 'front_bias: 0.84', 'front_bias: 0.85', 'wrapper'),
     ('vehicle.yml', 'low_speed_clicks_from_closed: 6', 'low_speed_clicks_from_closed: 7', 'car'),
-    ('tires/16x7p5_10_12psi.tir', '=  650 ', '=  651 ', 'car'),
+    ('tires/16x7p5_10_12psi.tir', '= 650\n', '= 651\n', 'car'),
 ])
 def test_a_changed_car_needs_a_rebuild(built, file, old, new, name):
     path = built.vehicle.parent/file

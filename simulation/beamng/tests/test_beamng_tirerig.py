@@ -18,13 +18,15 @@ from beamng.tirerig import rig, runner
 LUA = BEAMNG / "lua" / "vehicle" / "extensions" / "lhr_orion" / "tirerig.lua"
 RIG_JBEAM = f"vehicles/{rig.RIG}/{rig.RIG}.jbeam"
 RIG_KINDS = ("sled", "link", "upright")
-# PAC2002 at 12 m/s and zero camber, from BobSim's MF5.2 code at eed0aba: Fy peak (N), C (N/rad), Mz peak (N m),
+# PAC2002 at 15 m/s and zero camber, from BobSim's MF5.2 code at eed0aba: Fy peak (N), C (N/rad), Mz peak (N m),
 # trail at zero slip (m). C and the trail are derivatives at zero slip.
 PAC = {
-    300.0: (776.3, 12926.0, 9.142, 0.01623),
-    650.0: (1561.8, 24703.0, 29.31, 0.03099),
-    1100.0: (2381.4, 32679.0, 57.39, 0.04338),
+    300.0: (329.5, 7804.0, 2.503, 0.01039),
+    650.0: (682.5, 14248.0, 9.881, 0.02032),
+    1100.0: (1086.5, 17564.0, 21.33, 0.02963),
 }
+# The cubic fit to 0 to 2 deg reads up to 2% above the derivative at zero slip, because this tire curves early.
+SLOPE_TOLERANCE = 2.5e-2
 
 
 @pytest.fixture(scope="module")
@@ -68,8 +70,8 @@ def _sweep(alphas, c0=30000.0, peak_deg=9.0, trail=0.03, mz_peak_deg=4.0, offset
 
 
 def test_reference_uses_the_vehicle_tire_at_its_test_speed(pac):
-    assert pac["tir"] == "vehicle/tires/16x7p5_10_12psi.tir"
-    assert pac["speed_mps"] == 12.0
+    assert pac["tir"] == "simulation/bobsim/bobsim/vehicle/tires/16x7p5_10_12psi.tir"
+    assert pac["speed_mps"] == 15.0
     assert [row["load_n"] for row in pac["loads"]] == list(ref.LOADS_N)
 
 
@@ -79,7 +81,7 @@ def test_reference_metrics_match_the_pac2002_values(pac, load):
     m = ref.metrics_at(pac, load)
     assert m["fy_peak_n"] == pytest.approx(fy_peak, rel=2e-3)
     assert m["mz_peak_nm"] == pytest.approx(mz_peak, rel=2e-3)
-    assert m["cornering_stiffness_n_per_rad"] == pytest.approx(stiffness, rel=1e-2)
+    assert m["cornering_stiffness_n_per_rad"] == pytest.approx(stiffness, rel=SLOPE_TOLERANCE)
     assert m["pneumatic_trail_m"] == pytest.approx(trail, rel=2e-2)
 
 
@@ -87,11 +89,11 @@ def test_reference_metrics_match_the_pac2002_values(pac, load):
 def test_metrics_find_the_pac2002_derivatives_at_zero_slip(pac, load):
     tire, _ = ref.pac_tire(ref.tire_path())
     h = 1e-5
-    _, fy, _, _, mz = tire.evaluate(load, np.array([-h, h]), 0.0, 0.0, 12.0)
+    _, fy, _, _, mz = tire.evaluate(load, np.array([-h, h]), 0.0, 0.0, pac["speed_mps"])
     stiffness = (fy[1] - fy[0]) / (2 * h)
     m = ref.metrics_at(pac, load)
     assert stiffness == pytest.approx(PAC[load][1], rel=1e-3)
-    assert m["cornering_stiffness_n_per_rad"] == pytest.approx(stiffness, rel=1e-2)
+    assert m["cornering_stiffness_n_per_rad"] == pytest.approx(stiffness, rel=SLOPE_TOLERANCE)
     assert m["pneumatic_trail_m"] == pytest.approx(-(mz[1] - mz[0]) / (fy[1] - fy[0]), rel=2e-2)
 
 
@@ -525,4 +527,4 @@ def test_cli_run_dry_run_prints_one_sweep_per_load():
     assert cli.main(["run", "--dry-run", "--load", "300", "--load", "1100", "--control", "speed_kp=8"], stdout=out) == 0
     runs = json.loads(out.getvalue())
     assert [r["load_n"] for r in runs] == [300.0, 1100.0]
-    assert runs[0]["speed_mps"] == 12.0 and runs[0]["speed_kp"] == 8
+    assert runs[0]["speed_mps"] == 15.0 and runs[0]["speed_kp"] == 8
