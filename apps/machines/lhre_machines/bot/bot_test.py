@@ -222,6 +222,16 @@ class Beam(unittest.TestCase):
         self.assertEqual(self.marks(self.ON, 0, now, **claim, via="computer"), [])
         self.assertEqual(self.marks(self.ON, None, now, **claim, via="slack"), [])
 
+    def test_off_stands_in_the_thread_of_the_claim(self):
+        """Nearly all people write it there. So it is not in the history of the channel."""
+        def says(at, text, **more):
+            return {"ts": str(at), "text": text, **more}
+        old, story, new, ours = says(1, "<@U1> on", reply_count=1), says(2, "<@U2> who broke the mouse?"), says(3, "<@U3|Sam> ON", reply_count=2), says(4, "<@U1> on", bot_id="B1")
+        self.assertEqual(beam.claim_of([story, new, story, old]), new)
+        self.assertEqual(beam.claim_of([ours, new, old]), ours)  # Somebody can answer `off` to our message too.
+        self.assertIsNone(beam.claim_of([story]))
+        self.assertEqual(beam.last_word([says(6, "off"), says(5, "ETA 11 AM"), new, old]), {"users": [], "at": 6.0})
+
     def test_no_claim_ends_in_silence(self):
         """It did once, and the person did not know it. Somebody else then took the computer with their work open."""
         machine = {"name": "beam-machine", "sample": None, "mark": {"state": "reserved", "person": "Dee Ito", "from_at": 500, "via": "slack", "job": None}}

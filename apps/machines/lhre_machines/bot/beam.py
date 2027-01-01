@@ -1,8 +1,8 @@
 """Who has the Beam machine: between its Slack channel and the marks of the server.
 
-People write `@name on` when they start, and some write `off`. A claim can also come from the card
-on the computer or from the site. The bot repeats those in the channel, so the channel stays the one
-place that says who has the computer.
+People write `@name on` when they start, and answer `off` in the thread of that message. A claim can
+also come from the card on the computer or from the site. The bot repeats those in the same way, so the
+channel stays the one place that says who has the computer.
 """
 
 import re
@@ -12,6 +12,17 @@ from .jobs_log import escape
 MENTION = re.compile(r"<@([UW][A-Z0-9]+)(?:\|[^>]*)?>")
 QUIET = 3 * 3600
 IDLE = 3600
+
+
+def _is_claim(text):
+    """`@name on`, `ON @name` and only `@name` are claims. A question or a story is not."""
+    words = [w.strip(".,!") for w in MENTION.sub(" ", text).lower().split()]
+    return bool(MENTION.search(text)) and (not words or words[0] == "on")
+
+
+def claim_of(messages):
+    """The newest message that claims the computer, also one of our own, or None. Its thread has the `off`."""
+    return next((message for message in messages if _is_claim(message["text"])), None)
 
 
 def last_word(messages):
@@ -27,8 +38,7 @@ def last_word(messages):
         words = [w.strip(".,!") for w in MENTION.sub(" ", text).lower().split()]
         if words[:1] == ["off"]:
             return {"users": [], "at": float(message["ts"])}
-        # `@name on`, `ON @name` and only `@name` are claims. A question or a story is not.
-        if users and (not words or words[0] == "on"):
+        if _is_claim(text):
             return {"users": users, "at": float(message["ts"])}
     return None
 

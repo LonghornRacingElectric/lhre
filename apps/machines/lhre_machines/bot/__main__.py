@@ -53,7 +53,7 @@ def main(path):
     people, people_at, to_send = None, 0, []
     memory_file = pathlib.Path(options["memory"])
     memory = json.loads(memory_file.read_text(encoding="utf-8")) if memory_file.exists() else {"since": time.time()}
-    quiet, messages, read_at, marks = Quiet(), [], 0, []
+    quiet, messages, claim, read_at, marks = Quiet(), [], None, 0, []
     while True:
         now = time.time()
         try:
@@ -67,6 +67,11 @@ def main(path):
             to_send = []
             if now - read_at > 30:
                 messages, read_at = slack("conversations.history", channel=claims, limit=30)["messages"], now
+                claim = beam.claim_of(messages)
+                if claim and claim.get("reply_count"):
+                    # The first one is the claim itself.
+                    replies = slack("conversations.replies", channel=claims, ts=claim["ts"], limit=200)["messages"][1:]
+                    messages = sorted([*replies, *messages], key=lambda message: float(message["ts"]), reverse=True)
             machine = next((m for m in status["machines"] if m["yields"]), None)
             try:
                 if machine:
@@ -75,7 +80,8 @@ def main(path):
                     marks = beam.marks(machine, word, person, quiet.update(machine["sample"], now), now, options.get("beam_posts"))
                     text = beam.post(machine["mark"], memory.get("beam"), mention)
                     if text and options.get("beam_posts"):
-                        slack("chat.postMessage", channel=claims, text=text)
+                        thread = {"thread_ts": claim["ts"]} if claim and machine["mark"]["state"] == "open" else {}
+                        slack("chat.postMessage", channel=claims, text=text, **thread)
                     memory["beam"] = {key: machine["mark"].get(key) for key in ("state", "person", "from_at")}
                 jobs_log.sync(status["jobs"], memory, now, options["site"], slack, log, known)
             finally:
