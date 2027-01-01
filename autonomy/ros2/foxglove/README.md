@@ -71,7 +71,29 @@ same way as in the steps below; it works on a live Gazebo run unchanged.
 
 Its user scripts publish derived topics under `/foxglove_script/*`: the
 estimate and truth trails, EKF error against truth, the run metrics as
-numbers, FMU step timing and sensor pose lag.
+numbers, FMU step timing, sensor pose lag, and the mission and safety state.
+
+### Old mission and safety messages
+
+An indicator panel keeps its last value when the messages stop. So the Mission and Safety
+indicators, on the Drive and the Mission and safety tab, read a script. It shows
+`MISSION STATUS OLD` or `SAFETY STATUS OLD` in orange when the last message is more than 1 s old.
+`mission_manager` sends each 0.1 s and `safety_node` each 0.05 s.
+
+Foxglove runs a script only when a message arrives, so another topic must be the clock: the
+odometry for both, and also the mission status for Safety. This has limits:
+
+- When all of these topics stop together, the indicators do not change. If the bridge or the
+  network stops, Foxglove shows the lost connection.
+- When one of these topics does not exist, the script does not run. The indicator then says
+  `no mission status` or `no safety status`. An example is a recording of the sensor bench, which
+  has no odometry. After a node ends, Foxglove can remove its topics, and `OLD` can change to
+  this label.
+- In a simulation at 0.1 times real time or less, 1 s passes between two messages, and `OLD` can
+  flash.
+
+`state_scripts.test.mjs` runs both scripts with Node: `node --test foxglove/state_scripts.test.mjs`
+from `ros2/`.
 
 The image panels read `/compressed` topics: the ZED wrapper on the car publishes
 compressed images, and the recordings the layout was built on carry compressed copies.
@@ -186,7 +208,7 @@ acceptance; see the [retained timing limitation](../src/lhr_gazebo/README.md#gpu
 | Drive, Speed | Command, estimated and truth longitudinal speeds update while driving and fall to zero after completion. |
 | Drive, Steering angle | Command and measured steering angle, in radians. |
 | State estimation, X, Y and yaw | Estimated and true position and heading in the map frame. Yaw wraps at ±π rad. |
-| Mission and safety, Mission | The current state, including `DRIVING`, `FINISHED` or `EMERGENCY`. |
+| Mission and safety, Mission | The current state, including `DRIVING`, `FINISHED` or `EMERGENCY`, or `MISSION STATUS OLD`. |
 | Mission and safety, Run metrics | Named CTE, off-track distance, contacts, progress, duration and estimator errors. Units are metres, seconds and radians. A blank error means unavailable, not zero. |
 
 The Drive and Perception 3D panels show the raw cloud, `/lhr/lidar/points`.
@@ -221,7 +243,8 @@ then run:
 ```
 
 The script prints each panel's topics and frames, with `MISS` on each one
-that the bag does not have. It fails when a panel has no topic at all in the
+that the bag does not have. For a topic that a script of the layout makes, it checks the
+topics that the script reads. It fails when a panel has no topic at all in the
 bag. Such a panel is blank in Foxglove. Its source was off in that run (for
 example the ZED images without `enable_stereo_camera:=true`), or a topic was
 renamed. Add `Sim` for a `plant:=fmu` run. With no tab named, it checks

@@ -1,7 +1,7 @@
 'use client';
 
 import { readingAges, STALE_AFTER_MS } from "@/lib/query/latest";
-import { observedPowerKw, previousEnergySample, previousGpsSample, vcuEnergyDeltaWh } from "@/lib/trackside/readings";
+import { energyTrace, observedPowerKw, previousEnergySample, previousGpsSample, vcuEnergyDeltaWh } from "@/lib/trackside/readings";
 import './trackside.css';
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type Dispatch, type MouseEvent, type ReactNode, type SetStateAction } from "react";
@@ -7878,28 +7878,6 @@ function estimateP30bSoc(cellVoltage: number, cutoffCellV = DEFAULT_SOE_CUTOFF_C
     }
   }
   return 100;
-}
-
-function energyTrace(samples: LiveSample[], windowS: number) {
-  const lastT = samples.at(-1)?.t;
-  if (!lastT) return [];
-  const startT = lastT - windowS * 1000;
-  const windowSamples = samples.filter((sample) => sample.t >= startT);
-  if (!windowSamples.length) return [];
-  // Use VCU deltas (0x1C9) the same way the session accumulator does — no
-  // client-side power×dt integration on the chart either.
-  let energyOutWh = 0;
-  let energyInWh = 0;
-  const points = [{ t: windowSamples[0].t, energyWh: 0, energyOutWh: 0, energyInWh: 0 }];
-  for (let index = 1; index < windowSamples.length; index += 1) {
-    const previous = windowSamples[index - 1];
-    const sample = windowSamples[index];
-    const { outDeltaWh, inDeltaWh } = vcuEnergyDeltaWh(previous, sample);
-    energyOutWh += outDeltaWh;
-    energyInWh += inDeltaWh;
-    points.push({ t: sample.t, energyWh: energyOutWh - energyInWh, energyOutWh, energyInWh });
-  }
-  return points;
 }
 
 function clamp(value: number, min: number, max: number) {
