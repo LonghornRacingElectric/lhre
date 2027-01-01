@@ -104,7 +104,7 @@ with a higher `rev`. The server keeps the highest `rev` of each `id`.
 | `notes` | list | `stalled`, `past_end`, `disturbed`, `skipped_line`, `adopted` |
 | `filed_at`, `started_at`, `ended_at` | time or null | agentd |
 | `exit_code` | number or null | systemd |
-| `actions[]` | `at`, `what`, `person`, `reason` | each stop, pause, resume, skip or change of the end |
+| `actions[]` | `at`, `what`, `person`, `reason` | `what` is `stop`, `pause`, `resume`, `skip`, `end` (a new end) or `ask` (the 7-day question) |
 | `steps[]` | `name`, `started_at`, `ended_at`, `exit_code` | printed by the job |
 | `units` | `total`, `done`, `failed`, `parallel`, `items[]`, or null | printed by the job. An item has `name`, `started_at`, `ended_at`, `exit_code` |
 | `end` | `low`, `high`, `basis`, `kind` | See Ends |
@@ -144,7 +144,8 @@ with a higher `rev`. The server keeps the highest `rev` of each `id`.
 - `--personal` and `--exclusive` need `--ends`.
 - At its end, a job goes on. It gets the note `past_end`, and the bot reminds
   the person. With `--stop-at-end`, the tool stops it.
-- An indefinite job is asked again each 7 days.
+- An indefinite job is asked again each 7 days. Its `high` is that time, and its
+  `basis` is the reason.
 - Estimate: history first, then the slot count from half way:
   `elapsed x (N + P/2) / (k + P/2)`. N is the total, k is done, P is how many
   run at a time. The range is 40% of the total time until three quarters are
@@ -269,8 +270,12 @@ a valid Cloudflare Access signature.
 | `/api/v1/machines/{name}` | the machine, its last work groups, disks, events, marks |
 | `/api/v1/machines/{name}/load?from=&to=&points=` | `t[]`, `busy[]`, `by_owner`, `by_job`, `memory[]`, `gpu[]`, `temp[]`, with gaps as null |
 | `/api/v1/jobs?state=&person=&machine=&q=&from=&to=&limit=&before=` | `jobs[]`, newest first |
-| `/api/v1/jobs/{id}` | the job with units, steps, log tail, and its load over time |
+| `/api/v1/jobs/{id}` | the job with units, steps and log tail. `load` is its own load, in the form of `/load` |
 | `/api/v1/me` | `email`, `person` |
+
+In `/load`, `t` is the start of a step, `step` is its length in seconds, and
+`busy_max` is the highest value in it. In `/jobs`, `from` and `to` select the
+jobs that waited or ran in that time.
 
 A machine in `/now` has: `name`, `role`, `os`, `cpu`, `threads`, `memory`,
 `gpu`, `online`, `last_seen_at`, `collector` (`ok`, `silent`, `none`), `mark`,

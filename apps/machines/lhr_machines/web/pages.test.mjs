@@ -1,0 +1,128 @@
+// The pages from the example answers, as a person reads them. No browser: a page is a tree of plain objects.
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { test } from 'node:test';
+import { safeHref } from './dom.js';
+import { jobPage } from './job.js';
+import { jobsPage } from './jobs.js';
+import { machinePage } from './machine.js';
+import { nowPage } from './now.js';
+
+const data = name => JSON.parse(readFileSync(new URL(`../../testdata/${name}.json`, import.meta.url)));
+const all = (page, at = data('now').at) => {
+  const ctx = { now: at, scale: 1, small: false, measure: t => t.length * 7, open: new Set(['values', 'runs', 'job:hil-430']), pointer: () => ({}), toggle() {}, go() {}, copy() {}, more() {} };
+  const nodes = [], visit = n => {
+    nodes.push(n);
+    for (const k of [n.attrs?.draw ? n.attrs.draw(900) : n.kids || []].flat(Infinity)) if (k != null && k !== false) visit(k);
+  };
+  page(ctx).flat(Infinity).filter(Boolean).forEach(visit);
+  return nodes;
+};
+const text = nodes => nodes.filter(n => typeof n !== 'object').join(' ').replaceAll('\u00a0', ' ');
+const find = (nodes, tag, name = '') => nodes.filter(n => n.tag === tag && (n.attrs.class || '').split(' ').includes(name || n.attrs.class));
+const inside = node => { const out = [], visit = n => typeof n === 'object' ? n.kids.forEach(visit) : out.push(n); visit(node); return out.join(' ').replaceAll('\u00a0', ' ').replace(/ +/g, ' '); };
+
+const now = (change = () => {}, search = '') => { const a = data('now'); change(a); return all(ctx => nowPage({ now: a, search }, ctx)); };
+const machine = (change = () => {}) => { const a = data('machine'); change(a); return all(ctx => machinePage({ machine: a, load: data('load'), jobs: a.jobs, search: '' }, ctx)); };
+const job = (name, change = () => {}) => { const a = { ...data(name), load: null }; change(a); return all(ctx => jobPage({ job: a, now: data('now') }, ctx)); };
+const lane = (nodes, name) => inside(nodes.find(n => n.attrs?.['aria-label'] === name));
+
+test('the first page answers who uses each machine, and until when', () => {
+  const page = now(), words = text(page);
+  for (const fact of ['Failed: step scoring exited 125', 'Disk /home/electric/svn is 96% full', '426 Port lock', 'Crash and pause cases with the new repair, #793', 'after hil-430']) assert.ok(words.includes(fact), fact);
+  assert.match(lane(page, 'hil'), /Open Full Free 12:59 to 1:18 PM, then hil-431 CPU 40 of 48 Memory 34 of 60 GB/);
+  assert.match(lane(page, 'beam-machine'), /Reserved Dee Ito, end unknown Busy/);
+  assert.match(lane(page, 'red-mesa'), /Exclusive Game server, personal Cam Reyes, since Dec 25, 12:00 PM, no end given/);
+  assert.match(lane(page, 'Offline machines'), /3 machines bevo-orion, bevo-old, locuslock-base/);
+});
+
+test('an exclusive machine carries a solid tag and a strip over its time', () => {
+  const page = now(a => { a.machines = a.machines.slice(0, 1); a.machines[0].mark = { machine: 'hil', state: 'exclusive', person: 'Ben Ortiz', reason: 'detector timing', from_at: a.at - 7200, until_at: a.at + 3600, until_kind: 'declared', job: 'hil-430' }; });
+  assert.match(lane(page, 'hil'), /Exclusive Ben Ortiz, until 1:44 PM/);
+  assert.ok(page.some(n => n.attrs?.class === 'st mark exclusive'));
+  assert.ok(page.some(n => n.attrs?.class === 'strip exclusive in'));
+  assert.ok(text(page).includes('Exclusive: Ben Ortiz, detector timing'));
+});
+
+test('the words of a strip stay in the chart when the mark lasts longer', () => {
+  for (const until_at of [null, data('now').at + 7 * 86400]) {
+    const page = now(a => { a.machines = a.machines.slice(0, 1); a.machines[0].mark = { machine: 'hil', state: 'closed', person: 'Ben Ortiz', reason: 'drive day '.repeat(30), from_at: a.at - 7200, until_at, until_kind: 'declared', job: null }; });
+    const words = page.find(n => n.attrs?.class === 'strip closed in').kids.find(n => n.tag === 'text');
+    assert.ok(words.kids[0].endsWith('…'));
+    assert.ok(words.attrs.x + words.kids[0].length * 7 <= 900);
+  }
+});
+
+test('a silent collector is named, and its old numbers are dimmed', () => {
+  const page = now(a => { Object.assign(a.machines[0], { collector: 'silent', measured: null }); a.machines[0].sample.at = a.at - 3600; });
+  assert.match(lane(page, 'hil'), /No data since 11:44 AM/);
+  assert.equal(find(page, 'dl', 'dim').length, 1);
+});
+
+test('a page without machines, jobs or an answer from GitHub', () => {
+  const words = text(now(a => Object.assign(a, { machines: [], jobs: [], attention: [], ci: null })));
+  for (const fact of ['Nothing needs a look.', 'No machine has sent data yet.', 'No job runs or waits.', 'unknown']) assert.ok(words.includes(fact), fact);
+});
+
+test('a job past its end, a stalled job and a personal job say so in the table', () => {
+  const page = now(a => { Object.assign(a.jobs[0], { personal: true, notes: ['past_end', 'stalled'], end: { kind: 'declared', low: a.at - 600, high: a.at - 600, basis: null } }); });
+  const row = inside(page.find(n => n.tag === 'tr' && n.attrs.key === 'hil-430'));
+  for (const fact of ['personal', 'past its end', 'stalled', '12:34 PM', '10 min ago, still running']) assert.ok(row.includes(fact), fact);
+});
+
+test('the machine page shows work, processes, disks and values', () => {
+  const words = text(machine());
+  for (const fact of ['gz sim -s lite ekf_kill', '~/agents/tire/again', 'login 12:16 PM', '511 GB of 1.8 TB', '1.3 TB free', '212 GB', 'Disk /data failed to mount', '31% of the time', 'Takes jobs without a limit.']) assert.ok(words.includes(fact), fact);
+  assert.ok(text(machine(a => { a.sample.disks[0].used = 1.7e12; })).includes('94%'));
+  assert.match(text(machine(a => { Object.assign(a, { takes_jobs: true, caps: { max_threads: 12, max_memory: 16e9, allow_exclusive: false, low_priority: true, ask: '--production' } }); })), /at most 12 threads, at most 16 GB, no exclusive jobs, low priority\.\s+Add\s+--production/);
+});
+
+test('the job page tells what failed', () => {
+  const words = text(job('job_failed'));
+  for (const fact of ['36 of 36', ', 23 failed', 'Step scoring exited 125', 'Ran 12:26 AM to 2:33 AM, 2 h 07 min.', 'exit 125', 'hil:~/lhr-jobs/423', '91 CPU hours']) assert.ok(words.includes(fact), fact);
+  assert.ok(!words.includes('lhr stop'));
+  assert.ok(text(job('job')).includes('lhr stop hil-430 --why "REASON"'));
+});
+
+test('the job page tells who stopped or paused it, and why', () => {
+  const actions = [{ at: data('job').started_at + 60, what: 'pause', person: 'Ben Ortiz', reason: 'needs the GPU' }];
+  assert.match(text(job('job', j => Object.assign(j, { state: 'paused', actions }))), /Paused by Ben Ortiz {1,2}at 12:18 PM: needs the GPU/);
+  const late = text(job('job', j => { j.end = { kind: 'declared', low: data('now').at - 3600, high: data('now').at - 3600, basis: null }; }));
+  assert.match(late, /Should have ended\s+11:44 AM , 1 h 00 min ago\./);
+});
+
+test('the heads of the job list sort, and the address keeps the filters', () => {
+  const page = all(ctx => jobsPage({ list: { ...data('jobs'), before: '5~hil-1' }, now: data('now'), me: { person: 'Ada Park' }, search: '?machine=hil&sort=-time' }, ctx));
+  const head = page.find(n => n.attrs?.class === 'c-time' && n.tag === 'th');
+  assert.equal(head.attrs['aria-sort'], 'descending');
+  assert.equal(head.kids[0].attrs.href, '/jobs?machine=hil&sort=time');
+  assert.ok(text(page).includes('Load more'));
+});
+
+const BAD = '<img src=x onerror=alert(1)>';
+test('text from a machine stays text, on each page', () => {
+  const spoil = value => typeof value === 'string' ? BAD : Array.isArray(value) ? value.map(spoil) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, ['state', 'kind', 'owner', 'collector', 'measured', 'until_kind', 'level', 'notes', 'what', 'machine', 'id', 'after'].includes(k) ? v : spoil(v)])) : value;
+  const pages = [now(a => Object.assign(a, spoil(a))), machine(a => Object.assign(a, spoil(a))), job('job', a => Object.assign(a, spoil(a))), job('job_failed', a => Object.assign(a, spoil(a)))];
+  for (const page of pages) {
+    assert.ok(text(page).includes(BAD));
+    assert.deepEqual(page.filter(n => ['img', 'script', 'iframe', 'object', 'style'].includes(n.tag)), []);
+    for (const n of page) if (n.attrs?.href) assert.ok(!safeHref(n.attrs.href) || !n.attrs.href.includes('<'), n.attrs.href);
+  }
+});
+
+test('a link goes to this site or to GitHub only', () => {
+  for (const good of ['/j/hil-430', '/?past=3h', '?range=7d', '#work', 'https://github.com/LonghornRacingElectric/lhre/issues/793']) assert.equal(safeHref(good), good);
+  for (const bad of ['javascript:alert(1)', ' javascript:alert(1)', '//evil.example', '/\\evil.example', 'https://evil.example', 'https://github.com.evil.example/', 'data:text/html,x']) assert.equal(safeHref(bad), null);
+});
+
+test('the files allow a strict Content-Security-Policy', () => {
+  const folder = new URL('./', import.meta.url), names = readdirSync(folder), read = n => readFileSync(new URL(n, folder), 'utf8');
+  const html = read('index.html');
+  assert.ok(!/<style|style=|\son\w+=|<script(?![^>]*src=)/.test(html));
+  for (const name of names.filter(n => /\.(js|css|html)$/.test(n))) {
+    const code = read(name);
+    assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/.test(code), name);
+    const outside = [...code.matchAll(/https?:\/\/[\w.]+/g)].map(m => m[0]).filter(u => !['http://www.w3.org', 'https://github.com'].includes(u));
+    assert.deepEqual(outside, [], name);
+  }
+});
