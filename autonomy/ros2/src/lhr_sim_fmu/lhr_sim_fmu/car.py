@@ -57,14 +57,28 @@ def boblib_commit(bobsim_root):
                          'use an initialized Git checkout and check BOBSIM_ROOT') from exc
 
 
+def simulation_tool(bobsim_root, name):
+    """Load a module of simulation/tools. It is beside BobSim, and no package installs it."""
+    source = Path(os.path.abspath(bobsim_root)).parent/f'tools/{name}.py'
+    spec = spec_from_file_location(name, source)
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def private_tire_sources(bobsim_root, vehicle_file, data):
+    """Return the folder of the private tire, and the tire file and key of each FMU parameter."""
+    folder = Path(vehicle_file).parent/'private'
+    tire = simulation_tool(bobsim_root, 'private_tire').find_tire(folder)
+    sources = simulation_tool(bobsim_root, 'fmu_tires').start_values(data)
+    return folder, {parameter: [tire.name, key] for parameter, (_, key) in sources.items()}
+
+
 def current_build(bobsim_root, vehicle_file, model='assembled'):
     """Return the inputs and the compiler of an FMU that this checkout would build now."""
-    source = Path(os.path.abspath(bobsim_root)).parent/'tools/fmu_model.py'
     sys.path.insert(0, str(bobsim_root))
     try:
-        spec = spec_from_file_location('fmu_model', source)
-        fmu_model = module_from_spec(spec)
-        spec.loader.exec_module(fmu_model)
+        fmu_model = simulation_tool(bobsim_root, 'fmu_model')
         from bobsim.build.modelica_generator import plan_modelica_stack
     except (ImportError, OSError) as exc:
         raise ValueError(

@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -12,7 +13,8 @@ from types import SimpleNamespace
 import zipfile
 
 from lhr_sim_fmu.brakes import FmuBrakes
-from lhr_sim_fmu.car import boblib_commit, Car, current_build, dependency_paths
+from lhr_sim_fmu.car import (
+    boblib_commit, Car, current_build, dependency_paths, private_tire_sources, read_car)
 from lhr_sim_fmu.plant import (
     ACCELERATION, ANGULAR_RATE, applies_input_derivatives, CVODE_SOURCE, FmiSession, FmuPlant,
     IMU_MOUNT, INPUT_RAMP_HOOK, INPUTS, interface_references, load_provenance, OUTPUTS,
@@ -459,13 +461,12 @@ def tire_folder(root):
 
 def test_a_ready_made_fmu_takes_each_tire_number_from_the_local_file(tmp_path):
     parse_tir = tire_folder(tmp_path)
-    values, hashes = tires_at_start(
-        {'tires': {}, 'tires_at_start': TIRE_SOURCES}, tmp_path, parse_tir)
+    values, hashes = tires_at_start(TIRE_SOURCES, tmp_path, parse_tir)
     assert values == {'front.PDY1': -2.4, 'rear.PDY1': -2.1, 'rear.Vref': 12.}
     assert hashes == {f'{name}.tir': hashlib.sha256(name.encode()).hexdigest()
                       for name in 'ab'}
     # A normal FMU has its tires inside.
-    assert tires_at_start({'tires': {'a.tir': 'hash'}}, tmp_path, parse_tir) == ({}, {})
+    assert tires_at_start({}, tmp_path, parse_tir) == ({}, {})
 
 
 @pytest.mark.parametrize('source, message', [
@@ -477,8 +478,36 @@ def test_a_ready_made_fmu_takes_each_tire_number_from_the_local_file(tmp_path):
 def test_a_bad_tire_number_never_reaches_the_fmu(tmp_path, source, message):
     tire_folder(tmp_path)
     with pytest.raises(ValueError, match=message):
-        tires_at_start({'tires_at_start': {'front.PDY1': source}}, tmp_path,
+        tires_at_start({'front.PDY1': source}, tmp_path,
                        lambda _: {'PDY1': 1., 'TEXT': 'none', 'NAN': math.nan})
+
+
+def test_the_private_tire_gives_every_tire_number_of_both_axles(tmp_path):
+    """One that stays public would mix two tires in one car."""
+    bobsim, source = dependency_paths()
+    car = read_car(bobsim, source)
+    public, = car.tires.glob('*.tir')
+    private = tmp_path/'private'
+    private.mkdir()
+    text, changed = re.subn(r'(?m)^(PDY1\s*=\s*)\S+', r'\g<1>-2.75', public.read_text())
+    assert changed == 1
+    (private/'Team Fit v2.tir').write_text(text)
+    folder, sources = private_tire_sources(bobsim, tmp_path/'vehicle.yml', car.data)
+    values, hashes = tires_at_start(sources, folder, car.parse_tir)
+    assert list(hashes) == ['Team Fit v2.tir']
+    assert {name.split('.')[2] for name in values} == {'frontAxle', 'rearAxle'}
+    grip = [value for name, value in values.items() if name.endswith('.PDY1')]
+    assert grip == [-2.75, -2.75]
+
+
+@pytest.mark.parametrize('names', [(), ('a.tir', 'b.tir')])
+def test_a_private_run_needs_exactly_one_private_tire(tmp_path, names):
+    bobsim, source = dependency_paths()
+    (tmp_path/'private').mkdir()
+    for name in names:
+        (tmp_path/'private'/name).write_text('PDY1 = -2.75')
+    with pytest.raises(ValueError, match='must hold one .tir file'):
+        private_tire_sources(bobsim, tmp_path/'vehicle.yml', read_car(bobsim, source).data)
 
 
 def test_only_a_real_parameter_can_be_set_at_the_start():
@@ -861,6 +890,20 @@ def test_plant_sets_the_fmu_imu_mount_from_the_rear_wheel_center(monkeypatch, tm
     assert starts == [{}, {}, {'front.PDY1': -2.4, 'rear.PDY1': -2.1, 'rear.Vref': 12.}]
     assert set(ready.provenance['tires']) == {'a.tir', 'b.tir'}
     assert ready.provenance['tires_at_start'] is True
+    # The private tire replaces the tires of each FMU, and the run records that it is private.
+    private = tmp_path/'private'
+    private.mkdir()
+    (private/'team.tir').write_text('team')
+    monkeypatch.setattr('lhr_sim_fmu.plant.private_tire_sources', lambda root, file, data: (
+        private, {'front.PDY1': ['team.tir', 'PDY1'], 'rear.PDY1': ['team.tir', 'PDY1']}))
+    car = car._replace(parse_tir=lambda path: {'PDY1': -2.75} if path.parent == private else {})
+    for sources in (TIRE_SOURCES, None):
+        manifest['tires_at_start'] = sources
+        team = FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu', private_tire=True)
+        assert starts[-1] == {'front.PDY1': -2.75, 'rear.PDY1': -2.75}
+        assert set(team.provenance['tires']) == {'team.tir'}
+        assert team.provenance['private_tire'] is True
+    assert [plant.provenance['private_tire'] for plant in (held, ramped, ready)] == [False]*3
 
 
 @pytest.mark.parametrize('pitch, speed, warned', [

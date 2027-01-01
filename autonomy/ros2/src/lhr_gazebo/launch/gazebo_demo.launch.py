@@ -751,7 +751,9 @@ def _launch_setup(context: LaunchContext):
                 'plant': plant,
                 **({'fmu_pedal_gain': _float('fmu_pedal_gain'),
                     'fmu_input_ramp': ParameterValue(
-                        LaunchConfiguration('fmu_input_ramp'), value_type=bool)}
+                        LaunchConfiguration('fmu_input_ramp'), value_type=bool),
+                    'fmu_private_tire': ParameterValue(
+                        LaunchConfiguration('fmu_private_tire'), value_type=bool)}
                    if external_plant else {}),
                 'seed': ParameterValue(LaunchConfiguration('seed'), value_type=int),
                 'num_waypoints': ParameterValue(
@@ -998,6 +1000,10 @@ def generate_launch_description():
             'fmu_input_ramp', default_value='false', choices=['true', 'false'],
             description=('Ramp each FMU command from the last step to the new one. '
                          'False holds it over the step')),
+        DeclareLaunchArgument(
+            'fmu_private_tire', default_value='false', choices=['true', 'false'],
+            description=('Drive the FMU on the tire file in vehicle/private/. '
+                         'Do not share the outputs')),
         DeclareLaunchArgument('fmu_command_timeout_sec', default_value='0.5'),
         DeclareLaunchArgument(
             'fmu_ebs_heartbeat_timeout_s', default_value='0.25',

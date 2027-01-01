@@ -149,7 +149,8 @@ away a tire. `provenance.json` lists each tire parameter and its key in the
 `.tir` file, and `FmuPlant` sets them from the tire that `vehicle.yml` names
 before the FMU initializes. Today that is the synthetic tire in BobSim. The
 build deletes the FMU and fails when a tire parameter is not its placeholder.
-Neither FMU takes the [private tire](../../vehicle/private/README.md) yet.
+A run on the [private tire](../../autonomy/ros2/src/lhr_sim_fmu/README.md#private-tire)
+sets them the same way.
 
 **The check.** Before it shares an FMU, the workflow also builds the normal Lite
 FMU and drives both through the maneuvers of `make fmu-compare`. Every output

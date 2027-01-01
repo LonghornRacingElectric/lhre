@@ -67,6 +67,7 @@ stays within 0.8 mm of the same FMU at `c0ec9bd`.
 | `fmu_path` | empty | Artifact path; adjacent `provenance.json` is required |
 | `pedal_gain` | 0.1 | Pedal demand per m/s of speed error |
 | `input_ramp` | `false` | Ramp each command over its step; see [Input ramp](#input-ramp) |
+| `private_tire` | `false` | Drive on the tire in `vehicle/private/`; see [Private tire](#private-tire) |
 | `command_timeout_sec` | 0.5 | Brake toward zero speed after commands expire |
 | `ebs_heartbeat_timeout_s` | 0.25 | Heartbeat silence, once armed, that fires the spring brake; see [Brakes](#brakes) |
 | `shutdown_open_at_start` | `false` | Start with an open shutdown circuit and the brake on; see [the shutdown circuit](#the-shutdown-circuit). Gazebo sets it with `safety:=true` |
@@ -78,10 +79,32 @@ stays within 0.8 mm of the same FMU at `c0ec9bd`.
 | `wheel_scale_error` | `1.0` | Multiply the four modeled wheel speeds by this value |
 | `wheel_speed_noise_std` | `0.05` | White noise on each wheel speed in rad/s, `inertial_sim`'s default |
 
-The MVS launcher exposes `fmu_path`, `fmu_pedal_gain` and `fmu_input_ramp`
-with typed startup checks in both perception and estimator modes. It records
-`fmu_pedal_gain` and `fmu_input_ramp` in metrics. Shared initial pose, clock, odometry and EKF remappings match the
+The MVS launcher exposes `fmu_path`, `fmu_pedal_gain`, `fmu_input_ramp` and
+`fmu_private_tire` with typed startup checks in both perception and estimator
+modes. It records all but `fmu_path` in metrics. Shared initial pose, clock, odometry and EKF remappings match the
 other plants. Changing parameters is a startup operation, not live tuning.
+
+### Private tire
+
+The FMU has the synthetic tire of BobSim, which has less than half of the grip of
+a race tire. To drive the car on the team's tire, put its file in
+[`vehicle/private/`](../../../../vehicle/private/README.md) and add
+`fmu_private_tire:=true` to the Gazebo or MVS launch:
+
+```bash
+scripts/run_headless.sh plant:=fmu fmu_private_tire:=true \
+  fmu_path:=/opt/lhr/simulation/out/fmu-lite/OrionFMI.fmu
+```
+
+It needs no other FMU. Each tire number is a parameter of the FMU, and `FmuPlant`
+sets all of them before the FMU initializes. This works for the Lite FMU, the
+ready-made Lite FMU and the Orion FMU. Each one then gives the same outputs, bit for
+bit, as an FMU that was built with that tire.
+
+The switch is off by default, so that the gate and a shared result never use a
+private tire. The metrics CSV records it in the `fmu_private_tire` column, and the
+provenance in its `private_tire` entry. Do not share the bags, metrics or logs of a
+private run.
 
 ## Gazebo clock mode
 

@@ -17,7 +17,8 @@ simulation runs. Do not use it for lap time, grip limits or setup choices.
 | `make car T=<target>` | The private tire when this folder has one, or else the synthetic tire |
 | `make study S=<name> V=<variant>` | The same |
 | `make study S=<name>` | The synthetic tire, because you commit the record |
-| `make fmu`, `make test`, CI | The synthetic tire |
+| `make fmu`, `make fmu-lite`, `make test`, CI | The synthetic tire |
+| An autonomy run on an FMU | The synthetic tire. Add `fmu_private_tire:=true` for the [private tire](../../autonomy/ros2/src/lhr_sim_fmu/README.md#private-tire) |
 | `python -m beamng.generator` | The synthetic tire. Add `--vehicle out/private-tire/vehicle.yml` for the private tire |
 
 `TIRE=private` and `TIRE=synthetic` select a tire for `make car` and for a
@@ -31,6 +32,7 @@ variant writes to `out/<name>--<variant>/`, as with any tire.
 
 - Do not share the outputs of a private run: `out/`, generated Modelica
   records, compiled models and BeamNG mods hold numbers from the tire file.
+  Also do not share the bags, metrics and logs of an autonomy run.
 - A grip scale belongs to one tire. lhre records the peak friction of a
   surface instead, and each tool calculates the scale for the tire that
   it loads.
