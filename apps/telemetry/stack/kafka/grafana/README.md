@@ -158,6 +158,57 @@ does not forward WebSocket upgrades.
 Avoid posting rendered Compose configuration or environment dumps: they contain
 credentials. Do not delete database or Grafana volumes to fix provisioning.
 
+## Upgrade or roll back Grafana
+
+`MODULE.bazel` pins the Grafana image by digest. Change the digest together with
+the version tag in `apps/telemetry/BUILD.bazel`, `ingest/docker-compose.yml` and
+`tests/query-gateway.compose.yml`. The gateway test fails if the running version
+and the tag differ.
+
+Grafana changes its database at the first start of a new version, and an older
+version cannot read all of the result. For example, 11.3 does not find a
+dashboard that someone made on 13. So a rollback needs a copy of the old volume.
+You can upgrade Grafana alone. The steps below do not restart the broker, the
+database or ingest. `build ingest` loads and can restart all of them.
+
+1. Load the new image: `bazel run --config=local //apps/telemetry:grafana_load`.
+2. Keep the old image, stop Grafana and copy its volume:
+
+   ```bash
+   docker tag "$(docker inspect -f '{{.Image}}' grafana)" lhre/telemetry-grafana:rollback &&
+   docker stop grafana &&
+   docker volume create grafana_storage_backup &&
+   docker run --rm --user 0 --entrypoint sh \
+     -v grafana_storage:/from:ro -v grafana_storage_backup:/to \
+     lhre/telemetry-grafana:rollback -c 'cp -a /from/. /to/ && cmp /from/grafana.db /to/grafana.db'
+   ```
+
+3. Start the new version from `apps/telemetry/stack/ingest`. Compose reads the
+   SQL path for the database service only, so `/dev/null` is enough here:
+
+   ```bash
+   ARTEMIS_DB_INIT_SQL=/dev/null docker compose --env-file ../../../../.env \
+     up -d --no-deps --no-build grafana
+   ```
+
+4. Open a live Kafka, a live Artemis and a SQL dashboard in a browser.
+
+To roll back, put the copy back before the old version starts. This deletes
+everything that people saved in Grafana after the upgrade:
+
+```bash
+docker stop grafana &&
+docker run --rm --user 0 --entrypoint sh \
+  -v grafana_storage_backup:/from:ro -v grafana_storage:/to \
+  lhre/telemetry-grafana:rollback -c \
+  'test -s /from/grafana.db && find /to -mindepth 1 -delete && cp -a /from/. /to/'
+```
+
+Then set `TELEMETRY_GRAFANA_IMAGE=lhre/telemetry-grafana:rollback` in the root
+`.env` and do step 3 again. Remove that line before the next upgrade, because it
+overrides the version in the Compose file. Do not run `prune-deep` while you
+still need the old image.
+
 ## Implementation
 
 The backend calls only the [query gateway](../gateway/README.md). It owns no Kafka
@@ -217,7 +268,7 @@ a warning, `coverage: "unavailable"` and updated ages, and recover on the next
 valid replacement. Previous Kafka readiness/lag is cleared during a gap.
 `coverage: "persisted_only"` produces a stored-data warning.
 Historical pagination errors require restarting the query; partial results are
-discarded. The supported deployment is Grafana 11.3.0.
+discarded. The supported deployment is Grafana 13.4.1.
 
 `bazel test //apps/telemetry/stack/kafka:grafana_query_test` exercises actual SSE
 window conversion, corrections, shrinking/empty windows and freshness metadata.
