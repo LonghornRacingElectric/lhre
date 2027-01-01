@@ -61,13 +61,21 @@ class Host:
         self._hold_jobs()
         self._schedule()
         running = [job for job in self._jobs.values() if job.on]
-        used = [self._systemd.now(job.own["cgroup"]) for job in running]
-        cpu, now = sum(seconds for seconds, _ in used), self._ticks()
-        before, self._host_cpu = self._host_cpu, (now, cpu)
-        threads = (cpu - before[1]) / (now - before[0]) if before and now > before[0] else 0
+        used = {job.own["cgroup"]: self._systemd.now(job.own["cgroup"]) for job in running}
+        # Docker builds count as ours while a job of ours runs. Their groups are read also without one, because
+        # Docker's service has the time of weeks when a job starts.
+        threads = self._busy_threads({group: seconds for group, (seconds, _) in used.items()} | self._systemd.builds())
         return {"jobs": [{name: job[name] for name in ("id", "title", "person", "end", "state")} for job in running],
                 "waiting": sum(job["state"] == QUEUED for job in self._jobs.values()),
-                "threads": round(max(0, threads), 1), "memory": sum(held for _, held in used)}
+                "threads": round(threads, 1) if running else 0.0, "memory": sum(held for _, held in used.values())}
+
+    def _busy_threads(self, cpu):
+        """The busy threads since the last call. Each group counts for itself, because a job or a build can come or go."""
+        now = self._ticks()
+        before, self._host_cpu = self._host_cpu, (now, cpu)
+        if not before or now <= before[0]:
+            return 0
+        return sum(max(0, seconds - before[1].get(group, 0)) for group, seconds in cpu.items()) / (now - before[0])
 
     def _obey_host(self):
         """While somebody uses the computer: stop all jobs."""

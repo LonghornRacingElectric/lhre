@@ -69,6 +69,7 @@ class FakeSystemd:
         self.limit = None  # the memory for all jobs
         self.fails = None  # what systemd answers to the next start
         self.containers = {}
+        self.build_groups = {"docker.service": 90_000.0}  # thread-seconds of Docker's service and of the steps of builds
         self.asked = []  # names that went to Docker
         self.processes = {}
         self.late = 0  # so many looks until the processes of `hold` are in the job
@@ -130,6 +131,9 @@ class FakeSystemd:
 
     def now(self, cgroup):
         return self.units[cgroup].cpu, self.units[cgroup].memory_peak
+
+    def builds(self):
+        return dict(self.build_groups)
 
     def memory_of_all(self):
         return sum(unit.memory_peak for unit in self.units.values() if unit.alive)

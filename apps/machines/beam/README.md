@@ -132,8 +132,8 @@ other people. It counts after the next start of WSL.
 - The load of all Linux environments is one number for Windows. What is left after
   the threads of our jobs, and 10% for the virtual machine, is work of another
   person. Above 1 thread for 10 minutes, it counts as use. Nobody measured the 10%.
-- A `docker build` in one of our jobs runs outside the job. So a build of more than
-  about 5 minutes looks like work of another person, and stops our jobs.
+- A `docker build` runs outside the job that asked for it. So all builds count as
+  ours while one of our jobs runs, also the build of another person.
 - While it only watches, the program cannot tell whose work in Linux it is. So
   Linux never counts then.
 - Windows does not give the temperature of the CPU.

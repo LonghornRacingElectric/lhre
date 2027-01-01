@@ -232,6 +232,15 @@ class Systemd:
         found = re.search(r"^usage_usec (\d+)", read(f"{cgroup}/cpu.stat") or "usage_usec 0", re.MULTILINE)
         return int(found[1]) / 1e6, memory(cgroup)
 
+    def builds(self):
+        """{group: thread-seconds until now} of Docker's service and of the steps of each `docker build`.
+
+        A build runs there and not in the job that asked for it. Nobody can tell whose build it is.
+        """
+        system = f"{self._cgroups}/system.slice"
+        names = [name for name in folders(system) if name == "docker.service" or name.startswith("system.slice:docker:")]
+        return {name: self.now(f"{system}/{name}")[0] for name in names}
+
     def memory_of_all(self):
         """Bytes that all jobs use, when they are `together`."""
         return memory(self._path(f"{self.prefix}.slice"))

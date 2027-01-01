@@ -110,8 +110,9 @@ Linux user, so there this helps only against other users.
 
 ## Limits
 
-- The image of a `docker build` runs in the Docker service, outside the job. The
-  log says so.
+- The steps of a `docker build` run in groups of Docker beside the job. The log says
+  so. On the Beam machine, a build goes on while the notice holds the job. It ends
+  with the job, when the person stays.
 - The wrapper sees only `docker` from `PATH`. `sudo docker`, `/usr/bin/docker`
   and the Docker library of Python start containers outside the job.
 - Compose makes a running container again when it starts in another control group. So

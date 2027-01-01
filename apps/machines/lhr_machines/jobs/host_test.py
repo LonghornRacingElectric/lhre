@@ -139,6 +139,31 @@ class States(Beam):
         self.assertEqual(answer, {"jobs": [{"id": job, "title": "Gate laps", "person": "Ada Park", "end": contract.UNKNOWN_END, "state": "running"}],
                                   "waiting": 1, "threads": 12.0, "memory": 7 * GB})
 
+    def test_a_docker_build_of_a_job_is_not_the_work_of_a_person(self):
+        """It runs in groups of Docker beside the job. The program on the screens would stop our own job for it."""
+        docker, threads = self.systemd.build_groups, lambda: self.screens("free")["threads"]
+        self.assertEqual(threads(), 0)
+        job = self.run_job()
+        self.jump(5)
+        # Docker's service has the time of weeks. Only what it does from now on counts.
+        self.assertEqual(threads(), 0)
+        self.jump(5)
+        docker["docker.service"] += 5
+        docker["system.slice:docker:a1"] = 20
+        self.assertEqual(threads(), 5.0)
+        # One step ends, its group goes away, and the next step begins.
+        self.jump(5)
+        del docker["system.slice:docker:a1"]
+        docker["system.slice:docker:b2"] = 15
+        self.unit(job).cpu = 10
+        self.assertEqual(threads(), 5.0)
+        # Without a job of ours, a build is the work of somebody else.
+        self.leave(job, 0, None)
+        self.assertEqual(threads(), 0)
+        self.jump(5)
+        docker["system.slice:docker:b2"] += 50
+        self.assertEqual(threads(), 0)
+
 
 class BackInLine(Beam):
     def test_a_job_that_ends_is_never_frozen_again(self):

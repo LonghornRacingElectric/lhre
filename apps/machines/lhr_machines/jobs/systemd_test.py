@@ -175,6 +175,13 @@ class Layer(unittest.TestCase):
         self.assertEqual(((group / "cgroup.freeze").read_text().strip(), (group / "cgroup.kill").read_text()), ("1", "1"))
         self.systemd.freeze("/gone", True)
 
+    def test_docker_builds(self):
+        """The names are the ones of Docker 29 with the systemd driver. A container of a person is no build."""
+        self.assertEqual(self.systemd.builds(), {})
+        for name in ("docker.service", "system.slice:docker:w98aaaqvqi8coztxevn45jr2w", "docker-4f2a.scope", "ssh.service"):
+            self.group(f"system.slice/{name}")
+        self.assertEqual(self.systemd.builds(), {"docker.service": 0.82086, "system.slice:docker:w98aaaqvqi8coztxevn45jr2w": 0.82086})
+
     def test_a_control_group_that_ends_at_this_moment_is_no_error(self):
         group = self.group("lhr.slice/lhr-j430.slice")
         with mock.patch("os.write", side_effect=OSError(19, "No such device")):  # what the kernel said in 3 of 40 stops
