@@ -30,7 +30,7 @@ from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse
 HERE = Path(__file__).parent
 INGEST_COMPOSE = HERE.parent / "ingest/docker-compose.yml"
 # The base of lhre/telemetry-grafana, with the digest from MODULE.bazel.
-GRAFANA_IMAGE = "grafana/grafana:11.3.0@sha256:a0f881232a6fb71a0554a47d0fe2203b6888fe77f4cefb7ea62bed7eb54e13c3"
+GRAFANA_IMAGE = "grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7"
 ORG = "LonghornRacingElectric"
 # In this test, nginx uses an answer from GitHub for 1 second in place of
 # 1 minute. It counts in whole seconds, so the answer can last almost 2.
