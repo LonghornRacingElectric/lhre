@@ -7,7 +7,7 @@ database = "/mnt/data/lhr-machines/machines.sqlite"
 team = "example"
 audience = "0123456789abcdef"
 
-# Token of each machine. `lhr-server token NAME` makes one.
+# Token of each machine. `python3 -m lhr_machines.server token NAME` makes one.
 [tokens]
 hil = "invented"
 

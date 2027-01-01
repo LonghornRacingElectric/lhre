@@ -153,7 +153,8 @@ with a higher `rev`. The server keeps the highest `rev` of each `id`.
 
 ## Machine mark (`mark`)
 
-What people declared about a machine. Measured load never changes a mark.
+What people declared about a machine. Measured load never changes a mark. A
+mark ends by itself only at a `declared` end.
 
 `machine`, `state`, `person`, `reason`, `from_at`, `until_at`, `until_kind`
 (as in Ends), `job` or null.
@@ -255,7 +256,11 @@ record.
 `memory`, `gpu` (the name or null), `takes_jobs`, `yields`, `caps` and
 `version` (the commit of the installed tool). `agentd` writes it to
 `/var/lib/lhr/about.json` at its start, and `push` sends it with each batch.
-Answer: `{"ok": true, "status": <as GET /api/v1/now>, "requests": []}`.
+Answer: `{"ok": true, "refused": [], "status": <as GET /api/v1/now>, "requests": []}`.
+One bad record does not stop the batch. `refused` says which one and why, and
+`push` deletes it, because it would be refused again. The server refuses a
+sample more than 5 minutes ahead of its clock, and a job number that comes
+again with another `filed_at`.
 `push` writes `status` to `/var/lib/lhr/inbox/status.json`, which `agentd` reads.
 A mark for a machine can come from the machine itself, from another machine
 (`lhr close red-mesa` on hil) or from the bot (a claim in Slack). The newest
@@ -279,21 +284,26 @@ a valid Cloudflare Access signature.
 | `/api/v1/jobs/{id}` | the job with units, steps and log tail. `load` is its own load, in the form of `/load` |
 | `/api/v1/me` | `email`, `person` |
 
-In `/load`, `t` is the start of a step, `step` is its length in seconds, and
-`busy_max` is the highest value in it. In `/jobs`, `from` and `to` select the
-jobs that waited or ran in that time.
+In `/load`, `t` is the start of a step and `step` is its length in seconds.
+`busy_max`, `memory_max` and `by_job_max` have the highest value in a step.
+`by_job` has the 20 largest jobs. The `load` of a job is the load of its machine
+while it ran. `/machines/{name}?at=` gives the work groups at that time. In `/jobs`, `from` and `to` select the
+jobs that waited or ran in that time. `state` takes a list with commas, and
+`limit` is at most 500.
 
 A machine in `/now` has: `name`, `role`, `os`, `cpu`, `threads`, `memory`,
 `gpu`, `online`, `last_seen_at`, `collector` (`ok`, `silent`, `none`), `mark`,
 `measured` (`idle`, `busy`, `full` or null), the last `sample`, `free` (`low`,
 `high`, `text`), `spark` (busy threads by owner, one point each 5 minutes, for
-the last 12 hours), `takes_jobs`, `yields` and `caps`.
+the last 12 hours), `takes_jobs`, `yields`, `caps` and `version`. Without data
+for 7 days, `collector` becomes `none`. `ci` has `running[]`, `queued[]` and
+`last`.
 
-An `attention` item has `level` (`bad`, `look`), `machine`, `job`, `text`,
+An `attention` item has `key`, `level` (`bad`, `look`), `machine`, `job`, `text`,
 `at`, `detail`. The server makes it with one list of rules
 (`server/attention.py`): a job that failed, was lost or has failed units in the
 last 24 h, a job that is stalled or past its end, unfiled load over 4 threads
-for 10 minutes, a disk over 90%, a collector that is silent, an exclusive
+for 10 minutes (not while one person has the machine), a disk over 90%, a collector that is silent, an exclusive
 machine with other load, a failed mount.
 
 ## Config
