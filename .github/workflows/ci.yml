@@ -649,7 +649,7 @@ jobs:
       # clang-tidy job saves it, because this job can run on hil.
       - name: Restore compiled C++
         if: ${{ needs.changes.outputs.autonomy_hil != 'true' }}
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /ccache
           key: autonomy-ccache-plain-${{ hashFiles('autonomy/ros2/src/**/*.cpp', 'autonomy/ros2/src/**/*.hpp', 'autonomy/ros2/src/**/CMakeLists.txt', 'autonomy/ros2/src/**/*.cmake', 'vehicle/loader/cpp/**', '.github/workflows/ci.yml') }}
@@ -766,7 +766,7 @@ jobs:
       # it changes (tools/ci/README.md#the-autonomy-compiler-cache).
       - name: Restore compiled C++
         id: ccache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /ccache
           key: autonomy-ccache-${{ matrix.mode == 'thread' && 'tsan' || 'asan' }}-${{ hashFiles('autonomy/ros2/src/**/*.cpp', 'autonomy/ros2/src/**/*.hpp', 'autonomy/ros2/src/**/CMakeLists.txt', 'autonomy/ros2/src/**/*.cmake', 'vehicle/loader/cpp/**', '.github/workflows/ci.yml') }}
@@ -802,7 +802,7 @@ jobs:
       # would only push others out of the repo's 10 GB.
       - name: Save compiled C++
         if: ${{ steps.ccache.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
@@ -850,7 +850,7 @@ jobs:
       # it changes (tools/ci/README.md#the-autonomy-compiler-cache).
       - name: Restore compiled C++
         id: ccache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /ccache
           key: autonomy-ccache-plain-${{ hashFiles('autonomy/ros2/src/**/*.cpp', 'autonomy/ros2/src/**/*.hpp', 'autonomy/ros2/src/**/CMakeLists.txt', 'autonomy/ros2/src/**/*.cmake', 'vehicle/loader/cpp/**', '.github/workflows/ci.yml') }}
@@ -879,7 +879,7 @@ jobs:
       # would only push others out of the repo's 10 GB.
       - name: Save compiled C++
         if: ${{ steps.ccache.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
