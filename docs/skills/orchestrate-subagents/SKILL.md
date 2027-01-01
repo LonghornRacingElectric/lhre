@@ -40,7 +40,8 @@ team.
       checked.
 4. **Run one heavy job at a time.** A simulation run, a full Bazel build or
    a Docker stack uses the whole machine. The coordinator runs it. A
-   subagent runs one only when its brief says so.
+   subagent runs one only when its brief says so. On a team machine, start it
+   with [`lhr`](../run-on-team-machines/SKILL.md), which puts heavy jobs in line.
 5. **Give each file one owner.** Reviewers do not edit. Each writer owns
    its files. Work for a separate PR goes on its own branch and worktree.
 6. **Write a complete brief.** A subagent sees none of the conversation.

@@ -136,6 +136,11 @@ The setting lasts until the next `hil-mode` or reboot (back to idle). Use
 `quiet` for official gate campaigns and anything whose timing you'll report,
 and go back to `idle` after. Ordinary campaigns need no switch.
 
+Start the campaign itself with
+[`lhr`](../../../docs/skills/run-on-team-machines/SKILL.md). `lhr run --exclusive`
+keeps other jobs away from a timing run. It does not move CI yet, so `quiet` is
+still needed.
+
 What the share costs, measured 12/6 with the 8-run parallel gate batch
 from the [FMU speed study](../../../autonomy/testing/2026-12-02-fmu-speed-hil/README.md)
 (8 autocross runs at once, the most hil runs without changing results),
