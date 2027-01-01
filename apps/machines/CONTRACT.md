@@ -54,7 +54,7 @@ The site and the server hold no key to any machine.
 | `cpu.load1` | number or null | |
 | `memory.total`, `memory.used`, `memory.by_owner` | bytes | `used` leaves out the file cache |
 | `gpu[]` | `name`, `util`, `mem_used`, `mem_total`, `temp` | Each graphics card, also one without a driver. Empty list: no GPU |
-| `missing` | object | Why a value is null, in words for a person: `{"gpu.util": "no driver", "temps.cpu": "Windows does not give it"}`. The keys are `gpu.util`, `gpu.mem_used`, `gpu.temp`, `temps.cpu`. Empty if nothing is missing |
+| `missing` | object | Why a value is null, in words for a person: `{"gpu.util": "no driver", "temps.cpu": "Windows does not give it"}`. The keys are `gpu.util`, `gpu.mem_used`, `gpu.temp`, `temps.cpu`, `cpu.pressure`. Empty if nothing is missing |
 | `disks[]` | `mount`, `total`, `used`, `device` | |
 | `temps` | object | `{"cpu": 78.0, "gpu": 61.0}`, in °C |
 | `idle_for` | seconds or null | Beam only: since the last mouse move or key |

@@ -9,7 +9,7 @@ import json
 from lhr_machines.contract import QUEUED
 from lhr_machines.jobs import untrusted
 from lhr_machines.jobs.door import Refused
-from lhr_machines.jobs.filing import secret_in
+from lhr_machines.jobs.filing import not_for_a_disk
 from lhr_machines.jobs.store import load, write
 
 SILENT_HOLD, SILENT_USED = 20, 60  # seconds without a word
@@ -116,7 +116,7 @@ class Host:
 
         Secrets never go there. The computer has one account for all people.
         """
-        name = secret_in(start["command"], start["env"])
+        name = not_for_a_disk(start["command"], start["env"])
         if name:
             job.own["stays_away"] = f"{name} looks like a secret, and lhr keeps no secrets on a disk"
             self._warnings.append(f"{name} looks like a secret. Everybody at {self.name} can read it, because they share "

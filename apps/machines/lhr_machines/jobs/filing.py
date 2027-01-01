@@ -62,7 +62,7 @@ def check(args, person, config, threads):
             raise Refused(f"A job with --{flag} needs an end.", ENDS)
 
 
-def secret_in(command, variables):
+def not_for_a_disk(command, variables):
     """What looks like a secret in a command or in its variables, or None."""
     if sum(map(len, command)) > CHECKED:
         return "a part of this long command"
