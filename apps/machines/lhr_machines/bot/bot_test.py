@@ -63,6 +63,11 @@ class JobsLog(unittest.TestCase):
         self.sync(job(430, units={**units, "done": 10}), now=NOW + 60)
         self.assertIn("10 of 20", self.slack.messages["1"])
 
+    def test_a_new_state_shows_at_once(self):
+        self.sync(job(430))
+        self.sync(job(430, state="paused", reason="Ben Ortiz needs the machine"), now=NOW + 5)
+        self.assertIn("Paused on hil, Ben Ortiz needs the machine", self.slack.messages["1"])
+
     def test_a_failure_is_loud_once_and_calls_its_person(self):
         self.sync(job(423))
         self.sync(job(423), now=NOW + 100)
@@ -153,6 +158,7 @@ class Beam(unittest.TestCase):
         closed = {"state": "closed", "reason": "new disk", "from_at": 600}
         self.assertEqual(self.marks({"users": ["U1"], "at": 500}, **closed), [])
         self.assertEqual(self.marks(None, **closed), [])
+        self.assertEqual(self.marks(None, state="reserved", reason="CFD for Ben", from_at=600), [])
 
 
 if __name__ == "__main__":
