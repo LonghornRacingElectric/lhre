@@ -86,11 +86,19 @@ def check_sample(sample):
 
 _NAME = r"[\w-]*(?:pass(?:wd|word)?|token|secret|api[-_]?key|credential)[\w-]*"
 _VALUE = r"""(?:'[^']*'|"[^"]*"|[^\s'"]+)"""
-_ASSIGNED = re.compile(rf"(?i)({_NAME}\s*[=:]\s*){_VALUE}")
+_ASSIGNED = re.compile(rf"(?i)((?<![\w-]){_NAME}\s*[=:]\s*){_VALUE}")
 _OPTION = re.compile(rf"(?i)((?:^|\s)--?{_NAME}\s+)(?!-){_VALUE}")
 _BEARER = re.compile(rf"(?i)(\bbearer\s+){_VALUE}")
 _ADDRESS = re.compile(r"(://[^\s/:@]*:)[^\s/@]+(?=@)")
 _SSHPASS = re.compile(rf"(\bsshpass\s+-p\s*){_VALUE}")
+# Any user can start a process with a very long word, and the search for a name takes much longer
+# with each letter of a word. One such process stopped the collector of hil for 32 s.
+_LONG = re.compile(r"[\w-]{200,}")
+
+
+def _cut(text):
+    """Keep both ends of a very long word. The name of a secret can be at its end."""
+    return _LONG.sub(lambda word: f"{word[0][:80]}...{word[0][-80:]}", text)
 
 
 def hide_secrets(command):
@@ -101,8 +109,9 @@ def hide_secrets(command):
     """
     if isinstance(command, (list, tuple)):
         # In one word, all after the sign is the value, also when it has spaces.
-        words = [re.sub(rf"(?is)^({_NAME}=).*", r"\1***", str(word)) for word in command]
+        words = [re.sub(rf"(?is)^({_NAME}=).*", r"\1***", _cut(str(word))) for word in command]
         command = " ".join(word if word.endswith("=***") else shlex.quote(word) for word in words)
+    command = _cut(command)
     for pattern in (_BEARER, _ASSIGNED, _OPTION, _ADDRESS, _SSHPASS):
         command = pattern.sub(r"\1***", command)
     return command
@@ -110,5 +119,6 @@ def hide_secrets(command):
 
 def kind_of(command):
     """The name for jobs that do the same work: the command without numbers and folders."""
-    text = re.sub(r"[\w.~-]*(?:/[\w.~-]+)*/(?=[\w.~-])", "", hide_secrets(command))
+    # Of each path, the last name stays.
+    text = re.sub(r"[\w.~/-]+", lambda path: path[0][:-1].rpartition("/")[2] + path[0][-1], hide_secrets(command))
     return " ".join(re.sub(r"\d+", "#", text).split())[:160]

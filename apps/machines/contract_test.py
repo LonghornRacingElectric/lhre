@@ -1,5 +1,6 @@
 import json
 import pathlib
+import time
 import unittest
 
 from lhr_machines import contract
@@ -40,6 +41,20 @@ class Kind(unittest.TestCase):
 
     def test_other_work_has_another_kind(self):
         self.assertNotEqual(contract.kind_of("bash run.sh orion"), contract.kind_of("bash run.sh lite"))
+        self.assertEqual(contract.kind_of("/usr/bin/python3 ~/a/b.py out/ /"), "python# b.py out/ /")
+
+    def test_a_very_long_command_takes_no_time(self):
+        for command in ("a" * 200_000, "token" * 40_000, "token-" * 40_000, "a/" * 100_000, "token " * 40_000,
+                        "--token=" * 30_000, "bearer " * 30_000, "://a:" * 40_000, "token=\"" * 30_000, " " * 200_000):
+            with self.subTest(command=command[:10]):
+                start = time.process_time()
+                contract.kind_of(command)
+                contract.hide_secrets([command])
+                self.assertLess(time.process_time() - start, 1)
+
+    def test_a_long_secret_is_hidden(self):
+        self.assertEqual(contract.hide_secrets(f"run --token {'x' * 5000} -v"), "run --token *** -v")
+        self.assertEqual(contract.hide_secrets(f"{'x' * 5000}_TOKEN={'y' * 5000}"), f"{'x' * 80}...{'x' * 74}_TOKEN=***")
 
 
 class Records(unittest.TestCase):
