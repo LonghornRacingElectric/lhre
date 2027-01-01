@@ -76,8 +76,8 @@ class JobsLog(unittest.TestCase):
     def test_what_a_job_waits_on(self):
         link = lambda *names: ", ".join(f"<{SITE}/j/{name}|{name}>" for name in names)  # noqa: E731
         for reason, shown in (("needs 34 threads, 12 are free beside hil-429 and jet-sone-2", link("hil-429", "jet-sone-2")), ("in line after hil-7", link("hil-7")),
-                              ("needs hil alone, after hil-7 and hil-8", link("hil-7", "hil-8")), ("somebody is at beam-machine", "machine in use"),
-                              ("beam-machine asks if somebody still uses it", "machine in use"), ("closed by Ada Park: <x>", "closed by Ada Park: &lt;x&gt;")):
+                              ("needs hil alone, after hil-7 and hil-8", link("hil-7", "hil-8")), ("somebody is at beam-machine", "active user"),
+                              ("beam-machine asks if somebody still uses it", "active user"), ("closed by Ada Park: <x>", "closed by Ada Park: &lt;x&gt;")):
             self.assertEqual(jobs_log.waits_on(reason, SITE), shown)
 
     def test_progress_changes_the_message_at_most_once_a_minute(self):

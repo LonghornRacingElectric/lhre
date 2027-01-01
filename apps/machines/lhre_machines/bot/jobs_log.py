@@ -83,7 +83,7 @@ def resources(needs):
 def waits_on(reason, site):
     """What a queued job waits for: the other jobs, or the state of the machine."""
     if re.match(r"somebody |\S+ asks if ", reason):
-        return "machine in use"
+        return "active user"
     text = escape(reason)
     if jobs := JOB.findall(text):
         return ", ".join(f"<{site}/j/{job}|{job}>" for job in dict.fromkeys(jobs))
