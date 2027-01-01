@@ -1,0 +1,340 @@
+"""The SQLite file of the server: the load, the work, the jobs, the marks and the events.
+
+The load is kept in three steps of time. Each new sample also brings its minute and its ten
+minutes up to date. So a late sample needs no special care, and a coarse row is never behind.
+"""
+
+import contextlib
+import json
+import sqlite3
+import sys
+import threading
+import zlib
+
+from ..contract import EVENTS, Invalid
+
+MINUTE, DAY = 60, 86400
+# Step of the load rows, and for how long they stay.
+KEPT = {10: 2 * DAY, 60: 30 * DAY, 600: 365 * DAY}
+WORK_KEPT = 7 * DAY
+EVENTS_KEPT = 365 * DAY
+LIMIT = 2 * 10**9
+VERSION = 1
+
+TABLES = """
+CREATE TABLE machine (name TEXT PRIMARY KEY, about TEXT, sample TEXT, work TEXT, folders TEXT);
+CREATE TABLE load (
+  machine TEXT, step INT, at INT, n INT, filed REAL, ci REAL, unfiled REAL, system REAL,
+  busy_max REAL, memory REAL, memory_max REAL, gpu REAL, temp REAL,
+  PRIMARY KEY (machine, step, at)) WITHOUT ROWID;
+CREATE TABLE job_load (
+  machine TEXT, step INT, at INT, job TEXT, total REAL, cpu_max REAL,
+  PRIMARY KEY (machine, step, at, job)) WITHOUT ROWID;
+CREATE TABLE work (machine TEXT, at INT, body BLOB, PRIMARY KEY (machine, at)) WITHOUT ROWID;
+CREATE TABLE job (
+  id TEXT PRIMARY KEY, machine TEXT, rev INT, state TEXT, person TEXT, filed_at REAL, ended_at REAL,
+  text TEXT, body TEXT, failed TEXT, rest BLOB);
+CREATE INDEX job_filed ON job (filed_at);
+CREATE INDEX job_ended ON job (ended_at);
+CREATE TABLE mark (
+  number INTEGER PRIMARY KEY, machine TEXT, from_at REAL, body TEXT, UNIQUE (machine, from_at, body));
+CREATE TABLE event (
+  machine TEXT, at REAL, kind TEXT, text TEXT, PRIMARY KEY (machine, at, kind, text)) WITHOUT ROWID;
+CREATE TABLE attention (key TEXT PRIMARY KEY, at REAL) WITHOUT ROWID;
+"""
+
+# The mean of the samples in a group of rows. `n` is the number of samples in one row. A row of
+# `job_load` has the sum over its samples, because a job is not there in each of them.
+MEANS = ", ".join(f"sum(n * {c}) / sum(n)" for c in ("filed", "ci", "unfiled", "system"))
+# A sample without a GPU or a sensor does not count in its mean.
+LOOSE = ", ".join(f"sum(n * {c}) / sum(CASE WHEN {c} IS NULL THEN 0 ELSE n END)" for c in ("gpu", "temp"))
+ROW = f"sum(n), {MEANS}, max(busy_max), sum(n * memory) / sum(n), max(memory_max), {LOOSE}"
+
+
+def dump(value):
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+
+
+def _pack(value):
+    return zlib.compress(dump(value).encode(), 6)
+
+
+def _unpack(data):
+    return json.loads(zlib.decompress(data))
+
+
+class Store:
+    def __init__(self, path):
+        self.writer, self.reader = (
+            sqlite3.connect(path, isolation_level=None, check_same_thread=False) for _ in range(2))
+        self.write_lock, self.read_lock = threading.Lock(), threading.Lock()
+        self.writer.execute("PRAGMA journal_mode = WAL")
+        self.writer.execute("PRAGMA synchronous = NORMAL")
+        version = self.writer.execute("PRAGMA user_version").fetchone()[0]
+        if version == 0:
+            self.writer.executescript(f"BEGIN; {TABLES} PRAGMA user_version = {VERSION}; COMMIT;")
+        elif version != VERSION:
+            raise SystemExit(f"{path} has version {version} of the tables. This server needs version {VERSION}.")
+        self.reader.execute("PRAGMA query_only = ON")
+
+    def close(self):
+        self.reader.close()
+        self.writer.close()
+
+    @contextlib.contextmanager
+    def _writing(self):
+        with self.write_lock:
+            self.writer.execute("BEGIN IMMEDIATE")
+            try:
+                yield self.writer
+            except BaseException:
+                self.writer.execute("ROLLBACK")
+                raise
+            self.writer.execute("COMMIT")
+
+    def read(self, sql, *values):
+        with self.read_lock:
+            return self.reader.execute(sql, values).fetchall()
+
+    # ---- write ----
+
+    def add(self, machine, about, records, now):
+        """Store one batch in one transaction. Return the texts of the records that it refused."""
+        refused, minutes = [], set()
+        with self._writing() as db:
+            if about:
+                self._keep(db, machine, about=dump(about))
+            for kind, record in records:
+                try:
+                    if kind == "sample":
+                        minutes |= self._sample(db, record)
+                    else:
+                        getattr(self, f"_{kind}")(db, record, now)
+                except Invalid as error:
+                    refused.append(str(error))
+            for at in sorted(minutes):
+                _roll_up(db, machine, 10, 60, at)
+            for at in sorted({at // 600 * 600 for at in minutes}):
+                _roll_up(db, machine, 60, 600, at)
+        return refused
+
+    @staticmethod
+    def _keep(db, machine, **columns):
+        for column, value in columns.items():
+            db.execute(f"INSERT INTO machine (name, {column}) VALUES (?, ?) "
+                       f"ON CONFLICT (name) DO UPDATE SET {column} = excluded.{column}", (machine, value))
+
+    def _last(self, db, machine, column):
+        row = db.execute(f"SELECT {column} FROM machine WHERE name = ?", (machine,)).fetchone()
+        return json.loads(row[0]) if row and row[0] else None
+
+    def _sample(self, db, sample):
+        machine, at, cpu, memory = sample["machine"], int(sample["at"]), sample["cpu"], sample["memory"]
+        gpu = max((g["util"] for g in sample["gpu"] if g["util"] is not None), default=None)
+        temp = max((t for t in sample["temps"].values() if t is not None), default=None)
+        owners = cpu["by_owner"]
+        # The sample that came first stays, so the same batch can come two times.
+        new = db.execute(
+            "INSERT OR IGNORE INTO load VALUES (?, 10, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (machine, at, owners["filed"], owners["ci"], owners["unfiled"], owners["system"],
+             sum(owners.values()), memory["used"], memory["used"], gpu, temp)).rowcount
+        if not new:
+            return set()
+        db.executemany("INSERT INTO job_load VALUES (?, 10, ?, ?, ?, ?)",
+                       [(machine, at, job, threads, threads) for job, threads in cpu["by_job"].items()])
+        last = self._last(db, machine, "sample")
+        if last is None or last["at"] < sample["at"]:
+            self._keep(db, machine, sample=dump(sample))
+        return {at // MINUTE * MINUTE}
+
+    def _work(self, db, work, now):
+        machine = work["machine"]
+        folders = work.pop("folders", None)
+        if folders is not None:
+            self._keep(db, machine, folders=dump(folders))
+        db.execute("INSERT OR REPLACE INTO work VALUES (?, ?, ?)",
+                   (machine, int(work["at"]) // MINUTE * MINUTE, _pack(work)))
+        last = self._last(db, machine, "work")
+        if last is None or last["at"] < work["at"]:
+            self._keep(db, machine, work=dump(work))
+
+    def _job(self, db, job, now):
+        known = db.execute("SELECT rev, filed_at FROM job WHERE id = ?", (job["id"],)).fetchone()
+        if known and known[1] != job["filed_at"]:
+            # A machine that lost its records counts from 1 again. Keep the old job.
+            raise Invalid(f"job {job['id']}: another job already has this number")
+        if known and known[0] >= job["rev"]:
+            return
+        units = job["units"]
+        items = units["items"] if units else []
+        body = {**job, "log_tail": "", "units": units and {**units, "items": []}}
+        failed = [f"{i['name']}, exit {i['exit_code']}" for i in items if i.get("exit_code")]
+        words = [job[k] for k in ("id", "title", "person", "agent", "command", "folder", "result", "reason")]
+        db.execute("INSERT OR REPLACE INTO job VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (
+            job["id"], job["machine"], job["rev"], job["state"], job["person"], job["filed_at"], job["ended_at"],
+            " ".join(str(w) for w in [*words, *job["refs"]] if w), dump(body), dump(failed[:3]),
+            _pack({"log_tail": job["log_tail"], "items": items})))
+
+    def _mark(self, db, mark, now):
+        db.execute("INSERT OR IGNORE INTO mark (machine, from_at, body) VALUES (?, ?, ?)",
+                   (mark["machine"], mark["from_at"], dump(mark)))
+
+    def _event(self, db, event, now):
+        db.execute("INSERT OR IGNORE INTO event VALUES (?, ?, ?, ?)",
+                   (event["machine"], event["at"], event["kind"], event["text"]))
+
+    def keep_attention(self, items):
+        with self._writing() as db:
+            db.execute("DELETE FROM attention")
+            db.executemany("INSERT INTO attention VALUES (?, ?)", items.items())
+
+    def drop_old(self, now, limit=LIMIT):
+        """Drop what is past its time. Over the limit, drop the oldest load first, never a job."""
+        machines = [name for name, in self.read("SELECT name FROM machine")]
+        for step, kept in KEPT.items():
+            self._drop_load(machines, [step], now - kept)
+        self._drop_work(machines, now - WORK_KEPT)
+        with self._writing() as db:
+            db.execute("DELETE FROM event WHERE at < ?", (now - EVENTS_KEPT,))
+        while self.size() > limit:
+            oldest = min((at for m in machines for step in KEPT for at, in self.read(
+                "SELECT at FROM load WHERE machine = ? AND step = ? ORDER BY at LIMIT 1", m, step)), default=now)
+            if oldest > now - DAY:
+                print(f"the database has {self.size()} bytes, and no old load is left to drop", file=sys.stderr, flush=True)
+                return
+            self._drop_load(machines, KEPT, oldest + DAY)
+            self._drop_work(machines, oldest + DAY)
+
+    def _drop_load(self, machines, steps, before):
+        for machine in machines:
+            for step in steps:
+                for table in ("load", "job_load"):
+                    with self._writing() as db:
+                        db.execute(f"DELETE FROM {table} WHERE machine = ? AND step = ? AND at < ?",
+                                   (machine, step, before))
+
+    def _drop_work(self, machines, before):
+        for machine in machines:
+            with self._writing() as db:
+                db.execute("DELETE FROM work WHERE machine = ? AND at < ?", (machine, before))
+
+    def size(self):
+        """The bytes in use. SQLite fills dropped pages again, so the file does not shrink."""
+        (pages,), (free,), (page,) = (
+            self.read(f"PRAGMA {name}")[0] for name in ("page_count", "freelist_count", "page_size"))
+        return (pages - free) * page
+
+    # ---- read ----
+
+    def machines(self):
+        """{name: {"about", "sample", "work", "folders"}} of all machines that sent something."""
+        return {name: dict(zip(("about", "sample", "work", "folders"),
+                               (json.loads(v) if v else None for v in values), strict=True))
+                for name, *values in self.read("SELECT name, about, sample, work, folders FROM machine")}
+
+    def work(self, machine, at):
+        """What ran at a time in the last days, or None."""
+        rows = self.read("SELECT body FROM work WHERE machine = ? AND at <= ? AND at > ? ORDER BY at DESC LIMIT 1",
+                         machine, at, at - 5 * MINUTE)
+        return _unpack(rows[0][0]) if rows else None
+
+    def marks(self, machine, limit):
+        """The marks of a machine, newest first."""
+        return [json.loads(body) for body, in self.read(
+            "SELECT body FROM mark WHERE machine = ? ORDER BY from_at DESC, number DESC LIMIT ?", machine, limit)]
+
+    def events(self, machine, limit, kinds=EVENTS):
+        """The events of a machine, newest first."""
+        return [dict(zip(("machine", "at", "kind", "text"), row, strict=True)) for row in self.read(
+            f"SELECT machine, at, kind, text FROM event WHERE machine = ? AND kind IN ({', '.join('?' * len(kinds))}) "
+            "ORDER BY at DESC, kind DESC LIMIT ?", machine, *kinds, limit)]
+
+    def attention(self):
+        return dict(self.read("SELECT key, at FROM attention"))
+
+    def recent_jobs(self, since):
+        """Active jobs, and jobs that ended after `since`, each with its first failed units."""
+        return [(json.loads(body), json.loads(failed)) for body, failed in self.read(
+            "SELECT body, failed FROM job WHERE ended_at IS NULL OR ended_at > ?", since)]
+
+    def job(self, number):
+        rows = self.read("SELECT body, rest FROM job WHERE id = ?", number)
+        if not rows:
+            return None
+        job, rest = json.loads(rows[0][0]), _unpack(rows[0][1])
+        job["log_tail"] = rest["log_tail"]
+        if job["units"]:
+            job["units"]["items"] = rest["items"]
+        return job
+
+    def jobs(self, states=(), person=None, machine=None, words=(), start=None, end=None, before=None, limit=50):
+        """Jobs without logs and units, newest first. `before` is (filed_at, id) of the last one seen."""
+        where, values = ["1"], []
+        if states:
+            where.append(f"state IN ({', '.join('?' * len(states))})")
+            values += states
+        for column, value in (("person", person), ("machine", machine)):
+            if value is not None:
+                where.append(f"{column} = ?")
+                values.append(value)
+        for word in words:
+            where.append(r"text LIKE ? ESCAPE '\'")
+            values.append("%" + word.replace("\\", r"\\").replace("%", r"\%").replace("_", r"\_") + "%")
+        # A job belongs to a time range when it waited or ran in a part of it.
+        if start is not None:
+            where.append("(ended_at IS NULL OR ended_at >= ?)")
+            values.append(start)
+        if end is not None:
+            where.append("filed_at < ?")
+            values.append(end)
+        if before is not None:
+            where.append("(filed_at, id) < (?, ?)")
+            values += before
+        return [json.loads(body) for body, in self.read(
+            f"SELECT body FROM job WHERE {' AND '.join(where)} ORDER BY filed_at DESC, id DESC LIMIT ?",
+            *values, limit)]
+
+    def minutes(self, machine, since, job=None):
+        """[(time, threads by owner, threads of the job)] for each minute since a time."""
+        return [(at, dict(zip(("filed", "ci", "unfiled", "system"), owners, strict=True)), own or 0)
+                for at, *owners, own in self.read(
+                    "SELECT at, filed, ci, unfiled, system, (SELECT total / l.n FROM job_load j WHERE j.machine = l.machine "
+                    "AND j.step = 60 AND j.at = l.at AND j.job = ?1) FROM load l "
+                    "WHERE machine = ?2 AND step = 60 AND at >= ?3 ORDER BY at", job, machine, since)]
+
+    def load(self, machine, source, step, start, end):
+        """The load between two times, for each step, from the rows that are `source` seconds long.
+
+        Two values: {time: (samples, filed, ci, unfiled, system, busy_max, memory, memory_max, gpu, temp)},
+        and [(job, time, sum over the samples, maximum)].
+        """
+        where = "WHERE machine = ?2 AND step = ?3 AND at >= ?4 AND at < ?5"
+        values = (step, machine, source, start, end)
+        with self.read_lock:
+            # One look at the data, so that a sample that comes now is in both answers or in none.
+            self.reader.execute("BEGIN")
+            try:
+                rows = self.reader.execute(f"SELECT at / ?1 * ?1 AS bucket, {ROW} FROM load {where} GROUP BY bucket", values).fetchall()
+                jobs = self.reader.execute("SELECT job, at / ?1 * ?1 AS bucket, sum(total), max(cpu_max) "
+                                           f"FROM job_load {where} GROUP BY job, bucket", values).fetchall()
+            finally:
+                self.reader.execute("COMMIT")
+        return {at: row for at, *row in rows}, jobs
+
+
+def _roll_up(db, machine, source, step, at):
+    """Make the row of `step` seconds at `at` from the finer rows."""
+    here = (machine, source, at, at + step)
+    n, *row = db.execute(
+        f"SELECT {ROW} FROM load WHERE machine = ? AND step = ? AND at >= ? AND at < ?", here).fetchone()
+    old = db.execute("SELECT n FROM load WHERE machine = ? AND step = ? AND at = ?", (machine, step, at)).fetchone()
+    if old and old[0] > n:
+        # An old batch came again after its samples were dropped. The row from all samples stays.
+        return
+    db.execute("INSERT OR REPLACE INTO load VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+               (machine, step, at, n, *row))
+    db.execute("DELETE FROM job_load WHERE machine = ? AND step = ? AND at = ?", (machine, step, at))
+    db.execute(
+        "INSERT INTO job_load SELECT machine, ?2, ?3, job, sum(total), max(cpu_max) FROM job_load "
+        "WHERE machine = ?1 AND step = ?4 AND at >= ?3 AND at < ?3 + ?2 GROUP BY job",
+        (machine, step, at, source))
