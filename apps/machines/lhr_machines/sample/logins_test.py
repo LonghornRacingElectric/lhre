@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 from lhr_machines.sample import logins
-from lhr_machines.sample.for_tests import PASSWD, FakeMachine
+from lhr_machines.sample.for_tests import USERS, FakeMachine
 
 ADDRESS = "192.0.2.7"
 KEYS = """# our keys
@@ -60,7 +60,7 @@ class Logins(unittest.TestCase):
         machine.put("run/systemd/sessions/28043", "# This is private data. Do not parse.\nUID=1000\nUSER=sam\n"
                     f"REMOTE=1\nREMOTE_HOST={ADDRESS}\nSERVICE=sshd\nLEADER=1008652\nREALTIME=1798766063327761\n")
         # The file must belong to its user, and here that is who runs the test.
-        machine.put("etc/passwd", PASSWD.replace("sam:x:1000:", f"sam:x:{os.getuid()}:"))
+        machine.put("etc/passwd", USERS.replace("sam:x:1000:", f"sam:x:{os.getuid()}:"))
         machine.put("home/sam/.ssh/authorized_keys", KEYS)
         self.asked = []
         self.computer, self.account, self.key = "ben-laptop", "ben@example.org", BEN

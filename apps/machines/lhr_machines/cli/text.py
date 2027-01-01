@@ -1,6 +1,7 @@
 """What `lhr` prints for a person or an agent: the table of machines, and the lines about jobs."""
 
 import re
+import unicodedata
 
 from lhr_machines import contract
 from lhr_machines.cli import when
@@ -14,14 +15,13 @@ BAD = (KeyError, TypeError, ValueError, AttributeError, OverflowError)
 # Colors, links and moves of a terminal: a whole sequence, so that no `[31m` stays.
 _SEQUENCE = re.compile(r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|(?:\x1b\]|\x9d)[^\x07\x1b\x9c\n]*(?:\x07|\x1b\\|\x9c)"
                        r"|\x1b[ -/]*[0-~]")
-# All other control characters, and the ones that turn the direction of text or that nobody sees.
-_CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff"
-                      "\U000e0000-\U000e007f]")
 
 
 def plain_lines(text):
     """Text of another person for a terminal. Only line ends and tabs stay of what controls it."""
-    return _CONTROL.sub("", _SEQUENCE.sub("", re.sub("\r\n?", "\n", text)))
+    text = _SEQUENCE.sub("", re.sub("\r\n?", "\n", text))
+    # Cf has the characters that turn the direction of text or that nobody sees, Zl and Zp are line ends.
+    return "".join(c for c in text if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf", "Zl", "Zp"))
 
 
 def plain(text):

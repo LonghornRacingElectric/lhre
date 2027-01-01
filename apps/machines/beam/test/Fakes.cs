@@ -133,7 +133,8 @@ namespace Lhr.Beam.Test
         {
             for (string line; (line = lines.ReadLine()) != null;)
             {
-                string state = Json.Text(Json.Read(line), "state");
+                // With a UTF-8 console, .NET starts the pipe with a byte order mark. beam_link.py drops it too.
+                string state = Json.Text(Json.Read(line.Substring(line.IndexOf('{'))), "state");
                 if (state == "asking") return 3; // the test wants to see it end
                 var jobs = new List<Job>();
                 if (state == "free" || state == "hold") jobs.Add(Fakes.Job("beam-machine-1", "Crash cases", "Ada Park", "estimate", 1e9));

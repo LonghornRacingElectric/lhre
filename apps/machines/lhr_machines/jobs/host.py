@@ -116,10 +116,10 @@ class Host:
 
         Secrets never go there. The computer has one account for all people.
         """
-        secret = secret_in(start["command"], start["env"])
-        if secret:
-            job.own["stays_away"] = f"{secret} looks like a secret, and lhr keeps no secrets on a disk"
-            self._warnings.append(f"{secret} looks like a secret. Everybody at {self.name} can read it, because they share "
+        name = secret_in(start["command"], start["env"])
+        if name:
+            job.own["stays_away"] = f"{name} looks like a secret, and lhr keeps no secrets on a disk"
+            self._warnings.append(f"{name} looks like a secret. Everybody at {self.name} can read it, because they share "
                                   "one account. And when somebody uses the computer, this job does not come back by itself.")
             return
         try:

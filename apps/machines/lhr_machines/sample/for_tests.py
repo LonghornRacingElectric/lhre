@@ -13,7 +13,7 @@ from unittest import mock
 from lhr_machines.sample import Sampler, hardware
 
 BOOT = 1_796_436_445
-PASSWD = """root:x:0:0:root:/root:/bin/bash
+USERS = """root:x:0:0:root:/root:/bin/bash
 lhr-runner:x:997:984::/var/lib/lhr-runner:/usr/sbin/nologin
 sam:x:1000:1000:Sam:/home/sam:/bin/bash
 
@@ -45,7 +45,7 @@ class FakeMachine:
         self.put("proc/loadavg", "44.35 40.10 30.20 45/1226 1048992\n")
         self.put("proc/sys/kernel/random/boot_id", "b1\n")
         self.put("proc/mounts", "")
-        self.put("etc/passwd", PASSWD)
+        self.put("etc/passwd", USERS)
         for top in ("system.slice", "user.slice"):
             self.group(top)
         self._clock()

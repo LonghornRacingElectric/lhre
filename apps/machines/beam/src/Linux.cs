@@ -199,8 +199,10 @@ namespace Lhr.Beam
 
         public void Write(string line)
         {
-            process.StandardInput.Write(line + "\n");
-            process.StandardInput.Flush();
+            // Not through the writer of .NET, because it takes the letters of the console, which can be any.
+            byte[] bytes = Encoding.UTF8.GetBytes(line + "\n");
+            process.StandardInput.BaseStream.Write(bytes, 0, bytes.Length);
+            process.StandardInput.BaseStream.Flush();
         }
 
         public string Read()

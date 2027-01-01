@@ -16,7 +16,8 @@ from lhr_machines.cli.words import Refused
 def answer(line):
     """What to say back to one line."""
     try:
-        words = json.loads(line)
+        # With a UTF-8 console, .NET starts the pipe with a byte order mark.
+        words = json.loads(line.removeprefix("\ufeff"))
         if not isinstance(words, dict):
             raise ValueError("it is not an object")
         return ask("host", words, seconds=10)

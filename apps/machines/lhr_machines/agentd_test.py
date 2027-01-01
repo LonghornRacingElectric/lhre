@@ -402,8 +402,8 @@ class BeamMachine(Case):
         job = {"title": "Gate laps", "command": ["true"], "cwd": "/w", "env": {}}
         with mock.patch.object(agentd.Queue, "_do_host", lambda queue, args, *_: {"jobs": [], "heard": args}):
             link = subprocess.run([sys.executable, "-m", "lhr_machines.beam_link"], check=True, capture_output=True, text=True,
-                                  input='{"state": "free", "max_memory": 2.2e11}\r\n\r\nnot json\r\n[1]\r\n{"state": "hold"}\r\n',
-                                  env={"LHR_SOCKET": str(self.root / "run/lhr/agentd.sock"), "PYTHONPATH": str(HERE.parent)})
+                                  input='\ufeff{"state": "free", "max_memory": 2.2e11}\r\n\r\nnot json\r\n[1]\r\n{"state": "hold"}\r\n',
+                                  env={"LHR_SOCKET": str(self.root / "run/lhr/agentd.sock"), "PYTHONPATH": str(HERE.parent), "PYTHONUTF8": "1"}, encoding="utf-8")
         answers = [json.loads(line) for line in link.stdout.splitlines()]
         self.assertEqual([answer.get("heard") for answer in answers], [{"state": "free", "max_memory": 2.2e11}, None, None, {"state": "hold", "max_memory": None}])
         self.assertIn("I cannot read this line", answers[1]["error"])
