@@ -2,6 +2,7 @@ import datetime
 import unittest
 
 from lhr_machines.cli import when
+from lhr_machines import contract
 from lhr_machines.contract import Invalid
 
 CST, CDT = (datetime.timezone(datetime.timedelta(hours=-hours)) for hours in (6, 5))
@@ -84,11 +85,12 @@ class Durations(unittest.TestCase):
                 when.parse_duration(text)
 
     def test_sizes(self):
-        self.assertEqual([when.parse_size(text) for text in ("16G", "1.5 GB", "500M")], [16 * 10**9, 15 * 10**8, 5 * 10**8])
+        self.assertEqual([when.parse_size(text) for text in ("16G", "1.5 GB", "500M")], [16 << 30, 3 << 29, 500 << 20])
         for text in ("16", "G", "16K", "9" * 400 + "G"):
             with self.subTest(text), self.assertRaises(Invalid):
                 when.parse_size(text)
-        self.assertEqual([when.size(number) for number in (1.24e12, 35.4e9, 8e8)], ["1.2 TB", "35 GB", "800 MB"])
+        self.assertEqual([contract.size(number) for number in (1.24e12, 64e9, 10 << 30, 10.6e9, 1 << 30, 8e8, 9)],
+                         ["1.1 TB", "60 GB", "10 GB", "9.9 GB", "1.0 GB", "763 MB", "1 MB"])
 
     def test_spent(self):
         self.assertEqual([when.spent(seconds) for seconds in (40, 89, 90, 3600, 7620, 48 * 3600, 90 * 3600)],

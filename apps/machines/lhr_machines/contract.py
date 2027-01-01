@@ -22,6 +22,8 @@ LOG_TAIL = 64 * 1024
 COMMAND = 400
 PROCESSES = 12
 
+MB, GB, TB = 1 << 20, 1 << 30, 1 << 40  # as `free`, `df -h`, Docker and systemd count, and as people buy memory
+
 UNKNOWN_END = {"kind": "unknown", "low": None, "high": None, "basis": None}
 
 _JOB = {
@@ -39,6 +41,14 @@ _JOB = {
 
 class Invalid(ValueError):
     """A record or a request that breaks the contract. The text goes to the person."""
+
+
+def size(number):
+    """1.2 TB, 34 GB, 4.7 GB or 500 MB"""
+    for unit, name in ((TB, "TB"), (GB, "GB")):
+        if number >= unit:
+            return f"{number / unit:.{1 if unit == TB or number < 9.95 * unit else 0}f} {name}"
+    return f"{max(1, number / MB):.0f} MB"
 
 
 def new_job(**fields):

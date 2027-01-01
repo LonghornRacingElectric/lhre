@@ -6,6 +6,7 @@ without the notice on the screens. So silence counts as a person.
 
 import json
 
+from lhr_machines import contract
 from lhr_machines.contract import QUEUED
 from lhr_machines.jobs import untrusted
 from lhr_machines.jobs.door import Refused
@@ -109,7 +110,7 @@ class Host:
                 newest = running[-1]
                 # With its old number, it would start again at once, and stop again.
                 newest["needs"]["memory"] = max(newest["needs"]["memory"], self._systemd.now(newest.own["cgroup"])[1])
-                self._give_way(newest, "lhr", f"{self.name} can spare {limit / 1e9:.0f} GB now, and this job came last")
+                self._give_way(newest, "lhr", f"{self.name} can spare {contract.size(limit)} now, and this job came last")
         elif self._limit is None or not self._limit <= limit <= self._limit * (1 + SAME):
             self._systemd.limit_all(limit)
             self._limit = limit

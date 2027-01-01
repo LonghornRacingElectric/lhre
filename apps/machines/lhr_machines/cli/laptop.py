@@ -11,7 +11,8 @@ import re
 import shutil
 import subprocess
 
-from lhr_machines.cli import link, ssh, when, words
+from lhr_machines import contract
+from lhr_machines.cli import link, ssh, words
 from lhr_machines.cli.link import NoContact
 from lhr_machines.cli.words import Refused
 
@@ -129,5 +130,5 @@ def read(paths):
     if len(set(names)) < len(names):
         raise Refused("Two files of --send have the same name, and they go to one folder.")
     if sum(len(file["data"]) for file in files) > SEND_LIMIT:
-        raise Refused(f"--send copies at most {when.size(SEND_LIMIT)}. Copy large files with rsync, then use -C.")
+        raise Refused(f"--send copies at most {contract.size(SEND_LIMIT)}. Copy large files with rsync, then use -C.")
     return files

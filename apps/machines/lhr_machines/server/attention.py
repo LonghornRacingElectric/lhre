@@ -7,6 +7,8 @@ ends at a lower one, so that an item does not come and go while a value moves ar
 
 import re
 
+from lhr_machines import contract
+
 MINUTE = 60
 SILENT = 2 * MINUTE
 UNFILED = 4
@@ -83,7 +85,7 @@ def disks(machine, shown, now):
         used = 100 * disk["used"] / disk["total"] if disk["total"] else 0
         if used > (89 if key in shown else 90):
             yield _item("look", key, f"Disk {disk['mount']} is {used:.0f}% full",
-                        detail=f"{(disk['total'] - disk['used']) / 1e9:.0f} GB left")
+                        detail=f"{contract.size(disk['total'] - disk['used'])} left")
 
 
 def silent(machine, shown, now):

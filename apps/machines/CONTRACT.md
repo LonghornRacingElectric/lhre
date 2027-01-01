@@ -13,8 +13,9 @@ change all three in one commit.
 
 - All records are JSON. Each one has `schema: 1`.
 - Times are UTC seconds since 1970 (`at`, `*_at`). The site shows Austin time.
-- Memory and disk sizes are bytes. CPU is in threads: `26.1` means 26.1 busy
-  threads. CPU work is in thread-seconds.
+- Memory and disk sizes are bytes. In words, 1 GB is 1024 MB everywhere, also in
+  `--mem 16G`, because `free`, `df -h`, Docker and systemd count so.
+- CPU is in threads: `26.1` means 26.1 busy threads. CPU work is in thread-seconds.
 - A value that nobody knows is `null`. It is never `0` and never absent.
 - Everybody can see everything: the person, the folder, the full command, the
   processes and the log. Two things are never stored: environment variables

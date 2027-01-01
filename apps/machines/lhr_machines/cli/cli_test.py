@@ -137,7 +137,7 @@ class Run(Program):
         self.assertEqual(call["why"], "demo")
         self.assertEqual(args["title"], "Two lines #5")
         self.assertEqual(args["refs"], ["#7", "#5"])
-        self.assertEqual(args["needs"], {"threads": 6, "memory": 16 * 10**9, "gpu": True, "exclusive": False, "spare": True})
+        self.assertEqual(args["needs"], {"threads": 6, "memory": 16 << 30, "gpu": True, "exclusive": False, "spare": True})
         names = ("personal", "now", "production", "stop_at_end", "after", "agent", "tool")
         self.assertEqual([args[name] for name in names], [True, True, True, True, ["hil-9"], "ekf", "Gemini CLI"])
         self.assertEqual(args["cwd"], str(self.root / "machine"))
@@ -508,8 +508,8 @@ class Look(Program):
         self.lhr("machine", "run", "-m", "x", "-c", "34", "--agent", "dds", "--", "sleep", "60")
         for where in ("machine", "laptop"):
             lines = {line.split()[0]: line for line in self.lhr(where, "free").splitlines()}
-            # 48 threads, 39.5 busy. 60 GB, 34 used. 1800 GB, 511 used.
-            for text in ("open", "up to 14 threads", "8 of 48", "26 GB", "41%", "1.3 TB", when.clock(now + 7200), "then hil-431",
+            # 48 threads, 39.5 busy. 56 GB, 32 used. 1676 GB, 476 used.
+            for text in ("open", "up to 14 threads", "8 of 48", "24 GB", "41%", "1.2 TB", when.clock(now + 7200), "then hil-431",
                          "hil-430 Ada Park/dds, 34 threads"):
                 self.assertIn(text, lines["hil"])
             self.assertIn("Cam Reyes: Game server, personal", lines["red-mesa"])

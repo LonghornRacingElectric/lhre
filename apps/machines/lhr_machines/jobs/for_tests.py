@@ -7,6 +7,7 @@ import pathlib
 import tempfile
 import unittest
 
+from lhr_machines import contract
 from lhr_machines.agentd import Peer
 from lhr_machines.jobs import door
 from lhr_machines.jobs.queue import Queue
@@ -14,7 +15,7 @@ from lhr_machines.jobs.store import write
 from lhr_machines.jobs.systemd import SystemdError
 
 NOON = 1798480800  # Dec 28, 2026, 12:00 in Austin
-GB = 10**9
+GB = contract.GB
 ROOT = Peer(1, 0, 0)
 SERVICE, BOX = "render.service", f"docker-{'ab' * 32}.scope"  # work that runs already
 

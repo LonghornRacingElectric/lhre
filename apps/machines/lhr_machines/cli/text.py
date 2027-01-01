@@ -62,7 +62,7 @@ def filed(job, now, notes=()):
         needs = job["needs"]
         share = ", ".join(part for part in (
             threads(needs["threads"]) if needs["threads"] else "",
-            when.size(needs["memory"]) if needs["memory"] else "", "GPU" if needs["gpu"] else "",
+            contract.size(needs["memory"]) if needs["memory"] else "", "GPU" if needs["gpu"] else "",
             "nothing else may run" if needs["exclusive"] else "", "lowest priority" if needs["spare"] else "") if part)
         sent = "".join(f" {note}" for note in notes)
         lines.append(f"Command: {short(job['command'])} in {job['folder']} ({share}).{sent}")
@@ -184,9 +184,9 @@ def _machine_row(machine, jobs, now):
         disk = next((d for d in sample["disks"] if d["mount"] == "/"), sample["disks"][0])
         gpu = sample["gpu"][0] if sample["gpu"] else None
         row[3:] = [f"{max(0, round(cpu['threads'] - cpu['busy']))} of {cpu['threads']}",
-                   when.size(memory["total"] - memory["used"]),
+                   contract.size(memory["total"] - memory["used"]),
                    "none" if not gpu else "?" if gpu["util"] is None else f"{gpu['util']:.0f}%",
-                   when.size(disk["total"] - disk["used"])]
+                   contract.size(disk["total"] - disk["used"])]
     return [*row, _free_from(machine["free"], now), _who(machine, sample, jobs)]
 
 
@@ -261,7 +261,7 @@ def show(job, now):
     used = job["used"]
     if used["cpu_seconds"] is not None:
         line("Used", f"{used['cpu_seconds'] / 3600:.1f} thread-hours" +
-             (f", at most {when.size(used['memory_peak'])} of memory" if used["memory_peak"] else ""))
+             (f", at most {contract.size(used['memory_peak'])} of memory" if used["memory_peak"] else ""))
     if job["other_load"]:
         line("Others", f"{job['other_load']['mean']:.0f} threads of other work on average, at most "
                           f"{job['other_load']['max']:.0f}")

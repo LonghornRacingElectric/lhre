@@ -7,6 +7,7 @@ import datetime
 import re
 import zoneinfo
 
+from lhr_machines import contract
 from lhr_machines.contract import Invalid
 
 HOUR, DAY = 3600, 86400
@@ -216,11 +217,4 @@ def parse_size(text):
     match = re.fullmatch(r"(\d{1,9}(?:\.\d+)?)\s*([MGT])i?B?", text.strip(), re.IGNORECASE)
     if not match:
         raise Invalid(f'"{text}" is not a size. Type 16G or 500M.')
-    return int(float(match[1]) * 1000 ** ("MGT".index(match[2].upper()) + 2))
-
-
-def size(number):
-    """35 GB"""
-    if number >= 1e12:
-        return f"{number / 1e12:.1f} TB"
-    return f"{number / 1e9:.0f} GB" if number >= 1e9 else f"{max(1, number / 1e6):.0f} MB"
+    return int(float(match[1]) * {"M": contract.MB, "G": contract.GB, "T": contract.TB}[match[2].upper()])

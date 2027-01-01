@@ -2,10 +2,11 @@
 
 import unittest
 
+from lhr_machines import contract
 from lhr_machines.server.for_tests import NOW, Running, example, job, mark, sample
 
 DAY = 86400
-GB = 10**9
+GB = contract.GB
 
 
 class Now(unittest.TestCase):
@@ -110,7 +111,7 @@ class Attention(Now):
 
         self.assertEqual(shown(90), [])
         (item,) = shown(96)
-        self.assertEqual((item["text"], item["detail"], item["at"]), ("Disk /data is 96% full", "4 GB left", self.clock.now))
+        self.assertEqual((item["text"], item["detail"], item["at"]), ("Disk /data is 96% full", "4.0 GB left", self.clock.now))
         (later,) = shown(89.5)
         self.assertEqual(later["at"], item["at"])
         self.assertEqual(shown(89), [])

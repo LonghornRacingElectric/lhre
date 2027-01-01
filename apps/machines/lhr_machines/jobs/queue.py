@@ -265,7 +265,7 @@ class Queue(Calls, Host):
         if needs["threads"] > threads:
             return f"needs {needs['threads']} threads, {threads} are free beside {beside}", not job.spare
         if needs["memory"] > memory:
-            return f"needs {_gb(needs['memory'])} of memory, {_gb(memory)} are free beside {beside}", not job.spare
+            return f"needs {contract.size(needs['memory'])} of memory, {contract.size(memory)} are free beside {beside}", not job.spare
         return None, True
 
     def _start(self, job):
@@ -770,10 +770,6 @@ class Queue(Calls, Host):
         if self._store.problem:
             self._warnings.append(f"The disk of {self.name} has no record of this: {self._store.problem}")
         return {"ok": True, "result": result, **({"warning": " ".join(self._warnings)} if self._warnings else {})}
-
-
-def _gb(size):
-    return f"{size / 1e9:.{0 if size >= 1e10 else 1}f} GB"
 
 
 def _names(names):

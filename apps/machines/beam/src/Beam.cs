@@ -232,7 +232,7 @@ namespace Lhr.Beam
                 }
             }
             if (State.Mode != before) Changed(before, now);
-            if (!config.WatchOnly) linux.Tick(now, State.Mode, Math.Max(1, Math.Min(config.MaxMemoryGb * 1e9, load.MemoryTotal - load.MemoryUsed + load.MemoryLinux - KeptFree)));
+            if (!config.WatchOnly) linux.Tick(now, State.Mode, Math.Max(1, Math.Min(config.MaxMemoryGb * (1 << 30), load.MemoryTotal - load.MemoryUsed + load.MemoryLinux - KeptFree)));
             if (jobsBefore > 0 && linux.Jobs.Count == 0 && linux.HeardJobsAt == now && State.Mode == Mode.Free) jobsDoneUntil = now + JobsDoneStays;
             jobsBefore = linux.Jobs.Count;
             mouse = computer.Mouse;
@@ -285,7 +285,7 @@ namespace Lhr.Beam
             noteAt = now;
             Program self = load.Programs.FirstOrDefault(Load.IsOurs);
             log(string.Format("{0}. {1}. Linux {2:0.0} threads, {3:0.0} of them for our jobs, {4:0} GB. All {5:0.0} of {6} threads, {7:0} of {8:0} GB. {9}This program used {10:0.0} s of CPU and {11:0} MB",
-                Name(State.Mode), Numbers(now), load.Linux, linux.Threads(now), load.MemoryLinux / 1e9, load.Busy, load.Threads, load.MemoryUsed / 1e9, load.MemoryTotal / 1e9,
+                Name(State.Mode), Numbers(now), load.Linux, linux.Threads(now), load.MemoryLinux / (1 << 30), load.Busy, load.Threads, load.MemoryUsed / (1 << 30), load.MemoryTotal / (1 << 30),
                 State.Mark.Claimed ? "Claimed by " + (State.Mark.Person ?? "somebody") + ". " : "", self == null ? 0 : self.Total, self == null ? 0 : self.Memory / 1e6));
         }
 

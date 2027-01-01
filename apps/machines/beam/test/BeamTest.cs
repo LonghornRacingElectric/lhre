@@ -307,7 +307,7 @@ namespace Lhr.Beam.Test
             Check.Same(212e9, Json.Number(Json.Read(line.Heard[0]), "max_memory")); // 270 - 100 + 50, and 8 stay free
             computer.Reading = () => { Load load = Fakes.Load(); load.MemoryTotal = 270e9; load.MemoryUsed = 20e9; return load; };
             For(20);
-            Check.Same(220e9, Json.Number(Json.Read(line.Heard.Last()), "max_memory"));
+            Check.Same(220.0 * (1 << 30), Json.Number(Json.Read(line.Heard.Last()), "max_memory"));
         }
 
         public void WorkOfAnotherInLinuxIsNeverDisturbed()
