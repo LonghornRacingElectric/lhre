@@ -239,6 +239,8 @@ banner shows only for a person with `access.manage`.
   libraries are files, so the telemetry team can still change them if
   Postgres stops at the track. A person outside the team still cannot. A
   deny row does not apply until the viewer can read the table again.
+- **No answer from `/api/me`:** the page asks again every 5 s. Until it gets an
+  answer, it shows no permissions, so Trackside is read-only.
 
 Teams come from two headers that nginx sets. A browser cannot send them.
 
