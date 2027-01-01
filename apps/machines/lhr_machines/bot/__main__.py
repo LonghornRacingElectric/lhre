@@ -17,11 +17,12 @@ from . import beam, jobs_log
 from .slack import Slack, SlackError
 
 EVERY = 10
+PEOPLE_EVERY = 3600
 
 
-def ask(config, marks):
-    """Send marks to the server. The answer is its status."""
-    records = [{"kind": "mark", "record": mark} for mark in marks]
+def ask(config, records):
+    """Send [(kind, record)] to the server. The answer is its status."""
+    records = [{"kind": kind, "record": record} for kind, record in records]
     request = urllib.request.Request(
         config["bot"]["server"] + "/ingest",
         data=json.dumps({"machine": "bot", "records": records}).encode(),
@@ -47,32 +48,36 @@ def main(path):
     options = config["slack"]
     slack = Slack(pathlib.Path(options["token_file"]).read_text(encoding="utf-8").strip())
     log, claims = slack.channel(options["channel"]), slack.channel(options["beam_channel"])
-    people = options.get("people", {})
-    names = {user: person for person, user in people.items()}
-
-    def name_of(user):
-        if user not in names:
-            names[user] = slack("users.info", user=user)["user"]["real_name"]
-        return names[user]
-
+    # Names in jobs can differ from the names in Slack. The config says who is who.
+    known = options.get("people", {})
+    people, people_at, to_send = None, 0, []
     memory_file = pathlib.Path(options["memory"])
     memory = json.loads(memory_file.read_text(encoding="utf-8")) if memory_file.exists() else {"since": time.time()}
-    quiet, messages, read_at, records = Quiet(), [], 0, []
+    quiet, messages, read_at, marks = Quiet(), [], 0, []
     while True:
         now = time.time()
         try:
-            status = ask(config, records)
+            if now - people_at > PEOPLE_EVERY:
+                people, people_at = slack.members(), now
+                to_send = [("people", {"schema": 1, "machine": "bot", "at": now, "people": people})]
+                names = {**{p["id"]: p["name"] for p in people}, **{user: name for name, user in known.items()}}
+                mention = beam.mentions([{"id": user, "name": name} for user, name in names.items()])
+            # A mark that the server did not take is made again from its next answer.
+            status, marks = ask(config, [*to_send, *(("mark", mark) for mark in marks)]), []
+            to_send = []
             if now - read_at > 30:
                 messages, read_at = slack("conversations.history", channel=claims, limit=30)["messages"], now
-            machine = next(m for m in status["machines"] if m["name"] == "beam-machine")
-            held = beam.claim(messages)
-            if held and not beam.still_held(held["at"], now, quiet.update(machine["sample"], now),
-                                            (machine["sample"] or {}).get("idle_for")):
-                held = None
-            person = " and ".join(map(name_of, held["users"])) if held else None
-            records = beam.marks(machine, held, person, now)
+            machine = next((m for m in status["machines"] if m["yields"]), None)
             try:
-                jobs_log.sync(status["jobs"], memory, now, options["site"], slack, log, people)
+                if machine:
+                    word = beam.last_word(messages)
+                    person = " and ".join(names.get(user, user) for user in word["users"]) if word else None
+                    marks = beam.marks(machine, word, person, quiet.update(machine["sample"], now), now)
+                    text = beam.post(machine["mark"], memory.get("beam"), mention)
+                    if text and options.get("beam_posts"):
+                        slack("chat.postMessage", channel=claims, text=text)
+                    memory["beam"] = {key: machine["mark"].get(key) for key in ("state", "person", "from_at")}
+                jobs_log.sync(status["jobs"], memory, now, options["site"], slack, log, known)
             finally:
                 # Also after an error in the middle, or the bot would post a job two times.
                 temporary = memory_file.with_suffix(".new")

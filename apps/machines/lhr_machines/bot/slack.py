@@ -6,6 +6,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .beam import members
+
 
 class SlackError(RuntimeError):
     """Slack refused a call. The text is Slack's own word for it."""
@@ -34,16 +36,25 @@ class Slack:
             return answer
         raise SlackError(f"{method}: too many calls")
 
-    def channel(self, name):
-        """The id of a public channel. The bot joins it."""
+    def _pages(self, method, **args):
         cursor = ""
         while True:
-            page = self("conversations.list", types="public_channel", exclude_archived=True, limit=1000, cursor=cursor)
+            page = self(method, limit=1000, cursor=cursor, **args)
+            yield page
+            cursor = page.get("response_metadata", {}).get("next_cursor", "")
+            if not cursor:
+                return
+
+    def channel(self, name):
+        """The id of a public channel. The bot joins it."""
+        for page in self._pages("conversations.list", types="public_channel", exclude_archived=True):
             for channel in page["channels"]:
                 if channel["name"] == name.lstrip("#"):
                     if not channel["is_member"]:
                         self("conversations.join", channel=channel["id"])
                     return channel["id"]
-            cursor = page.get("response_metadata", {}).get("next_cursor", "")
-            if not cursor:
-                raise SlackError(f"there is no public channel {name}")
+        raise SlackError(f"there is no public channel {name}")
+
+    def members(self):
+        """All people of the workspace, as {"id", "name", "email"}."""
+        return [person for page in self._pages("users.list") for person in members(page)]

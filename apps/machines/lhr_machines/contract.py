@@ -11,10 +11,11 @@ FINISHED, FAILED, STOPPED, LOST = "finished", "failed", "stopped", "lost"
 ACTIVE = (QUEUED, STARTING, RUNNING, PAUSED)
 ENDED = (FINISHED, FAILED, STOPPED, LOST)
 STATES = ACTIVE + ENDED
-NOTES = ("stalled", "past_end", "disturbed", "skipped_line", "adopted")
+NOTES = ("stalled", "past_end", "disturbed", "skipped_line", "adopted", "gave_way")
 MARKS = ("open", "reserved", "exclusive", "paused", "closed")
 END_KINDS = ("declared", "approximate", "indefinite", "estimate", "unknown")
-KINDS = ("sample", "work", "job", "mark", "event")
+KINDS = ("sample", "work", "job", "mark", "event", "people")
+VIA = ("lhr", "slack", "site", "computer", "timeout")
 EVENTS = ("boot", "disk", "service", "collector")
 
 LOG_TAIL = 64 * 1024

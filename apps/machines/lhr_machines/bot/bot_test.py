@@ -117,54 +117,109 @@ class JobsLog(unittest.TestCase):
 
 
 class Beam(unittest.TestCase):
-    def claim(self, *texts):
-        """The claim after these messages, the oldest first, one each 100 s."""
-        return beam.claim([{"text": t, "ts": str(100 * i)} for i, t in enumerate(texts, 1)][::-1])
+    def word(self, *texts):
+        """The last word after these messages, the oldest first, one each 100 s."""
+        return beam.last_word([{"text": t, "ts": str(100 * i)} for i, t in enumerate(texts, 1)][::-1])
 
     def test_the_ways_that_people_claim(self):
         for text in ("<@U0AB|Dee Ito> on", "<@U0AB> ON", "On <@U0AB>", "<@U0AB>", "<@U0AB> on!"):
             with self.subTest(text):
-                self.assertEqual(self.claim(text), {"users": ["U0AB"], "at": 100})
+                self.assertEqual(self.word(text), {"users": ["U0AB"], "at": 100})
 
     def test_talk_is_not_a_claim(self):
         for text in ("Is anyone on beam right now?", "yo PLEASE", "<@U0AB> are you on", "thanks <@U0AB>"):
             with self.subTest(text):
-                self.assertIsNone(self.claim(text))
+                self.assertIsNone(self.word(text))
 
     def test_talk_after_a_claim_does_not_end_it_but_off_does(self):
-        self.assertEqual(self.claim("<@U1> on", "anyone on?")["at"], 100)
-        self.assertIsNone(self.claim("<@U1> on", "off. for future reference, just ask"))
+        self.assertEqual(self.word("<@U1> on", "anyone on?"), {"users": ["U1"], "at": 100})
+        for text in ("off. for future reference, just ask", "<@U1> off", "Off!"):
+            with self.subTest(text):
+                self.assertEqual(self.word("<@U1> on", text), {"users": [], "at": 200})
 
     def test_the_last_claim_wins(self):
-        self.assertEqual(self.claim("<@U1> on", "<@U2> on")["users"], ["U2"])
-        self.assertEqual(self.claim("<@U1> <@U2> on")["users"], ["U1", "U2"])
+        self.assertEqual(self.word("<@U1> on", "<@U2> on")["users"], ["U2"])
+        self.assertEqual(self.word("<@U1> <@U2> on")["users"], ["U1", "U2"])
 
-    def test_a_claim_ends_when_the_machine_was_left(self):
+    def test_our_own_messages_are_not_claims(self):
+        ours, theirs = {"text": "<@U2> on", "ts": "9", "bot_id": "B1"}, {"text": "<@U1> on", "ts": "5"}
+        self.assertEqual(beam.last_word([ours, theirs])["users"], ["U1"])
+
+    def test_a_machine_that_was_left(self):
         hour = 3600
-        self.assertTrue(beam.still_held(0, 30 * hour, None, None))  # Busy, or nobody knows.
-        self.assertTrue(beam.still_held(0, 2.9 * hour, 0, None))
-        self.assertFalse(beam.still_held(0, 3 * hour, 0, None))
-        self.assertTrue(beam.still_held(5 * hour, 7 * hour, 0, None))  # Quiet before the claim does not count.
-        self.assertFalse(beam.still_held(0, hour, 0, hour))
-        self.assertTrue(beam.still_held(0, 2 * hour, 0, 60))  # Somebody types.
+        self.assertFalse(beam.left(0, 30 * hour, None, None))  # Busy, or nobody knows.
+        self.assertFalse(beam.left(0, 2.9 * hour, 0, None))
+        self.assertTrue(beam.left(0, 3 * hour, 0, None))
+        self.assertFalse(beam.left(5 * hour, 7 * hour, 0, None))  # Quiet before the claim does not count.
+        self.assertTrue(beam.left(0, hour, 0, hour))
+        self.assertFalse(beam.left(0, 2 * hour, 0, 60))  # Somebody types.
 
-    def marks(self, held, **mark):
-        machine = {"name": "beam-machine", "mark": {"state": "open", "reason": None, "from_at": None, **mark}}
-        return [(m["state"], m["person"], m["from_at"]) for m in beam.marks(machine, held, "Dee Ito", 900)]
+    def marks(self, word, quiet_since=None, now=900, **mark):
+        machine = {"name": "beam-machine", "sample": None,
+                   "mark": {"state": "open", "person": None, "from_at": None, "via": None, **mark}}
+        return [(m["state"], m["person"], m["from_at"], m["via"])
+                for m in beam.marks(machine, word, "Dee Ito", quiet_since, now)]
 
-    def test_marks(self):
-        held = {"users": ["U1"], "at": 500}
-        ours = {"state": "reserved", "reason": "claimed in Slack", "from_at": 500}
-        self.assertEqual(self.marks(held), [("reserved", "Dee Ito", 500)])
-        self.assertEqual(self.marks(held, **ours), [])
-        self.assertEqual(self.marks(None, **ours), [("open", None, 900)])
+    ON, OFF = {"users": ["U1"], "at": 500}, {"users": [], "at": 500}
+
+    def test_a_claim_and_an_off_become_marks_once(self):
+        reserved = {"state": "reserved", "person": "Dee Ito", "via": "slack"}
+        self.assertEqual(self.marks(self.ON), [("reserved", "Dee Ito", 500, "slack")])
+        self.assertEqual(self.marks(self.ON, **reserved, from_at=500), [])
+        self.assertEqual(self.marks(self.OFF, **reserved, from_at=400), [("open", None, 500, "slack")])
+        self.assertEqual(self.marks(self.OFF, state="open", from_at=500), [])
+        self.assertEqual(self.marks(self.OFF), [])
         self.assertEqual(self.marks(None), [])
 
-    def test_a_mark_that_a_person_set_stays(self):
-        closed = {"state": "closed", "reason": "new disk", "from_at": 600}
-        self.assertEqual(self.marks({"users": ["U1"], "at": 500}, **closed), [])
-        self.assertEqual(self.marks(None, **closed), [])
-        self.assertEqual(self.marks(None, state="reserved", reason="CFD for Ben", from_at=600), [])
+    def test_the_newest_word_wins_between_slack_and_the_computer(self):
+        card = {"state": "reserved", "person": "Ada Park", "via": "computer"}
+        self.assertEqual(self.marks(self.ON, **card, from_at=600), [])
+        self.assertEqual(self.marks(self.OFF, **card, from_at=600), [])
+        self.assertEqual(self.marks(self.ON, **card, from_at=400), [("reserved", "Dee Ito", 500, "slack")])
+        self.assertEqual(self.marks(self.ON, state="open", via="timeout", from_at=600), [])
+
+    def test_a_claim_does_not_open_a_closed_machine(self):
+        for state in ("closed", "exclusive", "paused"):
+            with self.subTest(state):
+                self.assertEqual(self.marks(self.ON, state=state, from_at=400), [])
+                self.assertEqual(self.marks(self.OFF, state=state, from_at=400), [])
+
+    def test_only_a_claim_from_slack_times_out_here(self):
+        now, claim = 4 * 3600, {"state": "reserved", "person": "Dee Ito", "from_at": 500}
+        self.assertEqual(self.marks(self.ON, 0, now, **claim, via="slack"), [("open", None, now, "timeout")])
+        self.assertEqual(self.marks(self.ON, 0, now, **claim, via="computer"), [])
+        self.assertEqual(self.marks(self.ON, None, now, **claim, via="slack"), [])
+
+    def post(self, last, **mark):
+        mention = beam.mentions([{"id": "U1", "name": "Dee Ito"}, {"id": "U2", "name": "Sam Lee"}, {"id": "U3", "name": "Sam Lee"}])
+        return beam.post({"state": "open", "person": None, "from_at": 900, "via": None, **mark}, last, mention)
+
+    def test_the_channel_hears_what_was_said_elsewhere(self):
+        free, dee = {"state": "open", "person": None, "from_at": 500}, {"state": "reserved", "person": "Dee Ito", "from_at": 500}
+        for via in ("computer", "site"):
+            self.assertEqual(self.post(free, state="reserved", person="Dee Ito", via=via), "<@U1> on")
+            self.assertEqual(self.post(dee, via=via), "<@U1> off")
+        self.assertRegex(self.post(dee, via="timeout"), "^<@U1> timed out")
+
+    def test_the_channel_hears_nothing_twice(self):
+        dee = {"state": "reserved", "person": "Dee Ito", "from_at": 500}
+        self.assertIsNone(self.post(dee, via="slack"))
+        self.assertIsNone(self.post(dee, **dee, via="computer"))
+        self.assertIsNone(self.post(None, state="reserved", person="Dee Ito", via="computer"))  # The bot is new.
+        self.assertIsNone(self.post({**dee, "state": "open", "person": None}, via="timeout"))  # Nobody had it.
+
+    def test_a_typed_name_calls_nobody(self):
+        free = {"state": "open", "person": None, "from_at": 500}
+        for name, shown in (("Sam Lee", "Sam Lee"), ("<!channel>", "&lt;!channel&gt;"), ("<@U1>", "&lt;@U1&gt;")):
+            with self.subTest(name):
+                self.assertEqual(self.post(free, state="reserved", person=name, via="computer"), f"{shown} on")
+
+    def test_members_are_people(self):
+        user = {"id": "U1", "name": "dee", "deleted": False, "is_bot": False, "profile": {"real_name": "Dee Ito", "email": "d@x.org"}}
+        users = [user, {**user, "id": "U2", "deleted": True}, {**user, "id": "U3", "is_bot": True},
+                 {**user, "id": "USLACKBOT"}, {**user, "id": "U4", "profile": {"real_name": ""}}]
+        self.assertEqual(beam.members({"members": users}), [{"id": "U1", "name": "Dee Ito", "email": "d@x.org"},
+                                                            {"id": "U4", "name": "dee", "email": None}])
 
 
 if __name__ == "__main__":

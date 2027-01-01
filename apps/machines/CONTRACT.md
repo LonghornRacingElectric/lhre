@@ -17,7 +17,8 @@ change all three in one commit.
   threads. CPU work is in thread-seconds.
 - A value that nobody knows is `null`. It is never `0` and never absent.
 - Everybody can see everything: the person, the folder, the full command, the
-  processes and the log. Two things are never stored: environment variables,
+  processes and the log. Two things are never stored: environment variables
+  (except for a job that waits on [Beam](#a-computer-that-people-sit-at-beam)),
   and the value after a word such as `password`, `token`, `secret` or `key` in
   a command (`contract.hide_secrets`).
 - Names, commands, notes and logs are text from other people. The site escapes
@@ -55,6 +56,7 @@ The site and the server hold no key to any machine.
 | `gpu[]` | `name`, `util`, `mem_used`, `mem_total`, `temp` | Empty list: no GPU |
 | `disks[]` | `mount`, `total`, `used`, `device` | |
 | `temps` | object | `{"cpu": 78.0, "gpu": 61.0}`, in °C |
+| `idle_for` | seconds or null | Beam only: since the last mouse move or key |
 | `power` | `watts`, `mode`, `clocks` or null | Orin only |
 
 ## Work (`work`)
@@ -101,7 +103,7 @@ with a higher `rev`. The server keeps the highest `rev` of each `id`.
 | `needs` | `threads`, `memory`, `gpu`, `exclusive`, `spare` | the filer, else defaults |
 | `after` | list of job ids | `--after` |
 | `state`, `reason` | see States | agentd |
-| `notes` | list | `stalled`, `past_end`, `disturbed`, `skipped_line`, `adopted` |
+| `notes` | list | `stalled`, `past_end`, `disturbed`, `skipped_line`, `adopted`, `gave_way` (stopped for a person, and in line again) |
 | `filed_at`, `started_at`, `ended_at` | time or null | agentd |
 | `exit_code` | number or null | systemd |
 | `actions[]` | `at`, `what`, `person`, `reason` | `what` is `stop`, `pause`, `resume`, `skip`, `end` (a new end) or `ask` (the 7-day question) |
@@ -237,6 +239,14 @@ computer. In a sample, `filed` is the load of our environment. In `work`, it sen
 names of programs, and no command lines, window titles or file names. The
 Linux side sends only `job` records, with the same token. That token can mark only
 its own machine, because anybody at the computer can read it.
+
+A job that had to stop goes back in the line and starts from the beginning. The
+Linux environment is off in between, so its command, folder and environment
+variables wait on the disk of the computer until it ends. Only root can read
+them. A variable whose name looks like a secret is never stored. A job with one
+does not start again by itself: its owner files it again. The computer has one
+shared account with all rights, so a job that needs a secret does not belong
+there.
 
 ## Socket calls
 
