@@ -48,7 +48,7 @@ def marks(machine, held, person, now):
     A mark that a person set after the claim stays. The bot opens only what it reserved itself.
     """
     current = machine["mark"]
-    new = {"schema": 1, "kind": "mark", "machine": machine["name"], "job": None, "until_at": None}
+    new = {"schema": 1, "machine": machine["name"], "job": None, "until_at": None}
     if held:
         if (current["from_at"] or 0) >= held["at"]:
             return []

@@ -19,8 +19,9 @@ from .slack import Slack, SlackError
 EVERY = 10
 
 
-def ask(config, records):
+def ask(config, marks):
     """Send marks to the server. The answer is its status."""
+    records = [{"kind": "mark", "record": mark} for mark in marks]
     request = urllib.request.Request(
         config["bot"]["server"] + "/ingest",
         data=json.dumps({"machine": "bot", "records": records}).encode(),

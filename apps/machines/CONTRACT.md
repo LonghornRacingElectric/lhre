@@ -237,7 +237,10 @@ sends them in order, in batches, and deletes what the server took.
 
 `POST /ingest` on the tailnet address of the server, port 8092. Header
 `Authorization: Bearer <token of this machine>`. Body, gzip:
-`{"machine": "hil", "about": {...}, "records": [{"kind": "sample" | "work" | "job" | "mark" | "event", ...}]}`.
+`{"machine": "hil", "about": {...}, "records": [{"kind": "sample" | "work" | "job" | "mark" | "event", "record": {...}}]}`.
+The kind stands beside the record, because a job and an event have a `kind` of
+their own. `push` takes it from the name of the file. The file holds only the
+record.
 `about` says what the machine is: `role`, `os`, `cpu` (the name), `threads`,
 `memory`, `gpu` (the name or null), `takes_jobs`, `yields`, `caps` and
 `version` (the commit of the installed tool). `agentd` writes it to
