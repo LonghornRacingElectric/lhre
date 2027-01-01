@@ -288,8 +288,7 @@ namespace Lhre.Beam.Test
             Say(screens.Catcher == null, "for half a second");
             string seen = Seen(screens.CardWindow);
             Say(seen.Contains("The computer is yours") && seen.Contains("if you are still here in 5:00"), "the card says: " + seen);
-            Win32.GetWindowRect(Handle(screens.CardWindow), out place);
-            Say(place.Right <= 1920 + 36 && place.Right > 1880 && place.Bottom <= 1040 + 52 && place.Bottom > 1000, "the card is at the bottom right, above the taskbar: " + place.Right + ", " + place.Bottom);
+            AtTheCorner("the card");
 
             Click(screens.CardWindow, "Someone else");
             TextBox box = Parts<TextBox>(screens.CardWindow).Single();
@@ -304,6 +303,7 @@ namespace Lhre.Beam.Test
             Key(box, System.Windows.Input.Key.Enter);
             Say(beam.State.Mark.Person == "Ira Roth" && line.LastState == "used", "two keys pick the second name: " + beam.State.Mark.Person);
             Say(Seen(screens.CardWindow).Contains("It is yours, Ira Roth"), "the card says whose it is: " + Seen(screens.CardWindow));
+            AtTheCorner("the card, now smaller,");
             line.Jobs.Clear();
             For(9);
             Say(!screens.CardWindow.IsVisible && !screens.QuestionWindow.IsVisible && !screens.MessageWindow.IsVisible, "then nothing of ours is on the screen");
@@ -321,6 +321,7 @@ namespace Lhre.Beam.Test
             PostMessageW(screens.Catcher.Handle, KeyDown, new IntPtr(0x41), IntPtr.Zero);
             Pump();
             Say(screens.Notices.Count == 0 && beam.State.Mode == Mode.Hold, "a key takes the notice away");
+            AtTheCorner("the large card of the next person");
             For(3);
             Say(screens.Catcher != null && GetActiveWindow() == screens.Catcher.Handle, "while the key is down, it goes to nobody");
             computer.KeysAreDown = false;
@@ -343,6 +344,13 @@ namespace Lhre.Beam.Test
 
             work.Close();
             Pump();
+        }
+
+        static void AtTheCorner(string what)
+        {
+            Win32.Rect place;
+            Win32.GetWindowRect(Handle(screens.CardWindow), out place);
+            Say(place.Right <= 1920 + 36 && place.Right > 1880 && place.Bottom <= 1040 + 52 && place.Bottom > 1000, what + " is at the bottom right, above the taskbar: " + place.Right + ", " + place.Bottom);
         }
 
         static void Key(UIElement on, System.Windows.Input.Key key)

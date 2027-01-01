@@ -150,12 +150,13 @@ namespace Lhre.Beam
             Notices.Clear();
         }
 
-        void Touched()
+        void Touched(string how)
         {
             if (Notices.Count == 0) return;
             // First the screen, then all else.
             foreach (NoticeWindow window in Notices) Win32.ShowWindow(window.Handle, 0);
             touchedAt = computer.Now;
+            log("the notice got " + how);
             beam.Touched();
         }
     }

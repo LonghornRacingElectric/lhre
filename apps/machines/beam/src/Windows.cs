@@ -12,6 +12,7 @@ namespace Lhre.Beam
     {
         const double Side = 36, Under = 52; // the room for the shadow in look.xaml
         const double Gap = 28;              // from the edge of the screen to the card
+        const int Sized = 5; // WM_SIZE
         readonly bool center;
         Monitor monitor;
 
@@ -30,10 +31,20 @@ namespace Lhre.Beam
             Topmost = true;
             // Out of sight until the size is known.
             Left = Top = -20000;
-            SizeChanged += delegate { Place(); };
             DpiChanged += delegate { Place(); };
             // Alt+F4 would end the window for good.
             Closing += (sender, closing) => closing.Cancel = true;
+        }
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            ((HwndSource)PresentationSource.FromVisual(this)).AddHook((IntPtr window, int message, IntPtr w, IntPtr l, ref bool handled) =>
+            {
+                // Not the event SizeChanged, because that comes while the window still has its old size.
+                if (message == Sized) Place();
+                return IntPtr.Zero;
+            });
         }
 
         public void ShowOn(Monitor where)
@@ -111,12 +122,12 @@ namespace Lhre.Beam
         const int Popup = unchecked((int)0x80000000), Layered = 0x80000, ToolWindow = 0x80, AlwaysOnTop = 8;
         const int SetCursorMessage = 0x20, MouseMove = 0x200;
         readonly Func<long> mouse;
-        readonly Action touched;
+        readonly Action<string> touched;
         readonly long start;
         readonly IntPtr before;
         bool hideCursor = true;
 
-        public Catcher(List<Monitor> monitors, Func<long> mouse, Action touched)
+        public Catcher(List<Monitor> monitors, Func<long> mouse, Action<string> touched)
         {
             this.mouse = mouse;
             this.touched = touched;
@@ -158,6 +169,11 @@ namespace Lhre.Beam
             DestroyHandle();
         }
 
+        static string Spot(long at)
+        {
+            return (int)(at >> 32) + "," + (int)at;
+        }
+
         protected override void WndProc(ref System.Windows.Forms.Message message)
         {
             int kind = message.Msg;
@@ -171,7 +187,8 @@ namespace Lhre.Beam
             bool move = kind == MouseMove && mouse() != start;
             bool click = kind > MouseMove && kind <= 0x20E, key = kind >= 0x100 && kind <= 0x109, finger = kind >= 0x245 && kind <= 0x247;
             if (click) Win32.SetCapture(Handle); // also the button going up comes here
-            if (move || click || key || finger) touched();
+            if (move || click || key || finger)
+                touched(move ? "a mouse move from " + Spot(start) + " to " + Spot(mouse()) : (click ? "a click" : key ? "a key" : "a finger") + " (message " + kind.ToString("x") + ")");
             if (!key && !click) base.WndProc(ref message);
         }
     }
