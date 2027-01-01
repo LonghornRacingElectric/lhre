@@ -173,7 +173,8 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 | `ios` | Phone e-stop app (iOS) | `autonomy/ios/` and `autonomy/ros2/src/lhr_phone_estop/`, except their `.md` files. Also `lhr_safety`'s `monitors.hpp`, which has the list of faults |
 | `bevo` | BEVO Pi binaries, BEVO dash frontend | `apps/BEVO/`, `apps/telemetry/schema_registry/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, `platforms/`, `toolchains/`, `MODULE.bazel(.lock)` |
 | `docs` | Docs | any `.md`, `docs/`, `tools/docs/`, `mkdocs.yml`, `pyproject.toml`, `uv.lock` |
-| `runner` | HIL dashboard | `apps/job_runner/`, `apps/machines/` |
+| `runner` | HIL dashboard | `apps/job_runner/` |
+| `machines` | Team machines, Team machines (Windows) | `apps/machines/` |
 | `kafka_plugin` | Grafana Kafka plugin | `apps/telemetry/stack/ingest/grafana-kafka-datasource/` |
 | `logsync` | logsync | `apps/telemetry/stack/logsync/` |
 | `website` | Autonomous website | `autonomy/website/` |

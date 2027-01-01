@@ -66,6 +66,7 @@ jobs:
       telemetry: ${{ steps.check.outputs.telemetry }}
       viewer: ${{ steps.check.outputs.viewer }}
       runner: ${{ steps.check.outputs.runner }}
+      machines: ${{ steps.check.outputs.machines }}
       kafka_plugin: ${{ steps.check.outputs.kafka_plugin }}
       logsync: ${{ steps.check.outputs.logsync }}
       website: ${{ steps.check.outputs.website }}
@@ -1120,9 +1121,42 @@ jobs:
           node-version: 22
       - name: Test dashboard API
         run: node --test apps/job_runner/*.test.mjs
-      - name: Test the site of the team machines
+
+  # Not in Bazel: the tests start programs, use systemd and the sockets of the machine.
+  machines:
+    name: Team machines
+    timeout-minutes: 15
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.machines != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Test the queue, the collector, the server, the bot and lhr
+        run: python3 -m unittest discover -p "*_test.py"
+        working-directory: apps/machines
+      - name: Test the site
         if: ${{ !cancelled() }}
-        run: node --test apps/machines/lhr_machines/web/*.test.mjs
+        run: node --test lhr_machines/web/*.test.mjs
+        working-directory: apps/machines
+
+  # The program for the Beam machine compiles only with the compiler of Windows.
+  machines-windows:
+    name: Team machines (Windows)
+    timeout-minutes: 10
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.machines != 'false' }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: ./build.ps1
+        working-directory: apps/machines/beam
+      - name: Test
+        run: ./build.ps1 -Test; out/beam-test.exe; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        working-directory: apps/machines/beam
 
   docs:
     name: Docs
@@ -1334,7 +1368,7 @@ jobs:
   # run never publishes or moves the deployment channel.
   publish:
     name: Publish telemetry releases to GHCR
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, grafana-kafka-plugin, logsync, autonomy-website, job-runner]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, grafana-kafka-plugin, logsync, autonomy-website, job-runner, machines, machines-windows]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'workflow_dispatch' && inputs.publish
@@ -1412,7 +1446,7 @@ jobs:
   # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, grafana-kafka-plugin, logsync, autonomy-website, job-runner, publish]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, grafana-kafka-plugin, logsync, autonomy-website, job-runner, machines, machines-windows, publish]
     if: always()
     runs-on: ubuntu-latest
     steps:

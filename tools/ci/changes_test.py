@@ -16,7 +16,7 @@ except ImportError:  # python3 -m unittest from the repo root, without Bazel
     Runfiles = None
 
 VIEWER = "apps/telemetry/analysis/database/viewer_tool/"
-ALL_AREAS = {"bazel", "sim", "runner", "car", "autonomy", "ios", "bevo", "docs", "telemetry", "viewer", "kafka_plugin", "logsync", "website"}
+ALL_AREAS = {"bazel", "sim", "runner", "machines", "car", "autonomy", "ios", "bevo", "docs", "telemetry", "viewer", "kafka_plugin", "logsync", "website"}
 # Triggers whose Changes run passes --everything, so they skip no job.
 EVERYTHING_EVENTS = {"schedule", "workflow_dispatch"}
 
@@ -207,9 +207,10 @@ class AreasTest(unittest.TestCase):
                 self.assertEqual(on([path]), {"bazel", "bevo", "telemetry", "viewer"})
 
     def test_job_runner(self):
-        for path in ("apps/job_runner/server.mjs", "apps/machines/lhr_machines/web/now.js"):
-            with self.subTest(path=path):
-                self.assertEqual(on([path]), {"bazel", "runner"})
+        self.assertEqual(on(["apps/job_runner/server.mjs"]), {"bazel", "runner"})
+
+    def test_team_machines(self):
+        self.assertEqual(on(["apps/machines/lhr_machines/web/now.js"]), {"bazel", "machines"})
 
     def test_kafka_plugin_and_logsync_run_their_own_jobs(self):
         for path, area in (
