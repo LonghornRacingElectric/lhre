@@ -351,7 +351,9 @@ A mark for a machine can come from the machine itself, from another machine
 (`lhr close red-mesa` on hil) or from the bot (a claim in Slack). The newest
 `from_at` wins, also for the queue on that machine. Clocks differ, so who writes
 a mark uses a `from_at` later than that of the mark that it replaces. The server
-refuses a mark more than 5 minutes in the future.
+refuses a mark more than 5 minutes in the future. A mark for another machine goes
+over the server, so it arrives after about 10 s, and after a minute on the Orin.
+Until then, a job can still start there.
 `requests` is empty today. Later it carries stop requests from the site.
 
 The bot also sends one record of the kind `people` each hour: `{"people":
