@@ -130,7 +130,7 @@ class Agentd:
         if not self._only_jobs:
             self._timers += [[interval, now + interval, self._sample], [max(30, interval), now + interval + 0.5, self._work]]
         if config.get("stop_when_unit"):
-            self._timers.append([5, now, self._look_for_unit])
+            self._timers.append([1, now, self._look_for_unit])
 
     def _start_sampler(self):
         self._sampler = sample.Sampler(self._config, self._clock)
@@ -246,8 +246,16 @@ class Agentd:
             self._outbox.add("work", self._sampler.work(self._queue.active()))
 
     def _look_for_unit(self):
-        if is_active(self._config["stop_when_unit"]):
-            self._stopping = self._gives_way = True
+        """The car comes first. deploy/clear.sh holds its service until the jobs are gone, for 10 s at most."""
+        unit = self._config["stop_when_unit"]
+        if not is_active(unit):
+            return
+        if not self._gives_way:
+            self._gives_way = True
+            self._queue.clear(unit, f"{unit} started, and it needs {self._config['name']} for itself")
+        # agentd stays until they are gone, so that each job says why it ended.
+        if self._queue.is_clear():
+            self._stopping = True
 
     # The sockets
 

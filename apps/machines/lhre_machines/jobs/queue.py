@@ -69,6 +69,7 @@ class Queue(Calls, Host):
         self._lines, self._turn = LINES, 0  # what is left of this tick
         self._line_is_old, self._line_was = True, None
         self._machine_stops = False
+        self._cleared = None  # (who, why) after `clear`
         self.sample = None  # the last one, for `status`
         kept = load(self._folder / "mark.json") or {}
         self._mark = untrusted.mark(kept.get("mark"), self.name, clock())

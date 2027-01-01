@@ -67,6 +67,14 @@ machine)
     chmod 644 "$units/lhre-push.service.d/server.conf"
     install -m 644 "$source"/deploy/units/lhre-machines.target "$source"/deploy/units/lhre-agentd.service \
         "$source"/deploy/units/lhre-push.service "$source"/deploy/units/run-lhre-start.mount "$units/"
+    # The car comes before the jobs. `-`: a fault here never holds the car. `+`: as root.
+    rm -f "$units"/*.service.d/lhre-machines.conf
+    car=$(setting /etc/lhre/machine.toml 'c.get("stop_when_unit", "")')
+    if [ -n "$car" ]; then
+        install -d -m 755 "$units/$car.d"
+        printf '[Service]\nExecStartPre=-+/bin/sh /opt/lhre/current/deploy/clear.sh\n' > "$units/$car.d/lhre-machines.conf"
+        chmod 644 "$units/$car.d/lhre-machines.conf"
+    fi
     # One user must not fill the memory that all jobs share. The kernel of the Orin has no quota for that.
     quota="$units/run-lhre-start.mount.d"
     if grep -qs '^CONFIG_TMPFS_QUOTA=y' "/boot/config-$(uname -r)"; then
@@ -125,7 +133,7 @@ remove-machine)
     off lhre-machines.target lhre-agentd.service lhre-push.service
     rm -rf "$units"/lhre-machines.target "$units"/lhre-agentd.service "$units"/lhre-push.service \
         "$units"/lhre-push.service.d "$units"/run-lhre-start.mount \
-        "$units"/run-lhre-start.mount.d /usr/local/bin/lhre /usr/local/bin/lhr
+        "$units"/run-lhre-start.mount.d /usr/local/bin/lhre /usr/local/bin/lhr "$units"/*.service.d/lhre-machines.conf
     # The mount itself stays until the next start of the machine, because a job that runs has its folder there.
     [ -f "$units/lhre-machines-server.service" ] || rm -rf /opt/lhre
     systemctl daemon-reload

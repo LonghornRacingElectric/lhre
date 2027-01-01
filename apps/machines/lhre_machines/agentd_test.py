@@ -366,6 +366,50 @@ class Files(Case):
         self.assertEqual(sorted(path.name for path in (self.root / "run/lhre").glob("*.sock")), [])
         self.start()
 
+    def test_it_stays_until_the_jobs_are_gone(self):
+        self.stop()
+        car = threading.Event()
+        with mock.patch.object(agentd, "is_active", lambda unit: car.is_set()):
+            self.start(stop_when_unit="lhr-car.service")
+            job = self.run_job()
+            car.set()
+            unit = self.systemd.units[self.systemd.cgroup(1, False)]
+            self.wait_for(lambda: unit.terms)
+            self.assertEqual(self.states(job), "running")  # It answers, and the job is still there.
+            self.thread.join(1.5)
+            self.assertTrue(self.thread.is_alive())
+            unit.main_gone, unit.alive = True, False
+            self.systemd.exits[1] = {"at": NOON, "exit_code": 143, "signal": "SIGTERM"}
+            self.thread.join(10)
+            self.assertFalse(self.thread.is_alive())
+        self.start()
+        self.assertEqual(self.states(job), "stopped")
+
+    def test_the_service_of_the_car_waits_for_the_jobs_but_not_for_ever(self):
+        script = HERE.parent / "deploy/clear.sh"
+        if not script.is_file():
+            self.skipTest("the folder deploy is not here")
+        group = self.root / "lhre.slice"
+        group.mkdir()
+        events, kill = group / "cgroup.events", group / "cgroup.kill"
+
+        def clear(tries=100):
+            began = time.monotonic()
+            done = subprocess.run(["sh", str(script), str(tries)], check=False, capture_output=True, text=True, env={**os.environ, "LHRE_GROUPS": f"{group} {self.root}/none.slice"})
+            return done.returncode, time.monotonic() - began, done.stderr
+        kill.write_text("")
+        for populated, tries, killed in [(0, 100, ""), (1, 3, "1\n")]:
+            events.write_text(f"populated {populated}\nfrozen 0\n")
+            code, seconds, said = clear(tries)
+            self.assertEqual((code, kill.read_text(), "killed" in said), (0, killed, bool(killed)))
+            self.assertLess(seconds, 5)
+        kill.write_text("")
+        timer = threading.Timer(0.5, events.write_text, ("populated 0\nfrozen 0\n",))
+        timer.start()
+        code, seconds, said = clear()
+        self.assertEqual((code, kill.read_text(), said), (0, "", ""))
+        self.assertGreater(seconds, 0.3)
+
     def test_it_waits_until_the_unit_has_ended(self):
         group, sleeps = self.root / "lhr-car.service", []
         group.mkdir()

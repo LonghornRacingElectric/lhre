@@ -36,6 +36,8 @@ class Host:
 
     def _why_not_now(self):
         """Why nothing runs on this computer now, or None."""
+        if self._cleared:
+            return self._cleared[1]
         if self.host_state() in (None, "free"):
             return None
         if self._ticks() - self._host["at"] >= SILENT_HOLD:
@@ -78,8 +80,23 @@ class Host:
             return 0
         return sum(max(0, seconds - before[1].get(group, 0)) for group, seconds in cpu.items()) / (now - before[0])
 
+    def clear(self, who, reason):
+        """Something more important needs this computer. Stop all jobs, and start none until agentd starts again."""
+        self._cleared = who, reason
+        self._obey_host()
+
+    def is_clear(self):
+        return not any(job.on for job in self._jobs.values())
+
     def _obey_host(self):
         """While somebody uses the computer: stop all jobs."""
+        if self._cleared and not self._yields:
+            who, reason = self._cleared
+            for job in [job for job in self._jobs.values() if job.on and not job.ending]:
+                self._act(job, "stop", who, reason)
+                # Its start, with the variables of the person, is on no disk. So it cannot come back by itself.
+                self._stop(job, f"{reason}. File it again")
+            return
         if self.host_state() != "used":
             return
         reserved = self._mark["state"] == "reserved"

@@ -42,7 +42,7 @@ Never put these files or a token in the repo. They have names and addresses.
 | `folders` | Folders whose large subfolders the site lists |
 | `caps` | Limits for jobs ([CONTRACT.md](../CONTRACT.md#queue-rules), rule 9) |
 | `ci_user` | The user of the CI runner, if this machine has one |
-| `stop_when_unit` | `agentd` sleeps while this unit runs. On the Orin: `lhr-car.service` |
+| `stop_when_unit` | Another service that needs the whole computer. On the Orin: `lhr-car.service`. Its start waits until all jobs are gone, for 10 s at most, and `agentd` sleeps while it runs |
 
 `server.toml` has an
 [example](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/machines/testdata/server.toml)

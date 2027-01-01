@@ -292,5 +292,29 @@ class Memory(Beam):
         self.assertEqual(self.job(new)["needs"]["memory"], 18 * GB)
 
 
+class Car(Machine):
+    config = {"name": "jet-sone", "takes_jobs": True}
+    why = "lhr-car.service started, and it needs jet-sone for itself"
+
+    def test_all_jobs_stop_and_none_starts(self):
+        runs, frozen, waits = self.run_job(4), self.run_job(4), self.run_job(96)
+        self.call("pause", {"id": frozen}, why="a look")
+        self.queue.clear("lhr-car.service", self.why)
+        self.assertFalse(self.queue.is_clear())
+        for job in (runs, frozen):
+            self.assertEqual((self.unit(job).terms, self.unit(job).frozen), (1, False))  # a frozen process hears no TERM
+            self.finish(job, 143, "SIGTERM")
+        late = self.run_job(1)
+        self.pass_time(3)
+        self.assertTrue(self.queue.is_clear())
+        self.assertEqual(self.states(runs, frozen, waits, late), ["stopped", "stopped", "queued", "queued"])
+        self.assertEqual(self.job(runs)["reason"], f"{self.why}. File it again")
+        self.assertEqual((self.job(runs)["actions"][-1]["person"], self.job(late)["reason"]), ("lhr-car.service", self.why))
+        # After the car, a new agentd goes on with those that waited.
+        self.start_agentd()
+        self.pass_time(2)
+        self.assertEqual(self.states(waits, late), ["running", "queued"])  # the large one is first in the line
+
+
 if __name__ == "__main__":
     unittest.main()
