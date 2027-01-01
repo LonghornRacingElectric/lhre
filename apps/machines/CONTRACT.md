@@ -181,6 +181,10 @@ What people declared about a machine. Measured load never changes a mark.
 9. A machine can have caps: `max_threads`, `max_memory`, `allow_exclusive`,
    `low_priority`, `ask` (the flag that a filer must add). The telemetry server
    has 12 threads, 16 GB, no exclusive jobs, low priority and `--production`.
+10. A machine with `yields = true` (Beam) belongs to the person who claims it.
+    When its mark becomes `reserved` for somebody else, the tool freezes its
+    jobs at once and stops them after 5 minutes, with the reason
+    `gave way to Dee Ito`. If the claim ends before that, the jobs go on.
 
 ## Socket calls
 
@@ -233,6 +237,9 @@ sends them in order, in batches, and deletes what the server took.
 `{"machine": "hil", "records": [{"kind": "sample" | "work" | "job" | "mark" | "event", ...}]}`.
 Answer: `{"ok": true, "status": <as GET /api/v1/now>, "requests": []}`.
 `push` writes `status` to `/var/lib/lhr/status.json`, which `agentd` reads.
+A mark for a machine can come from the machine itself, from another machine
+(`lhr close red-mesa` on hil) or from the bot (a claim in Slack). The newest
+`from_at` wins, also for the queue on that machine.
 `requests` is empty today. Later it carries stop requests from the site.
 
 An `event` has `machine`, `at`, `kind` (`boot`, `disk`, `service`, `collector`)
@@ -256,7 +263,7 @@ A machine in `/now` has: `name`, `role`, `os`, `cpu`, `threads`, `memory`,
 `gpu`, `online`, `last_seen_at`, `collector` (`ok`, `silent`, `none`), `mark`,
 `measured` (`idle`, `busy`, `full` or null), the last `sample`, `free` (`low`,
 `high`, `text`), `spark` (busy threads by owner, one point each 5 minutes, for
-the last 12 hours) and `caps`.
+the last 12 hours), `takes_jobs`, `yields` and `caps`.
 
 An `attention` item has `level` (`bad`, `look`), `machine`, `job`, `text`,
 `at`, `detail`. The server makes it with one list of rules
