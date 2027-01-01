@@ -5,8 +5,6 @@ RequiresMountsFor=/run/lhr/start
 PartOf=lhr-machines.target
 
 [Service]
-# The car stack comes first. agentd also ends when it starts (stop_when_unit in machine.toml).
-ExecCondition=/bin/sh -c '! systemctl --quiet is-active lhr-car.service'
 ExecStart=/usr/bin/python3 -m lhr_machines.agentd
 Environment=PYTHONPATH=/opt/lhr/current PYTHONDONTWRITEBYTECODE=1
 # systemd owns the jobs, so a restart changes nothing for them.

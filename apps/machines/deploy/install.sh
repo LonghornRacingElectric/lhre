@@ -37,6 +37,12 @@ copy_code() { # COMMIT
     find /opt/lhr -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' | sort -rn | tail -n +4 | cut -d' ' -f2- | xargs -r rm -rf
 }
 
+off() { # UNIT...: also after an install that stopped in the middle
+    for unit in "$@"; do
+        systemctl disable --now "$unit" 2> /dev/null || true
+    done
+}
+
 need() { # FILE
     [ -f "$1" ] || { echo "$1 is missing. apps/machines/deploy/README.md says how to write it." >&2; exit 1; }
 }
@@ -45,6 +51,9 @@ case $role in
 machine)
     need /etc/lhr/machine.toml
     need /etc/lhr/token
+    # lhr-push may talk to this address only, and systemd ignores a name there without an error.
+    server=$(setting /etc/lhr/machine.toml '__import__("ipaddress").ip_address(__import__("urllib.parse").parse.urlsplit(c["server"]).hostname)') ||
+        { echo "server in /etc/lhr/machine.toml must be an IP address, for example http://100.64.0.1:8092" >&2; exit 1; }
     chmod 644 /etc/lhr/machine.toml
     account lhr-push
     chown root:lhr-push /etc/lhr/token
@@ -53,7 +62,6 @@ machine)
     # Only these two belong to lhr-push. CONTRACT.md says why.
     install -d -o lhr-push -g lhr-push -m 700 /var/lib/lhr/outbox /var/lib/lhr/inbox
     copy_code "$2"
-    server=$(setting /etc/lhr/machine.toml '__import__("urllib.parse").parse.urlsplit(c["server"]).hostname')
     install -d -m 755 "$units/lhr-push.service.d"
     printf '[Service]\nIPAddressAllow=%s\n' "$server" > "$units/lhr-push.service.d/server.conf"
     chmod 644 "$units/lhr-push.service.d/server.conf"
@@ -97,12 +105,16 @@ server)
         chmod 640 /etc/lhr/bot.toml
         systemctl enable --quiet lhr-machines-bot.service
         systemctl restart lhr-machines-bot.service
+        sleep 3
+        systemctl is-active lhr-machines-bot.service
+    else
+        echo "The bot is not installed, because /etc/lhr/slack-token or /etc/lhr/bot.toml is missing."
     fi
     sleep 3
     systemctl is-active lhr-machines-server.service
     ;;
 remove-machine)
-    systemctl disable --now lhr-machines.target lhr-agentd.service lhr-push.service
+    off lhr-machines.target lhr-agentd.service lhr-push.service
     rm -rf "$units"/lhr-machines.target "$units"/lhr-agentd.service "$units"/lhr-push.service \
         "$units"/lhr-push.service.d "$units"/run-lhr-start.mount /usr/local/bin/lhr
     # The mount itself stays until the next start of the machine, because a job that runs has its folder there.
@@ -111,7 +123,7 @@ remove-machine)
     echo "Removed. /etc/lhr and the records in /var/lib/lhr are still there. Jobs that run go on."
     ;;
 remove-server)
-    systemctl disable --now lhr-machines-bot.service lhr-machines-server.service
+    off lhr-machines-bot.service lhr-machines-server.service
     rm -rf "$units"/lhr-machines-server.service "$units"/lhr-machines-server.service.d "$units"/lhr-machines-bot.service
     [ -f "$units/lhr-agentd.service" ] || rm -rf /opt/lhr
     systemctl daemon-reload

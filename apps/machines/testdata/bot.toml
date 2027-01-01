@@ -1,5 +1,5 @@
 # /etc/lhr/bot.toml, with invented values. Only the bot can read it, so the server never sees the token of Slack.
-server = "http://server.example:8092"
+server = "http://192.0.2.10:8092"
 token = "invented"  # the one that server.toml has for `bot`
 
 [slack]

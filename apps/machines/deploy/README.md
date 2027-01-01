@@ -32,16 +32,17 @@ Never put these files or a token in the repo. They have names and addresses.
 | Key in `machine.toml` | Meaning |
 | --- | --- |
 | `name`, `role` | The name that people use, and one line on what it is for |
-| `server` | The address of `ingest` on the tailnet |
+| `server` | The address of `ingest` on the tailnet. An IP address, not a name |
 | `takes_jobs` | If the queue runs here |
 | `interval` | Seconds between two samples. 10, and 60 on the Orin |
-| `services` | Names of services and containers that count as system. `*` is allowed |
+| `short_commands` | `true`: show only the names of programs. Set it on the Orin, because a look at full command lines can delay a real-time node |
+| `services` | Names of services and containers that count as system. `*` is allowed. `login:PM2*` names programs that run in a login, as PM2 does |
 | `people` | Tailscale login or comment of an ssh key, and the person |
 | `computers` | Address of a computer, and its name, when Tailscale does not give it |
 | `folders` | Folders whose large subfolders the site lists |
 | `caps` | Limits for jobs ([CONTRACT.md](../CONTRACT.md#queue-rules), rule 9) |
 | `ci_user` | The user of the CI runner, if this machine has one |
-| `stop_when_unit` | `agentd` ends when this unit runs. On the Orin: `lhr-car.service` |
+| `stop_when_unit` | `agentd` sleeps while this unit runs. On the Orin: `lhr-car.service` |
 
 `server.toml` has an
 [example](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/machines/testdata/server.toml)
@@ -67,7 +68,7 @@ on in both cases.
 | `lhr` says that it cannot reach `agentd` | `journalctl -u lhr-agentd -n 50` |
 | The server refused a record | The log of `lhr-push` has the reason. It is a fault in our code: open an issue |
 | The site says 403 | The sign-in of Cloudflare has ended, or `[access]` in `server.toml` is wrong |
-| A disk is full | `/var/lib/lhr` keeps at most 50 MB of load while the server is away |
+| A disk is full | `/var/lib/lhr` keeps at most 50 MB of load and one record for each job while the server is away |
 
 `lhr-push` may open connections only to the address of `server`. After you
 change that address, deploy again.

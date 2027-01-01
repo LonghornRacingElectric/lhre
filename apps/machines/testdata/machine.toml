@@ -3,7 +3,7 @@ name = "hil"
 role = "Simulation and CI"
 takes_jobs = true
 interval = 10
-server = "http://server.example:8092"
+server = "http://192.0.2.10:8092"  # an IP address, not a name
 # Units and containers that count as system, not as unfiled work.
 services = ["docker", "containerd", "ssh", "tailscaled"]
 
