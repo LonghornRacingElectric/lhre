@@ -199,7 +199,7 @@ class AreasTest(unittest.TestCase):
 
     def test_vehicle_page_skips_autonomy(self):
         # PR #803 ran the autonomy jobs four times for this page.
-        self.assertEqual(on(["vehicle/private/README.md"]), {"bazel", "sim", "car", "docs"})
+        self.assertEqual(on(["vehicle/private/README.md"]), {"bazel", "sim", "car", "fmu", "docs"})
 
     def test_the_page_that_an_autonomy_test_reads_runs_autonomy(self):
         # lhr_phone_estop's test_packets.py compares its tables with the code.
