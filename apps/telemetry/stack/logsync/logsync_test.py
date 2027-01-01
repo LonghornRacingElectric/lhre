@@ -92,7 +92,12 @@ class Car:
 
 
 def telemetry(size):
-    """A log that has no repeated part, so a piece in the wrong place shows."""
+    """A log that has no repeated part, so a piece in the wrong place shows.
+
+    A test that stops a transfer needs a log with seconds left to copy at the
+    first progress. rsync writes blocks of 256 KiB and copies for about 0.5 s
+    after SIGTERM, and a slow disk delays the worker. A short log ends first.
+    """
     lines = (b"%d,%d\n" % (n, n * n) for n in range(size // 4))
     data = b"".join(lines)
     assert len(data) >= size
@@ -298,9 +303,9 @@ class TransferTest(Server):
         self.assertEqual((self.store / name).read_bytes(), data)
 
     def test_a_car_that_is_switched_off_is_waited_for(self):
-        data = telemetry(400_000)
+        data = telemetry(6_000_000)
         self.car.write("artemis_300000_dynamics.csv", data, end_s=301)
-        job_id = self.job(300_500, bwlimit_kbps=100)
+        job_id = self.job(300_500, bwlimit_kbps=1000)
         self.wait(job_id, "part way", lambda job: 0 < job["transferred_bytes"] < len(data))
         self.assertEqual(self.call(f"/jobs/{job_id}/pause", "POST")[0], 200)
         self.wait(job_id, "paused", lambda job: job["state"] == "paused")
@@ -342,7 +347,7 @@ class MovingCarTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(tmp.cleanup)
         root = pathlib.Path(tmp.name)
         self.car = Car(root)
-        self.data = telemetry(300_000)
+        self.data = telemetry(3_000_000)
         self.car.write(LOG, self.data, end_s=2)
         fast = dataclasses.replace(
             config, staging_dir=str(root / "staging"), state_db=str(root / "state.db"), ssh_target="nobody@car",
