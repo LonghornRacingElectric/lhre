@@ -118,7 +118,8 @@ def _clocks(sys_):
 
 def _rows(text):
     """The rows of /proc/mounts or /etc/fstab: device, mount point, kind, options. `\\040` is a space."""
-    rows = [line.split() for line in (text or "").splitlines() if not line.startswith("#")]
+    # Only these signs, because the name of a folder can hold others that `split()` takes for a space.
+    rows = [re.split(r"[ \t]+", line.strip(" \t")) for line in (text or "").split("\n") if not line.startswith("#")]
     return [[re.sub(r"\\([0-7]{3})", lambda code: chr(int(code[1], 8)), part) for part in row[:4]]
             for row in rows if len(row) >= 4]
 

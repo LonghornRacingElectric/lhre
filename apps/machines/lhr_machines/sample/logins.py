@@ -42,7 +42,8 @@ class Logins:
 
     def of_process(self, pid):
         """The login that started a process, or None for a service, a container or a dead process."""
-        session = session_of((read(f"{self._proc}/{pid}/cgroup") or "").strip().rpartition("::")[2])
+        # `0::/user.slice/...`. The name of a group can hold `::` too, so only the first one counts.
+        session = session_of((read(f"{self._proc}/{pid}/cgroup") or "").partition("::")[2].rstrip("\n"))
         return session and self._of(session)
 
     def of_session(self, session):
@@ -101,7 +102,7 @@ class Logins:
 
     def _comment(self, user, fingerprint):
         """The comment of the key with this fingerprint in the user's list of allowed keys."""
-        users = (line.split(":") for line in read(f"{self._root}/etc/passwd").splitlines())
+        users = (line.split(":") for line in read(f"{self._root}/etc/passwd").split("\n"))
         fields = next((fields for fields in users if fields[0] == user), None)
         if not fields:
             return None

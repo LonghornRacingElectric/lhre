@@ -181,6 +181,18 @@ class Push(unittest.TestCase):
                          ["2-hil-44-job.json", "4-mark.json", "5-hil-4-job.json", "6-mark.json"])
         self.assertEqual(self.left(), ["7-hil-4-job.broken"])
 
+    def test_a_job_whose_newest_records_nobody_can_send_keeps_the_last_good_one(self):
+        for bad in ('{"rev": 4, "title": "cut', "[" * 200_000, "x" * 4_000_001):
+            with self.subTest(bad[:20]):
+                self.server.got.clear()
+                for rev in (1, 2, 3):
+                    self.put(f"{rev}-hil-4-job.json", {"rev": rev})
+                self.put("4-hil-4-job.json", bad)
+                self.put("5-hil-4-job.json", "")
+                self.push()
+                self.assertEqual(self.sent(), [[{"rev": 3}]])
+                self.assertEqual([name for name in self.left() if name.endswith(".json")], [])
+
     def test_after_a_long_gap_the_present_goes_first(self):
         for number in range(10, 16):
             self.put(f"{number}-work.json", {"at": number, "x": "x" * 900_000})

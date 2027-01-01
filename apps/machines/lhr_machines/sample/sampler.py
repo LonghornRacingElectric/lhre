@@ -301,7 +301,7 @@ class Sampler:
 
     def _users(self):
         """Name and home of each person on this machine, by number."""
-        rows = (line.split(":") for line in read(f"{self._root}/etc/passwd").splitlines())
+        rows = (line.split(":") for line in read(f"{self._root}/etc/passwd").split("\n"))
         return {int(row[2]): (row[0], row[5]) for row in rows if len(row) == 7 and row[2].isdigit()}
 
     @staticmethod

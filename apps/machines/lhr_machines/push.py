@@ -64,18 +64,28 @@ def aside(path, end, why):
     print(f"{path.name} stays as .{end}: {why}", file=sys.stderr)
 
 
+def readable(file):
+    """If a record can go to the server, as far as we can see here."""
+    try:
+        return file.size <= LARGEST and bool(json.loads(file.path.read_text(encoding="utf-8", errors="replace")))
+    except (ValueError, RecursionError):
+        return False
+
+
 def trim(outbox, limit):
     """Delete what nobody needs, and return the rest: the records that wait.
 
-    Of each job, only the newest record counts. Of load and work, `limit` bytes stay, the newest.
-    Marks and events always stay.
+    Of each job, only the newest record that we can read counts. Of load and work, the newest `limit`
+    bytes stay. Marks and events always stay.
     """
-    kept, jobs, held = [], set(), 0
+    kept, newest, sure, held = [], {}, set(), 0
     for file in reversed(waiting(outbox)):
         if file.kind == "job" and file.job:
-            old = file.job in jobs
-            if file.size:  # A power cut can leave an empty file. Then the one before it counts.
-                jobs.add(file.job)
+            # We read a record only when it would cost an older one its place.
+            if file.job not in sure and file.job in newest and readable(newest[file.job]):
+                sure.add(file.job)
+            old = file.job in sure
+            newest[file.job] = file
         else:
             held += file.size if file.kind in LOAD else 0
             old = file.kind in LOAD and held > limit

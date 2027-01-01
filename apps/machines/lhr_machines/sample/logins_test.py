@@ -128,7 +128,8 @@ class Logins(unittest.TestCase):
     def test_a_group_with_the_name_of_somebody_elses_session(self):
         # Below `user@1000.service`, each user can make one.
         for path in ("/user.slice/user-1000.slice/user@1000.service/session-28043.scope",
-                     "/user.slice/user-1000.slice/user@1000.service/user.slice/user-1000.slice/session-28043.scope"):
+                     "/user.slice/user-1000.slice/user@1000.service/user.slice/user-1000.slice/session-28043.scope",
+                     "/user.slice/user-1000.slice/user@1000.service/x::/user.slice/user-1000.slice/session-28043.scope"):
             self.machine.put("proc/10/cgroup", f"0::{path}\n")
             self.assertIsNone(self.login(tailscale=False))
         self.machine.put("proc/10/cgroup", "0::/user.slice/user-1000.slice/session-28043.scope/below\n")

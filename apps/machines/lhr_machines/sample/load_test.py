@@ -214,6 +214,16 @@ class DisksAndEvents(unittest.TestCase):
             disks = self.machine.sampler().sample({})["disks"]
         self.assertEqual([disk["mount"] for disk in disks], ["/"])
 
+    def test_a_folder_name_cannot_add_a_row_to_the_mounts(self):
+        # The kernel writes `\040` for a space and `\012` for a line end, but not for these signs, which
+        # Python also takes for a line end and for spaces.
+        folder = "/home/sam/x\u2028/dev/fake\u2003/data\u2003ext4\u2003rw"
+        self.machine.put("proc/mounts", self.MOUNTS + f"mine {folder} fuse.sshfs rw 0 0\n")
+        with mock.patch.object(shutil, "disk_usage", return_value=shutil._ntuple_diskusage(9, 5, 4)):
+            sampler = self.machine.sampler()
+            self.assertEqual([disk["mount"] for disk in sampler.sample({})["disks"]], ["/"])
+        self.assertEqual([event["text"] for event in sampler.events()], ["Disk /data failed to mount"])
+
     def test_a_disk_with_a_space_in_its_name_and_one_that_does_not_answer(self):
         self.machine.put("proc/mounts", self.MOUNTS + "/dev/sdc1 /media/My\\040Disk ext4 rw 0 0\n/dev/sdd1 /gone ext4 rw 0 0\n")
         self.machine.put("etc/fstab", "/dev/sdc1 /media/My\\040Disk ext4 defaults 0 2\n/dev/sde1 /a\\040b ext4 defaults 0 2\n")
