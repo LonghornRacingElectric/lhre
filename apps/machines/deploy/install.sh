@@ -56,8 +56,12 @@ machine)
     printf '[Service]\nIPAddressAllow=%s\n' "$server" > "$units/lhr-push.service.d/server.conf"
     cp "$source"/deploy/units/lhr-machines.target "$source"/deploy/units/lhr-agentd.service \
         "$source"/deploy/units/lhr-push.service "$units/"
-    printf '#!/bin/sh\nPYTHONPATH=/opt/lhr/current PYTHONDONTWRITEBYTECODE=1 exec /usr/bin/python3 -m lhr_machines.cli "$@"\n' \
-        > /usr/local/bin/lhr
+    # A job gets the environment of its caller. So this sets no variable, and -I keeps the caller's
+    # PYTHONPATH and a json.py in the current folder out of lhr.
+    cat > /usr/local/bin/lhr << 'END'
+#!/bin/sh
+exec /usr/bin/python3 -I -B -c 'import sys; sys.path.insert(0, "/opt/lhr/current"); from lhr_machines.cli import main; sys.exit(main())' "$@"
+END
     chmod 755 /usr/local/bin/lhr
     systemctl daemon-reload
     systemctl enable --quiet lhr-machines.target lhr-agentd.service lhr-push.service
