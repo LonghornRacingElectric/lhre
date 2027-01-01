@@ -160,6 +160,18 @@ def some(rule, most, last=False):
     return check
 
 
+def reasons(value, now):
+    """Why a value of a sample is null: a short text for some of the known names. A wrong one says nothing."""
+    found = {}
+    for name in ("cpu.pressure", "gpu.util", "gpu.mem_used", "gpu.temp", "temps.cpu"):
+        with contextlib.suppress(Wrong):
+            found[name] = _walk(text(200, needed=True), value.get(name) if isinstance(value, dict) else None, now)
+    return found
+
+
+reasons.maybe = True
+
+
 def end(value, now):
     """The end of a job. Without a time that somebody can show, nobody knows it."""
     found = _walk(END, value if isinstance(value, dict) else {}, now)
@@ -211,7 +223,7 @@ SAMPLE = {
     "gpu": many({"name": maybe(NAME), "util": maybe(number(0, 1000)), "mem_used": ANY, "mem_total": ANY, "temp": maybe(number(-300, 1000))}, 16),
     "disks": many({"mount": text(200), "total": number(), "used": number(), "device": maybe(NAME)}, 32),
     "temps": named(maybe(number(-300, 1000)), 20),
-    "power": maybe({"watts": ANY, "mode": maybe(NAME), "clocks": maybe(NAME)}), "idle_for": ANY,
+    "power": maybe({"watts": ANY, "mode": maybe(NAME), "clocks": maybe(NAME)}), "idle_for": ANY, "missing": reasons,
 }
 GROUP = {
     "key": text(200), "owner": word(*contract.OWNERS), "job": maybe(ID), "title": maybe(text(300)),
@@ -253,7 +265,7 @@ PEOPLE = {"schema": SCHEMA, "machine": ID, "at": maybe(time()),
 RECORDS = {"sample": SAMPLE, "work": WORK, "job": JOB, "mark": MARK, "event": EVENT, "people": PEOPLE}
 ABOUT = {
     "role": maybe(text(200)), "os": maybe(NAME), "cpu": maybe(text(200)), "threads": maybe(number(1, 4096)), "memory": ANY, "gpu": maybe(LINE),
-    "takes_jobs": maybe(yes), "yields": maybe(yes), "version": maybe(NAME),
+    "takes_jobs": maybe(yes), "yields": maybe(yes), "version": maybe(NAME), "booted_at": maybe(time(back=10 * 366 * DAY)),
     "caps": maybe({"max_threads": ANY, "max_memory": ANY, "allow_exclusive": maybe(yes), "low_priority": maybe(yes), "ask": maybe(NAME)}),
 }
 

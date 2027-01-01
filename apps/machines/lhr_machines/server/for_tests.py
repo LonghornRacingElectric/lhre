@@ -34,7 +34,7 @@ def sent(name):
     """An example of a sample or of work, as the server shows it. `kind` in the files has no meaning."""
     record = example(name)
     del record["kind"]
-    return {**record, **({"idle_for": None} if name == "sample.json" else {})}
+    return {**record, **({"idle_for": None, "missing": {}} if name == "sample.json" else {})}
 
 
 class Clock:
@@ -47,7 +47,7 @@ class Clock:
 
 def sample(at, filed=0.0, ci=0.0, unfiled=0.0, system=0.5, machine="hil", jobs=None, **parts):
     """A sample of example size, with other load. `parts` replaces whole parts such as `disks`."""
-    record = example("sample.json")
+    record = sent("sample.json")
     record.update(machine=machine, at=at)
     record["cpu"].update(busy=filed + ci + unfiled + system, by_job=jobs or {}, pressure=0.0, load1=1.0,
                          by_owner={"filed": filed, "ci": ci, "unfiled": unfiled, "system": system})
@@ -86,6 +86,7 @@ class Running:
         self.tailnet.peers, self.tailnet.at = peers or {}, NOW
         self.ci = outside.Ci({}, clock=self.clock)
         self.view = View(self.store, config, self.tailnet, self.ci, self.clock)
+        test.addCleanup(self.view.close)
         overview = listen.overview_of(self.view)
         overview.seconds = 0  # Each call sees the newest data. One test checks the real time.
         known = {"hil": False, "jet-sone": False, **{m["name"]: m.get("yields", False) for m in config["machine"]}}

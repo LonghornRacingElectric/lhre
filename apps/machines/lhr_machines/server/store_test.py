@@ -1,11 +1,18 @@
 """The load over time: the coarse rows against a mean made here from the same samples."""
 
+import contextlib
+import io
+import json
+import pathlib
 import random
+import shutil
 import sqlite3
+import tempfile
 import unittest
+from unittest import mock
 
 from lhr_machines.server import store, view
-from lhr_machines.server.for_tests import NOW, Running, example, job, mark, sample
+from lhr_machines.server.for_tests import HERE, NOW, Running, example, job, mark, sample
 
 OWNERS = ("filed", "ci", "unfiled", "system")
 DAY = 86400
@@ -98,10 +105,10 @@ class Load(unittest.TestCase):
 
         def write(sql):
             if "FROM job_load" in sql:
-                self.store.reader.set_trace_callback(None)
+                self.running.view.charts.reader.set_trace_callback(None)
                 self.add(sample(NOW - 300, filed=5, jobs={"hil-430": 5}))
 
-        self.store.reader.set_trace_callback(write)
+        self.running.view.charts.reader.set_trace_callback(write)
         self.assertEqual([v for v in self.load(NOW - 3600)["busy"] if v], [5.5])
         self.assertEqual([v for v in self.load(NOW - 3600)["busy"] if v], [5.5, 5.5])
 
@@ -184,6 +191,123 @@ class Load(unittest.TestCase):
         self.assertEqual(again.machines(), self.store.machines())
         self.assertEqual(again.job("hil-430"), job())
         self.assertEqual(again.marks("hil", 5), [mark()])
+
+
+class OldTables(unittest.TestCase):
+    """version_2.sql is a real database of version 2, as text. The server changes it at its start and keeps each row."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = pathlib.Path(folder.name)
+        self.path = self.folder / "live" / "machines.sqlite"
+        self.path.parent.mkdir()
+        with contextlib.closing(sqlite3.connect(self.path)) as db:
+            db.executescript((HERE / "version_2.sql").read_text(encoding="utf-8"))
+            db.execute("PRAGMA journal_mode = WAL")
+        self.before = self.rows(self.path)
+        self.assertEqual(self.before["version"], [(2,)])
+
+    def rows(self, path):
+        """All rows of all tables, with the columns of version 2."""
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            tables = [name for name, in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('seen') ORDER BY name")]
+            found = {"version": db.execute("PRAGMA user_version").fetchall()}
+            for table in tables:
+                columns = [c for _, c, *_ in db.execute(f"PRAGMA table_info({table})") if (table, c) not in (("load", "covered"), ("load", "used"), ("machine", "boot"))]
+                found[table] = sorted(db.execute(f"SELECT {', '.join(columns)} FROM {table}").fetchall(), key=str)
+            return found
+
+    def open(self, path=None):
+        with contextlib.redirect_stderr(io.StringIO()):
+            opened = store.Store(path or self.path)
+        self.addCleanup(opened.close)
+        return opened
+
+    def same(self, after):
+        self.assertEqual(set(after), set(self.before))
+        for table, rows in self.before.items():
+            if table == "version":
+                continue
+            self.assertEqual(len(after[table]), len(rows), table)
+            self.assertGreater(len(rows), 0, table)
+            for old, new in zip(rows, after[table], strict=True):
+                for one, two in zip(old, new, strict=True):
+                    if isinstance(one, float):
+                        self.assertAlmostEqual(one, two, places=6)
+                    elif table == "machine" and isinstance(one, str) and '"cpu":{' in one:
+                        self.assertEqual({"missing": {}, **json.loads(one)}, json.loads(two))
+                    else:
+                        self.assertEqual(one, two, table)
+
+    def test_all_rows_stay(self):
+        opened = self.open()
+        after = self.rows(self.path)
+        self.assertEqual(after["version"], [(3,)])
+        self.same(after)
+        self.assertEqual(opened.job("hil-423")["log_tail"], example("job_failed.json")["log_tail"])
+        self.assertEqual(opened.name_of("ada@example.org"), "Ada P.")
+
+    def test_the_tables_are_those_of_a_new_file(self):
+        def tables(opened):
+            names = opened.read("SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name")
+            return names, [opened.read(f"SELECT name, type, pk FROM pragma_table_info('{name}')") for _, name in names]
+
+        self.assertEqual(tables(self.open()), tables(self.open(self.folder / "new.sqlite")))
+
+    def test_old_rows_get_their_use_from_their_load(self):
+        """In the ten minutes of hil, 5 of the first 30 samples have 47.5 threads and the others 0.5. Then 15 have 2.4 and 15 have 2.41."""
+        opened = self.open()
+        for step in (10, 60, 600):
+            with self.subTest(step):
+                self.assertEqual(opened.read("SELECT sum(covered), sum(used) FROM load WHERE machine = 'hil' AND step = ? AND at > ?", step, NOW - DAY), [(600, 350)])
+                # 0.5 of 12 threads is less than 5%. The samples of this one come each 60 s.
+                self.assertEqual(opened.read("SELECT sum(covered), sum(used) FROM load WHERE machine = 'jet-sone' AND step = ?", step), [(600, 0)])
+        # Only the coarse rows are left from 40 and 41 days ago.
+        self.assertEqual(opened.read("SELECT n, covered, used FROM load WHERE at < ? ORDER BY at", NOW - DAY), [(1, 10, 0), (3, 30, 30)])
+        self.assertEqual((opened.up_since("hil"), opened.tracked_since("hil")), (NOW - 9000, (NOW - 41 * DAY) // 600 * 600))
+
+    def test_a_stop_in_the_middle_changes_nothing(self):
+        real, calls = store._roll_up, []
+        crash = self.folder / "crash"
+
+        def stop(*args):
+            calls.append(1)
+            if len(calls) == 9:
+                # What is on the disk when the power goes off now.
+                shutil.copytree(self.path.parent, crash, ignore=shutil.ignore_patterns("backup", "*-shm"))
+                raise KeyboardInterrupt
+            return real(*args)
+
+        with mock.patch.object(store, "_roll_up", stop), self.assertRaises(KeyboardInterrupt):
+            self.open()
+        for path in (self.path, crash / self.path.name):
+            with self.subTest(path.parent.name):
+                left = self.rows(path)
+                self.assertEqual(left, self.before)
+                self.open(path)
+                self.same(self.rows(path))
+
+    def test_the_old_file_stays_beside_it(self):
+        self.open()
+        copy = self.path.parent / "backup" / "before-version-3.sqlite"
+        self.assertEqual(self.rows(copy), self.before)
+
+    def test_it_goes_on_with_the_new_tables(self):
+        opened = self.open()
+        opened.add("hil", None, [("sample", sample(NOW + 10 * n, jobs={"hil-430": 0})) for n in range(6)], NOW + 60)
+        opened.look({"hil": True}, NOW)
+        self.assertEqual(opened.read("SELECT sum(covered), sum(used) FROM load WHERE machine = 'hil' AND step = 60 AND at >= ?", NOW), [(60, 60)])
+        opened.close()
+        again = self.open()
+        self.assertEqual(again.read("SELECT count(*) FROM seen"), [(1,)])
+
+    def test_a_version_that_nobody_knows_is_refused(self):
+        for version in (1, 4):
+            with contextlib.closing(sqlite3.connect(self.path)) as db:
+                db.execute(f"PRAGMA user_version = {version}")
+            with self.subTest(version), self.assertRaisesRegex(SystemExit, f"has version {version}"):
+                self.open()
 
 
 class Backup(unittest.TestCase):

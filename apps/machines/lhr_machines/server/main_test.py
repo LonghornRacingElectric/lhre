@@ -32,6 +32,8 @@ team = "example"
 audience = "0123456789abcdef"
 [tokens]
 hil = "token-of-hil"
+[[machine]]
+name = "red-mesa"
 """
 
 
@@ -120,15 +122,19 @@ class Command(unittest.TestCase):
     def test_machines_cannot_share_a_token_or_have_none(self):
         for more in ('jet-sone = "token-of-hil"', 'jet-sone = ""'):
             # A wrong address, so that the server does not start and hang the test if it takes the tokens.
-            path = self.config(CONFIG.replace("127.0.0.1:0", "nowhere") + more)
+            path = self.config(CONFIG.replace("127.0.0.1:0", "nowhere").replace("[tokens]", "[tokens]\n" + more))
             with self.subTest(more), self.assertRaisesRegex(SystemExit, "own token"):
                 main(["serve", str(path)])
 
     @unittest.skipUnless(os.name == "posix", "the server runs on Linux, and Windows has no SIGTERM")
     def test_the_server_starts_checks_who_asks_and_takes_a_batch(self):
         path = self.config()
-        # No network: GitHub is behind a proxy that does not exist, and there is no `tailscale`.
-        env = {**os.environ, "PATH": "", "https_proxy": "http://127.0.0.1:1", "PYTHONPATH": str(HERE.parents[1])}
+        # No network: GitHub is behind a proxy that does not exist, and `tailscale` is a script of the test.
+        tailscale = path.parent / "bin" / "tailscale"
+        tailscale.parent.mkdir()
+        tailscale.write_text("""#!/bin/sh\necho '{"Self": {"DNSName": "red-mesa.x.", "Online": true}, "Peer": null}'\n""", encoding="utf-8")
+        tailscale.chmod(0o755)
+        env = {**os.environ, "PATH": str(tailscale.parent), "https_proxy": "http://127.0.0.1:1", "PYTHONPATH": str(HERE.parents[1])}
         process = subprocess.Popen([sys.executable, "-m", "lhr_machines.server", "serve", str(path)],
                                    stderr=subprocess.PIPE, text=True, env=env)
         self.addCleanup(process.stderr.close)
@@ -147,12 +153,17 @@ class Command(unittest.TestCase):
                                          {"Authorization": "Bearer token-of-hil"})
         with urllib.request.urlopen(request, timeout=10) as answer:
             self.assertTrue(json.load(answer)["ok"])
-        for _ in range(100):
-            if list((path.parent / "backup").glob("machines-*.sqlite")):
-                break
-            time.sleep(0.1)
-        else:
-            self.fail("no backup was made")
+        def looked():
+            with contextlib.closing(sqlite3.connect(path.parent / "machines.sqlite")) as db:
+                return db.execute("SELECT machine, online FROM seen").fetchall() == [("red-mesa", 1)]
+
+        for what in (lambda: list((path.parent / "backup").glob("machines-*.sqlite")), looked):
+            for _ in range(100):
+                if what():
+                    break
+                time.sleep(0.1)
+            else:
+                self.fail("no backup, or no look at Tailscale")
         process.terminate()
         self.assertEqual(process.wait(timeout=10), 0)
 

@@ -15,6 +15,7 @@ records and the API.
 | `store.py` | The SQLite file, its coarser load rows and what it drops |
 | `view.py` | The answers of the API |
 | `marks.py` | The mark that holds, and how somebody claims a computer on the site |
+| `use.py` | How much of the time the machines are online and in use |
 | `attention.py` | What needs a look, as one list of rules |
 | `outside.py` | Who is online (Tailscale) and the CI runs (GitHub) |
 
@@ -118,6 +119,7 @@ person their own.
 | Jobs with the last 64 kB of log | 2 years, at most 20,000 for each machine |
 | Marks | The last 5,000 for each machine |
 | Events | 1 year, at most 10,000 for each machine |
+| What Tailscale said about each machine | 1 year, one row for each change |
 
 `/api/v1/machines/hil?at=1798483440` gives the work groups at that time.
 
@@ -148,6 +150,40 @@ jobs a day and a full log for each job. The file had 329 MB. 10 people, 20
 agents and 3 machines made 6 calls a second. The server used 67 MB of memory
 and 17% of one thread, most of it for charts of a whole year. `/api/v1/now` is
 made at most each 3 s.
+
+## Online and in use
+
+`/api/v1/use` and `week` in `/now` count the time in three ways:
+
+- **Watched:** samples came, or Tailscale answered. Only this time counts for
+  `online`. While the server is down, nobody watches, until samples that waited
+  come later.
+- **Online:** samples came, or Tailscale said so.
+- **Measured:** samples came. Only this time counts for `in_use` and `load`. So a
+  collector that is silent does not make a machine idle.
+
+Each row of the load says how many seconds its samples cover, and in how many of
+them the machine was in use. The mean load of ten minutes could not tell it any
+more. A sample covers the time since the one before, but at most 2 minutes, so a
+machine that slept was not online. Once a minute, the server keeps what Tailscale
+says, as one row for each time without a change.
+
+A day is a day in Austin. A day that ended more than 2 days ago cannot change, so
+the server counts it once and remembers it until it stops.
+
+`up_since` comes from the event `boot`. Without one, it is the first sample with a
+new `boot_id`. A machine that started before its collector came has null until its
+next start.
+
+## A change of the tables
+
+The file has a version. At its start, the server changes an older file to the new
+version in one transaction, so a stop in the middle changes nothing. Before that,
+it copies the file to `backup/before-version-3.sqlite`. An older server refuses the
+new file. To go back, use that copy, as with each backup.
+
+If you change the tables again, write a real file of the old version into a test
+first, as `version_2.sql` is one.
 
 ## Test
 

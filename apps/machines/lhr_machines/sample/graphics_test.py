@@ -185,6 +185,17 @@ class Graphics(unittest.TestCase):
             self.assertEqual(cards.read()[0][0]["util"], 50)
         self.assertEqual(library.asked, 6)
 
+    def test_a_card_that_somebody_woke_is_asked_at_once(self):
+        library = Library(bus=1, util=0)
+        self.sleeping("active")
+        cards = self.cards(library)
+        cards.read()
+        self.sleeping("suspended")
+        cards.read()
+        self.sleeping("active")
+        library.util = 50
+        self.assertEqual(cards.read()[0][0]["util"], 50)
+
     def test_a_card_that_never_sleeps_is_asked_each_time(self):
         self.sleeping("active", slept="0")
         library = Library(bus=1, util=0)
@@ -205,6 +216,15 @@ class Graphics(unittest.TestCase):
         self.assertEqual(seen, [0, 0, 30])
         self.pci("04:00.0", "1002", "1638", gpu_busy_percent="44", power__runtime_status="suspended", **files)
         self.assertEqual(cards.read()[0][0]["util"], 0)
+
+    def test_a_card_that_does_not_say_its_load_rests_too(self):
+        temps, files = [], {"power__runtime_suspended_time": "5"}
+        self.pci("03:00.0", "10de", "13f1", **files)
+        cards = self.cards()
+        for self.now, temp in ((1000, 42000), (1020, 50000), (1030, 51000)):
+            self.pci("03:00.0", "10de", "13f1", hwmon__hwmon4__temp1_input=temp, **files)
+            temps.append(cards.read()[0][0]["temp"])
+        self.assertEqual(temps, [42.0, 42.0, 51.0])
 
     def test_an_orin_while_its_gpu_sleeps(self):
         self.machine.put("proc/device-tree/model", "NVIDIA Jetson AGX Orin Developer Kit\0")

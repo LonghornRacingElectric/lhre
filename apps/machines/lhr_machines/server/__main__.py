@@ -106,7 +106,7 @@ def serve(path, without_sign_in, stop):
     known = {name: name in view.yields for name in (*view.config, *tokens) if name != ingest.BOT}
     servers = [listen.site(web, who, view, overview, listen.read_site(), origins),
                listen.machines(door, tokens, known, store, overview, time.time)]
-    every(outside.TAILNET_EVERY, tailnet.update, stop)
+    every(outside.TAILNET_EVERY, lambda: tailnet.update() and view.look(), stop)
     every(outside.CI_EVERY, ci.update, stop)
     every(3600, lambda: tidy(store), stop)
     for server in servers:
@@ -117,6 +117,7 @@ def serve(path, without_sign_in, stop):
     for server in servers:
         server.shutdown()
         server.server_close()
+    view.close()
     store.close()
 
 

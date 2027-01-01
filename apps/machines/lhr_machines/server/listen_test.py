@@ -59,7 +59,7 @@ class Site(unittest.TestCase):
         self.assertEqual(json.loads(body), {"email": "ada@example.org", "person": "Ada Park", "names": ["Ada Park"]})
 
     def test_pages_and_files(self):
-        for path in ("/", "/jobs", "/how", "/jobs?state=failed", "/m/hil", "/j/hil-430", "/index.html"):
+        for path in ("/", "/jobs", "/how", "/use", "/jobs?state=failed", "/m/hil", "/j/hil-430", "/index.html"):
             with self.subTest(path):
                 status, headers, body = self.ask(path)
                 self.assertEqual((status, headers["Content-Type"], body), (200, "text/html; charset=utf-8", b"<p>Machines</p>"))

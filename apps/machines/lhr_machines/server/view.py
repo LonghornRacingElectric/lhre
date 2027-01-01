@@ -4,6 +4,8 @@ import itertools
 
 from ..contract import ACTIVE, ENDED, OWNERS, Invalid
 from . import attention, marks
+from .store import HANDS, Reader, busy_from, dump
+from .use import Use
 
 MINUTE, DAY = 60, 86400
 NO_CAPS = {"max_threads": None, "max_memory": None, "allow_exclusive": True, "low_priority": False, "ask": None}
@@ -14,7 +16,12 @@ STEPS = (20, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 10800, 21600, 43200,
 SOURCES = {600: 365 * DAY, 60: 30 * DAY, 10: 2 * DAY}
 JOBS_IN_LOAD = 20
 # A rule needs the minutes of the last ten, and a computer that people sit at those of the last thirty.
-IN_USE = 30 * MINUTE
+IN_USE = HANDS
+WEEK, WEEK_EVERY = 7 * DAY, 600
+TIMELINE = 31 * DAY
+
+
+NO_WEEK = {"online": None, "in_use": None, "load": None, "tracked_since": None}
 
 
 class NotFound(Exception):
@@ -33,7 +40,7 @@ def measured(sample, filed):
     waits = (cpu["pressure"] >= 20 if cpu["pressure"] is not None else (cpu["load1"] or 0) > cpu["threads"])
     if waits or memory["used"] > 0.9 * memory["total"]:
         return "full"
-    return "busy" if filed or cpu["busy"] >= 0.05 * cpu["threads"] else "idle"
+    return "busy" if filed or cpu["busy"] >= busy_from(cpu["threads"]) else "idle"
 
 
 def _free(text, low=None, high=None):
@@ -87,6 +94,9 @@ def free(machine, jobs, blocked, now):
 class View:
     def __init__(self, store, config, tailnet, ci, clock):
         self.store, self.tailnet, self.ci, self.clock = store, tailnet, ci, clock
+        # The charts and the lists read over a connection of their own, so that they never hold up `now`.
+        self.charts = Reader(store.path)
+        self.uses, self.week, self.week_at = Use(), {}, None
         self.people = {email.lower(): name for email, name in config.get("people", {}).items()}
         self.config = {machine["name"]: machine for machine in config.get("machine", [])}
         # Only the config says this. What a machine says about itself gives nobody any rights.
@@ -94,15 +104,33 @@ class View:
         # After a pause of the server, give the machines time to send before one counts as silent.
         self.started_at = clock()
 
+    def close(self):
+        self.charts.close()
+
+    def _collector(self, sample, now):
+        """`ok`, `silent` or `none`, from the last sample."""
+        if not sample or now - sample["at"] >= GONE:
+            return "none"
+        quiet = now - max(sample["at"], self.started_at)
+        return "silent" if quiet > max(attention.SILENT, 3 * _interval(sample)) else "ok"
+
+    def look(self):
+        """Keep who is online now. Call it after Tailscale answered."""
+        now, sent, states = self.clock(), self.store.machines(), {}
+        for name in dict.fromkeys([*self.config, *sent]):
+            online, _ = self.tailnet.state(self.config.get(name, {}).get("tailscale", name))
+            if online is None:  # Tailscale does not know this name, so its samples are all that we have.
+                online = {"ok": True, "silent": False, "none": None}[self._collector((sent.get(name) or {}).get("sample"), now)]
+            if online is not None:
+                states[name] = online
+        self.store.look(states, now)
+
     def _machine(self, name, sent, now):
         """A machine without `free` and `spark`, which need its jobs and its load."""
         config, about, sample = self.config.get(name, {}), sent.get("about") or {}, sent.get("sample")
         facts = {**config, **{k: v for k, v in about.items() if v is not None}}
-        collector = "none"
-        if sample and now - sample["at"] < GONE:
-            quiet = now - max(sample["at"], self.started_at)
-            collector = "silent" if quiet > max(attention.SILENT, 3 * _interval(sample)) else "ok"
-        else:
+        collector = self._collector(sample, now)
+        if collector == "none":
             sample = None
         online, seen_at = self.tailnet.state(config.get("tailscale", name))
         if sample:
@@ -141,6 +169,9 @@ class View:
         keys = {item["key"]: item["at"] for item in items}
         if keys != shown:
             self.store.keep_attention(keys)
+        if self.week_at is None or not 0 <= now - self.week_at < WEEK_EVERY:
+            self.week_at, found = now, self.uses.of(self.store, machines, now - WEEK, now, now, parts=False)
+            self.week = {use["name"]: {key: use[key] for key in ("online", "in_use", "load", "tracked_since")} for use in found["machines"]}
         for machine, more in zip(machines, known, strict=True):
             name, sample = machine["name"], machine["sample"]
             own = [job for job, _ in recent if job["machine"] == name]
@@ -151,6 +182,7 @@ class View:
             machine["free"] = free(machine, own, blocked, now)
             machine["spark"] = self._spark(name, now) if sample else None
             machine["more"] = left.get(name, 0)
+            machine["week"] = self.week.get(name, NO_WEEK)
         return {"schema": 1, "at": now, "machines": machines, "jobs": _in_order([job for job, _ in recent]),
                 "attention": items, "ci": self.ci.state()}
 
@@ -159,9 +191,9 @@ class View:
         machine = next((m for m in overview["machines"] if m["name"] == name), None)
         if machine is None:
             raise NotFound(f"no machine has the name {name}")
-        sent = self.store.machines().get(name, {})
-        return {**machine, "work": sent.get("work") if at is None else self.store.work(name, at),
-                "events": self.store.events(name, 50), "marks": self.store.marks(name, 50),
+        sent = self.charts.machines().get(name, {})
+        return {**machine, "work": sent.get("work") if at is None else self.charts.work(name, at),
+                "events": self.charts.events(name, 50), "marks": self.charts.marks(name, 50),
                 "folders": sent.get("folders") or [],
                 "jobs": [job for job in overview["jobs"] if job["machine"] == name]}
 
@@ -169,7 +201,7 @@ class View:
         now = self.clock()
         end = min(now if end is None else end, now)
         start = end - DAY if start is None else start
-        sent = self.store.machines().get(name)
+        sent = self.charts.machines().get(name)
         if not sent and name not in self.config and job is None:
             raise NotFound(f"no machine has the name {name}")
         if not start < end or not 1 <= points <= 2000:
@@ -178,7 +210,7 @@ class View:
         source, step = pick_step(start, end, points, interval, now)
         first = int(start) // step * step
         times = range(first, int(-(-end // step)) * step, step)
-        rows, jobs = self.store.load(name, source, step, first, times.stop)
+        rows, jobs = self.charts.load(name, source, step, first, times.stop)
         totals, found = {}, {}
         for number, at, total, most in jobs:
             # The mean over all samples of the step, also over those before the job started.
@@ -203,6 +235,42 @@ class View:
             "gpu": column(8, 0), "temp": column(9, 0),
         }
 
+    def timeline(self, overview, start=None, end=None, points=300):
+        """What the time axis of the first page shows, as a JSON text. `overview` is the last answer of `now`."""
+        now = self.clock()
+        end = min(now if end is None else end, now)
+        start = end - DAY if start is None else start
+        if not 0 < end - start <= TIMELINE or not 1 <= points <= 400:
+            raise Invalid("`from` must be before `to` and before now, the range at most 31 days, and `points` from 1 to 400")
+        source, step = pick_step(start, end, points, 10, now)
+        times = range(int(start) // step * step, int(-(-end // step)) * step, step)
+        machines = []
+        for machine in overview["machines"]:
+            name, sample = machine["name"], machine["sample"]
+            rows = self.charts.owners(name, source, step, times.start, times.stop)
+            values = _without_holes([rows.get(at) for at in times], 2 * _interval(sample) // step if sample else 0)
+            machines.append({
+                "name": name, "threads": machine["threads"],
+                "by_owner": {owner: [row and round(row[n], 2) for row in values] for n, owner in enumerate(OWNERS)},
+                "marks": marks.between(self.charts.marks_between(name, start, end), start, now, self.charts.ended_at),
+            })
+        jobs, more = self.charts.jobs_between(start, end, now)
+        answer = dump({"from": start, "to": end, "step": step, "t": list(times), "machines": machines, "more": more})
+        # The jobs are JSON already. To read and write hundreds of them again would take most of the time.
+        return f'{answer[:-1]},"jobs":[{",".join(jobs)}]}}'
+
+    def use(self, overview, start=None, end=None):
+        """How much of the time the machines are online and in use. `overview` is the last answer of `now`."""
+        now = self.clock()
+        end = min(now if end is None else end, now)
+        start = end - WEEK if start is None else start
+        if not 0 < end - start <= 366 * DAY:
+            raise Invalid("`from` must be before `to` and before now, and the range at most 366 days")
+        answer = self.uses.of(self.charts, overview["machines"], start, end, now, hourly=end - start <= WEEK)
+        for use, machine in zip(answer["machines"], overview["machines"], strict=True):
+            use["up_since"] = None if machine["online"] is False else self.charts.up_since(use["name"])
+        return {"from": start, "to": end, **answer}
+
     def jobs(self, state=None, person=None, machine=None, q=None, start=None, end=None, before=None, limit=50):
         states = state.split(",") if state else []
         unknown = set(states) - set(ACTIVE + ENDED)
@@ -214,11 +282,11 @@ class View:
                 before = (float(filed_at), number)
             except ValueError as error:
                 raise Invalid("`before` takes the value from the last answer") from error
-        jobs, more = self.store.jobs(states, person, machine, (q or "").split(), start, end, before, limit)
+        jobs, more = self.charts.jobs(states, person, machine, (q or "").split(), start, end, before, limit)
         return {"jobs": jobs, "before": f"{jobs[-1]['filed_at']}~{jobs[-1]['id']}" if more else None}
 
     def job(self, number):
-        job = self.store.job(number)
+        job = self.charts.job(number)
         if job is None:
             raise NotFound(f"no job has the number {number}")
         now, load = self.clock(), None
@@ -253,6 +321,18 @@ class View:
             raise Invalid("only a person can claim a computer")
         names = self._names(email)
         return self.store.change_mark(name, lambda newest: change(newest, name, names, self.clock(), self.store.ended_at))
+
+
+def _without_holes(values, reach):
+    """Give a step without a sample the value of the next one, if that is at most `reach` steps away.
+
+    The Orin sends each 60 s. In shorter steps, each of its samples also says what was before it.
+    """
+    found, following, distance = [], None, 0
+    for value in reversed(values):
+        following, distance = (value, 0) if value is not None else (following, distance + 1)
+        found.append(following if distance <= reach else None)
+    return found[::-1]
 
 
 def _in_order(jobs):

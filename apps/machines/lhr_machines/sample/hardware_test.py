@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from lhr_machines.sample import about
-from lhr_machines.sample.for_tests import FakeMachine
+from lhr_machines.sample.for_tests import BOOT, FakeMachine
 from lhr_machines.sample.graphics_test import Library
 
 INTEL = "processor\t: 0\nmodel name\t: Intel(R) Xeon(R) CPU E5-2650 v4 @ 2.20GHz\nphysical id\t: {}\n"
@@ -95,7 +95,7 @@ class Hardware(unittest.TestCase):
         with mock.patch.object(ctypes, "CDLL", return_value=Library()):
             self.assertEqual(self.about(config, INTEL.format(0) + INTEL.format(1)), {
                 "role": "Simulation and CI", "os": "Ubuntu 26.04", "cpu": "2x Xeon E5-2650 v4", "threads": 48,
-                "memory": 65_536_000, "gpu": "Quadro M4000", "takes_jobs": True, "yields": False,
+                "memory": 65_536_000, "gpu": "Quadro M4000", "booted_at": BOOT, "takes_jobs": True, "yields": False,
                 "caps": {"allow_exclusive": True}, "version": "f7045df2"})
 
     def test_about_an_orin(self):

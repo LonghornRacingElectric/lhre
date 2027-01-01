@@ -264,7 +264,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class Site(Handler):
     """The pages and the API. `self.server` has `who`, `view`, `overview`, `files` and `origins`."""
 
-    PAGES = re.compile(r"/|/(?:jobs|how)/?|/[mj]/[\w.-]+/?")
+    PAGES = re.compile(r"/|/(?:jobs|how|use)/?|/[mj]/[\w.-]+/?")
 
     def sign_in(self):
         """Who asks, or Refused. A sign-in with GitHub would replace `who`."""
@@ -346,6 +346,10 @@ class Site(Handler):
                 return to_json(view.machine(name, self.server.overview.get()[0], number("at")))
             case ["machines", name, "load"]:
                 return to_json(view.load(name, number("from"), number("to"), number("points", 300, int)))
+            case ["timeline"]:
+                return Answer(view.timeline(self.server.overview.get()[0], number("from"), number("to"), number("points", 300, int)).encode())
+            case ["use"]:
+                return to_json(view.use(self.server.overview.get()[0], number("from"), number("to")))
             case ["jobs"]:
                 return to_json(view.jobs(query.get("state"), query.get("person"), query.get("machine"), query.get("q"),
                                          number("from"), number("to"), query.get("before"), number("limit", 50, int)))

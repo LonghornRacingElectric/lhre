@@ -504,6 +504,15 @@ class Connections(unittest.TestCase):
             time.sleep(0.01)
         self.fail(f"{len((server or self.door).open)} and not {number}")
 
+    def wait_for_rest(self):
+        """The answer comes before the server puts the connection at the end of its list."""
+        for _ in range(500):
+            with self.door.open_lock:
+                if not any(visit.busy for visit in self.door.open.values()):
+                    return
+            time.sleep(0.01)
+        self.fail("a connection is still busy")
+
     def ask(self, connection, token="hil"):
         """A batch on an open connection. Returns the first line of the answer."""
         body = json.dumps({"machine": token, "records": []})
@@ -547,6 +556,7 @@ class Connections(unittest.TestCase):
         held = [self.open() for _ in range(6)]
         for connection in held:
             self.assertEqual(self.ask(connection), 200)
+            self.wait_for_rest()
         other = self.open()
         self.assertEqual(self.ask(other, "jet-sone"), 200)
         self.assertEqual([connection.recv(1) for connection in held[:2]], [b"", b""])

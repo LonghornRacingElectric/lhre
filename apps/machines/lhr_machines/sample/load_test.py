@@ -193,6 +193,24 @@ class Load(unittest.TestCase):
         by_owner = self.machine.sampler().sample(active)["memory"]["by_owner"]
         self.assertEqual((by_owner["filed"], by_owner["unfiled"]), (21 * M, M // 2))
 
+    def test_a_file_in_memory_of_somebody_else_is_not_of_the_job(self):
+        # 31 M in /dev/shm that no process has open.
+        active = self.adopted()
+        self.machine.memory("user.slice", 51 * M, shared=32 * M)
+        self.machine.put("proc/meminfo", "MemTotal:  200000 kB\nMemAvailable:  100000 kB\n")
+        by_owner = self.machine.sampler().sample(active)["memory"]["by_owner"]
+        self.assertEqual((by_owner["filed"], by_owner["unfiled"]), (21 * M, 63 * M // 2))
+
+    def test_two_adopted_jobs_do_not_take_the_same_memory(self):
+        active = {}
+        for number in (430, 431):
+            self.machine.group(f"lhr.slice/lhr-j{number}.slice", pids=[number])
+            self.machine.process(number, ["python"], own=12 * M)
+            active[f"lhr-j{number}.slice"] = {**JOB, "id": f"hil-{number}", "notes": ["adopted"]}
+        self.machine.memory("user.slice", 15 * M)
+        by_owner = self.machine.sampler().sample(active)["memory"]["by_owner"]
+        self.assertEqual((by_owner["filed"], by_owner["unfiled"]), (15 * M, 0))
+
     def test_a_job_that_did_not_come_from_a_login_keeps_its_own_count(self):
         self.adopted()
         by_owner = self.machine.sampler().sample(ACTIVE)["memory"]["by_owner"]  # without the note

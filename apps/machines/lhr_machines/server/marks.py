@@ -11,21 +11,39 @@ class Taken(Exception):
         self.person = person
 
 
-def current(marks, machine, now, ended_at):
-    """The mark that holds, from the newest ones. `ended_at` says when a job ended, or None.
+def over_at(mark, ended_at):
+    """When a mark ends by itself, or None. `ended_at` says when a job ended, or None.
 
-    A declared end is exact, so that mark ends by itself. But a job goes on past its end. So the mark
-    of a job ends with the job, and not before. A job that nobody here knows can still run.
+    A declared end is exact. But a job goes on past its end. So the mark of a job ends with the job,
+    and not before. A job that nobody here knows can still run.
     """
+    if mark["state"] == "open":
+        return None
+    if mark["job"]:
+        return ended_at(mark["job"])
+    return mark["until_at"] if mark["until_kind"] == "declared" else None
+
+
+def current(marks, machine, now, ended_at):
+    """The mark that holds, from the newest ones."""
     mark = marks[0] if marks else {"state": "open"}
-    if mark["state"] != "open":
-        if mark["job"]:
-            over = ended_at(mark["job"])
-        else:
-            over = mark["until_at"] if mark["until_kind"] == "declared" else None
-        if over is not None and over <= now:
-            mark = {"state": "open", "from_at": over}
+    over = over_at(mark, ended_at)
+    if over is not None and over <= now:
+        mark = {"state": "open", "from_at": over}
     return {**dict.fromkeys(KEYS), **{key: mark[key] for key in KEYS if key in mark}, "machine": machine}
+
+
+def between(marks, start, now, ended_at):
+    """What people declared since `start`, without the time in which a machine was open.
+
+    `marks` has (mark, the time of the next one or None). `ended_at` of a mark is null while it holds.
+    """
+    found = []
+    for mark, next_at in marks:
+        over = min((at for at in (over_at(mark, ended_at), next_at) if at is not None and at <= now), default=None)
+        if mark["state"] != "open" and (over is None or over > max(start, mark["from_at"])):
+            found.append({**{key: mark[key] for key in KEYS}, "ended_at": over})
+    return found
 
 
 def _new(marks, machine, now, **fields):

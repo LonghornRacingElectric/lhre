@@ -334,8 +334,9 @@ The kind stands beside the record, because a job and an event have a `kind` of
 their own. `push` takes it from the name of the file. The file holds only the
 record.
 `about` says what the machine is: `role`, `os`, `cpu` (the name), `threads`,
-`memory`, `gpu` (the name or null), `takes_jobs`, `yields`, `caps` and
-`version` (the commit of the installed tool). `agentd` writes it to
+`memory`, `gpu` (the name or null), `takes_jobs`, `yields`, `caps`,
+`booted_at` (when the machine started) and `version` (the commit of the installed
+tool). `agentd` writes it to
 `/var/lib/lhr/about.json` at its start, and `push` sends it with each batch.
 Answer: `{"ok": true, "refused": [], "status": <as GET /api/v1/now>, "requests": []}`.
 One bad record does not stop the batch. `refused` says which one and why, and

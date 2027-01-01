@@ -188,6 +188,7 @@ class Attention(Now):
         self.send("sample", sample(NOW, disks=[{"mount": "/", "total": 100, "used": 95, "device": "x"}]))
         self.assertEqual([i["at"] for i in self.items().values()], [NOW])
         other = type(self.running.view)(self.running.store, {}, self.running.tailnet, self.running.ci, lambda: NOW + 50)
+        self.addCleanup(other.close)
         self.assertEqual([i["at"] for i in other.now()["attention"]], [NOW])
 
 

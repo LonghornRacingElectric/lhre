@@ -8,7 +8,7 @@ from lhr_machines.sample.files import read, table
 
 
 def about(config, proc="/proc", sys="/sys", root="/"):
-    """`role`, `os`, `cpu`, `threads`, `memory`, `gpu`, `takes_jobs`, `yields`, `caps`, `version`."""
+    """`role`, `os`, `cpu`, `threads`, `memory`, `gpu`, `booted_at`, `takes_jobs`, `yields`, `caps`, `version`."""
     root = root.rstrip("/")
     return {
         "role": config.get("role"),
@@ -17,6 +17,7 @@ def about(config, proc="/proc", sys="/sys", root="/"):
         "threads": _value(lambda: threads(read(f"{proc}/stat"))),
         "memory": _value(lambda: table(read(f"{proc}/meminfo"))["MemTotal"] * 1024),
         "gpu": _value(lambda: _gpu(proc, sys, root)),
+        "booted_at": _value(lambda: int(re.search(r"^btime (\d+)", read(f"{proc}/stat"), re.M)[1])),
         "takes_jobs": config.get("takes_jobs", False),
         "yields": config.get("yields", False),
         "caps": config.get("caps", {}),

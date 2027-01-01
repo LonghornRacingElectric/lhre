@@ -37,6 +37,7 @@ class Tailnet:
         self.peers, self.at = {}, None
 
     def update(self):
+        """Ask Tailscale. True if it answered."""
         try:
             status, now = json.loads(self.ask()), self.clock()
             peers = {}
@@ -47,8 +48,10 @@ class Tailnet:
                 # While a computer is online, LastSeen is empty or old.
                 peers[name] = (peer["Online"], now if peer["Online"] else _time(peer.get("LastSeen")))
             self.peers, self.at = peers, now
+            return True
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
             _failed("cannot read the Tailscale status", error)
+            return False
 
     def state(self, name):
         """(online, last seen) of a computer, each None if unknown."""
