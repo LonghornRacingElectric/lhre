@@ -194,6 +194,7 @@ broker, Kafka, the database and Grafana. If the sign-in fails in step 6 or 7,
    git rev-parse HEAD  # Write this commit down.
    viewer=apps/telemetry/analysis/database/viewer_tool
    cp "$viewer/prisma/dev.db" ~/viewer-dev.db
+   git update-index --no-skip-worktree "$viewer/prisma/dev.db"
    git checkout -- "$viewer/prisma/dev.db"
    git pull
    ```
