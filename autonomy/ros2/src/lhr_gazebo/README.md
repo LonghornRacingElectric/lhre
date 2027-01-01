@@ -973,7 +973,8 @@ no such circuit.
 With `mission:=teleop`, a person drives the simulated car
 ([#438](https://github.com/LonghornRacingElectric/lhre/issues/438)). The launch adds
 [`teleop_bridge`](../lhr_teleop/README.md), which limits the commands on
-`/lhr/teleop/command`. The planner runs, but it is quiet, as on the car.
+`/lhr/teleop/command`, and [the page of the operator](../lhr_teleop_page/README.md). The planner
+runs, but it is quiet, as on the car.
 
 ```bash
 ./scripts/run_gazebo_demo.sh mission:=teleop safety:=true estimator:=ekf perception:=lidar
@@ -986,16 +987,19 @@ With `mission:=teleop`, a person drives the simulated car
 | `teleop_max_steer_rate` | `0.5` rad/s |
 | `teleop_command_timeout_s` | `0.25` s |
 | `teleop_max_extra_delay_s` | `0.25` s |
+| `teleop_page` | `true`. With `false`, another program must send `/lhr/teleop/command` |
+| `teleop_page_port` | `8790` |
 
-- **Nothing in the repo sends the commands yet.** The page of the operator is
-  [#437](https://github.com/LonghornRacingElectric/lhre/issues/437). A program must send the
-  speed 0 before the car moves
-  ([why](../lhr_teleop/README.md#when-the-car-moves)).
+- Open `http://localhost:8790` in Chrome
+  ([the steps](../lhr_teleop_page/README.md#use)). It needs a wheel with pedals or a game
+  controller.
+- **The page turns the ZED camera on**, as `enable_stereo_camera:=true` does. Without a picture,
+  it gives nobody control.
 - `track_style:=acceleration` and `track_style:=skidpad` always run their own mission, so
   teleop needs another course.
 - The run has no finish. It ends with an emergency or with Ctrl-C.
-- **The times are sim times.** Stamp the commands with `/clock`. When Gazebo runs slower than
-  real time, 0.25 s of sim time is more than 0.25 s for the operator.
+- **The times of `teleop_bridge` are sim times.** When Gazebo runs slower than real time, 0.25 s
+  of sim time is more than 0.25 s for the operator. The page counts in real time.
 
 ## Visual check
 

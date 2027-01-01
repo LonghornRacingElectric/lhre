@@ -315,6 +315,13 @@ elif [ "$mode" = changed ] || [ "$mode" = all ]; then
     run "HIL dashboard tests" node --test apps/job_runner/*.test.mjs
   fi
 
+  if on teleop; then
+    if need "teleop page tests" node "Install Node.js"; then
+      run "teleop page tests" node --test autonomy/ros2/src/lhr_teleop_page/test/*.test.mjs
+    fi
+    leave_to_ci "teleop page in Chrome" "Teleop page" "see autonomy/ros2/src/lhr_teleop_page/README.md#tests"
+  fi
+
   if on logsync && need "logsync" uv "Install uv: https://docs.astral.sh/uv/"; then
     run "logsync" uv run --directory apps/telemetry/stack/logsync --no-project --python 3.11 --with-requirements requirements.txt python -m unittest logsync_test
   fi

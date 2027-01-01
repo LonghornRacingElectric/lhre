@@ -15,10 +15,10 @@ stack starts this node only with `teleop:=true`.
 
 ## What exists
 
-This is the half on the car. The page of the operator
-([#437](https://github.com/LonghornRacingElectric/lhre/issues/437)) and the video
-([#441](https://github.com/LonghornRacingElectric/lhre/issues/441)) do not exist yet.
-Nobody has driven a car with this node. The default cap is a first value. The real one
+This node holds the limits. [`teleop_page`](../lhr_teleop_page/README.md) is the web page of
+the operator, and it sends the commands. The video from the hardware encoder of the car
+([#441](https://github.com/LonghornRacingElectric/lhre/issues/441)) does not exist yet.
+Nobody has driven the real car with this node. The default cap is a first value. The real one
 comes from drives in Gazebo with a delay on the commands
 ([#440](https://github.com/LonghornRacingElectric/lhre/issues/440)).
 
@@ -67,9 +67,8 @@ changes while it runs.
 
 **What the node cannot see.** The clocks of the car and the operator are not the same. So the
 node sees when the delay grows in a run, but not a delay that is large from the start. The
-page must measure the round trip and show it
-([#437](https://github.com/LonghornRacingElectric/lhre/issues/437)). The smallest delay starts
-again in `OFF`, because the two clocks drift apart.
+page measures the round trip and shows it. The smallest delay starts again in `OFF`, because
+the two clocks drift apart.
 
 ## States
 
@@ -91,8 +90,9 @@ source scripts/car_env.sh
 ros2 launch lhr_jetson car.launch.py teleop:=true
 ```
 
-Then [select the mission](../lhr_mission_manager/README.md#teleop) `teleop`. The go, the
-heartbeats and the reset are the same as in the other missions.
+This also starts the page. [Its README](../lhr_teleop_page/README.md#use) has the steps for the
+operator. Then [select the mission](../lhr_mission_manager/README.md#teleop) `teleop`. The go,
+the heartbeats and the reset are the same as in the other missions.
 
 In Gazebo, start the demo with `mission:=teleop`
 ([how](../lhr_gazebo/README.md#teleop)).

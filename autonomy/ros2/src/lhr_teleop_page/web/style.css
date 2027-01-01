@@ -1,0 +1,95 @@
+/* The colors are the ones of the phone e-stop app, with the same meaning: grey has no link,
+   blue stands, orange waits, green drives, red stops. */
+@font-face {font-family: Montserrat; font-weight: 600; src: url(fonts/Montserrat-SemiBold.woff2);}
+@font-face {font-family: Montserrat; font-weight: 700; src: url(fonts/Montserrat-Bold.woff2);}
+@font-face {font-family: Urbanist; font-weight: 600; src: url(fonts/Urbanist-SemiBold.woff2);}
+
+:root {--ink: #10212b; --blue: #005f86; --deep: #00324a; --orange: #ff9404; --back: #0a171f;}
+* {box-sizing: border-box; margin: 0;}
+[hidden] {display: none !important;}
+body {background: var(--back); color: white; font: 600 18px/1.35 Urbanist, sans-serif;}
+main {display: grid; grid-template-rows: minmax(0, 1fr) auto auto; height: 100vh;}
+h1, h2, output, button, dd {font-family: Montserrat, sans-serif;}
+
+.view {position: relative; min-height: 0;}
+video {width: 100%; height: 100%; object-fit: contain; display: block;}
+/* A frozen picture must not look like the road of this moment. */
+video.old {filter: grayscale(1) brightness(0.4);}
+/* The reason of a stop, where the operator looks. */
+#alarm {position: absolute; top: 24px; left: 50%; translate: -50% 0; padding: 12px 24px; border-radius: 8px; background: #8e0a20; font: 700 34px/1.15 Montserrat, sans-serif; letter-spacing: -0.03em; white-space: nowrap;}
+/* What the two marks in the steering bar are. It goes away when the car drives. */
+#key {position: absolute; bottom: 12px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 8px; padding: 5px 14px; border-radius: 6px; background: rgb(10 23 31 / 0.88); font-size: 16px; white-space: nowrap;}
+#key b {width: 6px; height: 16px; background: white;}
+#key i {width: 24px; height: 16px; margin-left: 14px; background: #7fc4e0;}
+/* It covers the black frame that Chrome shows before the first picture. */
+#empty {position: absolute; inset: 0; background: var(--back); display: grid; place-content: center; justify-items: center; gap: 28px; color: #9cadb7;}
+
+/* The steering, straight below the picture: the bar is the car, the line is the wheel. */
+.steer {position: relative; display: flex; justify-content: space-between; align-items: center; height: 24px; padding: 0 12px; background: #1b2c36; color: #9cadb7; font-size: 15px; overflow: hidden;}
+#turned {position: absolute; inset: 0 auto; background: #7fc4e0;}
+.middle {position: absolute; inset: 0 auto; left: calc(50% - 1px); width: 2px; background: #6e818d;}
+#wheel {position: absolute; inset: 0 auto; width: 6px; margin-left: -3px; background: white;}
+
+#dash {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 40px;
+  min-height: 176px; padding: 20px 36px; background: #4c5963; transition: background 0.15s;
+}
+#dash[data-tone=ready] {background: var(--blue);}
+#dash[data-tone=wait] {background: var(--orange); color: var(--ink);}
+#dash[data-tone=drive] {background: #006247;}
+#dash[data-tone=stop] {background: #8e0a20;}
+
+h1 {font-size: 40px; line-height: 1.08; font-weight: 700; letter-spacing: -0.03em; text-wrap: balance;}
+#hint {margin-top: 8px; font-size: 21px; min-height: 1.35em;}
+.speed {display: flex; align-items: center; gap: 14px;}
+output {font-size: 104px; font-weight: 700; line-height: 1; letter-spacing: -0.05em; min-width: 2.1ch; text-align: right; font-variant-numeric: tabular-nums;}
+.speed p {font-size: 21px; line-height: 1.3;}
+
+.side {display: flex; justify-content: flex-end; align-items: center; gap: 32px;}
+.pedals {display: flex; gap: 6px; text-align: center; font-size: 15px;}
+.pedals div {width: 66px;}
+.pedals em {font-style: normal;}
+.pedals b {display: flex; align-items: flex-end; width: 26px; height: 88px; margin: 0 auto 4px; border-radius: 4px; background: rgb(0 0 0 / 0.24); overflow: hidden;}
+.pedals i {width: 100%; background: currentColor;}
+dl {display: grid; gap: 12px; min-width: 92px;}
+dt {font-size: 15px;}
+dd {margin: 0; font-size: 23px; font-weight: 600; font-variant-numeric: tabular-nums;}
+dd.bad {background: white; color: var(--ink); border-radius: 4px; padding: 0 7px; margin: 0 -7px; justify-self: start;}
+
+.buttons {display: grid; gap: 8px; width: 216px;}
+.buttons [hidden] {display: block !important; visibility: hidden;}
+button {border: 0; border-radius: 8px; padding: 17px 16px; background: white; color: var(--ink); font-size: 19px; font-weight: 600; cursor: pointer;}
+button.quiet {background: rgb(0 0 0 / 0.22); color: inherit; box-shadow: inset 0 0 0 2px;}
+button.link {background: none; color: inherit; font: inherit; font-size: 16px; padding: 4px; text-decoration: underline; text-underline-offset: 3px;}
+:focus-visible {outline: 3px solid var(--orange); outline-offset: 3px;}
+#dash[data-tone=wait] :focus-visible {outline-color: var(--ink);}
+
+#setup {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: min(560px, calc(100% - 32px));
+  padding: 32px 36px 36px; border-radius: 12px; background: white; color: var(--ink);
+}
+#step {color: #3b4c57; font-size: 17px;}
+h2 {font-size: 32px; line-height: 1.12; letter-spacing: -0.03em; margin: 4px 0 10px;}
+#how {font-size: 20px;}
+.travel {height: 10px; margin-top: 18px; border-radius: 5px; background: #e2e8ec; overflow: hidden;}
+.travel i {display: block; height: 100%; background: var(--blue);}
+#error {min-height: 1.35em; margin: 10px 0; color: #a30a23;}
+.choices {display: flex; gap: 12px;}
+#setup button {background: var(--blue); color: white; min-width: 140px;}
+#setup button.quiet {background: #e9edf1; color: var(--ink); box-shadow: none;}
+
+@media (max-width: 1240px) {
+  #dash {grid-template-columns: minmax(0, 1fr) auto auto; gap: 24px; min-height: 148px; padding: 14px 20px;}
+  .side {gap: 18px;}
+  .buttons {width: 184px;}
+  button {font-size: 17px; padding: 14px 10px;}
+  h1 {font-size: 28px;}
+  #hint, .speed p {font-size: 18px;}
+  output {font-size: 64px;}
+  .pedals b {height: 72px;}
+}
+@media (max-width: 960px) {
+  #dash {grid-template-columns: minmax(0, 1fr) auto;}
+  .side {grid-column: 1 / -1; justify-content: space-between;}
+}
+@media (prefers-reduced-motion: reduce) {#dash {transition: none;}}
