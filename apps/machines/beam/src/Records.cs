@@ -42,13 +42,27 @@ namespace Lhr.Beam
                 { "memory", new Map { { "total", load.MemoryTotal }, { "used", used }, { "by_owner", Owners(memoryLinux, memoryPeople, used, oursIsOn) } } },
                 { "gpu", load.Cards.Select(c => new Map
                     {
-                        { "name", c.Name }, { "util", Math.Round(c.Util) }, { "mem_used", c.Used }, { "mem_total", c.Total }, { "temp", null }
+                        { "name", c.Name }, { "util", c.Util == null ? (object)null : Math.Round(c.Util.Value) }, { "mem_used", c.Used }, { "mem_total", c.Total }, { "temp", c.Temp }
                     }).ToArray() },
                 { "disks", load.Disks.Select(d => new Map { { "mount", d.Mount }, { "total", d.Total }, { "used", d.Used }, { "device", d.Mount } }).ToArray() },
-                { "temps", new Map { { "cpu", null }, { "gpu", null } } },
+                { "temps", new Map { { "cpu", null }, { "gpu", load.Cards.Max(c => c.Temp) } } },
+                { "missing", Missing(load.Cards) },
                 { "power", null },
                 { "idle_for", idleFor == null ? (object)null : Math.Round(Math.Max(0, idleFor.Value), 1) }
             };
+        }
+
+        /// <summary>Why a value is null, in words for a person.</summary>
+        static Map Missing(List<GraphicsCard> cards)
+        {
+            // Windows has no call for it, and each program that shows it brings a driver of its own.
+            var missing = new Map { { "temps.cpu", "Windows does not give it" } };
+            foreach (string value in new[] { "util", "mem_used", "temp" })
+            {
+                GraphicsCard without = cards.FirstOrDefault(c => c.Missing.ContainsKey(value));
+                if (without != null) missing["gpu." + value] = (cards.Count > 1 ? without.Name + ": " : "") + without.Missing[value];
+            }
+            return missing;
         }
 
         static Map Owners(double linux, double people, double all, bool oursIsOn)

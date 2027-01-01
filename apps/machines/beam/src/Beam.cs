@@ -193,7 +193,9 @@ namespace Lhr.Beam
         {
             load = computer.ReadLoad();
             loadAt = now;
-            use.Add(load);
+            // The first reading after a start covers a moment only, and its load would be any number.
+            if (load.Seconds < Sample / 2) return;
+            use.Add(load, config.WatchOnly ? (double?)null : linux.Threads(now));
             // By name, because a browser tab or a sync program can hold the computer for no reason.
             if (use.Program != heldBy) log(use.Why == null ? "no program counts as use any more. The last one was " + heldBy : "counts as use: " + use.Why);
             heldBy = use.Program;
@@ -282,8 +284,8 @@ namespace Lhr.Beam
         {
             noteAt = now;
             Program self = load.Programs.FirstOrDefault(Load.IsOurs);
-            log(string.Format("{0}. {1}. Linux {2:0.0} threads, {3:0} GB. All {4:0.0} of {5} threads, {6:0} of {7:0} GB. {8}This program used {9:0.0} s of CPU and {10:0} MB",
-                Name(State.Mode), Numbers(now), load.Linux, load.MemoryLinux / 1e9, load.Busy, load.Threads, load.MemoryUsed / 1e9, load.MemoryTotal / 1e9,
+            log(string.Format("{0}. {1}. Linux {2:0.0} threads, {3:0.0} of them for our jobs, {4:0} GB. All {5:0.0} of {6} threads, {7:0} of {8:0} GB. {9}This program used {10:0.0} s of CPU and {11:0} MB",
+                Name(State.Mode), Numbers(now), load.Linux, linux.Threads(now), load.MemoryLinux / 1e9, load.Busy, load.Threads, load.MemoryUsed / 1e9, load.MemoryTotal / 1e9,
                 State.Mark.Claimed ? "Claimed by " + (State.Mark.Person ?? "somebody") + ". " : "", self == null ? 0 : self.Total, self == null ? 0 : self.Memory / 1e6));
         }
 
@@ -352,7 +354,7 @@ namespace Lhr.Beam
                 Person = State.Mark.Claimed ? State.Mark.Person : null,
                 KeptUntil = State.Mark.Claimed && State.Mark.Keeps ? State.Mark.UntilAt : null,
                 Jobs = linux.Jobs, Threads = load.Threads, Busy = load.Busy, MemoryTotal = load.MemoryTotal, MemoryUsed = load.MemoryUsed,
-                Gpu = load.Cards.Count == 0 ? (double?)null : load.Cards.Max(c => c.Util),
+                Gpu = load.Cards.Max(c => c.Util),
                 LastUsed = memory.LastAt == null ? null : Words.LastUsed(memory.LastPerson, memory.LastAt.Value, now, computer.Zone),
                 Board = config.Board, Recents = memory.Recents, People = memory.People
             };

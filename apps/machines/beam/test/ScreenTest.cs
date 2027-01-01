@@ -186,7 +186,12 @@ namespace Lhr.Beam.Test
             computer = new FakeComputer(T0);
             load = Fakes.Load(Fakes.Program("vmmem", 90, 0, 6e10), Fakes.Program("explorer.exe", 0.5));
             load.Busy = 96;
-            computer.Reading = () => load;
+            computer.Reading = () =>
+            {
+                // Linux works only for our jobs. Without them, it would be the work of another person.
+                load.Programs[0].Threads = line.Heard.Count > 0 && !line.Closed ? 90 : 0;
+                return load;
+            };
             line = new FakeLine { Jobs = jobs.ToList() };
             string kept = Fakes.Folder();
             var memory = new Memory(kept) { LastPerson = "Dee Ito", LastAt = Fakes.At(12, 30, 18, 10) };

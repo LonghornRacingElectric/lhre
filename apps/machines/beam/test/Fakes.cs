@@ -31,8 +31,8 @@ namespace Lhr.Beam.Test
         {
             return new Load
             {
-                Threads = 128, Busy = programs.Sum(p => p.Threads) + 0.5, MemoryTotal = 256.0 * (1 << 30), MemoryUsed = 71.0 * (1 << 30),
-                Programs = programs.ToList(), Cards = { new GraphicsCard { Name = "RTX A4000", Total = 16e9, Used = 2e9, Util = 12 } },
+                Seconds = 10, Threads = 128, Busy = programs.Sum(p => p.Threads) + 0.5, MemoryTotal = 256.0 * (1 << 30), MemoryUsed = 71.0 * (1 << 30),
+                Programs = programs.ToList(), Cards = { new GraphicsCard { Name = "RTX A4000", Total = 16e9, Used = 2e9, Util = 12, Temp = 38 } },
                 Disks = { new Disk { Mount = "C:", Total = 2e12, Used = 1e12 } }
             };
         }
@@ -92,6 +92,7 @@ namespace Lhr.Beam.Test
         public readonly List<string> Heard = new List<string>();
         public readonly Queue<string> Answers = new Queue<string>();
         public List<Job> Jobs = new List<Job>();
+        public double Threads = 96.2;
         public bool Silent, Closed, Killed;
         public bool Ended { get; set; }
 
@@ -100,10 +101,10 @@ namespace Lhr.Beam.Test
         public void Write(string line)
         {
             Heard.Add(line);
-            if (!Silent) Answers.Enqueue(Answer(Jobs));
+            if (!Silent) Answers.Enqueue(Answer(Jobs, Threads));
         }
 
-        public static string Answer(List<Job> jobs)
+        public static string Answer(List<Job> jobs, double threads = 96.2)
         {
             return Json.Write(new Dictionary<string, object>
             {
@@ -112,7 +113,7 @@ namespace Lhr.Beam.Test
                         { "id", j.Id }, { "title", j.Title }, { "person", j.Person }, { "state", "running" },
                         { "end", new Dictionary<string, object> { { "kind", j.EndKind }, { "low", null }, { "high", j.EndHigh }, { "basis", null } } }
                     }).ToArray() },
-                { "waiting", 0 }, { "threads", 96.2 }, { "memory", 7.1e10 }
+                { "waiting", 0 }, { "threads", threads }, { "memory", 7.1e10 }
             });
         }
 
@@ -143,6 +144,29 @@ namespace Lhr.Beam.Test
             }
             return 0;
         }
+    }
+
+    /// <summary>The driver of NVIDIA, with an error number for each call that the test wants to fail.</summary>
+    sealed class FakeDriver : INvidia
+    {
+        public readonly Dictionary<string, int> Errors = new Dictionary<string, int>();
+        public string[] Names = { "NVIDIA RTX A4000" };
+        public ulong Total = 8589934592, UsedMemory = 1048576000; // 8192 and 1000 MiB
+        public bool Closed;
+
+        int Error(string call)
+        {
+            int error;
+            return Errors.TryGetValue(call, out error) ? error : 0;
+        }
+
+        public int Count(out uint count) { count = (uint)Names.Length; return Error("count"); }
+        public int Name(uint card, out string name) { name = Names[card]; return Error("name"); }
+        public int Util(uint card, out uint percent) { percent = 40 + card; return Error("util"); }
+        public int Memory(uint card, out ulong total, out ulong used) { total = Total; used = UsedMemory; return Error("memory"); }
+        public int Temperature(uint card, out uint degrees) { degrees = 38 + card; return Error("temperature"); }
+        public string Words(int error) { return "error " + error; }
+        public void Dispose() { Closed = true; }
     }
 
     sealed class NoScreens : IScreens

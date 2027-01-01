@@ -28,6 +28,7 @@ works, and because Linux cannot see the mouse.
 | `src/Use.cs` | Which program counts as use |
 | `src/Beam.cs` | Connects the parts, one step at a time |
 | `src/Load.cs`, `src/Win32.cs` | Reads the load, the memory, the graphics card and the input |
+| `src/Nvidia.cs` | The values of an NVIDIA card, from the same library as `nvidia-smi` |
 | `src/Records.cs`, `src/Outbox.cs`, `src/Sender.cs` | The records, the files that wait, and the call to the server |
 | `src/Linux.cs` | Talks with `beam_link` |
 | `src/*.xaml` | The look of each screen |
@@ -54,6 +55,10 @@ out\beam-test.exe                                           # the rules, the rec
 out\beam-test.exe screens out\pictures                      # the real windows, and pictures of them
 python test\handoff_test.py                                 # with the real server. Python 3.12 or later
 ```
+
+`out\beam-test.exe cards` prints what the program reads from the graphics cards.
+Compare it with `nvidia-smi`. Without an NVIDIA driver, the values come from the
+counters of Windows, and the temperature is missing.
 
 `screens` opens the windows on a desktop that no monitor shows. It never takes
 your mouse or your keyboard. Look at the pictures after each change of a text or a
@@ -124,8 +129,14 @@ other people. It counts after the next start of WSL.
 
 - It reads the input of one Windows session. Somebody who signs in with another
   account does not count.
-- The load of all Linux environments is one number for Windows, and it never counts
-  as use. So work of another person in Linux does not keep our jobs away.
+- The load of all Linux environments is one number for Windows. What is left after
+  the threads of our jobs, and 10% for the virtual machine, is work of another
+  person. Above 1 thread for 10 minutes, it counts as use. Nobody measured the 10%.
+- A `docker build` in one of our jobs runs outside the job. So a build of more than
+  about 5 minutes looks like work of another person, and stops our jobs.
+- While it only watches, the program cannot tell whose work in Linux it is. So
+  Linux never counts then.
+- Windows does not give the temperature of the CPU.
 - Windows keeps some keys for itself. The Windows key opens the Start menu also
   from the notice.
 - For 200 s after an input, Windows may refuse the keyboard to the notice. A key in

@@ -79,6 +79,8 @@ class Handoff(unittest.TestCase):
         self.assertEqual(self.talk("wait 30"), {"state": "used", "person": None, "people": ["Ada Park"]})
         sample = self.running.get("/api/v1/machines/beam-machine")[1]["sample"]
         self.assertEqual(sample["cpu"]["by_owner"]["unfiled"], 2.5)
+        self.assertEqual((sample["gpu"][0]["temp"], sample["temps"]["gpu"]), (38, 38))
+        self.assertEqual(sample["missing"], {"temps.cpu": "Windows does not give it"})
 
         self.talk("claim Dee Ito")
         self.assertEqual(self.server_mark(), ("reserved", "Dee Ito", "computer"))

@@ -14,10 +14,11 @@ namespace Lhr.Beam.Test
     public sealed class UseTests
     {
         readonly Use use = new Use(new[] { "onedrive.exe" });
+        double? ours; // threads of our jobs in Linux. Null: nobody knows, because it only watches
 
         void Read(int times, params Program[] programs)
         {
-            for (int i = 0; i < times; i++) use.Add(Fakes.Load(programs));
+            for (int i = 0; i < times; i++) use.Add(Fakes.Load(programs), ours);
         }
 
         public void ASmallSimulationCountsAfter10Minutes()
@@ -87,6 +88,45 @@ namespace Lhr.Beam.Test
             Check.Same(0.0, use.Threads);
         }
 
+        public void WorkOfAnotherInLinuxCountsAfter10Minutes()
+        {
+            ours = 0;
+            Read(60, Fakes.Program("vmmem", 1, 0));
+            Check.Same(null, use.Program, "1.0 threads");
+            Read(59, Fakes.Program("vmmem", 1.1, 0));
+            Check.Same("Linux", use.Program, "1.1 threads for most of the 10 minutes");
+            Check.True(use.Why.Contains("besides our jobs"), use.Why);
+        }
+
+        public void OurOwnJobsInLinuxAreNotWorkOfAnother()
+        {
+            // The virtual machine needs some load of its own for our 100 threads.
+            ours = 100;
+            Read(100, Fakes.Program("vmmemWSL", 110.9, 0));
+            Check.Same(null, use.Program);
+            Read(60, Fakes.Program("vmmemWSL", 116, 0));
+            Check.Same("Linux", use.Program, "our 100 threads and 16 more");
+        }
+
+        public void AShortPeakInLinuxIsNotWorkOfAnother()
+        {
+            // The first minutes of this program are not 10 minutes.
+            ours = 0;
+            Read(20, Fakes.Program("vmmem", 120, 0));
+            Check.Same(null, use.Program);
+            // The start of Linux, or a job that the link does not name yet: 120 threads for 4 minutes.
+            Read(60, Fakes.Program("vmmem", 0.1, 0));
+            Read(24, Fakes.Program("vmmem", 120, 0));
+            Check.Same(null, use.Program);
+        }
+
+        public void WhoOnlyWatchesCannotTellWhoseWorkInLinuxItIs()
+        {
+            ours = null;
+            Read(100, Fakes.Program("vmmem", 100, 0));
+            Check.Same(null, use.Program);
+        }
+
         public void TheGraphicsCardCountsAbove10Percent()
         {
             Read(10, Fakes.Program("player.exe", 0.1, 1, 1e8, 10));
@@ -130,6 +170,30 @@ namespace Lhr.Beam.Test
             Check.Same(0.0, Owner(sample, "cpu", "filed"));
             Check.Same(104.01, Owner(sample, "cpu", "unfiled"));
             Check.Same(null, sample["idle_for"]);
+        }
+
+        public void EachValueThatIsMissingHasAReason()
+        {
+            var sample = Records.Sample("beam-machine", "start-7", 1000, 1, load, true, One);
+            Check.Same(38.0, Json.Number(Json.Map(sample, "temps"), "gpu"));
+            Check.Same(38.0, ((Dictionary<string, object>)((object[])sample["gpu"])[0])["temp"]);
+            Check.List(Json.Map(sample, "missing").Select(m => m.Key + ": " + m.Value), "temps.cpu: Windows does not give it");
+
+            load.Cards = new List<GraphicsCard> { new GraphicsCard { Name = "A", Util = 3, Used = 5, Temp = 40 }, new GraphicsCard { Name = "B" } };
+            load.Cards[1].Missing["util"] = "no driver";
+            load.Cards[1].Missing["mem_used"] = "no driver";
+            load.Cards[1].Missing["temp"] = "no sensor";
+            sample = Records.Sample("beam-machine", "start-7", 1000, 1, load, true, One);
+            Check.List(Json.Map(sample, "missing").Select(m => m.Key + ": " + m.Value), "temps.cpu: Windows does not give it", "gpu.util: B: no driver", "gpu.mem_used: B: no driver", "gpu.temp: B: no sensor");
+            Check.Same(40.0, Json.Number(Json.Map(sample, "temps"), "gpu"));
+            var second = (Dictionary<string, object>)((object[])sample["gpu"])[1];
+            Check.Same(null, second["util"]);
+            Check.Same(null, second["mem_used"]);
+
+            load.Cards = new List<GraphicsCard>();
+            sample = Records.Sample("beam-machine", "start-7", 1000, 1, load, true, One);
+            Check.List(Json.Map(sample, "missing").Keys, "temps.cpu");
+            Check.Same(null, Json.Map(sample, "temps")["gpu"]);
         }
 
         public void TwoJobsGetNoLoadOfTheirOwn()
@@ -180,6 +244,103 @@ namespace Lhr.Beam.Test
             List<string> names = Records.PeopleFrom(Json.Read(@"{""people"": [{""id"": ""U1"", ""name"": ""Ada Park""}, {""id"": ""U2"", ""name"": ""  ""}, {""id"": ""U3"", ""name"": ""Ben Ortiz""}, 7]}"));
             Check.List(names, "Ada Park", "Ben Ortiz");
             Check.Same(null, Records.PeopleFrom(Json.Read("{}")), "an answer without names keeps the old ones");
+        }
+    }
+
+    /// <summary>The values of a graphics card: from the driver of NVIDIA, else from Windows, else a reason.</summary>
+    public sealed class CardsTests
+    {
+        readonly FakeDriver driver = new FakeDriver();
+        int opened;
+
+        Nvidia Make()
+        {
+            return new Nvidia(() => { opened++; return driver; });
+        }
+
+        static GraphicsCard Windows(string name, bool nvidia, double used)
+        {
+            return new GraphicsCard { Name = name, Nvidia = nvidia, Total = 8.46e9, Used = used, Util = 7, Missing = { { "temp", "Windows does not give it" } } };
+        }
+
+        static string Text(GraphicsCard c)
+        {
+            return c.Name + " " + c.Util + "% " + c.Used + "/" + c.Total + " " + c.Temp + " " + string.Join(", ", c.Missing.Select(m => m.Key + ": " + m.Value));
+        }
+
+        public void TheDriverKnowsBetterThanWindows()
+        {
+            List<GraphicsCard> cards = Make().Read(new List<GraphicsCard> { Windows("NVIDIA RTX A4000", true, 9) });
+            Check.List(cards.Select(Text), "NVIDIA RTX A4000 40% 1048576000/8589934592 38 ");
+        }
+
+        public void OneWrongCallCostsOnlyItsValue()
+        {
+            driver.Errors["temperature"] = 3;
+            driver.Errors["memory"] = 13;
+            List<GraphicsCard> cards = Make().Read(new List<GraphicsCard> { Windows("NVIDIA RTX A4000", true, 9) });
+            // The memory comes from Windows then. Nobody else has the temperature.
+            Check.List(cards.Select(Text), "NVIDIA RTX A4000 40% 9/8460000000  temp: the NVIDIA driver says: error 3");
+        }
+
+        public void AMemoryThatCannotBeIsNoMemory()
+        {
+            driver.UsedMemory = ulong.MaxValue; // the sign of the driver for "not available"
+            List<GraphicsCard> cards = Make().Read(new List<GraphicsCard>());
+            Check.Same(null, cards.Single().Used);
+            Check.True(cards.Single().Missing["mem_used"].Contains("driver"), cards.Single().Missing["mem_used"]);
+        }
+
+        public void EachCardComesOnce()
+        {
+            driver.Names = new[] { "NVIDIA RTX A4000", "NVIDIA T400" };
+            List<GraphicsCard> cards = Make().Read(new List<GraphicsCard> { Windows("Intel Graphics", false, 1), Windows("NVIDIA T400", true, 2), Windows("RTX A4000 (other words)", true, 3) });
+            Check.List(cards.Select(c => c.Name + " " + c.Util), "NVIDIA RTX A4000 40", "NVIDIA T400 41", "Intel Graphics 7");
+            // A card that computes only is not in the list of Windows.
+            cards = Make().Read(new List<GraphicsCard>());
+            Check.List(cards.Select(c => c.Name), "NVIDIA RTX A4000", "NVIDIA T400");
+        }
+
+        public void TwoCardsDoNotSwapTheirValues()
+        {
+            driver.Names = new[] { "NVIDIA RTX A4000", "NVIDIA T400" };
+            driver.Errors["memory"] = 13;
+            List<GraphicsCard> cards = Make().Read(new List<GraphicsCard> { Windows("NVIDIA T400", true, 2), Windows("RTX A4000 (other words)", true, 3) });
+            Check.List(cards.Select(c => c.Name + " " + c.Used), "NVIDIA RTX A4000 3", "NVIDIA T400 2");
+        }
+
+        public void WithoutTheDriverWindowsSaysWhatItCan()
+        {
+            var none = new Nvidia(() => { opened++; throw new DllNotFoundException("nvml.dll is not there"); });
+            for (int i = 0; i < 30; i++)
+            {
+                List<GraphicsCard> cards = none.Read(new List<GraphicsCard> { Windows("Intel Graphics", false, 1), Windows("NVIDIA RTX A4000", true, 9) });
+                Check.List(cards.Select(Text), "NVIDIA RTX A4000 7% 9/8460000000  temp: nvml.dll is not there", "Intel Graphics 7% 1/8460000000  temp: Windows does not give it");
+            }
+            Check.Same(1, opened, "tries in 5 minutes");
+            none.Read(new List<GraphicsCard>());
+            Check.Same(2, opened, "tries after 5 minutes");
+        }
+
+        public void AfterAnUpdateOfTheDriverItStartsAgain()
+        {
+            Nvidia nvidia = Make();
+            nvidia.Read(new List<GraphicsCard>());
+            driver.Errors["count"] = 18;
+            List<GraphicsCard> cards = nvidia.Read(new List<GraphicsCard> { Windows("NVIDIA RTX A4000", true, 9) });
+            Check.Same(true, driver.Closed);
+            Check.Same(9.0, cards.Single().Used);
+            Check.Same("the NVIDIA driver says: error 18", cards.Single().Missing["temp"]);
+            driver.Errors.Clear();
+            for (int i = 0; i < 30; i++) cards = nvidia.Read(new List<GraphicsCard>());
+            Check.Same(38.0, cards.Single().Temp);
+        }
+
+        public void AWrongFileIsNoDriver()
+        {
+            string system = Environment.SystemDirectory;
+            Check.Throws<DllNotFoundException>(() => new NvidiaDriver(Path.Combine(system, "no-such-file.dll")), "no-such-file.dll of the NVIDIA driver does not load");
+            Check.Throws<DllNotFoundException>(() => new NvidiaDriver(Path.Combine(system, "version.dll")), "version.dll of the NVIDIA driver does not start");
         }
     }
 
@@ -702,6 +863,30 @@ namespace Lhr.Beam.Test
             lines[0].Answers.Enqueue("{\"waiting\": 1, \"jobs\": [3, null, {\"id\": 5}, {\"id\": \"beam-machine-2\"}]}");
             For(1, Mode.Free);
             Check.Same("A team job", linux.Jobs.Single().Title, "a job without a title");
+        }
+
+        public void TheThreadsOfOurJobsAreTheHighestOfTheLast20Seconds()
+        {
+            // At the end of one job, the other side cannot tell the load of the others for 5 s, and says 0.
+            For(6, Mode.Free);
+            Check.Same(96.2, linux.Threads(now));
+            lines[0].Threads = 0;
+            For(12, Mode.Free);
+            Check.Same(96.2, linux.Threads(now));
+            For(15, Mode.Free);
+            Check.Same(0.0, linux.Threads(now));
+        }
+
+        public void ALostLinkForgetsTheThreadsOfOurJobsWhenTheyStop()
+        {
+            For(10, Mode.Free);
+            lines[0].Ended = true;
+            silent = true;
+            double heard = linux.HeardJobsAt;
+            while (now <= heard + 60) For(1, Mode.Free);
+            Check.Same(96.2, linux.Threads(now));
+            For(2, Mode.Free);
+            Check.Same(0.0, linux.Threads(now));
         }
 
         public void AComputerWithoutLinuxStartsNothing()

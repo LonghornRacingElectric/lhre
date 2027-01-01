@@ -23,8 +23,10 @@ namespace Lhr.Beam
     public sealed class GraphicsCard
     {
         public string Name;
-        public double? Total;
-        public double Used, Util;
+        public bool Nvidia;
+        public double? Total, Used, Util, Temp;
+        // Why a value is null: `util`, `mem_used` or `temp`, and words for a person.
+        public readonly Dictionary<string, string> Missing = new Dictionary<string, string>();
     }
 
     public sealed class Disk
@@ -36,6 +38,7 @@ namespace Lhr.Beam
     /// <summary>One reading of the load of the computer.</summary>
     public sealed class Load
     {
+        public double Seconds; // since the reading before. 0 for the first one, which has no CPU load
         public int Threads;
         public double Busy, MemoryTotal, MemoryUsed;
         public List<Program> Programs = new List<Program>();
@@ -94,17 +97,19 @@ namespace Lhr.Beam
         IntPtr query, engines, memory;
         List<Disk> disks;
         int reads;
+        // By its full path, so that no other file of this name can come first.
+        readonly Nvidia nvidia = new Nvidia(() => new NvidiaDriver(Path.Combine(Environment.SystemDirectory, "nvml.dll")));
 
         /// <summary>The load since the last call. The first call gives no CPU load.</summary>
         public Load Read()
         {
-            var load = new Load { Threads = threads };
             double seconds = since.Elapsed.TotalSeconds;
+            var load = new Load { Threads = threads, Seconds = seconds };
             bool first = !since.IsRunning;
             since.Restart();
             ReadPrograms(load, first, seconds);
             ReadMemory(load);
-            ReadCards(load);
+            load.Cards = nvidia.Read(ReadCards());
             if (reads++ % 30 == 0) disks = ReadDisks();
             load.Disks = disks;
             return load;
@@ -164,7 +169,8 @@ namespace Lhr.Beam
         static readonly Regex Engine = new Regex(@"^pid_(\d+)_luid_0x[0-9A-F]+_0x([0-9A-F]+)_(phys_\d+_eng_\d+)", RegexOptions.IgnoreCase);
         static readonly Regex Adapter = new Regex(@"^luid_0x[0-9A-F]+_0x([0-9A-F]+)_phys_\d+", RegexOptions.IgnoreCase);
 
-        void ReadCards(Load load)
+        /// <summary>The cards and their load, as Windows knows them. It also gives each program its part.</summary>
+        List<GraphicsCard> ReadCards()
         {
             if (query == IntPtr.Zero)
             {
@@ -173,7 +179,7 @@ namespace Lhr.Beam
                 Win32.PdhAddEnglishCounterW(query, @"\GPU Adapter Memory(*)\Dedicated Usage", IntPtr.Zero, out memory);
             }
             // On a computer without a graphics card, the two counters do not exist. Then the list stays empty.
-            if (Win32.PdhCollectQueryData(query) != 0) return;
+            if (Win32.PdhCollectQueryData(query) != 0) return new List<GraphicsCard>();
 
             var cards = new Dictionary<string, GraphicsCard>();
             Counter(memory, 0, (name, value) =>
@@ -185,7 +191,7 @@ namespace Lhr.Beam
                 cards[found.Groups[1].Value] = card;
             });
             var all = new Dictionary<string, double>();
-            Counter(engines, 0.01, (name, value) =>
+            bool known = Counter(engines, 0.01, (name, value) =>
             {
                 Match found = Engine.Match(name);
                 if (!found.Success) return;
@@ -197,12 +203,17 @@ namespace Lhr.Beam
             });
             // The busiest engine is what the Task Manager shows for a card.
             foreach (KeyValuePair<string, GraphicsCard> card in cards)
-                card.Value.Util = Math.Min(100, all.Where(e => e.Key.StartsWith(card.Key + " ")).Select(e => e.Value).DefaultIfEmpty(0).Max());
-            load.Cards = cards.Values.ToList();
+            {
+                if (known) card.Value.Util = Math.Min(100, all.Where(e => e.Key.StartsWith(card.Key + " ")).Select(e => e.Value).DefaultIfEmpty(0).Max());
+                else card.Value.Missing["util"] = "the counters of Windows have no value";
+                card.Value.Missing["temp"] = "Windows does not give it";
+            }
+            return cards.Values.ToList();
         }
 
-        /// <summary>Calls `each` with the name and the value of each instance from `least` up. The first reading has none.</summary>
-        void Counter(IntPtr counter, double least, Action<string, double> each)
+        /// <summary>Calls `each` with the name and the value of each instance from `least` up. False: Windows
+        /// has no values, for example at the first reading.</summary>
+        bool Counter(IntPtr counter, double least, Action<string, double> each)
         {
             int bytes = itemsSize, count = 0;
             int result = counter == IntPtr.Zero ? 1 : Win32.PdhGetFormattedCounterArrayW(counter, Double | NoLimit, ref bytes, ref count, items);
@@ -214,13 +225,14 @@ namespace Lhr.Beam
                 bytes = itemsSize;
                 result = Win32.PdhGetFormattedCounterArrayW(counter, Double | NoLimit, ref bytes, ref count, items);
             }
-            if (result != 0) return;
+            if (result != 0) return false;
             for (int i = 0; i < count; i++)
             {
                 double value = BitConverter.Int64BitsToDouble(Marshal.ReadInt64(items, i * 24 + 16));
                 if (Marshal.ReadInt32(items, i * 24 + 8) <= 1 && value >= least && value < 1e18)
                     each(Marshal.PtrToStringUni(Marshal.ReadIntPtr(items, i * 24)), value);
             }
+            return true;
         }
 
         static List<Disk> ReadDisks()
@@ -263,10 +275,10 @@ namespace Lhr.Beam
                 foreach (string name in cards.GetSubKeyNames())
                     using (RegistryKey card = cards.OpenSubKey(name))
                     {
-                        object number = card.GetValue("AdapterLuid"), total = card.GetValue("DedicatedVideoMemory");
+                        object number = card.GetValue("AdapterLuid"), total = card.GetValue("DedicatedVideoMemory"), vendor = card.GetValue("VendorId");
                         // The card that Windows draws by software has no memory.
                         if (number is long && total is long && (long)number == luid && (long)total > 0)
-                            return new GraphicsCard { Name = card.GetValue("Description") as string, Total = (long)total };
+                            return new GraphicsCard { Name = card.GetValue("Description") as string, Nvidia = vendor is int && (int)vendor == 0x10DE, Total = (long)total };
                     }
             }
             return null;

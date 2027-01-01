@@ -17,6 +17,7 @@ namespace Lhr.Beam.Test
             if (words.Length > 1 && words[0] == "loop-inside") return ScreenTest.Run(words[1], ScreenTest.RealLoop);
             if (words.Length > 1 && words[0] == "screens-inside") return ScreenTest.Run(words[1], ScreenTest.Everything);
             if (words.Length > 1 && words[0] == "records") return WriteRecords(words[1]);
+            if (words.Length > 0 && words[0] == "cards") return ShowCards();
             if (words.Length > 4 && words[0] == "talk") return Talk(words[1], words[2], words[3], double.Parse(words[4]));
 
             int passed = 0, failed = 0;
@@ -66,6 +67,18 @@ namespace Lhr.Beam.Test
                 Console.Out.WriteLine(Json.Write(new Dictionary<string, object> { { "state", view.Mode.ToString().ToLowerInvariant() }, { "person", view.Person }, { "people", view.People } }));
                 Console.Out.Flush();
             }
+            return 0;
+        }
+
+        /// <summary>What this computer says about its graphics cards, to compare with `nvidia-smi` and the Task Manager.</summary>
+        static int ShowCards()
+        {
+            var meter = new Meter();
+            meter.Read();
+            System.Threading.Thread.Sleep(1000);
+            foreach (GraphicsCard card in meter.Read().Cards)
+                Console.WriteLine("{0}: {1}%, {2:0} of {3:0} MiB, {4} degrees. {5}", card.Name, card.Util, card.Used / (1 << 20), card.Total / (1 << 20), card.Temp,
+                    string.Join(", ", card.Missing.Select(m => m.Key + ": " + m.Value)));
             return 0;
         }
 

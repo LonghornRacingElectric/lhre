@@ -5,15 +5,19 @@ using System.Linq;
 namespace Lhr.Beam
 {
     /// <summary>Whether programs of other people use the computer, and which one. CONTRACT.md has the rule:
-    /// one program of the person at the screen for 10 minutes, or all together, or the graphics card.
+    /// one program of the person at the screen for 10 minutes, or all together, or the graphics card, or work in
+    /// Linux that is not ours.
     /// When it is not clear, it decides for the person, because our jobs can wait.</summary>
     public sealed class Use
     {
         public const double OneProgram = 0.8, Together = 4, Graphics = 10; // threads, threads, percent
+        const double InLinux = 1, MostInLinux = 2; // threads
+        const double Overhead = 0.1; // of our jobs. The virtual machine works for them too. Nobody measured it yet
         const int Long = 60, Minute = 6; // readings, one each 10 s
 
         sealed class Reading
         {
+            public double Linux; // threads that are not of our jobs
             public Dictionary<string, double> Threads = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, double> AtScreen = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, double> Graphics = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
@@ -41,10 +45,13 @@ namespace Lhr.Beam
             Most = "nothing";
         }
 
-        /// <summary>Call it with each reading of the load, one each 10 s.</summary>
-        public void Add(Load load)
+        /// <summary>Call it with each reading of the load, one each 10 s. `ours` is how many threads our jobs in Linux
+        /// have. Null: nobody knows, so the work in Linux never counts.</summary>
+        public void Add(Load load, double? ours)
         {
             var reading = new Reading();
+            // A peak counts as 2 threads at most. Our jobs make such peaks too, before the link names them.
+            if (ours != null) reading.Linux = Math.Max(0, Math.Min(MostInLinux, load.Linux - ours.Value * (1 + Overhead)));
             foreach (Program program in load.Programs)
             {
                 if (Load.IsOurs(program) || Load.IsLinux(program) || Load.IsWindows(program) || never.Contains(program.Name)) continue;
@@ -71,6 +78,11 @@ namespace Lhr.Beam
             {
                 Program = steady.Key;
                 Why = Program + " kept a thread busy for 10 minutes";
+            }
+            else if (readings.Sum(r => r.Linux) / Long > InLinux + 1e-9)
+            {
+                Program = "Linux";
+                Why = "somebody works in Linux for 10 minutes, with " + minute.Average(r => r.Linux).ToString("0.0") + " threads or more besides our jobs";
             }
             else if (Threads > Together)
             {

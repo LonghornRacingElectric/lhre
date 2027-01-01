@@ -28,6 +28,7 @@ namespace Lhr.Beam
         const double NextAnswer = 20;
         const double JobsHold = 60;    // agentd stops all jobs after this time without a line
         const double LongestWait = 300;
+        const double ThreadsHold = 20;
 
         readonly Func<ILine> open;
         readonly Action<string> log;
@@ -36,6 +37,8 @@ namespace Lhr.Beam
         bool answered, complained;
         int pending; // lines without an answer yet
         Mode saidMode;
+
+        readonly Queue<KeyValuePair<double, double>> threads = new Queue<KeyValuePair<double, double>>(); // time, threads
 
         public List<Job> Jobs { get; private set; }
         public int Waiting { get; private set; }
@@ -50,6 +53,14 @@ namespace Lhr.Beam
         }
 
         public bool IsOpen { get { return line != null; } }
+
+        /// <summary>The busy threads of our jobs. It is the highest of the last answers, because an answer says 0 when
+        /// a job ended just before it, and because the load of Windows comes from a slightly different time.</summary>
+        public double Threads(double now)
+        {
+            while (threads.Count > (Jobs.Count > 0 ? 1 : 0) && now - threads.Peek().Key > ThreadsHold) threads.Dequeue();
+            return threads.Select(t => t.Value).DefaultIfEmpty(0).Max();
+        }
 
         public void Tick(double now, Mode mode, double maxMemory)
         {
@@ -111,6 +122,7 @@ namespace Lhr.Beam
                 Jobs = Json.List(answer, "jobs").Cast<object>().Select(ReadJob).Where(j => j.Id != "").ToList();
                 Waiting = (int)Math.Min(1e6, Json.Number(answer, "waiting").Value);
                 HeardJobsAt = now;
+                threads.Enqueue(new KeyValuePair<double, double>(now, Json.Number(answer, "threads") ?? 0));
                 wait = 0;
                 if (complained) log("Linux: it works again");
                 complained = false;

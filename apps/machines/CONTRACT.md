@@ -212,6 +212,8 @@ records of the computer itself.
 - All other programs together, without the services of Windows, had more than 4
   threads of load.
 - A program used more than 10% of the GPU for a minute.
+- Work in Linux that is not ours had more than 1 thread for 10 minutes. Not while
+  the program only watches.
 
 | State | Screens | Jobs |
 | --- | --- | --- |

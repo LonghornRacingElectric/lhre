@@ -258,7 +258,7 @@ namespace Lhr.Beam.Test
         public void WatchingShowsNothingStartsNothingAndSendsOnlySamples()
         {
             config.WatchOnly = true;
-            computer.Reading = () => Fakes.Load(Fakes.Program("browser.exe", computer.Now < T0 + 3600 ? 1.1 : 0));
+            computer.Reading = () => Fakes.Load(Fakes.Program("browser.exe", computer.Now < T0 + 3600 ? 1.1 : 0), Fakes.Program("vmmem", 50, 0));
             Start();
             For(20);
             ServerSays(Claim("Dee Ito", computer.Now));
@@ -274,6 +274,7 @@ namespace Lhr.Beam.Test
                 "watch only", "counts as use: browser.exe kept a thread busy for 10 minutes", "The last one was browser.exe", "used -> asking: no input", "would show the question",
                 "asking -> free", "\"via\":\"timeout\"", "free -> hold", "hold -> free: it was a bump", "the server says: reserved for Dee Ito, through slack", "This program used"
             }) Check.True(all.Contains(words), "the log does not say `" + words + "`:\n" + all);
+            Check.True(!all.Contains("somebody works in Linux"), "without the link, nobody knows whose work it is");
         }
 
         public void AWrongClockIsSaidOnceWithTheTimeOfTheServer()
@@ -296,7 +297,7 @@ namespace Lhr.Beam.Test
         {
             computer.Reading = () =>
             {
-                Load load = Fakes.Load(Fakes.Program("vmmem", 10, 0, 50e9));
+                Load load = Fakes.Load(Fakes.Program("vmmem", 0.5, 0, 50e9));
                 load.MemoryTotal = 270e9;
                 load.MemoryUsed = 100e9;
                 return load;
@@ -307,6 +308,44 @@ namespace Lhr.Beam.Test
             computer.Reading = () => { Load load = Fakes.Load(); load.MemoryTotal = 270e9; load.MemoryUsed = 20e9; return load; };
             For(20);
             Check.Same(220e9, Json.Number(Json.Read(line.Heard.Last()), "max_memory"));
+        }
+
+        public void WorkOfAnotherInLinuxIsNeverDisturbed()
+        {
+            // 2 threads in the other Linux environment, and nobody touches the computer.
+            computer.Reading = () => Fakes.Load(Fakes.Program("vmmem", 2, 0));
+            line.Jobs.Add(Fakes.Job("beam-machine-1", "Crash cases", "Ada Park"));
+            Start();
+            For(20000);
+            Check.Same(Mode.Used, screens.Last.Mode);
+            Check.Same(0, line.Heard.Count, "lines to our Linux environment");
+        }
+
+        public void OurJobsDoNotStopThemselves()
+        {
+            computer.Reading = () => Fakes.Load(Fakes.Program("vmmem", line.Heard.Count > 0 ? 100 : 0, 0)); // the link says 96.2
+            GoNotice();
+            For(5000);
+            Check.Same(true, screens.Last.Notice);
+        }
+
+        public void AReadingOfAMomentIsNoSample()
+        {
+            // The first reading after a start has no time to measure, and would say any number.
+            double seconds = 0.05;
+            computer.Reading = () =>
+            {
+                Load load = Fakes.Load(Fakes.Program("python.exe", 100));
+                load.Seconds = seconds;
+                return load;
+            };
+            Start();
+            For(5);
+            Check.Same(0, Sent().Count(s => s.Key == "sample" || s.Key == "work"));
+            Check.True(!log.Any(l => l.Contains("counts as use")), "a moment counts as use");
+            seconds = 10;
+            For(10);
+            Check.Same(1, Sent().Count(s => s.Key == "sample"));
         }
 
         public void TheNamesOfTheWorkspaceComeOnceAnHour()
