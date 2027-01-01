@@ -45,7 +45,7 @@ function loadWords({ load, by_owner }, yields) {
   const known = ['filed', 'ci', 'unfiled', 'system'].filter(o => by_owner?.[o] > 0), text = percents(known.map(o => by_owner[o]), load);
   return known.map((o, i) => ({ owner: ownerAt(o, yields), share: by_owner[o], text: text[i] }));
 }
-const LOAD = { filed: 'team jobs', ci: 'CI', unfiled: 'unfiled', people: 'people', system: 'system' };
+const LOAD = { filed: 'filed jobs', ci: 'CI', unfiled: 'unfiled', people: 'people', system: 'system' };
 
 /* ---- the days ---- */
 
@@ -173,14 +173,16 @@ function up(u, live, now) {
 
 function row(u, live, { start, to, step, range }, ctx) {
   const parts = timeParts(u), cols = columns(u, { from: range.from, to }, step), owners = loadWords(u, Boolean(live?.yields)), named = owners.filter(o => o.share >= 0.005);
+  // "Offline since" under the name says it all.
+  const away = parts?.off === 1 && live?.online === false && live.last_seen_at < start;
   const late = u.tracked_since != null && u.tracked_since > start + HOUR;
   return h('section', { class: 'use', key: u.name, 'aria-label': u.name },
     h('div', { class: 'who' }, h('h2', null, h('a', { class: 'plain', href: machinePath(u.name) }, u.name)), h('small', null, up(u, live, ctx.now))),
     h('div', null, h('h3', null, 'Time'), timeBar(parts, measuredIn(cols, to - start)),
-      h('p', null, parts ? timeWords(parts).map(({ word, text }, i) => [i > 0 && ', ', i ? text : h('b', null, text), ` ${word}`]) : 'not measured'),
+      !away && h('p', null, parts ? timeWords(parts).map(({ word, text }, i) => [i > 0 && ', ', i ? text : h('b', null, text), ` ${word}`]) : 'not measured'),
       late && h('small', null, `measured since ${when(u.tracked_since, ctx.now)}`)),
     h('div', null, h('h3', null, 'Load'), parts?.off !== 1 && loadBar(owners, u.load != null),
-      u.load == null ? h('p', { class: 'soft' }, parts?.off === 1 ? 'was never online' : 'not measured')
+      u.load == null ? parts?.off !== 1 && h('p', { class: 'soft' }, 'not measured')
         : h('p', null, h('b', null, percentOf(u.load)), live?.threads ? ` of ${live.threads} threads` : ' of the threads'),
       named.length > 0 && h('small', null, named.map(({ owner, text }) => `${LOAD[owner]} ${text}`).join(', '))),
     h('div', { class: 'plot', draw: w => dayChart(cols, step, { axis: ctx.small }, w, ctx), ...ctx.pointer({ points: cols, from: cols[0]?.from, to: cols.at(-1)?.to, title: c => title(c, step, ctx.now), only: dayValues }) }));
@@ -213,10 +215,10 @@ function team(use, { start, to, range }, ctx) {
 }
 
 const COUNT = [
-  ['In use', 'A team job or CI ran, or 5% of the threads or more were busy. On the Beam machine, also: somebody used the mouse or the keys in the last 30 minutes.'],
+  ['In use', 'A filed job ran, or 5% of the threads or more were busy. On the Beam machine, also: somebody used the mouse or the keys in the last 30 minutes.'],
   ['Idle', 'The machine was online, and nothing of that was true.'],
   ['Load', 'How many of its threads were busy, as a mean over the time online. One small job keeps a machine in use, but the load stays low.'],
-  ['Our machines', 'All that take team jobs. A machine with more threads counts more.'],
+  ['Our machines', 'All that take jobs. A machine with more threads counts more.'],
 ];
 
 export function usePage({ use, now: live, search }, ctx) {
@@ -224,8 +226,8 @@ export function usePage({ use, now: live, search }, ctx) {
   const tracked = [use.team, ...machines].map(u => u.tracked_since).filter(t => t != null), start = Math.min(Math.max(use.from, tracked.length ? Math.min(...tracked) : use.from), use.to - 1);
   const view = { start, to: use.to, step, range }, known = u => live.machines.find(m => m.name === u.name), ours = u => { const m = known(u); return Boolean(m && (m.takes_jobs || m.yields)); };
   const rows = list => list.map(u => row(u, known(u), view, ctx)), other = machines.filter(u => !ours(u)), first = machines.filter(ours);
-  const note = step === WEEK ? 'Each column is a week. The dark part is the time in use.'
-    : `Each column is a day${machines.some(u => u.hours) ? ', from midnight at the top to midnight. The darker an hour, the more of it was in use' : '. The dark part is the time in use'}. The line below marks the weekends.`;
+  const note = step === WEEK ? 'Each column is a week, and the time in use stands at its bottom.'
+    : `Each column is a day${machines.some(u => u.hours) ? ', from midnight at the top to midnight. The more an hour stands out, the more of it was in use' : ', and the time in use stands at its bottom'}. The line below marks the weekends.`;
   return h('div', { class: 'uses' },
     h('div', { class: 'top' }, h('h1', null, 'Use of our machines'), ctx.age,
       h('nav', { class: 'seg', 'aria-label': 'Time range' }, Object.entries(USES).map(([key, [text]]) => h('a', { href: key === '7d' ? '/use' : `/use?range=${key}`, 'aria-current': key === name ? 'true' : null }, text)))),
@@ -234,7 +236,7 @@ export function usePage({ use, now: live, search }, ctx) {
       !ctx.small && h('div', { class: 'use heads', 'aria-hidden': 'true' }, h('div'), h('div', null, h('b', null, 'Time'), ' how much of it'), h('div', null, h('b', null, 'Load'), ' how many of the threads'),
         h('div', { class: 'plot', draw: w => h('svg', { width: w, height: 18 * ctx.scale }, dayLabels(columns(machines[0], { from: use.from, to: use.to }, step), step, w, ctx)) })),
       rows(first),
-      other.length > 0 && [h('p', { class: 'apart soft', key: 'apart' }, 'Not in the numbers of the team, because they take no team jobs:'), rows(other)],
+      other.length > 0 && [h('p', { class: 'apart soft', key: 'apart' }, 'Not in the numbers above, because they take no jobs:'), rows(other)],
       h('p', { class: 'soft note' }, note),
       h('details', { class: 'values', key: 'values', ontoggle: e => ctx.toggle('use-days', e.target.open) }, h('summary', null, `Time in use, each ${step === WEEK ? 'week' : 'day'} as a table`), ctx.open.has('use-days') && table([...first, ...other], view, ctx)),
       h('section', null, h('h2', { class: 'gap-top' }, 'How we count'), h('dl', { class: 'pairs count-words' }, COUNT.map(([word, text]) => [h('dt', null, word), h('dd', null, text)])))]);

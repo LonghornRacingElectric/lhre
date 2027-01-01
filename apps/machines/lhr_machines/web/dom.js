@@ -88,7 +88,12 @@ function patch(parent, kids, later, ns) {
 export function render(root, kids) {
   const later = [];
   patch(root, h('', null, kids).kids, later, null);
-  const widths = later.map(el => el.clientWidth);
+  const widths = later.map(el => el.wide = el.clientWidth);
   later.forEach((el, i) => el.vnode.attrs.draw && patch(el, h('', null, el.vnode.attrs.draw(widths[i])).kids, [], null));
   for (const el of later) el.vnode.attrs.after?.(el);
+}
+
+/** Draw the charts again and nothing else, in the widths of the last `render`. So the axis can move in each picture. */
+export function repaint(root) {
+  for (const el of root.querySelectorAll('.plot')) if (el.vnode?.attrs.draw) patch(el, h('', null, el.vnode.attrs.draw(el.wide)).kids, [], null);
 }

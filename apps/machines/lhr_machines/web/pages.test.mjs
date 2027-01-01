@@ -9,10 +9,13 @@ import { jobPage } from './job.js';
 import { jobsPage } from './jobs.js';
 import { machinePage } from './machine.js';
 import { nowPage } from './now.js';
+import { axisLabels, seriesOf } from './chart.js';
+import { toField } from './logic.js';
+import { pieceOfAll, pieceOfOne, readView } from './view.js';
 
 const data = name => JSON.parse(readFileSync(new URL(`../../testdata/${name}.json`, import.meta.url)));
 const all = (page, at = data('now').at) => {
-  const ctx = { now: at, scale: 1, small: false, measure: t => t.length * 7, open: new Set(['values', 'runs', 'job:hil-430']), pointer: () => ({}), names: ['Ada Park'], claims: new Map(), change() {}, toggle() {}, go() {}, copy() {}, more() {} };
+  const ctx = { now: at, scale: 1, small: false, measure: t => t.length * 7, open: new Set(['values', 'runs', 'job:hil-430']), pointer: () => ({}), names: ['Ada Park'], claims: new Map(), memory: () => ({}), change() {}, toggle() {}, go() {}, copy() {}, more() {} };
   const nodes = [], visit = n => {
     nodes.push(n);
     for (const k of [n.attrs?.draw ? n.attrs.draw(900) : n.kids || []].flat(Infinity)) if (k != null && k !== false) visit(k);
@@ -26,10 +29,12 @@ const inside = node => { const out = [], visit = n => typeof n === 'object' ? n.
 
 // Each answer goes through the door, as in the browser.
 const NOW = shape.now(data('now'));
-const drawNow = (a, search = '') => all(ctx => nowPage({ now: shape.now(a), search }, ctx));
-const drawMachine = (a, load = data('load')) => { const m = shape.machine(a); return all(ctx => machinePage({ machine: m, load: shape.load(load), jobs: m.jobs, search: '' }, ctx)); };
+/** What the address asks the axis for, and a loaded piece that has all of the time. */
+const VIEW = (search = '', usual = '6h') => readView(search, NOW.at, usual), always = piece => ({ get: () => piece }), NOTHING = new Map();
+const drawNow = (a, search = '', tiles = NOTHING) => all(ctx => nowPage({ now: shape.now(a), view: VIEW(search), tiles }, ctx));
+const drawMachine = (a, load = data('load'), search = '') => { const m = shape.machine(a); return all(ctx => machinePage({ machine: m, view: VIEW(search, '24h'), tiles: always(pieceOfOne(shape.load(load), m.jobs, NOW.at)) }, ctx)); };
 const drawJob = a => all(ctx => jobPage({ job: shape.job(a), now: NOW }, ctx));
-const now = (change = () => {}, search = '') => { const a = data('now'); change(a); return drawNow(a, search); };
+const now = (change = () => {}, search = '', tiles = NOTHING) => { const a = data('now'); change(a); return drawNow(a, search, tiles); };
 const machine = (change = () => {}) => { const a = data('machine'); change(a); return drawMachine(a); };
 const job = (name, change = () => {}) => { const a = { ...data(name), load: null }; change(a); return drawJob(a); };
 const lane = (nodes, name) => inside(nodes.find(n => n.attrs?.['aria-label'] === name));
@@ -38,7 +43,7 @@ test('the first page answers if one may use each machine, and until when', () =>
   // A reserved machine that nobody sits at.
   const page = now(a => { a.machines.find(m => m.name === 'beam-machine').yields = false; }), words = text(page);
   for (const fact of ['Failed: step scoring exited 125', 'Disk /home/electric/svn is 96% full', 'Crash and pause cases with the new repair, #793', 'after hil-430', 'filed 12:23 PM']) assert.ok(words.includes(fact), fact);
-  assert.match(lane(page, 'hil'), /^hil Simulation and CI Open, next free about 2 PM CPU 40 of 48 Memory 34 of 60 GB/);
+  assert.match(lane(page, 'hil'), /^hil Simulation and CI Open, next free about 2 PM CPU 40 of 48 Memory 32 of 56 GB/);
   assert.match(lane(page, 'beam-machine'), /^beam-machine FEA and CFD Reserved, end unknown CPU/);
   assert.match(lane(page, 'red-mesa'), /^red-mesa Simulation Exclusive, no end Not measured$/);
   assert.match(lane(page, 'GitHub CI'), /^GitHub CI Hosted runners 1 running, 0 waiting Last run passed, 12:20 PM$/);
@@ -138,9 +143,9 @@ test('a bar never leaves its frame, also with counts that cannot be', () => {
 
 test('the machine page shows work, processes, disks and values', () => {
   const words = text(machine());
-  for (const fact of ['gz sim -s lite ekf_kill', '~/agents/tire/again', 'login 12:16 PM', '511 GB of 1.8 TB', '1.3 TB free', '212 GB', 'Disk /data failed to mount', '31% of the time', 'Takes jobs without a limit.']) assert.ok(words.includes(fact), fact);
+  for (const fact of ['gz sim -s lite ekf_kill', '~/agents/tire/again', 'login 12:16 PM', '476 GB of 1.6 TB', '1.2 TB free', '197 GB', 'Disk /data failed to mount', '31% of the time', 'Takes jobs without a limit.']) assert.ok(words.includes(fact), fact);
   assert.ok(text(machine(a => { a.sample.disks[0].used = 1.7e12; })).includes('94%'));
-  assert.match(text(machine(a => { Object.assign(a, { takes_jobs: true, caps: { max_threads: 12, max_memory: 16e9, allow_exclusive: false, low_priority: true, ask: '--production' } }); })), /at most 12 threads, at most 16 GB, no exclusive jobs, low priority\.\s+Add\s+--production/);
+  assert.match(text(machine(a => { Object.assign(a, { takes_jobs: true, caps: { max_threads: 12, max_memory: 16e9, allow_exclusive: false, low_priority: true, ask: '--production' } }); })), /at most 12 threads, at most 15 GB, no exclusive jobs, low priority\.\s+Add\s+--production/);
 });
 
 test('the job page tells what failed', () => {
@@ -174,17 +179,17 @@ const beam = (mark = {}, more = {}) => {
 const buttons = nodes => nodes.filter(n => n.tag === 'button' && ['do', 'small-do'].includes(n.attrs.class?.split(' ')[0])).map(n => inside(n).trim());
 
 test('the person of a claim stands on its bar, and only that person can give the computer back', () => {
-  const page = person => all(ctx => nowPage({ now: beam(), search: '' }, { ...ctx, names: [person] }));
+  const page = person => all(ctx => nowPage({ now: beam(), view: VIEW(), tiles: NOTHING }, { ...ctx, names: [person] }));
   assert.match(lane(page('Ada Park'), 'beam-machine'), /^beam-machine FEA and CFD Claimed, no end CPU/);
   assert.deepEqual(buttons(page('Ada Park')), []);
   assert.deepEqual(buttons(page('Dee Ito')), ['I\u2019m done']);
   // The page of the machine has all of it.
-  const own = all(ctx => machinePage({ machine: shape.machine(beam().machines.find(m => m.yields)), load: null, jobs: [], search: '' }, ctx));
+  const own = all(ctx => machinePage({ machine: shape.machine(beam().machines.find(m => m.yields)), view: VIEW('', '24h'), tiles: NOTHING }, ctx));
   assert.match(text(own), /Dee Ito\s+has it since 11:40 AM, claimed in #beam-machine\.\s+To use it, ask in #beam-machine\./);
 });
 
 test('everybody can claim a free computer, and reads before the click what happens', () => {
-  const calls = [], draw = told => all(ctx => nowPage({ now: beam({ state: 'open', person: null, via: 'timeout' }, { sample: null, spark: null, collector: 'none', online: null }), search: '' }, { ...ctx, names: [], told, tell: (...a) => calls.push(['tell', ...a]), change: (...a) => calls.push(a) }));
+  const calls = [], draw = told => all(ctx => nowPage({ now: beam({ state: 'open', person: null, via: 'timeout' }, { sample: null, spark: null, collector: 'none', online: null }), view: VIEW(), tiles: NOTHING }, { ...ctx, names: [], told, tell: (...a) => calls.push(['tell', ...a]), change: (...a) => calls.push(a) }));
   const press = (page, pointerType) => { const { onpointerdown, onclick } = find(page, 'button', 'small-do')[0].attrs; onpointerdown({ pointerType }); onclick(); };
   assert.match(lane(draw(), 'beam-machine'), /^beam-machine FEA and CFD Open Claim Team jobs on it stop within a minute, and #beam-machine shows your name\. Not measured/);
   press(draw(), 'mouse');
@@ -200,7 +205,7 @@ test('no other machine offers a claim', () => {
 });
 
 test('an answer that says no is shown with its reason', () => {
-  const page = all(ctx => nowPage({ now: beam(), search: '' }, { ...ctx, claims: new Map([['beam-machine', { error: 'Not claimed. Ben Ortiz has it.' }]]) }));
+  const page = all(ctx => nowPage({ now: beam(), view: VIEW(), tiles: NOTHING }, { ...ctx, claims: new Map([['beam-machine', { error: 'Not claimed. Ben Ortiz has it.' }]]) }));
   const alert = page.find(n => n.attrs?.role === 'alert');
   assert.equal(inside(alert).trim(), 'Not claimed. Ben Ortiz has it.');
   assert.ok(page.some(n => n.attrs?.class === 'ask told'));
@@ -209,12 +214,12 @@ test('an answer that says no is shown with its reason', () => {
 test('programs of people on their own computer are not unfiled work', () => {
   const a = beam(), m = a.machines.find(x => x.yields), work = { at: a.at, groups: [{ key: 'p', owner: 'unfiled', job: null, title: 'AnsysFWW', cpu: 40, memory: 9e10, cpu_seconds: 9000, started_at: a.at - 9000, nice: 0, folder: null, login: null, container: null, processes: [] }] };
   const marks = [m.mark, { ...m.mark, state: 'open', person: null, from_at: a.at - 9000, via: 'timeout' }, { ...m.mark, person: 'Ben Ortiz', from_at: a.at - 90000, via: 'site' }];
-  const page = all(ctx => machinePage({ machine: { ...m, work, events: [], marks, folders: [], jobs: [] }, load: null, jobs: [], search: '' }, ctx)), said = text(page);
+  const page = all(ctx => machinePage({ machine: { ...m, work, events: [], marks, folders: [], jobs: [] }, view: VIEW('', '24h'), tiles: NOTHING }, ctx)), said = text(page);
   assert.match(inside(page.find(n => n.tag === 'tr' && n.attrs.key === 'p')), /AnsysFWW People 40\.0/);
   assert.ok(!/unfiled/i.test(said));
   assert.ok(said.includes('People\u2019s own programs'));
   assert.match(said, /Ben Ortiz\s+Claimed on this site\s+until 10:14 AM, timed out without an answer/);
-  assert.equal(find(all(ctx => nowPage({ now: a, search: '' }, ctx)), 'i', 'people').length, 40);
+  assert.equal(find(all(ctx => nowPage({ now: a, view: VIEW(), tiles: NOTHING }, ctx)), 'i', 'people').length, 40);
 });
 
 test('the page for everybody works without an answer of the server, and speaks plainly', () => {
@@ -222,6 +227,107 @@ test('the page for everybody works without an answer of the server, and speaks p
   for (const fact of ['Move the mouse', 'Pick your name', 'asks this after 30 minutes', 'counts down 5 minutes', 'go on after 5 minutes', 'off', '#beam-machine', '#jobs-log', 'It is never disturbed', 'not touched']) assert.ok(bare.includes(fact), fact);
   assert.ok(!/agentd|slice|queue|cgroup|WSL|daemon/i.test(bare));
   assert.deepEqual(buttons(all(ctx => howPage({ now: beam({ state: 'open', person: null }) }, ctx))), ['Claim it']);
+});
+
+test('each missing number has its reason, short on the first page and in full on the page of the machine', () => {
+  const gpu = [{ name: 'Radeon 780M', util: null, mem_used: null, mem_total: null, temp: null }, { name: 'RTX 3060', util: 12, mem_used: 2 ** 30, mem_total: 12 * 2 ** 30, temp: 44 }];
+  const change = s => Object.assign(s, { gpu, temps: { cpu: null, gpu: 44 }, missing: { 'gpu.util': 'no driver', 'gpu.mem_used': 'no driver', 'gpu.temp': 'no driver', 'temps.cpu': 'Windows does not give it', 'cpu.pressure': 'this kernel does not count it' } });
+  const first = now(a => change(a.machines[0].sample)), value = name => first.find(n => n.tag === 'dd' && n.attrs.title?.includes(name));
+  assert.match(lane(first, 'hil'), /GPU 12% .*Hottest 44 °C GPU$/);
+  assert.equal(value('Radeon').attrs.title, 'RTX 3060: 12%, Radeon 780M: no driver');
+  assert.equal(value('Windows').attrs.title, 'GPU 44 °C, CPU: Windows does not give it');
+  const words = text(machine(a => { change(a.sample); a.sample.cpu.pressure = null; })).replace(/ +/g, ' ');
+  assert.match(words, /CPU temperature Windows does not give it Waiting for CPU this kernel does not count it/);
+  assert.match(words, /Radeon 780M No driver RTX 3060 12%, 1 of 12 GB, 44 °C/);
+  assert.doesNotMatch(words, /GPU temperature/);
+});
+
+/* ---- the movable axis ---- */
+
+const H = 3600, piece = (over = {}) => {
+  const from = NOW.at - 40 * H, t = Array.from({ length: 40 }, (_, i) => from + i * H), load = v => Object.fromEntries(['filed', 'ci', 'unfiled', 'system'].map(o => [o, t.map(v[o] || (() => 0))]));
+  return pieceOfAll(shape.timeline({ from, to: NOW.at, step: H, t, more: 0, jobs: [], machines: [{ name: 'hil', by_owner: load({ filed: (_, i) => i < 10 ? null : 24, ci: (_, i) => i < 10 ? null : 6, unfiled: (_, i) => i < 10 ? null : 0, system: (_, i) => i < 10 ? null : 0 }), marks: [] }], ...over }), NOW.at);
+};
+const at = hours => toField(NOW.at + hours * H), past = (from, to) => `?from=${at(from)}&to=${at(to)}`;
+const tool = (page, name) => page.find(n => n.attrs?.['aria-label'] === name).attrs;
+
+test('the tools lead to an address, and "Now" is there only when one is away', () => {
+  const live = now(), away = now(() => {}, past(-20, -12));
+  assert.deepEqual(find(find(live, 'div', 'tools')[0].kids, 'nav', 'seg')[2].kids.map(a => [inside(a), a.attrs.href, a.attrs['aria-current'] ?? null]), [['3 h', '/?range=3h', null], ['6 h', '/', 'true'], ['12 h', '/?range=12h', null], ['1 day', '/?range=24h', null], ['1 week', '/?range=7d', null]]);
+  assert.equal(tool(live, 'Later').href, undefined);
+  assert.equal(tool(live, 'Later')['aria-disabled'], 'true');
+  assert.equal(tool(away, 'Later').href, `/${past(-16, -8)}`);
+  assert.equal(tool(away, 'Show a longer time').href, `/${past(-24, -8)}`);
+  assert.deepEqual([live, away].map(page => find(page, 'a', 'to-now').map(a => a.attrs.href)), [[], ['/']]);
+  const gone = [], jump = all(ctx => nowPage({ now: shape.now(data('now')), view: VIEW(past(-20, -12)), tiles: NOTHING }, { ...ctx, go: url => gone.push(url) })).find(n => n.tag === 'input' && n.attrs.type === 'datetime-local');
+  assert.equal(jump.attrs.value, at(-20));
+  jump.attrs.onchange({ target: { value: at(-30) } });
+  jump.attrs.onchange({ target: { value: '' } });
+  assert.deepEqual(gone, [`/${past(-30, -22)}`]);
+  assert.equal(tool(drawMachine(data('machine')), 'Earlier').href.split('?')[0], '/m/hil');
+});
+
+test('in the past the chart says so, and the two sides stay with the present', () => {
+  const live = now(), away = now(() => {}, past(-20, -12)), around = now(() => {}, past(-7, 1));
+  assert.match(text(away), /The chart shows the past: Dec 27, 4:44 PM to Dec 28, 12:44 AM\. +All else is from now\./);
+  assert.deepEqual([live, around, away].map(page => find(page, 'span', 'now-head').length), [0, 0, 2]);
+  assert.doesNotMatch(text(around) + text(live), /The chart shows the past/);
+  assert.equal(lane(away, 'hil'), lane(live, 'hil'));
+  // An old piece can still say that a job runs. The status does not believe it.
+  const old = { ...data('now').jobs[0], id: 'hil-3', needs: { threads: 48 }, end: { kind: 'unknown', low: null, high: null, basis: null } };
+  assert.equal(lane(now(() => {}, past(-20, -12), always(piece({ jobs: [old] }))), 'hil'), lane(live, 'hil'));
+  assert.match(text(away), /GitHub has the runs from before/);
+});
+
+test('time without a measurement, time without data yet and time without load look different', () => {
+  const shown = (search, tiles) => { const page = now(a => { a.machines = a.machines.slice(0, 1); a.jobs = []; }, search, tiles); return ['blank', 'u-none', 'a-filed', 'a-ci'].map(name => find(page, 'path', name).filter(n => n.attrs.d).length > 0); };
+  assert.deepEqual(shown(past(-38, -32), always(piece())), [false, true, true, false]);
+  assert.deepEqual(shown(past(-20, -14), always(piece())), [false, true, true, true].map((v, i) => i === 1 ? false : v));
+  assert.deepEqual(shown(past(-38, -32), NOTHING)[0], true);
+  // The load that comes with each update fills the last 12 hours until the pieces are there.
+  assert.equal(shown('', NOTHING)[0], false);
+});
+
+test('the jobs of a loaded piece are bars too, and a newer record of a job wins', () => {
+  const old = { ...data('now').jobs.find(j => j.id === 'hil-427'), id: 'hil-3', title: 'Old sweep', started_at: NOW.at - 19 * H, ended_at: NOW.at - 13 * H }, stale = { ...data('now').jobs[0], title: 'Stale' };
+  const tiles = always(piece({ jobs: [old, stale], more: 7 }));
+  const tips = search => barsOf(now(() => {}, search, tiles)).map(([tip]) => tip);
+  assert.ok(tips(past(-20, -12)).some(tip => tip.startsWith('hil-3, Old sweep, Finished')));
+  assert.ok(!tips('').some(tip => tip.includes('Stale')));
+  // A mark from before has its end, and it took its time.
+  const mark = { machine: 'hil', state: 'closed', person: 'Ben Ortiz', reason: 'new disk', from_at: NOW.at - 19 * H, until_at: null, until_kind: 'unknown', job: null, via: 'lhr', ended_at: NOW.at - 15 * H }, by_owner = { filed: [], ci: [], unfiled: [], system: [] };
+  const [tip, seen] = barsOf(now(() => {}, past(-20, -12), always(piece({ machines: [{ name: 'hil', by_owner, marks: [mark] }] })))).find(([tip]) => tip.startsWith('Closed'));
+  assert.equal(tip.replaceAll('\u00a0', ' '), 'Closed, Ben Ortiz, New disk, Dec 27, 5:44 to 9:44 PM');
+  assert.ok(seen.includes('took 4 h'));
+  // The server sends the 500 longest jobs of a piece. The page says how many it leaves out.
+  assert.match(text(now(() => {}, past(-20, -12), tiles)), /7 shorter jobs of this time/);
+});
+
+test('no time of the axis stands below the tag with the present time, also at the edges', () => {
+  for (let moved = -2; moved <= 6; moved += 0.1) {
+    const nodes = axisLabels({ from: NOW.at - (2 + moved) * H, to: NOW.at + (6 - moved) * H, now: NOW.at }, 800, { scale: 1 }).flat(9).filter(Boolean), tag = nodes.find(n => n.attrs.class === 'nowtag');
+    if (!tag) continue;
+    const [a, b] = [tag.kids[0].attrs.x, tag.kids[0].attrs.x + tag.kids[0].attrs.width];
+    assert.ok(a >= 0 && b <= 800, `the tag at ${a}`);
+    for (const t of nodes.filter(n => n.tag === 'text')) { const long = t.kids[0].length * 7.4, x = t.attrs.x - { start: 0, middle: long / 2, end: long }[t.attrs['text-anchor']]; assert.ok(x >= b || x + long <= a, `${t.kids[0]} at ${moved}`); }
+  }
+});
+
+test('a line never leaves its chart, also with a value over the top', () => {
+  const made = seriesOf([5, 300, null, 50].map((v, i) => ({ from: i * 10, to: i * 10 + 10, v })), p => p.v, 100);
+  assert.equal(made.line, 'M5 0.05L15 1M35 0.5');
+  assert.equal(made.under, 'M0 0V0.05H10V0ZM10 0V1H20V0ZM30 0V0.5H40V0Z');
+});
+
+test('a move draws the charts from the same view, without a new page', () => {
+  const view = VIEW(past(-20, -12)), tree = [nowPage({ now: shape.now(data('now')), view, tiles: always(piece()) }, { now: NOW.at, scale: 1, small: false, measure: t => t.length * 7, open: new Set(), names: [], claims: new Map(), memory: () => ({}), pointer: () => ({}) })].flat(Infinity).filter(Boolean);
+  const draws = [], visit = n => { if (n.attrs?.draw) draws.push(n.attrs.draw); n.kids?.forEach(visit); };
+  tree.forEach(visit);
+  const labels = () => draws[0](900).kids.flatMap(k => k.kids).join(' ').replaceAll('\u00a0', ' ');
+  const before = labels();
+  Object.assign(view, { from: view.from - 2 * H, to: view.to - 2 * H });
+  assert.notEqual(labels(), before);
+  assert.match(labels(), /^3 PM/);
 });
 
 const BAD = '<img src=x onerror=alert(1)>';
@@ -245,8 +351,8 @@ test('a link goes to this site or to GitHub only', () => {
 test('each answer of the server goes through the door', () => {
   // The claim is the one call that is not here. Its answer goes through the door where it arrives.
   const code = readFileSync(new URL('./app.js', import.meta.url), 'utf8'), calls = code.match(/(?<!fetch\()['`]\/api\/v1\/[^'`]*['`].{0,20}/g);
-  assert.equal(calls.length, 8);
-  for (const call of calls) assert.match(call, /['`], shape\.(now|me|jobs|job|machine|load|use)\)/);
+  assert.equal(calls.length, 9);
+  for (const call of calls) assert.match(call, /['`], shape\.(now|me|jobs|job|machine|load|use|timeline)\)/);
   assert.match(code, /return shape\.mark\(body\)/);
 });
 

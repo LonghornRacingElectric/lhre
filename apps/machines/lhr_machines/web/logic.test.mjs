@@ -43,9 +43,8 @@ test('a range names the half of the day and the day once', () => {
 
 test('durations and amounts', () => {
   assert.deepEqual([45, 90, 600, 1620, 7620, 100 * HOUR, null].map(L.duration), ['45 s', '1 min 30 s', '10 min', '27 min', '2 h 07 min', '4 days 4 h', 'unknown']);
-  assert.deepEqual([34e9, 4e9, 4.9e9, 1.8e12, 9e8, 0, null].map(L.bytes), ['34 GB', '4 GB', '4.9 GB', '1.8 TB', '900 MB', '0 B', 'unknown']);
-  assert.equal(L.bytesOf(34e9, 60e9), '34 of 60 GB');
-  assert.equal(L.bytesOf(511e9, 1.8e12), '511 GB of 1.8 TB');
+  assert.deepEqual([34, 4, 4.9, 1.8 * 1024, 0.9, 0].map(gb => L.bytes(gb * 2 ** 30)), ['34 GB', '4 GB', '4.9 GB', '1.8 TB', '922 MB', '0 B']);
+  assert.equal(L.bytes(null), 'unknown');
   assert.equal(L.bytesOf(null, 60e9), 'unknown');
   assert.deepEqual([39.5, 9.96, 0.1, null].map(L.threads), ['40', '10', '0.1', 'unknown']);
   assert.equal(L.percent(null), 'unknown');
@@ -169,9 +168,12 @@ test('the thread cells add up to the number beside them', () => {
 
 test('the hours of the axis are round Austin hours, also over a change of the clock', () => {
   const labels = (a, b, w = 800) => L.ticks(at(a), at(b), w, 72).map(t => words(t.text));
-  assert.deepEqual(labels('2026-12-28T21:10:00-06:00', '2026-12-29T03:10:00-06:00'), ['10 PM', '11 PM', 'Dec 29', '1 AM', '2 AM', '3 AM']);
-  assert.deepEqual(labels('2026-11-01T00:00:00-05:00', '2026-11-02T00:00:00-06:00', 400), ['Nov 1', '6 AM', '12 PM', '6 PM', 'Nov 2']);
+  assert.deepEqual(labels('2026-12-28T21:10:00-06:00', '2026-12-29T03:10:00-06:00'), ['10 PM', '11 PM', 'Tue, Dec 29', '1 AM', '2 AM', '3 AM']);
+  assert.deepEqual(labels('2026-11-01T00:00:00-05:00', '2026-11-02T00:00:00-06:00', 400), ['Sun, Nov 1', '6 AM', '12 PM', '6 PM', 'Mon, Nov 2']);
   assert.deepEqual(labels('2026-12-20T12:00:00-06:00', '2026-12-24T12:00:00-06:00', 300), ['Dec 21', 'Dec 22', 'Dec 23', 'Dec 24']);
+  // With more room, a day says which one it is.
+  assert.deepEqual(labels('2026-12-20T12:00:00-06:00', '2026-12-22T12:00:00-06:00', 200), ['Mon, Dec 21', 'Tue, Dec 22']);
+  assert.deepEqual(L.ticks(at('2026-12-28T21:10:00-06:00'), at('2026-12-29T03:10:00-06:00'), 800, 72).map(t => t.day), [false, false, true, false, false, false]);
   assert.deepEqual(labels('2026-12-28T12:00:30-06:00', '2026-12-28T12:20:00-06:00', 400), ['12:05 PM', '12:10 PM', '12:15 PM', '12:20 PM']);
 });
 
@@ -193,10 +195,36 @@ test('an unknown time costs only what needs it', () => {
   assert.equal(L.runTime(job(), NOON), HOUR);
 });
 
-test('the hottest sensor is one that says something', () => {
-  assert.equal(L.hottest({ temps: { cpu: null, board: -12, gpu: null } }), -12);
-  assert.equal(L.hottest({ temps: { cpu: null } }), null);
-  assert.equal(L.hottest(null), null);
+test('memory and disks count as the tools of the machines do', () => {
+  const GB = 2 ** 30;
+  assert.deepEqual([64.5e9, 60 * GB, 1.5 * GB, 2 ** 40, 300 * 2 ** 20, 5].map(L.bytes), ['60 GB', '60 GB', '1.5 GB', '1 TB', '300 MB', '5 B']);
+  assert.equal(L.bytesOf(34 * GB, 60 * GB), '34 of 60 GB');
+  assert.equal(L.bytesOf(511 * GB, 1.8 * 2 ** 40), '511 GB of 1.8 TB');
+});
+
+test('a graphics card says its load, or why nobody knows it', () => {
+  const card = over => ({ name: 'RTX 3060', util: 41, mem_used: 2 ** 30, mem_total: 2 ** 33, temp: 61, ...over }), none = { util: null, mem_used: null, mem_total: null, temp: null };
+  const say = (gpu, missing = {}) => L.gpuText({ gpu, missing });
+  assert.deepEqual(say([]), { text: 'none', all: 'none' });
+  assert.deepEqual(say([card()]), { text: '41%', all: 'RTX 3060: 41%' });
+  assert.deepEqual(say([card({ ...none, name: 'Radeon' })], { 'gpu.util': 'no driver' }), { text: 'no driver', all: 'Radeon: no driver' });
+  assert.deepEqual(say([card({ ...none, util: 0 })], { 'gpu.temp': 'the GPU sleeps' }), { text: '0%, asleep', all: 'RTX 3060: 0%, asleep' });
+  // A long reason has no room there.
+  assert.deepEqual(say([card({ util: null })], { 'gpu.util': 'the driver nouveau does not say it' }), { text: 'unknown', all: 'RTX 3060: the driver nouveau does not say it' });
+  assert.deepEqual(say([card({ util: null })]), { text: 'unknown', all: 'RTX 3060: unknown' });
+  // Of two cards, the one with the most load.
+  assert.deepEqual(say([card({ ...none, name: 'Radeon' }), card({ util: 3 }), card({ name: 'RTX 2000', util: 90 })], { 'gpu.util': 'no driver' }), { text: '90%', all: 'RTX 2000: 90%, RTX 3060: 3%, Radeon: no driver' });
+});
+
+test('the temperature says of what it is', () => {
+  const say = (temps, missing = {}) => L.hottestText({ temps, missing });
+  assert.deepEqual(say({ cpu: 73.4, gpu: 61 }), { text: '73 °C CPU', all: 'CPU 73 °C, GPU 61 °C' });
+  assert.deepEqual(say({ cpu: null, gpu: 52 }, { 'temps.cpu': 'Windows does not give it' }), { text: '52 °C GPU', all: 'GPU 52 °C, CPU: Windows does not give it' });
+  assert.deepEqual(say({ cpu: null, gpu: null }, { 'temps.cpu': 'no sensor' }), { text: 'no sensor', all: 'CPU: no sensor, GPU: unknown' });
+  assert.deepEqual(say({}), { text: 'unknown', all: 'unknown' });
+});
+
+test('the fullest disk is the one with the least room', () => {
   assert.equal(L.fullestDisk([{ mount: 'a', total: null, used: 1 }, { mount: 'b', total: 9, used: 1 }]).mount, 'b');
 });
 
@@ -205,8 +233,6 @@ test('a gap in the load stays a gap', () => {
   const points = L.loadPoints(load), x = t => t, y = v => 100 - v;
   assert.deepEqual(points.map(p => p.to), [10, 20, 25]);
   assert.equal(L.stack(points, L.OWNERS, x, y).filed, 'M0 99V97H10V99ZM20 99V95H25V99Z');
-  assert.equal(L.line(points, p => p.memory, x, y), 'M5 99M22.5 97');
-  assert.equal(L.line(points, p => p.gpu, x, y), '');
   assert.deepEqual(points[0].jobs, [['hil-7', 1.5]]);
   assert.equal(L.pointAt(points, 10).owners, null);
   assert.equal(L.pointAt(points, 25), null);
@@ -298,14 +324,4 @@ test('a new first page keeps the older jobs, without doubles', () => {
   const j = (id, filed_at, state = 'finished') => ({ id, filed_at, state });
   const merged = L.mergeJobs([j('d', 4), j('c', 3)], [j('c', 3, 'running'), j('b', 2), j('a', 1)]);
   assert.deepEqual(merged.map(x => x.id + x.state[0]), ['df', 'cf', 'bf', 'af']);
-});
-
-test('the time of a page', () => {
-  assert.deepEqual(L.readRange('?range=7d', NOON), { from: NOON - 7 * DAY, to: NOON + 0.7 * DAY, name: '7d' });
-  assert.equal(L.readRange('?range=toString', NOON).name, '24h');
-  assert.deepEqual(L.readRange(L.rangeQuery(NOON - HOUR, NOON), NOON + DAY), { from: NOON - HOUR, to: NOON, name: null });
-  assert.equal(L.readRange(L.rangeQuery(NOON, NOON + 60), NOON).to, NOON + 600);
-  assert.equal(L.readRange('?from=2026-12-28T12:00&to=2026-12-28T11:00', NOON).name, '24h');
-  assert.deepEqual(L.readPast('?past=12h', NOON), { from: NOON - 12 * HOUR, to: NOON + 4 * HOUR, name: '12h' });
-  assert.equal(L.readPast('', NOON).name, '6h');
 });

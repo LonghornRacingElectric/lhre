@@ -14,9 +14,10 @@ of the server forbids it.
 
 | Address | Page | File |
 | --- | --- | --- |
-| `/?past=3h` | What is running | `now.js` |
+| `/?range=12h`, `/?from=2026-12-28T06:12&to=2026-12-28T09:40` | What is running | `now.js` |
 | `/jobs?person=&machine=&state=&time=&from=&to=&q=&sort=` | All jobs | `jobs.js` |
 | `/j/hil-430` | One job | `job.js` |
+| `/use?range=30d` | How much of the time the machines work | `use.js` |
 | `/how` | How this works, for each member of the team | `how.js` |
 | `/m/hil?range=7d`, `/m/hil?from=2026-12-28T06:12&to=2026-12-28T09:40` | One machine | `machine.js` |
 
@@ -27,12 +28,31 @@ Slack shows the same page to everybody.
 | --- | --- |
 | `logic.js` | The rules without the document: times, words, the time axis, who may use a machine, filters |
 | `bars.js` | What stands on the time axis, without the document: the parts of each bar, and what goes first when there is less room |
+| `view.js` | The time that an axis shows, without the document: how it moves, its address, and which pieces of time the server is asked for |
 | `shape.js` | The door for each answer of the server. A wrong value becomes null, and the rest stays |
 | `dom.js` | Makes the document equal to a tree of plain objects |
-| `parts.js` | What more than one page uses: state marks, the table of jobs, the charts |
+| `parts.js` | What more than one page uses: state marks, people, the table of jobs |
+| `chart.js` | The charts on a time axis |
+| `axis.js` | The tools over a time axis |
 | `claim.js` | Who may use a machine, and the button to claim a computer that people sit at |
-| `pointer.js` | Exact values under the pointer, and the drag that picks a time |
-| `app.js` | The address, the answers of the server, and the update |
+| `pointer.js` | Exact values under the pointer, and the hand that moves and zooms the axis |
+| `theme.js` | Light or dark. It runs before the first picture |
+| `app.js` | The address, the answers of the server, the update, and the moves of the axis |
+
+## The time axis
+
+The axis follows the present, or a reader has moved it. All machines share it.
+
+- A move calls `repaint` for each picture, which draws only the charts. So a chart
+  reads `view` when it is drawn, and all that costs time is made before: bars, their
+  words, the areas of the load. With 250 bars this keeps 60 pictures each second.
+- While the hand moves the axis, no bar changes its row, and no lane its height.
+- The server is asked for pieces of 1, 2, 4 ... hours (`view.js`), one more to each
+  side than one sees. They stay in memory. Until the right piece is there, a longer
+  one, some shorter ones, or the recent load from `/now` stand in for it.
+- No load, no measurement (hatched) and no answer yet (a pale ground) look different.
+- A vertical wheel and a vertical finger always belong to the page.
+- Everything beside the charts is the present, also while the chart shows the past.
 
 ## Rules
 
@@ -56,7 +76,9 @@ Slack shows the same page to everybody.
   that somebody filed, amber needs a look, red is broken, grey needs nothing.
 - Sizes are in `rem`, and charts multiply with `ctx.scale`. So the site follows
   the text size of the reader.
-- Write "unknown" for a value that is null.
+- Write why a value is null (`missing` in a sample), or "unknown".
+- A color comes from `light-dark()` in `style.css`. A rule for the setting of the
+  system would not follow the button.
 - `/how` is for a reader who has never heard of a job queue. Change it when a
   time or a step of the Beam machine changes. It repeats the 30 and 5 minutes
   and the one thread of [CONTRACT.md](../../CONTRACT.md#a-computer-that-people-sit-at-beam).
@@ -76,7 +98,8 @@ pages. One wrong value must not stop a page or take away something beside it.
 
 The tests do not cover `app.js`, `pointer.js` and the part of `dom.js` that
 changes the document. Look at those in a browser after you change them: open a
-row on a machine page, select text, scroll, and wait for two updates.
+row on a machine page, select text, scroll, and wait for two updates. Move the
+axis with the mouse, a wheel, the keys and two fingers, and go back.
 
 ## Fonts
 

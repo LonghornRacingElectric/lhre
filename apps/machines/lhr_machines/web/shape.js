@@ -44,7 +44,7 @@ const part = { name: name(), started_at: time, ended_at: time, exit_code: number
 
 export const mark = record({
   state: oneOf(['open', 'reserved', 'exclusive', 'paused', 'closed'], 'unknown'), person: text(), reason: text(2000), from_at: time, until_at: time,
-  until_kind: oneOf(['declared', 'approximate', 'indefinite', 'estimate', 'unknown']), job: id, via: oneOf(['lhr', 'slack', 'site', 'computer', 'timeout']),
+  ended_at: time, until_kind: oneOf(['declared', 'approximate', 'indefinite', 'estimate', 'unknown']), job: id, via: oneOf(['lhr', 'slack', 'site', 'computer', 'timeout']),
 });
 
 /** How much a machine was used, each from 0 to 1. A mean of many samples can be a little over 1. */
@@ -76,8 +76,8 @@ const jobsOf = list(job, 2000);
 
 const sample = maybe({
   at: time, cpu: record({ busy: amount, by_owner: owners(amount), pressure: amount, load1: amount }), memory: record({ used: amount, total: amount }),
-  gpu: list(record({ name: text(), util: amount, mem_used: amount, mem_total: amount }), 16),
-  disks: list(record({ mount: name(), total: number(1), used: amount }), 64), temps: map(number(-100, 1000), 32),
+  gpu: list(record({ name: text(), util: amount, mem_used: amount, mem_total: amount, temp: number(-100, 1000) }), 16),
+  disks: list(record({ mount: name(), total: number(1), used: amount }), 64), temps: map(number(-100, 1000), 32), missing: map(text(200), 32),
   power: maybe({ watts: amount, mode: text(), clocks: text() }),
 });
 
@@ -106,5 +106,9 @@ export const now = record({
   ci: maybe({ running: list(run, 50), waiting: amount, last: maybe({ conclusion: name(40), at: time }) }),
 });
 
+export const timeline = maybe({
+  from: time, to: time, step: number(1, 1e8), t: series(time), jobs: jobsOf, more: amount,
+  machines: list(record({ name: name(100), by_owner: owners(series(number(-1, 1e6))), marks: list(mark, 300) }), 200),
+}, 'from', 'to', 'step');
 export const jobs = record({ jobs: jobsOf, before: text() });
 export const me = record({ email: text(), person: text(), names: list(word(400), 20) });

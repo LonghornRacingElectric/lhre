@@ -119,7 +119,7 @@ test('rows never overlap, with their labels too, and running jobs stay when rows
   const old = [1, 2, 3].map(i => bar({ id: `hil-${i}`, state: 'finished', started_at: NOON - 5 * HOUR + i * HOUR, ended_at: NOON - 4 * HOUR + i * HOUR }));
   const many = Array.from({ length: 40 }, (_, i) => bar({ id: `hil-${100 + i}`, state: i < 3 ? 'running' : 'queued', started_at: i < 3 ? NOON - HOUR : null }));
   const short = layout([...many.toReversed(), ...old], { maxRows: 5 });
-  assert.deepEqual(short.bars.slice(0, 3).map(b => b.key).sort(), ['hil-100', 'hil-101', 'hil-102']);
+  for (const key of ['hil-100', 'hil-101', 'hil-102']) assert.ok(short.bars.some(b => b.key === key), key);
   assert.equal(short.rows, 5);
   assert.ok(short.hidden >= 35);
   const spans = layout([...many, ...old]).bars.map(b => [b.row, Math.min(b.x0, b.label?.side === 'left' ? b.label.x : Infinity), Math.max(b.x1, b.label && b.label.side !== 'in' ? b.label.x + b.label.width : 0)]);
@@ -127,6 +127,47 @@ test('rows never overlap, with their labels too, and running jobs stay when rows
   for (const [, a, b] of spans) assert.ok(a >= -4 && b <= 504);
   // A waiting job would start where the label of a running one stands.
   assert.equal(layout([bar({ started_at: NOON - 5 * MIN }), bar({ id: 'hil-8', state: 'queued', started_at: null, end: end('declared', NOON + 3 * HOUR, NOON + 3 * HOUR) }, NOON + 30 * MIN)], { to: NOON + 4 * HOUR }).rows, 2);
+});
+
+test('a bar keeps its row while the axis moves, and when older jobs come in', () => {
+  const past = (n, from, to) => bar({ id: `hil-${n}`, state: 'finished', started_at: NOON + from * HOUR, ended_at: NOON + to * HOUR });
+  const few = [past(1, -3, -1), past(2, -2, -0.5), past(3, -1.5, 0)], more = [past(8, -9, -2.5), past(9, -9, -1.8), ...few], memory = {};
+  const rows = (bars, over) => { const l = layout(bars, { memory, ...over }); return [Object.fromEntries(l.bars.map(b => [b.key, b.row])), l.rows]; };
+  assert.deepEqual(rows(few), [{ 'hil-1': 0, 'hil-2': 1, 'hil-3': 2 }, 3]);
+  // While the hand moves the axis, neither the rows nor their number change, also when jobs come in or go out of sight.
+  const hour = { from: NOON - 0.9 * HOUR, to: NOON + 4.1 * HOUR, moving: true };
+  assert.deepEqual(rows(few, hour), [{ 'hil-2': 1, 'hil-3': 2 }, 3]);
+  const first = memory.rows, only = { from: NOON - 7.1 * HOUR, to: NOON - 2.1 * HOUR };
+  assert.deepEqual(rows(few, { ...only, moving: true }), [{ 'hil-1': 0 }, 3]);
+  assert.equal(memory.rows, first); // and no time goes into packing them again
+  assert.deepEqual(rows(few, only), [{ 'hil-1': 0 }, 1]);
+  rows(few);
+  // What comes in takes free places, and moves nothing.
+  assert.deepEqual(rows(more, { from: NOON - 5 * HOUR, to: NOON, moving: true }), [{ 'hil-1': 0, 'hil-2': 1, 'hil-3': 2, 'hil-8': 1, 'hil-9': 2 }, 3]);
+  assert.deepEqual(rows(more, { from: NOON - 5 * HOUR, to: NOON }), [{ 'hil-1': 0, 'hil-2': 1, 'hil-3': 2, 'hil-8': 1, 'hil-9': 2 }, 3]);
+  // Another scale is another picture, and the rows fill up from the top again.
+  assert.deepEqual(rows(more, { from: NOON - 10 * HOUR, to: NOON }), [{ 'hil-8': 0, 'hil-9': 1, 'hil-1': 2, 'hil-2': 0, 'hil-3': 1 }, 3]);
+});
+
+test('a job out of sight gives its row to one that comes into sight', () => {
+  const memory = {}, far = bar({ id: 'hil-1', state: 'finished', started_at: NOON + 1.5 * HOUR - 9 * DAY, ended_at: NOON + 2 * HOUR }), late = bar({ id: 'hil-2', state: 'finished', started_at: NOON - 9 * HOUR, ended_at: NOON - 2 * HOUR }), early = bar({ id: 'hil-3', state: 'finished', started_at: NOON - 20 * HOUR, ended_at: NOON - 8 * HOUR });
+  layout([late], { memory, from: NOON - 7 * HOUR, to: NOON - 2.5 * HOUR });
+  // The view is now before the start of the first one.
+  const { bars, rows } = layout([late, early], { memory, from: NOON - 14 * HOUR, to: NOON - 9.5 * HOUR });
+  assert.deepEqual([bars.map(b => [b.key, b.row]), rows, far.key], [[['hil-3', 0]], 1, 'hil-1']);
+});
+
+test('a tick alone beside a tiny bar says nothing, and a cross does', () => {
+  const tiny = state => [0, 1].map(i => bar({ id: `hil-${i}`, state, started_at: NOON - 2 * HOUR + i * 25 * MIN, ended_at: NOON - 2 * HOUR + i * 25 * MIN + 30 }));
+  const beside = state => layout(tiny(state)).bars[0].label;
+  assert.equal(beside('finished'), null);
+  assert.deepEqual([beside('failed').icon, beside('failed').pill], ['failed', null]);
+});
+
+test('the marks from before are bars too, and the last one ended when the present one began', () => {
+  const mark = (state, from, over) => ({ ...shape.mark({ state, person: 'Ada Park', from_at: NOON + from * HOUR }), ...over });
+  const bars = B.machineBars({ mark: mark('reserved', -1), marks: [mark('closed', -9, { ended_at: NOON - 8 * HOUR }), mark('open', -8), mark('exclusive', -3), mark('reserved', -1)], jobs: [], now: NOON });
+  assert.deepEqual(bars.map(b => [b.icon, ...b.parts.map(p => [(p.from - NOON) / HOUR, (p.to - NOON) / HOUR]).flat()]), [['reserved', -1, Infinity], ['closed', -9, -8], ['exclusive', -3, -1]]);
 });
 
 test('a declared end has a mark until it is over', () => {

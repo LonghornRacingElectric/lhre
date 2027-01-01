@@ -112,7 +112,8 @@ export const percent = n => n == null ? 'unknown' : `${Math.round(n)}%`;
 export const degrees = n => n == null ? 'unknown' : `${Math.round(n)} °C`;
 export const cpuTime = s => s == null ? 'unknown' : s < HOUR ? `${threads(s / 60)} CPU minutes` : `${threads(s / HOUR)} CPU hours`;
 
-const UNITS = [[1e12, 'TB'], [1e9, 'GB'], [1e6, 'MB'], [1e3, 'kB'], [1, 'B']];
+// 1 GB is 1024 MB here, as in `free -h` and `df -h` on the machines. So 64 billion bytes are the 60 GB that people know.
+const UNITS = [[2 ** 40, 'TB'], [2 ** 30, 'GB'], [2 ** 20, 'MB'], [2 ** 10, 'kB'], [1, 'B']];
 const unitOf = n => UNITS.find(([size]) => n >= size) || UNITS.at(-1);
 const scaled = (n, size) => n / size >= 10 ? String(Math.round(n / size)) : one(n / size);
 export function bytes(n) {
@@ -289,25 +290,53 @@ export function threadCells(total, byOwner) {
 }
 
 export const fullestDisk = disks => disks.filter(d => between(d.used, d.total) != null).sort((a, b) => (a.total - a.used) - (b.total - b.used))[0] || null;
-export function hottest(sample) {
-  const known = Object.values(sample?.temps || {}).filter(t => t != null);
-  return known.length ? Math.max(...known) : null;
+
+const why = (sample, key) => (Object.hasOwn(sample.missing || {}, key) && sample.missing[key]) || 'unknown';
+/** A reason where there is little room. A long one stands in the tooltip. */
+const shortly = reason => reason.length <= 16 ? reason : 'unknown';
+const byLoad = cards => cards.toSorted((a, b) => (b.util ?? -1) - (a.util ?? -1));
+/** The card with the most load, because the others have room. */
+export const busiest = sample => byLoad(sample?.gpu || [])[0] ?? null;
+
+/** The load of the graphics, in few words, and of `all` cards. Each null value has its reason. */
+export function gpuText(sample) {
+  const say = card => card.util == null ? why(sample, 'gpu.util') : `${percent(card.util)}${card.util === 0 && card.temp == null && /\bsleeps\b/.test(why(sample, 'gpu.temp')) ? ', asleep' : ''}`;
+  const cards = byLoad(sample.gpu);
+  return cards.length ? { text: shortly(say(cards[0])), all: cards.map(c => `${c.name || 'GPU'}: ${say(c)}`).join(', ') } : { text: 'none', all: 'none' };
 }
+
+/** One card with all that we know of it, and why each other value is missing. */
+export function cardText(card, sample) {
+  const known = [card.util != null && percent(card.util), card.mem_used != null && bytesOf(card.mem_used, card.mem_total), card.temp != null && degrees(card.temp)].filter(Boolean);
+  const reasons = new Map();
+  for (const [key, word] of [['util', 'load'], ['mem_used', 'memory'], ['temp', 'temperature']]) if (card[key] == null) { const reason = why(sample, `gpu.${key}`); reasons.set(reason, [...(reasons.get(reason) || []), word]); }
+  return { known: known.join(', '), missing: [...reasons].map(([reason, words]) => known.length ? `${words.join(' and ')}: ${reason}` : reason) };
+}
+
+const SENSORS = { cpu: 'CPU', gpu: 'GPU' };
+/** The temperature of each sensor, or why there is none, the hottest first. */
+export const temperatures = sample => Object.entries(sample?.temps || {}).sort(([, a], [, b]) => (b ?? -999) - (a ?? -999)).map(([key, t]) => ({ name: Object.hasOwn(SENSORS, key) ? SENSORS[key] : key, t, why: t == null ? why(sample, `temps.${key}`) : null }));
+export function hottestText(sample) {
+  const all = temperatures(sample), first = all[0];
+  return { text: !first ? 'unknown' : first.t == null ? shortly(first.why) : `${degrees(first.t)} ${first.name}`, all: all.map(s => s.t == null ? `${s.name}: ${s.why}` : `${s.name} ${degrees(s.t)}`).join(', ') || 'unknown' };
+}
+export const pressureText = sample => sample.cpu.pressure == null ? why(sample, 'cpu.pressure') : `${percent(sample.cpu.pressure)} of the time`;
 
 /* ---- the time axis ---- */
 
 const STEPS = [60, 300, 600, 900, 1800, HOUR, 2 * HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 7 * DAY, 14 * DAY];
 
-/** Round Austin times from `from` to `to`, at least `gap` pixels apart. */
+/** Round Austin times from `from` to `to`, at least `gap` pixels apart. Midnight is the start of a `day`, and says which one. */
 export function ticks(from, to, width, gap) {
   // In a window without a width, no two times have room.
   if (width <= 0) return [];
   const month = 28 * DAY, step = STEPS.find(s => s / (to - from) * width >= gap) || Math.ceil((to - from) / width * gap / month) * month, out = [];
+  const roomy = step < DAY || step / (to - from) * width >= 1.3 * gap;
   for (let local = Math.ceil((from + offset(from)) / step) * step; ; local += step) {
     const t = fromLocal(local);
     if (t > to) return out;
-    const a = austin(t);
-    if (t >= from) out.push({ t, text: a.hour === 0 && a.minute === 0 ? `${MONTHS[a.month]} ${a.day}` : shortClock(t) });
+    const a = austin(t), day = a.hour === 0 && a.minute === 0;
+    if (t >= from) out.push({ t, day, text: day ? `${roomy ? `${weekday(t)}, ` : ''}${MONTHS[a.month]} ${a.day}` : shortClock(t) });
   }
 }
 
@@ -315,7 +344,7 @@ export function ticks(from, to, width, gap) {
 
 export const OWNERS = ['system', 'filed', 'ci', 'unfiled']; // from the bottom of the chart
 /** The load of each owner, null where it is unknown. Without any of them, no data came. */
-const owners = valueOf => OWNERS.every(o => valueOf(o) == null) ? null : Object.fromEntries(OWNERS.map(o => [o, valueOf(o) == null ? null : Math.max(0, valueOf(o))]));
+export const owners = valueOf => OWNERS.every(o => valueOf(o) == null) ? null : Object.fromEntries(OWNERS.map(o => [o, valueOf(o) == null ? null : Math.max(0, valueOf(o))]));
 
 /** The points of a chart: a time span and the threads of each owner, or null where no data came. */
 export const sparkPoints = (spark, now) => spark.points.map((p, i) => ({
@@ -353,17 +382,6 @@ export function stack(points, names, x, y) {
     }
   }
   return paths;
-}
-
-/** A line through one value of each point, broken where the value is unknown. */
-export function line(points, valueOf, x, y) {
-  let d = '', pen = 'M';
-  for (const p of points) {
-    const v = valueOf(p);
-    if (v != null) d += `${pen}${px(x((p.from + p.to) / 2))} ${px(y(v))}`;
-    pen = v == null ? 'M' : 'L';
-  }
-  return d;
 }
 
 /* ---- bars ---- */
@@ -496,26 +514,4 @@ export function sortJobs(jobs, sort, now) {
 export function mergeJobs(fresh, loaded) {
   const ids = new Set(fresh.map(j => j.id)), oldest = Math.min(...fresh.map(j => j.filed_at ?? Infinity));
   return [...fresh, ...loaded.filter(j => !ids.has(j.id) && (j.filed_at ?? 0) <= oldest)];
-}
-
-/* ---- the time that a page shows ---- */
-
-export const RANGES = { '1h': ['1 h', HOUR], '24h': ['24 h', DAY], '7d': ['7 days', 7 * DAY], '30d': ['30 days', 30 * DAY] };
-const SHORTEST = 600;
-
-/** The time of a machine page. A live range ends a little after now, so that the estimates show. */
-export function readRange(search, now) {
-  const p = new URLSearchParams(search), from = fromField(p.get('from')), to = fromField(p.get('to'));
-  if (from < to && from != null) return { from, to: Math.max(to, from + SHORTEST), name: null };
-  const name = pick(RANGES, p.get('range'), '24h'), span = RANGES[name][1];
-  return { from: now - span, to: now + span / 10, name };
-}
-
-export const rangeQuery = (from, to) => `?from=${toField(from)}&to=${toField(to)}`;
-
-export const PAST = { '3h': ['3 h', 3 * HOUR], '6h': ['6 h', 6 * HOUR], '12h': ['12 h', 12 * HOUR] };
-/** The time of the first page: some hours back, and a third of that ahead. */
-export function readPast(search, now) {
-  const name = pick(PAST, new URLSearchParams(search).get('past'), '6h'), span = PAST[name][1];
-  return { from: now - span, to: now + span / 3, name };
 }

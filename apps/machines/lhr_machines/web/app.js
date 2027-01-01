@@ -1,16 +1,17 @@
 // The address, the answers of the server, and the update each 10 seconds.
 
-import { h, render } from './dom.js';
-import { clock, duration, hasFailure, jobsQuery, mergeJobs, namesOf, newerMark, readFilters, readRange, sentence } from './logic.js';
-import { patterns } from './parts.js';
+import { h, render, repaint } from './dom.js';
+import { clock, duration, hasFailure, jobsQuery, mergeJobs, namesOf, newerMark, readFilters, sentence } from './logic.js';
+import { icon, patterns } from './parts.js';
 import { hide, pointer } from './pointer.js';
 import * as shape from './shape.js';
 import { howPage } from './how.js';
 import { jobPage } from './job.js';
 import { jobsPage } from './jobs.js';
-import { machinePage } from './machine.js';
-import { nowPage } from './now.js';
+import { USUAL as MACHINE_USUAL, machinePage } from './machine.js';
+import { USUAL as NOW_USUAL, nowPage } from './now.js';
 import { readUse, useFrom, usePage } from './use.js';
+import { follow, move, pieceOfAll, pieceOfOne, readView, tools, viewQuery, wanted, zoom } from './view.js';
 
 const EVERY = 10000, TIMEOUT = 8000, PAGE = 50, PAGES = 8, USE_AGE = 300;
 const root = document.getElementById('app'), answers = new Map(), scrolls = new Map(), open = new Set(), claims = new Map();
@@ -68,6 +69,105 @@ async function change(name, action) {
   throw new Error(`${action === 'claim' ? 'Not claimed' : 'Not given back'}. ${sentence(typeof body?.error === 'string' && body.error || 'the server gave no reason').replace(/\.$/, '')}.`);
 }
 
+/* ---- the time axis ---- */
+
+const PIECES = 300, TOGETHER = 4, KEPT = 80, GLIDE = 220; // points in a piece, questions at a time, pieces in memory, milliseconds
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+/** What the axis shows. The charts read `view` in each picture, so a move draws nothing else of the page. */
+const view = { length: NOW_USUAL, from: 0, to: 0, moving: false };
+const axis = { page: null, address: null, frame: 0, rest: 0, turn: null, memory: new Map(), stores: new Map() };
+const stored = source => { if (!axis.stores.has(source)) axis.stores.set(source, { tiles: new Map(), failed: new Map(), busy: new Set() }); return axis.stores.get(source); };
+
+const paint = () => { axis.frame ||= requestAnimationFrame(() => { axis.frame = 0; repaint(root); feed(); }); };
+const show = next => { Object.assign(view, next); paint(); };
+
+/** The hand is off the axis. Now the rows may change, and the address gets the new time. */
+function rest() {
+  const page = here();
+  view.moving = false;
+  if (!page.axis) return;
+  const url = location.pathname + viewQuery(view, page.axis.usual);
+  // The first move gets an entry in the history, so that "back" leads to the present. The next moves change that entry.
+  if (url !== axis.address) history[location.search.includes('from=') ? 'replaceState' : 'pushState']({ id: history.state?.id ?? Date.now() }, '', url);
+  address = axis.address = url;
+  draw();
+  feed();
+}
+/** The hand takes the axis, also out of a glide. */
+const take = () => { clearTimeout(axis.rest); axis.turn = null; view.moving = true; };
+const hand = {
+  view,
+  move(seconds) { take(); show(move(view, seconds, now())); },
+  zoom(factor, at) { take(); show(zoom(view, factor, at, now())); },
+  settle(wait = 0) { clearTimeout(axis.rest); axis.rest = setTimeout(rest, wait); },
+};
+
+/** From one view to the next in a short glide, so that one sees where the time went. */
+function glide(next) {
+  const a = { from: view.from, to: view.to }, start = performance.now();
+  clearTimeout(axis.rest);
+  view.length = next.length;
+  if (still.matches || document.hidden) { Object.assign(view, next, { moving: false }); return; }
+  view.moving = true;
+  const turn = axis.turn = {}, step = at => {
+    if (axis.turn !== turn) return;
+    const share = Math.min(1, Math.max(0, (at - start) / GLIDE)), eased = 1 - (1 - share) ** 3;
+    Object.assign(view, { from: a.from + (next.from - a.from) * eased, to: a.to + (next.to - a.to) * eased });
+    if (share < 1) { repaint(root); requestAnimationFrame(step); return; }
+    Object.assign(view, next, { moving: false });
+    draw();
+    feed();
+  };
+  requestAnimationFrame(step);
+}
+
+/** Bring the view to what the address says, or along with the present. */
+function steer(page) {
+  const url = location.pathname + location.search;
+  if (axis.address === url) { if (view.length && !view.moving) Object.assign(view, follow(view.length, now())); return; }
+  const next = readView(location.search, now(), page.axis.usual), same = axis.page === location.pathname;
+  Object.assign(axis, { page: location.pathname, address: url });
+  if (same) return glide(next);
+  axis.turn = null;
+  axis.memory.clear();
+  Object.assign(view, next, { moving: false });
+}
+
+/** Load the pieces of time around the view that are missing. Each one shows as soon as it is there. */
+function feed() {
+  const page = here();
+  if (!page.axis || !server || !drawn || document.hidden) return;
+  const store = stored(page.axis.source);
+  for (const { key, size, start } of wanted(store.tiles, view, now(), store.failed)) {
+    if (store.busy.size >= TOGETHER) return;
+    if (store.busy.has(key)) continue;
+    store.busy.add(key);
+    page.axis.load(start, Math.min(start + size, Math.floor(now()))).then(piece => {
+      store.tiles.delete(key);
+      store.tiles.set(key, piece);
+      while (store.tiles.size > KEPT) store.tiles.delete(store.tiles.keys().next().value);
+    }, () => store.failed.set(key, now())).finally(() => { store.busy.delete(key); if (here().axis?.source === page.axis.source) { draw(); feed(); } });
+  }
+}
+
+const needed = answer => { if (!answer || answer.missing) throw new Trouble('silent'); return answer; };
+/** The axis of all machines, and the axis of one. */
+const ALL = {
+  source: 'all', usual: NOW_USUAL,
+  load: async (from, to) => pieceOfAll(needed(await get(`/api/v1/timeline?from=${from}&to=${to}&points=${PIECES}`, shape.timeline)), now()),
+};
+const axisOf = (name, safe) => ({
+  source: `one ${name}`, usual: MACHINE_USUAL,
+  async load(from, to) {
+    const time = `from=${from}&to=${to}`;
+    const [load, jobs] = await Promise.all([
+      get(`/api/v1/machines/${safe}/load?${time}&points=${PIECES}`, shape.load),
+      get(`/api/v1/jobs?machine=${safe}&${time}&limit=500`, shape.jobs),
+    ]);
+    return pieceOfOne(needed(load), needed(jobs).jobs, now());
+  },
+});
+
 const api = (key, path, shaped) => ({ key, load: () => get(path, shaped) });
 const NOW = api('now', '/api/v1/now', shape.now), ME = api('me', '/api/v1/me', shape.me);
 
@@ -79,7 +179,7 @@ const name = part => { try { return decodeURIComponent(part); } catch { return p
 function route(path, search) {
   const [, kind, part] = /^\/([mj])\/([^/]+)$/.exec(path) || [], id = part && name(part), safe = part && encodeURIComponent(id);
   if (path === '/') {
-    return { tab: '/', title: 'Now', needs: [NOW, ME], ready: a => a.now, draw: (a, ctx) => nowPage({ now: a.now, search }, ctx) };
+    return { tab: '/', title: 'Now', axis: ALL, needs: [NOW, ME], ready: a => a.now, draw: (a, ctx) => nowPage({ now: a.now, view, tiles: stored(ALL.source).tiles }, ctx) };
   }
   if (path === '/use') {
     const range = readUse(search), from = useFrom(range, now()), key = `use ${range}`, asked = api(key, `/api/v1/use?from=${from}&to=${Math.floor(now())}`, shape.use);
@@ -113,16 +213,10 @@ function route(path, search) {
     };
   }
   if (kind === 'm') {
-    const range = readRange(search, now()), span = `${path} ${range.name || search}`, to = Math.min(range.to, now());
-    const ask = `from=${Math.floor(range.from)}&to=${Math.floor(to)}`, points = Math.min(600, Math.max(60, Math.round(innerWidth / 4)));
+    const axis = axisOf(id, safe);
     return {
-      tab: path, title: id, ready: () => answers.get(path), missing: `No machine has the name ${id}.`,
-      needs: [NOW, ME, api(path, `/api/v1/machines/${safe}`, shape.machine), ...(range.from < now() ? [api(`load ${span}`, `/api/v1/machines/${safe}/load?${ask}&points=${points}`, shape.load),
-        api(`jobs ${span}`, `/api/v1/jobs?machine=${safe}&${ask}&limit=500`, shape.jobs)] : [])],
-      draw: (a, ctx) => {
-        const machine = held(answers.get(path)), load = answers.get(`load ${span}`), jobs = answers.get(`jobs ${span}`);
-        return machinePage({ machine, load: load?.t && load, jobs: jobs?.jobs || machine.jobs || [], search }, ctx);
-      },
+      tab: path, title: id, axis, ready: () => answers.get(path), missing: `No machine has the name ${id}.`, needs: [NOW, ME, api(path, `/api/v1/machines/${safe}`, shape.machine)],
+      draw: (a, ctx) => machinePage({ machine: held(answers.get(path)), view, tiles: stored(axis.source).tiles }, ctx),
     };
   }
   return { title: 'Not found', needs: [NOW, ME], ready: () => ({ missing: true }), missing: 'This page does not exist.' };
@@ -141,12 +235,13 @@ function header(page, data) {
   const machines = (data.now?.machines || []).filter(m => m.collector !== 'none'), q = page.tab === '/jobs' ? readFilters(location.search).q : '';
   const tab = (href, text) => h('a', { key: href, href, 'aria-current': page.tab === href ? 'page' : null }, text);
   return h('header', { key: 'header' },
-    h('a', { class: 'skip', href: '#main' }, 'Go to the content'), h('a', { class: 'name', href: '/' }, h('img', { src: '/logo.svg', alt: 'LHR Autonomous', width: '105', height: '32' }), 'Machines'),
+    h('a', { class: 'skip', href: '#main' }, 'Go to the content'), h('a', { class: 'name', href: '/' }, h('img', { src: '/logo.svg', alt: 'LHR Autonomous', width: '105', height: '32' }), h('span', null, 'Machines')),
     h('nav', { 'aria-label': 'Pages', after: showTab }, tab('/', 'Now'), tab('/jobs', 'Jobs'), tab('/use', 'Use'), machines.map(m => tab(`/m/${encodeURIComponent(m.name)}`, m.name))),
     h('form', { role: 'search', onsubmit: e => { e.preventDefault(); go(`/jobs?${new URLSearchParams({ q: e.target.elements.q.value.trim() })}`); } },
       h('input', { name: 'q', type: 'search', 'aria-label': 'Find a job, person or folder', placeholder: 'Find a job, person or folder', value: q || '' })),
     h('a', { class: 'how-link', href: '/how', 'aria-current': page.tab === '/how' ? 'page' : null }, 'How this works'),
-    h('span', { class: 'me' }, data.me?.person || data.me?.email));
+    h('span', { class: 'me' }, data.me?.person || data.me?.email),
+    h('button', { class: 'theme', 'aria-label': `Use ${theme.isDark() ? 'light' : 'dark'} colors`, title: `Use ${theme.isDark() ? 'light' : 'dark'} colors`, onclick: () => { theme.change(); draw(); } }, icon(theme.isDark() ? 'sun' : 'moon')));
 }
 
 /** On a phone the row of pages is longer than the screen. Show the open page, but leave it where a person moves it. */
@@ -172,7 +267,7 @@ function measure(text) {
 
 function draw() {
   try {
-    show();
+    picture();
   } catch (fault) {
     // A fault in one page must not stop the updates, and the next answer can be a good one.
     console.error(fault);
@@ -180,9 +275,11 @@ function draw() {
   }
 }
 
-function show() {
-  const page = here(), said = answers.get('now');
-  const data = { now: said && { ...said, machines: said.machines.map(held) }, me: answers.get('me') }, ready = page.ready(data);
+function picture() {
+  const page = here();
+  if (page.axis && server) steer(page);
+  const said = answers.get('now');
+  const data = { now: said && { ...said, machines: said.machines.map(held) }, me: answers.get('me') }, ready = page.axis && !server ? null : page.ready(data);
   const scale = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
   if (scale !== textScale || widths.size > 5000) {
     canvas.font = `600 ${12.5 * scale}px Urbanist, "Segoe UI", sans-serif`;
@@ -193,7 +290,8 @@ function show() {
     now: now(), scale, measure, small: matchMedia('(max-width: 51em)').matches, open, copied, told, go, claims, change: changeMark, tell(name) { told = name; draw(); },
     names: namesOf(data.me),
     age: h('span', { class: 'soft age', id: 'age' }, ageText()),
-    pointer: opt => pointer(opt, now, go),
+    pointer: opt => pointer(opt, now, opt.moves ? hand : null),
+    memory(name) { if (!axis.memory.has(name)) axis.memory.set(name, {}); return axis.memory.get(name); },
     toggle(key, on) { if (open.has(key) !== on) { on ? open.add(key) : open.delete(key); draw(); } },
     async copy(text) {
       await navigator.clipboard.writeText(text);
@@ -228,8 +326,9 @@ async function update() {
   const wrong = done.find(d => d.status === 'rejected')?.reason;
   if (wrong && !(wrong instanceof Trouble)) console.error(wrong);
   trouble = wrong ? (wrong instanceof Trouble ? wrong.message : 'silent') : null;
-  draw();
   drawn = true;
+  draw();
+  feed();
   if (!document.hidden) timer = setTimeout(update, EVERY);
 }
 
@@ -284,6 +383,18 @@ function go(url) {
 }
 
 history.scrollRestoration = 'manual';
+/** The keys of the axis work anywhere on the page, but not in a field or in a part that scrolls by itself. */
+addEventListener('keydown', e => {
+  const page = here();
+  if (!page.axis || !server || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, select, textarea, .scroll, .log')) return;
+  const side = { ArrowLeft: -1, ArrowRight: 1 }[e.key], long = view.to - view.from, next = { '+': 'in', '=': 'in', '-': 'out', _: 'out' }[e.key];
+  if (side) { hand.move(side * long * (e.shiftKey ? 0.5 : 0.1)); hand.settle(400); }
+  else if (next) { const target = tools(view, now())[next]; if (target) go(location.pathname + viewQuery(target, page.axis.usual)); }
+  else if (e.key === 'n' || e.key === 'N') { if (!view.length) go(location.pathname); }
+  else return;
+  e.preventDefault();
+});
+theme.watch(draw);
 addEventListener('popstate', () => {
   // A link to a part of this page comes here too. The browser has already done the work.
   if (address === location.pathname + location.search) return;

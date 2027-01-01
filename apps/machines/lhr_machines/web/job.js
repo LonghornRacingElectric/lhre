@@ -5,7 +5,8 @@ import {
   active, between, bytes, clock, cpuTime, duration, endText, exact, fit, jobPoints, lastAction, logMore, notesOf, outcome, placeRuns, plural, runTime, sentence,
   shellCommands, shortNames, stack, threads, ticks, when,
 } from './logic.js';
-import { axisLabels, icon, jobPath, machinePath, progress, state, tags } from './parts.js';
+import { axisLabels } from './chart.js';
+import { icon, jobPath, machinePath, progress, state, tags } from './parts.js';
 
 const REPO = 'https://github.com/LonghornRacingElectric/lhre/issues/';
 const joined = (items, by) => items.flatMap((x, i) => i ? [by, x] : [x]);

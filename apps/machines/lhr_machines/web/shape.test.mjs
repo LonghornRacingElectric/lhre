@@ -10,6 +10,7 @@ import { jobsPage } from './jobs.js';
 import { machinePage } from './machine.js';
 import { nowPage } from './now.js';
 import { usePage } from './use.js';
+import { follow, pieceOfAll, pieceOfOne } from './view.js';
 
 const data = name => JSON.parse(readFileSync(new URL(`../../testdata/${name}.json`, import.meta.url)));
 const NOW = data('now').at;
@@ -17,7 +18,7 @@ const NOW = data('now').at;
 /** A page as its nodes and texts. Each chart is drawn, and each handler of the pointer gets its points. */
 function draw(page, now = NOW, width = WIDTH) {
   const nodes = [], ctx = {
-    now, scale: 1, small: false, measure: t => t.length * 7, open: new Set(['values', 'runs', ...OPEN]), names: ['Ada Park'], claims: new Map(), change() {}, toggle() {}, go() {}, copy() {}, more() {},
+    now, scale: 1, small: false, measure: t => t.length * 7, open: new Set(['values', 'runs', ...OPEN]), names: ['Ada Park'], claims: new Map(), memory: () => ({}), change() {}, toggle() {}, go() {}, copy() {}, more() {},
     pointer: opt => { for (const p of (opt.points || []).slice(0, 3)) visit(h('div', null, opt.title?.(p), opt.only?.(p), opt.more?.(p))); return {}; },
   };
   function visit(n) {
@@ -51,17 +52,26 @@ const fewUses = () => {
   return structuredClone({ from, to: NOW, team: u, machines: [{ name: 'hil', ...u }, { name: 'red-mesa', ...u, in_use: null, load: null, by_owner: null }] });
 };
 
+/** Loaded pieces that have all of the time, for an axis of this length. */
+const axis = (length, piece) => ({ view: follow(length, NOW), tiles: { get: () => piece } });
+const oneAxis = (load, jobs) => axis('24h', load && pieceOfOne(load, jobs, NOW));
+const fewTimes = () => {
+  const load = shortLoad(), a = few(), lane = (name, mark) => ({ name, threads: 48, by_owner: structuredClone(load.by_owner), marks: [{ ...a.machines[0].mark, state: mark, person: 'Ben Ortiz', reason: 'new disk', from_at: NOW - 9000, ended_at: NOW - 5000 }] });
+  return { from: load.from, to: load.to, step: load.step, t: load.t, jobs: a.jobs, more: 0, machines: [lane('hil', 'closed'), lane('beam-machine', 'reserved')] };
+};
+
 /** Without its number, a job is not found. */
 const drawJob = a => { const job = shape.job(a); return job && draw(ctx => jobPage({ job, now: shape.now(few()) }, ctx)); };
 
 const ANSWERS = {
-  now: [few, a => draw(ctx => nowPage({ now: shape.now(a), search: '' }, ctx)), ['jet-sone', 'beam-machine', 'hil-431', 'GitHub CI']],
+  now: [few, a => draw(ctx => nowPage({ now: shape.now(a), ...axis('6h') }, ctx)), ['jet-sone', 'beam-machine', 'hil-431', 'GitHub CI']],
   how: [() => ({ ...few(), jobs: [], attention: [], ci: null, machines: few().machines.slice(2) }), a => draw(ctx => howPage({ now: shape.now(a) }, ctx)), ['Move the mouse']],
   list: [() => ({ jobs: few().jobs, before: '5~hil-1' }), a => draw(ctx => jobsPage({ list: shape.jobs(a), now: shape.now(few()), me: shape.me(data('me')), search: '' }, ctx)), ['hil-431', 'hil-422']],
   use: [fewUses, a => { const use = shape.use(a); return use && draw(ctx => usePage({ use, now: shape.now(few()), search: '' }, ctx)); }, ['Use of our machines', 'hil', 'red-mesa']],
   me: [() => data('me'), a => draw(ctx => jobsPage({ list: shape.jobs({ jobs: few().jobs }), now: shape.now(few()), me: shape.me(a), search: '' }, ctx)), ['hil-430', 'hil-431']],
-  machine: [oneMachine, a => { const m = shape.machine(a); return draw(ctx => machinePage({ machine: m, load: shape.load(shortLoad()), jobs: m.jobs, search: '' }, ctx)); }, ['Work now', 'Jobs here', 'All jobs on']],
-  load: [shortLoad, a => { const m = shape.machine(oneMachine()); return draw(ctx => machinePage({ machine: m, load: shape.load(a), jobs: m.jobs, search: '' }, ctx)); }, ['Work now', 'gz sim -s orion planner_kill_corner', '511 GB of 1.8 TB']],
+  machine: [oneMachine, a => { const m = shape.machine(a); return draw(ctx => machinePage({ machine: m, ...oneAxis(shape.load(shortLoad()), m.jobs) }, ctx)); }, ['Work now', 'Jobs here', 'All jobs on']],
+  load: [shortLoad, a => { const m = shape.machine(oneMachine()); return draw(ctx => machinePage({ machine: m, ...oneAxis(shape.load(a), m.jobs) }, ctx)); }, ['Work now', 'gz sim -s orion planner_kill_corner', '476 GB of 1.6 TB']],
+  times: [fewTimes, a => { const t = shape.timeline(a); return t && draw(ctx => nowPage({ now: shape.now(few()), ...axis('6h', pieceOfAll(t, NOW)) }, ctx)); }, ['hil', 'beam-machine', 'GitHub CI', 'Running and waiting']],
   running: [() => oneJob('job'), drawJob, ['Log', 'Command', 'bash again2.sh']],
   failed: [() => oneJob('job_failed'), drawJob, ['Log', 'Command', 'bash tire.sh']],
 };
@@ -156,7 +166,7 @@ test('a list without end is cut, and the page stays small', () => {
   Object.assign(j, { actions: many.fill(j.login), notes: many.slice().fill('stalled'), refs: many.slice().fill('#1'), steps: many.slice().fill({ name: 'x' }), units: { ...j.units, items: many.slice().fill({ name: 'x' }) } });
   a.machines[0].sample.disks = many.slice().fill({ mount: '/', total: 9, used: 1 });
   a.attention = many.slice().fill(a.attention[0]);
-  const nodes = draw(ctx => nowPage({ now: shape.now(a), search: '' }, ctx));
+  const nodes = draw(ctx => nowPage({ now: shape.now(a), ...axis('6h') }, ctx));
   assert.ok(nodes.length < 20000, String(nodes.length));
   assert.ok(draw(ctx => jobPage({ job: shape.job(j), now: null }, ctx)).length < 20000);
   assert.ok(words(nodes).includes('hil-431'));
@@ -177,6 +187,6 @@ test('only h makes a node', () => {
 test('a note that this site does not know is shown, and a job that gave way says why', () => {
   const a = few();
   a.jobs[1].notes = ['gave_way', 'new_idea', 'constructor'];
-  const text = words(draw(ctx => nowPage({ now: shape.now(a), search: '' }, ctx)));
+  const text = words(draw(ctx => nowPage({ now: shape.now(a), ...axis('6h') }, ctx)));
   for (const word of ['gave way', 'new idea', 'constructor']) assert.ok(text.includes(word), word);
 });

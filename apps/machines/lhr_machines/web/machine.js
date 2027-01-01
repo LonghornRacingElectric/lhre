@@ -2,36 +2,31 @@
 
 import { h } from './dom.js';
 import {
-  RANGES, between, bytes, bytesOf, clock, cpuTime, degrees, duration, exact, hottest, loadPoints, markText, ownerAt, pastMarks, percent, range as span, rangeQuery, readRange, sentence,
-  toField, when,
+  between, busiest, bytes, bytesOf, cardText, clock, cpuTime, degrees, duration, exact, hottestText, markText, ownerAt, pastMarks, percent, pressureText, sentence, sparkPoints, temperatures, when,
 } from './logic.js';
+import { axisTools } from './axis.js';
+import { machineBars } from './bars.js';
+import { lineChart, loadOf, machineChart, seriesOf, withWords } from './chart.js';
 import { claimBlock, statusLine } from './claim.js';
+import { OWNER_WORDS, icon, jobPath, legend, look, machinePath, moreJobs, path, pill } from './parts.js';
 import { weekLine } from './use.js';
-import { OWNER_WORDS, icon, jobPath, legend, lineChart, look, machineChart, machinePath, moreJobs, path, pill } from './parts.js';
+import { around, joinPoints, viewQuery } from './view.js';
+
+/** The time that the page shows without a time in its address. */
+export const USUAL = '24h';
 
 const specs = m => [m.os, [m.cpu, m.threads && `${m.threads} threads`, m.memory && bytes(m.memory), m.gpu].filter(Boolean).join(', ')].filter(Boolean).join('. ');
-
-function rangeBar(m, range, now) {
-  const page = machinePath(m.name), long = range.to - range.from, shift = n => page + rangeQuery(range.from + n * long, range.to + n * long);
-  return h('div', { class: 'top' },
-    h('nav', { class: 'seg', 'aria-label': 'Time range' }, Object.entries(RANGES).map(([key, [text]]) =>
-      h('a', { href: key === '24h' ? page : `${page}?range=${key}`, 'aria-current': key === range.name ? 'true' : null }, text))),
-    h('nav', { class: 'seg', 'aria-label': 'Move in time' },
-      h('a', { href: shift(-0.5) }, 'Earlier'), h('a', range.to < now ? { href: shift(0.5) } : { 'aria-disabled': 'true' }, 'Later'),
-      h('a', { href: page + rangeQuery(range.from - long / 2, range.to + long / 2) }, 'Zoom out')),
-    h('span', { class: 'n soft' }, range.name ? `${when(range.from, now)} to now` : span(range.from, range.to, now)));
-}
 
 /** Field of a point, name, largest value, words for a value, and the value now. */
 const SERIES = [
   ['memory', 'Memory', m => m.memory, bytes, m => bytesOf(m.sample?.memory.used, m.sample?.memory.total)],
-  ['gpu', 'GPU', m => m.gpu && 100, percent, m => percent(m.sample?.gpu[0]?.util)],
-  ['temp', 'Hottest sensor', () => 100, degrees, m => degrees(hottest(m.sample))],
+  ['gpu', 'GPU', m => m.gpu && 100, percent, m => percent(busiest(m.sample)?.util)],
+  ['temp', 'Hottest sensor', () => 100, degrees, m => m.sample ? hottestText(m.sample).text : 'unknown'],
 ];
 
 /** The other values of a point, for the readout of the chart. */
 const more = (p, series) => h('dl', null,
-  p.jobs.map(([id, v]) => [h('dt', { class: 'n' }, id), h('dd', { class: 'n' }, exact(v))]),
+  p.jobs?.map(([id, v]) => [h('dt', { class: 'n' }, id), h('dd', { class: 'n' }, exact(v))]),
   series.map(([key, name, , text]) => [h('dt', null, name), h('dd', { class: 'n' }, text(p[key]))]));
 
 function values(points, series, now, yields) {
@@ -43,24 +38,25 @@ function values(points, series, now, yields) {
       series.map(([key, , , text]) => h('td', { class: 'n num' }, text(p[key]))))))));
 }
 
-function charts(m, load, jobs, range, ctx) {
-  const points = load ? loadPoints(load) : [];
-  const series = SERIES.filter(([key, , max]) => max(m) && (!load || load[key].some(v => v != null)));
-  const shared = { ...range, now: ctx.now, points };
+function charts(m, view, tiles, ctx) {
+  const { jobs, parts } = around(tiles, view, m.jobs), history = pastMarks(m.marks).filter(p => !p.holds).map(p => ({ ...p.mark, ended_at: p.ended }));
+  const joined = joinPoints(parts, piece => piece.points(), m.spark ? sparkPoints(m.spark, ctx.now) : [], ctx.now), load = loadOf(joined, m.threads), { points } = load;
+  const series = SERIES.filter(([key, , max]) => max(m) && (!points.length || points.some(p => p[key] != null))).map(s => ({ s, made: seriesOf(points, p => p[s[0]], s[2](m)) }));
+  const bars = withWords(machineBars({ mark: m.mark, marks: history, yields: m.yields, jobs, work: m.yields ? null : m.work, free: m.free, now: ctx.now }), ctx.now);
   const opt = {
-    ...shared, threads: m.threads, jobs, work: m.yields ? null : m.work, mark: m.mark, unit: true, yields: m.yields,
-    free: m.free, axis: true, loadHeight: ctx.small ? 120 : 190, maxRows: 24, label: `Jobs and CPU load of ${m.name}`,
-    more: `/jobs?machine=${encodeURIComponent(m.name)}&from=${toField(range.from)}&to=${toField(range.to)}`,
+    view, now: ctx.now, load, bars, yields: m.yields, unit: true, memory: ctx.memory(m.name), axis: true, loadHeight: ctx.small ? 120 : 190, maxRows: 24, label: `Jobs and CPU load of ${m.name}`,
+    more: `/jobs?machine=${encodeURIComponent(m.name)}&${viewQuery({ from: view.from, to: view.to }).slice(1)}`,
   };
   return [
-    h('div', { class: 'plots', ...ctx.pointer({ ...range, points, yields: m.yields, drag: true, path: machinePath(m.name), more: p => more(p, series), label: `Load of ${m.name}. The arrow keys show the values. Shift and the arrow keys select a time, and Enter shows it.` }) },
+    axisTools(view, { path: machinePath(m.name), usual: USUAL }, ctx),
+    h('div', { class: 'plots', ...ctx.pointer({ view, points, yields: m.yields, moves: true, more: p => more(p, series.map(x => x.s)) }) },
       h('div', { class: 'plot', draw: w => machineChart(opt, w, ctx) }),
-      series.map(([key, name, max, text, last]) => h('div', { class: 'mini', key },
-        h('p', null, h('span', null, name, h('span', { class: 'n soft' }, ` ${last(m)}`)), h('span', { class: 'n soft' }, text(max(m)))),
-        h('div', { class: 'plot', draw: w => lineChart({ ...shared, valueOf: p => p[key], max: max(m) }, w, ctx) })))),
-    legend('filed', 'ci', ownerAt('unfiled', m.yields), 'system'),
+      series.map(({ s: [key, name, max, text, last], made }) => h('div', { class: 'mini', key },
+        h('p', null, h('span', null, name, h('span', { class: 'n soft' }, ` ${last(m)} now`)), h('span', { class: 'n soft' }, text(max(m)))),
+        h('div', { class: 'plot', draw: w => lineChart({ view, now: ctx.now, series: made }, w, ctx) })))),
+    legend('filed', 'ci', ownerAt('unfiled', m.yields), 'system', 'none'),
     h('details', { class: 'values', key: 'values', ontoggle: e => ctx.toggle('values', e.target.open) }, h('summary', null, 'Values as a table'),
-      ctx.open.has('values') && values(points.filter(p => p.from < ctx.now), series, ctx.now, m.yields)),
+      ctx.open.has('values') && values(points.filter(p => p.to > view.from && p.from < view.to), series.map(x => x.s), ctx.now, m.yields)),
   ];
 }
 
@@ -112,10 +108,11 @@ function conditions(m, ctx) {
   const limits = [caps.max_threads && `at most ${caps.max_threads} threads`, caps.max_memory && `at most ${bytes(caps.max_memory)}`, caps.allow_exclusive === false && 'no exclusive jobs', caps.low_priority && 'low priority'].filter(Boolean);
   const facts = [
     s && ['Last data', s.at == null ? 'unknown' : `${duration(ctx.now - s.at)} ago`],
-    s && Object.entries(s.temps).map(([k, v]) => [`${k.toUpperCase()} temperature`, degrees(v)]),
-    s && ['Waiting for CPU', s.cpu.pressure == null ? 'unknown' : `${percent(s.cpu.pressure)} of the time`],
+    // The temperature of a card stands at the card.
+    s && temperatures(s).filter(x => x.name !== 'GPU' || !s.gpu.length).map(x => [`${x.name} temperature`, x.t == null ? x.why : degrees(x.t)]),
+    s && ['Waiting for CPU', pressureText(s)],
     s?.cpu.load1 != null && ['Load average', exact(s.cpu.load1)],
-    s?.gpu.map(g => [g.name || 'GPU', [percent(g.util), g.mem_total != null && bytesOf(g.mem_used, g.mem_total)].filter(Boolean).join(', ')]),
+    s?.gpu.map(g => { const { known, missing } = cardText(g, s); return [g.name || 'GPU', known || missing.length ? [known, missing.map(text => h('small', null, sentence(text)))] : 'unknown']; }),
     s?.power && [['Power', s.power.watts == null ? 'unknown' : `${exact(s.power.watts)} W`], ['Power mode', s.power.mode || 'unknown'], ['Clocks', s.power.clocks || 'unknown']],
     started && ['Up since', when(started.at, ctx.now)],
     m.version && ['Collector', m.version],
@@ -142,13 +139,14 @@ function history(m, ctx) {
   ];
 }
 
-export function machinePage({ machine: m, load, jobs, search }, ctx) {
-  const range = readRange(search, ctx.now), mark = markText(m.mark, ctx.now, m.yields), held = !['open', 'unknown'].includes(m.mark.state);
+/** `view` is the time of the axis, and `tiles` are the loaded pieces of time. All else is the present. */
+export function machinePage({ machine: m, view, tiles }, ctx) {
+  const mark = markText(m.mark, ctx.now, m.yields), held = !['open', 'unknown'].includes(m.mark.state);
   return [
     h('div', { class: 'top' }, h('h1', null, m.name), statusLine(m, m.jobs, ctx, false), h('span', { class: 'soft' }, [m.role, specs(m)].filter(Boolean).join('. ')), ctx.age),
     weekLine(m, ctx.now),
     m.yields ? claimBlock(m, m.jobs, ctx) : held && h('p', { class: 'why' }, m.mark.reason && h('span', null, sentence(m.mark.reason)), m.mark.job && h('a', { class: 'n', href: jobPath(m.mark.job) }, m.mark.job), h('span', { class: 'soft' }, mark.since)),
-    m.threads && m.collector !== 'none' ? [rangeBar(m, range, ctx.now), charts(m, load, jobs, range, ctx)] : h('p', { class: 'empty' }, m.collector === 'none' ? 'Nobody measures the load of this machine.' : 'The load of this machine is unknown.'),
+    m.threads && m.collector !== 'none' ? charts(m, view, tiles, ctx) : h('p', { class: 'empty' }, m.collector === 'none' ? 'Nobody measures the load of this machine.' : 'The load of this machine is unknown.'),
     moreJobs(m),
     h('div', { class: 'two' }, h('div', null, m.collector !== 'none' && workTable(m, ctx), history(m, ctx)), h('div', null, disks(m), conditions(m, ctx))),
   ];

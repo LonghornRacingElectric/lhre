@@ -1,28 +1,27 @@
-// What the pointer and the arrow keys do on a chart: exact values, and a drag that picks a time.
-// The line, the picked time and the values stand over the page, so that an update of the page leaves them alone.
+// What the pointer does on a chart: exact values, and on a time axis the moves of the hand.
+// The line and the values stand over the page, so that an update of the page leaves them alone.
+//
+// A drag to the side moves the axis, and so does a wheel to the side. A wheel up or down belongs to the page.
+// Two fingers, or the wheel with Ctrl, zoom at their place.
 
 import { h, render } from './dom.js';
-import { clock, pointAt, range, rangeQuery } from './logic.js';
+import { clock, pointAt, range } from './logic.js';
 import { readout } from './parts.js';
 
 const over = document.createElement('div');
 over.className = 'over';
-const line = over.appendChild(document.createElement('div')), pick = over.appendChild(document.createElement('div')), tip = over.appendChild(document.createElement('div'));
+const line = over.appendChild(document.createElement('div')), tip = over.appendChild(document.createElement('div'));
 line.className = 'line';
-pick.className = 'pick';
 tip.className = 'tip';
 tip.setAttribute('role', 'status');
 document.body.append(over);
 
-let drag = null, keys = null, dragged = false;
-
 export function hide() {
-  for (const el of [line, pick, tip]) el.classList.remove('on');
-  drag = keys = null;
+  for (const el of [line, tip]) el.classList.remove('on');
 }
 
-const place = (el, left, top, width, height) => {
-  for (const [name, n] of Object.entries({ left, top, width, height })) if (n != null) el.style.setProperty(name, `${Math.round(n)}px`);
+const place = (el, left, top, height) => {
+  for (const [name, n] of Object.entries({ left, top, height })) if (n != null) el.style.setProperty(name, `${Math.round(n)}px`);
   el.classList.add('on');
 };
 
@@ -35,68 +34,72 @@ function say(kids, x, y) {
   place(tip, left, Math.max(scrollY + 8, Math.min(y + 14, scrollY + innerHeight - height - 8)));
 }
 
-/**
- * The handlers of a chart. `points` from `from` to `to` give the values, with `more(point)` after them
- * or `only(point)` in their place, under `title(point)` or the time of the point. With `drag`, a picked time opens `path` with that time.
- */
-export function pointer(opt, now, go) {
-  const rect = e => e.currentTarget.getBoundingClientRect();
-  const timeAt = (box, x) => opt.from + Math.min(1, Math.max(0, (x - box.left) / box.width)) * (opt.to - opt.from);
-  const xAt = (box, t) => box.left + (t - opt.from) / (opt.to - opt.from) * box.width;
-  const show = (box, t, y, words) => {
-    const point = pointAt(opt.points, t), x = xAt(box, t);
-    place(line, x + scrollX, box.top + scrollY, null, box.height);
-    say([words && h('p', { class: 'job' }, words), point ? [opt.only ? [h('b', null, opt.title ? opt.title(point) : range(point.from, point.to, now())), opt.only(point)] : readout(point, now(), opt.yields), opt.more?.(point)] : !words && h('b', null, clock(t))], x + scrollX, y + scrollY);
-  };
-  const mark = (box, a, b) => place(pick, Math.min(a, b) + scrollX, box.top + scrollY, Math.abs(b - a), box.height);
-  const open = (a, b) => { hide(); go(opt.path + rangeQuery(Math.min(a, b), Math.max(a, b))); };
-  const words = e => e.target.closest('[data-tip]')?.dataset.tip;
+/* ---- the hand on the axis ---- */
 
-  if (opt.tips) return { onpointermove: e => say(words(e) && h('p', null, words(e)), e.pageX, e.pageY), onpointerleave: hide };
-  const handlers = {
-    onpointermove: e => {
-      const box = rect(e);
-      if (drag) {
-        const x = Math.min(box.right, Math.max(box.left, e.clientX));
-        if (Math.abs(x - drag.x) > 6) dragged = true;
-        if (dragged) mark(box, drag.x, x);
-      }
-      show(box, timeAt(box, e.clientX), e.clientY, words(e));
-    },
-    onpointerleave: () => { if (!drag) hide(); },
-  };
-  if (!opt.drag) return handlers;
+const START = 4; // pixels. A shorter move is a click
+const hand = { fingers: new Map(), el: null, axis: null, from: 0, moves: false };
+const secondsOf = (axis, pixels, el) => pixels / el.clientWidth * (axis.view.to - axis.view.from);
+const timeAt = (axis, x, el) => axis.view.from + secondsOf(axis, x - el.getBoundingClientRect().left, el);
+
+function begin(e, axis) {
+  if (e.button !== 0) return;
+  if (!hand.fingers.size) Object.assign(hand, { el: e.currentTarget, axis, from: e.clientX, moves: false });
+  hand.fingers.set(e.pointerId, e.clientX);
+}
+
+addEventListener('pointermove', e => {
+  const { fingers, axis, el } = hand, before = fingers.get(e.pointerId);
+  if (before == null) return;
+  const xs = [...fingers.values()], middle = xs.reduce((a, b) => a + b) / xs.length, wide = Math.max(...xs) - Math.min(...xs);
+  if (!hand.moves && fingers.size < 2 && Math.abs(e.clientX - hand.from) < START) return;
+  if (!hand.moves) {
+    hand.moves = true;
+    hide();
+    for (const id of fingers.keys()) try { el.setPointerCapture(id); } catch { /* the finger is gone already */ }
+  }
+  fingers.set(e.pointerId, e.clientX);
+  const now = [...fingers.values()], shift = now.reduce((a, b) => a + b) / now.length - middle, spread = Math.max(...now) - Math.min(...now);
+  if (wide > 20 && spread > 20) axis.zoom(wide / spread, timeAt(axis, middle, el));
+  axis.move(secondsOf(axis, -shift, el));
+});
+const end = e => {
+  if (!hand.fingers.delete(e.pointerId) || hand.fingers.size || !hand.moves) return;
+  hand.axis.settle();
+  // The click after a drag must not open the job under the pointer. It comes before the next task.
+  setTimeout(() => { hand.moves = false; });
+};
+addEventListener('pointerup', end);
+addEventListener('pointercancel', end);
+addEventListener('click', e => { if (hand.moves) { e.preventDefault(); e.stopPropagation(); } }, true);
+
+function wheel(e, axis) {
+  const el = e.currentTarget, unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientWidth : 1;
+  const side = (e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * unit, down = (e.shiftKey ? 0 : e.deltaY) * unit;
+  if (e.ctrlKey || e.metaKey) axis.zoom(Math.exp(Math.max(-30, Math.min(30, e.deltaY * unit)) / 100), timeAt(axis, e.clientX, el));
+  else if (Math.abs(side) > Math.abs(down)) axis.move(secondsOf(axis, side, el));
+  else return;
+  e.preventDefault();
+  hide();
+  axis.settle(250);
+}
+
+/**
+ * The handlers of a chart. `view` has the time that it shows. `points` give the values, with `more(point)` after
+ * them or `only(point)` in their place, under `title(point)` or the time of the point. With `axis`, the hand moves it.
+ */
+export function pointer(opt, now, axis = null) {
+  const { view } = opt, rect = e => e.currentTarget.getBoundingClientRect(), words = e => e.target.closest('[data-tip]')?.dataset.tip;
+  const moves = axis && { ondragstart: e => e.preventDefault(), onpointerdown: e => begin(e, axis), onwheel: e => wheel(e, axis) };
   return {
-    ...handlers,
-    tabindex: '0', role: 'group', 'aria-label': opt.label,
-    ondragstart: e => e.preventDefault(),
-    onpointerdown: e => {
-      if (e.button !== 0) return;
-      dragged = false;
-      drag = { x: e.clientX, t: timeAt(rect(e), e.clientX) };
-    },
-    onpointerup: e => {
-      if (!drag) return;
-      const from = drag.t, to = timeAt(rect(e), e.clientX);
-      drag = null;
-      if (dragged) open(from, to);
-    },
-    onblur: hide,
-    onkeydown: e => {
-      const box = rect(e), step = (opt.points[0] ? opt.points[0].to - opt.points[0].from : (opt.to - opt.from) / 100) * (e.ctrlKey ? 10 : 1);
-      if (e.target !== e.currentTarget) return;
-      if (e.key === 'Escape') return hide();
-      if (e.key === 'Enter' && keys?.start != null) return open(keys.start, keys.t);
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      e.preventDefault();
-      const before = keys?.t ?? Math.min(opt.to, now()), t = Math.min(opt.to, Math.max(opt.from, before + (e.key === 'ArrowLeft' ? -step : step)));
-      keys = { t, start: e.shiftKey ? keys?.start ?? before : null };
-      if (keys.start != null) mark(box, xAt(box, keys.start), xAt(box, t)); else pick.classList.remove('on');
-      show(box, t, box.top + 40);
+    ...moves, onpointerleave: hide,
+    onpointermove(e) {
+      if (hand.moves) return;
+      const said = words(e), box = rect(e);
+      if (!opt.points) return say(said && h('p', null, said), e.pageX, e.pageY);
+      const t = view.from + (e.clientX - box.left) / box.width * (view.to - view.from), point = pointAt(opt.points, t);
+      place(line, e.pageX, box.top + scrollY, box.height);
+      const values = point && [opt.only ? [h('b', null, opt.title ? opt.title(point) : range(point.from, point.to, now())), opt.only(point)] : readout(point, now(), opt.yields), opt.more?.(point)];
+      say([said && h('p', { class: 'job' }, said), values || (!said && h('b', null, clock(t)))], e.pageX, e.pageY);
     },
   };
 }
-
-addEventListener('pointerup', () => { if (drag) hide(); });
-// The click after a drag must not open the job under the pointer.
-addEventListener('click', e => { if (dragged) { dragged = false; e.preventDefault(); e.stopPropagation(); } }, true);

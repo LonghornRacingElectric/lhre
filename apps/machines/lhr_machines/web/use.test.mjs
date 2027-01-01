@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import * as shape from './shape.js';
 import { howPage } from './how.js';
 import { machinePage } from './machine.js';
+import { follow } from './view.js';
 import { columns, percents, readUse, timeParts, useFrom, usePage } from './use.js';
 
 const data = name => JSON.parse(readFileSync(new URL(`../../testdata/${name}.json`, import.meta.url)));
@@ -28,7 +29,7 @@ function answer(name = '7d', tracked = at('2026-11-02T06:00:00Z'), change = () =
   return a;
 }
 const all = (page, now = NOW) => {
-  const ctx = { now, scale: 1, small: false, measure: t => t.length * 7, open: new Set(['use-days', 'values']), pointer: opt => { for (const p of opt.points.slice(-2)) visit({ kids: [opt.title?.(p), opt.only?.(p)].flat(9).filter(Boolean) }); return {}; }, names: [], claims: new Map(), change() {}, toggle() {}, go() {}, copy() {}, more() {} };
+  const ctx = { now, scale: 1, small: false, measure: t => t.length * 7, open: new Set(['use-days', 'values']), pointer: opt => { for (const p of opt.points.slice(-2)) visit({ kids: [opt.title?.(p), opt.only?.(p)].flat(9).filter(Boolean) }); return {}; }, names: [], claims: new Map(), memory: () => ({}), change() {}, toggle() {}, go() {}, copy() {}, more() {} };
   const nodes = [], visit = n => { nodes.push(n); for (const k of [n.attrs?.draw ? n.attrs.draw(600) : n.kids || []].flat(Infinity)) if (k != null && k !== false) visit(k); };
   [page(ctx)].flat(Infinity).filter(Boolean).forEach(visit);
   return nodes;
@@ -82,15 +83,17 @@ test('the page answers for the team in one sentence, and then for each machine',
   assert.match(words, /For 30% of it they were online and idle, and for 9% they were offline\./);
   assert.match(words, /While they were online, 18% of their threads were busy\./);
   assert.match(row(page, 'hil'), /up 27 days .*80% in use, 20% idle .*31% of 48 threads/);
-  assert.match(row(page, 'hil'), /team jobs 20%, CI 8%, unfiled 2%/);
+  assert.match(row(page, 'hil'), /filed jobs 20%, CI 8%, unfiled 2%/);
   // Always in use, and nearly no load.
   assert.match(row(page, 'jet-sone'), /50% in use, 50% offline .*2% of 12 threads/);
   assert.match(row(page, 'telem-server'), /0% in use, 100% idle .*under 1% of 48 threads/);
   assert.match(row(page, 'beam-machine'), /people 9%/);
   assert.match(row(page, 'red-mesa'), /90% online, use not measured, 10% offline/);
-  assert.match(row(page, 'bevo-orion'), /100% offline/);
+  // One fact, one time: the left column says "offline since".
+  assert.match(row(page, 'bevo-orion'), /^bevo-orion offline since Dec 8 Time Load$/);
+  assert.match(row(draw(answer('30d'), '?range=30d'), 'bevo-orion'), /100% offline/);
   assert.doesNotMatch(row(page, 'red-mesa'), /idle/);
-  assert.match(words, /not in the numbers of the team/i);
+  assert.match(words, /Not in the numbers above/);
 });
 
 test('data that is younger than the range says so, in the sentence and as its own part', () => {
@@ -135,7 +138,7 @@ test('the table has each day of each machine', () => {
 });
 
 test('the page of a machine has one line about its week', () => {
-  const draw = week => all(ctx => machinePage({ machine: { ...shape.machine(data('machine')), ...shape.machine({ ...data('machine'), week }) }, load: null, jobs: [], search: '' }, ctx));
+  const draw = week => all(ctx => machinePage({ machine: { ...shape.machine(data('machine')), ...shape.machine({ ...data('machine'), week }) }, view: follow('24h', NOW), tiles: new Map() }, ctx));
   const words = text(draw({ online: 0.9, in_use: 0.6, load: 0.31, tracked_since: NOW - 40 * DAY }));
   assert.match(words, /In the last 7 days: 54% in use, 36% idle, 10% offline\. Load: 31% of the threads\. Use of all machines/);
   assert.match(text(draw({ online: 1, in_use: 1, load: 0.31, tracked_since: NOW - 3 * HOUR })), /Since 9:44 AM: 100% in use\./);
