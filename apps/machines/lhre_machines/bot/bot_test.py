@@ -26,7 +26,7 @@ class Channel:
             self.messages[args["ts"]] = self.shown(args)
             return {}
         if "thread_ts" in args:
-            self.replies.append((args["text"], args["reply_broadcast"]))
+            self.replies.append((self.shown(args), args["reply_broadcast"]))
             return {}
         ts = str(len(self.messages) + 1)
         self.messages[ts] = self.shown(args)
@@ -34,8 +34,9 @@ class Channel:
 
     @staticmethod
     def shown(args):
-        """What a person sees: the text, and below it the colored part."""
-        return "\n".join([args["text"], *(a["text"] for a in args["attachments"])])
+        """What a person sees: the text, and below it the colored part with its fields."""
+        parts = [[a["title"], *(f"{f['title']}: {f['value']}" for f in a["fields"])] for a in args.get("attachments", [])]
+        return "\n".join([args["text"], *(" | ".join(part) for part in parts)])
 
 
 class JobsLog(unittest.TestCase):
@@ -45,58 +46,87 @@ class JobsLog(unittest.TestCase):
     def sync(self, *jobs, now=NOW):
         jobs_log.sync(jobs, self.memory, now, SITE, self.slack, "C1", {"Ada Park": "U1"})
 
-    def test_a_running_job_shows_its_machine_start_end_and_count(self):
+    PR = "https://github.com/LonghornRacingElectric/lhre/issues"
+
+    def test_a_running_job_has_the_form_of_a_message_of_github(self):
         self.sync(job(430))
         self.assertEqual(list(self.slack.messages.values()), [
-            "*<https://machines.example/j/hil-430|hil-430>* Crash and pause cases with the new repair, #793\n"
-            "Running on hil since 12:17 PM, ends 12:59 PM to 1:18 PM. 8 of 20 done.\n"
-            "Ada Park (dds agent), #793"])
+            "Job on hil by Ada Park (dds)\nhil-430 Crash and pause cases with the new repair, #793"
+            " | Status: In progress | ETA: 12:59 PM - 1:18 PM | Runs: 8/20 | Resources: 34 CPU, 37 GB, GPU"
+            f" | Commit: <https://github.com/LonghornRacingElectric/lhre/commit/3e79a24b|`3e79a24b`> | Refs: <{self.PR}/793|#793>"])
+        part = jobs_log.message(job(430), NOW, SITE)["attachments"][0]
+        self.assertEqual((part["title_link"], part["footer"], part["ts"]), (f"{SITE}/j/hil-430", f"<{SITE}/m/hil|hil>", job(430)["started_at"]))
 
     def test_a_job_has_one_message_through_its_life(self):
         units = job(430)["units"]
         self.sync(job(430, state="queued", started_at=None, reason="after hil-428", units=None))
+        self.assertIn(f"Status: Queued | Waiting on: <{SITE}/j/hil-428|hil-428> | Resources", self.slack.messages["1"])
         self.sync(job(430))
         self.sync(job(430, state="finished", ended_at=NOW + 1320, units={**units, "done": 20}), now=NOW + 1400)
         self.assertEqual(len(self.slack.messages), 1)
-        self.assertIn("Finished after 49 min on hil. 20 of 20 done.", self.slack.messages["1"])
+        self.assertIn("Status: Completed | Duration: 49m | Runs: 20/20 | Commit", self.slack.messages["1"])
         self.assertEqual(self.slack.replies, [])
+
+    def test_colors_say_the_state(self):
+        color = lambda **changes: jobs_log.message(job(430, **changes), NOW, SITE)["attachments"][0]["color"]  # noqa: E731
+        done = {"state": "finished", "ended_at": NOW, "units": {"total": 20, "done": 20, "failed": 0}}
+        self.assertEqual([color(), color(**done), color(**{**done, "units": {"total": 20, "done": 20, "failed": 1}}), color(state="failed"), color(state="queued", reason=None)],
+                         [jobs_log.YELLOW, jobs_log.GREEN, jobs_log.ORANGE, jobs_log.RED, jobs_log.GREY])
+
+    def test_what_a_job_waits_on(self):
+        link = lambda *names: ", ".join(f"<{SITE}/j/{name}|{name}>" for name in names)  # noqa: E731
+        for reason, shown in (("needs 34 threads, 12 are free beside hil-429 and jet-sone-2", link("hil-429", "jet-sone-2")), ("in line after hil-7", link("hil-7")),
+                              ("needs hil alone, after hil-7 and hil-8", link("hil-7", "hil-8")), ("somebody is at beam-machine", "machine in use"),
+                              ("beam-machine asks if somebody still uses it", "machine in use"), ("closed by Ada Park: <x>", "closed by Ada Park: &lt;x&gt;")):
+            self.assertEqual(jobs_log.waits_on(reason, SITE), shown)
 
     def test_progress_changes_the_message_at_most_once_a_minute(self):
         units = job(430)["units"]
         self.sync(job(430))
         self.sync(job(430, units={**units, "done": 9}), now=NOW + 30)
-        self.assertIn("8 of 20", self.slack.messages["1"])
+        self.assertIn("8/20", self.slack.messages["1"])
         self.sync(job(430, units={**units, "done": 10}), now=NOW + 60)
-        self.assertIn("10 of 20", self.slack.messages["1"])
+        self.assertIn("10/20", self.slack.messages["1"])
 
     def test_a_new_state_shows_at_once(self):
         self.sync(job(430))
-        self.sync(job(430, state="paused", reason="Ben Ortiz needs the machine"), now=NOW + 5)
-        self.assertIn("Paused on hil, Ben Ortiz needs the machine", self.slack.messages["1"])
+        self.sync(job(430, state="paused", reason="GPU demo"), now=NOW + 5)
+        self.assertIn("Status: Paused | ETA: 12:59 PM - 1:18 PM | Reason: GPU demo", self.slack.messages["1"])
 
     def test_a_failure_is_loud_once_and_calls_its_person(self):
         self.sync(job(423))
         self.sync(job(423), now=NOW + 100)
-        self.assertEqual(self.slack.replies, [
-            ("<@U1> hil-423: Failed: step scoring exited 125. 36 of 36 done, 23 failed.", True)])
+        [(text, loud)] = self.slack.replies
+        self.assertTrue(loud)
+        self.assertTrue(text.startswith("Job failed on hil by <@U1>\nhil-423 "), text)
+        self.assertIn("Step: `scoring` | Exit code: `125` | Runs: 36/36, 23 failed | Duration: 2h 7m", text)
 
-    def test_failed_units_of_a_finished_job_are_quiet(self):
+    def test_why_a_job_ended(self):
+        for reason, shown in (("exit 2", [("Exit code", "`2`")]), ("killed by SIGKILL", [("Signal", "`SIGKILL`")]), ("hil restarted", [("Error", "Machine rebooted")]),
+                              ("memory ran out, and the system ended 1 of its processes", [("Error", "Out of memory")]), (None, []), ("a <b>", [("Error", "a &lt;b&gt;")])):
+            self.assertEqual(jobs_log.error(job(423, reason=reason)), shown)
+
+    def test_failed_runs_of_a_completed_job_are_in_its_message_only(self):
         self.sync(job(427))
-        self.assertEqual(self.slack.replies, [("hil-427: Finished. 20 of 20 done, 1 failed.", False)])
+        self.assertIn("Runs: 20/20, 1 failed", self.slack.messages["1"])
+        self.assertEqual(self.slack.replies, [])
 
     def test_a_stop_is_loud_only_when_somebody_else_did_it(self):
         stop = {"at": NOW, "what": "stop", "reason": "wrong seed"}
         self.sync(job(430, state="stopped", ended_at=NOW, actions=[{**stop, "person": "Ben Ortiz"}]))
         self.sync(job(429, state="stopped", ended_at=NOW, actions=[{**stop, "person": "Ada Park"}]))
-        self.assertEqual(self.slack.replies, [("<@U1> hil-430: Stopped by Ben Ortiz: wrong seed", True),
-                                              ("hil-429: Stopped by Ada Park: wrong seed", False)])
+        (first, loud), quiet = self.slack.replies
+        self.assertTrue(loud and first.startswith("Job cancelled on hil by Ben Ortiz, cc <@U1>\nhil-430 "))
+        self.assertIn(" | Reason: wrong seed | Duration: 27m", first)
+        self.assertEqual(quiet, ("Job cancelled on hil by Ada Park: wrong seed", False))
 
     def test_a_job_past_its_end_calls_its_person_once(self):
         self.sync(job(430))
         for later in (100, 200):
             self.sync(job(430, notes=["past_end"]), now=NOW + later)
-        self.assertEqual(len(self.slack.replies), 1)
-        self.assertTrue(self.slack.replies[0][0].startswith("<@U1> hil-430: Past its end"))
+        [(text, loud)] = self.slack.replies
+        self.assertTrue(loud and text.startswith("Job overdue on hil by <@U1>\nhil-430 "))
+        self.assertIn("Expected end: 1:18 PM | Elapsed: 28m 40s", text)
 
     def test_jobs_from_before_the_bot_are_not_posted(self):
         self.memory["since"] = NOW
@@ -123,7 +153,7 @@ class JobsLog(unittest.TestCase):
         self.assertEqual(len(self.slack.messages), 1)
 
     def test_durations(self):
-        for seconds, text in ((0, "0 s"), (59, "59 s"), (60, "1 min"), (3599, "1 h 00 min"), (7260, "2 h 01 min")):
+        for seconds, text in ((0, "0s"), (59, "59s"), (60, "1m"), (3599, "59m 59s"), (7260, "2h 1m"), (187200, "2d 4h"), (86400, "1d"), (-5, "0s")):
             self.assertEqual(jobs_log.duration(seconds), text)
 
     def test_a_long_title_is_cut(self):
@@ -138,9 +168,10 @@ class JobsLog(unittest.TestCase):
 
     def test_declared_ends(self):
         end = {"kind": "approximate", "low": NOW + 86400, "high": NOW + 86400, "basis": None}
-        self.assertEqual(jobs_log.end_text(end, NOW), "ends about Dec 29, 12:44 PM")
-        self.assertEqual(jobs_log.end_text({**end, "kind": "indefinite"}, NOW), "no end given")
-        self.assertEqual(jobs_log.end_text({**end, "kind": "unknown", "low": None}, NOW), "")
+        self.assertEqual(jobs_log.eta(end, NOW), "~Dec 29, 12:44 PM")
+        self.assertEqual(jobs_log.eta({**end, "kind": "declared"}, NOW), "Dec 29, 12:44 PM")
+        self.assertEqual(jobs_log.eta({**end, "kind": "indefinite"}, NOW), "none")
+        self.assertIsNone(jobs_log.eta({**end, "kind": "unknown", "low": None}, NOW))
 
 
 class Beam(unittest.TestCase):
@@ -246,8 +277,8 @@ class Beam(unittest.TestCase):
         free, dee = {"state": "open", "person": None, "from_at": 500}, {"state": "reserved", "person": "Dee Ito", "from_at": 500}
         for via in ("computer", "site"):
             self.assertEqual(self.post(free, state="reserved", person="Dee Ito", via=via), "<@U1> on")
-            self.assertEqual(self.post(dee, via=via), "<@U1> off")
-        self.assertRegex(self.post(dee, via="timeout"), "^<@U1> timed out")
+            self.assertEqual(self.post(dee, via=via), "off")
+        self.assertEqual(self.post(dee, via="timeout"), "off (timed out)")
 
     def test_the_channel_hears_nothing_twice(self):
         dee = {"state": "reserved", "person": "Dee Ito", "from_at": 500}

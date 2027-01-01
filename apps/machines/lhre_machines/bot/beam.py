@@ -90,9 +90,9 @@ def post(mark, last, mention):
     if mark["state"] == "reserved" and mark["person"] and via in ("computer", "site"):
         return f"{mention(mark['person'])} on"
     if mark["state"] == "open" and held and via in ("computer", "site"):
-        return f"{mention(held)} off"
+        return "off"
     if mark["state"] == "open" and held and via == "timeout":
-        return f"{mention(held)} timed out. Nobody used the computer for a while, so team jobs can run on it again."
+        return "off (timed out)"
     return None
 
 
