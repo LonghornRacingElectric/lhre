@@ -88,8 +88,9 @@ def check_sample(sample):
 # `pass` alone is also in PGPASS, and not in `--passes 3`. `key` counts only as a whole word: SSH_KEY, --key.
 _NAME = (r"(?:[\w-]*(?:pass(?:w|phrase|code|(?![a-z]))|token|secret|api[-_]?key|credential)[\w-]*"
          r"|(?:[\w-]*[-_])?key(?![\w-]))")
-# One word of a shell, also with quotes inside it. The last two are for a text that was cut inside quotes.
-_VALUE = r"""(?:(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s'"\\;&|)}\]])+|'[^']*$|"[^"]*$)"""
+# One word of a shell, also with quotes inside it. An & in the middle is from a web address, and not the end of
+# a command. The last two are for a text that was cut inside quotes.
+_VALUE = r"""(?:(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|&(?![&\s]|$)|[^\s'"\\;&|)}\]])+|'[^']*$|"[^"]*$)"""
 _HIDDEN = [re.compile(rf"(?i){pattern}{_VALUE}") for pattern in (
     r"""(\bauthorization["']?\s*[:=]\s*(?:\w+\s+)?)""",
     r"(\bbearer\s+)",

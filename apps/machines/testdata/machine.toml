@@ -7,6 +7,9 @@ server = "http://192.0.2.10:8092"  # an IP address, not a name
 # Units and containers that count as system, not as unfiled work.
 services = ["docker", "containerd", "ssh", "tailscaled"]
 
+# The Linux user of the CI runner. It may only say when a CI job starts and ends. Leave it out without a runner.
+ci_user = "gha-runner"
+
 [caps]
 allow_exclusive = true
 

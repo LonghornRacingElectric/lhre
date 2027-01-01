@@ -71,7 +71,7 @@ machine)
     quota="$units/run-lhr-start.mount.d"
     if grep -qs '^CONFIG_TMPFS_QUOTA=y' "/boot/config-$(uname -r)"; then
         install -d -m 755 "$quota"
-        printf '[Mount]\nOptions=size=1G,mode=0755,nosuid,nodev,noexec,usrquota,usrquota_block_hardlimit=100M\n' > "$quota/quota.conf"
+        printf '[Mount]\nOptions=size=1G,mode=0755,nr_inodes=200k,nosuid,nodev,noexec,usrquota,usrquota_block_hardlimit=500M,usrquota_inode_hardlimit=20k\n' > "$quota/quota.conf"
         chmod 644 "$quota/quota.conf"
     fi
     # A job gets the environment of its caller. So this sets no variable, and -I keeps the caller's

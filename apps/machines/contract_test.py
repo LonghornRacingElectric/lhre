@@ -38,6 +38,8 @@ class Secrets(unittest.TestCase):
             (["sshpass", "-pabc", "ssh", "-p", "22", "hil"], "sshpass -p*** ssh -p *** hil"),
             (["/usr/bin/sshpass", "-p", "abc", "ssh"], "/usr/bin/sshpass -p *** ssh"),
             (["curl", "-d", "user=a&password=ab&cd"], "curl -d 'user=a&password=***'"),
+            (["sh", "-c", 'curl "x?password=ab&cd" && y'], "sh -c 'curl \"x?password=***\" && y'"),
+            ("TOKEN=abc&& y", "TOKEN=***&& y"),
             (["git", "clone", "https://ghp_0123456789abcdefghijkl@github.com/x"], "git clone https://***@github.com/x"),
             ("PRIVATE_KEY=abc x", "PRIVATE_KEY=*** x"),
             ("PGPASS=abc x", "PGPASS=*** x"),

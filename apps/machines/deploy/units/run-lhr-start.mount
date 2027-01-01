@@ -7,4 +7,4 @@ Description=LHR machines: the folders of jobs, in memory
 What=tmpfs
 Where=/run/lhr/start
 Type=tmpfs
-Options=size=1G,mode=0755,nosuid,nodev,noexec
+Options=size=1G,nr_inodes=200k,mode=0755,nosuid,nodev,noexec
