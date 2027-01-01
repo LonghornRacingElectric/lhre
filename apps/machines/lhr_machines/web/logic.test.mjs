@@ -163,6 +163,31 @@ test('the hours of the axis are round Austin hours, also over a change of the cl
   assert.deepEqual(labels('2026-12-28T12:00:30-06:00', '2026-12-28T12:20:00-06:00', 400), ['12:05 PM', '12:10 PM', '12:15 PM', '12:20 PM']);
 });
 
+test('the axis has a few labels also over a hundred years', () => {
+  const far = L.ticks(at('2000-01-02T00:00:00Z'), at('2099-12-01T00:00:00Z'), 800, 72);
+  assert.ok(far.length >= 5 && far.length <= 12, String(far.length));
+});
+
+test('an unknown time costs only what needs it', () => {
+  const unknown = { low: null, high: null, basis: null, kind: 'declared' };
+  // An ended job without its end has no bar, because nobody knows how long it ran.
+  const ended = job({ state: 'finished', ended_at: null });
+  assert.deepEqual(L.segments(ended, NOON).parts, []);
+  assert.equal(L.endText(ended, NOON).text, 'unknown');
+  assert.equal(L.runTime(ended, NOON), null);
+  // A job past an end that nobody knows still runs, and is not late from its first minute.
+  assert.deepEqual(L.segments(job({ notes: ['past_end'], end: unknown }), NOON).parts.map(p => p.look), ['run']);
+  assert.equal(words(L.endText(job({ end: end('estimate', null, NOON + 78 * MIN) }), NOON).text), '1:18 PM');
+  assert.equal(L.runTime(job(), NOON), HOUR);
+});
+
+test('the hottest sensor is one that says something', () => {
+  assert.equal(L.hottest({ temps: { cpu: null, board: -12, gpu: null } }), -12);
+  assert.equal(L.hottest({ temps: { cpu: null } }), null);
+  assert.equal(L.hottest(null), null);
+  assert.equal(L.fullestDisk([{ mount: 'a', total: null, used: 1 }, { mount: 'b', total: 9, used: 1 }]).mount, 'b');
+});
+
 test('a gap in the load stays a gap', () => {
   const load = { from: 0, to: 25, step: 10, t: [0, 10, 20], busy: [3, null, 5], by_owner: { filed: [2, null, 4], ci: [0, null, 0], unfiled: [-0.1, null, 0], system: [1, null, 1] }, by_job: { 'hil-7': [1.5, null, 0] }, memory: [1, null, 3], gpu: [null, null, null], temp: [50, null, 60] };
   const points = L.loadPoints(load), x = t => t, y = v => 100 - v;
@@ -173,6 +198,10 @@ test('a gap in the load stays a gap', () => {
   assert.deepEqual(points[0].jobs, [['hil-7', 1.5]]);
   assert.equal(L.pointAt(points, 10).owners, null);
   assert.equal(L.pointAt(points, 25), null);
+  // One owner that nobody knows leaves the others.
+  const part = L.loadPoints({ ...load, by_owner: { ...load.by_owner, ci: [] } });
+  assert.deepEqual(part[0].owners, { system: 1, filed: 2, ci: null, unfiled: 0 });
+  assert.equal(L.stack(part, L.OWNERS, x, y).filed, 'M0 99V97H10V99ZM20 99V95H25V99Z');
   assert.deepEqual(L.jobPoints(load, 'hil-7')[0].owners, { own: 1.5, other: 0.5, unfiled: 0, system: 1 });
 });
 

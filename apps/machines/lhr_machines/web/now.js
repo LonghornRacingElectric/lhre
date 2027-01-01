@@ -2,7 +2,7 @@
 
 import { h } from './dom.js';
 import {
-  PAST, active, bytes, bytesOf, date, duration, freeForPeople, freeText, fullestDisk, markText, measuredText, ownerAt, percent, plural, readPast,
+  PAST, active, between, bytes, bytesOf, date, degrees, duration, freeForPeople, freeText, fullestDisk, hottest, markText, measuredText, ownerAt, percent, plural, readPast,
   sortJobs, sparkPoints, threadCells, threads, when,
 } from './logic.js';
 import { claimBlock } from './claim.js';
@@ -14,7 +14,7 @@ function attention(items, ctx) {
   if (!items.length) return h('p', { class: 'calm-line' }, icon('finished'), 'Nothing needs a look.');
   const row = a => h('li', { key: `${a.job || a.machine} ${a.text}` },
     icon(a.level === 'bad' ? 'failed' : 'look'),
-    a.job ? h('a', { class: 'n', href: jobPath(a.job) }, a.job) : h('a', { class: 'n', href: machinePath(a.machine) }, a.machine),
+    a.job || a.machine ? h('a', { class: 'n', href: a.job ? jobPath(a.job) : machinePath(a.machine) }, a.job || a.machine) : h('span', { class: 'n' }, 'unknown'),
     h('span', { class: 'what' }, a.text, a.detail && h('span', { class: 'soft' }, `, ${a.detail}`)),
     h('time', { class: 'n soft' }, when(a.at, ctx.now)));
   const rest = items.slice(ATTENTION);
@@ -31,13 +31,13 @@ const cells = (m, dim) => {
 
 const base = mount => mount.split('/').filter(Boolean).at(-1);
 function numbers(m, now) {
-  const s = m.sample, silent = m.collector === 'silent', disk = fullestDisk(s.disks), temps = Object.values(s.temps).filter(t => t != null);
+  const s = m.sample, silent = m.collector === 'silent', disk = fullestDisk(s.disks);
   const pairs = [
     ['CPU', `${threads(s.cpu.busy)} of ${m.threads}`],
     ['Memory', bytesOf(s.memory.used, s.memory.total)],
     ['GPU', s.gpu.length ? percent(s.gpu[0].util) : 'none'],
     ['Disk free', disk ? `${bytes(disk.total - disk.used)}${base(disk.mount) ? ` on ${base(disk.mount)}` : ''}` : 'unknown'],
-    ['Hottest', temps.length ? `${Math.round(Math.max(...temps))} °C` : 'unknown'],
+    ['Hottest', degrees(hottest(s))],
     s.power && ['Clocks', [s.power.clocks, s.power.mode].filter(Boolean).join(', ') || 'unknown'],
   ].filter(Boolean);
   return [cells(m, silent), h('dl', { class: `kv ${silent ? 'dim' : ''}` },
@@ -80,8 +80,8 @@ function ciLane(ci, ctx) {
   const last = ci?.last, passed = last?.conclusion === 'success';
   return h('section', { class: 'lane slim', key: 'GitHub CI', 'aria-label': 'GitHub CI' },
     h('div', { class: 'who' }, h('div', null, h('h2', null, 'GitHub CI'), h('small', null, 'Hosted runners'))),
-    ci ? h('div', null, `${ci.running.length} running, ${ci.waiting} waiting`,
-      ci.running.map(r => h('small', null, h('a', { href: r.url }, r.title), ` ${[r.ref, r.actor, duration(ctx.now - r.started_at)].filter(Boolean).join(', ')}`)))
+    ci ? h('div', null, `${ci.running.length} running, ${ci.waiting ?? 'unknown'} waiting`,
+      ci.running.map(r => h('small', null, h('a', { href: r.url }, r.title), ` ${[r.ref, r.actor, duration(between(r.started_at, ctx.now))].filter(Boolean).join(', ')}`)))
       : h('div', { class: 'soft' }, 'unknown'),
     h('div', { class: 'facts soft' }, last && h('span', { class: 'st' }, icon(passed ? 'finished' : 'failed'), `Last run ${passed ? 'passed' : last.conclusion}, ${when(last.at, ctx.now)}`)));
 }
@@ -99,7 +99,7 @@ export function nowPage({ now: data, search }, ctx) {
   const view = readPast(search, ctx.now), gone = m => m.online === false && m.collector === 'none';
   // The computer that everybody can claim comes first, because most members of the team look for it only.
   const machines = data.machines.toSorted((a, b) => Boolean(b.yields) - Boolean(a.yields));
-  const measured = machines.filter(m => m.sample && m.spark), away = machines.filter(gone);
+  const measured = machines.filter(m => m.threads && m.sample && m.spark), away = machines.filter(gone);
   const other = machines.filter(m => !measured.includes(m) && !gone(m)), list = sortJobs(data.jobs.filter(active), null, ctx.now);
   return [
     h('div', { class: 'top' }, h('h1', null, 'What is running'), ctx.age,

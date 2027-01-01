@@ -4,6 +4,7 @@ import { h, render } from './dom.js';
 import { clock, duration, hasFailure, jobsQuery, mergeJobs, namesOf, newerMark, readFilters, readRange, sentence } from './logic.js';
 import { patterns } from './parts.js';
 import { hide, pointer } from './pointer.js';
+import * as shape from './shape.js';
 import { howPage } from './how.js';
 import { jobPage } from './job.js';
 import { jobsPage } from './jobs.js';
@@ -21,12 +22,16 @@ const now = () => server ? server.at + (performance.now() - server.here) / 1000 
 
 class Trouble extends Error {}
 
-async function get(path) {
+/** An answer in the shape that the pages expect. */
+async function get(path, shaped) {
   let answer;
   try {
     // Without a sign-in, Cloudflare sends us to its own site. Do not follow, so that we see it.
     answer = await fetch(path, { redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT) });
-    if (answer.ok) return await answer.json();
+    if (answer.ok) {
+      const body = await answer.json();
+      if (shape.isRecord(body)) return shaped(body);
+    }
   } catch {
     throw new Trouble('silent');
   }
@@ -38,7 +43,7 @@ async function get(path) {
 async function jobsFrom(filters, before) {
   const jobs = [], failures = filters.state === 'failures';
   for (let i = 0; i < PAGES; i++) {
-    const page = await get(`/api/v1/jobs?${jobsQuery(filters, now(), failures ? 4 * PAGE : PAGE, before)}`);
+    const page = await get(`/api/v1/jobs?${jobsQuery(filters, now(), failures ? 4 * PAGE : PAGE, before)}`, shape.jobs);
     jobs.push(...(failures ? page.jobs.filter(hasFailure) : page.jobs));
     before = page.before;
     if (before == null || jobs.length >= PAGE) break;
@@ -57,13 +62,13 @@ async function change(name, action) {
   } catch {
     throw new Error('The server did not answer, so nobody knows if it worked. Look again in 10 seconds.');
   }
-  if (answer.ok) return body;
+  if (answer.ok) return shape.mark(body);
   if (answer.type === 'opaqueredirect' || answer.status === 401 || answer.status === 403) throw new Error('Your sign-in has ended. Load the page again.');
-  throw new Error(`${action === 'claim' ? 'Not claimed' : 'Not given back'}. ${sentence(body?.error || 'the server gave no reason').replace(/\.$/, '')}.`);
+  throw new Error(`${action === 'claim' ? 'Not claimed' : 'Not given back'}. ${sentence(typeof body?.error === 'string' && body.error || 'the server gave no reason').replace(/\.$/, '')}.`);
 }
 
-const api = (key, path) => ({ key, load: () => get(path) });
-const NOW = api('now', '/api/v1/now'), ME = api('me', '/api/v1/me');
+const api = (key, path, shaped) => ({ key, load: () => get(path, shaped) });
+const NOW = api('now', '/api/v1/now', shape.now), ME = api('me', '/api/v1/me', shape.me);
 
 /* ---- the pages ---- */
 
@@ -93,7 +98,7 @@ function route(path, search) {
   }
   if (kind === 'j') {
     return {
-      tab: '/jobs', title: id, needs: [NOW, ME, api(path, `/api/v1/jobs/${safe}`)], ready: () => answers.get(path), missing: `No job has the number ${id}.`,
+      tab: '/jobs', title: id, needs: [NOW, ME, api(path, `/api/v1/jobs/${safe}`, shape.job)], ready: () => answers.get(path), missing: `No job has the number ${id}.`,
       draw: (a, ctx) => jobPage({ job: answers.get(path), now: a.now }, ctx),
     };
   }
@@ -102,8 +107,8 @@ function route(path, search) {
     const ask = `from=${Math.floor(range.from)}&to=${Math.floor(to)}`, points = Math.min(600, Math.max(60, Math.round(innerWidth / 4)));
     return {
       tab: path, title: id, ready: () => answers.get(path), missing: `No machine has the name ${id}.`,
-      needs: [NOW, ME, api(path, `/api/v1/machines/${safe}`), ...(range.from < now() ? [api(`load ${span}`, `/api/v1/machines/${safe}/load?${ask}&points=${points}`),
-        api(`jobs ${span}`, `/api/v1/jobs?machine=${safe}&${ask}&limit=500`)] : [])],
+      needs: [NOW, ME, api(path, `/api/v1/machines/${safe}`, shape.machine), ...(range.from < now() ? [api(`load ${span}`, `/api/v1/machines/${safe}/load?${ask}&points=${points}`, shape.load),
+        api(`jobs ${span}`, `/api/v1/jobs?machine=${safe}&${ask}&limit=500`, shape.jobs)] : [])],
       draw: (a, ctx) => {
         const machine = held(answers.get(path)), load = answers.get(`load ${span}`), jobs = answers.get(`jobs ${span}`);
         return machinePage({ machine, load: load?.t && load, jobs: jobs?.jobs || machine.jobs || [], search }, ctx);
@@ -156,6 +161,16 @@ function measure(text) {
 }
 
 function draw() {
+  try {
+    show();
+  } catch (fault) {
+    // A fault in one page must not stop the updates, and the next answer can be a good one.
+    console.error(fault);
+    render(root, [h('main', { key: 'fault' }, h('h1', null, 'This page has a fault'), h('p', { class: 'empty' }, 'The site cannot draw this data. The console of the browser says why. ', h('a', { href: '/' }, 'Go to the first page')))]);
+  }
+}
+
+function show() {
   const page = here(), said = answers.get('now');
   const data = { now: said && { ...said, machines: said.machines.map(held) }, me: answers.get('me') }, ready = page.ready(data);
   const scale = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
@@ -192,8 +207,9 @@ async function update() {
   clearTimeout(timer);
   const done = await Promise.allSettled(page.needs.filter(n => n !== ME || !answers.get('me')).map(async n => {
     const answer = await n.load();
-    answers.set(n.key, answer);
-    if (n === NOW) server = { at: answer.at, here: performance.now() };
+    // A job or a load without a part that it needs is null.
+    answers.set(n.key, answer || { missing: true });
+    if (n === NOW) server = { at: answer.at ?? Date.now() / 1000, here: performance.now() };
   }));
   // A newer update is on its way, for another address.
   if (mine !== turn) return;

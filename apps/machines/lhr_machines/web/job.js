@@ -2,7 +2,7 @@
 
 import { h } from './dom.js';
 import {
-  active, bytes, clock, cpuTime, duration, endText, exact, fit, jobPoints, lastAction, logMore, notesOf, outcome, placeRuns, plural, sentence,
+  active, between, bytes, clock, cpuTime, duration, endText, exact, fit, jobPoints, lastAction, logMore, notesOf, outcome, placeRuns, plural, runTime, sentence,
   shellCommands, shortNames, stack, threads, ticks, when,
 } from './logic.js';
 import { axisLabels, icon, jobPath, machinePath, progress, state, tags } from './parts.js';
@@ -13,10 +13,11 @@ const joined = (items, by) => items.flatMap((x, i) => i ? [by, x] : [x]);
 /** What happened or will happen, in sentences. */
 function story(job, ctx) {
   const { now } = ctx, end = endText(job, now), act = lastAction(job), lines = [];
-  const span = job.started_at != null && job.ended_at != null && `Ran ${when(job.started_at, now)} to ${when(job.ended_at, now)}, ${duration(job.ended_at - job.started_at)}.`;
   if (job.state === 'queued') lines.push(['Waits: ', h('b', null, job.reason || 'reason unknown'), `. Filed ${when(job.filed_at, now)}.`]);
-  else if (active(job)) lines.push([`Started ${when(job.started_at, now)}, ${duration(now - job.started_at)} ago.`]);
-  else lines.push([span || `Ended ${when(job.ended_at, now)}, before it started.`]);
+  else if (active(job)) lines.push([job.started_at == null ? 'Started at an unknown time.' : `Started ${when(job.started_at, now)}, ${duration(now - job.started_at)} ago.`]);
+  else if (job.started_at != null) lines.push([`Ran ${when(job.started_at, now)} to ${when(job.ended_at, now)}, ${duration(runTime(job, now))}.`]);
+  else if (job.state === 'unknown') lines.push(['The state of this job is unknown.']);
+  else lines.push([`Ended ${job.ended_at == null ? 'at an unknown time' : when(job.ended_at, now)}${job.state === 'stopped' ? ', before it started' : ''}.`]);
   if (end.late) lines.push([icon('look'), 'Should have ended ', h('b', null, end.text), `, ${duration(now - job.end.high)} ago.`]);
   else if (active(job)) lines.push([job.end.kind === 'indefinite' ? 'Has ' : end.text === 'unknown' ? 'End ' : job.end.kind === 'estimate' ? 'Ends between ' : 'Ends ',
     h('b', null, job.end.kind === 'estimate' ? end.text.replace(' to ', ' and ') : end.text), end.note && `, ${end.note}`, '.']);
@@ -56,14 +57,15 @@ function runsChart(placed, words, job, span, width, ctx) {
 function runs(job, ctx) {
   const u = job.units;
   if (!u?.items.length) return null;
-  const end = job.ended_at ?? ctx.now, placed = placeRuns(u.items, end), first = Math.min(...placed.runs.map(r => r.from)), last = Math.max(...placed.runs.map(r => r.to), active(job) ? ctx.now : 0);
+  const placed = placeRuns(u.items, job.ended_at ?? ctx.now), done = u.done ?? 'unknown', drawable = placed.runs.length > 0;
+  const first = Math.min(...placed.runs.map(r => r.from)), last = Math.max(...placed.runs.map(r => r.to), active(job) ? ctx.now : 0);
   const pad = Math.max(1, last - first) * 0.01, span = { from: first - pad, to: last + (active(job) ? (last - first) * 0.18 + 60 : pad) };
   const failed = u.items.filter(i => i.exit_code), going = active(job) ? u.items.filter(i => i.started_at != null && i.ended_at == null).length : 0;
   const words = shortNames(u.items.map(i => i.name)), names = new Map(u.items.map((item, i) => [item, words[i]]));
-  const left = u.total == null ? 0 : u.total - u.done - going;
+  const left = between((u.done ?? 0) + going, u.total);
   return h('section', null, h('h2', null, placed.places > 1 ? `Runs, ${placed.places} at a time` : 'Runs'),
-    h('div', { class: 'plot', draw: w => runsChart(placed, names, job, span, w, ctx), ...ctx.pointer({ tips: true }) }),
-    h('p', { class: 'soft' }, [`${u.done} ended`, going > 0 && `${going} running`, left > 0 && `${left} not started`].filter(Boolean).join(', ') + '.'),
+    drawable && h('div', { class: 'plot', draw: w => runsChart(placed, names, job, span, w, ctx), ...ctx.pointer({ tips: true }) }),
+    h('p', { class: 'soft' }, [`${done} ended`, going > 0 && `${going} running`, left > 0 && `${left} not started`].filter(Boolean).join(', ') + '.'),
     failed.length > 0 && h('p', null, h('b', null, 'Failed: '), joined(failed.slice(0, 5).map(i => `${names.get(i)} (exit ${i.exit_code})`), ', '), failed.length > 5 && ` and ${failed.length - 5} more`, '.'),
     h('details', { ontoggle: e => ctx.toggle('runs', e.target.open) }, h('summary', null, `${plural(u.items.length, 'run')} as a table`), ctx.open.has('runs') &&
       h('div', { class: 'scroll tall', tabindex: '0' }, h('table', { class: 'small' }, h('thead', null, h('tr', null, ['Run', 'Result', 'Started', 'Time'].map(t => h('th', { scope: 'col' }, t)))),
@@ -76,7 +78,7 @@ function steps(job, ctx) {
   if (!job.steps.length) return null;
   return h('section', null, h('h2', null, 'Steps'), h('table', { class: 'steps' }, h('thead', { class: 'sr' }, h('tr', null, ['Step', 'Result', 'Started', 'Time'].map(t => h('th', { scope: 'col' }, t)))),
     h('tbody', null, job.steps.map(s => h('tr', { key: `${s.name} ${s.started_at}` }, h('th', { scope: 'row' }, s.name), h('td', null, result(outcome(s, job.steps, active(job)))),
-        h('td', { class: 'n' }, when(s.started_at, ctx.now)), h('td', { class: 'n' }, s.started_at == null ? 'unknown' : duration((s.ended_at ?? job.ended_at ?? ctx.now) - s.started_at)))))));
+        h('td', { class: 'n' }, when(s.started_at, ctx.now)), h('td', { class: 'n' }, duration(between(s.started_at, s.ended_at ?? job.ended_at ?? ctx.now))))))));
 }
 
 const PARTS = [['own', 'f-run', 'This job'], ['other', 'f-done', 'Other jobs and CI'], ['unfiled', 'a-unfiled', 'Unfiled work'], ['system', 'f-sys', 'System']];
@@ -119,11 +121,11 @@ function record(job, machine, ctx) {
     login && ['Login', [login.person, login.from, login.at != null && when(login.at, now), login.key && `key ${login.key}`].filter(Boolean).join(', ')],
     job.refs.length > 0 && ['Issue', joined(job.refs.map(r => /^#\d+$/.test(r) ? h('a', { href: REPO + r.slice(1) }, r) : r), ' ')],
     ['Machine', [h('a', { href: machinePath(job.machine) }, job.machine), machine?.os && `, ${machine.os}`]],
-    ['Filed', mono(when(job.filed_at, now))], job.started_at != null && job.started_at - job.filed_at >= 60 && ['Waited', mono(duration(job.started_at - job.filed_at))],
+    ['Filed', mono(when(job.filed_at, now))], between(job.filed_at, job.started_at) >= 60 && ['Waited', mono(duration(job.started_at - job.filed_at))],
     job.after.length > 0 && ['After', joined(job.after.map(id => h('a', { class: 'n', href: jobPath(id) }, id)), ', ')],
     ['Command', mono(job.command)], ['Folder', mono(job.folder)], ['Commit', mono(job.commit)], ['Image', mono(job.image)], ['Asked for', needs(job.needs)],
     job.started_at != null && ['Used', mono([cpuTime(job.used.cpu_seconds), job.used.memory_peak != null && `${bytes(job.used.memory_peak)} at most`, job.used.disk_written != null && `${bytes(job.used.disk_written)} written`].filter(Boolean).join(', '))],
-    job.ended_at != null && ['Exit code', mono(job.exit_code)], ['Output', mono(job.out && `${job.machine}:${job.out}`)],
+    !active(job) && ['Exit code', mono(job.exit_code)], ['Output', mono(job.out && `${job.machine}:${job.out}`)],
   ].filter(Boolean);
   return h('dl', { class: 'pairs' }, facts.map(([k, v]) => [h('dt', null, k), h('dd', null, v)]));
 }
@@ -140,10 +142,10 @@ export function jobPage({ job, now }, ctx) {
       h('div', null,
         h('section', null, job.units && h('p', { class: 'count' }, progress(job), job.units.parallel && active(job) && h('span', { class: 'soft' }, `${job.units.parallel} at a time`)), story(job, ctx)),
         runs(job, ctx), steps(job, ctx), load(job, machine, ctx),
-        job.started_at != null && h('section', null, h('h2', null, 'Log'), job.log_tail ? [h('pre', { class: 'log', tabindex: '0', 'aria-label': 'End of the log', own: true, after: el => showLog(el, job.log_tail) }), h('p', { class: 'soft' }, `The end of the log. All of it is in ${job.machine}:${job.out}.`)] : h('p', { class: 'empty' }, active(job) ? 'No output yet.' : 'No output.'))),
+        job.started_at != null && h('section', null, h('h2', null, 'Log'), job.log_tail ? [h('pre', { class: 'log', tabindex: '0', 'aria-label': 'End of the log', own: true, after: el => showLog(el, job.log_tail) }), h('p', { class: 'soft' }, `The end of the log.${job.out ? ` All of it is in ${job.machine}:${job.out}.` : ''}`)] : h('p', { class: 'empty' }, active(job) ? 'No output yet.' : 'No output.'))),
       h('div', null, h('section', null, h('h2', { class: 'sr' }, 'Record'), record(job, machine, ctx)),
         job.actions.length > 0 && h('section', null, h('h2', null, 'Changes by people'), h('table', null, h('thead', { class: 'sr' }, h('tr', null, h('th', { scope: 'col' }, 'Time'), h('th', { scope: 'col' }, 'Change'))),
-          h('tbody', null, job.actions.toReversed().map(a => h('tr', { key: `${a.at} ${a.what}` }, h('td', { class: 'n time' }, when(a.at, ctx.now)), h('td', { class: 'w' }, `${WHAT[a.what] || a.what} by ${a.person}`, h('small', null, a.reason))))))),
+          h('tbody', null, job.actions.toReversed().map(a => h('tr', { key: `${a.at} ${a.what}` }, h('td', { class: 'n time' }, when(a.at, ctx.now)), h('td', { class: 'w' }, `${Object.hasOwn(WHAT, a.what) ? WHAT[a.what] : a.what} by ${a.person}`, h('small', null, a.reason))))))),
         shell(job, ctx))),
   ];
 }

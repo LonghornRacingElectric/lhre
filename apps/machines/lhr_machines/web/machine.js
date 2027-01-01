@@ -2,7 +2,7 @@
 
 import { h } from './dom.js';
 import {
-  RANGES, bytes, bytesOf, clock, cpuTime, duration, exact, loadPoints, markText, measuredText, ownerAt, pastMarks, percent, range as span, rangeQuery, readRange,
+  RANGES, between, bytes, bytesOf, clock, cpuTime, degrees, duration, exact, hottest, loadPoints, markText, measuredText, ownerAt, pastMarks, percent, range as span, rangeQuery, readRange,
   toField, unfiledBars, when,
 } from './logic.js';
 import { claimBlock } from './claim.js';
@@ -21,12 +21,11 @@ function rangeBar(m, range, now) {
     h('span', { class: 'n soft' }, range.name ? `${when(range.from, now)} to now` : span(range.from, range.to, now)));
 }
 
-const degrees = v => v == null || !Number.isFinite(v) ? 'unknown' : `${Math.round(v)} °C`;
 /** Field of a point, name, largest value, words for a value, and the value now. */
 const SERIES = [
   ['memory', 'Memory', m => m.memory, bytes, m => bytesOf(m.sample?.memory.used, m.sample?.memory.total)],
   ['gpu', 'GPU', m => m.gpu && 100, percent, m => percent(m.sample?.gpu[0]?.util)],
-  ['temp', 'Hottest sensor', () => 100, degrees, m => degrees(m.sample && Math.max(...Object.values(m.sample.temps)))],
+  ['temp', 'Hottest sensor', () => 100, degrees, m => degrees(hottest(m.sample))],
 ];
 
 /** The other values of a point, for the readout of the chart. */
@@ -75,16 +74,16 @@ function workTable(m, ctx) {
         h('th', { scope: 'row', class: 'w' }, h('div', { class: g.processes.length ? 'work' : 'work single' },
           g.processes.length > 0 && h('button', { class: 'expand', 'aria-expanded': String(open), 'aria-label': `Processes of ${g.title}`, onclick: () => ctx.toggle(g.key, !open) }, h('svg', { viewBox: '0 0 10 10', 'aria-hidden': 'true' }, h('path', { class: 'chev', d: 'M3 1.5L6.5 5L3 8.5' }))),
           h('div', null, g.job ? [h('a', { class: 'n', href: jobPath(g.job) }, g.job), ' ', g.title] : g.title, open && clues.map(c => h('small', null, c))))),
-        h('td', null, g.owner === 'unfiled' && !m.yields ? look('Unfiled') : g.owner === 'filed' ? g.login?.person || 'Filed' : h('span', { class: 'soft' }, OWNER_WORDS[ownerAt(g.owner, m.yields)]),
-          g.owner === 'unfiled' && g.login && h('small', null, `from ${g.login.person ? `${g.login.person}, ` : ''}${g.login.from}`)),
+        h('td', null, g.owner === 'unfiled' && !m.yields ? look('Unfiled') : g.owner === 'filed' ? g.login?.person || 'Filed' : h('span', { class: 'soft' }, OWNER_WORDS[ownerAt(g.owner, m.yields)] || 'unknown'),
+          g.owner === 'unfiled' && g.login && h('small', null, `from ${[g.login.person, g.login.from].filter(Boolean).join(', ') || 'unknown'}`)),
         h('td', { class: 'n num' }, exact(g.cpu)), h('td', { class: 'n num' }, bytes(g.memory)),
         h('td', { class: 'n' }, when(g.started_at, ctx.now)), h('td', { class: 'n' }, cpuTime(g.cpu_seconds).replace('CPU ', '')), h('td', null, PRIORITY(g.nice))),
       open && g.processes.map(p => h('tr', { key: `${g.key} ${p.pid}`, class: 'process' },
-        h('th', { scope: 'row', class: 'w n' }, h('div', { class: 'command' }, p.command)), h('td', { class: 'n' }, `${p.user} ${p.pid}`),
+        h('th', { scope: 'row', class: 'w n' }, h('div', { class: 'command' }, p.command)), h('td', { class: 'n' }, `${p.user} ${p.pid ?? 'unknown'}`),
         h('td', { class: 'n num' }, exact(p.cpu)), h('td', { class: 'n num' }, bytes(p.memory)), h('td', { class: 'n' }, when(p.started_at, ctx.now)), h('td'), h('td'))),
     ];
   };
-  return h('section', { id: 'work' }, h('h2', null, 'Work now', m.work && h('span', { class: 'asof' }, `as of ${clock(m.work.at)}`)),
+  return h('section', { id: 'work' }, h('h2', null, 'Work now', m.work && h('span', { class: 'asof' }, `as of ${m.work.at == null ? 'unknown' : clock(m.work.at)}`)),
     !m.work ? h('p', { class: 'empty' }, 'unknown') : !m.work.groups.length ? h('p', { class: 'empty' }, 'Nothing runs.') : h('div', { class: 'scroll' }, h('table', { class: 'worklist' },
       h('thead', null, h('tr', null, [['Work'], ['Owner'], ['Threads', 'num'], ['Memory', 'num'], ['Started'], ['CPU time'], ['Priority']].map(([t, c]) => h('th', { scope: 'col', class: c }, t)))),
       h('tbody', null, m.work.groups.map(row)))));
@@ -97,9 +96,9 @@ function disks(m) {
     m.sample?.disks.length > 0 && h('section', null, h('h2', null, 'Disks'), h('div', { class: 'scroll' }, h('table', null,
       h('thead', { class: 'sr' }, h('tr', null, ['Disk', 'Used', 'Size', 'Free'].map(t => h('th', { scope: 'col' }, t)))),
       h('tbody', null, m.sample.disks.map(d => {
-        const share = d.used / d.total, full = share > 0.9;
-        return h('tr', { key: d.mount }, h('th', { scope: 'row', class: 'n path' }, path(d.mount)), h('td', { class: 'share' }, bar(share, full), h('span', { class: 'n' }, percent(share * 100)), full && icon('look')),
-          h('td', { class: 'n' }, bytesOf(d.used, d.total)), h('td', { class: 'n wide-only' }, `${bytes(d.total - d.used)} free`));
+        const left = between(d.used, d.total), share = left == null ? null : d.used / d.total, full = share > 0.9;
+        return h('tr', { key: d.mount }, h('th', { scope: 'row', class: 'n path' }, path(d.mount)), h('td', { class: 'share' }, bar(share, full), h('span', { class: 'n' }, percent(share && share * 100)), full && icon('look')),
+          h('td', { class: 'n' }, bytesOf(d.used, d.total)), h('td', { class: 'n wide-only' }, `${left == null ? 'unknown' : bytes(Math.max(0, left))} free`));
       }))))),
     m.folders?.length > 0 && h('section', null, h('h2', null, 'Large folders'), h('table', null,
       h('thead', { class: 'sr' }, h('tr', null, ['Folder', 'Size', 'Person'].map(t => h('th', { scope: 'col' }, t)))),
@@ -111,7 +110,7 @@ function conditions(m, ctx) {
   const s = m.sample, started = m.events.find(e => e.kind === 'boot'), caps = m.caps || {};
   const limits = [caps.max_threads && `at most ${caps.max_threads} threads`, caps.max_memory && `at most ${bytes(caps.max_memory)}`, caps.allow_exclusive === false && 'no exclusive jobs', caps.low_priority && 'low priority'].filter(Boolean);
   const facts = [
-    s && ['Last data', duration(ctx.now - s.at) + ' ago'],
+    s && ['Last data', s.at == null ? 'unknown' : `${duration(ctx.now - s.at)} ago`],
     s && Object.entries(s.temps).map(([k, v]) => [`${k.toUpperCase()} temperature`, degrees(v)]),
     s && ['Waiting for CPU', s.cpu.pressure == null ? 'unknown' : `${percent(s.cpu.pressure)} of the time`],
     s?.cpu.load1 != null && ['Load average', exact(s.cpu.load1)],
@@ -131,7 +130,7 @@ function conditions(m, ctx) {
 
 function history(m, ctx) {
   const marks = pastMarks(m.marks), say = k => markText(k, ctx.now, m.yields);
-  const until = ({ mark, ended, timedOut }) => ended == null ? say(mark).end || 'has it now' : `until ${when(ended, ctx.now)}${timedOut ? ', timed out without an answer' : ''}`;
+  const until = ({ mark, holds, ended, timedOut }) => holds ? say(mark).end || 'has it now' : `until ${when(ended, ctx.now)}${timedOut ? ', timed out without an answer' : ''}`;
   return [
     h('section', null, h('h2', null, 'Events'), m.events.length ? h('table', null, h('thead', { class: 'sr' }, h('tr', null, h('th', { scope: 'col' }, 'Time'), h('th', { scope: 'col' }, 'Event'))),
       h('tbody', null, m.events.map(e => h('tr', { key: `${e.at} ${e.text}` }, h('td', { class: 'n time' }, when(e.at, ctx.now)), h('td', { class: 'w' }, e.text))))) : h('p', { class: 'empty' }, 'No events.')),
@@ -148,7 +147,7 @@ export function machinePage({ machine: m, load, jobs, search }, ctx) {
       h('span', { class: 'soft' }, [m.role, specs(m)].filter(Boolean).join('. ')), ctx.age),
     m.yields ? claimBlock(m, m.jobs, ctx) : held && h('p', { class: `banner ${m.mark.state}` }, markTag(m.mark, mark.word), h('span', null, [m.mark.person, m.mark.reason].filter(Boolean).join(': ')),
       m.mark.job && h('a', { class: 'n', href: jobPath(m.mark.job) }, m.mark.job), h('span', { class: 'soft' }, [mark.since, mark.end].filter(Boolean).join(', '))),
-    m.threads && m.collector !== 'none' ? [rangeBar(m, range, ctx.now), charts(m, load, jobs, range, ctx)] : h('p', { class: 'empty' }, 'Nobody measures the load of this machine.'),
+    m.threads && m.collector !== 'none' ? [rangeBar(m, range, ctx.now), charts(m, load, jobs, range, ctx)] : h('p', { class: 'empty' }, m.collector === 'none' ? 'Nobody measures the load of this machine.' : 'The load of this machine is unknown.'),
     h('div', { class: 'two' }, h('div', null, m.collector !== 'none' && workTable(m, ctx), history(m, ctx)), h('div', null, disks(m), conditions(m, ctx))),
   ];
 }

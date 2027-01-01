@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
-import { safeHref } from './dom.js';
+import * as shape from './shape.js';
+import { h, safeHref } from './dom.js';
 import { howPage } from './how.js';
 import { jobPage } from './job.js';
 import { jobsPage } from './jobs.js';
@@ -23,15 +24,20 @@ const text = nodes => nodes.filter(n => typeof n !== 'object').join(' ').replace
 const find = (nodes, tag, name = '') => nodes.filter(n => n.tag === tag && (n.attrs.class || '').split(' ').includes(name || n.attrs.class));
 const inside = node => { const out = [], visit = n => typeof n === 'object' ? n.kids.forEach(visit) : out.push(n); visit(node); return out.join(' ').replaceAll('\u00a0', ' ').replace(/ +/g, ' '); };
 
-const now = (change = () => {}, search = '') => { const a = data('now'); change(a); return all(ctx => nowPage({ now: a, search }, ctx)); };
-const machine = (change = () => {}) => { const a = data('machine'); change(a); return all(ctx => machinePage({ machine: a, load: data('load'), jobs: a.jobs, search: '' }, ctx)); };
-const job = (name, change = () => {}) => { const a = { ...data(name), load: null }; change(a); return all(ctx => jobPage({ job: a, now: data('now') }, ctx)); };
+// Each answer goes through the door, as in the browser.
+const NOW = shape.now(data('now'));
+const drawNow = (a, search = '') => all(ctx => nowPage({ now: shape.now(a), search }, ctx));
+const drawMachine = (a, load = data('load')) => { const m = shape.machine(a); return all(ctx => machinePage({ machine: m, load: shape.load(load), jobs: m.jobs, search: '' }, ctx)); };
+const drawJob = a => all(ctx => jobPage({ job: shape.job(a), now: NOW }, ctx));
+const now = (change = () => {}, search = '') => { const a = data('now'); change(a); return drawNow(a, search); };
+const machine = (change = () => {}) => { const a = data('machine'); change(a); return drawMachine(a); };
+const job = (name, change = () => {}) => { const a = { ...data(name), load: null }; change(a); return drawJob(a); };
 const lane = (nodes, name) => inside(nodes.find(n => n.attrs?.['aria-label'] === name));
 
 test('the first page answers who uses each machine, and until when', () => {
   // A reserved machine that nobody sits at.
   const page = now(a => { a.machines.find(m => m.name === 'beam-machine').yields = false; }), words = text(page);
-  for (const fact of ['Failed: step scoring exited 125', 'Disk /home/electric/svn is 96% full', '426 Port lock', 'Crash and pause cases with the new repair, #793', 'after hil-430']) assert.ok(words.includes(fact), fact);
+  for (const fact of ['Failed: step scoring exited 125', 'Disk /home/electric/svn is 96% full', '426 Port lock', 'Crash and pause cases with the new repair, #793', 'after hil-430', 'filed 12:23 PM']) assert.ok(words.includes(fact), fact);
   assert.match(lane(page, 'hil'), /Open Full Free 12:59 to 1:18 PM, then hil-431 CPU 40 of 48 Memory 34 of 60 GB/);
   assert.match(lane(page, 'beam-machine'), /Reserved Dee Ito, end unknown Busy/);
   assert.match(lane(page, 'red-mesa'), /Exclusive Game server, personal Cam Reyes, since Dec 25, 12:00 PM, no end given/);
@@ -70,6 +76,13 @@ test('a job past its end, a stalled job and a personal job say so in the table',
   const page = now(a => { Object.assign(a.jobs[0], { personal: true, notes: ['past_end', 'stalled'], end: { kind: 'declared', low: a.at - 600, high: a.at - 600, basis: null } }); });
   const row = inside(page.find(n => n.tag === 'tr' && n.attrs.key === 'hil-430'));
   for (const fact of ['personal', 'past its end', 'stalled', '12:34 PM', '10 min ago, still running']) assert.ok(row.includes(fact), fact);
+});
+
+test('a bar never leaves its frame, also with counts that cannot be', () => {
+  const page = now(a => { a.jobs[0].units = { total: 20, done: 1, failed: 5, parallel: 1, items: [] }; });
+  const styles = find(page, 'i', 'bad').map(n => n.attrs.style);
+  assert.ok(styles.length > 0);
+  for (const s of styles) assert.ok(!`${s.left} ${s.width}`.includes('-5') && !/\(-/.test(s.left), JSON.stringify(s));
 });
 
 test('the machine page shows work, processes, disks and values', () => {
@@ -168,6 +181,14 @@ test('text from a machine stays text, on each page', () => {
 test('a link goes to this site or to GitHub only', () => {
   for (const good of ['/j/hil-430', '/?past=3h', '?range=7d', '#work', 'https://github.com/LonghornRacingElectric/lhre/issues/793']) assert.equal(safeHref(good), good);
   for (const bad of ['javascript:alert(1)', ' javascript:alert(1)', '//evil.example', '/\\evil.example', 'https://evil.example', 'https://github.com.evil.example/', 'data:text/html,x', '/\t/evil.example', '/\n/evil.example', '/j/1\\x']) assert.equal(safeHref(bad), null);
+});
+
+test('each answer of the server goes through the door', () => {
+  // The claim is the one call that is not here. Its answer goes through the door where it arrives.
+  const code = readFileSync(new URL('./app.js', import.meta.url), 'utf8'), calls = code.match(/(?<!fetch\()['`]\/api\/v1\/[^'`]*['`].{0,20}/g);
+  assert.equal(calls.length, 7);
+  for (const call of calls) assert.match(call, /['`], shape\.(now|me|jobs|job|machine|load)\)/);
+  assert.match(code, /return shape\.mark\(body\)/);
 });
 
 test('the files allow a strict Content-Security-Policy', () => {

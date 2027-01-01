@@ -4,7 +4,7 @@
 
 import { h } from './dom.js';
 import {
-  OWNERS, bytes, clock, duration, endText, exact, filer, fit, hasFailure, layoutBars, line, markText, notesOf, ownerAt, plural, range, reasonOf, short, stack, ticks,
+  OWNERS, active, bytes, clock, duration, endText, exact, filer, fit, hasFailure, layoutBars, line, markText, notesOf, ownerAt, plural, range, reasonOf, runTime, short, stack, ticks,
   when,
 } from './logic.js';
 
@@ -22,6 +22,7 @@ const SHAPES = {
   failed: ['bad line', 'M2 2l8 8M10 2l-8 8'],
   stopped: ['calm', 'M1.8 1.8h8.4v8.4H1.8z'],
   lost: ['bad line', 'M3 4.2C3 .4 9 .4 9 4.2C9 6.2 6 5.9 6 8M6 9.6v1.9'],
+  unknown: ['calm line', 'M3 4.2C3 .4 9 .4 9 4.2C9 6.2 6 5.9 6 8M6 9.6v1.9'],
   look: ['look', 'M6 .8l5.4 10H.6z'],
   exclusive: ['ink', 'M2 5.2h8v6H2zM3.2 5.4V3.6a2.8 2.8 0 0 1 5.6 0v1.8H7.3V3.7a1.3 1.3 0 0 0-2.6 0v1.7z'],
   reserved: ['ink', 'M6 1a2.5 2.5 0 1 0 0 5a2.5 2.5 0 0 0 0-5M1.2 11.2c0-2.8 2-4.2 4.8-4.2s4.8 1.4 4.8 4.2z'],
@@ -32,12 +33,12 @@ export const icon = name => h('svg', { class: 'icon', viewBox: '0 0 12 12', 'ari
 
 const STATES = {
   queued: 'Queued', starting: 'Starting', running: 'Running', paused: 'Paused',
-  finished: 'Finished', failed: 'Failed', stopped: 'Stopped', lost: 'Lost',
+  finished: 'Finished', failed: 'Failed', stopped: 'Stopped', lost: 'Lost', unknown: 'Unknown',
 };
 export const state = job => h('span', { class: 'st' }, icon(job.state), STATES[job.state]);
 export const look = text => h('span', { class: 'st' }, icon('look'), text);
 
-const MARK_ICONS = { exclusive: 'exclusive', reserved: 'reserved', paused: 'paused', closed: 'closed' };
+const MARK_ICONS = { exclusive: 'exclusive', reserved: 'reserved', paused: 'paused', closed: 'closed', unknown: 'unknown' };
 /** The mark of a machine. An exclusive machine gets a solid tag, because nobody else may start work there. */
 export function markTag(mark, word) {
   if (mark.state === 'open') return word;
@@ -58,12 +59,12 @@ export const tags = job => [
 export function progress(job) {
   const u = job.units;
   if (!u) return job.state === 'queued' ? null : h('span', { class: 'soft' }, 'no count');
-  const share = n => `${Math.min(100, u.total ? n / u.total * 100 : 0)}%`;
+  const share = n => `${Math.min(100, Math.max(0, u.total ? n / u.total * 100 : 0))}%`, done = u.done ?? 'unknown';
   return h('span', { class: 'prog' },
     h('span', { class: 'bar', 'aria-hidden': 'true' },
       h('i', { style: { width: share(u.done) } }),
       u.failed > 0 && h('i', { class: 'bad', style: { width: `max(3px, ${share(u.failed)})`, left: `min(${share(u.done - u.failed)}, 100% - 3px)` } })),
-    h('span', { class: 'n' }, u.total == null ? `${u.done} done` : `${u.done} of ${u.total}`, u.failed > 0 && h('b', { class: 'badtext' }, `, ${u.failed} failed`)));
+    h('span', { class: 'n' }, u.total == null ? `${done} done` : `${done} of ${u.total}`, u.failed > 0 && h('b', { class: 'badtext' }, `, ${u.failed} failed`)));
 }
 
 export const notes = job => notesOf(job).map(n => h('small', { title: n.text }, n.look && icon('look'), n.word));
@@ -93,8 +94,8 @@ export function jobTable(jobs, ctx, { label, sortLink = null }) {
         cell('c-job', h('a', { href: jobPath(job.id), class: 'plain', title: job.title }, short(job.title, 110)), tags(job), why && h('small', { title: why }, short(why, 140))),
         cell('c-who', job.person, h('small', null, short(filer(job), 80))),
         cell('c-started n', job.started_at == null ? h('span', { class: 'soft' }, `filed ${when(job.filed_at, now)}`) : [phone('Started '), when(job.started_at, now)]),
-        cell('c-time n', job.started_at != null && duration((job.ended_at ?? now) - job.started_at)),
-        cell('c-ends', phone(job.ended_at == null ? 'Ends ' : 'Ended '), h('span', { class: 'n' }, end.text), end.note && h('small', null, end.late && icon('look'), end.note)),
+        cell('c-time n', job.started_at != null && duration(runTime(job, now))),
+        cell('c-ends', phone(active(job) ? 'Ends ' : 'Ended '), h('span', { class: 'n' }, end.text), end.note && h('small', null, end.late && icon('look'), end.note)),
         cell('c-runs', progress(job)),
         cell('c-memory n', job.used.memory_peak != null && bytes(job.used.memory_peak)));
     }))));
@@ -111,7 +112,7 @@ export const patterns = () => h('svg', { class: 'defs', 'aria-hidden': 'true', w
   h('mask', { id: 'm-fade', maskContentUnits: 'objectBoundingBox' }, h('rect', { width: '1', height: '1', fill: 'url(#g-fade)' }))));
 
 const THIN = ['next-late', 'wait-late'];
-const spoken = (job, now) => [job.id, job.title, STATES[job.state], job.person, `${job.ended_at == null ? 'ends' : 'ended'} ${endText(job, now).text}`,
+const spoken = (job, now) => [job.id, job.title, STATES[job.state], job.person, `${active(job) ? 'ends' : 'ended'} ${endText(job, now).text}`,
   job.needs.exclusive && 'exclusive', hasFailure(job) && job.units?.failed && `${plural(job.units.failed, 'run')} failed`].filter(Boolean).join(', ');
 
 function jobBar(bar, top, ctx) {
@@ -119,6 +120,7 @@ function jobBar(bar, top, ctx) {
   const edge = hasFailure(job) ? 'bad' : job.notes.includes('stalled') ? 'look' : null;
   const marks = [job.needs.exclusive && 'exclusive', ['failed', 'lost', 'paused'].includes(job.state) && job.state].filter(Boolean);
   const firm = pieces.filter(p => !THIN.includes(p.look) && p.look !== 'open' && p.look !== 'stub'), past = firm.filter(p => p.look !== 'next' && p.look !== 'wait');
+  const on = label?.on ? `on-${label.on}` : '';
   const words = job.unfiled ? `Unfiled work, ${job.title}` : spoken(job, ctx.now);
   return h('a', { key: job.id, href: job.unfiled ? '#work' : jobPath(job.id), class: 'job', 'aria-label': words, 'data-tip': words },
     pieces.map(p => h('rect', {
@@ -128,8 +130,8 @@ function jobBar(bar, top, ctx) {
     job.needs.exclusive && firm.length > 0 && h('rect', { class: 'frame', x: firm[0].x + 1, width: Math.max(1, firm.at(-1).x + firm.at(-1).w - firm[0].x - 2), y: y + 1, height: tall - 2 }),
     cap && h('path', { class: `cap ${cap.kind}`, d: `M${cap.x} ${y - 1}v${tall + 2}` }),
     label?.on === 'plate' && h('rect', { class: 'plate', x: label.x - 4 * k, width: ctx.measure(label.text) + (marks.length * 15 + 8) * k, y: y + 2, height: tall - 4 }),
-    label && marks.map((name, i) => h('g', { class: `on-${label.on}`, transform: `translate(${label.x + i * 15 * k} ${y + 4 * k}) scale(${k})` }, shape(name))),
-    label && h('text', { class: `t on-${label.on}`, x: label.x + marks.length * 15 * k, y: y + 14.5 * k }, label.text));
+    label && marks.map((name, i) => h('g', { class: on, transform: `translate(${label.x + i * 15 * k} ${y + 4 * k}) scale(${k})` }, shape(name))),
+    label && h('text', { class: `t ${on}`, x: label.x + marks.length * 15 * k, y: y + 14.5 * k }, label.text));
 }
 
 /** What a person declared about the machine, as a strip along the time for which it holds. */
@@ -180,7 +182,7 @@ export function machineChart(opt, width, ctx) {
   const x = t => (t - from) / (to - from) * width, span = { from, to, now, width };
   const { bars, rows, hidden } = layoutBars(jobs, { ...span, free, measure: ctx.measure, scale: k, maxRows });
   const words = markText(mark, now, yields), person = mark.person || 'somebody', who = [words.word === 'Claimed' ? person : `${words.word}: ${person}`, words.why].filter(Boolean).join(', ');
-  const strip = mark.state !== 'open' && markStrip(mark, { who, end: words.end }, x, span, (axis ? 24 : 6) * k, ctx);
+  const strip = !['open', 'unknown'].includes(mark.state) && markStrip(mark, { who, end: words.end }, x, span, (axis ? 24 : 6) * k, ctx);
   const top = (axis ? 24 : 6) * k + (strip ? 25 * k : 0), barsEnd = top + rows * 24 * k + (hidden ? 18 * k : 0);
   const roof = barsEnd + 18 * k, floor = roof + loadHeight * k, height = Math.ceil(floor + 6 * k);
   const y = v => floor - Math.min(v, threads) / threads * (floor - roof), areas = stack(points, OWNERS, x, y);

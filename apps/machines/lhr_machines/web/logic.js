@@ -13,11 +13,16 @@ const FORMAT = new Intl.DateTimeFormat('en-US', {
 });
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** The Austin calendar and clock at a time. The month counts from 0. */
+const known = new Map();
+/** The Austin calendar and clock at a time. The month counts from 0. A page asks for the same times again and again. */
 function austin(t) {
-  const p = {};
-  for (const { type, value } of FORMAT.formatToParts(new Date(t * 1000))) p[type] = +value;
-  return { ...p, month: p.month - 1 };
+  if (known.size > 5000) known.clear();
+  if (!known.has(t)) {
+    const p = {};
+    for (const { type, value } of FORMAT.formatToParts(new Date(t * 1000))) p[type] = +value;
+    known.set(t, { ...p, month: p.month - 1 });
+  }
+  return known.get(t);
 }
 
 /** Seconds that Austin is ahead of UTC at a time. It is negative. */
@@ -101,6 +106,7 @@ export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const threads = n => n == null ? 'unknown' : n >= 10 ? String(Math.round(n)) : one(n);
 export const exact = n => n == null ? 'unknown' : n.toFixed(1);
 export const percent = n => n == null ? 'unknown' : `${Math.round(n)}%`;
+export const degrees = n => n == null ? 'unknown' : `${Math.round(n)} °C`;
 export const cpuTime = s => s == null ? 'unknown' : s < HOUR ? `${threads(s / 60)} CPU minutes` : `${threads(s / HOUR)} CPU hours`;
 
 const UNITS = [[1e12, 'TB'], [1e9, 'GB'], [1e6, 'MB'], [1e3, 'kB'], [1, 'B']];
@@ -123,13 +129,13 @@ export function bytesOf(used, total) {
 /** When a job ends, with where that comes from. `late` is true after its end. */
 export function endText(job, now) {
   const { kind, low, high, basis } = job.end;
-  if (job.ended_at != null) return { text: when(job.ended_at, now), note: null, late: false };
+  if (!active(job)) return { text: when(job.ended_at, now), note: null, late: false };
   if (kind === 'indefinite') {
     const note = [high != null && `asked again ${date(high, now)}`, basis].filter(Boolean).join(', ');
     return { text: 'no end', note: note || null, late: false };
   }
   if (high == null) return { text: 'unknown', note: null, late: false };
-  if (kind === 'estimate') return { text: range(low, high, now), note: basis ? `from ${basis}` : null, late: high < now };
+  if (kind === 'estimate') return { text: range(low ?? high, high, now), note: basis ? `from ${basis}` : null, late: high < now };
   const late = high < now;
   const text = kind === 'approximate' ? `about ${sameDay(high, now) ? shortClock(high) : date(high, now)}` : chosen(high, now);
   return { text, note: late ? `${duration(now - high)} ago, still running` : 'set by the owner', late };
@@ -141,8 +147,13 @@ const NOTES = {
   disturbed: ['disturbed', true, 'Other work ran on the machine, although the job asked to be alone.'],
   skipped_line: ['skipped the line', false, null],
   adopted: ['filed after its start', false, null],
+  gave_way: ['gave way', false, 'It was stopped, because a person needed the computer. It waits again.'],
 };
-export const notesOf = job => job.notes.map(key => ({ key, word: NOTES[key][0], look: NOTES[key][1], text: NOTES[key][2] }));
+/** A note that this site does not know yet is shown as it is. */
+export const notesOf = job => job.notes.map(key => {
+  const [word, look, text] = Object.hasOwn(NOTES, key) ? NOTES[key] : [key.replaceAll('_', ' '), false, null];
+  return { key, word, look, text };
+});
 
 export const hasFailure = job => job.state === 'failed' || job.state === 'lost' || (job.units?.failed || 0) > 0;
 
@@ -151,6 +162,11 @@ export function lastAction(job) {
   const what = { stopped: 'stop', paused: 'pause' }[job.state];
   return job.actions.findLast(a => a.what === what) || null;
 }
+
+/** Seconds between two times, or null if one of them is unknown. */
+export const between = (from, to) => from == null || to == null ? null : to - from;
+/** How long a job has run, or ran. */
+export const runTime = (job, now) => between(job.started_at, active(job) ? now : job.ended_at);
 
 /** Why a job is in its state, in one line, or null. */
 export function reasonOf(job) {
@@ -178,7 +194,7 @@ export function freeText({ low, high, text }, now) {
   return [range(low, high ?? low, now), text].filter(Boolean).join(', ');
 }
 
-const MARKS = { open: 'Open', reserved: 'Reserved', exclusive: 'Exclusive', paused: 'Queue paused', closed: 'Closed' };
+const MARKS = { unknown: 'Unknown', open: 'Open', reserved: 'Reserved', exclusive: 'Exclusive', paused: 'Queue paused', closed: 'Closed' };
 const PLACES = { slack: 'claimed in #beam-machine', computer: 'claimed at the computer', site: 'claimed on this site' };
 /**
  * What a person declared about a machine. A machine that `yields` has people who sit at it: they
@@ -196,11 +212,11 @@ export function markText(mark, now, yields = false) {
 }
 
 /** The marks that held a machine, newest first, each with its real end. `marks` has the newest first. */
-export const pastMarks = marks => marks.map((mark, i) => ({ mark, ended: marks[i - 1]?.from_at ?? null, timedOut: marks[i - 1]?.via === 'timeout' }))
+export const pastMarks = marks => marks.map((mark, i) => ({ mark, holds: i === 0, ended: marks[i - 1]?.from_at ?? null, timedOut: marks[i - 1]?.via === 'timeout' }))
   .filter(({ mark }) => mark.state !== 'open');
 
 /** Somebody works on the computer, as its load shows. The limit is the one of the computer itself. */
-const peopleUse = m => m.collector === 'ok' && m.sample.cpu.by_owner.unfiled > 4;
+const peopleUse = m => m.collector === 'ok' && m.sample?.cpu.by_owner.unfiled > 4;
 
 /**
  * Who has a computer that people sit at, and what the reader can do: `claim` it, `release` it or nothing.
@@ -228,7 +244,7 @@ export function holding(m, names, jobs, now) {
 }
 
 /** The names of the reader. Without one, the server takes the email before the `@`. */
-export const namesOf = me => me?.names || [me?.person || me?.email?.split('@')[0]].filter(Boolean);
+export const namesOf = me => me?.names?.length ? me.names : [me?.person || me?.email?.split('@')[0]].filter(Boolean);
 
 /** The newer of two marks: what the server says, and what the reader did a moment ago. */
 export const newerMark = (server, own) => own && own.from_at > (server.from_at ?? 0) ? own : server;
@@ -243,7 +259,10 @@ export function measuredText(m, now) {
 
 /** One entry for each CPU thread: the owner of a busy one, '' for a free one. */
 export function threadCells(total, byOwner) {
-  const owners = ['filed', 'ci', 'unfiled', 'system'].map(name => ({ name, n: byOwner[name], cells: Math.floor(byOwner[name]) }));
+  const owners = ['filed', 'ci', 'unfiled', 'system'].map(name => {
+    const n = Math.min(total, byOwner[name] ?? 0);
+    return { name, n, cells: Math.floor(n) };
+  });
   const sum = key => owners.reduce((s, o) => s + o[key], 0);
   // The owners with the largest remainders get the cells that are left. So the cells and the number agree.
   const rest = [...owners].sort((a, b) => (b.n - b.cells) - (a.n - a.cells));
@@ -252,7 +271,11 @@ export function threadCells(total, byOwner) {
   return [...busy, ...Array(total - busy.length).fill('')];
 }
 
-export const fullestDisk = disks => disks.toSorted((a, b) => (a.total - a.used) - (b.total - b.used))[0] || null;
+export const fullestDisk = disks => disks.filter(d => between(d.used, d.total) != null).sort((a, b) => (a.total - a.used) - (b.total - b.used))[0] || null;
+export function hottest(sample) {
+  const known = Object.values(sample?.temps || {}).filter(t => t != null);
+  return known.length ? Math.max(...known) : null;
+}
 
 /* ---- the time axis ---- */
 
@@ -260,7 +283,9 @@ const STEPS = [60, 300, 600, 900, 1800, HOUR, 2 * HOUR, 3 * HOUR, 6 * HOUR, 12 *
 
 /** Round Austin times from `from` to `to`, at least `gap` pixels apart. */
 export function ticks(from, to, width, gap) {
-  const step = STEPS.find(s => s / (to - from) * width >= gap) || 28 * DAY, out = [];
+  // In a window without a width, no two times have room.
+  if (width <= 0) return [];
+  const month = 28 * DAY, step = STEPS.find(s => s / (to - from) * width >= gap) || Math.ceil((to - from) / width * gap / month) * month, out = [];
   for (let local = Math.ceil((from + offset(from)) / step) * step; ; local += step) {
     const t = fromLocal(local);
     if (t > to) return out;
@@ -272,12 +297,13 @@ export function ticks(from, to, width, gap) {
 /* ---- load ---- */
 
 export const OWNERS = ['system', 'filed', 'ci', 'unfiled']; // from the bottom of the chart
-const owners = valueOf => Object.fromEntries(OWNERS.map(o => [o, Math.max(0, valueOf(o))]));
+/** The load of each owner, null where it is unknown. Without any of them, no data came. */
+const owners = valueOf => OWNERS.every(o => valueOf(o) == null) ? null : Object.fromEntries(OWNERS.map(o => [o, valueOf(o) == null ? null : Math.max(0, valueOf(o))]));
 
 /** The points of a chart: a time span and the threads of each owner, or null where no data came. */
 export const sparkPoints = (spark, now) => spark.points.map((p, i) => ({
   from: spark.from_at + i * spark.step, to: Math.min(now, spark.from_at + (i + 1) * spark.step),
-  owners: p?.system == null ? null : owners(o => p[o]),
+  owners: owners(o => p?.[o]),
 }));
 
 export const loadPoints = load => load.t.map((t, i) => ({
@@ -285,12 +311,12 @@ export const loadPoints = load => load.t.map((t, i) => ({
   owners: load.busy[i] == null ? null : owners(o => load.by_owner[o][i]),
   jobs: Object.entries(load.by_job).map(([id, v]) => [id, v[i]]).filter(([, v]) => v > 0),
   memory: load.memory[i], gpu: load.gpu[i], temp: load.temp[i],
-}));
+})).filter(p => p.from != null);
 
 /** The load of one job and, on top of it, the other work on the machine at that time. */
-export const jobPoints = (load, id) => loadPoints(load).map((p, i) => {
-  const own = load.by_job[id]?.[i] ?? 0;
-  return { ...p, owners: p.owners && { own, other: Math.max(0, p.owners.filed + p.owners.ci - own), unfiled: p.owners.unfiled, system: p.owners.system } };
+export const jobPoints = (load, id) => loadPoints(load).map(p => {
+  const own = p.jobs.find(([job]) => job === id)?.[1] ?? 0;
+  return { ...p, owners: p.owners && { own, other: p.owners.filed == null ? null : Math.max(0, p.owners.filed + (p.owners.ci ?? 0) - own), unfiled: p.owners.unfiled, system: p.owners.system } };
 });
 
 export const pointAt = (points, t) => points.find(p => p.from <= t && t < p.to) || null;
@@ -346,10 +372,12 @@ export function segments(job, now, startAt = null) {
     return { parts };
   }
   if (job.started_at == null) return { parts };
-  const ended = job.ended_at != null, last = job.ended_at ?? now, look = ended ? 'done' : job.unfiled ? 'late' : 'run';
-  const due = !ended && job.notes.includes('past_end') ? high : Infinity;
+  // Without its end, nobody can draw how long an ended job ran.
+  if (!active(job) && job.ended_at == null) return { parts };
+  const ended = !active(job), last = ended ? job.ended_at : now, look = ended ? 'done' : job.unfiled ? 'late' : 'run';
+  const due = !ended && high != null && job.notes.includes('past_end') ? high : Infinity;
   let from = job.started_at, held = false;
-  for (const { at, what } of [...job.actions.filter(a => a.what === 'pause' || a.what === 'resume'), { at: last }]) {
+  for (const { at, what } of [...job.actions.filter(a => a.at != null && (a.what === 'pause' || a.what === 'resume')), { at: last }]) {
     if (held) add(from, at, 'hold');
     else {
       add(from, Math.min(at, due), look);
@@ -404,7 +432,7 @@ export function layoutBars(jobs, { from, to, now, width, free, measure, scale = 
     const firm = pieces.filter(p => FIRM.includes(p.look)).sort((a, b) => b.w - a.w)[0];
     const icons = icon * ((job.needs.exclusive ? 1 : 0) + (['failed', 'lost', 'paused'].includes(job.state) ? 1 : 0));
     // A label stands on the widest solid part, or behind the bar if it gets more room there.
-    const number = job.unfiled ? 'Unfiled' : job.id.slice(job.machine.length + 1), ended = job.ended_at != null;
+    const ended = !active(job), number = job.unfiled ? 'Unfiled' : job.id.startsWith(`${job.machine}-`) ? job.id.slice(job.machine.length + 1) : job.id;
     const beyond = ended ? '' : job.end.kind === 'indefinite' ? ', no end' : job.end.high > to ? `, ${job.end.kind === 'approximate' ? 'until about' : 'until'} ${date(job.end.high, now)}` : '';
     const full = `${number} ${job.title}${beyond}`;
     const within = (firm ? firm.w : 0) - 2 * pad - icons, behind = width - x1 - pad - icons;
@@ -548,8 +576,8 @@ export function sortJobs(jobs, sort, now) {
 
 /** The first page again, and the older jobs that were loaded before. */
 export function mergeJobs(fresh, loaded) {
-  const ids = new Set(fresh.map(j => j.id)), oldest = Math.min(...fresh.map(j => j.filed_at));
-  return [...fresh, ...loaded.filter(j => !ids.has(j.id) && j.filed_at <= oldest)];
+  const ids = new Set(fresh.map(j => j.id)), oldest = Math.min(...fresh.map(j => j.filed_at ?? Infinity));
+  return [...fresh, ...loaded.filter(j => !ids.has(j.id) && (j.filed_at ?? 0) <= oldest)];
 }
 
 /* ---- the time that a page shows ---- */

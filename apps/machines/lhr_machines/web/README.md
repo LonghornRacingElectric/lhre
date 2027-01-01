@@ -26,6 +26,7 @@ Slack shows the same page to everybody.
 | File | What it does |
 | --- | --- |
 | `logic.js` | The rules without the document: times, words, the time axis, the places of bars, filters |
+| `shape.js` | The door for each answer of the server. A wrong value becomes null, and the rest stays |
 | `dom.js` | Makes the document equal to a tree of plain objects |
 | `parts.js` | What more than one page uses: state marks, the table of jobs, the charts |
 | `claim.js` | Who has a computer that people sit at, and the button |
@@ -35,7 +36,11 @@ Slack shows the same page to everybody.
 ## Rules
 
 - All text from a machine is untrusted. Give it to `h()` as a child, and it
-  stays text. Do not parse HTML, and do not write a `style` attribute.
+  stays text. Do not parse HTML, and do not write a `style` attribute. Only
+  `h()` makes a node. An object from a record never becomes one.
+- Each answer goes through `shape.js`, which knows the type and the limits of
+  each field. A page needs a new field of the contract? Add it there first.
+  Without that, the page does not get it. Each value can be null after the door.
 - A page is a function from data to a tree. It does not read the document.
   So the tests can read a page without a browser.
 - `dom.js` changes only what differs. Give each row of a list a `key`. Without
@@ -58,6 +63,9 @@ From `apps/machines`, with Node 22.7 or newer:
 ```bash
 node --test lhr_machines/web/*.test.mjs
 ```
+
+`shape.test.mjs` makes each value of each answer wrong in 14 ways, and draws the
+pages. One wrong value must not stop a page or take away something beside it.
 
 The tests do not cover `app.js`, `pointer.js` and the part of `dom.js` that
 changes the document. Look at those in a browser after you change them: open a

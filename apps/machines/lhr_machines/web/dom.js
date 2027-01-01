@@ -1,11 +1,17 @@
 // A page is a function from data to a tree of plain objects. `render` changes only what differs
 // in the document, so an update keeps the scroll position, open rows, focus and selected text.
 // Text from a machine can only become a text node here. Nothing in this folder parses HTML.
+// A node carries a symbol, which no JSON can hold. So a record that looks like a node is not one.
 
 const SVG = 'http://www.w3.org/2000/svg';
 
+const NODE = Symbol('node');
+
+/** A node, or a text. An object that `h` did not make has no text that a reader could use. */
+const kid = k => k?.[NODE] || typeof k === 'string' ? k : typeof k === 'number' ? String(k) : 'unknown';
+
 export function h(tag, attrs, ...kids) {
-  return { tag, attrs: attrs || {}, kids: kids.flat(Infinity).filter(k => k != null && k !== false && k !== '') };
+  return { [NODE]: true, tag, attrs: attrs || {}, kids: kids.flat(9).filter(k => k != null && k !== false && k !== '').map(kid) };
 }
 
 /** The address, or null if it could run code or leave for a site that we do not know. */
@@ -15,7 +21,7 @@ export function safeHref(url) {
 }
 
 // These characters turn the direction of the text around them, so that `gnp.exe` can read as `exe.png`.
-const plain = text => String(text).replace(/[\u202a-\u202e\u2066-\u2069]/g, '\ufffd');
+const plain = text => text.replace(/[\u202a-\u202e\u2066-\u2069]/g, '\ufffd');
 
 const fits = (node, kid) => typeof kid === 'object' ? node.vnode?.tag === kid.tag : node.nodeType === 3;
 
