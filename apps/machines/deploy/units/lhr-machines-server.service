@@ -1,0 +1,29 @@
+[Unit]
+Description=LHR machines: the site and its database
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 -m lhr_machines.server serve /etc/lhr/server.toml
+Environment=PYTHONPATH=/opt/lhr/current PYTHONDONTWRITEBYTECODE=1
+Restart=always
+RestartSec=5
+User=lhr-server
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+# The folder of the database. install.sh fills it in from server.toml.
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# This runs beside live telemetry. It may take one thread, and only after the others.
+CPUQuota=100%
+CPUWeight=20
+IOWeight=20
+MemoryHigh=384M
+MemoryMax=512M
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

@@ -127,8 +127,8 @@ class Hardware(unittest.TestCase):
         return about(config, f"{root}/proc", f"{root}/sys", root)
 
     def test_about_a_pc(self):
-        config = {"name": "hil", "role": "Simulation and CI", "takes_jobs": True, "caps": {"allow_exclusive": True},
-                  "version": "f7045df2"}
+        config = {"name": "hil", "role": "Simulation and CI", "takes_jobs": True, "caps": {"allow_exclusive": True}}
+        self.machine.put("opt/lhr/current/VERSION", "f7045df2\n")
         with mock.patch.object(hardware.ctypes, "CDLL", return_value=Library()):
             self.assertEqual(self.about(config, INTEL.format(0) + INTEL.format(1)), {
                 "role": "Simulation and CI", "os": "Ubuntu 26.04", "cpu": "2x Xeon E5-2650 v4", "threads": 48,

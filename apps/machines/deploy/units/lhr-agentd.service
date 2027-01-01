@@ -1,0 +1,24 @@
+[Unit]
+Description=LHR machines: measure this machine and run its queue
+After=docker.service
+PartOf=lhr-machines.target
+
+[Service]
+# The car stack comes first. agentd also ends when it starts (stop_when_unit in machine.toml).
+ExecCondition=/bin/sh -c '! systemctl --quiet is-active lhr-car.service'
+ExecStart=/usr/bin/python3 -m lhr_machines.agentd
+Environment=PYTHONPATH=/opt/lhr/current PYTHONDONTWRITEBYTECODE=1
+# systemd owns the jobs, so a restart changes nothing for them.
+Restart=always
+RestartSec=2
+RuntimeDirectory=lhr
+RuntimeDirectoryPreserve=yes
+# It has all rights, so it has no network.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+CPUQuota=25%
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=lhr-machines.target

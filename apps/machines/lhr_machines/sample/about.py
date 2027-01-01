@@ -9,7 +9,8 @@ from lhr_machines.sample.files import read, table
 def about(config, proc="/proc", sys="/sys", root="/"):
     """`role`, `os`, `cpu`, `threads`, `memory`, `gpu`, `takes_jobs`, `yields`, `caps`, `version`."""
     cards = hardware.Nvidia(sys).read() + hardware.jetson_gpu(proc, sys)
-    system = dict(re.findall(r'^(\w+)="?([^"\n]*)"?$', read(f"{root.rstrip('/')}/etc/os-release"), re.M))
+    root = root.rstrip("/")
+    system = dict(re.findall(r'^(\w+)="?([^"\n]*)"?$', read(f"{root}/etc/os-release"), re.M))
     return {
         "role": config.get("role"),
         "os": f"{system['NAME']} {system['VERSION_ID']}",
@@ -20,7 +21,7 @@ def about(config, proc="/proc", sys="/sys", root="/"):
         "takes_jobs": config.get("takes_jobs", False),
         "yields": config.get("yields", False),
         "caps": config.get("caps", {}),
-        "version": config.get("version"),
+        "version": (read(f"{root}/opt/lhr/current/VERSION") or "").strip() or None,  # deploy/install.sh
     }
 
 
