@@ -56,7 +56,7 @@ class Calls:
         now, about = self._clock(), load(self._folder / "about.json") or {}
         known = next((m for m in self._status["machines"] if m["name"] == self.name), {"measured": None, "spark": None})
         here = {**known, **about, "name": self.name, "online": True, "last_seen_at": now, "collector": "ok",
-                "caps": {**CAPS, **self._caps}, "mark": self.mark(), "sample": self.sample, "free": self._free()}
+                "caps": {**CAPS, **self._caps}, "takes_jobs": bool(self._config.get("takes_jobs")), "mark": self.mark(), "sample": self.sample, "free": self._free()}
         jobs = [brief(job.record) for _, job in sorted(self._jobs.items(), reverse=True)
                 if not job["ended_at"] or now - job["ended_at"] < DAY]
         return {"machine": self.name, "at": now,

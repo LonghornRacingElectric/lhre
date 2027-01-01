@@ -90,6 +90,18 @@ class Push(unittest.TestCase):
         self.assertFalse(self.push())
         self.assertEqual(len(self.server.got), 1)
 
+    def test_it_asks_for_news_also_without_a_record(self):
+        """On the Beam machine, agentd has no samples to send. But `lhre free` there shows all machines."""
+        sender, clock = push.Push(self.config, self.state, "invented"), [1000.0]
+        with mock.patch.object(push.time, "monotonic", lambda: clock[0]):
+            self.assertFalse(sender.push())
+            self.assertEqual(self.server.got, [{"machine": "hil", "about": None, "records": []}])
+            self.assertTrue((self.state / "inbox" / "status.json").exists())
+            for later, calls in ((30, 1), (59, 1), (60, 2), (61, 2)):
+                clock[0] = 1000 + later
+                sender.push()
+                self.assertEqual(len(self.server.got), calls, later)
+
     def test_nothing_is_lost_when_the_server_does_not_take_it(self):
         self.put("1-job.json", {"id": "hil-1"})
         for status in (401, 500, 302):

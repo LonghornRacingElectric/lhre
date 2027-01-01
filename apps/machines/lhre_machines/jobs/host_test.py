@@ -51,6 +51,10 @@ class States(Beam):
                 self.screens("free")
                 self.assertEqual(self.states(job), ["running"])
 
+    def test_the_status_says_that_it_takes_jobs_also_before_the_server_answers(self):
+        here = self.call("status")["result"]["machines"][0]
+        self.assertEqual((here["name"], here["takes_jobs"], here["sample"]), ("beam-machine", True, None))
+
     def test_a_hand_on_the_mouse_freezes_all_jobs_and_a_mistake_changes_nothing(self):
         jobs = [self.run_job(), self.run_job(spare=True), self.run_job(exclusive=False)]
         answer = self.screens("hold")

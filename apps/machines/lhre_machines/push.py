@@ -21,6 +21,7 @@ from typing import NamedTuple
 
 STATE = "/var/lib/lhre"
 TOKEN = "/etc/lhre/token"
+ASK = 60  # seconds without a record until we ask the server for its news
 SAMPLES = 50_000_000  # bytes of load and work that may wait, about a day on hil
 BATCH = 2_000_000  # bytes of records in one call. The server takes 8 MB
 MOST = 1000  # records in one call. The server takes 2000
@@ -160,12 +161,16 @@ class Push:
     def __init__(self, config, state, token):
         self._config, self._state, self._token = config, state, token
         self._full = False
+        self._heard_at = None
 
     def push(self):
         """Send all that waits now. Returns False when nothing did."""
         files = trim(self._state / "outbox", SAMPLES)
         for taken in batches(files):
             self._deliver(taken)
+        # On the Beam machine, agentd has no samples. But it needs what the server knows about the others.
+        if not files and (self._heard_at is None or time.monotonic() - self._heard_at >= ASK):
+            self._keep(self._send([])["status"])
         return bool(files)
 
     def _deliver(self, taken):
@@ -209,6 +214,7 @@ class Push:
 
     def _keep(self, status):
         """Write the answer for agentd. On a full disk the old one stays, and the records still go."""
+        self._heard_at = time.monotonic()
         try:
             write(self._state / "inbox" / "status.json", status)
             self._full = False
