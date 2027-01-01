@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from beamng.generator import build as b
+from beamng.generator import tire
 from beamng.generator import cockpit, crash, sound
 from beamng.generator.model import CORNERS, to_beamng
 from beamng.paths import BEAMNG, REPO, VEHICLE
@@ -272,10 +273,10 @@ FRONT_ARB_VARIABLE = "$lhr_arb_front"
 
 def _variables():
     return [["name", "type", "unit", "category", "default", "min", "max", "title", "description"],
-            [GRIP_VARIABLE, "range", "", "Wheels", 1.0, 0.4, 1.6, "Tire grip scale",
+            [GRIP_VARIABLE, "range", "", "Wheels", 1.0, *tire.GRIP_RANGE, "Tire grip scale",
              "Scale on the tire friction. 100% is the .tir file as it is, the grip of the BobSim comparison. "
              "The Realistic config sets the team's road friction, which is unreviewed.",
-             {"minDis": 40, "maxDis": 160, "stepDis": 0.1}],
+             {"minDis": tire.GRIP_RANGE[0] * 100, "maxDis": tire.GRIP_RANGE[1] * 100, "stepDis": 0.1}],
             [FRONT_ARB_VARIABLE, "range", "", "Suspension", b.FRONT_ARB_SCALE, 1.0, 3.0, "Front anti-roll bar scale",
              "Scale on the front anti-roll bar's rate. 100% is the vehicle.yml bar. The bar's damping does not change.",
              {"minDis": 100, "maxDis": 300, "stepDis": 5}],

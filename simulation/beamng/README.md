@@ -158,8 +158,8 @@ every config.
 | Quick test | `quick.pc` | As the default | Off | Armed at spawn, no RTD sequence |
 | Plain carbon | `plain_carbon.pc` | Plain carbon | Off | Livery build |
 | Unveiling | `unveiling.pc` | Competition livery | On | Livery build |
-| Realistic (team CFD aero, road grip) | `realistic.pc` | As the default | Off | Team CFD aero balance, tire grip scale 62.3%, damper scale 119.5% |
-| Drive day 12/08 | `drive_day_1208.pc` | As the default | Off | The team's GoPro, aero 25% to team CFD, tire grip scale 45%, damper scale 100% |
+| Realistic (team CFD aero, road grip) | `realistic.pc` | As the default | Off | Team CFD aero balance, peak tire friction 1.50, damper scale 119.5% |
+| Drive day 12/08 | `drive_day_1208.pc` | As the default | Off | The team's GoPro, aero 25% to team CFD, peak tire friction 1.08, damper scale 100% |
 
 The generator writes the default, Quick test, Realistic and Drive day
 12/08. The livery build writes Plain carbon and Unveiling. Only Drive day 12/08 has the GoPro. The comp photos have none,
@@ -253,7 +253,7 @@ The team CFD balance changes the car in these checks on BeamNG.tech
 
 The Realistic config puts the CFD balance, the road grip and
 `CFD_DAMPER_SCALE_AIR` together, for a drive against the 12/08 day. It
-sets the CFD part in the Aero Balance slot, `lhr_grip` to the road friction
+sets the CFD part in the Aero Balance slot, `lhr_grip` to the scale that gives the loaded tire the road friction
 and `lhr_damper` to 119.5%. The tuning menu's "Damper scale" (Suspension,
 80% to 160%, 100% by default) multiplies the damping of the four
 dampers on the air tires. 100% is `DAMPER_SCALE_AIR`. The default stays
@@ -262,7 +262,8 @@ the `vehicle.yml` balance.
 The Drive day 12/08 config is the best match of the replay of the 12/08
 drive (see [Session 93 on 2026-12-08](#session-93-on-2026-12-08)). It
 puts the `lhr_orion_aero_cfd25` part in the Aero Balance slot, sets
-`lhr_grip` to a friction of 1.08 and `lhr_damper` to 100%, and adds the team's GoPro.
+`lhr_grip` to the scale that gives the loaded tire a peak friction of 1.08,
+sets `lhr_damper` to 100%, and adds the team's GoPro.
 Use it to drive against the 12/08 video. Do not read the 25% part as the
 car's real aero balance. It probably stands in for something else that
 the model gets wrong: the tire model or the open-loop replay method.

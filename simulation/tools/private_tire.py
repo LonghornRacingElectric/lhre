@@ -1,9 +1,3 @@
-"""make private-tire: write a copy of the committed car that loads the .tir file in vehicle/private/.
-
-The copy is a candidate in out/private-tire/, so make car and the studies take it through BOBSIM_VEHICLE like any
-other candidate.
-"""
-
 import hashlib
 import sys
 from pathlib import Path
@@ -31,11 +25,7 @@ def find_tire(folder):
 
 
 def check_name(tire):
-    """Refuse a tire that has the name of another tire in BobSim.
-
-    BobSim's Lite targets look for the name in BobSim's own folder and ignore paths.tire_templates, so they would run
-    on BobSim's file with no message. With a name that BobSim does not have, they stop.
-    """
+    # BobSim's Lite targets load a tire by name from BobSim's own folder, so the same name would run on the wrong tire.
     example = repo_root() / EXAMPLES / tire.name
     if example.is_file() and example.read_bytes() != tire.read_bytes():
         raise ValueError(f"{tire} has the name of another tire in BobSim, and some BobSim targets would load that one. "
@@ -78,7 +68,6 @@ def write_candidate(repo, out):
 
 
 def describe(vehicle_path):
-    """Name each tire that a car loads, and say if it is BobSim's synthetic one."""
     vehicle = load_yaml(vehicle_path)
     folder = tire_templates_root(vehicle).resolve()
     if folder == (REPO / PRIVATE).resolve():

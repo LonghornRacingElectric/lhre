@@ -116,8 +116,9 @@ def test_only_local_runs_take_the_private_tire(private, args, uses_it):
     if uses_it and args[0] == "car":
         assert "--private-tire" in run.stdout
     if uses_it and args[0] == "study":
-        # BobSim resolves a relative path from its own root, which does not hold the copy.
-        assert "BOBSIM_VEHICLE=/lhre/simulation/out/private-tire/vehicle.yml" in run.stdout
+        # BobSim resolves a relative path from its own root, and Git Bash changes an absolute one on the command line.
+        command = run.stdout.split("sh -c '", 1)[1]
+        assert command.startswith('export BOBSIM_VEHICLE="$PWD/out/private-tire/vehicle.yml" && ')
 
 
 def test_an_unknown_tire_name_stops_make():

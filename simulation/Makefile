@@ -99,8 +99,9 @@ USE_PRIVATE = $(if $(VEHICLE),,$(filter private,$(TIRE)))
 CAR_VEHICLE = $(or $(VEHICLE),$(if $(USE_PRIVATE),$(PRIVATE_VEHICLE)),$(COMMITTED_VEHICLE))
 CAR_ENV = $(if $(filter-out $(COMMITTED_VEHICLE),$(CAR_VEHICLE)),-e BOBSIM_VEHICLE=$(CAR_VEHICLE))
 STUDY_PRIVATE = $(if $(V),$(filter private,$(TIRE)))
-# BobSim resolves a relative path from its own root, so a study gets the full path in the container.
-STUDY_ENV = $(if $(STUDY_PRIVATE),-e BOBSIM_VEHICLE=/lhre/simulation/$(PRIVATE_VEHICLE))
+# BobSim resolves a relative path from its own root, so a study needs the full path. The container's shell makes it,
+# because Git Bash changes an absolute container path in a docker argument.
+STUDY_ENV = $(if $(STUDY_PRIVATE),export BOBSIM_VEHICLE="$$PWD/$(PRIVATE_VEHICLE)" &&)
 WRITE_PRIVATE = $(RUN) sim python tools/private_tire.py
 
 .PHONY: private-tire
@@ -139,10 +140,10 @@ study:
 	@test -f studies/$(S)/run.py || { echo "studies/$(S)/run.py does not exist."; exit 1; }
 	@test -z "$(ARGS)" || test -n "$(V)" || { echo "Set V=<variant name> with ARGS."; exit 1; }
 	$(if $(STUDY_PRIVATE),$(WRITE_PRIVATE))
-	$(RUN) $(STUDY_ENV) -e STUDY=$(S) -e STUDY_VARIANT=$(V) -e OUT_DIR=out/.staging/$(STUDY_OUT) -e STUDY_WORKERS=$(STUDY_WORKERS) \
+	$(RUN) -e STUDY=$(S) -e STUDY_VARIANT=$(V) -e OUT_DIR=out/.staging/$(STUDY_OUT) -e STUDY_WORKERS=$(STUDY_WORKERS) \
 		-e BOBSIM_SHA=$(BOBSIM_SHA) -e BOBLIB_SHA=$(BOBLIB_SHA) -e LHRE_SHA=$$(git -C .. rev-parse HEAD 2>/dev/null) -e LHRE_REQUIRE_GIT=$(LHRE_REQUIRE_GIT) \
 		-e LHRE_IMAGE_ID=$$(docker image inspect --format '{{.Id}}' $$($(COMPOSE) config --images sim 2>/dev/null) 2>/dev/null) sim \
-		sh -c 'rm -rf out/.staging/$(STUDY_OUT) && python tools/provenance.py studies/$(S)/run.py $(ARGS) && python studies/$(S)/run.py $(ARGS) \
+		sh -c '$(STUDY_ENV) rm -rf out/.staging/$(STUDY_OUT) && python tools/provenance.py studies/$(S)/run.py $(ARGS) && python studies/$(S)/run.py $(ARGS) \
 			&& rm -rf out/$(STUDY_OUT) && mv out/.staging/$(STUDY_OUT) out/$(STUDY_OUT) \
 			$(if $(V),,&& python tools/readme.py studies/$(S) out/$(S))'
 

@@ -18,7 +18,7 @@ from beamng.tirerig import rig, runner
 LUA = BEAMNG / "lua" / "vehicle" / "extensions" / "lhr_orion" / "tirerig.lua"
 RIG_JBEAM = f"vehicles/{rig.RIG}/{rig.RIG}.jbeam"
 RIG_KINDS = ("sled", "link", "upright")
-# PAC2002 at 12 m/s and zero camber, from BobSim's MF5.2 code at eed0aba: Fy peak (N), C (N/rad), Mz peak (N m),
+# PAC2002 at 15 m/s and zero camber, from BobSim's MF5.2 code at eed0aba: Fy peak (N), C (N/rad), Mz peak (N m),
 # trail at zero slip (m). C and the trail are derivatives at zero slip.
 PAC = {
     300.0: (329.5, 7804.0, 2.503, 0.01039),

@@ -20,8 +20,10 @@ simulation runs. Do not use it for lap time, grip limits or setup choices.
 
 `TIRE=private` and `TIRE=synthetic` select a tire for `make car` and for a
 study variant. `make private-tire` writes only the car copy,
-`out/private-tire/vehicle.yml`, with its bundle. Each run prints the tire
-that it loads. The run folder of a private tire ends in `--private-tire`.
+`out/private-tire/vehicle.yml`, with its bundle. `make car`, `make study` and
+`make check-vehicle` print the tire that they load. BeamNG does not.
+The `make car` folder of a private tire ends in `--private-tire`. A study
+variant writes to `out/<name>--<variant>/`, as with any tire.
 
 ## Limits
 

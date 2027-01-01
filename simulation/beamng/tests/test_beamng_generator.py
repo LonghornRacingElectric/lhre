@@ -1131,12 +1131,12 @@ def test_tire_friction_follows_the_tir_lmuy(model):
     assert scaled["frictionCoef"] == pytest.approx(0.5 * base["frictionCoef"])
 
 
-@pytest.mark.parametrize("peak", [0.7, 1.05, 2.0])
-def test_the_configs_give_each_tire_the_friction_of_the_surface(model, tmp_path, peak):
+@pytest.mark.parametrize(("peak", "lmuy"), [(1.05, 1), (2.0, 1), (2.4, 0.5)])
+def test_the_configs_give_each_tire_the_friction_of_the_surface(model, tmp_path, peak, lmuy):
     # A scale that was set for one tire gives another tire the wrong grip, so the scale must follow the loaded file.
     text = tire_file(model.car, "front").read_text(encoding="utf-8")
     changed = re.sub(r"(?m)^(PDY1\s*=).*$", rf"\1 {-peak}", text)
-    assert changed != text or peak == 1.05
+    changed = re.sub(r"(?m)^(LMUY\s*=).*$", rf"\1 {lmuy}", changed)
     (tmp_path / "other.tir").write_text(changed, encoding="utf-8")
     car = yaml.safe_load(VEHICLE_YML.read_text(encoding="utf-8"))
     car["paths"]["tire_templates"] = str(tmp_path)
@@ -1147,8 +1147,17 @@ def test_the_configs_give_each_tire_the_friction_of_the_surface(model, tmp_path,
     for config, friction in ((jbeam_doc.REALISTIC_CONFIG, b.ROAD_FRICTION),
                              (jbeam_doc.DRIVE_DAY_1208_CONFIG, b.DRIVE_DAY_1208_FRICTION)):
         grip = json.loads(other.files[f"vehicles/{VEHICLE}/{config}.pc"])["vars"][jbeam_doc.GRIP_VARIABLE]
-        assert grip * other.derived["tire"]["front"]["mu_nominal"] == pytest.approx(friction, rel=1e-3)
-    assert other.derived["tire"]["front"]["mu_nominal"] == pytest.approx(peak)
+        peak_friction = other.derived["tire"]["front"]["frictionCoef"] * tire.PEAK_GROUND_FRICTION
+        assert grip * peak_friction == pytest.approx(friction, rel=1e-3)
+    assert peak_friction == pytest.approx(peak * lmuy)
+
+
+@pytest.mark.parametrize("friction", [0.3, 1.8])
+def test_a_grip_scale_outside_the_tuning_menu_stops_the_build(model, friction):
+    # The game can clamp the config to the menu, so the car would drive on another friction with no message.
+    tir = dict(tire.read_tir(tire_file(model.car, "front")), PDY1=-1.0)
+    with pytest.raises(ValueError, match="outside the 0.4 to 1.6"):
+        tire.grip_scale(tir, friction)
 
 
 def test_grip_is_a_tuning_variable(model, doc):
