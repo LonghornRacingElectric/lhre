@@ -157,7 +157,8 @@ What people declared about a machine. Measured load never changes a mark. A
 mark ends by itself only at a `declared` end.
 
 `machine`, `state`, `person`, `reason`, `from_at`, `until_at`, `until_kind`
-(as in Ends), `job` or null.
+(as in Ends), `job` or null, `via` (`lhr`, `slack`, `site`, `computer` or
+`timeout`: where somebody said it, or that nobody answered).
 
 | State | Meaning | What the queue does |
 | --- | --- | --- |
@@ -191,6 +192,52 @@ mark ends by itself only at a `declared` end.
     jobs at once and stops them after 5 minutes, with the reason
     `gave way to Dee Ito`. If the claim ends before that, the jobs go on.
 
+## A computer that people sit at (Beam)
+
+The Beam machine is a Windows workstation in the office. Our jobs run there only
+while nobody uses it, in a Linux environment of our own (WSL). A Windows program
+(`beam/`) decides who has the computer, shows that on its screens, and sends the
+records of the computer itself.
+
+**Used** means one of these: a mouse or a key moved in the last 30 minutes, other
+programs had more than 4 threads of load or used the GPU in the last 30 minutes,
+or somebody claimed the computer less than 30 minutes ago.
+
+| State | Screens | Jobs |
+| --- | --- | --- |
+| `used` | An icon near the clock. It offers "I'm done" and the jobs board | Stopped. Nothing starts |
+| `asking`: not used any more | "Are you still using this computer?", with a countdown of 5 minutes | Nothing starts |
+| `free`, no job runs | Nothing | May start |
+| `free`, jobs run | The notice fills all screens: move the mouse to use this computer | Run |
+| `hold`: somebody moved the mouse or a key during the notice | The notice is gone at once. A card says "The computer is yours" and asks who it is | Frozen at once |
+
+- `asking` ends in `free` after 5 minutes, or in `used` with any input. The
+  claim then ends with `via: timeout`. An overnight simulation counts as use, so
+  it is never asked and never disturbed.
+- `hold` becomes `used` with a name, or when there is more input in the next 5
+  minutes. Without both, it was a bump, and the jobs go on.
+- "I'm done" on the computer, `off` in Slack and the same button on the site make
+  the computer `free` after 1 minute without input.
+- A claim comes from the card, from #beam-machine or from the site. Each one is a
+  mark `reserved`. The bot repeats in #beam-machine what did not come from there.
+
+The Windows program starts `python3 -m lhr_machines.beam_link` in the Linux
+environment, and keeps it open. It writes one JSON line at each change and each
+5 s: `{"state": "used" | "asking" | "free" | "hold", "max_memory": 2.2e11}`. Each
+line gets one line back: `{"jobs": [{"id", "title", "person", "end", "state"}],
+"waiting": 2, "threads": 96.2, "memory": 7.1e10}`.
+`beam_link` passes them to `agentd` as the call `host`. `agentd` starts jobs only
+in `free`. Without a line for 20 s it does the same as in `hold`, and after 60 s
+the same as in `used`. So no job runs there without the notice.
+`max_memory` is what Windows can spare. It holds for all jobs together.
+
+The Windows program sends `sample`, `work` and `event` records and marks to
+`/ingest` itself, because the Linux environment is off while somebody uses the
+computer. In a sample, `filed` is the load of our environment. In `work`, it sends
+names of programs, and no command lines, window titles or file names. The
+Linux side sends only `job` records, with the same token. That token can mark only
+its own machine, because anybody at the computer can read it.
+
 ## Socket calls
 
 `/run/lhr/agentd.sock`. One JSON object on one line in, one line out.
@@ -211,6 +258,7 @@ the login from it.
 | `set_end` | `id`, `end` | the job |
 | `mark` | `machine`, `state`, `until_at`, `until_kind` | the mark |
 | `status` | | this machine and, from the last answer of the server, all others |
+| `host` | `state`, `max_memory` | on Beam: the jobs that run and wait, their threads and memory |
 | `shell` | as `submit`, without `command` | `id` and the control group for the caller's shell |
 
 `/run/lhr/ci.sock`, for the CI user only: `ci_start` (`job`, `run`, `ref`,
@@ -267,13 +315,19 @@ A mark for a machine can come from the machine itself, from another machine
 `from_at` wins, also for the queue on that machine.
 `requests` is empty today. Later it carries stop requests from the site.
 
+The bot also sends one record of the kind `people` each hour: `{"people":
+[{"id", "name", "email"}]}`, all members of the Slack workspace. The server keeps
+only the last one. With it, the site knows who signs in, and the card on Beam can
+offer each name. A machine with `yields` gets `people` (`id` and `name`, never the
+email) in the answer when its batch has `"want": ["people"]`.
+
 An `event` has `machine`, `at`, `kind` (`boot`, `disk`, `service`, `collector`)
 and `text`.
 
 ## Web API
 
-The site and agents read the same answers. All calls are `GET`, and each needs
-a valid Cloudflare Access signature.
+The site and agents read the same answers. Each call needs a valid Cloudflare
+Access signature. All calls are `GET`, except the two that claim a computer.
 
 | Path | Answer |
 | --- | --- |
@@ -283,6 +337,12 @@ a valid Cloudflare Access signature.
 | `/api/v1/jobs?state=&person=&machine=&q=&from=&to=&limit=&before=` | `jobs[]`, newest first |
 | `/api/v1/jobs/{id}` | the job with units, steps and log tail. `load` is its own load, in the form of `/load` |
 | `/api/v1/me` | `email`, `person` |
+| `POST /api/v1/machines/{name}/claim` | The mark. Only for a machine with `yields`. The person is the one who signed in |
+| `POST /api/v1/machines/{name}/release` | The mark that ended. Only the person who has the claim |
+
+The server takes a `POST` only with `Content-Type: application/json` and with an
+`Origin` that is the site itself. So no other web site can send one in the name of
+a member.
 
 In `/load`, `t` is the start of a step and `step` is its length in seconds.
 `busy_max`, `memory_max` and `by_job_max` have the highest value in a step.
