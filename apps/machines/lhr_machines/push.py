@@ -108,7 +108,7 @@ def push(config, state, token):
         print(f"the server refused a record: {reason}", file=sys.stderr)
     for path in files:
         path.unlink()
-    write(state / "status.json", answer["status"])
+    write(state / "inbox" / "status.json", answer["status"])
     return True
 
 

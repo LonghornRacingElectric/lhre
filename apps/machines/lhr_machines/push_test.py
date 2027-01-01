@@ -49,6 +49,7 @@ class Push(unittest.TestCase):
         self.state = pathlib.Path(folder.name)
         self.outbox = self.state / "outbox"
         self.outbox.mkdir()
+        (self.state / "inbox").mkdir()
         self.server = Server()
         thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01})
         thread.start()
@@ -82,7 +83,7 @@ class Push(unittest.TestCase):
         path, headers = self.server.headers[0]
         self.assertEqual((path, headers["Authorization"]), ("/ingest", "Bearer invented"))
         self.assertEqual(self.left(), [])
-        self.assertEqual(json.loads((self.state / "status.json").read_text(encoding="utf-8")), {"at": 5, "machines": []})
+        self.assertEqual(json.loads((self.state / "inbox" / "status.json").read_text(encoding="utf-8")), {"at": 5, "machines": []})
         self.assertFalse(self.push())
         self.assertEqual(len(self.server.got), 1)
 
@@ -95,7 +96,7 @@ class Push(unittest.TestCase):
             self.assertEqual(self.left(), ["1-job.json"])
         # A redirect would carry the token to another address.
         self.assertEqual({path for path, _ in self.server.headers}, {"/ingest"})
-        self.assertFalse((self.state / "status.json").exists())
+        self.assertFalse((self.state / "inbox" / "status.json").exists())
 
     def test_a_half_written_record_does_not_hold_the_others(self):
         self.put("1-sample.json", "")

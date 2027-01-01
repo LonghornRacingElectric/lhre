@@ -239,6 +239,12 @@ the login from it.
 `agentd` writes files to `/var/lib/lhr/outbox/`: `<time>-<kind>.json`. `push`
 sends them in order, in batches, and deletes what the server took.
 
+`push` has the network, so `agentd` must not trust it. `push` owns only
+`outbox/` and `inbox/`. Everything else below `/var/lib/lhr/` belongs to root.
+`agentd` writes a new file beside `outbox/`, and then moves it in, because a
+name in a folder of `push` can be a link to a file of root. It opens files in
+`inbox/` without following links.
+
 `POST /ingest` on the tailnet address of the server, port 8092. Header
 `Authorization: Bearer <token of this machine>`. Body, gzip:
 `{"machine": "hil", "about": {...}, "records": [{"kind": "sample" | "work" | "job" | "mark" | "event", "record": {...}}]}`.
@@ -250,7 +256,7 @@ record.
 `version` (the commit of the installed tool). `agentd` writes it to
 `/var/lib/lhr/about.json` at its start, and `push` sends it with each batch.
 Answer: `{"ok": true, "status": <as GET /api/v1/now>, "requests": []}`.
-`push` writes `status` to `/var/lib/lhr/status.json`, which `agentd` reads.
+`push` writes `status` to `/var/lib/lhr/inbox/status.json`, which `agentd` reads.
 A mark for a machine can come from the machine itself, from another machine
 (`lhr close red-mesa` on hil) or from the bot (a claim in Slack). The newest
 `from_at` wins, also for the queue on that machine.
