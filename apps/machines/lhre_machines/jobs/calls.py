@@ -252,6 +252,8 @@ class Calls:
 
     def _new(self, args, person, why, peer, command, folder):
         """Check what the jobs of all three ways have in common, and make the record."""
+        if self._mark["leaves"]:
+            raise Refused(f"{self.name} leaves the team's machines: {self._mark['reason']}", "`lhre free` shows the others.")
         login = self._login(peer)
         title, person = args["title"], person or (login or {}).get("person")
         filing.check(args, person, self._config, self._threads)
@@ -393,6 +395,9 @@ class Calls:
         person = self._who(person, peer, f"Who changes {machine}?")
         if not why:
             raise Refused(f"Say why {machine} is {state}. The team reads it.", "Add --why TEXT.")
+        if machine == self.name and self._left:
+            raise Refused(f"{self.name} has left, and the server takes nothing from it any more.",
+                          f"Finish it with `lhre leave --why TEXT`. Then `deploy.py {self.name} --join` brings it back.")
         if (until is None) == (kind in ("declared", "approximate")):
             raise Refused("args.until_at and args.until_kind do not fit together.", "Only `declared` and `approximate` have a time.")
         if until is not None:
@@ -406,3 +411,31 @@ class Calls:
         else:
             self._marks_to_send.append(mark)
         return mark
+
+    def _do_leave(self, args, person, why, peer):
+        """Close this machine for good, and say which jobs still run. When none does, root can send the last record.
+
+        The record `leave` ends the token of this machine on the server, and only a person with root there can
+        undo that. So another Linux user gets no more from this call than from `mark` and `stop`.
+        """
+        if self._yields:
+            raise Refused(f"People sit at {self.name}, so this call does not remove it.", "apps/machines/beam/README.md says how.")
+        if args["now"] or not self._mark["leaves"]:
+            if not why:
+                raise Refused(f"Say why {self.name} leaves. The team reads it.", "Add --why TEXT.")
+            person = self._who(person, peer, f"Who says that {self.name} leaves?")
+        if not self._mark["leaves"]:
+            self._set_mark(marks.new(self.name, "closed", person=person, reason=why, until_kind="indefinite",
+                                     from_at=self._newest_mark(), leaves=True), send=True)
+        self._empty_line()
+        running = [job for job in self._jobs.values() if job.on]
+        if args["now"]:
+            for job in [job for job in running if not job.ending]:
+                self._act(job, "stop", person, why)
+                self._stop(job, f"{self.name} leaves: {why}")
+        if not running and not self._left and peer.uid == 0:
+            self._left = True
+            self._goodbye.append({"schema": contract.SCHEMA, "machine": self.name, "at": self._clock(),
+                                  "person": self._mark["person"], "why": self._mark["reason"]})
+            self._set_mark(self._mark)  # on the disk, so that a restart sends it only once
+        return {"mark": self._mark, "runs": [job["id"] for job in running], "left": self._left}

@@ -13,12 +13,14 @@ from lhre_machines.cli import when
 
 JOB_ID = re.compile(r"(\w[\w.-]*)-(\d+)")
 MACHINE = re.compile(r"\w[\w.-]*")
+ANY = "any"  # for --on: the machine where the job starts first
 
 ABOUT = """\
 Run work on the team's machines, and see what runs there.
 
   lhre free                                       where can I run something now?
   lhre run --on hil -m "WHY, #ISSUE" -- COMMAND   start it, or put it in line
+  lhre run --on any -m "WHY, #ISSUE" -- COMMAND   the same, where it starts first
   lhre wait hil-430                               return when it ends, with its exit code
 
 `lhre run` keeps the work alive after you leave, saves what it prints, and shows the team whose it is.
@@ -104,7 +106,7 @@ def _parser():
                                   description=f"{text[0].upper()}{text[1:]}.{details and ' '}{details}",
                                   formatter_class=argparse.RawDescriptionHelpFormatter)
         new.add_argument("--json", action="store_true", help="print the record as JSON")
-        new.add_argument("--on", metavar="MACHINE", type=_machine, help="the machine, when you are not on it")
+        new.add_argument("--on", metavar="MACHINE", type=_machine, help="the machine, when you are not on it. `any` for `lhre run`: where it starts first")
         return new
 
     def who(new):
@@ -212,6 +214,14 @@ def _parser():
             new.add_argument("--exclusive", action="store_true",
                              help="nobody starts anything, for a thing that is not a job, such as a game server")
 
+    new = command("leave", "take a machine out of the team's machines for good", 'lhre leave red-mesa --why "back to its owner"',
+                  "Nothing new starts there. When the last job has ended, this removes lhre there, which needs sudo.\n"
+                  "What the jobs wrote stays. After Ctrl-C the machine stays closed. Type it again to go on, or\nlhre open to take it back.")
+    new.add_argument("machine", nargs="?", type=_machine, metavar="MACHINE", help="else the machine that you are on")
+    why(new)
+    who(new)
+    new.add_argument("--now", action="store_true", help="stop the jobs that run. Else they go on until they end")
+
     new = command("me", "save your name on this computer, for the jobs that you file", 'lhre me "Ada Park"')
     new.add_argument("name", nargs="?", metavar="NAME")
     return top
@@ -220,7 +230,17 @@ def _parser():
 def target(args):
     """The machine that the command names, or None."""
     job = JOB_ID.fullmatch(getattr(args, "id", None) or "")
+    if args.command == "leave" and args.machine:
+        return args.machine
     return job[1] if job else args.on
+
+
+def on(argv, machine):
+    """The same words with another machine for --on."""
+    words, command = split(argv)
+    words = [machine if before == "--on" else f"--on={machine}" if word.startswith("--on=") else word
+             for before, word in zip(["", *words], words, strict=False)]
+    return [*words, *(["--", *command] if command is not None else [])]
 
 
 def split(argv):
@@ -296,7 +316,12 @@ def _check(args, argv):
         if not args.run:
             raise Refused("The command is missing. It comes after --.", f"{fixed(split(argv)[0])} -- COMMAND")
         _check_script(args.run)
-    if args.command in ("stop", "pause", "resume", "close", "open", "reserve") and not args.why:
+    if args.on == ANY:
+        if args.command != "run":
+            raise Refused("--on any works only with lhre run. `lhre free` shows all machines.")
+        if args.after:
+            raise Refused("A job can wait only for a job of its own machine.", fixed(on(argv, JOB_ID.fullmatch(args.after[0])[1])))
+    if args.command in ("stop", "pause", "resume", "close", "open", "reserve", "leave") and not args.why:
         need.append((f"lhre {args.command} needs a reason. The team reads it.", ["--why", "TEXT"]))
     if args.command in ("close", "reserve") and not args.ends:
         need.append((f"Say until when: {ENDS}.", ["--until", "+3h"]))

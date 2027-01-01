@@ -377,7 +377,7 @@ class _Until(io.RawIOBase):
 
 
 class Ingest(Handler):
-    """POST /ingest only. `self.server` has `tokens`, `store`, `known`, `overview`, `clock` and `busy`."""
+    """POST /ingest only. `self.server` has `store`, `known`, `overview`, `clock` and `busy`."""
 
     # Seconds to send the head of a request, which has the token. Between two requests, a machine can wait
     # longer. Who has a token gets more time for the body.
@@ -407,7 +407,7 @@ class Ingest(Handler):
         length = self.length()
         if length is None:
             return self.fail(411, "the request needs a Content-Length")
-        sender = ingest.machine_of(self.server.tokens, self.headers.get("Authorization"))
+        sender = self.server.store.sender((self.headers.get("Authorization") or "").removeprefix("Bearer "))
         if sender is None:
             self.log_error("refused: wrong token")
             return self.refuse(401, "the token is not known", length)
@@ -430,10 +430,11 @@ class Ingest(Handler):
             body = ingest.read_body(data)
             if body.get("machine") != sender:
                 raise Invalid(f"this token belongs to {sender}, not to {body.get('machine')!r}")
-            good, refused = [], []
+            # Each time, because a machine can join or leave while we run.
+            good, refused, known = [], [], self.server.known()
             for number, entry in enumerate(body["records"]):
                 try:
-                    good.append(ingest.check(entry, sender, self.server.known, now))
+                    good.append(ingest.check(entry, sender, known, now))
                 except Invalid as error:
                     refused.append(f"record {number}: {error}")
             about = None
@@ -450,7 +451,7 @@ class Ingest(Handler):
             self.log_error("refused from %s: %d more", sender, len(refused) - 10)
         # `requests` will carry stop requests from the site. Today nothing makes one.
         answer = {"ok": True, "refused": refused, "requests": []}
-        if "people" in body.get("want", []) and self.server.known.get(sender):
+        if "people" in body.get("want", []) and known.get(sender):
             answer["people"] = self.server.store.people()
         head = dump(answer)
         return Answer(head[:-1].encode() + b',"status":' + self.server.overview.get()[1].body + b"}")
@@ -468,9 +469,9 @@ def site(address, who, view, overview, files, origins):
     return server
 
 
-def machines(address, tokens, known, store, overview, clock):
+def machines(address, known, store, overview, clock):
     server = Server(address, Ingest, MACHINE_CONNECTIONS, EACH_MACHINE)
-    server.tokens, server.known, server.store, server.overview, server.clock = tokens, known, store, overview, clock
+    server.known, server.store, server.overview, server.clock = known, store, overview, clock
     server.busy = threading.Lock()
     return server
 

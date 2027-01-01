@@ -5,7 +5,8 @@ from lhre_machines.contract import SCHEMA
 
 def new(machine, state="open", **fields):
     return {"schema": SCHEMA, "machine": machine, "state": state, "person": None, "reason": None,
-            "from_at": None, "until_at": None, "until_kind": None, "job": None, "via": "lhre", **fields}
+            "from_at": None, "until_at": None, "until_kind": None, "job": None, "via": "lhre",
+            "leaves": False, **fields}
 
 
 def of_job(job, from_at):

@@ -165,7 +165,9 @@ that job.
 
 `machine`, `state`, `person`, `reason`, `from_at`, `until_at`, `until_kind`
 (as in Ends), `job` or null, `via` (`lhre`, `slack`, `site`, `computer` or
-`timeout`: where somebody said it, or that nobody answered).
+`timeout`: where somebody said it, or that nobody answered). On the machine itself, a
+mark also has `leaves`: true after `lhre leave`. The server drops it, because a mark
+can come from each other machine, and none of them may make this one leave.
 
 | State | Meaning | What the queue does |
 | --- | --- | --- |
@@ -289,6 +291,7 @@ mark may be at most 2 years away. `until_at` is there exactly when `until_kind` 
 | `stop`, `pause`, `resume`, `start_now` | `id` | the job |
 | `set_end` | `id`, `end` | the job |
 | `mark` | `machine`, `state`, `until_at`, `until_kind` | the mark |
+| `leave` | `now` | `mark`, `runs` (ids of jobs), `left` (the last record is written), `told` (the server took it). See [Leave](#join-leave-and-any-machine) |
 | `status` | | this machine and, from the last answer of the server, all others |
 | `host` | `state`, `max_memory` | on Beam: the jobs that run and wait, their threads and memory |
 | `shell` | as `submit`, without `command` | `id` and the control group for the caller's shell. The job ends with that shell |
@@ -332,12 +335,12 @@ name in a folder of `push` can be a link to a file of root. It opens files in
 
 `POST /ingest` on the tailnet address of the server, port 8092. Header
 `Authorization: Bearer <token of this machine>`. Body, gzip:
-`{"machine": "hil", "about": {...}, "records": [{"kind": "sample" | "work" | "job" | "mark" | "event", "record": {...}}]}`.
+`{"machine": "hil", "about": {...}, "records": [{"kind": "sample" | "work" | "job" | "mark" | "event" | "leave", "record": {...}}]}`.
 The kind stands beside the record, because a job and an event have a `kind` of
 their own. `push` takes it from the name of the file. The file holds only the
 record.
 `about` says what the machine is: `role`, `os`, `cpu` (the name), `threads`,
-`memory`, `gpu` (the name or null), `takes_jobs`, `yields`, `caps`,
+`memory`, `gpu` (the name or null), `takes_jobs`, `yields`, `only_by_name`, `caps`,
 `booted_at` (when the machine started) and `version` (the commit of the installed
 tool). `agentd` writes it to
 `/var/lib/lhre/about.json` at its start, and `push` sends it with each batch.
@@ -371,7 +374,8 @@ offer each name. A machine with `yields` gets `people` (`id` and `name`, never t
 email) in the answer when its batch has `"want": ["people"]`.
 
 An `event` has `machine`, `at`, `kind` (`boot`, `disk`, `service`, `collector`)
-and `text`.
+and `text`. A `leave` has `machine`, `at`, `person` and `why`. Only its `machine` can
+refuse it, because it comes once.
 
 ## Web API
 
@@ -433,7 +437,8 @@ A machine in `/now` has: `name`, `role`, `os`, `cpu`, `threads`, `memory`,
 `gpu`, `online`, `last_seen_at`, `collector` (`ok`, `silent`, `none`), `mark`,
 `measured` (`idle`, `busy`, `full` or null), the last `sample`, `free` (`low`,
 `high`, `text`), `spark` (busy threads by owner, one point each 5 minutes, for
-the last 12 hours), `takes_jobs`, `yields`, `caps`, `version` and
+the last 12 hours), `takes_jobs`, `yields`, `only_by_name` (null if the tool there is
+too old to say it), `caps`, `version` and
 `more` (active and new jobs of this machine that are not in `jobs[]`, which has at most 200 for each). Without data
 for 7 days, `collector` becomes `none`. `ci` has `running[]`, `queued[]`,
 `waiting` (their number) and `last`.
@@ -457,35 +462,61 @@ of a machine that is there changes nothing but the version, and a machine that
 left can join again with a new token. Without options a machine takes jobs, with
 no caps.
 
-**Leave.** `lhre leave [MACHINE] --why "..."`:
+- A machine has one token that counts. A new one for the same name is refused until
+  the old one has ended.
+- A token that ended opens nothing any more, also if `[tokens]` still has it.
+- The server says the highest number of a job that it knows from this name, and the
+  machine counts on from there. Else it would refuse the jobs of a machine that joins
+  again.
+- `any`, `bot` and a name with a number at its end, such as `rack-2`, are refused. The
+  last one looks like a job.
+
+**Leave.** `lhre leave [MACHINE] --why "..."`. First it looks if `sudo` works, because
+step 4 needs it. If not, nothing happens.
 
 1. `agentd` (op `leave`, with `now`) closes the machine with `leaves: true` in the
    mark. New jobs are refused, and jobs in line stop with the reason.
 2. What runs goes on until its end. With `--now`, it stops too. The command waits,
    and says what it waits for. Ctrl-C leaves the machine closed, and a second
    `lhre leave` goes on from there. `lhre open` takes it all back.
-3. The last job is gone: `agentd` writes a record `leave` (`machine`, `at`,
-   `person`, `why`). The server ends the token of that machine, and takes the
-   machine off `/now`, `/use` and the menu. Its jobs stay in `/jobs`.
-4. The command calls `sudo sh /opt/lhre/current/deploy/install.sh leave`. That
-   removes the tool, `/etc/lhre`, `/var/lib/lhre` and the two users, but no output of a
-   job. `agentd` never removes itself, because each Linux user can call it.
+3. The last job is gone: the command calls `sudo sh
+   /opt/lhre/current/deploy/install.sh leave`, which calls the op `leave` as root. Only
+   then does `agentd` write a record `leave` (`machine`, `at`, `person`, `why`). The
+   server ends the token of that machine, and takes the machine off `/now`, `/use` and
+   the menu. Its jobs stay in `/jobs`, and for 24 hours in `jobs[]` of `/now`, so that
+   the bot says how they ended. From here on, `lhre open` is refused.
+4. `install.sh leave` waits up to 90 s until the server has the record. Then it removes
+   the tool, its files in `/etc/lhre`, `/var/lib/lhre` and the user `lhre-push`, but no
+   output of a job. On the computer of the server, the site stays.
+
+Each Linux user can call the op `leave`. Without root it does no more than `close` and
+`stop`, which each user may do. The record ends the token, and only root on the server
+can undo that. So it needs root, and a machine can send it only for itself.
 
 A machine that cannot reach the server leaves too. Then `python -m
-lhre_machines.server end NAME` on the server does step 3.
+lhre_machines.server end NAME` on the server does step 3. Jobs that still run in the
+records of the server become `lost`.
+
+A machine with `yields` refuses `leave`, and the server refuses the record from it,
+because everybody there can read its token. `end NAME` and `beam/remove.ps1` do it.
 
 **Any machine.** `lhre run --on any` takes the machine where the job starts first:
 
 - It looks only at machines that are online with a fresh sample, take jobs, are
   open, and have no `ask`, no `yields` and no `only_by_name = true` in their config.
-  The Orin has that, because its CPU is another one and its runs are measurements.
-- The job must fit in the machine and its caps.
+  The Orin has that, because its CPU is another one and its runs are measurements. A
+  null counts as `true`.
+- An exclusive job keeps nobody away. It counts as a job that runs, and the new one
+  waits behind it.
+- The job must fit in the machine and its caps. Without `-c` and `--mem`, it counts as a
+  quarter of each machine.
 - Of those where it starts now, it takes the one with the most free threads. If
   there is none, it takes the one that is free first, and the job waits there. An
   unknown end counts as last.
 - It says which machine it took, and why. A refusal says what each machine lacks.
 
-It works on a laptop, because only a laptop reaches all machines.
+It works on a laptop, because only a laptop reaches all machines. It does not go with
+`--after`, because a job waits only for a job of its own machine.
 
 ## Config
 

@@ -4,6 +4,7 @@ import itertools
 
 from ..contract import ACTIVE, ENDED, OWNERS, Invalid
 from . import attention, marks
+from .ingest import BOT
 from .store import HANDS, Reader, busy_from, dump
 from .use import Use
 
@@ -107,6 +108,16 @@ class View:
     def close(self):
         self.charts.close()
 
+    def _here(self, sent):
+        """The names of all machines: those of the config, and those that sent something. Without those that left."""
+        members = self.store.members()
+        return [name for name in dict.fromkeys([*self.config, *sorted(sent)]) if members.get(name, True)]
+
+    def known(self):
+        """{name: if people sit at it} of each machine that a mark may name."""
+        members = self.store.members()
+        return {name: name in self.yields for name in (*self.config, *members) if members.get(name, True) and name != BOT}
+
     def _collector(self, sample, now):
         """`ok`, `silent` or `none`, from the last sample."""
         if not sample or now - sample["at"] >= GONE:
@@ -117,7 +128,7 @@ class View:
     def look(self):
         """Keep who is online now. Call it after Tailscale answered."""
         now, sent, states = self.clock(), self.store.machines(), {}
-        for name in dict.fromkeys([*self.config, *sent]):
+        for name in self._here(sent):
             online, _ = self.tailnet.state(self.config.get(name, {}).get("tailscale", name))
             if online is None:  # Tailscale does not know this name, so its samples are all that we have.
                 online = {"ok": True, "silent": False, "none": None}[self._collector((sent.get(name) or {}).get("sample"), now)]
@@ -143,6 +154,7 @@ class View:
             **{k: facts.get(k) for k in ("role", "os", "cpu", "threads", "memory", "gpu", "version")},
             "online": online, "last_seen_at": seen_at, "collector": collector,
             "takes_jobs": bool(facts.get("takes_jobs")), "yields": name in self.yields,
+            "only_by_name": facts.get("only_by_name"),  # Null if its tool is too old to say it.
             "mark": marks.current(self.store.marks(name, 1), name, now, self.store.ended_at),
             "sample": sample, "caps": {**NO_CAPS, **{k: v for k, v in (facts.get("caps") or {}).items() if v is not None}},
         }
@@ -158,7 +170,7 @@ class View:
         now = self.clock()
         sent = self.store.machines()
         recent, left = self.store.recent_jobs(now - DAY)
-        machines = [self._machine(name, sent.get(name, {}), now) for name in dict.fromkeys([*self.config, *sorted(sent)])]
+        machines = [self._machine(name, sent.get(name, {}), now) for name in self._here(sent)]
         shown = self.store.attention()
         known = [{
             **machine, "work": (sent.get(machine["name"]) or {}).get("work"),

@@ -94,6 +94,11 @@ Linux user, so there this helps only against other users.
 - **Never wait inside the loop.** systemd moves the processes of `adopt` and `shell` a
   moment after it has answered. The job is `starting` until `Queue._look_at_move` has
   found each of them in the job.
+- **Never let a mark from the server make this machine leave.** Each machine can send a
+  mark for each other one. `leaves` counts only from the op `leave` and from our own file.
+- **Never write the record `leave` for a caller without root.** It ends the token on the
+  server. Without root, the op `leave` only closes the machine and stops jobs, and each
+  user can do both anyway.
 - **Put each new field into `OPS` in `door.py`.** No other code checks a type. A
   method in `calls.py` gets each field of its call, and None if it was not given.
 - Call `Queue._set_mark` for each new mark of this machine. While an exclusive job runs,

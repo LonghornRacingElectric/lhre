@@ -4,7 +4,6 @@ Each record is checked here, before it is stored. So a bad record from one machi
 the answers about all the others. `fields.py` has the fields.
 """
 
-import hmac
 import json
 import re
 import zlib
@@ -24,16 +23,6 @@ class TooLarge(Invalid):
 
 # The name of the Slack bot, which has a token like a machine.
 BOT = "bot"
-
-
-def machine_of(tokens, header):
-    """The name that belongs to the token of an Authorization header, or None."""
-    given, found = (header or "").removeprefix("Bearer ").encode(), None
-    for name, token in tokens.items():
-        # Compare with all tokens, so that the time says nothing about one of them.
-        if hmac.compare_digest(token.encode(), given):
-            found = name
-    return found
 
 
 def read_body(data):
@@ -81,6 +70,9 @@ def check(entry, sender, machines, now):
         raise Invalid(f"{kind}: {sender} cannot send a record of {machine!r}")
     if kind == "people" and sender != BOT:
         raise Invalid(f"people: only {BOT} can send them")
+    if kind == "leave" and (sender == BOT or machines.get(sender)):
+        # Here too: who sits at that computer could take it off the site.
+        raise Invalid(f"leave: {sender} leaves only with `end {sender}` on the server")
     record = fields.clean(kind, fields.RECORDS[kind], record, now)
     if kind == "sample":
         contract.check_sample(record)

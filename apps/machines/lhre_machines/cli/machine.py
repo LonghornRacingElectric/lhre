@@ -9,6 +9,7 @@ import os
 import pathlib
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -21,6 +22,8 @@ from lhre_machines.cli.words import Refused
 NOT_DONE = 124  # as the command `timeout` does
 STOPS = 40  # seconds. agentd kills after 30 what does not stop by itself
 MOVED = 10  # seconds
+INSTALL = "/opt/lhre/current/deploy/install.sh"
+GOODBYE = 90  # seconds for the last record. The Orin sends each 30 s
 TAILS = (2**16, 2**20)  # bytes from the end of a log. The second only if the first has not enough lines
 
 
@@ -295,6 +298,58 @@ def _mark(args, request):
     return 0
 
 
+def _leave(args, request):
+    """Each step can come again. So Ctrl-C leaves the machine closed, and the next `lhre leave` goes on from there."""
+    sudo = [] if os.geteuid() == 0 else ["sudo"]
+    if sudo and subprocess.run(["sudo", "-n", "true"], stdin=subprocess.DEVNULL, capture_output=True, check=False).returncode:
+        # Ask now, and not in some hours when the last job ends.
+        if not sys.stdin.isatty() or subprocess.run(["sudo", "-v"], check=False).returncode:
+            raise Refused("To leave, lhre needs sudo, and sudo wants a password. Nothing happened.",
+                          hint="Type the same command in a terminal on the machine itself.")
+    _ask("leave", args, request, {"now": args.now})
+    while runs := _still_runs():
+        if not args.json:
+            print("\n".join(map(text.plain, ["No job starts here any more. These still run:", *text.jobs(runs, time.time())])), flush=True)
+        link.wait(runs[0]["id"])
+    left = subprocess.Popen([*sudo, "sh", INSTALL, "leave"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True)
+    said = []
+    for line in left.stdout:
+        said.append(line)
+        if not args.json:
+            print(text.plain_lines(line), end="", flush=True)
+    if left.wait():
+        raise Refused(f"The machine is closed, but lhre is not removed: {text.plain(said[-1]) if said else 'sudo did not work'}",
+                      hint="Type the same command again.")
+    if args.json:
+        print(json.dumps({"left": True, "text": "".join(said)}))
+    return 0
+
+
+def _still_runs():
+    """The jobs that run on this machine. Refused if somebody opened it again."""
+    status = ask("status")
+    mark = next(machine["mark"] for machine in status["machines"] if machine["name"] == status["machine"])
+    if not mark["leaves"] and not mark["job"]:
+        raise Refused(f"{status['machine']} does not leave any more. It is {mark['state']}. {mark['person']}: {mark['reason']}")
+    return [job for job in status["jobs"] if job["machine"] == status["machine"] and job["state"] in contract.ACTIVE]
+
+
+def say_goodbye():
+    """For install.sh, as root: agentd sends the last record, and the server ends the token of this machine."""
+    end = time.monotonic() + GOODBYE
+    while True:
+        found = ask("leave")
+        if not found["left"]:
+            raise Refused(f"These still run: {', '.join(found['runs'])}." if found["runs"] else "Only root can do this.")
+        if found["told"]:
+            print("The server knows that this machine has left.")
+            return 0
+        if time.monotonic() > end:
+            raise link.NoContact("The server did not take the last record.")
+        time.sleep(1)
+
+
 COMMANDS = {"free": _free, "run": _run, "wait": _wait, "log": _log, "show": _show, "jobs": _jobs, "stop": _stop,
             "pause": _pause_or_resume, "resume": _pause_or_resume, "end": _end, "adopt": _adopt, "shell": _shell,
-            "close": _mark, "open": _mark, "reserve": _mark}
+            "close": _mark, "open": _mark, "reserve": _mark, "leave": _leave}

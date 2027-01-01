@@ -379,6 +379,7 @@ test('a machine that is closed or taken does not say that it takes jobs', () => 
   assert.match(said({ state: 'reserved' }), /Only Dee Ito starts jobs now\./);
   assert.doesNotMatch(said({ state: 'closed' }), /Takes jobs/);
   assert.match(said({ state: 'open' }), /Takes jobs without a limit/);
+  assert.match(text(machine(a => { a.only_by_name = true; })), /Takes jobs only if they name it\./);
 });
 
 test('each chart with values tells the pointer its time', () => {
@@ -399,4 +400,12 @@ test('the files allow a strict Content-Security-Policy', () => {
     const outside = [...code.matchAll(/https?:\/\/[\w.]+/g)].map(m => m[0]).filter(u => !['http://www.w3.org', 'https://github.com'].includes(u));
     assert.deepEqual(outside, [], name);
   }
+});
+
+test('a job of a machine that left still has its page', () => {
+  const gone = job('job_failed', a => { a.id = 'blue-hill-7'; a.machine = 'blue-hill'; });
+  assert.ok(!NOW.machines.some(m => m.name === 'blue-hill'));
+  for (const fact of ['blue-hill-7', 'blue-hill', 'Exit code']) assert.ok(text(gone).includes(fact), fact);
+  const page = now(a => { a.jobs.push({ ...data('job_failed'), id: 'blue-hill-7', machine: 'blue-hill', ended_at: a.at - 60 }); });
+  assert.ok(lane(page, 'hil') && !page.some(n => n.attrs?.['aria-label'] === 'blue-hill'));
 });

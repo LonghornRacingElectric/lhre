@@ -20,23 +20,37 @@ not on `main` afterwards. Deploy each machine again from `main` after the merge.
 
 ## A new machine
 
-1. On the server, make a token: `sudo PYTHONPATH=/opt/lhre/current python3 -m
-   lhre_machines.server token NAME`. Put the line in `/etc/lhre/server.toml` under
-   `[tokens]`, and restart `lhre-machines-server`.
-2. On the machine, write the token alone into `/etc/lhre/token`.
-3. On the machine, write `/etc/lhre/machine.toml`. Start from the
-   [example](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/machines/testdata/machine.toml).
-4. Deploy. Then type `lhre free` on the machine.
-5. Look at its page on the site for some minutes. The sum of the load must be
-   near `top`. Work of the system that shows as "unfiled" belongs in `services`.
+```bash
+python apps/machines/deploy/deploy.py blue-hill --join --role "Simulation"
+```
 
-Never put these files or a token in the repo. They have names and addresses.
+The name must be the one that `ssh` knows, because `lhre --on blue-hill` uses it too.
+You need `sudo` without a password on the machine and on the server. The machine needs
+Python 3.12 and systemd.
+
+1. `deploy.py` makes a token on the machine. Only its SHA-256 goes to the server.
+2. It writes `/etc/lhre/machine.toml`, installs the tool and waits until the server
+   answers. If a step fails, repair the cause and type the same command again.
+3. Look at the page of the machine on the site for some minutes. The sum of the load
+   must be near `top`. Work of the system that shows as "unfiled" belongs in `services`.
+
+`--threads`, `--memory`, `--services` and `--people` fill in the keys of the table below.
+They count only the first time. After that, change the file on the machine, and restart
+`lhre-agentd`. Never put this file or a token in the repo. It has names and addresses.
+
+If the machine runs CI, add `ci_user`. Without it, a CI job of any pull request can file
+and stop jobs there. `deploy.py` prints `DANGER` in that case.
+
+The bot and the Beam machine still have a token in `[tokens]` of `server.toml`. Make one
+with `sudo PYTHONPATH=/opt/lhre/current python3 -P -m lhre_machines.server token NAME`,
+and restart `lhre-machines-server`.
 
 | Key in `machine.toml` | Meaning |
 | --- | --- |
 | `name`, `role` | The name that people use, and one line on what it is for |
 | `server` | The address of `ingest` on the tailnet. An IP address, not a name |
 | `takes_jobs` | If the queue runs here |
+| `only_by_name` | `true`: `lhre run --on any` never takes this machine. Set it on the Orin |
 | `interval` | Seconds between two samples. 10, and 60 on the Orin |
 | `short_commands` | `true`: show only the names of programs. Set it on the Orin, because a look at full command lines can delay a real-time node |
 | `services` | Names of services and containers that count as system. `*` is allowed. `login:PM2*` names programs that run in a login, as PM2 does |
@@ -64,7 +78,22 @@ To switch it off for a while: `sudo systemctl stop lhre-machines.target`. Jobs g
 on in both cases.
 
 `--remove` leaves `/etc/lhre`, with the token, and the records in `/var/lib/lhre`. So
-the next install goes on as before. To take a machine out for good, use `lhre leave`.
+the next install goes on as before.
+
+To take a machine out for good, type `lhre leave blue-hill --why "back to its owner"`. It
+waits for the jobs that run, or stops them with `--now`. Then it ends the token, and
+removes the tool, its config, its records and its Linux user. The output of jobs stays in
+`~/lhre-jobs`. Two things stay until somebody changes them:
+
+- The mount `/run/lhre/start`, until the next start of the machine.
+- `loginctl enable-linger`, which `agentd` does for each Linux user with a job. We do not
+  know if the user needs it for something else. `loginctl disable-linger USER` ends it.
+
+If the machine is gone or cannot reach the server, type this on the server:
+
+```bash
+sudo PYTHONPATH=/opt/lhre/current python3 -P -m lhre_machines.server end blue-hill
+```
 
 ## When something is wrong
 
@@ -72,6 +101,8 @@ the next install goes on as before. To take a machine out for good, use `lhre le
 | --- | --- |
 | The site shows a machine as silent | `systemctl status lhre-agentd lhre-push`, then `journalctl -u lhre-push -n 50` |
 | `lhre` says that it cannot reach `agentd` | `journalctl -u lhre-agentd -n 50` |
+| `--join` says that the machine has another token | The name belongs to another computer, or the machine lost its token. If the old one is gone, type `end NAME` on the server, as above |
+| `--join` says that the machine left | Its token ended, but the tool is still there. Type `lhre leave` on the machine, then join again |
 | The server refused a record | The log of `lhre-push` has the reason. The record stays in `/var/lib/lhre/outbox` as `.refused`, or as `.broken` after a power cut. It is a fault in our code: open an issue |
 | The site says 403 | The sign-in of Cloudflare has ended, or `[access]` in `server.toml` is wrong |
 | A disk is full | `/var/lib/lhre` keeps at most 50 MB of load and one record for each job while the server is away |

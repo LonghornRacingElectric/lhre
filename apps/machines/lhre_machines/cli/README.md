@@ -22,10 +22,20 @@ The laptop needs Python, ssh and no other package. It sends its saved name
 `--send`. It does not send its environment variables. All clock times are made
 on the machine, because Python on Windows has no time zones.
 
+`lhre run --on any` first asks one machine for all machines and all jobs, and takes the
+one where the job starts first. This is a forecast, because the queue there decides. If
+somebody is faster, the job waits in line.
+
+`lhre leave` runs on the machine that leaves, and waits there for the last job. Then it
+calls `install.sh leave` with `sudo`, and that calls `lhre _left` as root, which tells
+the server. If you stop `lhre leave` while it waits, nothing of it goes on, and the
+machine stays closed.
+
 | File | What it has |
 | ---- | ----------- |
 | `words.py` | The flags, and the errors that show the correct command |
 | `laptop.py`, `ssh.py` | The laptop's side, and the connection |
+| `choose.py` | Which machine `--on any` takes, and what the others lack |
 | `machine.py`, `link.py` | The commands on the machine, and the socket |
 | `when.py`, `text.py` | Times and sizes, and the lines that a person reads |
 | `fake_agentd.py` | A small `agentd` for the tests |
@@ -56,6 +66,7 @@ job, a mark and a machine are those of [CONTRACT.md](../../CONTRACT.md).
 | `free` | `{"machines": [...]}`, without `spark` |
 | `close`, `reserve`, `open`, and `pause` or `resume` of a machine | The mark |
 | `log` | `{"id", "text", "ended"}` |
+| `leave` | `{"left": true, "text"}`. `text` is what `install.sh` printed |
 | `me` | `{"person"}`. It is null if no name is saved |
 | An error | `{"error", "fix", "hint"}`. `fix` is the correct command, or null |
 
@@ -70,6 +81,9 @@ job, a mark and a machine are those of [CONTRACT.md](../../CONTRACT.md).
 - `lhre log` reads at most the last 1 MB, and says so if you asked for more lines
   than that has. `-n 0` shows the whole log.
 - An end can be at most 2 years away.
+- `--on any` says on stderr which machine it took. Without `-c` and `--mem`, it counts the
+  job as a quarter of each machine. The machine itself can take the numbers of the last
+  job with this command, so there the job can still wait.
 - Text of other people loses its control characters before it reaches your
   terminal. That includes colors in a log. With `--json` it stays as it is.
 - Windows PowerShell 5.1 removes double quotes inside a word before `lhre` sees

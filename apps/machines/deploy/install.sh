@@ -3,8 +3,10 @@
 #   install.sh machine COMMIT    the collector, the queue and the lhre command
 #   install.sh server COMMIT     the site, its database and the Slack bot
 #   install.sh remove-machine | remove-server
-# It changes only /opt/lhre, the units with lhre- in their name, and /usr/local/bin/lhre with its short name lhr. It never
-# touches /etc/lhre, the records in /var/lib/lhre, the database, or a job that runs.
+#   install.sh token             for `deploy.py --join`: make the token of a new machine, and print only its SHA-256
+#   install.sh leave             for `lhre leave`: tell the server, and remove all of it
+# It changes only /opt/lhre, the units with lhre- in their name, and /usr/local/bin/lhre with its short name lhr. Only `leave`
+# deletes /etc/lhre and the records in /var/lib/lhre. Nothing touches the database, or a job that runs.
 set -eu
 umask 077
 
@@ -43,12 +45,44 @@ off() { # UNIT...: also after an install that stopped in the middle
     done
 }
 
+remove_machine() {
+    off lhre-machines.target lhre-agentd.service lhre-push.service
+    rm -rf "$units"/lhre-machines.target "$units"/lhre-agentd.service "$units"/lhre-push.service \
+        "$units"/lhre-push.service.d "$units"/run-lhre-start.mount \
+        "$units"/run-lhre-start.mount.d /usr/local/bin/lhre /usr/local/bin/lhr
+    for conf in "$units"/*.service.d/lhre-machines.conf; do
+        rm -f "$conf"
+        rmdir "$(dirname "$conf")" 2> /dev/null || true  # Somebody else can have a file there.
+    done
+    # The mount itself stays until the next start of the machine, because a job that runs has its folder there.
+    systemctl daemon-reload
+}
+
 need() { # FILE
     [ -f "$1" ] || { echo "$1 is missing. apps/machines/deploy/README.md says how to write it." >&2; exit 1; }
 }
 
 case $role in
+token)
+    python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 12))' || { echo "This computer needs Python 3.12 or newer." >&2; exit 1; }
+    install -d -m 755 /etc/lhre
+    if [ ! -s /etc/lhre/token ]; then
+        # From the program into the file, so that it is in no list of processes, in no log and in no environment.
+        python3 -I -c 'import secrets; print(secrets.token_urlsafe(32))' > /etc/lhre/token.new
+        mv /etc/lhre/token.new /etc/lhre/token
+    fi
+    python3 -I -c 'import hashlib, sys; t = open("/etc/lhre/token").read().strip()
+sys.exit("/etc/lhre/token has no token") if len(t) < 32 else print("sha256", hashlib.sha256(t.encode()).hexdigest())'
+    [ ! -f /etc/lhre/machine.toml ] || echo "name $(setting /etc/lhre/machine.toml 'c["name"]')"
+    ;;
 machine)
+    # `deploy.py --join` sends these for a computer without a config. It can still have its records, and count further.
+    if [ -d "$source/join" ]; then
+        install -d -m 755 /etc/lhre /var/lib/lhre
+        [ -f /var/lib/lhre/last-number ] || install -m 644 "$source/join/last-number" /var/lib/lhre/last-number
+        install -m 644 "$source/join/machine.toml" /etc/lhre/machine.toml
+        rm -rf "$source/join"
+    fi
     need /etc/lhre/machine.toml
     need /etc/lhre/token
     # lhre-push may talk to this address only, and systemd ignores a name there without an error.
@@ -96,6 +130,15 @@ END
     systemctl start lhre-machines.target
     sleep 3
     systemctl is-active lhre-agentd.service lhre-push.service
+    # Who can start a CI job can start jobs here, if the config does not name the user of the runner.
+    journalctl -u lhre-agentd.service --since -30s -o cat 2> /dev/null | grep DANGER | tail -n 1 >&2 || true
+    tries=0
+    until [ -f /var/lib/lhre/inbox/status.json ]; do
+        tries=$((tries + 1))
+        [ "$tries" -le 60 ] || { echo "It runs, but the server does not answer. See: journalctl -u lhre-push -n 50" >&2; exit 1; }
+        sleep 1
+    done
+    echo "The server takes the records of this machine."
     ;;
 server)
     need /etc/lhre/server.toml
@@ -130,14 +173,34 @@ server)
     systemctl is-active lhre-machines-server.service
     ;;
 remove-machine)
-    off lhre-machines.target lhre-agentd.service lhre-push.service
-    rm -rf "$units"/lhre-machines.target "$units"/lhre-agentd.service "$units"/lhre-push.service \
-        "$units"/lhre-push.service.d "$units"/run-lhre-start.mount \
-        "$units"/run-lhre-start.mount.d /usr/local/bin/lhre /usr/local/bin/lhr "$units"/*.service.d/lhre-machines.conf
-    # The mount itself stays until the next start of the machine, because a job that runs has its folder there.
+    remove_machine
     [ -f "$units/lhre-machines-server.service" ] || rm -rf /opt/lhre
-    systemctl daemon-reload
     echo "Removed. /etc/lhre and the records in /var/lib/lhre are still there. Jobs that run go on."
+    ;;
+leave)
+    if [ -f /etc/lhre/server.toml ]; then
+        case $(setting /etc/lhre/server.toml 'c["database"]') in
+        /var/lib/lhre/*) echo "The database of the site is in /var/lib/lhre, which this would delete. Move it first." >&2; exit 1 ;;
+        esac
+    fi
+    name=$(setting /etc/lhre/machine.toml 'c["name"]' 2> /dev/null) || name=NAME
+    # agentd sends the last record. It refuses while a job runs, or if somebody opened the machine again.
+    told=0
+    if [ -x /usr/local/bin/lhre ]; then /usr/local/bin/lhre _left || told=$?; else told=255; fi
+    [ "$told" = 0 ] || [ "$told" = 255 ] || exit "$told"
+    # Without agentd, nobody else looks.
+    for group in /sys/fs/cgroup/lhre.slice /sys/fs/cgroup/lhrespare.slice; do
+        ! grep -qs '^populated 1' "$group/cgroup.events" || { echo "Jobs still run here." >&2; exit 1; }
+    done
+    remove_machine
+    rm -rf /var/lib/lhre /run/lhre/jobs
+    ! id lhre-push > /dev/null 2>&1 || userdel lhre-push
+    # The server and the bot have their files in /etc/lhre too.
+    rm -f /etc/lhre/token /etc/lhre/machine.toml
+    rmdir /etc/lhre 2> /dev/null || true
+    [ -f "$units/lhre-machines-server.service" ] || rm -rf /opt/lhre
+    [ "$told" = 0 ] || echo "The server does not know it. On the server, type: sudo PYTHONPATH=/opt/lhre/current python3 -P -m lhre_machines.server end $name"
+    echo "Removed. What the jobs wrote is still in ~/lhre-jobs."
     ;;
 remove-server)
     off lhre-machines-bot.service lhre-machines-server.service

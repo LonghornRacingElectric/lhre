@@ -166,6 +166,134 @@ class Run(Program):
         self.assertEqual(self.agentd.jobs["hil-430"]["state"], "running")
 
 
+class Any(Program):
+    def setUp(self):
+        super().setUp()
+        self.machines = {machine["name"]: machine for machine in self.agentd.status["machines"]}
+        self.machines["jet-sone"]["only_by_name"] = False
+
+    def called(self):
+        """The machine of each call over ssh."""
+        return [line.split()[1] for line in (self.root / "ssh.log").read_text(encoding="utf-8").splitlines()]
+
+    def test_it_files_on_the_machine_where_the_job_starts_first(self):
+        said = self.lhre("laptop", "run", "--on", "any", "-m", "x", "-c", "4", "--", "echo", "any")
+        self.assertIn("lhre takes hil: it has 48 threads free, the most of all machines.\n", said)
+        self.assertEqual(self.called(), ["hil"] * 3)
+        self.assertEqual(self.agentd.jobs["hil-430"]["command"], "echo any")
+        self.lhre("machine", "run", "-m", "x", "-c", "44", "--", "sleep", "60")
+        job = json.loads(self.lhre("laptop", "run", "--on=any", "--json", "-m", "x", "-c", "6", "--", "true").split("\n")[0])
+        self.assertEqual((job["title"], self.called()[-3:]), ("x", ["hil", "hil", "jet-sone"]))
+
+    def test_an_error_has_the_name_of_the_machine(self):
+        (self.root / "laptop/job.sh").write_text("true\n", encoding="utf-8")
+        said = self.refused("laptop", "run", "--on", "any", "-m", "x", "--", "bash", "job.sh")
+        self.assertIn("Type: lhre run --on hil -m x --send job.sh -- bash job.sh", said)
+
+    def test_a_refusal_says_what_each_machine_lacks(self):
+        said = self.refused("laptop", "run", "--on", "any", "-m", "x", "-c", "49", "--", "true")
+        for text in ("hil has only 48 threads", "jet-sone has only 12 threads", "telem-server takes only jobs with --production",
+                     "beam-machine belongs to the person who sits there", "red-mesa has an older tool", "lhre free"):
+            self.assertIn(text, said)
+        self.assertNotIn("bevo-old", said)
+
+    def test_the_next_machine_answers_when_one_is_down(self):
+        ssh = (self.root / "bin/ssh").read_text(encoding="utf-8")
+        self.script("bin/ssh", ssh.replace('"$machine" = nowhere', '"$machine" = hil'))
+        self.machines["hil"]["online"] = False
+        self.lhre("laptop", "run", "--on", "any", "-m", "x", "-c", "4", "--", "true")
+        self.assertEqual(self.called(), ["hil", "telem-server", "telem-server", "jet-sone"])
+        (self.root / "down").touch()
+        self.assertIn("No ssh connection to telem-server", self.lhre("laptop", "run", "--on", "any", "-m", "x", "--", "true", code=255))
+
+    def test_a_machine_reaches_no_other_one(self):
+        self.assertIn("only on your own computer", self.refused("machine", "run", "--on", "any", "-m", "x", "--", "true"))
+
+
+class Leave(Program):
+    SUDO = """#!/bin/sh
+echo "$*" >> ROOT/sudo.log
+[ "$1" = -n ] && exit CODE
+echo "Removed."
+exit END
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.sudo()
+
+    def sudo(self, code=0, end=0):
+        self.script("bin/sudo", self.SUDO.replace("ROOT", str(self.root)).replace("CODE", str(code)).replace("END", str(end)))
+
+    def asked(self):
+        log = self.root / "sudo.log"
+        return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+    def test_it_waits_for_the_jobs_and_then_removes_the_tool(self):
+        for where in ("machine", "laptop"):
+            with self.subTest(where):
+                self.lhre("machine", "open", "hil", "--why", "x")
+                (self.root / "sudo.log").unlink(missing_ok=True)
+                self.lhre("machine", "run", "-m", "The last one", "--", "sleep", "60")
+                job = list(self.agentd.jobs)[-1]
+                process = self.start(where, "leave", "hil", "--why", "back to its owner")
+                while self.agentd.calls[-1]["op"] != "wait":
+                    self.assertIsNone(process.poll())
+                    time.sleep(0.05)
+                self.assertEqual(self.asked(), ["-n true"])  # It looks at sudo first, and not in some hours.
+                self.agentd.finish(job)
+                out, err = process.communicate(timeout=60)
+                self.assertEqual((process.returncode, err), (0, ""))
+                self.assertIn("The last one", out)
+                self.assertTrue(out.endswith("Removed.\n"))
+                self.assertEqual(self.asked(), ["-n true", "sh /opt/lhre/current/deploy/install.sh leave"])
+                call = self.call("leave")
+                self.assertEqual((call["args"], call["why"]), ({"now": False}, "back to its owner"))
+
+    def test_now_stops_the_jobs(self):
+        self.lhre("machine", "run", "-m", "x", "--", "sleep", "60")
+        self.assertIn("Removed.", self.lhre("machine", "leave", "--now", "--why", "x"))
+        self.assertEqual((self.call("leave")["args"], self.agentd.jobs["hil-430"]["state"]), ({"now": True}, "stopped"))
+
+    def test_without_sudo_nothing_happens(self):
+        self.sudo(code=1)
+        self.assertIn("in a terminal on the machine itself", self.refused("laptop", "leave", "hil", "--why", "x"))
+        self.assertEqual(self.asked(), ["-n true"])
+
+    def test_somebody_opens_it_again(self):
+        self.lhre("machine", "run", "-m", "x", "--", "sleep", "60")
+        process = self.start("machine", "leave", "--why", "x")
+        while self.agentd.calls[-1]["op"] != "wait":
+            time.sleep(0.05)
+        self.lhre("machine", "open", "hil", "--for", "Ben Ortiz", "--why", "we need it")
+        self.agentd.finish("hil-430")
+        out, err = process.communicate(timeout=60)
+        self.assertEqual(process.returncode, 2)
+        self.assertIn("hil does not leave any more. It is open. Ben Ortiz: we need it", err)
+        self.assertEqual(self.asked(), ["-n true"])
+
+    def test_when_the_tool_is_not_removed(self):
+        self.sudo(end=1)
+        self.assertIn("lhre is not removed: Removed.", self.lhre("machine", "leave", "--why", "x", code=2))
+
+    def test_it_never_guesses_which_machine(self):
+        said = self.refused("laptop", "leave", "--why", "x")
+        self.assertIn("Type: lhre leave MACHINE --why x", said)
+        self.assertNotIn("hil", said)
+        self.assertIn("lhre leave hil --why TEXT", self.refused("laptop", "leave", "hil"))
+        self.lhre("laptop", "leave", "jet-sone", "--why", "x", code=0)
+        self.assertEqual((self.root / "ssh.log").read_text(encoding="utf-8").split()[1], "jet-sone")
+
+    def test_the_last_word_to_the_server(self):
+        self.lhre("machine", "close", "hil", "--until", "never", "--why", "x")
+        self.agentd.told = 1
+        self.assertEqual(self.lhre("machine", "_left"), "The server knows that this machine has left.\n")
+        self.lhre("machine", "run", "-m", "x", "--", "sleep", "60")
+        self.assertIn("These still run: hil-430", self.lhre("machine", "_left", code=2))
+        self.agentd.stop()
+        self.assertIn("does not answer", self.lhre("machine", "_left", code=255))
+
+
 class Mistakes(Program):
     def test_the_error_shows_the_correct_command(self):
         for typed, fix in [
@@ -188,6 +316,7 @@ class Mistakes(Program):
             (["adopt", "-m", "x"], "lhre adopt -m x --pid N"),
             (["stop", "hil-430", "--why", "wrong", "branch"], "lhre stop hil-430 --why 'wrong branch'"),
             (["end", "hil-430"], "lhre end hil-430 --ends +3h"),
+            (["leave"], "lhre leave --why TEXT"),
         ]:
             with self.subTest(typed):
                 self.assertIn(f"Type: {fix}\n", self.refused("machine", *typed))

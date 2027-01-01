@@ -83,6 +83,10 @@ class Outbox:
         self._last = max(self._clock(), self._last + 1e-6)  # the order of the names is the order of the records
         return f"{self._last:.6f}"
 
+    def has(self, kind):
+        """True while a record of this kind is not on the server, also if the server refused it."""
+        return any(kept == kind for kept, _ in self._kept) or any(self._folder.glob(f"*-{kind}.*"))
+
     def write(self):
         for (kind, key), record in list(self._kept.items()):
             # With the job in the name, `push` can drop an old record of a job without reading it.
@@ -354,6 +358,9 @@ class Agentd:
                     answer = {"ok": True, "result": job}
             else:
                 answer = self._queue.handle(request, caller.peer)
+                if request.op == "leave" and answer["ok"]:
+                    self._send()
+                    answer["result"]["told"] = answer["result"]["left"] and not self._outbox.has("leave")
         except door.Refused as error:
             answer = door.refusal(error)
         except Exception as error:  # A fault of ours. The caller must hear of it, and agentd goes on.

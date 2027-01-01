@@ -5,16 +5,19 @@ minutes up to date. So a late sample needs no special care, and a coarse row is 
 """
 
 import contextlib
+import hashlib
 import itertools
 import json
 import pathlib
+import re
 import sqlite3
 import sys
 import threading
 import time
 import zlib
 
-from ..contract import COMMAND, EVENTS, Invalid
+from ..contract import COMMAND, EVENTS, LOST, Invalid, check_name
+from . import marks
 from .fields import EVENTS_KEPT, MOST_JOBS, SAMPLES_KEPT, WORK_KEPT
 
 MINUTE, DAY = 60, 86400
@@ -46,11 +49,13 @@ LOOK_GAP = 150
 BACKUPS = 7
 # 10:00 UTC is 4 or 5 in the morning in Austin.
 NIGHT = 10 * 3600
-VERSION = 3
+VERSION = 4
 
 # What Tailscale said about a machine. One row for each time without a change, and not one for each look.
 SEEN = "CREATE TABLE seen (machine TEXT, from_at REAL, to_at REAL, online INT, PRIMARY KEY (machine, from_at)) WITHOUT ROWID"
-TABLES = SEEN + """;
+# Who may send. The table has only the SHA-256 of a token, so a copy of this file opens nothing.
+TOKEN = "CREATE TABLE token (sha256 TEXT PRIMARY KEY, name TEXT, added_at REAL, ended_at REAL) WITHOUT ROWID"
+TABLES = SEEN + ";" + TOKEN + """;
 CREATE TABLE machine (name TEXT PRIMARY KEY, about TEXT, sample TEXT, work TEXT, folders TEXT, boot TEXT);
 CREATE TABLE load (
   machine TEXT, step INT, at INT, n INT, filed REAL, ci REAL, unfiled REAL, system REAL,
@@ -321,8 +326,14 @@ class Reader:
         return {at: row for at, *row in rows}, jobs
 
 
+def hash_of(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
 class Store(Reader):
-    def __init__(self, path):
+    def __init__(self, path, tokens=None):
+        """`tokens` is [tokens] of the config, as {name: token}."""
+        self.of_config = {hash_of(token): name for name, token in (tokens or {}).items()}
         self.writer = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
         self.write_lock = threading.Lock()
         self.grown = 0
@@ -339,8 +350,9 @@ class Store(Reader):
         version = self.writer.execute("PRAGMA user_version").fetchone()[0]
         if version == 0:
             self.writer.executescript(f"BEGIN; {TABLES} PRAGMA user_version = {VERSION}; COMMIT;")
-        elif version == 2:
-            self._add_use(path)
+        elif version in CHANGES:
+            for old in range(version, VERSION):
+                self._change(path, old + 1, CHANGES[old])
         elif version != VERSION:
             raise SystemExit(f"{path} has version {version} of the tables. This server needs version {VERSION}.")
 
@@ -348,28 +360,36 @@ class Store(Reader):
         super().close()
         self.writer.close()
 
-    def _add_use(self, path):
-        """Change a database of version 2 to version 3, in one transaction. A stop in the middle changes nothing."""
-        copy = pathlib.Path(path).parent / "backup" / "before-version-3.sqlite"
-        print(f"changing {path} to version 3. A copy of it as it was stays in {copy}", file=sys.stderr, flush=True)
+    def _change(self, path, version, work):
+        """Change a database to the next version, in one transaction. A stop in the middle changes nothing."""
+        copy = pathlib.Path(path).parent / "backup" / f"before-version-{version}.sqlite"
+        print(f"changing {path} to version {version}. A copy of it as it was stays in {copy}", file=sys.stderr, flush=True)
         copy.parent.mkdir(exist_ok=True)
         with contextlib.closing(sqlite3.connect(copy)) as target:
             self.writer.backup(target)
         with self._writing() as db:
-            for sql in ("ALTER TABLE load ADD COLUMN covered REAL", "ALTER TABLE load ADD COLUMN used REAL", "ALTER TABLE machine ADD COLUMN boot TEXT", SEEN,
-                        "DROP INDEX job_filed", "CREATE INDEX job_times ON job (filed_at, ended_at)"):
-                db.execute(sql)
-            for machine, sample in db.execute("SELECT name, sample FROM machine WHERE sample IS NOT NULL").fetchall():
-                sample = json.loads(sample)
-                # Version 2 did not say how long a sample covers, nor if a job ran. Most machines send at the same pace.
-                db.execute("UPDATE load SET covered = n * ?2, used = CASE WHEN filed + ci + unfiled + system >= ?3 THEN n * ?2 ELSE 0 END "
-                           "WHERE machine = ?1", (machine, min(sample["interval"], MINUTE), busy_from(sample["cpu"]["threads"])))
-                self._keep(db, machine, sample=dump({"missing": {}, **sample}), boot=dump({"id": sample["boot_id"], "first_at": None, "before": None}))
-                # Where the samples are still there, they say more than the mean of a minute.
-                for fine, step in ((10, 60), (60, 600)):
-                    for at, in db.execute("SELECT DISTINCT at / ?1 * ?1 FROM load WHERE machine = ?2 AND step = ?3", (step, machine, fine)).fetchall():
-                        _roll_up(db, machine, fine, step, at)
-            db.execute(f"PRAGMA user_version = {VERSION}")
+            work(self, db)
+            db.execute(f"PRAGMA user_version = {version}")
+
+    def _add_use(self, db):
+        """To version 3."""
+        for sql in ("ALTER TABLE load ADD COLUMN covered REAL", "ALTER TABLE load ADD COLUMN used REAL", "ALTER TABLE machine ADD COLUMN boot TEXT", SEEN,
+                    "DROP INDEX job_filed", "CREATE INDEX job_times ON job (filed_at, ended_at)"):
+            db.execute(sql)
+        for machine, sample in db.execute("SELECT name, sample FROM machine WHERE sample IS NOT NULL").fetchall():
+            sample = json.loads(sample)
+            # Version 2 did not say how long a sample covers, nor if a job ran. Most machines send at the same pace.
+            db.execute("UPDATE load SET covered = n * ?2, used = CASE WHEN filed + ci + unfiled + system >= ?3 THEN n * ?2 ELSE 0 END "
+                       "WHERE machine = ?1", (machine, min(sample["interval"], MINUTE), busy_from(sample["cpu"]["threads"])))
+            self._keep(db, machine, sample=dump({"missing": {}, **sample}), boot=dump({"id": sample["boot_id"], "first_at": None, "before": None}))
+            # Where the samples are still there, they say more than the mean of a minute.
+            for fine, step in ((10, 60), (60, 600)):
+                for at, in db.execute("SELECT DISTINCT at / ?1 * ?1 FROM load WHERE machine = ?2 AND step = ?3", (step, machine, fine)).fetchall():
+                    _roll_up(db, machine, fine, step, at)
+
+    def _add_tokens(self, db):
+        """To version 4."""
+        db.execute(TOKEN)
 
     @contextlib.contextmanager
     def _writing(self):
@@ -385,6 +405,66 @@ class Store(Reader):
     def read(self, sql, *values):
         with self.read_lock:
             return self.reader.execute(sql, values).fetchall()
+
+    # ---- who may send ----
+
+    def sender(self, token):
+        """The machine with this token, or None. A token that ended opens nothing, also if the config still has it."""
+        sha256 = hash_of(token)
+        rows = self.read("SELECT name, ended_at FROM token WHERE sha256 = ?", sha256)
+        if rows:
+            return rows[0][0] if rows[0][1] is None else None
+        return self.of_config.get(sha256)
+
+    def members(self):
+        """{name: if it has a token that counts} of each machine that ever had one. A machine without one has left."""
+        rows = self.read("SELECT sha256, name, ended_at IS NULL FROM token")
+        ours = [*((name, bool(counts)) for _, name, counts in rows),
+                *((name, True) for sha256, name in self.of_config.items() if sha256 not in {row[0] for row in rows})]
+        return {name: (name, True) in ours for name, _ in ours}
+
+    def join(self, name, sha256, now):
+        """Take the token of a new machine, and return the highest number that a job of this machine ever had.
+
+        A token that is here already changes nothing. So the same call can come again.
+        """
+        check_name(name)
+        if not re.fullmatch("[0-9a-f]{64}", sha256) or sha256 == hash_of(""):
+            raise Invalid("this is not the SHA-256 of a token")
+        with self._writing() as db:
+            row = db.execute("SELECT name, ended_at FROM token WHERE sha256 = ?", (sha256,)).fetchone()
+            owner, ended_at = row or (self.of_config.get(sha256), None)
+            if owner not in (None, name):
+                raise Invalid(f"this token belongs to {owner}. Each machine needs its own")
+            if ended_at is not None:
+                raise Invalid(f"{name} left, and its old token opens nothing any more. Type `lhre leave --why TEXT` on {name}. "
+                              "That removes the token. Then join again")
+            if not owner:
+                if self.members().get(name):
+                    raise Invalid(f"{name} has another token, so this is another computer, or it lost its token. If the old one is gone: end {name}")
+                db.execute("INSERT INTO token VALUES (?, ?, ?, NULL)", (sha256, name, now))
+            # A new machine with an old name counts on, because the server takes each number only once.
+            return db.execute("SELECT ifnull(max(CAST(substr(id, ?) AS INT)), 0) FROM job WHERE machine = ?", (len(name) + 2, name)).fetchone()[0]
+
+    def end(self, name, now):
+        """Do what the record `leave` does, for a machine that cannot send it."""
+        if not self.members().get(name):
+            raise Invalid(f"{name} has no token that counts")
+        with self._writing() as db:
+            self._end(db, name, now)
+
+    def _end(self, db, name, now):
+        db.execute("UPDATE token SET ended_at = ? WHERE name = ? AND ended_at IS NULL", (now, name))
+        db.executemany("INSERT OR IGNORE INTO token VALUES (?, ?, ?, ?)",
+                       [(sha256, name, now, now) for sha256, owner in self.of_config.items() if owner == name])
+        # Nobody will say any more how these ended.
+        for number, body in db.execute("SELECT id, body FROM job WHERE machine = ? AND ended_at IS NULL", (name,)).fetchall():
+            body = dump({**json.loads(body), "state": LOST, "ended_at": now, "reason": f"{name} left before the job ended"})
+            db.execute("UPDATE job SET state = ?, ended_at = ?, body = ? WHERE id = ?", (LOST, now, body, number))
+        # The last mark says "closed", and it would hold for a machine that joins again with this name.
+        newest = _marks(db, name, 1)
+        if newest and newest[0]["state"] != "open":
+            self._mark(db, marks.new(newest, name, now, state="open", via="lhre"), now)
 
     # ---- write ----
 
@@ -495,6 +575,10 @@ class Store(Reader):
     def _event(self, db, event, now):
         db.execute("INSERT OR IGNORE INTO event VALUES (?, ?, ?, ?)",
                    (event["machine"], event["at"], event["kind"], event["text"]))
+
+    def _leave(self, db, leave, now):
+        self._end(db, leave["machine"], now)
+        print(f"{leave['machine']} left. {leave['person']}: {leave['why']}", file=sys.stderr, flush=True)
 
     def look(self, states, now):
         """What Tailscale says now, as {machine: online}. A state holds until the next look."""
@@ -620,6 +704,10 @@ class Store(Reader):
         (pages,), (free,), (page,) = (
             self.read(f"PRAGMA {name}")[0] for name in ("page_count", "freelist_count", "page_size"))
         return (pages - free) * page
+
+
+# What changes a database of this version to the next one.
+CHANGES = {2: Store._add_use, 3: Store._add_tokens}
 
 
 def _marks(db, machine, limit):

@@ -167,6 +167,7 @@ OPS = {
     "set_end": _fields(id=_ID, end=_END, stop_at_end=_flag),
     "mark": _fields(machine=_word(MACHINE, "the name of a machine"), state=_choice(contract.MARKS), until_at=_TIME,
                     until_kind=_choice(contract.END_KINDS)),
+    "leave": _fields(now=_flag),
     "status": _fields(),
     "host": _fields(state=_choice(("used", "asking", "free", "hold")), max_memory=_number(1, 1e15)),
     "ci_start": _CI,

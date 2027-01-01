@@ -164,6 +164,18 @@ class Calls(Case):
         self.start()
         self.assertEqual(self.call("wait", {"id": job})["result"]["exit_code"], 7)
 
+    def test_root_hears_when_the_server_took_the_last_record(self):
+        Root = agentd.Peer
+        self.assertEqual([self.call("leave")["result"][name] for name in ("left", "told")], [False, False])
+        with mock.patch("lhre_machines.agentd.Peer", lambda pid, uid, gid: Root(pid, 0, 0)):
+            self.assertEqual([self.call("leave")["result"][name] for name in ("left", "told")], [True, False])
+            file, = (self.root / "var/lib/lhre/outbox").glob("*-leave.json")
+            self.assertEqual([(record["person"], record["why"]) for record in self.files("leave")], [("Ben Ortiz", "a reason")])
+            file.rename(file.with_suffix(".refused"))  # as push does
+            self.assertFalse(self.call("leave")["result"]["told"])
+            file.with_suffix(".refused").unlink()
+            self.assertTrue(self.call("leave")["result"]["told"])
+
     def test_strange_requests_break_nothing(self):
         deep = b"[" * 58_000 + b"]" * 58_000
         with self.assertNoLogs(level="ERROR"):  # a user must not fill the journal

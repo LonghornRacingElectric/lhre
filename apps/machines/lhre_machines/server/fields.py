@@ -260,12 +260,14 @@ MARK = {
     "until_at": maybe(PLAN), "until_kind": maybe(word(*contract.END_KINDS)), "job": maybe(ID), "via": maybe(word(*contract.VIA)),
 }
 EVENT = {"schema": SCHEMA, "machine": ID, "at": time(back=EVENTS_KEPT), "kind": word(*contract.EVENTS), "text": LINE}
+# It comes once, and a wrong clock must not keep a machine here. So only its name can refuse it.
+LEAVE = {"schema": soft(word(contract.SCHEMA)), "machine": ID, "at": TIME, "person": soft(NAME), "why": soft(LINE)}
 PEOPLE = {"schema": SCHEMA, "machine": ID, "at": maybe(time()),
           "people": many({"id": text(40, needed=True), "name": text(120, needed=True), "email": maybe(text(320))}, 5000)}
-RECORDS = {"sample": SAMPLE, "work": WORK, "job": JOB, "mark": MARK, "event": EVENT, "people": PEOPLE}
+RECORDS = {"sample": SAMPLE, "work": WORK, "job": JOB, "mark": MARK, "event": EVENT, "people": PEOPLE, "leave": LEAVE}
 ABOUT = {
     "role": maybe(text(200)), "os": maybe(NAME), "cpu": maybe(text(200)), "threads": maybe(number(1, 4096)), "memory": ANY, "gpu": maybe(LINE),
-    "takes_jobs": maybe(yes), "yields": maybe(yes), "version": maybe(NAME), "booted_at": maybe(time(back=10 * 366 * DAY)),
+    "takes_jobs": maybe(yes), "yields": maybe(yes), "only_by_name": maybe(yes), "version": maybe(NAME), "booted_at": maybe(time(back=10 * 366 * DAY)),
     "caps": maybe({"max_threads": ANY, "max_memory": ANY, "allow_exclusive": maybe(yes), "low_priority": maybe(yes), "ask": maybe(NAME)}),
 }
 

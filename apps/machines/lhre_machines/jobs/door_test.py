@@ -15,6 +15,7 @@ GOOD = {
     "log": {"id": "hil-1", "offset": -4096}, "stop": {"id": "hil-1"}, "pause": {"id": "hil-1"}, "resume": {"id": "hil-1"},
     "start_now": {"id": "hil-1"}, "set_end": {"id": "hil-1", "end": {"kind": "indefinite"}, "stop_at_end": True},
     "mark": {"machine": "red-mesa", "state": "closed", "until_at": None, "until_kind": "unknown"},
+    "leave": {"now": True},
     "host": {"state": "free", "max_memory": 2.2e11}, "ci_start": {"job": "test", "run": "1", "ref": "main", "actor": "ada"},
     "ci_end": {"conclusion": "success", "run": 12},
 }
@@ -70,7 +71,7 @@ class Door(unittest.TestCase):
                 ("submit", {"needs": {"threads": True}}, "args.needs.threads"), ("submit", {"needs": {"memory": 1e9}}, "args.needs.memory"),
                 ("submit", {"needs": {"gpu": 1}}, "args.needs.gpu"), ("submit", {"personal": "yes"}, "args.personal"),
                 ("submit", {"after": ["hil-1"] * 51}, "args.after"), ("submit", {"after": ["../x"]}, "args.after[0]"),
-                ("submit", {"refs": "#5"}, "args.refs"), ("ci_start", {"run": "1; rm"}, "args.run")]:
+                ("submit", {"refs": "#5"}, "args.refs"), ("leave", {"now": "yes"}, "args.now"), ("ci_start", {"run": "1; rm"}, "args.run")]:
             with self.subTest(op=op, args=args):
                 self.refused(name, op=op, args=args)
         self.refused("person", op="get", args={"id": "hil-1"}, person={"a": 1})

@@ -1,10 +1,13 @@
 """The server of the machines tool.
 
     python -m lhre_machines.server serve /etc/lhre/server.toml
-    python -m lhre_machines.server token hil
+    python -m lhre_machines.server token hil          # a token for [tokens], for the bot and for Beam
+    python -m lhre_machines.server add hil SHA256     # what `deploy.py hil --join` calls
+    python -m lhre_machines.server end hil            # a machine is gone, and could not say so
 """
 
 import argparse
+import contextlib
 import ipaddress
 import os
 import pathlib
@@ -18,11 +21,13 @@ import time
 import tomllib
 import urllib.parse
 
-from . import ingest, listen, outside
+from ..contract import Invalid
+from . import listen, outside
 from .access import Access, Refused
-from .store import Store
+from .store import VERSION, Store
 from .view import View
 
+CONFIG = "/etc/lhre/server.toml"
 DEVELOPMENT = pathlib.Path("~/.lhre-development-machine")
 
 
@@ -83,7 +88,7 @@ def tidy(store):
 
 def serve(path, without_sign_in, stop):
     config = tomllib.loads(pathlib.Path(path).read_text(encoding="utf-8"))
-    tokens = config["tokens"]
+    tokens = config.get("tokens", {})
     if not all(tokens.values()) or len(set(tokens.values())) < len(tokens):
         raise SystemExit("each machine needs its own token. `token NAME` makes one.")
     web, door = address_of(config["web"]), address_of(config["ingest"])
@@ -98,14 +103,13 @@ def serve(path, without_sign_in, stop):
             return access.check(headers.get("Cf-Access-Jwt-Assertion")).get("email")
 
     os.umask(0o077)
-    store = Store(config["database"])
+    store = Store(config["database"], tokens)
     people = config.get("people", {})
     tailnet, ci = outside.Tailnet(), outside.Ci(people)
     view = View(store, config, tailnet, ci, time.time)
     overview = listen.overview_of(view)
-    known = {name: name in view.yields for name in (*view.config, *tokens) if name != ingest.BOT}
     servers = [listen.site(web, who, view, overview, listen.read_site(), origins),
-               listen.machines(door, tokens, known, store, overview, time.time)]
+               listen.machines(door, view.known, store, overview, time.time)]
     every(outside.TAILNET_EVERY, lambda: tailnet.update() and view.look(), stop)
     every(outside.CI_EVERY, ci.update, stop)
     every(3600, lambda: tidy(store), stop)
@@ -121,6 +125,37 @@ def serve(path, without_sign_in, stop):
     store.close()
 
 
+@contextlib.contextmanager
+def beside_the_server(path):
+    """The config and the store, for a command while the server runs. Only the server makes the file or changes its tables."""
+    config = tomllib.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    database = pathlib.Path(config["database"])
+    if not database.is_file():
+        raise SystemExit(f"{database} is not there. Start the server first.")
+    with contextlib.closing(sqlite3.connect(database)) as db:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version != VERSION:
+        raise SystemExit(f"{database} has version {version} of the tables, and this command needs version {VERSION}. Deploy the server first.")
+    with contextlib.closing(Store(database, config.get("tokens"))) as store:
+        yield config, store
+
+
+def add(path, name, sha256):
+    """Take a new machine, and print what it must know: where it sends to, and the number of its last job."""
+    with beside_the_server(path) as (config, store):
+        host, port = address_of(config["ingest"])
+        if ipaddress.ip_address(host).is_unspecified:
+            raise SystemExit("`ingest` in server.toml must be the tailnet address of this server, so that a machine can know it.")
+        last = store.join(name, sha256, time.time())
+    print(f"server http://{f'[{host}]' if ':' in host else host}:{port}\nlast-number {last}")
+
+
+def end(path, name):
+    with beside_the_server(path) as (_, store):
+        store.end(name, time.time())
+    print(f"The token of {name} opens nothing any more, and {name} is off the site. Its jobs stay there.")
+
+
 def main(words=None):
     parser = argparse.ArgumentParser(prog="lhre-server", description="The server of the machines tool.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -129,11 +164,25 @@ def main(words=None):
     run.add_argument("--development", action="store_true", help="No sign-in. Only for your own computer.")
     token = commands.add_parser("token", help="Make a token for one machine.")
     token.add_argument("name")
+    join = commands.add_parser("add", help="Let a new machine send. deploy.py NAME --join calls this.")
+    join.add_argument("name")
+    join.add_argument("sha256", help="the SHA-256 of its token. The token itself never leaves the machine")
+    leave = commands.add_parser("end", help="Take a machine off the site that left and could not say so.")
+    leave.add_argument("name")
+    for command in (join, leave):
+        command.add_argument("--config", default=CONFIG, help="server.toml")
     args = parser.parse_args(words)
     if args.command == "token":
         print(f'{args.name} = "{secrets.token_urlsafe(32)}"')
         print("Put this line under [tokens] in server.toml, and the token in the config of the machine.\n"
               "Then restart the server.", file=sys.stderr)
+        return
+    if args.command in ("add", "end"):
+        os.umask(0o077)
+        try:
+            add(args.config, args.name, args.sha256) if args.command == "add" else end(args.config, args.name)
+        except Invalid as error:
+            raise SystemExit(f"{error}.") from None
         return
     stop = threading.Event()
     for name in (signal.SIGTERM, signal.SIGINT):

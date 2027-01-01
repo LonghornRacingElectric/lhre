@@ -8,7 +8,7 @@ from lhre_machines.sample.files import read, table
 
 
 def about(config, proc="/proc", sys="/sys", root="/"):
-    """`role`, `os`, `cpu`, `threads`, `memory`, `gpu`, `booted_at`, `takes_jobs`, `yields`, `caps`, `version`."""
+    """`role`, `os`, `cpu`, `threads`, `memory`, `gpu`, `booted_at`, `takes_jobs`, `yields`, `only_by_name`, `caps`, `version`."""
     root = root.rstrip("/")
     return {
         "role": config.get("role"),
@@ -20,6 +20,7 @@ def about(config, proc="/proc", sys="/sys", root="/"):
         "booted_at": _value(lambda: int(re.search(r"^btime (\d+)", read(f"{proc}/stat"), re.M)[1])),
         "takes_jobs": config.get("takes_jobs", False),
         "yields": config.get("yields", False),
+        "only_by_name": config.get("only_by_name", False),
         "caps": config.get("caps", {}),
         "version": (read(f"{root}/opt/lhre/current/VERSION") or "").strip() or None,  # deploy/install.sh
     }

@@ -14,7 +14,7 @@ STATES = ACTIVE + ENDED
 NOTES = ("stalled", "past_end", "disturbed", "skipped_line", "adopted", "gave_way")
 MARKS = ("open", "reserved", "exclusive", "paused", "closed")
 END_KINDS = ("declared", "approximate", "indefinite", "estimate", "unknown")
-KINDS = ("sample", "work", "job", "mark", "event", "people")
+KINDS = ("sample", "work", "job", "mark", "event", "people", "leave")
 VIA = ("lhre", "slack", "site", "computer", "timeout")
 EVENTS = ("boot", "disk", "service", "collector")
 
@@ -41,6 +41,16 @@ _JOB = {
 
 class Invalid(ValueError):
     """A record or a request that breaks the contract. The text goes to the person."""
+
+
+def check_name(name):
+    """Raise Invalid if a new machine cannot have this name."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}", name):
+        raise Invalid(f"{name!r} is not a name for a machine. Use letters, digits and dashes")
+    if name in ("any", "bot"):  # `lhre run --on any`, and the name of the Slack bot for the server
+        raise Invalid(f"no machine can have the name {name}, because it means something else here")
+    if re.search(r"-[0-9]+$", name):
+        raise Invalid(f"{name} looks like a job of {name.rpartition('-')[0]}. Use a name without a number at its end")
 
 
 def size(number):

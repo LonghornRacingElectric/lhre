@@ -1,8 +1,10 @@
-# /etc/lhre/machine.toml, with invented people.
+# /etc/lhre/machine.toml, with invented people. `deploy.py NAME --join` writes one.
 name = "hil"
 role = "Simulation and CI"
 takes_jobs = true
 interval = 10
+# true: `lhre run --on any` never takes this machine. For one whose runs are measurements, or with another CPU.
+only_by_name = false
 server = "http://192.0.2.10:8092"  # an IP address, not a name
 # Units and containers that count as system, not as unfiled work.
 services = ["docker", "containerd", "ssh", "tailscaled"]

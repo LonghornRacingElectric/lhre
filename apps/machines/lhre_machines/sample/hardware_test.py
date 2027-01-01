@@ -95,8 +95,9 @@ class Hardware(unittest.TestCase):
         with mock.patch.object(ctypes, "CDLL", return_value=Library()):
             self.assertEqual(self.about(config, INTEL.format(0) + INTEL.format(1)), {
                 "role": "Simulation and CI", "os": "Ubuntu 26.04", "cpu": "2x Xeon E5-2650 v4", "threads": 48,
-                "memory": 65_536_000, "gpu": "Quadro M4000", "booted_at": BOOT, "takes_jobs": True, "yields": False,
+                "memory": 65_536_000, "gpu": "Quadro M4000", "booted_at": BOOT, "takes_jobs": True, "yields": False, "only_by_name": False,
                 "caps": {"allow_exclusive": True}, "version": "f7045df2"})
+        self.assertIs(self.about({**config, "only_by_name": True}, INTEL.format(0))["only_by_name"], True)
 
     def test_about_an_orin(self):
         self.jetson()

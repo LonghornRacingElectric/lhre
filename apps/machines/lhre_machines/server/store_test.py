@@ -211,7 +211,7 @@ class OldTables(unittest.TestCase):
     def rows(self, path):
         """All rows of all tables, with the columns of version 2."""
         with contextlib.closing(sqlite3.connect(path)) as db:
-            tables = [name for name, in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('seen') ORDER BY name")]
+            tables = [name for name, in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('seen', 'token') ORDER BY name")]
             found = {"version": db.execute("PRAGMA user_version").fetchall()}
             for table in tables:
                 columns = [c for _, c, *_ in db.execute(f"PRAGMA table_info({table})") if (table, c) not in (("load", "covered"), ("load", "used"), ("machine", "boot"))]
@@ -243,7 +243,7 @@ class OldTables(unittest.TestCase):
     def test_all_rows_stay(self):
         opened = self.open()
         after = self.rows(self.path)
-        self.assertEqual(after["version"], [(3,)])
+        self.assertEqual(after["version"], [(4,)])
         self.same(after)
         self.assertEqual(opened.job("hil-423")["log_tail"], example("job_failed.json")["log_tail"])
         self.assertEqual(opened.name_of("ada@example.org"), "Ada P.")
@@ -303,11 +303,60 @@ class OldTables(unittest.TestCase):
         self.assertEqual(again.read("SELECT count(*) FROM seen"), [(1,)])
 
     def test_a_version_that_nobody_knows_is_refused(self):
-        for version in (1, 4):
+        for version in (1, 5):
             with contextlib.closing(sqlite3.connect(self.path)) as db:
                 db.execute(f"PRAGMA user_version = {version}")
             with self.subTest(version), self.assertRaisesRegex(SystemExit, f"has version {version}"):
                 self.open()
+
+
+class Version3(unittest.TestCase):
+    """version_3.sql is a real database of version 3, as the live one is."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = pathlib.Path(folder.name) / "live" / "machines.sqlite"
+        self.path.parent.mkdir()
+        with contextlib.closing(sqlite3.connect(self.path)) as db:
+            db.executescript((HERE / "version_3.sql").read_text(encoding="utf-8"))
+            db.execute("PRAGMA journal_mode = WAL")
+        self.before = self.rows(self.path)
+        self.assertEqual(self.before["version"], [(3,)])
+        self.assertTrue(all(self.before.values()))
+
+    def rows(self, path):
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            tables = [name for name, in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+            return {"version": db.execute("PRAGMA user_version").fetchall(), **{table: db.execute(f"SELECT * FROM {table}").fetchall() for table in tables}}
+
+    def open(self, path=None):
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            store.Store(path or self.path).close()
+        return said.getvalue()
+
+    def test_each_row_stays_as_it_was(self):
+        self.assertIn("to version 4", self.open())
+        self.assertEqual(self.rows(self.path), {**self.before, "version": [(4,)], "token": []})
+        self.assertEqual(self.rows(self.path.parent / "backup" / "before-version-4.sqlite"), self.before)
+        self.assertEqual(self.open(), "")  # It changes once.
+
+    def test_a_stop_in_the_middle_changes_nothing(self):
+        crash, add = self.path.parent.with_name("crash"), store.CHANGES[3]
+
+        def stop(*args):
+            add(*args)
+            # What is on the disk when the power goes off now.
+            shutil.copytree(self.path.parent, crash, ignore=shutil.ignore_patterns("backup", "*-shm"))
+            raise KeyboardInterrupt
+
+        with mock.patch.dict(store.CHANGES, {3: stop}), self.assertRaises(KeyboardInterrupt):
+            self.open()
+        for path in (self.path, crash / self.path.name):
+            with self.subTest(path.parent.name):
+                self.assertEqual(self.rows(path), self.before)
+                self.open(path)
+                self.assertEqual(self.rows(path), {**self.before, "version": [(4,)], "token": []})
 
 
 class Backup(unittest.TestCase):

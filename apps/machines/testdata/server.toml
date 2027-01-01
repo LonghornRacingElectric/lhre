@@ -9,7 +9,8 @@ site = "https://machines.example.org"
 team = "example"
 audience = "0123456789abcdef"
 
-# Token of each machine. `python3 -m lhre_machines.server token NAME` makes one.
+# The token of the bot, of a computer that people sit at, and of machines from before `deploy.py NAME --join`.
+# `python3 -m lhre_machines.server token NAME` makes one. A machine that joins has the SHA-256 of its token in the database.
 [tokens]
 hil = "invented"
 

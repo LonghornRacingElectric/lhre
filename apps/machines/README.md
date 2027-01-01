@@ -7,7 +7,7 @@ queues work on them. Use it in one of these ways:
 | --- | --- |
 | Run a simulation, a build or a test on a team machine | The [run-on-team-machines](../../docs/skills/run-on-team-machines/SKILL.md) skill |
 | See what runs now, or claim the Beam machine | The site, at the address in the topic of `#jobs-log` |
-| Install it on a machine, or repair it | [deploy](deploy/README.md) |
+| Add a machine, take one out, update or repair the tool | [deploy](deploy/README.md) |
 | Change it | This page, then [CONTRACT.md](CONTRACT.md) |
 
 ## Why
@@ -60,6 +60,8 @@ do not install cannot break there.
   (`push`) has no rights.
 - The server and the site hold no key to any machine. So a person who breaks
   into the server can read, and cannot start anything.
+- Each machine has a token of its own, which never leaves it. The server has only the
+  SHA-256. A machine can send only its own records, and can make only itself leave.
 - A person who can use `lhre` can already use ssh to the same machine. The tool
   gives nobody new rights. A job runs as the Linux user that filed it.
 - All members see each command, folder and log. `lhre` hides the values of

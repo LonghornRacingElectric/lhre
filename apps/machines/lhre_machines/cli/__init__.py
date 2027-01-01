@@ -19,6 +19,8 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["_there"]:
         return ssh.there(argv[1:], _from_laptop)
+    if argv[:1] == ["_left"]:
+        return _with_errors(argv, machine.say_goodbye)
     return _with_errors(argv, lambda: _start(argv))
 
 

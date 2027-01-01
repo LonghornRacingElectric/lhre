@@ -46,7 +46,8 @@ def between(marks, start, now, ended_at):
     return found
 
 
-def _new(marks, machine, now, **fields):
+def new(marks, machine, now, **fields):
+    """A mark that is newer than all others. `marks` has the newest one, if there is one."""
     # The newest `from_at` wins everywhere, and the clock of a machine can be a little ahead of ours.
     from_at = max(now, marks[0]["from_at"] + 0.001) if marks else now
     return {"schema": 1, **dict.fromkeys(KEYS), "machine": machine, "from_at": from_at, "via": "site", **fields}
@@ -67,8 +68,8 @@ def claim(marks, machine, names, now, ended_at):
         does = "closed" if mark["state"] == "closed" else "has"
         raise Taken(f"{mark['person'] or 'Somebody'} {does} {machine}", mark["person"])
     person = mark["person"] if mine and mark["state"] == "reserved" else names[0]
-    new = _new(marks, machine, now, state="reserved", person=person, until_kind="unknown")
-    return new, {key: new[key] for key in KEYS}
+    claimed = new(marks, machine, now, state="reserved", person=person, until_kind="unknown")
+    return claimed, {key: claimed[key] for key in KEYS}
 
 
 def release(marks, machine, names, now, ended_at):
@@ -78,4 +79,4 @@ def release(marks, machine, names, now, ended_at):
         raise Taken(f"nobody has claimed {machine}", None)
     if not _is_mine(mark, names):
         raise Taken(f"{mark['person'] or 'Somebody'} has {machine}", mark["person"])
-    return _new(marks, machine, now, state="open"), mark
+    return new(marks, machine, now, state="open"), mark

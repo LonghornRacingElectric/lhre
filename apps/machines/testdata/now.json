@@ -14,6 +14,7 @@
    "last_seen_at": 1798483436,
    "collector": "ok",
    "takes_jobs": true,
+   "only_by_name": false,
    "mark": {
     "machine": "hil",
     "state": "open",
@@ -978,6 +979,7 @@
    "last_seen_at": 1798483436,
    "collector": "ok",
    "takes_jobs": true,
+   "only_by_name": true,
    "mark": {
     "machine": "jet-sone",
     "state": "open",
@@ -1943,6 +1945,7 @@
    "last_seen_at": 1798483436,
    "collector": "ok",
    "takes_jobs": true,
+   "only_by_name": false,
    "mark": {
     "machine": "telem-server",
     "state": "open",
@@ -2907,6 +2910,7 @@
    "last_seen_at": 1798483436,
    "collector": "ok",
    "takes_jobs": true,
+   "only_by_name": null,
    "mark": {
     "machine": "beam-machine",
     "state": "reserved",
@@ -3865,6 +3869,7 @@
    "last_seen_at": 1798483380,
    "collector": "none",
    "takes_jobs": true,
+   "only_by_name": null,
    "mark": {
     "machine": "red-mesa",
     "state": "exclusive",
@@ -3905,6 +3910,7 @@
    "last_seen_at": 1796757600,
    "collector": "none",
    "takes_jobs": false,
+   "only_by_name": null,
    "mark": {
     "machine": "bevo-orion",
     "state": "open",
@@ -3945,6 +3951,7 @@
    "last_seen_at": 1796757600,
    "collector": "none",
    "takes_jobs": false,
+   "only_by_name": null,
    "mark": {
     "machine": "bevo-old",
     "state": "open",
@@ -3985,6 +3992,7 @@
    "last_seen_at": 1796757600,
    "collector": "none",
    "takes_jobs": false,
+   "only_by_name": null,
    "mark": {
     "machine": "locuslock-base",
     "state": "open",

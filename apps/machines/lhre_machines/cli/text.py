@@ -190,6 +190,17 @@ def _machine_row(machine, jobs, now):
     return [*row, _free_from(machine["free"], now), _who(machine, sample, jobs)]
 
 
+def beside(jobs, spare=False, frozen=False):
+    """The jobs that take room from a new job, or None if it must wait in line first.
+
+    A spare job never makes another one wait, and passes the line itself. A frozen one uses memory and no threads.
+    """
+    active = [job for job in jobs if job["state"] in contract.ACTIVE and (spare or not job["needs"]["spare"])]
+    if not spare and any(job["state"] == contract.QUEUED for job in active):
+        return None
+    return [job for job in active if job["state"] != contract.QUEUED and (frozen or job["state"] != contract.PAUSED)]
+
+
 def _room(machine, jobs):
     """What a new job gets at once, by the rules of the queue (CONTRACT.md). Only filed jobs count."""
     mark, has = machine["mark"], machine["caps"]["max_threads"] or machine["threads"]
@@ -199,11 +210,11 @@ def _room(machine, jobs):
         return f"only {mark['person']}"
     if mark["state"] != "open":
         return "nothing"
-    active = [job for job in jobs if job["state"] in contract.ACTIVE and not job["needs"]["spare"]]
-    if any(job["state"] == contract.QUEUED for job in active):
+    runs = beside(jobs)
+    if runs is None:
         return "waits in line"
     try:
-        left = has - sum(job["needs"]["threads"] for job in active if job["state"] != contract.PAUSED)
+        left = has - sum(job["needs"]["threads"] for job in runs)
     except BAD:
         return "?"
     return f"up to {threads(left)}" if left > 0 else "waits in line"

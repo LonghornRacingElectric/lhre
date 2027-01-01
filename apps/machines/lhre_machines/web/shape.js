@@ -83,7 +83,7 @@ const sample = maybe({
 
 const aMachine = {
   name: name(100), role: text(), os: text(), cpu: text(), threads, memory: amount, gpu: text(), version: text(), online: oneOf([true, false]), last_seen_at: time,
-  collector: oneOf(['ok', 'silent', 'none']), takes_jobs: yes, yields: yes, more: amount, mark, measured: oneOf(['idle', 'busy', 'full']), sample,
+  collector: oneOf(['ok', 'silent', 'none']), takes_jobs: yes, yields: yes, only_by_name: yes, more: amount, mark, measured: oneOf(['idle', 'busy', 'full']), sample,
   free: record({ low: time, high: time, text: text() }), week: maybe({ online: share, in_use: share, load: share, tracked_since: time }),
   spark: maybe({ from_at: time, step: number(1, 1e6), points: series(maybe(Object.fromEntries(OWNERS.map(o => [o, amount])))) }, 'from_at', 'step'),
   caps: record({ max_threads: amount, max_memory: amount, allow_exclusive: v => v !== false, low_priority: yes, ask: text(100) }),

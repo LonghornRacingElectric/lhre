@@ -10,6 +10,7 @@
  "last_seen_at": 1798483436,
  "collector": "ok",
  "takes_jobs": true,
+ "only_by_name": null,
  "mark": {
   "machine": "beam-machine",
   "state": "reserved",

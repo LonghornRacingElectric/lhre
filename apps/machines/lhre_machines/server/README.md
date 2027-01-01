@@ -12,7 +12,7 @@ records and the API.
 | `access.py` | The check of the Cloudflare Access signature |
 | `ingest.py` | The token, the size of a batch, and who may send which record |
 | `fields.py` | Each field of each record, with its type, range and length |
-| `store.py` | The SQLite file, its coarser load rows and what it drops |
+| `store.py` | The SQLite file, its coarser load rows, who may send, and what it drops |
 | `view.py` | The answers of the API |
 | `marks.py` | The mark that holds, and how somebody claims a computer on the site |
 | `use.py` | How much of the time the machines are online and in use |
@@ -22,14 +22,16 @@ records and the API.
 ## Run it
 
 ```bash
-python3 -m lhre_machines.server token hil                     # a token for one machine
 python3 -m lhre_machines.server serve /etc/lhre/server.toml
+python3 -m lhre_machines.server add blue-hill SHA256          # a machine joins. `deploy.py --join` calls this
+python3 -m lhre_machines.server end blue-hill                 # a machine is gone and could not say so
+python3 -m lhre_machines.server token bot                     # a token for [tokens]
 ```
 
 [testdata/server.toml](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/machines/testdata/server.toml)
-is an example config. `[tokens]` needs a token of its own for each machine and
-for the bot, which has the name `bot`. `[[machine]]` describes a machine without
-a collector. The others describe themselves with `about`. A computer that people
+is an example config. `[tokens]` needs a token of its own for the bot, which has the
+name `bot`, and for a computer that people sit at. `[[machine]]` describes a machine
+without a collector. The others describe themselves with `about`. A computer that people
 sit at needs an entry with `yields = true` too. What a machine says about itself
 gives it no rights. Restart the server after a change of the config.
 
@@ -80,6 +82,26 @@ The bot sends the members of Slack with their emails. The emails stay in the
 database and its backups. They are in no answer and no log. Only `/me` shows a
 person their own.
 
+## Who may send
+
+Each machine sends with a token of its own. The table `token` has the SHA-256 of it,
+and never the token, so a copy of the database opens nothing. `[tokens]` in the config
+still counts too. The server looks at the table for each batch. So a machine joins and
+leaves without a restart, and `add` and `end` work while the server runs.
+
+- A token that ended opens nothing, also if it is still in `[tokens]`. It never counts
+  again.
+- `add` refuses a second token for a name. Else a person with a typing error would
+  replace a machine.
+- A machine has left when it had a token and has none that counts. It is then in no
+  answer, also if `[[machine]]` names it, and nobody can mark it. Its jobs, its load and
+  its events stay in the file as long as those of each other machine.
+- When a machine leaves, its jobs without an end become `lost`, and its mark becomes
+  `open`. Else the next machine with this name would be closed.
+
+`add` and `end` refuse a database of another version, because only the server changes
+the tables. Run them as `lhre-server` or as root.
+
 ## What a batch may do
 
 - A batch can come two times. The first sample of a time stays, and the job
@@ -106,7 +128,7 @@ person their own.
 - A record more than 5 minutes in the future is refused. It would stay the
   newest one.
 - The token of a computer that people sit at can mark only that computer,
-  because anybody there can read it.
+  because anybody there can read it. For the same reason, it cannot send `leave`.
 
 ## What it keeps
 
@@ -178,12 +200,13 @@ next start.
 ## A change of the tables
 
 The file has a version. At its start, the server changes an older file to the new
-version in one transaction, so a stop in the middle changes nothing. Before that,
-it copies the file to `backup/before-version-3.sqlite`. An older server refuses the
-new file. To go back, use that copy, as with each backup.
+version, one version after the other. Each step is one transaction, so a stop in the
+middle changes nothing. Before each step, it copies the file to
+`backup/before-version-4.sqlite`, with the number of the new version. An older server
+refuses the new file. To go back, use that copy, as with each backup.
 
 If you change the tables again, write a real file of the old version into a test
-first, as `version_2.sql` is one.
+first, as `version_2.sql` and `version_3.sql` are. Then add the step to `CHANGES`.
 
 ## Test
 

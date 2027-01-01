@@ -185,7 +185,7 @@ class Batches(unittest.TestCase):
                         record["id"] = f"hil-{number}"
                     wrong = changed(record, path, other)
                     try:
-                        good = ingest.check({"kind": kind, "record": wrong}, "hil", self.running.door.known, NOW)
+                        good = ingest.check({"kind": kind, "record": wrong}, "hil", self.running.door.known(), NOW)
                     except ingest.Invalid:
                         continue
                     with self.subTest(kind=kind, path=path, other=other):

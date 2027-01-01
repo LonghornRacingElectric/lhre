@@ -42,10 +42,10 @@ it. Each person and agent who starts work here has ssh and sudo already.
   one takes it too, in `server/access.py`.
 - A lent machine, such as the laptop of a member, follows the same rules. Everybody
   can close or open each machine with a name and a reason. We trust each other with
-  that. The owner takes the machine out at any time with `lhre leave`, and nothing of
-  the tool stays on it. `lhre` needs no `sudo` of a person, only its install does. The
-  site shows the load of a lent machine too, and `short_commands` keeps its commands
-  short.
+  that. The owner takes the machine out at any time with `lhre leave`. Only the install
+  and that command need `sudo`, so other members do not need it there. The site shows
+  the load of a lent machine too, and `short_commands` keeps its commands short. A
+  laptop that goes to sleep is offline on the site, and its jobs go on when it wakes.
 
 [apps/machines](../../apps/machines/README.md) has the parts, and
 [CONTRACT.md](../../apps/machines/CONTRACT.md) has the formats and the rules.

@@ -4,15 +4,17 @@ Only this side knows the person's saved name, the tool that calls, and the files
 """
 
 import contextlib
+import io
 import json
 import os
 import pathlib
 import re
 import shutil
 import subprocess
+import sys
 
 from lhre_machines import contract
-from lhre_machines.cli import link, ssh, words
+from lhre_machines.cli import choose, link, ssh, words
 from lhre_machines.cli.link import NoContact
 from lhre_machines.cli.words import Refused
 
@@ -68,11 +70,16 @@ def run(args, request, target):
     if args.command == "run":
         _refuse_paths_of_windows(request["argv"])
         request["only_there"] = [word for word in args.run if pathlib.Path(word).is_file()]
+    if target == words.ANY:
+        target = _first_free(args)
+        request["argv"] = words.on(request["argv"], target)
     if target is None:
         about = getattr(args, "machine", None) or getattr(args, "id", None)
         if args.command in ("free", "jobs") or about:
             return _any_hub(request, [about] if about in HUBS else HUBS)
         first, *rest = request["argv"]
+        if args.command == "leave":  # Never with the name of a real machine in the example.
+            raise Refused("Say which machine leaves.", words.fixed([first, "MACHINE", *rest]))
         raise Refused("Say on which machine. `lhre free` shows what is free.", words.fixed([first, "--on", "hil", *rest]))
     if args.command == "shell":
         return ssh.shell(target, request)
@@ -80,6 +87,38 @@ def run(args, request, target):
         return ssh.call_until_it_ends(target, request, job=getattr(args, "id", None),
                                       longest=getattr(args, "longest", None), flags=["--json"] if args.json else [])
     return ssh.call(target, request)
+
+
+def _first_free(args):
+    """The machine where this job starts first. It says which one and why."""
+    if link.on_machine():
+        raise Refused("--on any works only on your own computer, because a machine does not reach the others.",
+                      hint="`lhre free` shows what is free.")
+    name, why = choose.choose(*_look(), {"threads": args.threads, "memory": args.mem, "gpu": args.gpu,
+                                         "exclusive": args.exclusive, "spare": args.spare})
+    print(f"lhre takes {name}: {why}.", file=sys.stderr)
+    return name
+
+
+def _look():
+    """All machines and all active jobs, as one of the hubs knows them."""
+    problems = []
+    for hub in HUBS:
+        try:
+            return _read(hub, "free")["machines"], _read(hub, "jobs")["jobs"]
+        except NoContact as error:
+            problems.append(str(error))
+    raise NoContact("\n".join(problems))
+
+
+def _read(hub, command):
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        code = ssh.call(hub, {"argv": [command, "--json"], "person": None, "tool": None, "files": [], "only_there": []})
+    answer = json.loads(said.getvalue())
+    if code:
+        raise NoContact(f"{hub}: {answer['error']}")
+    return answer
 
 
 def _any_hub(request, hubs):

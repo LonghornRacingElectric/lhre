@@ -80,7 +80,7 @@ class Running:
         test.addCleanup(folder.cleanup)
         self.path = pathlib.Path(folder.name) / "machines.sqlite"
         self.clock, self.ticks = Clock(), Clock(0)
-        self.store = Store(self.path)
+        self.store = Store(self.path, TOKENS)
         test.addCleanup(self.store.close)
         self.tailnet = outside.Tailnet(clock=self.clock)
         self.tailnet.peers, self.tailnet.at = peers or {}, NOW
@@ -89,9 +89,8 @@ class Running:
         test.addCleanup(self.view.close)
         overview = listen.overview_of(self.view)
         overview.seconds = 0  # Each call sees the newest data. One test checks the real time.
-        known = {"hil": False, "jet-sone": False, **{m["name"]: m.get("yields", False) for m in config["machine"]}}
         self.site = listen.site(("127.0.0.1", 0), who, self.view, overview, files or {}, {SITE})
-        self.door = listen.machines(("127.0.0.1", 0), TOKENS, known, self.store, overview, self.clock)
+        self.door = listen.machines(("127.0.0.1", 0), self.view.known, self.store, overview, self.clock)
         for server in (self.site, self.door):
             threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
             test.addCleanup(server.server_close)

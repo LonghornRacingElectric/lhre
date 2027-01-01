@@ -30,6 +30,7 @@ class FakeAgentd:
         self.warning = None  # what an answer says beside its result
         self.at_start = None  # fields of the next jobs, which then do not run
         self.grows = 0  # so many looks at a log find one more line, as if the job prints all the time
+        self.told = 0  # so many calls until the server has the last record
         self.jobs = {}
         self.status = json.loads((EXAMPLES / "now.json").read_text(encoding="utf-8"))
         self.status["jobs"] = []
@@ -191,9 +192,22 @@ class FakeAgentd:
 
     def _mark(self, request, machine, state, until_at, until_kind):
         mark = {"machine": machine, "state": state, "person": request["person"] or self.login, "reason": request["why"],
-                "from_at": int(time.time()), "until_at": until_at, "until_kind": until_kind, "job": None}
+                "from_at": int(time.time()), "until_at": until_at, "until_kind": until_kind, "job": None, "leaves": False}
         next(m for m in self.status["machines"] if m["name"] == machine)["mark"] = mark
         return mark
+
+    def _leave(self, request, now=None):
+        """As for root, because the tests run without it."""
+        mark = self.status["machines"][0]["mark"]
+        if request["why"] and not mark.get("leaves"):
+            mark = self._mark(request, "hil", "closed", None, "indefinite")
+            mark["leaves"] = True
+        runs = [job["id"] for job in self.jobs.values() if job["ended_at"] is None]
+        if now:
+            for job in runs:
+                self._stop(request, job)
+        self.told -= 1
+        return {"mark": mark, "runs": runs, "left": not runs, "told": not runs and self.told < 0}
 
     def _adopt(self, request, pid, container, **call):
         with self._change:
