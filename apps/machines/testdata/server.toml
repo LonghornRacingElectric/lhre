@@ -1,0 +1,27 @@
+# /etc/lhr/server.toml, with invented values.
+web = "127.0.0.1:8091"
+ingest = "127.0.0.1:8092"
+database = "/mnt/data/lhr-machines/machines.sqlite"
+
+[access]
+team = "example"
+audience = "0123456789abcdef"
+
+# Token of each machine. `lhr-server token NAME` makes one.
+[tokens]
+hil = "invented"
+
+[people]
+"ada@example.org" = "Ada Park"
+
+# Machines without a collector. `tailscale` is the name that `tailscale status` shows.
+[[machine]]
+name = "bevo-orion"
+role = "On a car"
+os = "Linux"
+tailscale = "raspberrypi"
+takes_jobs = false
+
+[slack]
+channel = "#jobs-log"
+beam_channel = "#beam-machine"

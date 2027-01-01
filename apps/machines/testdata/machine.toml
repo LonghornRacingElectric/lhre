@@ -1,0 +1,16 @@
+# /etc/lhr/machine.toml, with invented people.
+name = "hil"
+role = "Simulation and CI"
+takes_jobs = true
+interval = 10
+server = "http://server.example:8092"
+# Units and containers that count as system, not as unfiled work.
+services = ["docker", "containerd", "ssh", "tailscaled"]
+
+[caps]
+allow_exclusive = true
+
+# A Tailscale login or the comment of an ssh key, and the person.
+[people]
+"ada@example.org" = "Ada Park"
+"ben (lhr)" = "Ben Ortiz"

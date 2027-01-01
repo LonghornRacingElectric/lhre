@@ -1,0 +1,56 @@
+{
+ "schema": 1,
+ "kind": "sample",
+ "machine": "hil",
+ "at": 1798483436,
+ "boot_id": "b1",
+ "interval": 10,
+ "cpu": {
+  "threads": 48,
+  "busy": 39.5,
+  "by_owner": {
+   "filed": 38.9,
+   "ci": 0,
+   "unfiled": 0,
+   "system": 0.6
+  },
+  "by_job": {
+   "hil-430": 26.1,
+   "hil-429": 12.8
+  },
+  "pressure": 31.0,
+  "load1": 75.0
+ },
+ "memory": {
+  "total": 60000000000,
+  "used": 34000000000,
+  "by_owner": {
+   "filed": 30600000000,
+   "ci": 0,
+   "unfiled": 0,
+   "system": 3400000000
+  }
+ },
+ "gpu": [
+  {
+   "name": "Quadro M4000",
+   "util": 41,
+   "mem_used": 5100000000,
+   "mem_total": 8000000000,
+   "temp": 61
+  }
+ ],
+ "disks": [
+  {
+   "mount": "/",
+   "total": 1800000000000,
+   "used": 511000000000,
+   "device": "sdb2"
+  }
+ ],
+ "temps": {
+  "cpu": 78,
+  "gpu": 61
+ },
+ "power": null
+}

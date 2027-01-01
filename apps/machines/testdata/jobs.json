@@ -1,0 +1,677 @@
+{
+ "jobs": [
+  {
+   "schema": 1,
+   "id": "hil-430",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Crash and pause cases with the new repair, #793",
+   "person": "Ada Park",
+   "agent": "dds",
+   "tool": "Claude Code",
+   "refs": [
+    "#793"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798481760,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhr)"
+   },
+   "command": "bash again2.sh",
+   "folder": "~/agents/tire/again",
+   "commit": "3e79a24b",
+   "image": "lhr-autonomy-dev:carviz",
+   "needs": {
+    "threads": 34,
+    "memory": 40000000000,
+    "gpu": true,
+    "exclusive": false,
+    "spare": false
+   },
+   "after": [],
+   "state": "running",
+   "reason": null,
+   "notes": [],
+   "filed_at": 1798481820,
+   "started_at": 1798481820,
+   "ended_at": null,
+   "exit_code": null,
+   "actions": [],
+   "steps": [
+    {
+     "name": "build",
+     "started_at": 1798481820,
+     "ended_at": 1798481910,
+     "exit_code": 0
+    }
+   ],
+   "units": {
+    "total": 20,
+    "done": 8,
+    "failed": 0,
+    "parallel": 8,
+    "items": []
+   },
+   "end": {
+    "kind": "estimate",
+    "low": 1798484340,
+    "high": 1798485480,
+    "basis": "hil-427 and 8 of 20 runs"
+   },
+   "used": {
+    "cpu_seconds": 40680.0,
+    "memory_peak": 36000000000,
+    "disk_written": 1000000000
+   },
+   "other_load": {
+    "mean": 12.8,
+    "max": 13.4,
+    "jobs": [
+     "hil-429"
+    ]
+   },
+   "result": null,
+   "out": "~/lhr-jobs/430",
+   "log_tail": "",
+   "kind": "bash again#.sh"
+  },
+  {
+   "schema": 1,
+   "id": "hil-429",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "colcon test, 4 packages, for #793",
+   "person": "Ada Park",
+   "agent": "dds",
+   "tool": "Claude Code",
+   "refs": [
+    "#793"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798481640,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhr)"
+   },
+   "command": "bash hiltest.sh lhr_vehicle lhr_jetson lhr_gazebo lhr_demo",
+   "folder": "~/agents/ddsfull/repo",
+   "commit": null,
+   "image": "lhr-autonomy-dev:carviz",
+   "needs": {
+    "threads": 14,
+    "memory": 8000000000,
+    "gpu": false,
+    "exclusive": false,
+    "spare": false
+   },
+   "after": [],
+   "state": "running",
+   "reason": null,
+   "notes": [],
+   "filed_at": 1798481700,
+   "started_at": 1798481700,
+   "ended_at": null,
+   "exit_code": null,
+   "actions": [],
+   "steps": [],
+   "units": null,
+   "end": {
+    "kind": "estimate",
+    "low": 1798483560,
+    "high": 1798484040,
+    "basis": "12 earlier runs of this kind"
+   },
+   "used": {
+    "cpu_seconds": 22320.0,
+    "memory_peak": 8000000000,
+    "disk_written": 2000000000
+   },
+   "other_load": null,
+   "result": null,
+   "out": "~/lhr-jobs/429",
+   "log_tail": "",
+   "kind": "bash hiltest.sh lhr_vehicle lhr_jetson lhr_gazebo lhr_demo"
+  },
+  {
+   "schema": 1,
+   "id": "hil-431",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Gate laps for the Lite model, #589",
+   "person": "Ben Ortiz",
+   "agent": null,
+   "tool": "Codex",
+   "refs": [
+    "#589"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798482120,
+    "from": "ben-laptop",
+    "person": "Ben Ortiz",
+    "key": "ben (lhr)"
+   },
+   "command": "bash gate.sh lite",
+   "folder": "~/ben/gate",
+   "commit": null,
+   "image": "lhr-autonomy-dev:carviz",
+   "needs": {
+    "threads": 48,
+    "memory": 40000000000,
+    "gpu": true,
+    "exclusive": false,
+    "spare": false
+   },
+   "after": [
+    "hil-430"
+   ],
+   "state": "queued",
+   "reason": "after hil-430",
+   "notes": [],
+   "filed_at": 1798482180,
+   "started_at": null,
+   "ended_at": null,
+   "exit_code": null,
+   "actions": [],
+   "steps": [],
+   "units": null,
+   "end": {
+    "kind": "estimate",
+    "low": 1798487760,
+    "high": 1798488900,
+    "basis": "3 earlier runs of this kind"
+   },
+   "used": {
+    "cpu_seconds": null,
+    "memory_peak": null,
+    "disk_written": null
+   },
+   "other_load": null,
+   "result": null,
+   "out": "~/lhr-jobs/431",
+   "log_tail": "",
+   "kind": "bash gate.sh lite"
+  },
+  {
+   "schema": 1,
+   "id": "jet-sone-87",
+   "machine": "jet-sone",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Kill test on the Orin",
+   "person": "Ada Park",
+   "agent": "dds",
+   "tool": "Claude Code",
+   "refs": [
+    "#715"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798479660,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhr)"
+   },
+   "command": "bash jet2.sh",
+   "folder": "~/agents/ddslock2",
+   "commit": null,
+   "image": null,
+   "needs": {
+    "threads": 10,
+    "memory": 8000000000,
+    "gpu": false,
+    "exclusive": true,
+    "spare": false
+   },
+   "after": [],
+   "state": "finished",
+   "reason": null,
+   "notes": [],
+   "filed_at": 1798479720,
+   "started_at": 1798479720,
+   "ended_at": 1798481520,
+   "exit_code": 0,
+   "actions": [],
+   "steps": [],
+   "units": {
+    "total": 4,
+    "done": 4,
+    "failed": 0,
+    "parallel": 1,
+    "items": []
+   },
+   "end": {
+    "kind": "declared",
+    "low": 1798481700,
+    "high": 1798481700,
+    "basis": null
+   },
+   "used": {
+    "cpu_seconds": 18000,
+    "memory_peak": 6000000000,
+    "disk_written": 1000000000
+   },
+   "other_load": null,
+   "result": null,
+   "out": "~/lhr-jobs/87",
+   "log_tail": "",
+   "kind": "bash jet#.sh"
+  },
+  {
+   "schema": 1,
+   "id": "hil-428",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Kill test: old and new port lock repair",
+   "person": "Ada Park",
+   "agent": "dds",
+   "tool": "Claude Code",
+   "refs": [
+    "#715"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798479540,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhr)"
+   },
+   "command": "bash dead.sh",
+   "folder": "~/agents/tire/kb",
+   "commit": null,
+   "image": "lhr-autonomy-dev:carviz",
+   "needs": {
+    "threads": 48,
+    "memory": 40000000000,
+    "gpu": true,
+    "exclusive": false,
+    "spare": false
+   },
+   "after": [],
+   "state": "finished",
+   "reason": null,
+   "notes": [],
+   "filed_at": 1798479600,
+   "started_at": 1798479600,
+   "ended_at": 1798481820,
+   "exit_code": 0,
+   "actions": [],
+   "steps": [],
+   "units": {
+    "total": 6,
+    "done": 6,
+    "failed": 0,
+    "parallel": 1,
+    "items": []
+   },
+   "end": {
+    "kind": "unknown",
+    "low": null,
+    "high": null,
+    "basis": null
+   },
+   "used": {
+    "cpu_seconds": 57600,
+    "memory_peak": 12000000000,
+    "disk_written": 1000000000
+   },
+   "other_load": null,
+   "result": null,
+   "out": "~/lhr-jobs/428",
+   "log_tail": "",
+   "kind": "bash dead.sh"
+  },
+  {
+   "schema": 1,
+   "id": "hil-427",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Crash and pause cases, Orion and Lite, #577 #589",
+   "person": "Ada Park",
+   "agent": "dds",
+   "tool": "Claude Code",
+   "refs": [
+    "#577",
+    "#589"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798473600,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhr)"
+   },
+   "command": "bash again.sh",
+   "folder": "~/agents/tire/again",
+   "commit": "3e79a24b",
+   "image": "lhr-autonomy-dev:carviz",
+   "needs": {
+    "threads": 48,
+    "memory": 40000000000,
+    "gpu": true,
+    "exclusive": false,
+    "spare": false
+   },
+   "after": [],
+   "state": "finished",
+   "reason": null,
+   "notes": [],
+   "filed_at": 1798473840,
+   "started_at": 1798473840,
+   "ended_at": 1798477440,
+   "exit_code": 0,
+   "actions": [],
+   "steps": [],
+   "units": {
+    "total": 20,
+    "done": 20,
+    "failed": 1,
+    "parallel": 8,
+    "items": []
+   },
+   "end": {
+    "kind": "unknown",
+    "low": null,
+    "high": null,
+    "basis": null
+   },
+   "used": {
+    "cpu_seconds": 118800,
+    "memory_peak": 36000000000,
+    "disk_written": 3000000000
+   },
+   "other_load": null,
+   "result": null,
+   "out": "~/lhr-jobs/427",
+   "log_tail": "",
+   "kind": "bash again.sh"
+  },
+  {
+   "schema": 1,
+   "id": "hil-426",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Port lock repair: crash cases",
+   "person": "Ada Park",
+   "agent": "dds",
+   "tool": "Claude Code",
+   "refs": [
+    "#715"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798466400,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhr)"
+   },
+   "command": "bash ddsfix.sh",
+   "folder": "~/agents/tire/ddsfix",
+   "commit": null,
+   "image": "lhr-autonomy-dev:carviz",
+   "needs": {
+    "threads": 48,
+    "memory": 40000000000,
+    "gpu": true,
+    "exclusive": false,
+    "spare": false
+   },
+   "after": [],
+   "state": "finished",
+   "reason": null,
+   "notes": [],
+   "filed_at": 1798466580,
+   "started_at": 1798466580,
+   "ended_at": 1798471860,
+   "exit_code": 0,
+   "actions": [],
+   "steps": [],
+   "units": {
+    "total": 30,
+    "done": 30,
+    "failed": 0,
+    "parallel": 8,
+    "items": []
+   },
+   "end": {
+    "kind": "unknown",
+    "low": null,
+    "high": null,
+    "basis": null
+   },
+   "used": {
+    "cpu_seconds": 208800,
+    "memory_peak": 36000000000,
+    "disk_written": 18000000000
+   },
+   "other_load": null,
+   "result": "81 of 81 rows pass",
+   "out": "~/lhr-jobs/426",
+   "log_tail": "",
+   "kind": "bash ddsfix.sh"
+  },
+  {
+   "schema": 1,
+   "id": "hil-425",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Low-speed relaxation: gate and faults, both tires",
+   "person": "Ada Park",
+   "agent": "tire",
+   "tool": "Claude Code",
+   "refs": [
+    "#577"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798449000,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhr)"
+   },
+   "command": "bash relaxgate.sh",
+   "folder": "~/agents/tire",
+   "commit": "5e168e64",
+   "image": "lhr-autonomy-dev:carviz",
+   "needs": {
+    "threads": 48,
+    "memory": 40000000000,
+    "gpu": true,
+    "exclusive": false,
+    "spare": false
+   },
+   "after": [],
+   "state": "finished",
+   "reason": null,
+   "notes": [],
+   "filed_at": 1798449180,
+   "started_at": 1798449180,
+   "ended_at": 1798461900,
+   "exit_code": 0,
+   "actions": [],
+   "steps": [],
+   "units": {
+    "total": 72,
+    "done": 72,
+    "failed": 1,
+    "parallel": 8,
+    "items": []
+   },
+   "end": {
+    "kind": "unknown",
+    "low": null,
+    "high": null,
+    "basis": null
+   },
+   "used": {
+    "cpu_seconds": 540000,
+    "memory_peak": 37000000000,
+    "disk_written": 44000000000
+   },
+   "other_load": null,
+   "result": "71 of 72 runs pass",
+   "out": "~/lhr-jobs/425",
+   "log_tail": "",
+   "kind": "bash relaxgate.sh"
+  },
+  {
+   "schema": 1,
+   "id": "hil-423",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Synthetic tire on our car: gate and faults",
+   "person": "Ada Park",
+   "agent": "tire",
+   "tool": "Claude Code",
+   "refs": [
+    "#577"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798438800,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhr)"
+   },
+   "command": "bash tire.sh",
+   "folder": "~/agents/tire",
+   "commit": "5e168e64",
+   "image": "lhr-autonomy-dev:carviz",
+   "needs": {
+    "threads": 48,
+    "memory": 40000000000,
+    "gpu": true,
+    "exclusive": false,
+    "spare": false
+   },
+   "after": [],
+   "state": "failed",
+   "reason": "step scoring exited 125",
+   "notes": [],
+   "filed_at": 1798439160,
+   "started_at": 1798439160,
+   "ended_at": 1798446780,
+   "exit_code": 0,
+   "actions": [],
+   "steps": [
+    {
+     "name": "build",
+     "started_at": 1798439160,
+     "ended_at": 1798439622,
+     "exit_code": 0
+    },
+    {
+     "name": "runs",
+     "started_at": 1798439622,
+     "ended_at": 1798446780,
+     "exit_code": 0
+    },
+    {
+     "name": "scoring",
+     "started_at": 1798446780,
+     "ended_at": 1798446780,
+     "exit_code": 125
+    }
+   ],
+   "units": {
+    "total": 36,
+    "done": 36,
+    "failed": 23,
+    "parallel": 8,
+    "items": []
+   },
+   "end": {
+    "kind": "unknown",
+    "low": null,
+    "high": null,
+    "basis": null
+   },
+   "used": {
+    "cpu_seconds": 327600,
+    "memory_peak": 38000000000,
+    "disk_written": 21000000000
+   },
+   "other_load": null,
+   "result": null,
+   "out": "~/lhr-jobs/423",
+   "log_tail": "",
+   "kind": "bash tire.sh"
+  },
+  {
+   "schema": 1,
+   "id": "hil-422",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Motion study for a small robot",
+   "person": "Cam Reyes",
+   "agent": null,
+   "tool": null,
+   "refs": [],
+   "personal": true,
+   "login": {
+    "at": 1798197600,
+    "from": "cam-pc",
+    "person": "Cam Reyes",
+    "key": "cam (lhr)"
+   },
+   "command": "python many_hands2.py --out out",
+   "folder": "~/motion-study",
+   "commit": null,
+   "image": null,
+   "needs": {
+    "threads": 24,
+    "memory": 36000000000,
+    "gpu": false,
+    "exclusive": false,
+    "spare": true
+   },
+   "after": [],
+   "state": "stopped",
+   "reason": "stopped by Ada Park: needs hil for the tire campaign",
+   "notes": [],
+   "filed_at": 1798198200,
+   "started_at": 1798198200,
+   "ended_at": 1798438500,
+   "exit_code": null,
+   "actions": [
+    {
+     "at": 1798438500,
+     "what": "stop",
+     "person": "Ada Park",
+     "reason": "needs hil for the tire campaign"
+    }
+   ],
+   "steps": [],
+   "units": null,
+   "end": {
+    "kind": "approximate",
+    "low": 1798502400,
+    "high": 1798502400,
+    "basis": null
+   },
+   "used": {
+    "cpu_seconds": 1116000,
+    "memory_peak": 26000000000,
+    "disk_written": 11000000000
+   },
+   "other_load": null,
+   "result": null,
+   "out": "~/lhr-jobs/422",
+   "log_tail": "",
+   "kind": "python many_hands#.py --out out"
+  }
+ ],
+ "before": null
+}

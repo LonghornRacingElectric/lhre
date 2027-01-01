@@ -1,0 +1,166 @@
+{
+ "schema": 1,
+ "kind": "work",
+ "machine": "hil",
+ "at": 1798483428,
+ "groups": [
+  {
+   "key": "job:hil-430",
+   "owner": "filed",
+   "job": "hil-430",
+   "title": "Crash and pause cases with the new repair, #793",
+   "cpu": 26.1,
+   "memory": 27400000000,
+   "cpu_seconds": 40680.0,
+   "started_at": 1798481820,
+   "nice": 0,
+   "folder": "~/agents/tire/again",
+   "login": {
+    "at": 1798481760,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhr)"
+   },
+   "container": null,
+   "processes": [
+    {
+     "pid": 4000,
+     "command": "gz sim -s orion planner_kill_corner",
+     "cpu": 3.2,
+     "memory": 3400000000,
+     "started_at": 1798483320,
+     "user": "ubuntu"
+    },
+    {
+     "pid": 4001,
+     "command": "gz sim -s orion fusion_kill_corner",
+     "cpu": 3.2,
+     "memory": 3400000000,
+     "started_at": 1798483320,
+     "user": "ubuntu"
+    },
+    {
+     "pid": 4002,
+     "command": "gz sim -s lite ekf_kill",
+     "cpu": 3.2,
+     "memory": 3400000000,
+     "started_at": 1798483320,
+     "user": "ubuntu"
+    },
+    {
+     "pid": 4003,
+     "command": "gz sim -s lite controller_kill",
+     "cpu": 3.2,
+     "memory": 3400000000,
+     "started_at": 1798483320,
+     "user": "ubuntu"
+    },
+    {
+     "pid": 4004,
+     "command": "gz sim -s lite controller_pause",
+     "cpu": 3.2,
+     "memory": 3400000000,
+     "started_at": 1798483320,
+     "user": "ubuntu"
+    },
+    {
+     "pid": 4005,
+     "command": "gz sim -s lite mission_kill",
+     "cpu": 3.2,
+     "memory": 3400000000,
+     "started_at": 1798483320,
+     "user": "ubuntu"
+    },
+    {
+     "pid": 4006,
+     "command": "gz sim -s lite planner_kill",
+     "cpu": 3.2,
+     "memory": 3400000000,
+     "started_at": 1798483320,
+     "user": "ubuntu"
+    },
+    {
+     "pid": 4007,
+     "command": "gz sim -s lite detector_kill",
+     "cpu": 3.2,
+     "memory": 3400000000,
+     "started_at": 1798483320,
+     "user": "ubuntu"
+    }
+   ]
+  },
+  {
+   "key": "job:hil-429",
+   "owner": "filed",
+   "job": "hil-429",
+   "title": "colcon test, 4 packages, for #793",
+   "cpu": 12.8,
+   "memory": 4900000000,
+   "cpu_seconds": 22320.0,
+   "started_at": 1798481700,
+   "nice": 0,
+   "folder": "~/agents/ddsfull/repo",
+   "login": {
+    "at": 1798481640,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhr)"
+   },
+   "container": null,
+   "processes": [
+    {
+     "pid": 5001,
+     "command": "python3 -m pytest test_gate_scenarios.py",
+     "cpu": 1.0,
+     "memory": 3400000000,
+     "started_at": 1798481760,
+     "user": "ubuntu"
+    }
+   ]
+  },
+  {
+   "key": "login:27668",
+   "owner": "unfiled",
+   "job": null,
+   "title": "~/sweep",
+   "cpu": 0.4,
+   "memory": 900000000,
+   "cpu_seconds": 310,
+   "started_at": 1798482600,
+   "nice": 0,
+   "folder": "~/sweep",
+   "login": {
+    "at": 1798482540,
+    "from": "ben-laptop",
+    "person": "Ben Ortiz",
+    "key": "ben (lhr)"
+   },
+   "container": null,
+   "processes": [
+    {
+     "pid": 6001,
+     "command": "python sweep.py --n 20",
+     "cpu": 0.4,
+     "memory": 3400000000,
+     "started_at": 1798482600,
+     "user": "ubuntu"
+    }
+   ]
+  },
+  {
+   "key": "service:docker",
+   "owner": "system",
+   "job": null,
+   "title": "docker",
+   "cpu": 0.2,
+   "memory": 800000000,
+   "cpu_seconds": 9000,
+   "started_at": 1796397600,
+   "nice": 0,
+   "folder": null,
+   "login": null,
+   "container": null,
+   "processes": []
+  }
+ ]
+}
