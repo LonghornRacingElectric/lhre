@@ -2,7 +2,9 @@
 
 Put one private tire file here, with any name that ends in `.tir`. Git
 ignores it, so it stays on your machine. Ask the vehicle dynamics lead
-for the team's file.
+for the team's file. The car runs Hoosier 16.0x7.5-10 R20 tires, so check
+that the file is a fit of that compound. Results from before 2027 used a fit
+of another compound.
 
 The committed car uses the synthetic example tire in BobSim. It is a
 public placeholder with no measured data. It is good for checks that a

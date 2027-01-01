@@ -16,7 +16,10 @@ the corner solver and other modules that it uses
 `run.py` works on BobSim `c3af773`. Its lap inputs are now in `study.yml`, with
 the values of this run, because BobSim removed one of them.
 
-This run used an earlier tire, with a grip scale of 0.623. The committed
+**This run used a tire of the wrong compound.** The car runs Hoosier R20
+tires. The earlier tire file, at a grip scale of 0.623, was a fit of another
+compound in the same size. Do not use the percentages below as numbers for
+the car until the study runs again on an R20 tire. The committed
 car now loads a synthetic placeholder tire, so do not replace this record
 with a run on it. `study.yml` now holds the peak friction of the road, and
 `run.py` calculates the grip scale of the tire that it loads. To run again
