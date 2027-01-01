@@ -72,11 +72,11 @@ def message(job, now, site):
     who = escape(job["person"]) + (f" ({escape(job['agent'])} agent)" if job["agent"] else "")
     marks = [m for m, on in (("personal", job["personal"]), ("exclusive", job["needs"]["exclusive"])) if on]
     line = ", ".join([who, *marks, *map(escape, job["refs"])])
-    title = f"*<{site}/j/{job['id']}|{job['id']}>* {escape(job['title'])}"
+    state = state_text(job, now)
+    # Slack shows the text above the colored part, so the two must not say the same.
     return {
-        "text": f"{job['id']} {escape(job['title'])}: {state_text(job, now)}",
-        "attachments": [{"color": COLORS[job["state"]], "mrkdwn_in": ["text"],
-                         "text": f"{title}\n{state_text(job, now)}\n{line}"}],
+        "text": f"*<{site}/j/{job['id']}|{job['id']}>* {escape(job['title'])}",
+        "attachments": [{"color": COLORS[job["state"]], "fallback": state, "text": f"{state}\n{line}"}],
     }
 
 
@@ -121,12 +121,12 @@ def sync(jobs, memory, now, site, slack, channel, people):
         body = message(job, now, site)
         if known is None:
             ts = slack("chat.postMessage", channel=channel, unfurl_links=False, **body)["ts"]
-            known = memory[job["id"]] = {"ts": ts, "text": body["text"], "at": now, **NOTHING}
+            known = memory[job["id"]] = {"ts": ts, "body": body, "at": now, **NOTHING}
             calls += 1
-        elif body["text"] != known["text"] and (job["state"] != known["state"] or now - known["at"] >= 60):
+        elif body != known["body"] and (job["state"] != known["state"] or now - known["at"] >= 60):
             # Progress changes often. One edit a minute is enough, but a new state shows at once.
             slack("chat.update", channel=channel, ts=known["ts"], **body)
-            known.update(text=body["text"], at=now)
+            known.update(body=body, at=now)
             calls += 1
         for text, loud in events(job, known):
             ping = f"<@{people[job['person']]}> " if loud and job["person"] in people else ""

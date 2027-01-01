@@ -23,14 +23,19 @@ class Channel:
 
     def __call__(self, method, **args):
         if method == "chat.update":
-            self.messages[args["ts"]] = args["text"]
+            self.messages[args["ts"]] = self.shown(args)
             return {}
         if "thread_ts" in args:
             self.replies.append((args["text"], args["reply_broadcast"]))
             return {}
         ts = str(len(self.messages) + 1)
-        self.messages[ts] = args["text"]
+        self.messages[ts] = self.shown(args)
         return {"ts": ts}
+
+    @staticmethod
+    def shown(args):
+        """What a person sees: the text, and below it the colored part."""
+        return "\n".join([args["text"], *(a["text"] for a in args["attachments"])])
 
 
 class JobsLog(unittest.TestCase):
@@ -43,8 +48,9 @@ class JobsLog(unittest.TestCase):
     def test_a_running_job_shows_its_machine_start_end_and_count(self):
         self.sync(job(430))
         self.assertEqual(list(self.slack.messages.values()), [
-            "hil-430 Crash and pause cases with the new repair, #793: Running on hil since 12:17 PM, "
-            "ends 12:59 PM to 1:18 PM. 8 of 20 done."])
+            "*<https://machines.example/j/hil-430|hil-430>* Crash and pause cases with the new repair, #793\n"
+            "Running on hil since 12:17 PM, ends 12:59 PM to 1:18 PM. 8 of 20 done.\n"
+            "Ada Park (dds agent), #793"])
 
     def test_a_job_has_one_message_through_its_life(self):
         units = job(430)["units"]
