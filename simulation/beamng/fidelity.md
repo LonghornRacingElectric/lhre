@@ -17,7 +17,10 @@ The checks use three references:
   on main since #522, gave the same numbers within 1% (hil,
   2026-12-14).
 - **The tire data**: the PAC2002 `.tir` file of that time, on the tire rig
-  in BeamNG. Since then the committed car loads BobSim's synthetic example
+  in BeamNG. That file was a fit of another compound, not of the Hoosier
+  R20 that the car runs. BobSim used the same file, so its numbers on this
+  page have the same error. The checks against the real car do not depend
+  on a tire file as their reference. Since then the committed car loads BobSim's synthetic example
   tire, with less grip and less cornering stiffness. These results are not
   for that tire.
 
