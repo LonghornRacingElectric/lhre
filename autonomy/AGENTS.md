@@ -18,7 +18,8 @@ nothing here. Do not add `BUILD.bazel` files.
 - CI: the `Autonomy (colcon)` job in the repo's `.github/workflows/ci.yml`
   runs the same build and `colcon test`. It runs when a PR touches
   `autonomy/`, `vehicle/`, the BobSim pin or
-  `simulation/tools/fmu_model.py`. If it fails, the required
+  `simulation/tools/fmu_model.py`. A Markdown page alone does not run it
+  ([why](../tools/ci/README.md#pages-that-autonomy-tests-read)). If it fails, the required
   `All checks passed` check fails. PRs that touch only `autonomy/` skip the
   Bazel jobs. The job runs on hil's self-hosted runner while it is online.
   Fork PRs, and every run while hil is offline, use GitHub's runner

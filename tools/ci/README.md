@@ -179,7 +179,7 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 | `viewer` | Telemetry viewer | `apps/telemetry/`, `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, including viewer files |
 | `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules`, `tools/ci/init_bobsim.sh`. The BeamNG generator tests read `vehicle/autonomy.yml` through `vehicle/loader/`, so a change to either runs this job |
 | `car` | FourPost | `vehicle/` except `vehicle/autonomy.yml` and `vehicle/loader/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`, `tools/ci/init_bobsim.sh`; never on the weekly run |
-| `autonomy` | Autonomy (colcon), Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/` except `autonomy/ios/` and `autonomy/website/`, the BobSim pin, `simulation/tools/fmu_model.py`, `vehicle/`, `tools/ci/autonomy_image/install_deps.sh`, `tools/ci/init_bobsim.sh` |
+| `autonomy` | Autonomy (colcon), Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/` except `autonomy/ios/` and `autonomy/website/`, the BobSim pin, `simulation/tools/fmu_model.py`, `vehicle/`, all except `.md` files ([one page counts](#pages-that-autonomy-tests-read)). Also `tools/ci/autonomy_image/install_deps.sh`, `tools/ci/init_bobsim.sh` |
 | `ios` | Phone e-stop app (iOS) | `autonomy/ios/` and `autonomy/ros2/src/lhr_phone_estop/`, except their `.md` files. Also `lhr_safety`'s `monitors.hpp`, which has the list of faults |
 | `bevo` | BEVO Pi binaries, BEVO dash frontend | `apps/BEVO/`, `apps/telemetry/schema_registry/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, `platforms/`, `toolchains/`, `MODULE.bazel(.lock)` |
 | `docs` | Docs | any `.md`, `docs/`, `tools/docs/`, `mkdocs.yml`, `pyproject.toml`, `uv.lock` |
@@ -240,6 +240,51 @@ To move a path between areas, change `AREAS` and add the case to
 `changes_test.py`: `bazel test //tools/ci:changes_test`, or without Bazel,
 `python3 -m unittest tools.ci.changes_test` from the repo root.
 `simulation/tests/test_ci_contract.py` also checks the `car` area.
+
+### Pages that autonomy tests read
+
+The autonomy jobs take about 25 minutes, and a Markdown page changes nothing
+that they compile. So a page alone under `autonomy/` or `vehicle/` skips
+them. Two tests read pages:
+
+- `test_packets.py` in `lhr_phone_estop` compares the code with
+  `autonomy/docs/plans/phone-estop-protocol.md`. That page runs the autonomy
+  jobs.
+- `test_mission_docs.py` in `lhr_mission_manager` reads every page under
+  `autonomy/`. It needs no ROS, so the Docs job also runs it.
+
+If you write a third such test, do one of these two things for it. Otherwise
+a page can break the test, and only the next code change shows it.
+
+## The autonomy compiler cache
+
+Every autonomy job compiles through `ccache`. Without it, each of the four
+jobs compiled the same C++ for about 8 minutes, and the sanitizer jobs then
+compiled most of it again with their own flags.
+
+On GitHub's runner, a job restores the newest store that `main` saved and
+compiles only what differs. There are three stores, of 500 MB at most each:
+
+| Store | Saved by | Restored by |
+| ----- | -------- | ----------- |
+| `plain` | Autonomy clang-tidy | Autonomy clang-tidy, Autonomy (colcon) on GitHub's runner |
+| `asan` | Autonomy sanitizers (address,undefined) | the same job |
+| `tsan` | Autonomy sanitizers (thread) | the same job |
+
+Autonomy (colcon) saves none, because on hil it uses
+[hil's own store](hil/README.md#whats-on-hil).
+
+- **Who saves.** Runs on `main`, weekly and manual runs. A PR or a queue run
+  saves nothing, because no other PR can read its cache. So each push to a PR
+  that changes a header in `lhr_cpp` compiles its users again.
+- **The key** is the hash of the C++ sources, the CMake files and `ci.yml`,
+  which pins the image. A merge that changes none of them saves nothing.
+- **A wrong result.** `ccache` compares the compiler, the flags and every file
+  that a source includes. An old store costs time and does not give an old
+  object.
+
+`ccache --show-stats` prints the hits in each job's log. To start from
+nothing, delete the `autonomy-ccache-` entries in the repo's Actions caches.
 
 ## The Windows Bazel cache
 

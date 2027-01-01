@@ -120,7 +120,7 @@ class AreasTest(unittest.TestCase):
         for path in ("vectors/v1.json", "lhr_phone_estop/checker.py", "test/test_random_streams.py"):
             with self.subTest(path=path):
                 self.assertEqual(on([package + path]), {"autonomy", "ios"})
-        self.assertEqual(on([package + "README.md"]), {"autonomy", "docs"})
+        self.assertEqual(on([package + "README.md"]), {"docs"})
         self.assertEqual(on(["autonomy/ros2/src/lhr_phone_estop_old/x.py"]), {"autonomy"})
 
     def test_fault_list_also_runs_the_phone_app(self):
@@ -187,9 +187,21 @@ class AreasTest(unittest.TestCase):
     def test_docs_folder_below_root_still_runs_bazel(self):
         self.assertIn("bazel", on(["apps/BEVO/docs/notes.md"]))
 
-    def test_new_autonomy_page_skips_bazel(self):
-        paths = ["autonomy/testing/2026-12-02-x/README.md", "mkdocs.yml"]
-        self.assertEqual(on(paths), {"autonomy", "docs"})
+    def test_autonomy_page_runs_docs_only(self):
+        # The autonomy jobs take about 25 min and compile no page.
+        paths = ["autonomy/testing/2026-12-02-x/README.md", "autonomy/AGENTS.md", "mkdocs.yml"]
+        self.assertEqual(on(paths), {"docs"})
+        self.assertEqual(on([*paths, "autonomy/ros2/src/x.py"]), {"autonomy", "docs"})
+        self.assertEqual(on(["autonomy/ros2/src/x.md.py"]), {"autonomy"})
+
+    def test_vehicle_page_skips_autonomy(self):
+        # PR #803 ran the autonomy jobs four times for this page.
+        self.assertEqual(on(["vehicle/private/README.md"]), {"bazel", "sim", "car", "docs"})
+
+    def test_the_page_that_an_autonomy_test_reads_runs_autonomy(self):
+        # lhr_phone_estop's test_packets.py compares its tables with the code.
+        self.assertEqual(on(["autonomy/docs/plans/phone-estop-protocol.md"]), {"autonomy", "docs"})
+        self.assertEqual(on(["autonomy/docs/plans/cpp-port.md"]), {"docs"})
 
     def test_mkdocs_yml_below_root_still_runs_bazel(self):
         self.assertIn("bazel", on(["apps/site/mkdocs.yml"]))
@@ -395,6 +407,12 @@ class JobsTest(unittest.TestCase):
                 self.assertEqual(gate.search(split).group(1), gate.search(autonomy).group(1))
                 self.assertIn("needs.changes.outputs.autonomy != 'false'", gate.search(split).group(1))
 
+    def test_docs_job_tests_the_commands_in_the_autonomy_pages(self):
+        # An autonomy page alone skips the autonomy jobs, which also run it.
+        self.assertIn(
+            "run: python3 autonomy/ros2/src/lhr_mission_manager/test/test_mission_docs.py\n", self.jobs["docs"]
+        )
+
     def test_phone_app_job_runs_the_reference_tests(self):
         # Without ESTOP_PYTHON, swift test skips the comparison with the
         # reference checker and still passes.
@@ -484,6 +502,53 @@ class JobsTest(unittest.TestCase):
         step = re.search(r"- name: Integration tests\n(.*?)(?=\n\n|\Z)", block, re.DOTALL).group(1)
         self.assertIn("//apps/telemetry:integration_tests", step)
         self.assertNotIn("if:", step)
+
+    def autonomy_caches(self, action):
+        """Each autonomy job's `actions/cache/<action>` steps, as text."""
+        return {
+            name: re.findall(
+                rf"^      - name: [^\n]+\n(?:(?!      - ).*\n)*?        uses: actions/cache/{action}@(?:(?!      - ).*\n)*",
+                self.jobs[name],
+                re.MULTILINE,
+            )
+            for name in ("autonomy", "autonomy-sanitizers", "autonomy-clang-tidy")
+        }
+
+    def test_every_autonomy_job_compiles_through_a_restored_ccache(self):
+        # A job that misses one of these parts compiles everything again, and
+        # stays green.
+        for name, found in self.autonomy_caches("restore").items():
+            with self.subTest(name):
+                (restore,) = found
+                block = self.jobs[name]
+                store = re.search(r"^      CCACHE_DIR: (\S+)$", block, re.MULTILINE).group(1)
+                self.assertIn(f"          path: {store}\n", restore)
+                for language in ("C", "CXX"):
+                    self.assertIn(f"      CMAKE_{language}_COMPILER_LAUNCHER: ccache\n", block)
+                self.assertLess(block.index(restore), block.index("colcon build"))
+                # The key ends in the hash, and the fallback is all before it.
+                prefix, _ = re.search(r"key: (.+-)(\$\{\{ hashFiles\(.+\) \}\})\n", restore).groups()
+                self.assertIn(f"restore-keys: |\n            {prefix}\n", restore)
+                # GitHub refuses a key with a comma, as in the mode's name.
+                self.assertNotIn("matrix.mode }}", prefix)
+
+    def test_each_ccache_has_one_writer_that_never_runs_on_hil(self):
+        # A store that no job saves stays empty. hil keeps its own store and
+        # uploads none, so the autonomy job cannot be the writer.
+        saves = self.autonomy_caches("save")
+        self.assertEqual({name: len(found) for name, found in saves.items()}, {"autonomy": 0, "autonomy-sanitizers": 1, "autonomy-clang-tidy": 1})
+        restores = {name: re.search(r"key: (.+)", found[0]).group(1) for name, found in self.autonomy_caches("restore").items()}
+        self.assertEqual(restores["autonomy"], restores["autonomy-clang-tidy"])
+        self.assertNotEqual(restores["autonomy"], restores["autonomy-sanitizers"])
+
+    def test_only_runs_outside_prs_save_the_ccache(self):
+        # No other PR can read a PR's or a queue run's cache, and each one
+        # would push main's out of the repo's 10 GB.
+        for name, found in self.autonomy_caches("save").items():
+            for save in found:
+                with self.subTest(name):
+                    self.assertIn("steps.ccache.outputs.cache-hit != 'true'", save)
+                    self.assertIn("github.event_name != 'pull_request' && github.event_name != 'merge_group'", save)
 
     def test_clang_tidy_runs_in_its_own_job(self):
         # ament_clang_tidy labels its test clang_tidy (lhr_cpp's lint_labels

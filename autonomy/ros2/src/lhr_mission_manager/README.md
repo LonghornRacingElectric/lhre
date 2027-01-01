@@ -806,8 +806,9 @@ colcon test-result --verbose
   and plot number once.
 - `test_mission_command.py` runs `mission_command` while three other nodes listen. The mission
   manager starts only after they have the emergency. It also checks a go outside `READY` and in
-  the READY hold, a missing manager, a reset that `safety_node` missed, and that no page documents
-  `ros2 topic pub` for these topics.
+  the READY hold, a missing manager and a reset that `safety_node` missed.
+- `test_mission_docs.py` checks that no page under `autonomy/` documents `ros2 topic pub` for these
+  topics, and that the pages use only commands that the tool has. CI's `Docs` job also runs it.
 - `test_executable.py` runs the installed `mission_manager_cpp` with a refused
   rate. It fails if the executable does not find the node in its library,
   which the build does not check.
