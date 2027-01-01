@@ -9,6 +9,7 @@ import { jobPage } from './job.js';
 import { jobsPage } from './jobs.js';
 import { machinePage } from './machine.js';
 import { nowPage } from './now.js';
+import { usePage } from './use.js';
 
 const data = name => JSON.parse(readFileSync(new URL(`../../testdata/${name}.json`, import.meta.url)));
 const NOW = data('now').at;
@@ -17,7 +18,7 @@ const NOW = data('now').at;
 function draw(page, now = NOW, width = WIDTH) {
   const nodes = [], ctx = {
     now, scale: 1, small: false, measure: t => t.length * 7, open: new Set(['values', 'runs', ...OPEN]), names: ['Ada Park'], claims: new Map(), change() {}, toggle() {}, go() {}, copy() {}, more() {},
-    pointer: opt => { for (const p of (opt.points || []).slice(0, 3)) visit(h('div', null, opt.only?.(p), opt.more?.(p))); return {}; },
+    pointer: opt => { for (const p of (opt.points || []).slice(0, 3)) visit(h('div', null, opt.title?.(p), opt.only?.(p), opt.more?.(p))); return {}; },
   };
   function visit(n) {
     nodes.push(n);
@@ -42,7 +43,13 @@ const few = () => {
   return a;
 };
 const oneJob = name => { const a = data(name); a.units.items = a.units.items.slice(-6); a.load = { ...shortLoad(), from: a.started_at, by_job: {} }; a.actions = [{ at: a.started_at + 60, what: 'pause', person: 'Ben Ortiz', reason: 'demo' }]; a.other_load ||= { mean: 2, max: 3, jobs: ['hil-9'] }; a.after = ['hil-1']; a.notes = ['past_end']; return a; };
-const oneMachine = () => { const a = data('machine'); a.jobs = a.jobs.slice(0, 2); a.more = 340; a.spark = null; a.marks = [{ ...a.mark, state: 'closed', person: 'Ben Ortiz', reason: 'new disk', from_at: a.sample.at - 900 }, { ...a.mark, state: 'reserved', person: 'Dee Ito', from_at: a.sample.at - 9000 }]; return a; };
+const oneMachine = () => { const a = data('machine'); a.jobs = a.jobs.slice(0, 2); a.more = 340; a.week = { online: 1, in_use: 0.5, load: 0.2, tracked_since: NOW - 9e5 }; a.spark = null; a.marks = [{ ...a.mark, state: 'closed', person: 'Ben Ortiz', reason: 'new disk', from_at: a.sample.at - 900 }, { ...a.mark, state: 'reserved', person: 'Dee Ito', from_at: a.sample.at - 9000 }]; return a; };
+
+const shares = { online: 0.9, in_use: 0.5, load: 0.2, by_owner: { filed: 0.1, ci: 0, unfiled: 0.05, system: 0.05 } };
+const fewUses = () => {
+  const from = NOW - 2 * 86400, u = { ...shares, up_since: from, tracked_since: from, days: [1, 2].map(n => ({ at: NOW - n * 86400, ...shares })), hours: [1, 2].map(n => ({ at: NOW - n * 3600, ...shares })) };
+  return structuredClone({ from, to: NOW, team: u, machines: [{ name: 'hil', ...u }, { name: 'red-mesa', ...u, in_use: null, load: null, by_owner: null }] });
+};
 
 /** Without its number, a job is not found. */
 const drawJob = a => { const job = shape.job(a); return job && draw(ctx => jobPage({ job, now: shape.now(few()) }, ctx)); };
@@ -51,6 +58,7 @@ const ANSWERS = {
   now: [few, a => draw(ctx => nowPage({ now: shape.now(a), search: '' }, ctx)), ['jet-sone', 'beam-machine', 'hil-431', 'GitHub CI']],
   how: [() => ({ ...few(), jobs: [], attention: [], ci: null, machines: few().machines.slice(2) }), a => draw(ctx => howPage({ now: shape.now(a) }, ctx)), ['Move the mouse']],
   list: [() => ({ jobs: few().jobs, before: '5~hil-1' }), a => draw(ctx => jobsPage({ list: shape.jobs(a), now: shape.now(few()), me: shape.me(data('me')), search: '' }, ctx)), ['hil-431', 'hil-422']],
+  use: [fewUses, a => { const use = shape.use(a); return use && draw(ctx => usePage({ use, now: shape.now(few()), search: '' }, ctx)); }, ['Use of our machines', 'hil', 'red-mesa']],
   me: [() => data('me'), a => draw(ctx => jobsPage({ list: shape.jobs({ jobs: few().jobs }), now: shape.now(few()), me: shape.me(a), search: '' }, ctx)), ['hil-430', 'hil-431']],
   machine: [oneMachine, a => { const m = shape.machine(a); return draw(ctx => machinePage({ machine: m, load: shape.load(shortLoad()), jobs: m.jobs, search: '' }, ctx)); }, ['Work now', 'Jobs here', 'All jobs on']],
   load: [shortLoad, a => { const m = shape.machine(oneMachine()); return draw(ctx => machinePage({ machine: m, load: shape.load(a), jobs: m.jobs, search: '' }, ctx)); }, ['Work now', 'gz sim -s orion planner_kill_corner', '511 GB of 1.8 TB']],

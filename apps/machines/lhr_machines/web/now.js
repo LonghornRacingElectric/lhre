@@ -1,38 +1,41 @@
 // The first page: what needs a look, what each machine does, and what runs or waits.
 
 import { h } from './dom.js';
-import {
-  PAST, active, between, bytes, bytesOf, date, degrees, duration, freeForPeople, freeText, fullestDisk, hottest, markText, measuredText, ownerAt, percent, plural, readPast,
-  sortJobs, sparkPoints, threadCells, threads, when,
-} from './logic.js';
-import { claimBlock } from './claim.js';
-import { axisLabels, icon, jobPath, jobTable, legend, look, machineChart, machinePath, markTag, moreJobs } from './parts.js';
+import { PAST, active, bytes, bytesOf, date, degrees, fullestDisk, hottest, ownerAt, percent, plural, readPast, sortJobs, sparkPoints, threadCells, threads, when } from './logic.js';
+import { runBar } from './bars.js';
+import { statusLine } from './claim.js';
+import { axisLabels, icon, jobPath, jobTable, legend, machineChart, machinePath, moreJobs, pill } from './parts.js';
 
 const ATTENTION = 6;
 
-function attention(items, ctx) {
+/** A job has the same parts as its bar: [icon] [person] [title], then what is wrong with it. */
+function attention(items, jobs, ctx) {
   if (!items.length) return h('p', { class: 'calm-line' }, icon('finished'), 'Nothing needs a look.');
-  const row = a => h('li', { key: `${a.job || a.machine} ${a.text}` },
-    icon(a.level === 'bad' ? 'failed' : 'look'),
-    a.job || a.machine ? h('a', { class: 'n', href: a.job ? jobPath(a.job) : machinePath(a.machine) }, a.job || a.machine) : h('span', { class: 'n' }, 'unknown'),
-    h('span', { class: 'what' }, a.text, a.detail && h('span', { class: 'soft' }, `, ${a.detail}`)),
-    h('time', { class: 'n soft' }, when(a.at, ctx.now)));
+  const row = a => {
+    const job = a.job && jobs.find(j => j.id === a.job);
+    return h('li', { key: `${a.job || a.machine} ${a.text}` },
+      icon(a.level === 'bad' ? 'failed' : 'look'),
+      h('span', { class: 'of' }, job ? [pill(job.person), h('a', { href: jobPath(a.job), title: `${a.job}, ${job.title}` }, job.title)]
+        : a.job || a.machine ? h('a', { class: a.job ? 'n' : null, href: a.job ? jobPath(a.job) : machinePath(a.machine) }, a.job || a.machine) : 'unknown'),
+      h('span', { class: 'what' }, a.text, a.detail && h('span', { class: 'soft' }, `, ${a.detail}`)),
+      h('time', { class: 'n soft' }, when(a.at, ctx.now)));
+  };
   const rest = items.slice(ATTENTION);
   return h('section', { class: 'attention', 'aria-label': 'Needs a look' },
     h('ul', null, items.slice(0, ATTENTION).map(row)),
     rest.length > 0 && h('details', null, h('summary', null, `${rest.length} more`), h('ul', null, rest.map(row))));
 }
 
-const cells = (m, dim) => {
-  const columns = m.threads <= 24 ? m.threads : m.threads <= 64 ? m.threads / 2 : m.threads / 4;
-  return h('div', { class: `cells ${dim ? 'dim' : ''}`, 'aria-hidden': 'true', style: { 'grid-template-columns': `repeat(${Math.ceil(columns)}, 1fr)`, 'max-width': `${Math.ceil(columns) * 0.5625}rem` } },
-    threadCells(m.threads, m.sample.cpu.by_owner).map(owner => h('i', { class: ownerAt(owner, m.yields) })));
-};
+/** One cell for each thread, in two rows. So the cells of each machine are equally high. */
+const cells = m => h('div', { class: `cells${m.threads > 64 ? ' tight' : ''}`, 'aria-hidden': 'true', style: { 'grid-template-columns': `repeat(${Math.ceil(m.threads / 2)}, 1fr)`, 'max-width': `${Math.ceil(m.threads / 2) * 0.5625}rem` } },
+  threadCells(m.threads, m.sample.cpu.by_owner).map(owner => h('i', { class: ownerAt(owner, m.yields) })));
 
 const base = mount => mount.split('/').filter(Boolean).at(-1);
-function numbers(m, now) {
-  const s = m.sample, silent = m.collector === 'silent', disk = fullestDisk(s.disks);
-  const pairs = [
+/** What the machine measures now, and nothing else. */
+function numbers(m) {
+  const s = m.sample;
+  if (!s || !m.threads) return h('p', { class: 'soft' }, 'Not measured');
+  const disk = fullestDisk(s.disks), pairs = [
     ['CPU', `${threads(s.cpu.busy)} of ${m.threads}`],
     ['Memory', bytesOf(s.memory.used, s.memory.total)],
     ['GPU', s.gpu.length ? percent(s.gpu[0].util) : 'none'],
@@ -40,50 +43,35 @@ function numbers(m, now) {
     ['Hottest', degrees(hottest(s))],
     s.power && ['Clocks', [s.power.clocks, s.power.mode].filter(Boolean).join(', ') || 'unknown'],
   ].filter(Boolean);
-  return [cells(m, silent), h('dl', { class: `kv ${silent ? 'dim' : ''}` },
-    h('div', { class: 'wide' }, h('dt', null, 'Free'), h('dd', null, m.yields ? freeForPeople(m, now) : freeText(m.free, now))),
-    pairs.map(([k, v]) => h('div', null, h('dt', null, k), h('dd', { class: 'n', title: v }, v))))];
+  return h('div', { class: m.collector === 'silent' || m.online === false ? 'dim' : null }, cells(m), h('dl', { class: 'kv' }, pairs.map(([k, v]) => h('div', null, h('dt', null, k), h('dd', { class: 'n', title: v }, v)))));
 }
 
-function name(m, now) {
-  const mark = markText(m.mark, now, m.yields), busy = measuredText(m, now), closed = m.mark.state !== 'open';
-  return h('div', { class: 'who' },
-    h('div', null, h('h2', null, h('a', { class: 'plain', href: machinePath(m.name) }, m.name)), h('small', null, m.role)),
-    h('div', { class: 'use' }, markTag(m.mark, mark.word),
-      closed && m.mark.person && h('small', null, [m.mark.person, mark.end].filter(Boolean).join(', ')),
-      h('small', null, busy.look ? look(busy.text) : busy.text)));
-}
+/** Each row has the same build: who may use it, what happens on it, and its numbers. Its height depends only on its bars. */
+const lane = (name, { who, plot, facts }) => h('section', { class: 'lane', key: name, 'aria-label': name }, h('div', { class: 'who' }, who), h('div', { class: 'plot', ...plot }), h('div', { class: 'facts' }, facts));
+const LOAD = 66;
 
-function lane(m, jobs, view, ctx) {
-  const mine = jobs.filter(j => j.machine === m.name), points = sparkPoints(m.spark, ctx.now);
+function machineLane(m, jobs, view, ctx) {
+  const measured = m.threads && m.spark, points = measured ? sparkPoints(m.spark, ctx.now) : null;
   const opt = {
-    ...view, now: ctx.now, threads: m.threads, points, jobs: mine, mark: m.mark, yields: m.yields,
-    free: m.free, axis: ctx.small, loadHeight: 52, maxRows: 8, label: `Jobs and CPU load of ${m.name}`, more: `/jobs?state=active&machine=${encodeURIComponent(m.name)}`,
+    ...view, now: ctx.now, threads: m.threads, points, jobs: jobs.filter(j => j.machine === m.name), mark: m.mark, yields: m.yields, free: m.free,
+    axis: ctx.small, loadHeight: LOAD, maxRows: 8, label: `Jobs and CPU load of ${m.name}`, more: `/jobs?state=active&machine=${encodeURIComponent(m.name)}`,
   };
-  return h('section', { class: 'lane', key: m.name, 'aria-label': m.name },
-    name(m, ctx.now),
-    h('div', { class: 'plot', draw: w => machineChart(opt, w, ctx), ...ctx.pointer({ points, from: view.from, to: view.to, drag: false, yields: m.yields }) }),
-    h('div', { class: 'facts' }, numbers(m, ctx.now)),
-    m.yields && claimBlock(m, jobs, ctx));
+  return lane(m.name, {
+    who: [h('div', null, h('h2', null, h('a', { class: 'plain', href: machinePath(m.name) }, m.name)), h('small', null, m.role)), statusLine(m, jobs, ctx)],
+    plot: { draw: w => machineChart(opt, w, ctx), ...ctx.pointer(points ? { points, from: view.from, to: view.to, drag: false, yields: m.yields } : { tips: true }) },
+    facts: numbers(m),
+  });
 }
 
-function slimLane(m, jobs, ctx) {
-  const mark = markText(m.mark, ctx.now, m.yields), busy = measuredText(m, ctx.now), held = m.mark.state !== 'open';
-  return h('section', { class: 'lane slim', key: m.name, 'aria-label': m.name },
-    h('div', { class: 'who' }, h('div', null, h('h2', null, h('a', { class: 'plain', href: machinePath(m.name) }, m.name)), h('small', null, m.role))),
-    m.yields ? claimBlock(m, jobs, ctx)
-      : h('div', null, markTag(m.mark, mark.word), held && h('span', { class: 'held' }, m.mark.reason), held && h('small', null, [m.mark.person, mark.since, mark.end].filter(Boolean).join(', '))),
-    h('div', { class: 'facts soft' }, busy.look ? look(busy.text) : busy.text));
-}
-
-function ciLane(ci, ctx) {
+function ciLane(ci, view, ctx) {
   const last = ci?.last, passed = last?.conclusion === 'success';
-  return h('section', { class: 'lane slim', key: 'GitHub CI', 'aria-label': 'GitHub CI' },
-    h('div', { class: 'who' }, h('div', null, h('h2', null, 'GitHub CI'), h('small', null, 'Hosted runners'))),
-    ci ? h('div', null, `${ci.running.length} running, ${ci.waiting ?? 'unknown'} waiting`,
-      ci.running.map(r => h('small', null, h('a', { href: r.url }, r.title), ` ${[r.ref, r.actor, duration(between(r.started_at, ctx.now))].filter(Boolean).join(', ')}`)))
-      : h('div', { class: 'soft' }, 'unknown'),
-    h('div', { class: 'facts soft' }, last && h('span', { class: 'st' }, icon(passed ? 'finished' : 'failed'), `Last run ${passed ? 'passed' : last.conclusion}, ${when(last.at, ctx.now)}`)));
+  const opt = { ...view, now: ctx.now, points: null, bars: (ci?.running || []).map(r => runBar(r, ctx.now)), axis: ctx.small, maxRows: 8, label: 'Runs on GitHub', more: 'https://github.com/LonghornRacingElectric/lhre/actions' };
+  return lane('GitHub CI', {
+    who: [h('div', null, h('h2', null, 'GitHub CI'), h('small', null, 'Hosted runners')),
+      h('div', { class: 'status' }, icon(ci ? (ci.running.length ? 'running' : 'open') : 'unknown'), h('span', null, ci ? (ci.running.length ? `${ci.running.length} running, ${ci.waiting ?? 'unknown'} waiting` : 'Nothing runs') : 'unknown'))],
+    plot: { draw: w => machineChart(opt, w, ctx), ...ctx.pointer({ tips: true }) },
+    facts: last && h('p', { class: 'soft' }, h('span', { class: 'st' }, icon(passed ? 'finished' : 'failed'), `Last run ${passed ? 'passed' : last.conclusion}, ${when(last.at, ctx.now)}`)),
+  });
 }
 
 function offline(machines, ctx) {
@@ -98,24 +86,21 @@ function offline(machines, ctx) {
 export function nowPage({ now: data, search }, ctx) {
   const view = readPast(search, ctx.now), gone = m => m.online === false && m.collector === 'none';
   // The computer that everybody can claim comes first, because most members of the team look for it only.
-  const machines = data.machines.toSorted((a, b) => Boolean(b.yields) - Boolean(a.yields));
-  const measured = machines.filter(m => m.threads && m.sample && m.spark), away = machines.filter(gone);
-  const other = machines.filter(m => !measured.includes(m) && !gone(m)), list = sortJobs(data.jobs.filter(active), null, ctx.now), more = data.machines.map(moreJobs).filter(Boolean);
+  const rank = m => m.yields ? 0 : m.threads && m.spark ? 1 : 2, machines = data.machines.filter(m => !gone(m)).toSorted((a, b) => rank(a) - rank(b)), away = data.machines.filter(gone);
+  const list = sortJobs(data.jobs.filter(active), null, ctx.now), more = data.machines.map(moreJobs).filter(Boolean);
   return [
     h('div', { class: 'top' }, h('h1', null, 'What is running'), ctx.age,
       h('nav', { class: 'seg', 'aria-label': 'Time before now' }, Object.entries(PAST).map(([key, [text]]) =>
         h('a', { href: key === '6h' ? '/' : `/?past=${key}`, 'aria-current': key === view.name ? 'true' : null }, text)))),
-    attention(data.attention, ctx),
+    attention(data.attention, data.jobs, ctx),
     h('div', { class: 'board' },
-      other.filter(m => m.yields).map(m => slimLane(m, data.jobs, ctx)),
-      measured.length > 0 && !ctx.small && h('div', { class: 'axis', key: 'axis', 'aria-hidden': 'true' }, h('div'), h('div', { class: 'plot', draw: w =>
+      machines.length > 0 && !ctx.small && h('div', { class: 'axis', key: 'axis', 'aria-hidden': 'true' }, h('div'), h('div', { class: 'plot', draw: w =>
         h('svg', { width: w, height: 24 * ctx.scale }, axisLabels({ ...view, now: ctx.now }, w, ctx)) }), h('div')),
-      measured.map(m => lane(m, data.jobs, view, ctx)),
-      other.filter(m => !m.yields).map(m => slimLane(m, data.jobs, ctx)),
-      ciLane(data.ci, ctx),
+      machines.map(m => machineLane(m, data.jobs, view, ctx)),
+      ciLane(data.ci, view, ctx),
       away.length > 0 && offline(away, ctx)),
     !data.machines.length && h('p', { class: 'empty' }, 'No machine has sent data yet.'),
-    measured.length > 0 && h('div', { class: 'key-row' }, h('ul', { class: 'key' }, h('li', null, h('i', { class: 'sw cell' }), 'One small cell is one CPU thread')), legend('filed', 'ci', 'unfiled', measured.some(m => m.yields) && 'people', 'system', 'done', 'next')),
+    machines.some(m => m.spark) && h('div', { class: 'key-row' }, h('ul', { class: 'key' }, h('li', null, h('i', { class: 'sw cell' }), 'One small cell is one CPU thread')), legend('filed', 'ci', 'unfiled', machines.some(m => m.yields) && 'people', 'system')),
     h('section', null, h('h2', { class: 'gap-top' }, 'Running and waiting'),
       list.length ? jobTable(list, ctx, { label: 'Running and waiting jobs' }) : !more.length && h('p', { class: 'empty' }, 'No job runs or waits.'), more),
   ];

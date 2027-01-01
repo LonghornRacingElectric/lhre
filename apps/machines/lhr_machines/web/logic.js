@@ -1,7 +1,7 @@
 // The rules of the site without the document: times, words, the time axis, the places of bars.
 
 const TZ = 'America/Chicago';
-const HOUR = 3600, DAY = 86400;
+export const HOUR = 3600, DAY = 86400;
 export const ACTIVE = ['queued', 'starting', 'running', 'paused'];
 export const active = job => ACTIVE.includes(job.state);
 
@@ -32,11 +32,12 @@ function offset(t) {
 }
 
 /** The time at which the Austin clock shows `local`, which counts seconds as if it were UTC. */
-function fromLocal(local) {
+export function fromLocal(local) {
   return local - offset(local - offset(local));
 }
 
-const midnight = t => {
+/** The start of the Austin day of a time, counted as if it were UTC. */
+export const midnight = t => {
   const a = austin(t);
   return Date.UTC(a.year, a.month, a.day) / 1000;
 };
@@ -64,6 +65,8 @@ export function date(t, now) {
   const a = austin(t);
   return `${MONTHS[a.month]} ${a.day}${Math.abs(t - now) < 183 * DAY ? '' : `, ${a.year}`}`;
 }
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export const weekday = t => WEEKDAYS[new Date(midnight(t) * 1000).getUTCDay()];
 const sameDay = (a, b) => midnight(a) === midnight(b);
 
 /** A moment: the clock on the same day, the date and the clock for a week, then the date. */
@@ -180,22 +183,8 @@ export const filer = job => [job.tool, job.agent && `${job.agent} agent`, job.re
 
 /* ---- what a machine says about itself ---- */
 
-/** When a person can have a computer that gives way to people. Team jobs on it do not count. */
-export function freeForPeople(m, now) {
-  if (m.mark.state === 'reserved') return `when ${m.mark.person || 'somebody'} is off`;
-  if (m.mark.state !== 'open') return freeText(m.free, now);
-  return peopleUse(m) ? 'unknown, programs of people run on it' : 'now, team jobs give way to you';
-}
-
-/** When the next job can start. */
-export function freeText({ low, high, text }, now) {
-  if (low == null) return text || 'unknown';
-  if (low <= now) return text && text !== 'now' ? `now, ${text}` : 'now';
-  return [range(low, high ?? low, now), text].filter(Boolean).join(', ');
-}
-
 const MARKS = { unknown: 'Unknown', open: 'Open', reserved: 'Reserved', exclusive: 'Exclusive', paused: 'Queue paused', closed: 'Closed' };
-const PLACES = { slack: 'claimed in #beam-machine', computer: 'claimed at the computer', site: 'claimed on this site' };
+export const PLACES = { slack: 'claimed in #beam-machine', computer: 'claimed at the computer', site: 'claimed on this site' };
 /**
  * What a person declared about a machine. A machine that `yields` has people who sit at it: they
  * claim it, and nobody asks them for an end.
@@ -249,12 +238,40 @@ export const namesOf = me => me?.names?.length ? me.names : [me?.person || me?.e
 /** The newer of two marks: what the server says, and what the reader did a moment ago. */
 export const newerMark = (server, own) => own && own.from_at > (server.from_at ?? 0) ? own : server;
 
-/** What the machine does now, as measured, or why nobody knows. */
-export function measuredText(m, now) {
-  if (m.online === false) return { text: `Offline since ${when(m.last_seen_at, now)}`, look: false };
-  if (m.collector === 'silent') return { text: `No data since ${when(m.sample?.at ?? m.last_seen_at, now)}`, look: true };
-  if (m.collector === 'none') return { text: m.online ? 'Online, not measured' : 'Unknown if it is online', look: false };
-  return { text: { idle: 'Idle', busy: 'Busy', full: 'Full' }[m.measured] || 'Load unknown', look: false };
+/** A moment near the present, in few words: `2:10 AM`, `Mon 9 AM`, `Dec 4`. */
+export function nearby(t, now) {
+  const days = Math.abs(midnight(t) - midnight(now)) / DAY;
+  return days < 1 ? shortClock(t) : days < 7 ? `${weekday(t)} ${shortClock(t)}` : date(t, now);
+}
+/** A time that we expect, without more digits than we know. */
+const roughly = (t, now) => { const step = t - now > HOUR ? 900 : 300; return nearby(Math.round(t / step) * step, now); };
+
+/**
+ * Null if a job of a normal size, a quarter of the machine, could start now. Else how many jobs wait in front of
+ * it, and when it could start, as far as the jobs say. Unfiled work never makes a job wait.
+ */
+export function nextFree(m, jobs, now) {
+  const filed = jobs.filter(j => j.machine === m.name && active(j) && !j.needs.spare), running = filed.filter(j => j.state !== 'queued'), waiting = filed.length - running.length + (m.more ?? 0);
+  const ends = j => j.end.high == null || j.end.high < now ? Infinity : ((j.end.kind === 'estimate' && j.end.low || j.end.high) + j.end.high) / 2, at = t => Number.isFinite(t) ? t : null;
+  if (waiting) return { waiting, at: m.more ? null : at(Math.max(...filed.map(ends))) };
+  let busy = running.reduce((sum, j) => sum + (j.needs.threads ?? 0), 0);
+  const room = m.threads * 0.75;
+  if (!m.threads || busy <= room) return null;
+  for (const j of running.toSorted((a, b) => ends(a) - ends(b))) {
+    busy -= j.needs.threads ?? 0;
+    if (busy <= room) return { waiting, at: at(ends(j)) };
+  }
+}
+
+/** If one may use a machine, and until when: an icon, words and a time. Who has it, and why, stands on its bar. */
+export function statusOf(m, jobs, now) {
+  const { mark } = m, since = t => t == null ? '' : ` since ${nearby(t, now)}`;
+  if (m.online === false) return { icon: 'off', words: `Offline${since(m.last_seen_at)}` };
+  const until = mark.until_at != null ? `until ${mark.until_kind === 'approximate' ? 'about ' : ''}${nearby(mark.until_at, now)}` : mark.until_kind === 'indefinite' || (m.yields && mark.state === 'reserved') ? 'no end' : 'end unknown';
+  if (mark.state !== 'open') return { icon: mark.state, words: m.yields && mark.state === 'reserved' ? 'Claimed' : MARKS[mark.state], until: mark.state === 'unknown' ? null : /^(no|end)/.test(until) ? `, ${until}` : until };
+  if (m.collector === 'silent') return { icon: 'look', words: `No data${since(m.sample?.at ?? m.last_seen_at)}` };
+  const next = nextFree(m, jobs, now);
+  return { icon: 'open', words: 'Open', until: next && `, ${next.at != null ? `next free about ${roughly(next.at, now)}` : next.waiting ? `${plural(next.waiting, 'job')} wait${next.waiting === 1 ? 's' : ''}` : 'next free unknown'}` };
 }
 
 /** One entry for each CPU thread: the owner of a busy one, '' for a free one. */
@@ -349,53 +366,7 @@ export function line(points, valueOf, x, y) {
   return d;
 }
 
-/* ---- job bars ---- */
-
-/** When a waiting job can start: after the jobs that it waits for, else when the machine is free. */
-export function startOf(job, jobs, free) {
-  const before = jobs.filter(j => job.after.includes(j.id) && active(j));
-  if (!before.length) return free?.low ?? null;
-  return before.some(j => j.end.low == null) ? null : Math.max(...before.map(j => j.end.low));
-}
-
-/**
- * The parts of a job's bar in time. The look of a part is `done`, `run`, `late` (after its end),
- * `hold` (paused), `next` (to the early end), `next-late` (to the late end), `wait` or `wait-late`.
- */
-export function segments(job, now, startAt = null) {
-  const parts = [], { kind, low, high } = job.end;
-  const add = (from, to, look) => { if (to > from) parts.push({ from, to, look }); };
-  if (job.state === 'queued') {
-    if (startAt == null || low == null) return { parts, stub: Math.max(startAt ?? now, now) };
-    add(Math.max(startAt, now), low, 'wait');
-    add(Math.max(startAt, now, low), high, 'wait-late');
-    return { parts };
-  }
-  if (job.started_at == null) return { parts };
-  // Without its end, nobody can draw how long an ended job ran.
-  if (!active(job) && job.ended_at == null) return { parts };
-  const ended = !active(job), last = ended ? job.ended_at : now, look = ended ? 'done' : job.unfiled ? 'late' : 'run';
-  const due = !ended && high != null && job.notes.includes('past_end') ? high : Infinity;
-  let from = job.started_at, held = false;
-  for (const { at, what } of [...job.actions.filter(a => a.at != null && (a.what === 'pause' || a.what === 'resume')), { at: last }]) {
-    if (held) add(from, at, 'hold');
-    else {
-      add(from, Math.min(at, due), look);
-      add(Math.max(from, due), at, 'late');
-    }
-    from = at;
-    held = what === 'pause';
-  }
-  // A job that took no time still is a job.
-  if (!parts.length) parts.push({ from: last, to: last, look });
-  if (ended) return { parts };
-  if (kind === 'indefinite') return { parts, open: true };
-  if (high == null) return { parts };
-  add(now, kind === 'estimate' ? low : high, 'next');
-  if (kind !== 'estimate') return { parts, cap: { at: high, kind } };
-  add(Math.max(low, now), high, 'next-late');
-  return { parts };
-}
+/* ---- bars ---- */
 
 /** As much of the text as fits, with a mark where it was cut. Empty if fewer than 3 letters fit. */
 export function fit(text, room, measure) {
@@ -408,63 +379,8 @@ export function fit(text, room, measure) {
   return low >= 3 ? `${text.slice(0, low).trimEnd()}…` : '';
 }
 
-const ORDER = { starting: 0, running: 0, paused: 0, queued: 1 };
-const order = job => ORDER[job.state] ?? 2;
-const FIRM = ['done', 'run', 'late', 'hold'];
-
-/**
- * The place of each job bar: row, pieces in pixels, and a label where there is room.
- * Running jobs get the first rows, so that the limit on rows hides them last.
- */
-export function layoutBars(jobs, { from, to, now, width, free, measure, scale = 1, maxRows = Infinity }) {
-  const x = t => px(Math.min(width, Math.max(0, (t - from) / (to - from) * width)));
-  const pad = 7 * scale, icon = 15 * scale, rows = [], bars = [];
-  let hidden = 0;
-  const sorted = jobs.toSorted((a, b) => order(a) - order(b) || (a.started_at ?? a.filed_at) - (b.started_at ?? b.filed_at));
-  for (const job of sorted) {
-    const seg = segments(job, now, startOf(job, jobs, free));
-    const pieces = seg.parts.filter(p => p.to >= from && p.from <= to)
-      .map(({ from: a, to: b, look }) => ({ x: x(a), w: Math.max(2, px(x(b) - x(a) - (look === 'done' ? 1 : 0))), look }));
-    if (seg.stub != null && seg.stub <= to) pieces.push({ x: x(seg.stub) + 3, w: 16 * scale, look: 'stub' });
-    if (seg.open && now < to) pieces.push({ x: x(now), w: px(width - x(now)), look: 'open' });
-    if (!pieces.length) continue;
-    const x0 = pieces[0].x, last = pieces.at(-1), x1 = last.x + last.w;
-    const firm = pieces.filter(p => FIRM.includes(p.look)).sort((a, b) => b.w - a.w)[0];
-    const icons = icon * ((job.needs.exclusive ? 1 : 0) + (['failed', 'lost', 'paused'].includes(job.state) ? 1 : 0));
-    // A label stands on the widest solid part, or behind the bar if it gets more room there.
-    const ended = !active(job), number = job.unfiled ? 'Unfiled' : job.id.startsWith(`${job.machine}-`) ? job.id.slice(job.machine.length + 1) : job.id;
-    const beyond = ended ? '' : job.end.kind === 'indefinite' ? ', no end' : job.end.high > to ? `, ${job.end.kind === 'approximate' ? 'until about' : 'until'} ${date(job.end.high, now)}` : '';
-    const full = `${number} ${job.title}${beyond}`;
-    const within = (firm ? firm.w : 0) - 2 * pad - icons, behind = width - x1 - pad - icons;
-    const inside = firm && (ended || measure(full) <= within || within >= behind);
-    const room = inside ? within : behind, long = fit(full, room, measure);
-    let label = null;
-    if (long.length > number.length + 3) label = { x: (inside ? firm.x : x1) + pad, text: long, on: inside ? firm.look : null };
-    else if (measure(number) <= room + (inside ? pad : 0)) label = { x: (inside ? firm.x + Math.min(pad, (firm.w - icons - measure(number)) / 2) : x1 + pad), text: number, on: inside ? firm.look : null };
-    else if (icons && room >= 0) label = { x: (inside ? firm.x : x1) + pad, text: '', on: inside ? firm.look : null };
-    // A waiting job at the right edge has room on its own bar only.
-    else if (!inside && x1 - x0 >= measure(number) + icons + 2 * pad) label = { x: x0 + pad, text: number, on: 'plate' };
-    const end = label && !label.on ? label.x + icons + measure(label.text) + 4 * scale : x1;
-    let row = rows.findIndex(r => r.every(([a, b]) => end <= a + 1 || x0 >= b - 1));
-    if (row < 0) {
-      if (rows.length >= maxRows) { hidden++; continue; }
-      row = rows.push([]) - 1;
-    }
-    rows[row].push([x0, end]);
-    const cap = seg.cap && seg.cap.at >= from && seg.cap.at <= to ? { x: x(seg.cap.at), kind: seg.cap.kind } : null;
-    bars.push({ job, row, pieces, label, cap, x0, x1 });
-  }
-  return { bars, rows: rows.length, hidden };
-}
-
 /** An owner of load, in the words of a machine. At a computer that people sit at, other programs are their own work. */
 export const ownerAt = (owner, yields) => yields && owner === 'unfiled' ? 'people' : owner;
-
-/** Work that nobody filed, as a bar between the jobs. A login that does nothing gets no bar. */
-export const unfiledBars = work => (work?.groups || []).filter(g => g.owner === 'unfiled' && g.cpu >= 0.5 && g.started_at != null).map(g => ({
-  id: g.key, machine: work.machine, title: g.title, unfiled: true, state: 'running', person: null, started_at: g.started_at, ended_at: null,
-  end: { kind: 'unknown', low: null, high: null, basis: null }, notes: [], actions: [], after: [], needs: {}, units: null,
-}));
 
 /* ---- the runs of one job ---- */
 
@@ -555,6 +471,8 @@ export function jobsQuery(f, now, limit, before = null) {
   return p.toString();
 }
 
+/** The place of a job between others: what runs, then what waits, then what ended. */
+export const placeInLine = job => ({ starting: 0, running: 0, paused: 0, queued: 1 })[job.state] ?? 2;
 const SORTS = {
   state: j => [...ACTIVE, 'failed', 'lost', 'stopped', 'finished'].indexOf(j.state),
   number: j => `${j.machine} ${j.id.split('-').at(-1).padStart(9)}`,
@@ -571,7 +489,7 @@ export function sortJobs(jobs, sort, now) {
   const newest = (a, b) => (b.started_at ?? b.filed_at) - (a.started_at ?? a.filed_at);
   const key = SORTS[pick(SORTS, sort?.replace('-', ''), '')], sign = sort?.startsWith('-') ? -1 : 1;
   const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-  return jobs.toSorted((a, b) => (key ? sign * compare(key(a, now), key(b, now)) : order(a) - order(b)) || newest(a, b));
+  return jobs.toSorted((a, b) => (key ? sign * compare(key(a, now), key(b, now)) : placeInLine(a) - placeInLine(b)) || newest(a, b));
 }
 
 /** The first page again, and the older jobs that were loaded before. */

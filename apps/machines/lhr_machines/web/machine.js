@@ -2,11 +2,12 @@
 
 import { h } from './dom.js';
 import {
-  RANGES, between, bytes, bytesOf, clock, cpuTime, degrees, duration, exact, hottest, loadPoints, markText, measuredText, ownerAt, pastMarks, percent, range as span, rangeQuery, readRange,
-  toField, unfiledBars, when,
+  RANGES, between, bytes, bytesOf, clock, cpuTime, degrees, duration, exact, hottest, loadPoints, markText, ownerAt, pastMarks, percent, range as span, rangeQuery, readRange, sentence,
+  toField, when,
 } from './logic.js';
-import { claimBlock } from './claim.js';
-import { OWNER_WORDS, icon, jobPath, legend, lineChart, look, machineChart, machinePath, markTag, moreJobs, path } from './parts.js';
+import { claimBlock, statusLine } from './claim.js';
+import { weekLine } from './use.js';
+import { OWNER_WORDS, icon, jobPath, legend, lineChart, look, machineChart, machinePath, moreJobs, path, pill } from './parts.js';
 
 const specs = m => [m.os, [m.cpu, m.threads && `${m.threads} threads`, m.memory && bytes(m.memory), m.gpu].filter(Boolean).join(', ')].filter(Boolean).join('. ');
 
@@ -47,7 +48,7 @@ function charts(m, load, jobs, range, ctx) {
   const series = SERIES.filter(([key, , max]) => max(m) && (!load || load[key].some(v => v != null)));
   const shared = { ...range, now: ctx.now, points };
   const opt = {
-    ...shared, threads: m.threads, jobs: m.yields ? jobs : [...jobs, ...unfiledBars(m.work)], mark: m.mark, yields: m.yields,
+    ...shared, threads: m.threads, jobs, work: m.yields ? null : m.work, mark: m.mark, unit: true, yields: m.yields,
     free: m.free, axis: true, loadHeight: ctx.small ? 120 : 190, maxRows: 24, label: `Jobs and CPU load of ${m.name}`,
     more: `/jobs?machine=${encodeURIComponent(m.name)}&from=${toField(range.from)}&to=${toField(range.to)}`,
   };
@@ -57,7 +58,7 @@ function charts(m, load, jobs, range, ctx) {
       series.map(([key, name, max, text, last]) => h('div', { class: 'mini', key },
         h('p', null, h('span', null, name, h('span', { class: 'n soft' }, ` ${last(m)}`)), h('span', { class: 'n soft' }, text(max(m)))),
         h('div', { class: 'plot', draw: w => lineChart({ ...shared, valueOf: p => p[key], max: max(m) }, w, ctx) })))),
-    legend('filed', 'ci', ownerAt('unfiled', m.yields), 'system', 'done', 'next'),
+    legend('filed', 'ci', ownerAt('unfiled', m.yields), 'system'),
     h('details', { class: 'values', key: 'values', ontoggle: e => ctx.toggle('values', e.target.open) }, h('summary', null, 'Values as a table'),
       ctx.open.has('values') && values(points.filter(p => p.from < ctx.now), series, ctx.now, m.yields)),
   ];
@@ -134,19 +135,19 @@ function history(m, ctx) {
   return [
     h('section', null, h('h2', null, 'Events'), m.events.length ? h('table', null, h('thead', { class: 'sr' }, h('tr', null, h('th', { scope: 'col' }, 'Time'), h('th', { scope: 'col' }, 'Event'))),
       h('tbody', null, m.events.map(e => h('tr', { key: `${e.at} ${e.text}` }, h('td', { class: 'n time' }, when(e.at, ctx.now)), h('td', { class: 'w' }, e.text))))) : h('p', { class: 'empty' }, 'No events.')),
-    marks.length > 0 && h('section', null, h('h2', null, m.yields ? 'Who had it' : 'Reservations and closures'), h('table', null, h('thead', { class: 'sr' }, h('tr', null, (m.yields ? ['From', 'Person', 'How, and until when'] : ['From', 'Mark', 'Person and reason']).map(t => h('th', { scope: 'col' }, t)))),
-      h('tbody', null, marks.map(past => past.mark).map((k, i) => h('tr', { key: `${k.from_at} ${k.state}` }, h('td', { class: 'n time' }, when(k.from_at, ctx.now)),
-        h('td', null, say(k).word === 'Claimed' ? k.person : markTag(k, say(k).word)), h('td', { class: 'w' }, say(k).word === 'Claimed' ? say(k).why : [k.person, k.reason].filter(Boolean).join(': '), h('small', null, until(marks[i])))))))),
+    marks.length > 0 && h('section', null, h('h2', null, m.yields ? 'Who had it' : 'Reservations and closures'), h('table', null, h('thead', { class: 'sr' }, h('tr', null, ['From', 'Who', 'What for, and until when'].map(t => h('th', { scope: 'col' }, t)))),
+      h('tbody', null, marks.map(past => h('tr', { key: `${past.mark.from_at} ${past.mark.state}` }, h('td', { class: 'n time' }, when(past.mark.from_at, ctx.now)),
+        h('td', null, h('span', { class: 'st' }, icon(past.mark.state), h('span', { class: 'sr' }, say(past.mark).word), pill(past.mark.person))),
+        h('td', { class: 'w' }, sentence(say(past.mark).why || say(past.mark).word), h('small', null, until(past)))))))),
   ];
 }
 
 export function machinePage({ machine: m, load, jobs, search }, ctx) {
-  const range = readRange(search, ctx.now), mark = markText(m.mark, ctx.now, m.yields), busy = measuredText(m, ctx.now), held = m.mark.state !== 'open';
+  const range = readRange(search, ctx.now), mark = markText(m.mark, ctx.now, m.yields), held = !['open', 'unknown'].includes(m.mark.state);
   return [
-    h('div', { class: 'top' }, h('h1', null, m.name), h('span', null, (!held || m.yields) && `${mark.word}, `, busy.look ? look(busy.text) : held && !m.yields ? busy.text : busy.text.toLowerCase()),
-      h('span', { class: 'soft' }, [m.role, specs(m)].filter(Boolean).join('. ')), ctx.age),
-    m.yields ? claimBlock(m, m.jobs, ctx) : held && h('p', { class: `banner ${m.mark.state}` }, markTag(m.mark, mark.word), h('span', null, [m.mark.person, m.mark.reason].filter(Boolean).join(': ')),
-      m.mark.job && h('a', { class: 'n', href: jobPath(m.mark.job) }, m.mark.job), h('span', { class: 'soft' }, [mark.since, mark.end].filter(Boolean).join(', '))),
+    h('div', { class: 'top' }, h('h1', null, m.name), statusLine(m, m.jobs, ctx, false), h('span', { class: 'soft' }, [m.role, specs(m)].filter(Boolean).join('. ')), ctx.age),
+    weekLine(m, ctx.now),
+    m.yields ? claimBlock(m, m.jobs, ctx) : held && h('p', { class: 'why' }, m.mark.reason && h('span', null, sentence(m.mark.reason)), m.mark.job && h('a', { class: 'n', href: jobPath(m.mark.job) }, m.mark.job), h('span', { class: 'soft' }, mark.since)),
     m.threads && m.collector !== 'none' ? [rangeBar(m, range, ctx.now), charts(m, load, jobs, range, ctx)] : h('p', { class: 'empty' }, m.collector === 'none' ? 'Nobody measures the load of this machine.' : 'The load of this machine is unknown.'),
     moreJobs(m),
     h('div', { class: 'two' }, h('div', null, m.collector !== 'none' && workTable(m, ctx), history(m, ctx)), h('div', null, disks(m), conditions(m, ctx))),

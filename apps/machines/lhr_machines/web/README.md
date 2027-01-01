@@ -25,11 +25,12 @@ Slack shows the same page to everybody.
 
 | File | What it does |
 | --- | --- |
-| `logic.js` | The rules without the document: times, words, the time axis, the places of bars, filters |
+| `logic.js` | The rules without the document: times, words, the time axis, who may use a machine, filters |
+| `bars.js` | What stands on the time axis, without the document: the parts of each bar, and what goes first when there is less room |
 | `shape.js` | The door for each answer of the server. A wrong value becomes null, and the rest stays |
 | `dom.js` | Makes the document equal to a tree of plain objects |
 | `parts.js` | What more than one page uses: state marks, the table of jobs, the charts |
-| `claim.js` | Who has a computer that people sit at, and the button |
+| `claim.js` | Who may use a machine, and the button to claim a computer that people sit at |
 | `pointer.js` | Exact values under the pointer, and the drag that picks a time |
 | `app.js` | The address, the answers of the server, and the update |
 
@@ -45,6 +46,12 @@ Slack shows the same page to everybody.
   So the tests can read a page without a browser.
 - `dom.js` changes only what differs. Give each row of a list a `key`. Without
   a key, an update can lose the focus or the selected text.
+- Each bar on a time axis has the same parts in the same order: state, person, title,
+  time. The table and the list above it use the same order. With less room the time goes
+  first, then the title is cut, then it goes, then the person. Add a new kind of bar in
+  `bars.js`, and it follows.
+- The left column of a machine says who may use it and until when. The right column
+  has measured numbers only. Say each fact once in a row.
 - State always has a shape and a word. The color comes second. Blue is work
   that somebody filed, amber needs a look, red is broken, grey needs nothing.
 - Sizes are in `rem`, and charts multiply with `ctx.scale`. So the site follows

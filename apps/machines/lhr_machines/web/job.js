@@ -45,7 +45,7 @@ function runsChart(placed, words, job, span, width, ctx) {
       // The name of a run that just started stands behind it, because nothing comes after it.
       const behind = room > 16 * k && what === 'running' && label !== names[i] ? fit(names[i], width - a - w - 8 * k, ctx.measure) : '';
       return h('g', { key: `${r.item.name} ${r.from}`, 'data-tip': `${r.item.name}, ${what}, ${duration(r.to - r.from)} from ${clock(r.from)}` },
-        h('rect', { class: look === 'bad' ? 'f-bad' : `b-${look}`, x: a, y, width: w, height: tall }),
+        h('rect', { class: look === 'bad' ? 'f-bad' : `b-${look} o-${look}`, x: a, y, width: w, height: tall }),
         mark && h('path', { class: 'cross', d: `M${left} ${y + 5.5 * k}l${7 * k} ${7 * k}m0 ${-7 * k}l${-7 * k} ${7 * k}` }),
         behind.length > label.length ? h('text', { class: 't', x: a + w + 6 * k, y: y + 13.5 * k }, behind)
           : label && h('text', { class: `t on-${look}`, x: a + (mark ? 18 : 5) * k, y: y + 13.5 * k }, label));

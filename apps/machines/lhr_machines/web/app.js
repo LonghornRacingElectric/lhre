@@ -10,11 +10,12 @@ import { jobPage } from './job.js';
 import { jobsPage } from './jobs.js';
 import { machinePage } from './machine.js';
 import { nowPage } from './now.js';
+import { readUse, useFrom, usePage } from './use.js';
 
-const EVERY = 10000, TIMEOUT = 8000, PAGE = 50, PAGES = 8;
+const EVERY = 10000, TIMEOUT = 8000, PAGE = 50, PAGES = 8, USE_AGE = 300;
 const root = document.getElementById('app'), answers = new Map(), scrolls = new Map(), open = new Set(), claims = new Map();
 let server = null; // the time of the server at a moment of our own clock
-let trouble = null, copied = null, timer = null, turn = 0, drawn = false;
+let trouble = null, copied = null, told = null, timer = null, turn = 0, drawn = false;
 
 const now = () => server ? server.at + (performance.now() - server.here) / 1000 : Date.now() / 1000;
 
@@ -80,6 +81,15 @@ function route(path, search) {
   if (path === '/') {
     return { tab: '/', title: 'Now', needs: [NOW, ME], ready: a => a.now, draw: (a, ctx) => nowPage({ now: a.now, search }, ctx) };
   }
+  if (path === '/use') {
+    const range = readUse(search), from = useFrom(range, now()), key = `use ${range}`, asked = api(key, `/api/v1/use?from=${from}&to=${Math.floor(now())}`, shape.use);
+    // The use changes slowly, and the server reads a lot of data for it. So a good answer stays for some minutes.
+    const load = async () => { const had = answers.get(key); return had?.from === from && now() - had.to < USE_AGE ? had : asked.load(); };
+    return {
+      tab: '/use', title: 'Use', needs: [NOW, ME, { key, load }], ready: a => a.now && answers.get(key), missing: 'The server cannot tell the use of the machines yet.',
+      draw: (a, ctx) => usePage({ use: answers.get(key), now: a.now, search }, ctx),
+    };
+  }
   if (path === '/how') {
     return { tab: '/how', title: 'How this works', needs: [NOW, ME], ready: () => true, draw: (a, ctx) => howPage({ now: a.now }, ctx) };
   }
@@ -132,7 +142,7 @@ function header(page, data) {
   const tab = (href, text) => h('a', { key: href, href, 'aria-current': page.tab === href ? 'page' : null }, text);
   return h('header', { key: 'header' },
     h('a', { class: 'skip', href: '#main' }, 'Go to the content'), h('a', { class: 'name', href: '/' }, h('img', { src: '/logo.svg', alt: 'LHR Autonomous', width: '105', height: '32' }), 'Machines'),
-    h('nav', { 'aria-label': 'Pages', after: showTab }, tab('/', 'Now'), tab('/jobs', 'Jobs'), machines.map(m => tab(`/m/${encodeURIComponent(m.name)}`, m.name))),
+    h('nav', { 'aria-label': 'Pages', after: showTab }, tab('/', 'Now'), tab('/jobs', 'Jobs'), tab('/use', 'Use'), machines.map(m => tab(`/m/${encodeURIComponent(m.name)}`, m.name))),
     h('form', { role: 'search', onsubmit: e => { e.preventDefault(); go(`/jobs?${new URLSearchParams({ q: e.target.elements.q.value.trim() })}`); } },
       h('input', { name: 'q', type: 'search', 'aria-label': 'Find a job, person or folder', placeholder: 'Find a job, person or folder', value: q || '' })),
     h('a', { class: 'how-link', href: '/how', 'aria-current': page.tab === '/how' ? 'page' : null }, 'How this works'),
@@ -180,7 +190,7 @@ function show() {
     widths.clear();
   }
   const ctx = {
-    now: now(), scale, measure, small: matchMedia('(max-width: 51em)').matches, open, copied, go, claims, change: changeMark,
+    now: now(), scale, measure, small: matchMedia('(max-width: 51em)').matches, open, copied, told, go, claims, change: changeMark, tell(name) { told = name; draw(); },
     names: namesOf(data.me),
     age: h('span', { class: 'soft age', id: 'age' }, ageText()),
     pointer: opt => pointer(opt, now, go),
@@ -289,6 +299,7 @@ addEventListener('click', e => {
   e.preventDefault();
   go(href);
 });
+addEventListener('pointerdown', e => { if (told && !e.target.closest?.('.ask')) { told = null; draw(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) update(); });
 addEventListener('resize', () => { hide(); draw(); });
 // Before the first answers, a draw would show half of a page, which then jumps.

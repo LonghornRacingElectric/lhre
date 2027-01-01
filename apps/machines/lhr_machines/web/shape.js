@@ -47,6 +47,12 @@ export const mark = record({
   until_kind: oneOf(['declared', 'approximate', 'indefinite', 'estimate', 'unknown']), job: id, via: oneOf(['lhr', 'slack', 'site', 'computer', 'timeout']),
 });
 
+/** How much a machine was used, each from 0 to 1. A mean of many samples can be a little over 1. */
+const share = v => { const n = number(0, 1.01)(v); return n === null ? null : Math.min(1, n); };
+const shares = { online: share, in_use: share, load: share, by_owner: owners(share) }, part_of_time = maybe({ at: time, ...shares }, 'at');
+const used = { ...shares, days: list(part_of_time, 400), hours: v => Array.isArray(v) ? list(part_of_time, 200)(v) : null, up_since: time, tracked_since: time };
+export const use = maybe({ from: time, to: time, team: record(used), machines: list(record({ name: name(100), ...used }), 200) }, 'from', 'to');
+
 export const load = maybe({
   from: time, to: time, step: number(1, 1e8), t: series(time), busy: series(amount), busy_max: series(amount), by_owner: owners(series(number(-1, 1e6))),
   by_job: map(series(amount), 50), memory: series(amount), gpu: series(amount), temp: series(number(-100, 1000)),
@@ -78,7 +84,7 @@ const sample = maybe({
 const aMachine = {
   name: name(100), role: text(), os: text(), cpu: text(), threads, memory: amount, gpu: text(), version: text(), online: oneOf([true, false]), last_seen_at: time,
   collector: oneOf(['ok', 'silent', 'none']), takes_jobs: yes, yields: yes, more: amount, mark, measured: oneOf(['idle', 'busy', 'full']), sample,
-  free: record({ low: time, high: time, text: text() }),
+  free: record({ low: time, high: time, text: text() }), week: maybe({ online: share, in_use: share, load: share, tracked_since: time }),
   spark: maybe({ from_at: time, step: number(1, 1e6), points: series(maybe(Object.fromEntries(OWNERS.map(o => [o, amount])))) }, 'from_at', 'step'),
   caps: record({ max_threads: amount, max_memory: amount, allow_exclusive: v => v !== false, low_priority: yes, ask: text(100) }),
 };

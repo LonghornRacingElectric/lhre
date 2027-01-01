@@ -37,7 +37,7 @@ function say(kids, x, y) {
 
 /**
  * The handlers of a chart. `points` from `from` to `to` give the values, with `more(point)` after them
- * or `only(point)` in their place. With `drag`, a picked time opens `path` with that time.
+ * or `only(point)` in their place, under `title(point)` or the time of the point. With `drag`, a picked time opens `path` with that time.
  */
 export function pointer(opt, now, go) {
   const rect = e => e.currentTarget.getBoundingClientRect();
@@ -46,7 +46,7 @@ export function pointer(opt, now, go) {
   const show = (box, t, y, words) => {
     const point = pointAt(opt.points, t), x = xAt(box, t);
     place(line, x + scrollX, box.top + scrollY, null, box.height);
-    say([words && h('p', { class: 'job' }, words), point ? [opt.only ? [h('b', null, range(point.from, point.to, now())), opt.only(point)] : readout(point, now(), opt.yields), opt.more?.(point)] : !words && h('b', null, clock(t))], x + scrollX, y + scrollY);
+    say([words && h('p', { class: 'job' }, words), point ? [opt.only ? [h('b', null, opt.title ? opt.title(point) : range(point.from, point.to, now())), opt.only(point)] : readout(point, now(), opt.yields), opt.more?.(point)] : !words && h('b', null, clock(t))], x + scrollX, y + scrollY);
   };
   const mark = (box, a, b) => place(pick, Math.min(a, b) + scrollX, box.top + scrollY, Math.abs(b - a), box.height);
   const open = (a, b) => { hide(); go(opt.path + rangeQuery(Math.min(a, b), Math.max(a, b))); };

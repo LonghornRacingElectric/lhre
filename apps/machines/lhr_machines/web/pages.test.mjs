@@ -34,37 +34,70 @@ const machine = (change = () => {}) => { const a = data('machine'); change(a); r
 const job = (name, change = () => {}) => { const a = { ...data(name), load: null }; change(a); return drawJob(a); };
 const lane = (nodes, name) => inside(nodes.find(n => n.attrs?.['aria-label'] === name));
 
-test('the first page answers who uses each machine, and until when', () => {
+test('the first page answers if one may use each machine, and until when', () => {
   // A reserved machine that nobody sits at.
   const page = now(a => { a.machines.find(m => m.name === 'beam-machine').yields = false; }), words = text(page);
-  for (const fact of ['Failed: step scoring exited 125', 'Disk /home/electric/svn is 96% full', '426 Port lock', 'Crash and pause cases with the new repair, #793', 'after hil-430', 'filed 12:23 PM']) assert.ok(words.includes(fact), fact);
-  assert.match(lane(page, 'hil'), /Open Full Free 12:59 to 1:18 PM, then hil-431 CPU 40 of 48 Memory 34 of 60 GB/);
-  assert.match(lane(page, 'beam-machine'), /Reserved Dee Ito, end unknown Busy/);
-  assert.match(lane(page, 'red-mesa'), /Exclusive Game server, personal Cam Reyes, since Dec 25, 12:00 PM, no end given/);
+  for (const fact of ['Failed: step scoring exited 125', 'Disk /home/electric/svn is 96% full', 'Crash and pause cases with the new repair, #793', 'after hil-430', 'filed 12:23 PM']) assert.ok(words.includes(fact), fact);
+  assert.match(lane(page, 'hil'), /^hil Simulation and CI Open, next free about 2 PM CPU 40 of 48 Memory 34 of 60 GB/);
+  assert.match(lane(page, 'beam-machine'), /^beam-machine FEA and CFD Reserved, end unknown CPU/);
+  assert.match(lane(page, 'red-mesa'), /^red-mesa Simulation Exclusive, no end Not measured$/);
+  assert.match(lane(page, 'GitHub CI'), /^GitHub CI Hosted runners 1 running, 0 waiting Last run passed, 12:20 PM$/);
   assert.match(lane(page, 'Offline machines'), /3 machines bevo-orion, bevo-old, locuslock-base/);
 });
 
-test('an exclusive machine carries a solid tag and a strip over its time', () => {
-  const page = now(a => { a.machines = a.machines.slice(0, 1); a.machines[0].mark = { machine: 'hil', state: 'exclusive', person: 'Ben Ortiz', reason: 'detector timing', from_at: a.at - 7200, until_at: a.at + 3600, until_kind: 'declared', job: 'hil-430' }; });
-  assert.match(lane(page, 'hil'), /Exclusive Ben Ortiz, until 1:44 PM/);
-  assert.ok(page.some(n => n.attrs?.class === 'st mark exclusive'));
-  assert.ok(page.some(n => n.attrs?.class === 'strip exclusive in'));
-  assert.ok(text(page).includes('Exclusive: Ben Ortiz, detector timing'));
+test('no fact stands two times in the row of a machine', () => {
+  const page = now();
+  for (const name of ['hil', 'beam-machine', 'red-mesa']) assert.doesNotMatch(lane(page, name), /Busy|Idle|Full|Free|since|Game server|claimed/);
+  // The reason of a claim is the title of its bar.
+  assert.ok(text(page).includes('Game server, personal') && text(page).includes('Claimed in #beam-machine'));
 });
 
-test('the words of a strip stay in the chart when the mark lasts longer', () => {
+test('the words beside a bar stand on the page, and words in a bar stand on the bar', () => {
+  const page = now(), bars = barNodes(page).length, papers = find(page, 'rect', 'paper').length;
+  assert.ok(papers > 0 && papers < bars, `${papers} of ${bars}`);
+});
+
+/** The parts of each bar, in the order in which one reads them. */
+const barNodes = page => page.filter(n => n.attrs?.class?.startsWith?.('job '));
+const barsOf = page => barNodes(page).map(n => { const seen = [], visit = k => { if (typeof k === 'string') seen.push(k.replaceAll('\u00a0', ' ')); else { if (k.attrs.class?.startsWith('shape')) seen.push('icon'); k.kids.forEach(visit); } }; n.kids.forEach(visit); return [n.attrs['aria-label'], seen]; });
+
+test('each bar has an icon, a person, a title and a time, and the number of the job stands in the tooltip', () => {
+  const bars = new Map(barsOf(now()).map(([tip, seen]) => [tip.split(',')[0], [tip, seen]]));
+  assert.deepEqual(new Set(bars.get('Exclusive')[1]), new Set(['icon', 'Cam Reyes', 'Game server, personal', 'no end']));
+  assert.deepEqual(new Set(bars.get('CI')[1]), new Set(['icon', 'CI', 'Repair the locks inside a Fast DDS port'.slice(0, bars.get('CI')[1].find(s => s.startsWith('Repair')).length - 1) + '\u2026']));
+  assert.deepEqual(now().filter(n => n.tag === 'a' && n.attrs.class?.startsWith?.('job ')).map(n => n.attrs.href).filter(href => href.includes('430')), ['/j/hil-430']);
+  assert.match(bars.get('hil-430')[0], /^hil-430, Crash and pause cases with the new repair, #793, Running, Ada Park, ends 12:59/);
+  for (const [tip, seen] of bars.values()) assert.ok(!seen.some(s => /^\d+ |hil-\d/.test(s) && !/left|so far|over/.test(s)), `${tip}: ${seen}`);
+});
+
+test('what needs a look names the job as its bar does', () => {
+  const rows = find(now(), 'section', 'attention')[0].kids[0].kids;
+  assert.match(inside(rows[0]), /^Ada Park Synthetic tire on our car: gate and faults Failed: step scoring exited 125/);
+  // An older job is not in the answer, so its number is the way to it.
+  assert.match(inside(find(now(a => { a.jobs = []; }), 'section', 'attention')[0].kids[0].kids[0]), /^hil-423 Failed/);
+});
+
+test('an exclusive job that holds its machine is one bar with a frame, and the status says until when', () => {
+  const page = now(a => { a.machines = a.machines.slice(0, 1); a.jobs[0].needs.exclusive = true; a.machines[0].mark = { machine: 'hil', state: 'exclusive', person: 'Ben Ortiz', reason: 'detector timing', from_at: a.at - 7200, until_at: a.at + 3600, until_kind: 'declared', job: 'hil-430' }; });
+  assert.match(lane(page, 'hil'), /Exclusive until 1:44 PM CPU/);
+  assert.equal(find(page, 'rect', 'b-alone').length, 0);
+  assert.equal(find(page, 'rect', 'frame').length, 1);
+  assert.equal(barsOf(page).filter(([tip]) => tip.startsWith('hil-430')).length, 1);
+});
+
+test('the words of a mark stay in the chart when it lasts longer', () => {
   for (const until_at of [null, data('now').at + 7 * 86400]) {
-    const page = now(a => { a.machines = a.machines.slice(0, 1); a.machines[0].mark = { machine: 'hil', state: 'closed', person: 'Ben Ortiz', reason: 'drive day '.repeat(30), from_at: a.at - 7200, until_at, until_kind: 'declared', job: null }; });
-    const words = page.find(n => n.attrs?.class === 'strip closed in').kids.find(n => n.tag === 'text');
-    assert.ok(words.kids[0].endsWith('…'));
-    assert.ok(words.attrs.x + words.kids[0].length * 7 <= 900);
+    const page = now(a => { a.machines = a.machines.slice(0, 1); a.jobs = []; a.machines[0].mark = { machine: 'hil', state: 'closed', person: 'Ben Ortiz', reason: 'drive day '.repeat(30), from_at: a.at - 7200, until_at, until_kind: 'declared', job: null }; });
+    const title = find(page, 'text', 't').find(n => n.kids[0].startsWith('Drive day'));
+    assert.ok(title.kids[0].endsWith('\u2026'));
+    assert.ok(title.attrs.x + title.kids[0].length * 7 <= 900);
   }
 });
 
 test('a silent collector is named, and its old numbers are dimmed', () => {
   const page = now(a => { Object.assign(a.machines[0], { collector: 'silent', measured: null }); a.machines[0].sample.at = a.at - 3600; });
-  assert.match(lane(page, 'hil'), /No data since 11:44 AM/);
-  assert.equal(find(page, 'dl', 'dim').length, 1);
+  assert.match(lane(page, 'hil'), /^hil Simulation and CI No data since 11:44 AM CPU/);
+  assert.equal(find(page, 'div', 'dim').length, 1);
 });
 
 test('the jobs that the answer leaves out are counted, with a way to them', () => {
@@ -92,7 +125,8 @@ test('a page without machines, jobs or an answer from GitHub', () => {
 test('a job past its end, a stalled job and a personal job say so in the table', () => {
   const page = now(a => { Object.assign(a.jobs[0], { personal: true, notes: ['past_end', 'stalled'], end: { kind: 'declared', low: a.at - 600, high: a.at - 600, basis: null } }); });
   const row = inside(page.find(n => n.tag === 'tr' && n.attrs.key === 'hil-430'));
-  for (const fact of ['personal', 'past its end', 'stalled', '12:34 PM', '10 min ago, still running']) assert.ok(row.includes(fact), fact);
+  assert.ok(!row.includes('past its end'));
+  for (const fact of ['personal', 'stalled', '12:34 PM', '10 min ago, still running']) assert.ok(row.includes(fact), fact);
 });
 
 test('a bar never leaves its frame, also with counts that cannot be', () => {
@@ -137,20 +171,27 @@ const beam = (mark = {}, more = {}) => {
   Object.assign(m, { yields: true, mark: { ...m.mark, via: 'slack', ...mark }, ...more });
   return a;
 };
-const buttons = nodes => find(nodes, 'button', 'do').map(inside);
+const buttons = nodes => nodes.filter(n => n.tag === 'button' && ['do', 'small-do'].includes(n.attrs.class?.split(' ')[0])).map(n => inside(n).trim());
 
-test('the card of a claimed computer names the person, and only that person can give it back', () => {
+test('the person of a claim stands on its bar, and only that person can give the computer back', () => {
   const page = person => all(ctx => nowPage({ now: beam(), search: '' }, { ...ctx, names: [person] }));
-  assert.match(lane(page('Ada Park'), 'beam-machine'), /Dee Ito has it since 11:40 AM, claimed in #beam-machine\. To use it, ask in #beam-machine\./);
+  assert.match(lane(page('Ada Park'), 'beam-machine'), /^beam-machine FEA and CFD Claimed, no end CPU/);
   assert.deepEqual(buttons(page('Ada Park')), []);
   assert.deepEqual(buttons(page('Dee Ito')), ['I\u2019m done']);
+  // The page of the machine has all of it.
+  const own = all(ctx => machinePage({ machine: shape.machine(beam().machines.find(m => m.yields)), load: null, jobs: [], search: '' }, ctx));
+  assert.match(text(own), /Dee Ito\s+has it since 11:40 AM, claimed in #beam-machine\.\s+To use it, ask in #beam-machine\./);
 });
 
 test('everybody can claim a free computer, and reads before the click what happens', () => {
-  const calls = [], page = all(ctx => nowPage({ now: beam({ state: 'open', person: null, via: 'timeout' }, { sample: null, spark: null, collector: 'none', online: null }), search: '' }, { ...ctx, names: [], change: (...a) => calls.push(a) }));
-  assert.match(lane(page, 'beam-machine'), /timed out at 11:40 AM\. Claim it Team jobs on it stop within a minute, and #beam-machine shows your name\. Unknown if it is online/);
-  find(page, 'button', 'take')[0].attrs.onclick();
-  assert.deepEqual(calls, [['beam-machine', 'claim']]);
+  const calls = [], draw = told => all(ctx => nowPage({ now: beam({ state: 'open', person: null, via: 'timeout' }, { sample: null, spark: null, collector: 'none', online: null }), search: '' }, { ...ctx, names: [], told, tell: (...a) => calls.push(['tell', ...a]), change: (...a) => calls.push(a) }));
+  const press = (page, pointerType) => { const { onpointerdown, onclick } = find(page, 'button', 'small-do')[0].attrs; onpointerdown({ pointerType }); onclick(); };
+  assert.match(lane(draw(), 'beam-machine'), /^beam-machine FEA and CFD Open Claim Team jobs on it stop within a minute, and #beam-machine shows your name\. Not measured/);
+  press(draw(), 'mouse');
+  // A finger cannot hover. Its first tap opens the note, and the second one claims.
+  press(draw(), 'touch');
+  press(draw('beam-machine'), 'touch');
+  assert.deepEqual(calls, [['beam-machine', 'claim'], ['tell', 'beam-machine'], ['beam-machine', 'claim']]);
 });
 
 test('no other machine offers a claim', () => {
@@ -162,6 +203,7 @@ test('an answer that says no is shown with its reason', () => {
   const page = all(ctx => nowPage({ now: beam(), search: '' }, { ...ctx, claims: new Map([['beam-machine', { error: 'Not claimed. Ben Ortiz has it.' }]]) }));
   const alert = page.find(n => n.attrs?.role === 'alert');
   assert.equal(inside(alert).trim(), 'Not claimed. Ben Ortiz has it.');
+  assert.ok(page.some(n => n.attrs?.class === 'ask told'));
 });
 
 test('programs of people on their own computer are not unfiled work', () => {
@@ -171,7 +213,7 @@ test('programs of people on their own computer are not unfiled work', () => {
   assert.match(inside(page.find(n => n.tag === 'tr' && n.attrs.key === 'p')), /AnsysFWW People 40\.0/);
   assert.ok(!/unfiled/i.test(said));
   assert.ok(said.includes('People\u2019s own programs'));
-  assert.match(said, /Ben Ortiz\s+claimed on this site\s+until 10:14 AM, timed out without an answer/);
+  assert.match(said, /Ben Ortiz\s+Claimed on this site\s+until 10:14 AM, timed out without an answer/);
   assert.equal(find(all(ctx => nowPage({ now: a, search: '' }, ctx)), 'i', 'people').length, 40);
 });
 
@@ -203,8 +245,8 @@ test('a link goes to this site or to GitHub only', () => {
 test('each answer of the server goes through the door', () => {
   // The claim is the one call that is not here. Its answer goes through the door where it arrives.
   const code = readFileSync(new URL('./app.js', import.meta.url), 'utf8'), calls = code.match(/(?<!fetch\()['`]\/api\/v1\/[^'`]*['`].{0,20}/g);
-  assert.equal(calls.length, 7);
-  for (const call of calls) assert.match(call, /['`], shape\.(now|me|jobs|job|machine|load)\)/);
+  assert.equal(calls.length, 8);
+  for (const call of calls) assert.match(call, /['`], shape\.(now|me|jobs|job|machine|load|use)\)/);
   assert.match(code, /return shape\.mark\(body\)/);
 });
 

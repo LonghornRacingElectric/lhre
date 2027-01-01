@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as L from './logic.js';
+import { segments } from './bars.js';
 
 const data = name => JSON.parse(readFileSync(new URL(`../../testdata/${name}.json`, import.meta.url)));
 // Austin is 6 hours behind UTC in winter and 5 in summer.
@@ -78,25 +79,38 @@ test('a stopped job says who stopped it and why, and a queued job why it waits',
   assert.equal(L.reasonOf(job({ actions: [{ at: 1, what: 'pause', person: 'Ada Park', reason: 'demo' }] })), null);
 });
 
-test('when a machine is free', () => {
-  const say = free => words(L.freeText(free, NOON));
-  assert.equal(say({ low: NOON, high: NOON, text: 'now' }), 'now');
-  assert.equal(say({ low: NOON + 59 * MIN, high: NOON + 78 * MIN, text: 'then hil-431' }), '12:59 to 1:18 PM, then hil-431');
-  assert.equal(say({ low: null, high: null, text: 'unknown, no data' }), 'unknown, no data');
-  assert.equal(say({ low: null, high: null, text: null }), 'unknown');
-});
-
-test('the mark and the load of a machine', () => {
+test('the mark of a machine', () => {
   const mark = over => { const m = L.markText({ state: 'exclusive', from_at: NOON - 3 * DAY, until_at: null, until_kind: null, ...over }, NOON); return [m.word, words(m.since), words(m.end)]; };
   assert.deepEqual(mark({ until_kind: 'indefinite' }), ['Exclusive', 'since Dec 25, 12:00 PM', 'no end given']);
   assert.deepEqual(mark({ until_at: NOON + 6 * HOUR, until_kind: 'approximate' }), ['Exclusive', 'since Dec 25, 12:00 PM', 'until about 6 PM']);
   assert.deepEqual(mark({}), ['Exclusive', 'since Dec 25, 12:00 PM', 'end unknown']);
-  const say = over => words(L.measuredText({ online: true, collector: 'ok', measured: 'busy', sample: { at: NOON - HOUR }, last_seen_at: NOON - MIN, ...over }, NOON).text);
-  assert.equal(say({}), 'Busy');
-  assert.equal(say({ measured: null }), 'Load unknown');
-  assert.equal(say({ collector: 'silent', measured: null }), 'No data since 11:00 AM');
-  assert.equal(say({ online: false }), 'Offline since 11:59 AM');
-  assert.equal(say({ online: null, collector: 'none' }), 'Unknown if it is online');
+});
+
+test('the status line says if one may use a machine, and until when', () => {
+  const none = { needs: {}, end: end('unknown', null, null) }, hil = over => ({ name: 'hil', threads: 48, online: true, collector: 'ok', yields: false, sample: { at: NOON - 2 * HOUR }, mark: { state: 'open', person: null, until_at: null, until_kind: null }, ...over });
+  const say = (over, jobs = []) => { const s = L.statusOf(hil(over), jobs, NOON); return words([s.icon, s.words, s.until].filter(Boolean).join(' | ')).replace(' | ,', ','); };
+  const mark = over => ({ mark: { state: 'reserved', person: 'Dee Ito', until_at: null, until_kind: null, ...over } });
+  assert.equal(say({}), 'open | Open');
+  assert.equal(say({ ...mark({ until_kind: 'unknown' }), yields: true }), 'reserved | Claimed, no end');
+  assert.equal(say(mark({ until_at: NOON + 6 * HOUR })), 'reserved | Reserved | until 6 PM');
+  assert.equal(say(mark({ state: 'exclusive', until_at: NOON + 2 * HOUR, until_kind: 'approximate' })), 'exclusive | Exclusive | until about 2 PM');
+  assert.equal(say(mark({ state: 'closed', until_at: NOON + 21 * HOUR })), 'closed | Closed | until Tue 9 AM');
+  assert.equal(say(mark({ state: 'paused', until_kind: 'indefinite' })), 'paused | Queue paused, no end');
+  assert.equal(say({ online: false, last_seen_at: NOON - 20 * DAY }), 'off | Offline since Dec 8');
+  assert.equal(say({ collector: 'silent' }), 'look | No data since 10 AM');
+  // A mark of a person says more than a missing number.
+  assert.equal(say({ collector: 'silent', ...mark({}) }), 'reserved | Reserved, end unknown');
+  // A job of a normal size asks for a quarter of the machine.
+  const run = (threads, min, over) => job({ needs: { threads }, end: end('declared', NOON + min * MIN, NOON + min * MIN), ...over });
+  assert.equal(say({}, [run(36, 60)]), 'open | Open');
+  assert.equal(say({}, [run(30, 20), run(14, 62)]), 'open | Open, next free about 12:20 PM');
+  assert.equal(say({}, [run(6, 20), run(42, 62)]), 'open | Open, next free about 1 PM');
+  assert.equal(say({}, [run(48, 62, { end: none.end })]), 'open | Open, next free unknown');
+  assert.equal(say({}, [run(48, -10)]), 'open | Open, next free unknown');
+  assert.equal(say({}, [run(48, 62, { needs: { threads: 48, spare: true } })]), 'open | Open');
+  assert.equal(say({}, [run(4, 62), run(4, 130, { state: 'queued' })]), 'open | Open, next free about 2:15 PM');
+  assert.equal(say({}, [run(4, 62), run(4, 130, { state: 'queued', ...none })]), 'open | Open, 1 job waits');
+  assert.equal(say({ more: 5 }, [run(4, 62)]), 'open | Open, 5 jobs wait');
 });
 
 test('a computer that people sit at: who has it, and what the reader can do', () => {
@@ -122,8 +136,6 @@ test('a computer that people sit at: who has it, and what the reader can do', ()
   assert.deepEqual(say(beam({ state: 'closed', reason: 'new disk' })), ['Nobody may use it now. Dee Ito: new disk, end unknown.', null]);
   assert.deepEqual(say(beam({ state: 'exclusive', reason: 'timing' })), ['Nobody may use it now. Dee Ito: timing, end unknown.', null]);
   assert.deepEqual(say(beam({ state: 'exclusive', job: 'beam-machine-4' })), ['Nobody has claimed it.', 'claim']);
-  const free = m => words(L.freeForPeople(m, NOON));
-  assert.deepEqual([free(beam()), free(beam(open)), free(beam(open, 40))], ['when Dee Ito is off', 'now, team jobs give way to you', 'unknown, programs of people run on it']);
 });
 
 test('the names of the reader', () => {
@@ -172,11 +184,11 @@ test('an unknown time costs only what needs it', () => {
   const unknown = { low: null, high: null, basis: null, kind: 'declared' };
   // An ended job without its end has no bar, because nobody knows how long it ran.
   const ended = job({ state: 'finished', ended_at: null });
-  assert.deepEqual(L.segments(ended, NOON).parts, []);
+  assert.deepEqual(segments(ended, NOON).parts, []);
   assert.equal(L.endText(ended, NOON).text, 'unknown');
   assert.equal(L.runTime(ended, NOON), null);
   // A job past an end that nobody knows still runs, and is not late from its first minute.
-  assert.deepEqual(L.segments(job({ notes: ['past_end'], end: unknown }), NOON).parts.map(p => p.look), ['run']);
+  assert.deepEqual(segments(job({ notes: ['past_end'], end: unknown }), NOON).parts.map(p => p.look), ['run']);
   assert.equal(words(L.endText(job({ end: end('estimate', null, NOON + 78 * MIN) }), NOON).text), '1:18 PM');
   assert.equal(L.runTime(job(), NOON), HOUR);
 });
@@ -203,57 +215,6 @@ test('a gap in the load stays a gap', () => {
   assert.deepEqual(part[0].owners, { system: 1, filed: 2, ci: null, unfiled: 0 });
   assert.equal(L.stack(part, L.OWNERS, x, y).filed, 'M0 99V97H10V99ZM20 99V95H25V99Z');
   assert.deepEqual(L.jobPoints(load, 'hil-7')[0].owners, { own: 1.5, other: 0.5, unfiled: 0, system: 1 });
-});
-
-test('the parts of a bar', () => {
-  const parts = (over, start) => { const s = L.segments(job(over), NOON, start); return { ...s, parts: s.parts.map(p => [(p.from - NOON) / MIN, (p.to - NOON) / MIN, p.look]) }; };
-  assert.deepEqual(parts({ end: end('estimate', NOON + 600, NOON + 1200) }), { parts: [[-60, 0, 'run'], [0, 10, 'next'], [10, 20, 'next-late']] });
-  // The early end is over, and the job still runs.
-  assert.deepEqual(parts({ end: end('estimate', NOON - 600, NOON + 1200) }).parts, [[-60, 0, 'run'], [0, 20, 'next-late']]);
-  assert.deepEqual(parts({ end: end('declared', NOON + HOUR, NOON + HOUR) }), { parts: [[-60, 0, 'run'], [0, 60, 'next']], cap: { at: NOON + HOUR, kind: 'declared' } });
-  assert.deepEqual(parts({ notes: ['past_end'], end: end('declared', NOON - 1200, NOON - 1200) }).parts, [[-60, -20, 'run'], [-20, 0, 'late']]);
-  assert.deepEqual(parts({ end: end('indefinite', null, NOON + DAY) }), { parts: [[-60, 0, 'run']], open: true });
-  assert.deepEqual(parts({ state: 'finished', ended_at: NOON - 1800 }).parts, [[-60, -30, 'done']]);
-  const pause = (min, what = 'pause') => ({ at: NOON + min * MIN, what, person: 'Ada Park', reason: 'demo' });
-  assert.deepEqual(parts({ state: 'paused', actions: [pause(-50), pause(-40, 'resume'), pause(-10)] }).parts, [[-60, -50, 'run'], [-50, -40, 'hold'], [-40, -10, 'run'], [-10, 0, 'hold']]);
-  const queued = { state: 'queued', started_at: null, end: end('estimate', NOON + 4800, NOON + 6000) };
-  assert.deepEqual(parts(queued, NOON + 1200).parts, [[20, 80, 'wait'], [80, 100, 'wait-late']]);
-  assert.deepEqual(parts(queued, null), { parts: [], stub: NOON });
-  assert.deepEqual(parts({ state: 'stopped', started_at: null, ended_at: NOON }).parts, []);
-});
-
-test('a waiting job starts after the jobs that it waits for, else when the machine is free', () => {
-  const first = job({ id: 'hil-6', end: end('estimate', NOON + 600, NOON + 900) }), free = { low: NOON + 60 };
-  assert.equal(L.startOf(job({ after: ['hil-6'] }), [first], free), NOON + 600);
-  assert.equal(L.startOf(job({ after: ['hil-6'] }), [job({ id: 'hil-6' })], free), null);
-  assert.equal(L.startOf(job({ after: ['hil-6'] }), [{ ...first, state: 'finished' }], free), NOON + 60);
-  assert.equal(L.startOf(job(), [], { low: null }), null);
-});
-
-test('bars: rows never overlap, and running jobs stay when rows are short', () => {
-  const view = { from: NOON - 6 * HOUR, to: NOON + 2 * HOUR, now: NOON, width: 800, free: { low: null }, measure };
-  const old = [1, 2, 3].map(i => job({ id: `hil-${i}`, state: 'finished', started_at: NOON - 5 * HOUR + i * HOUR, ended_at: NOON - 4 * HOUR + i * HOUR }));
-  const { bars, rows } = L.layoutBars([...old, job({ id: 'hil-9', started_at: NOON - 30 * MIN })], view);
-  assert.equal(rows, 1);
-  assert.equal(bars[0].job.id, 'hil-9');
-  const many = Array.from({ length: 40 }, (_, i) => job({ id: `hil-${100 + i}`, state: i < 3 ? 'running' : 'queued', started_at: i < 3 ? NOON - HOUR : null }));
-  const short = L.layoutBars([...many.toReversed(), ...old], { ...view, maxRows: 5 });
-  assert.deepEqual(short.bars.slice(0, 3).map(b => b.job.id).sort(), ['hil-100', 'hil-101', 'hil-102']);
-  assert.equal(short.rows, 5);
-  assert.equal(short.hidden, 35);
-  const spans = L.layoutBars(many, view).bars.map(b => [b.row, b.x0, b.x1]);
-  for (const [i, a] of spans.entries()) for (const b of spans.slice(i + 1)) assert.ok(a[0] !== b[0] || a[2] <= b[1] || b[2] <= a[1]);
-});
-
-test('a label stands on its bar or behind it, and never leaves the chart', () => {
-  const view = { from: NOON - 4 * HOUR, to: NOON + HOUR, now: NOON, width: 500, free: { low: null }, measure };
-  const label = over => L.layoutBars([job(over)], view).bars[0].label;
-  assert.deepEqual(label({ started_at: NOON - 3 * HOUR }), { x: 107, text: '7 Oval sweep', on: 'run' });
-  assert.deepEqual(label({ title: 'Oval', started_at: NOON - 5 * MIN }), { x: 407, text: '7 Oval', on: null });
-  const long = label({ title: 'x'.repeat(300), started_at: NOON - 5 * MIN });
-  assert.ok(long.text.endsWith('…') && long.x + measure(long.text) <= 500);
-  assert.match(label({ started_at: NOON - 3.5 * HOUR, end: end('declared', NOON + 7 * DAY, NOON + 7 * DAY) }).text, /, until Jan 4$/);
-  assert.match(label({ started_at: NOON - 3.5 * HOUR, end: end('indefinite', null, NOON + 7 * DAY) }).text, /, no end$/);
 });
 
 test('runs stand in the places that they had', () => {
@@ -347,12 +308,4 @@ test('the time of a page', () => {
   assert.equal(L.readRange('?from=2026-12-28T12:00&to=2026-12-28T11:00', NOON).name, '24h');
   assert.deepEqual(L.readPast('?past=12h', NOON), { from: NOON - 12 * HOUR, to: NOON + 4 * HOUR, name: '12h' });
   assert.equal(L.readPast('', NOON).name, '6h');
-});
-
-test('work that nobody filed becomes a bar, and an idle login does not', () => {
-  const work = data('work'), loud = { ...work, groups: work.groups.map(g => ({ ...g, cpu: g.cpu + 5 })) };
-  assert.deepEqual(L.unfiledBars(work), []);
-  assert.deepEqual(L.unfiledBars(loud).map(b => b.title), ['~/sweep']);
-  const bar = L.layoutBars(L.unfiledBars(loud), { from: NOON, to: NOON + HOUR, now: work.at, width: 900, free: null, measure }).bars[0];
-  assert.deepEqual([bar.label.text, bar.pieces[0].look], ['Unfiled ~/sweep', 'late']);
 });

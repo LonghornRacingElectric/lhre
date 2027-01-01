@@ -2,7 +2,7 @@
 
 import { h } from './dom.js';
 import { claimBlock } from './claim.js';
-import { icon } from './parts.js';
+import { icon, pill } from './parts.js';
 
 const SKILL = 'https://github.com/LonghornRacingElectric/lhre/blob/main/docs/skills/run-on-team-machines/SKILL.md';
 
@@ -57,6 +57,7 @@ const beam = (machine, jobs, ctx) => h('section', null, h('h2', null, 'The Beam 
 
 const swatch = name => h('i', { class: `sw ${name}` });
 const READ = [
+  [[pill('AP')], h('b', null, 'Each bar'), ' reads in the same order: how it goes, who, what, and how much time. Hold the mouse over it to see all of it.'],
   [[swatch('f-run'), swatch('hatch-next')], h('b', null, 'Blue'), ' is a job that somebody announced here. Stripes are the time that it still needs, as an estimate.'],
   [[icon('look'), icon('failed')], h('b', null, 'Amber'), ' needs a look: work that nobody announced, a job past its end, a full disk. ', h('b', null, 'Red'), ' means that something failed.'],
   [[swatch('f-done'), swatch('f-calm')], h('b', null, 'Pale blue and grey'), ' need nothing: a job that ended or waits, and people\u2019s own programs.'],
@@ -68,7 +69,7 @@ export function howPage({ now }, ctx) {
   return h('div', { class: 'how' },
     h('div', null, h('h1', null, 'How this works'),
       h('p', { class: 'lead' }, 'Simulations and tests for our cars take hours. They run day and night on computers that would sit idle. So we share the computers, and results come sooner.'),
-      p('One piece of this work is called a job. This site shows each computer, the jobs on it, who started them, and when they end.'),
+      p('One piece of this work is called a job. This site shows each computer, the jobs on it, who started them, and when they end. ', h('a', { href: '/use' }, 'Use'), ' shows how much of the time our computers work, and how much they wait.'),
       beam(machine, now?.jobs || [], ctx)),
     h('div', { class: 'side' },
       h('section', null, h('h2', null, 'How to read this site'), h('ul', { class: 'read' }, READ.map(([marks, ...text], i) => h('li', { key: i }, h('span', { class: 'marks', 'aria-hidden': 'true' }, marks), h('span', null, text))))),
