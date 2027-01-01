@@ -9,7 +9,7 @@ python apps/machines/deploy/deploy.py telem-server --server   # the site and the
 ```
 
 Run it again for an update. Jobs that run go on, because systemd owns them and
-not our programs. The last three versions stay in `/opt/lhr`. To go back, check
+not our programs. The last three versions stay in `/opt/lhre`. To go back, check
 out the old commit and deploy it.
 
 There is no automatic update. A merge must not change a machine on which
@@ -17,13 +17,13 @@ somebody measures something. The site shows the version of each machine.
 
 ## A new machine
 
-1. On the server, make a token: `sudo PYTHONPATH=/opt/lhr/current python3 -m
-   lhr_machines.server token NAME`. Put the line in `/etc/lhr/server.toml` under
-   `[tokens]`, and restart `lhr-machines-server`.
-2. On the machine, write the token alone into `/etc/lhr/token`.
-3. On the machine, write `/etc/lhr/machine.toml`. Start from the
+1. On the server, make a token: `sudo PYTHONPATH=/opt/lhre/current python3 -m
+   lhre_machines.server token NAME`. Put the line in `/etc/lhre/server.toml` under
+   `[tokens]`, and restart `lhre-machines-server`.
+2. On the machine, write the token alone into `/etc/lhre/token`.
+3. On the machine, write `/etc/lhre/machine.toml`. Start from the
    [example](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/machines/testdata/machine.toml).
-4. Deploy. Then type `lhr free` on the machine.
+4. Deploy. Then type `lhre free` on the machine.
 5. Look at its page on the site for some minutes. The sum of the load must be
    near `top`. Work of the system that shows as "unfiled" belongs in `services`.
 
@@ -46,9 +46,9 @@ Never put these files or a token in the repo. They have names and addresses.
 
 `server.toml` has an
 [example](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/machines/testdata/server.toml)
-too. The bot has its own file `/etc/lhr/bot.toml`
+too. The bot has its own file `/etc/lhre/bot.toml`
 ([example](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/machines/testdata/bot.toml))
-and its own Linux user. It runs only if that file and `/etc/lhr/slack-token` exist.
+and its own Linux user. It runs only if that file and `/etc/lhre/slack-token` exist.
 It writes in `#beam-machine` only with `beam_posts = true`.
 
 ## Remove it
@@ -57,18 +57,18 @@ It writes in `#beam-machine` only with `beam_posts = true`.
 python apps/machines/deploy/deploy.py hil --remove
 ```
 
-To switch it off for a while: `sudo systemctl stop lhr-machines.target`. Jobs go
+To switch it off for a while: `sudo systemctl stop lhre-machines.target`. Jobs go
 on in both cases.
 
 ## When something is wrong
 
 | You see | Do this |
 | --- | --- |
-| The site shows a machine as silent | `systemctl status lhr-agentd lhr-push`, then `journalctl -u lhr-push -n 50` |
-| `lhr` says that it cannot reach `agentd` | `journalctl -u lhr-agentd -n 50` |
-| The server refused a record | The log of `lhr-push` has the reason. The record stays in `/var/lib/lhr/outbox` as `.refused`, or as `.broken` after a power cut. It is a fault in our code: open an issue |
+| The site shows a machine as silent | `systemctl status lhre-agentd lhre-push`, then `journalctl -u lhre-push -n 50` |
+| `lhre` says that it cannot reach `agentd` | `journalctl -u lhre-agentd -n 50` |
+| The server refused a record | The log of `lhre-push` has the reason. The record stays in `/var/lib/lhre/outbox` as `.refused`, or as `.broken` after a power cut. It is a fault in our code: open an issue |
 | The site says 403 | The sign-in of Cloudflare has ended, or `[access]` in `server.toml` is wrong |
-| A disk is full | `/var/lib/lhr` keeps at most 50 MB of load and one record for each job while the server is away |
+| A disk is full | `/var/lib/lhre` keeps at most 50 MB of load and one record for each job while the server is away |
 
-`lhr-push` may open connections only to the address of `server`. After you
+`lhre-push` may open connections only to the address of `server`. After you
 change that address, deploy again.

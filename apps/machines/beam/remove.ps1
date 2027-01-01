@@ -2,13 +2,13 @@
 #     powershell -ExecutionPolicy Bypass -File remove.ps1
 $ErrorActionPreference = "Stop"
 
-$folder = "$env:LOCALAPPDATA\LHR\beam"
-$exe = "$folder\lhr-beam.exe"
-$task = "LHR Beam"
+$folder = "$env:LOCALAPPDATA\LHRE\beam"
+$exe = "$folder\lhre-beam.exe"
+$task = "LHRe Beam"
 
 if (Get-ScheduledTask $task -ErrorAction SilentlyContinue) { Unregister-ScheduledTask $task -Confirm:$false }
 # Our jobs stop by themselves: the Linux environment hears nothing any more.
-Get-Process lhr-beam -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | ForEach-Object { $_.Kill(); $_.WaitForExit(10000) | Out-Null }
+Get-Process lhre-beam -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | ForEach-Object { $_.Kill(); $_.WaitForExit(10000) | Out-Null }
 
 Set-Location $env:TEMP # Windows deletes no folder that somebody stands in
 if (Test-Path $folder) { Remove-Item -Recurse -Force $folder }

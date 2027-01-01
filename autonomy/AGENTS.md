@@ -63,9 +63,9 @@ nothing here. Do not add `BUILD.bazel` files.
   reason about the code but cannot build or run it. Say so instead of
   claiming a change was verified.
 - jet-sone is the Jetson AGX Orin that goes on Orion. The team shares it,
-  and its runs are measurements. Start all heavy work there with `lhr`
+  and its runs are measurements. Start all heavy work there with `lhre`
   ([Team machines](../AGENTS.md#team-machines)). Start a timing run with
-  `lhr run --exclusive --ends +1h`, so that nothing else runs at the same
+  `lhre run --exclusive --ends +1h`, so that nothing else runs at the same
   time. Its clocks stay at stock. To pin them for one run, put
   `jetperf run --` before the command, or set `CLOCKS=full` for a gate
   campaign ([lhr_jetson](ros2/src/lhr_jetson/README.md)). Never run

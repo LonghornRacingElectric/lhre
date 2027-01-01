@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 
-namespace Lhr.Beam.Test
+namespace Lhre.Beam.Test
 {
     /// <summary>The whole program without windows: what it shows, writes, says to Linux and sends.</summary>
     public sealed class BeamTests

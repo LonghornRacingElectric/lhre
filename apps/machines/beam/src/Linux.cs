@@ -7,7 +7,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     /// <summary>One open connection to `beam_link`: lines out, lines in.</summary>
     public interface ILine

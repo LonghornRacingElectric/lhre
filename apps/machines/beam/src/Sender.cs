@@ -7,7 +7,7 @@ using System.Net;
 using System.Text;
 using System.Threading;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     /// <summary>Sends the outbox to the server, in a thread of its own, because a server that does not answer
     /// must never stop the screens. The answers wait in `Answers`.</summary>

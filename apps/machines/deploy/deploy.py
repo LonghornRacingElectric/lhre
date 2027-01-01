@@ -34,7 +34,7 @@ def main():
     commit = git("rev-parse", "--short=8", "HEAD", text=True).strip()
     words = f"remove-{role}" if args.remove else f"{role} {commit}"
     # Without the option, git on Windows gives the archive Windows line ends.
-    archive = git("-c", "core.autocrlf=false", "archive", "--format=tar.gz", "HEAD", "lhr_machines", "deploy")
+    archive = git("-c", "core.autocrlf=false", "archive", "--format=tar.gz", "HEAD", "lhre_machines", "deploy")
     sys.exit(subprocess.run(["ssh", args.host, REMOTE.format(words=words)], input=archive, check=False).returncode)
 
 

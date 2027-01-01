@@ -15,8 +15,8 @@ import unittest
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 
-from lhr_machines.server import ingest  # noqa: E402 - the path above comes first
-from lhr_machines.server.for_tests import CONFIG, NOW, TOKENS, Running, mark  # noqa: E402
+from lhre_machines.server import ingest  # noqa: E402 - the path above comes first
+from lhre_machines.server.for_tests import CONFIG, NOW, TOKENS, Running, mark  # noqa: E402
 
 BEAM = {"name": "beam-machine", "role": "Office", "os": "Windows 11", "takes_jobs": True, "yields": True}
 

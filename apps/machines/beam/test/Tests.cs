@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 
-namespace Lhr.Beam.Test
+namespace Lhre.Beam.Test
 {
     /// <summary>Runs each public method of each class whose name ends with `Tests`. No test library comes with Windows.</summary>
     static class Tests

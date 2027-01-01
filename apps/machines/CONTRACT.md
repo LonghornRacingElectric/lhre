@@ -2,10 +2,10 @@
 
 This page is for a person or an agent who changes one part of the tool. It
 says what the parts send to each other. The parts are the collector and the
-queue on each machine, the server, the site, the `lhr` command and the bot.
+queue on each machine, the server, the site, the `lhre` command and the bot.
 [README.md](README.md) says what the tool is and how to use it.
 
-`lhr_machines/contract.py` has the same field names, the states and the
+`lhre_machines/contract.py` has the same field names, the states and the
 checks. `testdata/` has one example of each record. If you change a field,
 change all three in one commit.
 
@@ -27,7 +27,7 @@ change all three in one commit.
 
 ## Parts
 
-| Part | Runs on | Runs as | Folder in `lhr_machines/` |
+| Part | Runs on | Runs as | Folder in `lhre_machines/` |
 | --- | --- | --- | --- |
 | Collector: load, work, disks | each machine | root, no network | `sample/` |
 | Queue and runner | each machine that takes jobs | root, no network | `jobs/` |
@@ -35,7 +35,7 @@ change all three in one commit.
 | `push` | each machine | own user, network only | `push.py` |
 | Server: ingest, database, API, files | the telemetry server | own user | `server/` |
 | Site | in the browser | | `web/` |
-| `lhr` command | each machine, laptops over ssh | the caller | `cli/` |
+| `lhre` command | each machine, laptops over ssh | the caller | `cli/` |
 | Bot: `#jobs-log` and the Beam claims | the telemetry server | own user | `bot/` |
 
 The part with rights has no network. The part with the network has no rights.
@@ -115,7 +115,7 @@ with a higher `rev`. The server keeps the highest `rev` of each `id`.
 | `used` | `cpu_seconds`, `memory_peak`, `disk_written` | the job's control group |
 | `other_load` | `mean`, `max`, `jobs[]` | threads of other work while it ran |
 | `result` | text or null | a printed line |
-| `out` | text | Folder on the machine, `~/lhr-jobs/430` |
+| `out` | text | Folder on the machine, `~/lhre-jobs/430` |
 | `log_tail` | text | The last 64 kB |
 | `kind` | text | Same kind means same command, without numbers and paths. For the estimate |
 
@@ -162,7 +162,7 @@ mark ends by itself only at a `declared` end, and a mark with a `job` only with
 that job.
 
 `machine`, `state`, `person`, `reason`, `from_at`, `until_at`, `until_kind`
-(as in Ends), `job` or null, `via` (`lhr`, `slack`, `site`, `computer` or
+(as in Ends), `job` or null, `via` (`lhre`, `slack`, `site`, `computer` or
 `timeout`: where somebody said it, or that nobody answered).
 
 | State | Meaning | What the queue does |
@@ -237,7 +237,7 @@ records of the computer itself.
 - A claim comes from the card, from #beam-machine or from the site. Each one is a
   mark `reserved`. The bot repeats in #beam-machine what did not come from there.
 
-The Windows program starts `python3 -m lhr_machines.beam_link` in the Linux
+The Windows program starts `python3 -m lhre_machines.beam_link` in the Linux
 environment, and keeps it open. It writes one JSON line at each change and each
 5 s: `{"state": "used" | "asking" | "free" | "hold", "max_memory": 2.2e11}`. Each
 line gets one line back: `{"jobs": [{"id", "title", "person", "end", "state"}],
@@ -264,7 +264,7 @@ there.
 
 ## Socket calls
 
-`/run/lhr/agentd.sock`. One JSON object on one line in, one line out.
+`/run/lhre/agentd.sock`. One JSON object on one line in, one line out.
 `{"op": ..., "args": {...}, "person": ..., "why": ...}` gives
 `{"ok": true, "result": ...}` or `{"ok": false, "error": "...", "hint": "..."}`.
 `agentd` reads the caller's process from the socket (`SO_PEERCRED`) and finds
@@ -291,19 +291,19 @@ mark may be at most 2 years away. `until_at` is there exactly when `until_kind` 
 | `host` | `state`, `max_memory` | on Beam: the jobs that run and wait, their threads and memory |
 | `shell` | as `submit`, without `command` | `id` and the control group for the caller's shell. The job ends with that shell |
 
-`/run/lhr/ci.sock`, for the CI user only: `ci_start` (`job`, `run`, `ref`,
+`/run/lhre/ci.sock`, for the CI user only: `ci_start` (`job`, `run`, `ref`,
 `actor`) waits while the machine is exclusive, at most 60 s, then answers
 `{"go": true}` or `{"go": false}`. `ci_end` (`conclusion`).
 
 ## In a job
 
-- `LHR_JOB_ID` and `LHR_OUT` are set. The job runs in `lhr-j430.slice` as the
-  service `lhr-j430-main.service`, as the Linux user that filed it.
-  A spare job runs in `lhrspare-j430.slice`. `lhrspare.slice` stands beside all
+- `LHRE_JOB_ID` and `LHRE_OUT` are set. The job runs in `lhre-j430.slice` as the
+  service `lhre-j430-main.service`, as the Linux user that filed it.
+  A spare job runs in `lhrespare-j430.slice`. `lhrespare.slice` stands beside all
   other work of the machine, because systemd compares the weight of a slice only
   with its neighbors.
 - A `docker` wrapper comes first on `PATH`. It adds
-  `--cgroup-parent lhr-j430.slice` and the label `lhr.job=hil-430` to `run` and
+  `--cgroup-parent lhre-j430.slice` and the label `lhre.job=hil-430` to `run` and
   `create`. For Compose, it adds an override file with `cgroup_parent`.
   It refuses `compose up` and other calls that would make running containers again
   inside the job, because they would end with the job.
@@ -317,13 +317,13 @@ mark may be at most 2 years away. `until_at` is there exactly when `until_kind` 
 
 ## Outbox and push
 
-`agentd` writes files to `/var/lib/lhr/outbox/`: `<time>-<kind>.json`, and
+`agentd` writes files to `/var/lib/lhre/outbox/`: `<time>-<kind>.json`, and
 `<time>-<job id>-job.json` for a job. `push` sends them in order, in batches, and
 deletes what the server took. While the server is away, only the newest record of
 each job stays.
 
 `push` has the network, so `agentd` must not trust it. `push` owns only
-`outbox/` and `inbox/`. Everything else below `/var/lib/lhr/` belongs to root.
+`outbox/` and `inbox/`. Everything else below `/var/lib/lhre/` belongs to root.
 `agentd` writes a new file beside `outbox/`, and then moves it in, because a
 name in a folder of `push` can be a link to a file of root. It opens files in
 `inbox/` without following links.
@@ -338,7 +338,7 @@ record.
 `memory`, `gpu` (the name or null), `takes_jobs`, `yields`, `caps`,
 `booted_at` (when the machine started) and `version` (the commit of the installed
 tool). `agentd` writes it to
-`/var/lib/lhr/about.json` at its start, and `push` sends it with each batch.
+`/var/lib/lhre/about.json` at its start, and `push` sends it with each batch.
 Answer: `{"ok": true, "refused": [], "status": <as GET /api/v1/now>, "requests": []}`.
 One bad record does not stop the batch. `refused` says which one and why, and
 `push` deletes it, because it would be refused again. The server refuses a
@@ -352,9 +352,9 @@ or a list that is too long, and refuses a record with a wrong type. In a job, a
 wrong value becomes null and only `id`, `machine`, `state` and `filed_at` can
 refuse it, so that the end of a job always arrives. A new field needs a line there
 and in `web/shape.js`.
-`push` writes `status` to `/var/lib/lhr/inbox/status.json`, which `agentd` reads.
+`push` writes `status` to `/var/lib/lhre/inbox/status.json`, which `agentd` reads.
 A mark for a machine can come from the machine itself, from another machine
-(`lhr close red-mesa` on hil) or from the bot (a claim in Slack). The newest
+(`lhre close red-mesa` on hil) or from the bot (a claim in Slack). The newest
 `from_at` wins, also for the queue on that machine. Clocks differ, so who writes
 a mark uses a `from_at` later than that of the mark that it replaces. The server
 refuses a mark more than 5 minutes in the future. A mark for another machine goes
@@ -445,12 +445,12 @@ machine with other load, a failed mount.
 
 ## Config
 
-On each machine, `/etc/lhr/machine.toml`: `name`, `role`, `takes_jobs`,
+On each machine, `/etc/lhre/machine.toml`: `name`, `role`, `takes_jobs`,
 `interval`, `short_commands`, `caps`, `services` (names that count as system), `people` (Tailscale
 login or key fingerprint to person), `server`, `stop_when_unit` (the Orin:
 `lhr-car.service`).
 
-On the server, `/etc/lhr/server.toml`: `people`, `machines` without a collector,
+On the server, `/etc/lhre/server.toml`: `people`, `machines` without a collector,
 tokens, Access audience, Slack. Names of people, tokens and addresses are never
 in the repo. `testdata/machine.toml` and `testdata/server.toml` are examples
 with invented values.

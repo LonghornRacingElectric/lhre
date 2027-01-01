@@ -1,4 +1,4 @@
-# Compiles lhr-beam.exe with the compiler of Windows. It needs no other program and no network.
+# Compiles lhre-beam.exe with the compiler of Windows. It needs no other program and no network.
 #     powershell -ExecutionPolicy Bypass -File build.ps1 [-Out FOLDER] [-Test]
 param([string]$Out = "$PSScriptRoot\out", [string]$Version = "", [switch]$Test)
 $ErrorActionPreference = "Stop"
@@ -8,7 +8,7 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 
 # WPF finds a font inside a program only in a file of resources with this name.
-$exe = if ($Test) { "beam-test" } else { "lhr-beam" }
+$exe = if ($Test) { "beam-test" } else { "lhre-beam" }
 $resources = "$Out\$exe.g.resources"
 $writer = New-Object System.Resources.ResourceWriter $resources
 foreach ($font in Get-ChildItem "$PSScriptRoot\fonts\*.ttf") {
@@ -24,7 +24,7 @@ Set-Content -Encoding utf8 "$Out\version.cs" "[assembly: System.Reflection.Assem
 
 $sources = @("$PSScriptRoot\src\*.cs", "$Out\version.cs")
 $kind = @("-target:winexe")
-if ($Test) { $sources += "$PSScriptRoot\test\*.cs"; $kind = @("-target:exe", "-main:Lhr.Beam.Test.Tests") }
+if ($Test) { $sources += "$PSScriptRoot\test\*.cs"; $kind = @("-target:exe", "-main:Lhre.Beam.Test.Tests") }
 $arguments = @("-nologo", "-platform:x64", "-optimize+", "-langversion:5", "-codepage:65001", "-warnaserror+", "-win32manifest:$PSScriptRoot\app.manifest", "-out:$Out\$exe.exe",
     "-resource:$resources,$exe.g.resources") + $kind +
     (Get-ChildItem "$PSScriptRoot\src\*.xaml" | ForEach-Object { "-resource:$($_.FullName),$($_.Name)" }) +

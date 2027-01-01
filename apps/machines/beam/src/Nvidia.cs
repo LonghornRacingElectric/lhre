@@ -6,7 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     /// <summary>The calls of the NVIDIA driver. Each one returns 0, or the number of an error.</summary>
     public interface INvidia : IDisposable

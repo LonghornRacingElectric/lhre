@@ -16,7 +16,7 @@
   "at": 1798438800,
   "from": "ada-pc",
   "person": "Ada Park",
-  "key": "ada (lhr)"
+  "key": "ada (lhre)"
  },
  "command": "bash tire.sh",
  "folder": "~/agents/tire",
@@ -295,7 +295,7 @@
  },
  "other_load": null,
  "result": null,
- "out": "~/lhr-jobs/423",
+ "out": "~/lhre-jobs/423",
  "log_tail": "02:22:45 syn faults tire-syn-faults-geofence exit 1\n02:31:32 syn faults tire-syn-faults-phone_lost exit 1\n02:31:37 syn faults tire-syn-faults-phone_stop exit 1\n02:33:06 syn faults tire-syn-faults-remote_stop exit 1\n02:33:06 python3 ../testing/tools/gate/score_gate.py /w/res//gate-all gate score exit 125:\n02:33:06 python3 ../testing/tools/gate/score_gate.py /w/res//gate-all faults exit 1 7 rows\n02:33:06 ALLDONE\n",
  "kind": "bash tire.sh"
 }

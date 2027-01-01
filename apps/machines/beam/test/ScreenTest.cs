@@ -10,7 +10,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
-namespace Lhr.Beam.Test
+namespace Lhre.Beam.Test
 {
     /// <summary>Starts this program again on a desktop that no monitor shows. So the test never shows a window to the
     /// person at the computer, and never takes the mouse or the keyboard.</summary>
@@ -40,7 +40,7 @@ namespace Lhr.Beam.Test
         /// <summary>`part` is the word that Main gives to one of the two tests.</summary>
         public static int Run(string folder, string part)
         {
-            string name = "lhr-beam-test-" + System.Diagnostics.Process.GetCurrentProcess().Id, self = System.Reflection.Assembly.GetExecutingAssembly().Location;
+            string name = "lhre-beam-test-" + System.Diagnostics.Process.GetCurrentProcess().Id, self = System.Reflection.Assembly.GetExecutingAssembly().Location;
             IntPtr desktop = CreateDesktopW(name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
             if (desktop == IntPtr.Zero) throw new InvalidOperationException("Windows makes no desktop");
             folder = Path.GetFullPath(folder);
@@ -95,7 +95,7 @@ namespace Lhr.Beam.Test
                 int needed;
                 GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), 2, name, 400, out needed);
                 // The one rule that this test must never break.
-                if (!name.ToString().StartsWith("lhr-beam-test-")) throw new InvalidOperationException("this is the desktop of a person: " + name);
+                if (!name.ToString().StartsWith("lhre-beam-test-")) throw new InvalidOperationException("this is the desktop of a person: " + name);
                 test();
             }
             catch (Exception error)

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     using Map = Dictionary<string, object>;
 

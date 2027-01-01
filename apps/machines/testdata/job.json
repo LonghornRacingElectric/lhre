@@ -16,7 +16,7 @@
   "at": 1798481760,
   "from": "ada-pc",
   "person": "Ada Park",
-  "key": "ada (lhr)"
+  "key": "ada (lhre)"
  },
  "command": "bash again2.sh",
  "folder": "~/agents/tire/again",
@@ -169,7 +169,7 @@
   ]
  },
  "result": null,
- "out": "~/lhr-jobs/430",
+ "out": "~/lhre-jobs/430",
  "log_tail": "12:42:34 orion mission_kill exit 0\n12:42:35 orion planner_kill exit 0\n12:42:35 orion controller_kill exit 0\n12:43:21 orion controller_pause exit 0\n",
  "kind": "bash again#.sh"
 }

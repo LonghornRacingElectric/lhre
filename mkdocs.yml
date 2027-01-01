@@ -167,11 +167,11 @@ nav:
           - Overview: apps/machines/README.md
           - Contract: apps/machines/CONTRACT.md
           - Install: apps/machines/deploy/README.md
-          - Collector: apps/machines/lhr_machines/sample/README.md
-          - Queue: apps/machines/lhr_machines/jobs/README.md
-          - lhr Command: apps/machines/lhr_machines/cli/README.md
-          - Server: apps/machines/lhr_machines/server/README.md
-          - Site: apps/machines/lhr_machines/web/README.md
+          - Collector: apps/machines/lhre_machines/sample/README.md
+          - Queue: apps/machines/lhre_machines/jobs/README.md
+          - lhre Command: apps/machines/lhre_machines/cli/README.md
+          - Server: apps/machines/lhre_machines/server/README.md
+          - Site: apps/machines/lhre_machines/web/README.md
           - Beam Machine: apps/machines/beam/README.md
       - BEVO:
           - Overview: apps/BEVO/README.md

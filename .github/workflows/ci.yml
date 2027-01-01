@@ -1127,12 +1127,12 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: Test the queue, the collector, the server, the bot and lhr
+      - name: Test the queue, the collector, the server, the bot and lhre
         run: python3 -m unittest discover -p "*_test.py"
         working-directory: apps/machines
       - name: Test the site
         if: ${{ !cancelled() }}
-        run: node --test lhr_machines/web/*.test.mjs
+        run: node --test lhre_machines/web/*.test.mjs
         working-directory: apps/machines
 
   # The program for the Beam machine compiles only with the compiler of Windows.

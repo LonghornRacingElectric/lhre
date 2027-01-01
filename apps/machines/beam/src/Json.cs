@@ -3,7 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Web.Script.Serialization;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     /// <summary>JSON as plain dictionaries and lists. A wrong type reads as null, never as an error,
     /// because the text comes from other computers.</summary>

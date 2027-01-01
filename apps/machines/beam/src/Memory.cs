@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     /// <summary>What must outlive a restart: who used the computer, and the names of the workspace.</summary>
     public sealed class Memory

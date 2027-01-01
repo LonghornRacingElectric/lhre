@@ -4,7 +4,7 @@ using System.Drawing.Drawing2D;
 using System.Reflection;
 using System.Windows.Forms;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     /// <summary>The menu of the icon near the clock.</summary>
     sealed class IconMenu

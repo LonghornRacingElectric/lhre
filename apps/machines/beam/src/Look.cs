@@ -4,7 +4,7 @@ using System.Windows;
 using System.Windows.Markup;
 using System.Windows.Media;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     /// <summary>Reads the layouts (*.xaml) and the fonts that are inside the program.</summary>
     static class Look

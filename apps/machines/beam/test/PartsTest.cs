@@ -8,7 +8,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 
-namespace Lhr.Beam.Test
+namespace Lhre.Beam.Test
 {
     /// <summary>Which programs count as use, and by which name the log calls them.</summary>
     public sealed class UseTests
@@ -80,7 +80,7 @@ namespace Lhr.Beam.Test
 
         public void WindowsLinuxTheListAndThisProgramNeverCount()
         {
-            Program own = Fakes.Program("lhr-beam.exe", 9, 1, 1e8, 90);
+            Program own = Fakes.Program("lhre-beam.exe", 9, 1, 1e8, 90);
             own.Id = System.Diagnostics.Process.GetCurrentProcess().Id;
             Read(100, own, Fakes.Program("MsMpEng.exe", 30, 0), Fakes.Program("TiWorker.exe", 9, 0), Fakes.Program("SearchIndexer.exe", 9, 0),
                 Fakes.Program("vmmem", 100, 0), Fakes.Program("vmmemWSL", 100, 0), Fakes.Program("OneDrive.exe", 9), Fakes.Program("dwm.exe", 2, 1, 1e8, 60));

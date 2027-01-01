@@ -7,7 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     /// <summary>All windows and the icon. It shows what the View says, and hands each click to Beam.</summary>
     public sealed class Screens : IScreens

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
-namespace Lhr.Beam.Test
+namespace Lhre.Beam.Test
 {
     static class Fakes
     {
@@ -45,7 +45,7 @@ namespace Lhr.Beam.Test
         /// <summary>An empty folder for one test.</summary>
         public static string Folder()
         {
-            string folder = Path.Combine(Path.GetTempPath(), "lhr-beam-test-" + Guid.NewGuid().ToString("N"));
+            string folder = Path.Combine(Path.GetTempPath(), "lhre-beam-test-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
             AppDomain.CurrentDomain.ProcessExit += delegate { Directory.Delete(folder, true); };
             return folder;

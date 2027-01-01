@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     /// <summary>Times, ends and names as an office reads them. No clock and no window.</summary>
     public static class Words

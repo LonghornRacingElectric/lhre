@@ -312,7 +312,7 @@ elif [ "$mode" = changed ] || [ "$mode" = all ]; then
   fi
 
   if on machines && need "team machines" node "Install Node.js 22.7 or newer"; then
-    run "team machines site" node --test apps/machines/lhr_machines/web/*.test.mjs
+    run "team machines site" node --test apps/machines/lhre_machines/web/*.test.mjs
     run "team machines" env -C apps/machines python3 -m unittest discover -p "*_test.py"
   fi
 

@@ -1,5 +1,5 @@
 # The settings of the program on the screens of the Beam machine. One `name = value` in each line.
-# After a change, run:  Stop-ScheduledTask "LHR Beam"    It starts again within a minute.
+# After a change, run:  Stop-ScheduledTask "LHRe Beam"    It starts again within a minute.
 # Everybody at this computer can read this file, because they share one account.
 
 # The name of the computer on the jobs board.
@@ -17,7 +17,7 @@ token =
 board = https://jobs.example.org
 
 # The command that talks to the Linux environment with the jobs. Without it, no job runs here.
-# link = wsl.exe -d NAME -u root --exec python3 -m lhr_machines.beam_link
+# link = wsl.exe -d NAME -u root --exec python3 -m lhre_machines.beam_link
 link =
 
 # What all jobs together may use, in GB. Windows gives less if the open programs need it.

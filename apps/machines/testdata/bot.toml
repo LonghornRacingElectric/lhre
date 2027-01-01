@@ -1,10 +1,10 @@
-# /etc/lhr/bot.toml, with invented values. Only the bot can read it, so the server never sees the token of Slack.
+# /etc/lhre/bot.toml, with invented values. Only the bot can read it, so the server never sees the token of Slack.
 server = "http://192.0.2.10:8092"
 token = "invented"  # the one that server.toml has for `bot`
 
 [slack]
-token_file = "/run/credentials/lhr-machines-bot.service/slack-token"
-memory = "/var/lib/lhr-machines-bot/memory.json"
+token_file = "/run/credentials/lhre-machines-bot.service/slack-token"
+memory = "/var/lib/lhre-machines-bot/memory.json"
 site = "https://machines.example.org"
 channel = "#jobs-log"
 beam_channel = "#beam-machine"

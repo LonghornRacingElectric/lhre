@@ -34,18 +34,18 @@ each machine                                telemetry server
    measures load, runs the queue               |            |
    writes records to a folder                  |            Cloudflare Access -> browser
  push (own user, network, no rights) --------> ingest
- lhr (the command)                             bot -> #jobs-log, #beam-machine
+ lhre (the command)                             bot -> #jobs-log, #beam-machine
 ```
 
 | Folder | What it has |
 | --- | --- |
-| [`lhr_machines/sample`](lhr_machines/sample/README.md) | The collector: load, and who causes it |
-| [`lhr_machines/jobs`](lhr_machines/jobs/README.md) | The queue, and the start and the end of a job |
-| `lhr_machines/agentd.py`, `push.py` | The two programs on a machine |
-| [`lhr_machines/server`](lhr_machines/server/README.md) | The server |
-| [`lhr_machines/web`](lhr_machines/web/README.md) | The site |
-| [`lhr_machines/cli`](lhr_machines/cli/README.md) | The `lhr` command |
-| `lhr_machines/bot` | The Slack bot |
+| [`lhre_machines/sample`](lhre_machines/sample/README.md) | The collector: load, and who causes it |
+| [`lhre_machines/jobs`](lhre_machines/jobs/README.md) | The queue, and the start and the end of a job |
+| `lhre_machines/agentd.py`, `push.py` | The two programs on a machine |
+| [`lhre_machines/server`](lhre_machines/server/README.md) | The server |
+| [`lhre_machines/web`](lhre_machines/web/README.md) | The site |
+| [`lhre_machines/cli`](lhre_machines/cli/README.md) | The `lhre` command |
+| `lhre_machines/bot` | The Slack bot |
 | [`beam`](beam/README.md) | The Windows program for a computer that people sit at |
 | [`deploy`](deploy/README.md) | Install, update and remove |
 | [`testdata`](https://github.com/LonghornRacingElectric/lhre/tree/main/apps/machines/testdata) | One example of each record and config. The tests of all parts read them |
@@ -60,9 +60,9 @@ do not install cannot break there.
   (`push`) has no rights.
 - The server and the site hold no key to any machine. So a person who breaks
   into the server can read, and cannot start anything.
-- A person who can use `lhr` can already use ssh to the same machine. The tool
+- A person who can use `lhre` can already use ssh to the same machine. The tool
   gives nobody new rights. A job runs as the Linux user that filed it.
-- All members see each command, folder and log. `lhr` hides the values of
+- All members see each command, folder and log. `lhre` hides the values of
   secrets that it knows by their name. It cannot know each one. Do not put a
   secret in a command.
 
@@ -71,7 +71,7 @@ do not install cannot break there.
 ```bash
 cd apps/machines
 python3 -m unittest discover -p "*_test.py"      # Linux. Needs no root
-node --test lhr_machines/web/*.test.mjs          # Node 22.7 or newer
+node --test lhre_machines/web/*.test.mjs          # Node 22.7 or newer
 ```
 
 Some tests need systemd or a Linux kernel. They skip themselves on other

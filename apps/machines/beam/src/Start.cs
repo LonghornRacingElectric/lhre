@@ -5,12 +5,12 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
 
-[assembly: AssemblyTitle("LHR Beam")]
+[assembly: AssemblyTitle("LHRe Beam")]
 [assembly: AssemblyDescription("Shows who has the computer, and runs team jobs while nobody uses it")]
 // Without this, .NET gives the window sizes of Windows 7 on a second monitor with another scale.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     /// <summary>The computer that the program runs on.</summary>
     public sealed class RealComputer : IComputer
@@ -62,7 +62,7 @@ namespace Lhr.Beam
             var log = new Log(Path.Combine(folder, "beam.log"));
             bool first;
             // The task starts the program each minute. Two of them would both show the notice.
-            using (new Mutex(true, @"Local\lhr-beam", out first))
+            using (new Mutex(true, @"Local\lhre-beam", out first))
             {
                 if (!first) return 0;
                 // What nobody expected goes to the log, and the program ends. The task starts it again, and

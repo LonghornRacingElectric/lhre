@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     public sealed class Program
     {

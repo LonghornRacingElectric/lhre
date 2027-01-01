@@ -35,31 +35,31 @@ Bazel runs on the BuildBuddy executors when `.bazelrc.user` has a key
 
 ## Team machines
 
-Start long or heavy work on a shared machine with `lhr`. Do not use `nohup`,
-`setsid` or `tmux` over ssh. `lhr` keeps the work alive after you leave, saves
+Start long or heavy work on a shared machine with `lhre`. Do not use `nohup`,
+`setsid` or `tmux` over ssh. `lhre` keeps the work alive after you leave, saves
 what it prints, and shows the team who uses the machine.
 
 ```bash
 uv tool install ./apps/machines  # once, on your computer
-lhr me "FIRST LAST"              # once: you, or the person that you work for
-lhr free                         # where can I run something now?
-lhr run --on hil -m "WHY, #ISSUE" -c 16 --send job.sh -- bash job.sh  # start it, or put it in line
-lhr wait hil-430                 # return when it ends. Not 0 if something failed
+lhre me "FIRST LAST"              # once: you, or the person that you work for
+lhre free                         # where can I run something now?
+lhre run --on hil -m "WHY, #ISSUE" -c 16 --send job.sh -- bash job.sh  # start it, or put it in line
+lhre wait hil-430                 # return when it ends. Not 0 if something failed
 ```
 
 - File all work that takes more than 5 minutes or more than 4 threads. You can
   file smaller work too.
 - The team can read the reason, the command and the log. Do not put a secret
   in them.
-- Do not look at a job again and again over ssh. Use `lhr wait`.
-- Start nothing on a machine that `lhr free` shows as closed, exclusive, or
+- Do not look at a job again and again over ssh. Use `lhre wait`.
+- Start nothing on a machine that `lhre free` shows as closed, exclusive, or
   reserved for another person.
 - Do not stop, pause or change work that you did not start, unless your
   person tells you to.
 - Do not use `pkill` or `docker kill` with a name pattern on a shared
-  machine. Use `lhr stop`.
-- If `lhr` cannot do what you need, start the work your way. Then file it with
-  `lhr adopt`, and open an issue that says what was missing.
+  machine. Use `lhre stop`.
+- If `lhre` cannot do what you need, start the work your way. Then file it with
+  `lhre adopt`, and open an issue that says what was missing.
 
 The [run-on-team-machines](docs/skills/run-on-team-machines/SKILL.md) skill
 says which machine is for what, and how to show progress.

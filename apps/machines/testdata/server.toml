@@ -1,7 +1,7 @@
-# /etc/lhr/server.toml, with invented values.
+# /etc/lhre/server.toml, with invented values.
 web = "127.0.0.1:8091"
 ingest = "127.0.0.1:8092"
-database = "/mnt/data/lhr-machines/machines.sqlite"
+database = "/mnt/data/lhre-machines/machines.sqlite"
 # The address that people open. Claims from another address are refused.
 site = "https://machines.example.org"
 
@@ -9,7 +9,7 @@ site = "https://machines.example.org"
 team = "example"
 audience = "0123456789abcdef"
 
-# Token of each machine. `python3 -m lhr_machines.server token NAME` makes one.
+# Token of each machine. `python3 -m lhre_machines.server token NAME` makes one.
 [tokens]
 hil = "invented"
 

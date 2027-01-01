@@ -5,7 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     /// <summary>What the full screen says while our jobs run (notice.xaml).</summary>
     sealed class Notice

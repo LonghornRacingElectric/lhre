@@ -38,7 +38,7 @@ works, and because Linux cannot see the mouse.
 | `fonts/` | Urbanist, Montserrat and JetBrains Mono, each with one weight |
 | `test/` | The tests |
 
-The fonts come from [`../lhr_machines/web/fonts/`](https://github.com/LonghornRacingElectric/lhre/tree/main/apps/machines/lhr_machines/web/fonts).
+The fonts come from [`../lhre_machines/web/fonts/`](https://github.com/LonghornRacingElectric/lhre/tree/main/apps/machines/lhre_machines/web/fonts).
 The license of each font (SIL Open Font License) is there. WPF cannot read those
 files, because they hold many weights in one file. So `fonts/` has one file for
 each weight, with names such as `LHR Body`.
@@ -49,7 +49,7 @@ Windows has the compiler already. It knows C# 5, so newer words such as `?.` and
 `$"..."` do not compile.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File build.ps1          # out\lhr-beam.exe
+powershell -ExecutionPolicy Bypass -File build.ps1          # out\lhre-beam.exe
 powershell -ExecutionPolicy Bypass -File build.ps1 -Test    # out\beam-test.exe
 out\beam-test.exe                                           # the rules, the records and the parts
 out\beam-test.exe screens out\pictures                      # the real windows, and pictures of them
@@ -79,8 +79,8 @@ Try these at the computer after a change of `Windows.cs`, `Screens.cs` or
 2. Copy `beam.conf.example` to `beam.conf`, and fill in `server` and `token`.
 3. Run `powershell -ExecutionPolicy Bypass -File install.ps1 -Config beam.conf`.
 
-It needs no administrator. It copies the program to `%LOCALAPPDATA%\LHR\beam`. The
-scheduled task `LHR Beam` starts it within a minute after the sign-in, and again
+It needs no administrator. It copies the program to `%LOCALAPPDATA%\LHRE\beam`. The
+scheduled task `LHRe Beam` starts it within a minute after the sign-in, and again
 within a minute if it ends.
 
 To remove all of it, run `remove.ps1`. It also deletes the log, so copy
@@ -120,7 +120,7 @@ other people. It counts after the next start of WSL.
 | What you see | What to do |
 | --- | --- |
 | Nothing shows, no icon | Read the end of `beam.log`. A wrong line in `beam.conf` is named there |
-| It must go away now | `Disable-ScheduledTask "LHR Beam"`, then end `lhr-beam.exe` in the Task Manager. Our jobs stop within a minute |
+| It must go away now | `Disable-ScheduledTask "LHRe Beam"`, then end `lhre-beam.exe` in the Task Manager. Our jobs stop within a minute |
 | The question never comes | The log names the program that counts as use |
 | A claim does not arrive | `cannot send` or `The clock of this computer` in the log. The records wait in `outbox\` |
 | No jobs run | Lines with `Linux:` in the log |

@@ -16,7 +16,7 @@ it. Each person and agent who starts work here has ssh and sudo already.
 
 ## Decision
 
-- Each command can be a job. `lhr` starts it, on the machine or over the ssh
+- Each command can be a job. `lhre` starts it, on the machine or over the ssh
   access that the person has. There is no list of workloads.
 - systemd owns each job, in a control group of its own. Our programs can stop or
   change at any time, and the jobs go on.
@@ -50,10 +50,10 @@ it. Each person and agent who starts work here has ssh and sudo already.
 
 ## Consequences
 
-- A person who ignores `lhr` can still start work over ssh. The site shows it as
+- A person who ignores `lhre` can still start work over ssh. The site shows it as
   unfiled, with the login that started it.
 - Every member can read each command and log. A secret in a command can leak to
-  the team, and `lhr` hides only those that it knows by name.
+  the team, and `lhre` hides only those that it knows by name.
 - We maintain our own queue, collector, server and site. In return, no machine
   needs a package, and each part has tests.
 - An update is a command that a person types, for each machine.

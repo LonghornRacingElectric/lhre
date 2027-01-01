@@ -4,20 +4,20 @@
 param([string]$Config = "", [string]$Version = "")
 $ErrorActionPreference = "Stop"
 
-$folder = "$env:LOCALAPPDATA\LHR\beam"
-$exe = "$folder\lhr-beam.exe"
-$task = "LHR Beam"
+$folder = "$env:LOCALAPPDATA\LHRE\beam"
+$exe = "$folder\lhre-beam.exe"
+$task = "LHRe Beam"
 
 if ($Config) { $Config = (Resolve-Path $Config).Path }
-$built = "$env:TEMP\lhr-beam-build"
+$built = "$env:TEMP\lhre-beam-build"
 & "$PSScriptRoot\build.ps1" -Out $built -Version $Version | Out-Null
 
 # The old program holds its own file.
 if (Get-ScheduledTask $task -ErrorAction SilentlyContinue) { Unregister-ScheduledTask $task -Confirm:$false }
-Get-Process lhr-beam -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | ForEach-Object { $_.Kill(); $_.WaitForExit(10000) | Out-Null }
+Get-Process lhre-beam -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | ForEach-Object { $_.Kill(); $_.WaitForExit(10000) | Out-Null }
 
 New-Item -ItemType Directory -Force $folder | Out-Null
-Copy-Item "$built\lhr-beam.exe" $exe
+Copy-Item "$built\lhre-beam.exe" $exe
 Remove-Item -Recurse $built
 Copy-Item "$PSScriptRoot\remove.ps1" $folder
 if ($Config) { Copy-Item $Config "$folder\beam.conf" }
@@ -63,7 +63,7 @@ if ($settings -match '^\s*watch_only\s*=\s*false\s*$' -and $settings -match '^\s
 }
 
 Start-Sleep 4
-if (Get-Process lhr-beam -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) { "It runs. The log is $folder\beam.log" }
+if (Get-Process lhre-beam -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) { "It runs. The log is $folder\beam.log" }
 else {
     Get-Content "$folder\beam.log" -Tail 3 -ErrorAction SilentlyContinue
     throw "The program does not run. The lines above say why."

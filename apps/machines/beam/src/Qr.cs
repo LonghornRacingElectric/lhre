@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     /// <summary>A QR code for a short web address (ISO/IEC 18004: bytes, error correction M, versions 1 to 6).
     /// From version 7 on, a code needs more marks. 106 bytes are enough for an address.</summary>

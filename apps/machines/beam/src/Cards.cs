@@ -6,7 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     /// <summary>"The computer is yours", the names and the search (card.xaml).</summary>
     sealed class NameCard

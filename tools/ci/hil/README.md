@@ -137,7 +137,7 @@ The setting lasts until the next `hil-mode` or reboot (back to idle). Use
 and go back to `idle` after. Ordinary campaigns need no switch.
 
 Start the campaign itself with
-[`lhr`](../../../docs/skills/run-on-team-machines/SKILL.md). `lhr run --exclusive`
+[`lhre`](../../../docs/skills/run-on-team-machines/SKILL.md). `lhre run --exclusive`
 keeps other jobs away from a timing run. It does not move CI yet, so `quiet` is
 still needed.
 

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     /// <summary>Whether programs of other people use the computer, and which one. CONTRACT.md has the rule:
     /// one program of the person at the screen for 10 minutes, or all together, or the graphics card, or work in

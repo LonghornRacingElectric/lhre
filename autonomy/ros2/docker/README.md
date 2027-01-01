@@ -131,7 +131,7 @@ in the ROS runtime.
 ## Headless GPU runs on HIL
 
 Start each campaign on hil with
-[`lhr`](../../../docs/skills/run-on-team-machines/SKILL.md). It puts the work in
+[`lhre`](../../../docs/skills/run-on-team-machines/SKILL.md). It puts the work in
 line beside the work of others, and it goes on when your SSH connection ends. Use
 a fresh checkout at the intended revision and a separate results directory.
 Initialize the pinned BobSim checkout and stage the matching x86-64 FMU and `provenance.json` in
@@ -226,7 +226,7 @@ docker run -d --name "sv2-$i" --gpus all -e NVIDIA_DRIVER_CAPABILITIES=all \
 ```
 
 Build once, in one container, before starting the others; they share
-`autonomy/ros2/install`. Start the containers from a script that `lhr run`
+`autonomy/ros2/install`. Start the containers from a script that `lhre run`
 starts, so that an SSH drop does not stop them. Write `OUT` under `/home/ubuntu/autonomy/ros2/data`
 (the read-only `/opt/lhr` mount keeps the rest of the checkout as tested).
 Use a full clone for `$checkout`, or clone BobSim standalone into

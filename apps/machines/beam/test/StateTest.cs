@@ -1,6 +1,6 @@
 using System.Linq;
 
-namespace Lhr.Beam.Test
+namespace Lhre.Beam.Test
 {
     /// <summary>The rules of CONTRACT.md, "A computer that people sit at", with invented times.
     /// The program starts at 10000 s. All expected times come from the page, in seconds.</summary>
@@ -334,7 +334,7 @@ namespace Lhr.Beam.Test
         public void AnOpenMarkWithoutAClaimChangesNothing()
         {
             Until(T0 + 400);
-            state.Know(new Mark { FromAt = T0 + 400, Via = "lhr" }, now);
+            state.Know(new Mark { FromAt = T0 + 400, Via = "lhre" }, now);
             Until(T0 + 1799);
             Is(Mode.Used);
         }

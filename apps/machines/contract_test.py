@@ -3,7 +3,7 @@ import pathlib
 import time
 import unittest
 
-from lhr_machines import contract
+from lhre_machines import contract
 
 EXAMPLES = pathlib.Path(__file__).parent / "testdata"
 

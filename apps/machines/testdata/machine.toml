@@ -1,4 +1,4 @@
-# /etc/lhr/machine.toml, with invented people.
+# /etc/lhre/machine.toml, with invented people.
 name = "hil"
 role = "Simulation and CI"
 takes_jobs = true

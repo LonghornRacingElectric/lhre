@@ -5,7 +5,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     /// <summary>A card that floats over the work of a person. It never takes the keyboard by itself.</summary>
     sealed class Floating : Window

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     public enum Mode { Used, Asking, Free, Hold }
 

@@ -4,7 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     /// <summary>`beam.conf`: lines of `name = value`. beam.conf.example says what each one means.</summary>
     public sealed class Config

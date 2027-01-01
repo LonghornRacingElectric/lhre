@@ -5,9 +5,9 @@ using System.IO;
 using System.Linq;
 using System.Text;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
-    /// <summary>The records that wait for the server: one file each, as in `lhr_machines/push.py`. So nothing
+    /// <summary>The records that wait for the server: one file each, as in `lhre_machines/push.py`. So nothing
     /// is lost while the server is down or the computer restarts.</summary>
     public sealed class Outbox
     {

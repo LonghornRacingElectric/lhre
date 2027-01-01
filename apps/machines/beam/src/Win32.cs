@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     public struct Monitor
     {

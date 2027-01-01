@@ -207,7 +207,7 @@ class AreasTest(unittest.TestCase):
                 self.assertEqual(on([path]), {"bazel", "bevo", "telemetry", "viewer"})
 
     def test_team_machines(self):
-        self.assertEqual(on(["apps/machines/lhr_machines/web/now.js"]), {"bazel", "machines"})
+        self.assertEqual(on(["apps/machines/lhre_machines/web/now.js"]), {"bazel", "machines"})
 
     def test_kafka_plugin_and_logsync_run_their_own_jobs(self):
         for path, area in (

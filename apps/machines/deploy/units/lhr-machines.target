@@ -1,6 +1,0 @@
-[Unit]
-Description=LHR machines: load and jobs of this machine
-# Off with one command: systemctl disable --now lhr-machines.target
-
-[Install]
-WantedBy=multi-user.target

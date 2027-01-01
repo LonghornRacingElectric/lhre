@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
-namespace Lhr.Beam
+namespace Lhre.Beam
 {
     /// <summary>The computer, as a test can replace it.</summary>
     public interface IComputer

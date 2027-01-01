@@ -95,7 +95,7 @@ container:
 ```
 
 The runner prints `=== [3/35] skidpad_r1` when a run starts, and the same line
-with `exit 0` when it ends. [`lhr`](../../../../docs/skills/run-on-team-machines/SKILL.md)
+with `exit 0` when it ends. [`lhre`](../../../../docs/skills/run-on-team-machines/SKILL.md)
 shows these lines as the progress of the job. `exit 0` means that the run
 finished, not that it passed.
 
