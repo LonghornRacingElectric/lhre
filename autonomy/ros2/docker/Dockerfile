@@ -22,7 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # The base image ships a pip numpy 2.x in /usr/local that shadows apt's numpy,
-# breaking apt's scipy and OpenCV (built against numpy 1.x). Shadow both with
+# breaking apt's scipy, OpenCV and matplotlib (built against numpy 1.x). Shadow them with
 # wheels that support the base image's NumPy ABI.
 RUN pip install --no-cache-dir --break-system-packages --ignore-installed \
-    "fmpy==0.3.32" "scipy>=1.14" "opencv-python-headless>=4.10,<5"
+    "fmpy==0.3.32" "scipy>=1.14" "opencv-python-headless>=4.10,<5" "matplotlib>=3.9,<4"

@@ -15,8 +15,9 @@ execute_process(
   COMMAND ${CTEST} --test-dir ${BINARY} -R "^${CASE}_shell_threads$"
     --output-on-failure -V
   RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE out)
-# A filter that matches nothing passes, so count what ran.
-if(NOT out MATCHES "tests passed, [01] tests failed out of 1\n")
+# A filter that matches nothing passes, so count what ran. CMake 4.5 leaves out
+# "0 tests failed".
+if(NOT out MATCHES "tests passed(, [01] tests failed)? out of 1\n")
   message(FATAL_ERROR "lhr_add_shell registered no ${CASE}_shell_threads test:\n${out}")
 endif()
 if(PASS AND rc)
