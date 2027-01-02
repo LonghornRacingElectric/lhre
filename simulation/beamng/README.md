@@ -2713,7 +2713,9 @@ derivatives at zero slip. Run `python -m beamng.tirerig reference` to print
 the values.
 
 The committed car loads BobSim's synthetic example tire. **Every rig and
-fit result in this README is from an earlier tire.** The node tire's
+fit result in this README is from an earlier tire.** The earlier file was
+also a fit of another compound, not of the Hoosier R20 that the car runs.
+So a match to it is not a match to the car's tire. The node tire's
 friction and load curve follow the new file, but its beams were fitted to
 the earlier tire. Its cornering stiffness and trail were not fitted again.
 

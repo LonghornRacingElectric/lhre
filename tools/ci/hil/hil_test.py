@@ -228,12 +228,13 @@ class RoutingTest(unittest.TestCase):
         self.assertEqual(image, value(job("autonomy-sanitizers"), "image"))
         self.assertNotIn("localhost:5000", read(".github/workflows/ci.yml"))
 
-    def test_only_hil_turns_ccache_on(self):
-        # Only hil keeps ccache's store between jobs. On GitHub's runner an
-        # empty store only adds ccache's hashing time to the build.
-        ccache = step(self.autonomy, "Use ccache on hil")
-        self.assertEqual(value(ccache, "if"), "${{ needs.changes.outputs.autonomy_hil == 'true' }}")
-        self.assertIn('if [ -n "${CCACHE_DIR:-}" ]; then ccache --show-stats; fi', self.autonomy)
+    def test_hil_keeps_its_own_ccache(self):
+        # hil's volume keeps the store between jobs. A download there would
+        # put GitHub's smaller store over it.
+        self.assertIn("        - lhr-autonomy-ccache:/ccache\n", self.autonomy)
+        self.assertEqual(value(self.autonomy, "CCACHE_DIR"), "/ccache")
+        restore = step(self.autonomy, "Restore compiled C++")
+        self.assertEqual(value(restore, "if"), "${{ needs.changes.outputs.autonomy_hil != 'true' }}")
 
     def test_a_hung_job_cannot_hold_the_runner(self):
         self.assertLessEqual(int(value(self.autonomy, "timeout-minutes")), 60)

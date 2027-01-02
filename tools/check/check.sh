@@ -309,6 +309,7 @@ elif [ "$mode" = changed ] || [ "$mode" = all ]; then
   if on docs && need docs uv "Install uv: https://docs.astral.sh/uv/"; then
     run "docs build (mkdocs --strict)" uv run --group docs mkdocs build --strict --site-dir "$log_dir/site"
     run "docs nav hook test" uv run --group docs python -m unittest tools.docs.nav_hook_test
+    run "mission commands in the autonomy docs" uv run --no-project python autonomy/ros2/src/lhr_mission_manager/test/test_mission_docs.py
   fi
 
   if on machines && need "team machines" node "Install Node.js 22.7 or newer"; then

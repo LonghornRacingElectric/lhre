@@ -65,9 +65,8 @@ and `Autonomy clang-tidy` always run on `ubuntu-latest`, whatever
 - On GitHub's runner these jobs start at once, beside the autonomy job.
   They need no fork rule, since they never run on hil.
 
-The cost is hil's ccache. Each of these jobs builds from nothing. On 12/7
-the Sanitizers step, both modes, took 356 s on GitHub's runner and 183 s on
-hil with a warm ccache.
+These jobs cannot use hil's ccache. They restore
+[their own](../README.md#the-autonomy-compiler-cache) from GitHub's cache.
 
 ## How long it takes
 
