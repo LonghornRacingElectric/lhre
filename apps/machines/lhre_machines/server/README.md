@@ -32,7 +32,8 @@ python3 -m lhre_machines.server token bot                     # a token for [tok
 is an example config. `[tokens]` needs a token of its own for the bot, which has the
 name `bot`, and for a computer that people sit at. `[[machine]]` describes a machine
 without a collector. The others describe themselves with `about`. A computer that people
-sit at needs an entry with `yields = true` too. What a machine says about itself
+sit at needs an entry with `yields = true` too, and with `caps` if its queue has
+limits, because Windows does not know them. What a machine says about itself
 gives it no rights. Restart the server after a change of the config.
 
 The site listens on loopback, behind the Cloudflare tunnel. The address for

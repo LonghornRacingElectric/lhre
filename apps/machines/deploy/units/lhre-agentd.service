@@ -26,7 +26,10 @@ ProtectKernelModules=yes
 # Closes /proc/sys. The control groups stay writable.
 ProtectKernelTunables=yes
 CPUQuota=25%
-MemoryMax=256M
+# The caches of the kernel for the files that it reads count here, about 260 MB. At a lower limit Linux moved the
+# program itself to the disk, and on a busy disk it then did not answer for 30 s.
+MemoryMax=1G
+MemorySwapMax=0
 TasksMax=64
 
 [Install]
