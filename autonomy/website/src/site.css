@@ -13,11 +13,12 @@
   --wrap:1280px; --gut:clamp(18px,4.2vw,48px);
   color-scheme:light;
 }
-@media (prefers-color-scheme:dark){:root{
+:root[data-scheme=dark]{
   --paper:#0c1e28; --paper-2:#122935; --ink:#d8e4e9; --ink-2:#a3b7c1; --rule:#294553; --head:#f2f7f9;
   --link:#7cc3e2; --a:#2e93c2; --b:#d97a1c; --c:#9a7bd6; --d:#3fa67c; --mute:#5e7885; --mute-2:#2b4350; --focus:#f0912b;
   --cone-l:#4c9bff; --cone-r:#f2bd2d; --cone-o:#ff7a52; --plate:#081720;
-  --k:#f0a877; --s:#8fcf9d; --n:#bba6ea; --cm:#8ba1ac; color-scheme:dark}}
+  --k:#f0a877; --s:#8fcf9d; --n:#bba6ea; --cm:#8ba1ac; color-scheme:dark;
+}
 
 *,::before,::after{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:92px;-webkit-text-size-adjust:100%}
@@ -44,6 +45,11 @@ sub,sup{line-height:0}
 .top nav{margin-left:auto;display:flex;align-items:center;gap:4px}
 .top nav>a,.menu{color:var(--on-brand);text-decoration:none;padding:10px 13px;font:600 16px var(--sans);min-height:44px;display:flex;align-items:center;gap:8px;border-radius:4px;background:none;border:0;cursor:pointer}
 .top nav>a:hover,.menu:hover,.menu[aria-expanded=true]{background:rgba(255,255,255,.12)}
+.theme{color:var(--on-brand);width:44px;height:44px;padding:0;display:grid;place-items:center;border:0;border-radius:4px;background:none;cursor:pointer}
+.theme:hover{background:rgba(255,255,255,.12)}
+.theme svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* Only the picture of what a click gives. Without JavaScript there is no scheme, and no button. */
+:root[data-scheme=dark] .theme .moon,:root:not([data-scheme=dark]) .theme .sun,:root:not([data-scheme]) .theme{display:none}
 .menu svg{width:12px;height:8px;fill:none;stroke:currentColor;stroke-width:2}
 .menu[aria-expanded=true] svg{transform:rotate(180deg)}
 .sheet{position:absolute;right:var(--gut);top:100%;background:var(--paper);color:var(--ink);border:1px solid var(--rule);border-top:0;border-radius:0 0 6px 6px;box-shadow:0 18px 40px rgba(2,20,30,.28);padding:22px 28px 24px;display:grid;grid-template-columns:repeat(3,auto);gap:0 44px}

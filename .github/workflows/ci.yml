@@ -1228,6 +1228,9 @@ jobs:
       - name: Install
         run: npm ci --no-audit --no-fund
 
+      - name: Test the button for light and dark
+        run: node --test "src/*.test.mjs"
+
       # Cloudflare runs the same build after a merge, and only then.
       - name: Build all pages
         run: uv run --no-project --python 3.12 --with-requirements requirements.txt python build.py
