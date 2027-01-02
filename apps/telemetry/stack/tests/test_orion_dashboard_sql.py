@@ -45,6 +45,16 @@ def dashboard_queries(root):
     return queries
 
 
+def run_lists(root):
+    """Map each dashboard to the SQL that fills its run dropdown."""
+    return {
+        f"{path.parent.name}/{path.stem}": variable["query"]
+        for path in sorted(root.rglob("*.json"))
+        for variable in json.loads(path.read_text())["templating"]["list"]
+        if variable["name"] == "Zoom"
+    }
+
+
 def grafana(query, runs, visible):
     """Fill in the variables that Grafana fills in before it sends the SQL."""
     values = {
@@ -63,8 +73,9 @@ class OrionDashboardSqlTest(unittest.TestCase):
     def setUpClass(cls):
         runfiles = Runfiles.Create()
         schema = Path(runfiles.Rlocation("_main/lib/codegen/telemetry/orion_db_init.sql")).read_text()
-        cls.queries = dashboard_queries(Path(runfiles.Rlocation(
-            "_main/apps/telemetry/analysis/database/dashboards/orion/retrospect/gps.json")).parents[1])
+        root = Path(runfiles.Rlocation(
+            "_main/apps/telemetry/analysis/database/dashboards/orion/retrospect/gps.json")).parents[1]
+        cls.queries, cls.run_lists = dashboard_queries(root), run_lists(root)
         cls.name = f"orion_dashboard_test_{uuid.uuid4().hex[:8]}"
         cls.admin = connect("postgres")
         cls.admin.autocommit = True
@@ -119,6 +130,18 @@ class OrionDashboardSqlTest(unittest.TestCase):
             with self.subTest(dashboard=dashboard, panel=panel):
                 self.assertTrue(self.rows(dashboard, panel)[1])
 
+    def test_the_run_list_leaves_out_a_run_of_one_packet(self):
+        stray = RUNS["third"] + 600_000
+        self.assertEqual(len(self.run_lists), 11)
+        with self.db.cursor() as cursor:
+            self.addCleanup(self.db.rollback)
+            cursor.execute("INSERT INTO partitions VALUES ('stray', %s, %s), ('short', %s, %s)",
+                           (stray, stray, stray + 600_000, stray + 600_000 + STEP_MS))
+            for dashboard, query in self.run_lists.items():
+                with self.subTest(dashboard=dashboard):
+                    cursor.execute(query)
+                    self.assertEqual([name for name, in cursor.fetchall()], [*RUNS, "short"])
+
     def test_cell_voltages_ignore_a_cell_with_no_sensor(self):
         _, rows = self.rows("retrospect/high_voltage_battery", "Cell Voltages [V]")
         self.assertEqual(len(rows), 10)
@@ -152,6 +175,11 @@ class OrionDashboardSqlTest(unittest.TestCase):
         end = RUNS["third"] + (RUN_PACKETS - 1) * STEP_MS
         _, rows = self.rows("real-time/inverter", "Inverter Temps A (4 fields)", visible=(end - 200, end))
         self.assertEqual([row[1] for row in rows], list(range(280, 301)))
+        panels = [panel for dashboard, panel in self.queries if dashboard == "real-time/inverter"]
+        self.assertEqual(len(panels), 9)
+        for panel in panels:
+            with self.subTest(panel=panel):
+                self.assertEqual(len(self.rows("real-time/inverter", panel, visible=(end - 200, end))[1]), 21)
 
     def test_the_scatter_plots_keep_the_newest_point_in_each_cell_and_the_limits(self):
         _, rows = self.rows("retrospect/driver_style", "GG Diagram (colored by GPS Speed)", runs=RUNS)
@@ -176,6 +204,20 @@ class OrionDashboardSqlTest(unittest.TestCase):
         _, rows = self.rows("retrospect/gps", "Panel Title")
         self.assertEqual([row[3] for row in rows], list(range(300, 0, -10)))
         self.assertEqual(rows[0][0], RUNS["third"] + (RUN_PACKETS - 1) * STEP_MS)
+
+    def test_the_gps_plots_keep_their_row_limits(self):
+        first, last = 1001, 101_010
+        with self.db.cursor() as cursor:
+            self.addCleanup(self.db.rollback)
+            cursor.execute("INSERT INTO packet SELECT id, id FROM generate_series(%s, %s) id", (first, last))
+            cursor.execute("INSERT INTO dynamics (packet_id, gps, gps_imu) SELECT id, ARRAY[30, -97], ARRAY[id, id, 9.8] "
+                           "FROM generate_series(%s, %s) id", (first, last))
+            cursor.execute(self.queries["retrospect/gps", "Panel Title"])
+            self.assertEqual(len(cursor.fetchall()), 10_000)
+            cursor.execute(self.queries["retrospect/gps", "GPS IMU Accel X vs Y"])
+            rows = cursor.fetchall()
+        # The oldest point is also the mean of 11 packets, so its mean is 5 less than its own value.
+        self.assertEqual((len(rows), rows[-1][0]), (50_000, last - 49_999 - 5))
 
 
 if __name__ == "__main__":
