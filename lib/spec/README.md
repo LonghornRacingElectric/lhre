@@ -60,6 +60,11 @@ Spec files carry no comments. Textproto comments do not survive the
 canonical serializer, so prose goes in `description` fields, which the
 generators forward into generated code and docs.
 
+`EventMode.MOTOR_SPIN` uses enum value `5` for bench motor operation.
+`COOLANT_LOOP_TEMPS` lists only Pi as a recipient. VCU firmware must handle
+the new mode and stop using that coolant receiver. Telemetry field numbers
+and protobuf types remain unchanged.
+
 ## Car identity
 
 Declare `car: "artemis"` once in the spec bundle, currently in `groups.textproto`.
