@@ -1,6 +1,7 @@
 """Who has the Beam machine: between its Slack channel and the marks of the server.
 
-People write `@name on` when they start, and answer `off` in the thread of that message. A claim can
+People write `@name on` when they start, and answer `off` in the thread of that message. Who comes back
+answers `on again` there. Most write from the account that the computer has, and not from their own. A claim can
 also come from the card on the computer or from the site. The bot repeats those in the same way, so the
 channel stays the one place that says who has the computer.
 """
@@ -12,33 +13,47 @@ from .jobs_log import escape
 MENTION = re.compile(r"<@([UW][A-Z0-9]+)(?:\|[^>]*)?>")
 QUIET = 3 * 3600
 IDLE = 3600
+# A whole message without a name. `on christmas eve is crazy` is talk.
+ON, OFF = ("on", "on again", "back on"), ("done", "out")
 
 
-def _is_claim(text):
-    """`@name on`, `ON @name` and only `@name` are claims. A question or a story is not."""
-    words = [w.strip(".,!") for w in MENTION.sub(" ", text).lower().split()]
-    return bool(MENTION.search(text)) and (not words or words[0] == "on")
+def _words(text):
+    return [word for w in MENTION.sub(" ", text).lower().split() if (word := w.strip(".,!"))]
 
 
-def claim_of(messages):
+def _claimed_by(message, shared, claim=None):
+    """The ids of the people who claim the computer with this message, or None for a question or a story.
+
+    `shared` is the account of the computer itself. Without a name in the message, it speaks for the people of
+    `claim`, if the message is an answer to that.
+    """
+    users, words = MENTION.findall(message["text"]), _words(message["text"])
+    if users:
+        return users if not words or words[0] == "on" else None
+    if " ".join(words) not in ON:
+        return None
+    if message.get("user") not in (None, shared):
+        return [message["user"]]
+    return _claimed_by(claim, shared) if claim and message.get("thread_ts") == claim["ts"] != message["ts"] else None
+
+
+def claim_of(messages, shared=None):
     """The newest message that claims the computer, also one of our own, or None. Its thread has the `off`."""
-    return next((message for message in messages if _is_claim(message["text"])), None)
+    return next((message for message in messages if _claimed_by(message, shared)), None)
 
 
-def last_word(messages):
+def last_word(messages, shared=None, claim=None):
     """The newest `on` or `off` as {"users": [...], "at": time}, or None. An `off` has no users.
 
-    `messages` has the newest first.
+    `messages` has the newest first, with the answers to `claim`.
     """
     for message in messages:
         if message.get("bot_id"):
             continue  # Our own message repeats a mark that the server has already.
-        text = message["text"].strip()
-        users = MENTION.findall(text)
-        words = [w.strip(".,!") for w in MENTION.sub(" ", text).lower().split()]
-        if words[:1] == ["off"]:
+        words, answers = _words(message["text"]), claim and message.get("thread_ts") == claim["ts"]
+        if words[:1] == ["off"] or (answers and " ".join(words) in OFF):
             return {"users": [], "at": float(message["ts"])}
-        if _is_claim(text):
+        if users := _claimed_by(message, shared, claim):
             return {"users": users, "at": float(message["ts"])}
     return None
 

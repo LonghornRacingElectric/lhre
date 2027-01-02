@@ -10,6 +10,7 @@ channel = "#jobs-log"
 beam_channel = "#beam-machine"
 # Repeat claims from the computer and from the site in `beam_channel`.
 beam_posts = true
+beam_account = "U0EXAMPLE1"   # the Slack account of the computer itself, which everybody there writes from
 
 # Names in jobs that differ from the names in Slack: the person, and the Slack user id.
 [slack.people]

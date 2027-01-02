@@ -67,7 +67,7 @@ def main(path):
             to_send = []
             if now - read_at > 30:
                 messages, read_at = slack("conversations.history", channel=claims, limit=30)["messages"], now
-                claim = beam.claim_of(messages)
+                claim = beam.claim_of(messages, options.get("beam_account"))
                 if claim and claim.get("reply_count"):
                     # The first one is the claim itself.
                     replies = slack("conversations.replies", channel=claims, ts=claim["ts"], limit=200)["messages"][1:]
@@ -75,7 +75,7 @@ def main(path):
             machine = next((m for m in status["machines"] if m["yields"]), None)
             try:
                 if machine:
-                    word = beam.last_word(messages)
+                    word = beam.last_word(messages, options.get("beam_account"), claim)
                     person = " and ".join(names.get(user, user) for user in word["users"]) if word else None
                     marks = beam.marks(machine, word, person, quiet.update(machine["sample"], now), now, options.get("beam_posts"))
                     text = beam.post(machine["mark"], memory.get("beam"), mention)
