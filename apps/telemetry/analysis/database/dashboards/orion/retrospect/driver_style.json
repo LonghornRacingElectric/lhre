@@ -89,7 +89,22 @@
           },
           "mappings": []
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "GPS Speed [m/s]"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-BlYlRd"
+                }
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 12,
@@ -105,11 +120,35 @@
           "placement": "bottom",
           "showLegend": true
         },
-        "mapping": "auto",
+        "mapping": "manual",
         "series": [
-          {}
+          {
+            "frame": {
+              "matcher": {
+                "id": "byIndex",
+                "options": 0
+              }
+            },
+            "x": {
+              "matcher": {
+                "id": "byName",
+                "options": "Lateral Accel [m/s²]"
+              }
+            },
+            "y": {
+              "matcher": {
+                "id": "byName",
+                "options": "Longitudinal Accel [m/s²]"
+              }
+            },
+            "color": {
+              "matcher": {
+                "id": "byName",
+                "options": "GPS Speed [m/s]"
+              }
+            }
+          }
         ],
-        "seriesMapping": "auto",
         "tooltip": {
           "mode": "single",
           "sort": "none"
@@ -121,7 +160,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS (\n  SELECT MIN(start_time) AS start_time, MAX(end_time) AS end_time\n  FROM partitions\n  WHERE partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n)\nSELECT\n  (dynamics.gps_imu)[2] AS \"Lateral Accel [m/s²]\",\n  (dynamics.gps_imu)[1] AS \"Longitudinal Accel [m/s²]\",\n  dynamics.gps_speed AS \"GPS Speed [m/s]\"\nFROM dynamics\nJOIN packet USING (packet_id)\nJOIN bounds ON packet.time BETWEEN bounds.start_time AND bounds.end_time\nWHERE (dynamics.gps_imu)[1] IS NOT NULL\nORDER BY packet.time;",
+          "rawSql": "WITH bounds AS (\n  SELECT MIN(start_time) AS start_time, MAX(end_time) AS end_time\n  FROM partitions\n  WHERE partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n), points AS (\n  SELECT packet.time, (dynamics.gps_imu)[2] AS x, (dynamics.gps_imu)[1] AS y, dynamics.gps_speed AS shade\n  FROM dynamics\n  JOIN packet USING (packet_id)\n  JOIN bounds ON packet.time BETWEEN bounds.start_time AND bounds.end_time\n  WHERE (dynamics.gps_imu)[1] IS NOT NULL AND (dynamics.gps_imu)[2] IS NOT NULL\n), extent AS (\n  SELECT MIN(x) AS min_x, MAX(x) AS max_x, MIN(y) AS min_y, MAX(y) AS max_y FROM points\n), visible AS (\n  -- Keep the newest point in each cell of a 200 x 150 grid, and the points at the limits.\n  SELECT DISTINCT ON (width, height, x = min_x, y = min_y) time, x, y, shade\n  FROM points\n  CROSS JOIN extent\n  CROSS JOIN LATERAL (SELECT\n    FLOOR(200 * (x - min_x) / NULLIF(max_x - min_x, 0)) AS width,\n    FLOOR(150 * (y - min_y) / NULLIF(max_y - min_y, 0)) AS height\n  ) AS cell\n  ORDER BY width, height, x = min_x, y = min_y, time DESC\n)\nSELECT\n  x AS \"Lateral Accel [m/s²]\",\n  y AS \"Longitudinal Accel [m/s²]\",\n  shade AS \"GPS Speed [m/s]\"\nFROM visible\nORDER BY time;",
           "refId": "A"
         }
       ],
@@ -147,7 +186,22 @@
           },
           "mappings": []
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Throttle [%]"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-BlYlRd"
+                }
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 12,
@@ -163,11 +217,35 @@
           "placement": "bottom",
           "showLegend": true
         },
-        "mapping": "auto",
+        "mapping": "manual",
         "series": [
-          {}
+          {
+            "frame": {
+              "matcher": {
+                "id": "byIndex",
+                "options": 0
+              }
+            },
+            "x": {
+              "matcher": {
+                "id": "byName",
+                "options": "Lateral Accel [m/s²]"
+              }
+            },
+            "y": {
+              "matcher": {
+                "id": "byName",
+                "options": "Longitudinal Accel [m/s²]"
+              }
+            },
+            "color": {
+              "matcher": {
+                "id": "byName",
+                "options": "Throttle [%]"
+              }
+            }
+          }
         ],
-        "seriesMapping": "auto",
         "tooltip": {
           "mode": "single",
           "sort": "none"
@@ -179,7 +257,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS (\n  SELECT MIN(start_time) AS start_time, MAX(end_time) AS end_time\n  FROM partitions\n  WHERE partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n)\nSELECT\n  (dynamics.gps_imu)[2] AS \"Lateral Accel [m/s²]\",\n  (dynamics.gps_imu)[1] AS \"Longitudinal Accel [m/s²]\",\n  dynamics.accel_pedal_travel AS \"Throttle [%]\"\nFROM dynamics\nJOIN packet USING (packet_id)\nJOIN bounds ON packet.time BETWEEN bounds.start_time AND bounds.end_time\nWHERE (dynamics.gps_imu)[1] IS NOT NULL\nORDER BY packet.time;",
+          "rawSql": "WITH bounds AS (\n  SELECT MIN(start_time) AS start_time, MAX(end_time) AS end_time\n  FROM partitions\n  WHERE partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n), points AS (\n  SELECT packet.time, (dynamics.gps_imu)[2] AS x, (dynamics.gps_imu)[1] AS y, dynamics.accel_pedal_travel AS shade\n  FROM dynamics\n  JOIN packet USING (packet_id)\n  JOIN bounds ON packet.time BETWEEN bounds.start_time AND bounds.end_time\n  WHERE (dynamics.gps_imu)[1] IS NOT NULL AND (dynamics.gps_imu)[2] IS NOT NULL\n), extent AS (\n  SELECT MIN(x) AS min_x, MAX(x) AS max_x, MIN(y) AS min_y, MAX(y) AS max_y FROM points\n), visible AS (\n  -- Keep the newest point in each cell of a 200 x 150 grid, and the points at the limits.\n  SELECT DISTINCT ON (width, height, x = min_x, y = min_y) time, x, y, shade\n  FROM points\n  CROSS JOIN extent\n  CROSS JOIN LATERAL (SELECT\n    FLOOR(200 * (x - min_x) / NULLIF(max_x - min_x, 0)) AS width,\n    FLOOR(150 * (y - min_y) / NULLIF(max_y - min_y, 0)) AS height\n  ) AS cell\n  ORDER BY width, height, x = min_x, y = min_y, time DESC\n)\nSELECT\n  x AS \"Lateral Accel [m/s²]\",\n  y AS \"Longitudinal Accel [m/s²]\",\n  shade AS \"Throttle [%]\"\nFROM visible\nORDER BY time;",
           "refId": "A"
         }
       ],
@@ -237,7 +315,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS (\n  SELECT MIN(start_time) AS start_time, MAX(end_time) AS end_time\n  FROM partitions\n  WHERE partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n)\nSELECT\n  dynamics.gps_speed AS \"GPS Speed [m/s]\",\n  dynamics.accel_pedal_travel AS \"Throttle Travel [%]\"\nFROM dynamics\nJOIN packet USING (packet_id)\nJOIN bounds ON packet.time BETWEEN bounds.start_time AND bounds.end_time\nORDER BY packet.time;",
+          "rawSql": "WITH bounds AS (\n  SELECT MIN(start_time) AS start_time, MAX(end_time) AS end_time\n  FROM partitions\n  WHERE partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n), points AS (\n  SELECT packet.time, dynamics.gps_speed AS x, dynamics.accel_pedal_travel AS y\n  FROM dynamics\n  JOIN packet USING (packet_id)\n  JOIN bounds ON packet.time BETWEEN bounds.start_time AND bounds.end_time\n  WHERE dynamics.gps_speed IS NOT NULL AND dynamics.accel_pedal_travel IS NOT NULL\n), extent AS (\n  SELECT MIN(x) AS min_x, MAX(x) AS max_x, MIN(y) AS min_y, MAX(y) AS max_y FROM points\n), visible AS (\n  -- Keep the newest point in each cell of a 200 x 150 grid, and the points at the limits.\n  SELECT DISTINCT ON (width, height, x = min_x, y = min_y) time, x, y\n  FROM points\n  CROSS JOIN extent\n  CROSS JOIN LATERAL (SELECT\n    FLOOR(200 * (x - min_x) / NULLIF(max_x - min_x, 0)) AS width,\n    FLOOR(150 * (y - min_y) / NULLIF(max_y - min_y, 0)) AS height\n  ) AS cell\n  ORDER BY width, height, x = min_x, y = min_y, time DESC\n)\nSELECT\n  x AS \"GPS Speed [m/s]\",\n  y AS \"Throttle Travel [%]\"\nFROM visible\nORDER BY time;",
           "refId": "A"
         }
       ],
@@ -295,7 +373,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS (\n  SELECT MIN(start_time) AS start_time, MAX(end_time) AS end_time\n  FROM partitions\n  WHERE partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n)\nSELECT\n  controls.brake_pressure_f AS \"Brake Pressure Front [psi]\",\n  (dynamics.gps_imu)[1] AS \"Long. Decel [m/s²]\"\nFROM dynamics\nJOIN controls USING (packet_id)\nJOIN packet USING (packet_id)\nJOIN bounds ON packet.time BETWEEN bounds.start_time AND bounds.end_time\nWHERE controls.brake_pressure_f > 5\nORDER BY packet.time;",
+          "rawSql": "WITH bounds AS (\n  SELECT MIN(start_time) AS start_time, MAX(end_time) AS end_time\n  FROM partitions\n  WHERE partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n), points AS (\n  SELECT packet.time, controls.brake_pressure_f AS x, (dynamics.gps_imu)[1] AS y\n  FROM dynamics\n  JOIN controls USING (packet_id)\n  JOIN packet USING (packet_id)\n  JOIN bounds ON packet.time BETWEEN bounds.start_time AND bounds.end_time\n  WHERE controls.brake_pressure_f > 5 AND (dynamics.gps_imu)[1] IS NOT NULL\n), extent AS (\n  SELECT MIN(x) AS min_x, MAX(x) AS max_x, MIN(y) AS min_y, MAX(y) AS max_y FROM points\n), visible AS (\n  -- Keep the newest point in each cell of a 200 x 150 grid, and the points at the limits.\n  SELECT DISTINCT ON (width, height, x = min_x, y = min_y) time, x, y\n  FROM points\n  CROSS JOIN extent\n  CROSS JOIN LATERAL (SELECT\n    FLOOR(200 * (x - min_x) / NULLIF(max_x - min_x, 0)) AS width,\n    FLOOR(150 * (y - min_y) / NULLIF(max_y - min_y, 0)) AS height\n  ) AS cell\n  ORDER BY width, height, x = min_x, y = min_y, time DESC\n)\nSELECT\n  x AS \"Brake Pressure Front [psi]\",\n  y AS \"Long. Decel [m/s²]\"\nFROM visible\nORDER BY time;",
           "refId": "A"
         }
       ],
@@ -353,7 +431,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS (\n  SELECT MIN(start_time) AS start_time, MAX(end_time) AS end_time\n  FROM partitions\n  WHERE partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n)\nSELECT\n  dynamics.steer_col_angle AS \"Steering Angle [deg]\",\n  (dynamics.gps_imu)[2] AS \"Lateral Accel [m/s²]\"\nFROM dynamics\nJOIN packet USING (packet_id)\nJOIN bounds ON packet.time BETWEEN bounds.start_time AND bounds.end_time\nWHERE (dynamics.gps_imu)[2] IS NOT NULL\nORDER BY packet.time;",
+          "rawSql": "WITH bounds AS (\n  SELECT MIN(start_time) AS start_time, MAX(end_time) AS end_time\n  FROM partitions\n  WHERE partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n), points AS (\n  SELECT packet.time, dynamics.steer_col_angle AS x, (dynamics.gps_imu)[2] AS y\n  FROM dynamics\n  JOIN packet USING (packet_id)\n  JOIN bounds ON packet.time BETWEEN bounds.start_time AND bounds.end_time\n  WHERE dynamics.steer_col_angle IS NOT NULL AND (dynamics.gps_imu)[2] IS NOT NULL\n), extent AS (\n  SELECT MIN(x) AS min_x, MAX(x) AS max_x, MIN(y) AS min_y, MAX(y) AS max_y FROM points\n), visible AS (\n  -- Keep the newest point in each cell of a 200 x 150 grid, and the points at the limits.\n  SELECT DISTINCT ON (width, height, x = min_x, y = min_y) time, x, y\n  FROM points\n  CROSS JOIN extent\n  CROSS JOIN LATERAL (SELECT\n    FLOOR(200 * (x - min_x) / NULLIF(max_x - min_x, 0)) AS width,\n    FLOOR(150 * (y - min_y) / NULLIF(max_y - min_y, 0)) AS height\n  ) AS cell\n  ORDER BY width, height, x = min_x, y = min_y, time DESC\n)\nSELECT\n  x AS \"Steering Angle [deg]\",\n  y AS \"Lateral Accel [m/s²]\"\nFROM visible\nORDER BY time;",
           "refId": "A"
         }
       ],

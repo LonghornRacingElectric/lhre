@@ -37,5 +37,7 @@ second, so these habits decide if a panel takes 1 second or 15 seconds:
   `GROUP BY` makes 140 times the rows.
 - Put the `LIMIT` in front of a window function or a join, not after it.
 - Join only the tables whose columns you show.
+- For a scatter plot of a full run, keep one point in each cell of a grid. See
+  `driver_style.json`. The browser stops for seconds to draw 500,000 points.
 
 `//apps/telemetry/stack/tests:orion_dashboard_sql_test` runs each Orion query.

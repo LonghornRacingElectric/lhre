@@ -105,8 +105,8 @@ class OrionDashboardSqlTest(unittest.TestCase):
                 cursor.execute("INSERT INTO controls (packet_id, brake_pressure_f, torque_feedback) VALUES (%s, %s, %s)",
                                (packet, i, packet))
                 cursor.execute(
-                    "INSERT INTO dynamics (packet_id, gps, gps_imu, accel_pedal_travel, gps_speed) VALUES (%s, %s, %s, %s, %s)",
-                    (packet, [30.0, -97.0], [packet, 2 * packet, 9.8], 0.25, 12))
+                    "INSERT INTO dynamics (packet_id, gps, gps_imu, accel_pedal_travel, gps_speed, steer_col_angle) VALUES (%s, %s, %s, %s, %s, %s)",
+                    (packet, [30.0, -97.0], [packet, 2 * packet, 9.8], 0.25, i, 5))
 
     def rows(self, dashboard, panel, runs=("first",), visible=(0, 2**62)):
         with self.db, self.db.cursor() as cursor:
@@ -152,6 +152,20 @@ class OrionDashboardSqlTest(unittest.TestCase):
         end = RUNS["third"] + (RUN_PACKETS - 1) * STEP_MS
         _, rows = self.rows("real-time/inverter", "Inverter Temps A (4 fields)", visible=(end - 200, end))
         self.assertEqual([row[1] for row in rows], list(range(280, 301)))
+
+    def test_the_scatter_plots_keep_the_newest_point_in_each_cell_and_the_limits(self):
+        _, rows = self.rows("retrospect/driver_style", "GG Diagram (colored by GPS Speed)", runs=RUNS)
+        # Packet p has a lateral accel of 2p, a longitudinal accel of p and a speed of 0 to 99.
+        points = [(2 * p, p, (p - 1) % RUN_PACKETS) for p in range(1, 301)]
+        newest = {((p - 1) * 200 // 299, (p - 1) * 150 // 299): points[p - 1] for p in range(1, 301)}
+        self.assertEqual(rows, sorted({points[0], *newest.values()}))
+        self.assertLess(len(rows), len(points))
+        self.assertEqual((rows[0], rows[-1]), (points[0], points[-1]))
+
+    def test_a_scatter_plot_shows_a_value_that_never_changes(self):
+        _, rows = self.rows("retrospect/driver_style", "Steering Angle vs Lateral Accel (Under/Oversteer Signature)")
+        self.assertEqual({row[0] for row in rows}, {5})
+        self.assertEqual((rows[0][1], rows[-1][1]), (2, 200))
 
     def test_the_gps_plots_read_the_newest_packets(self):
         _, rows = self.rows("retrospect/gps", "GPS IMU Accel X vs Y")
