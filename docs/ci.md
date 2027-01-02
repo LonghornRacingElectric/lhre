@@ -32,7 +32,7 @@ The other workflows do not gate a merge:
 
 Open the summary page of the run. `All checks passed` lists the result of
 each job. A failed Bazel job lists each failed test with the end of its
-log. To run the same checks on your machine, run
+log. Flaky tests are on the same page. To run the same checks on your machine, run
 [`tools/check/check.sh`](../tools/check/README.md).
 
 ### Add a check
@@ -42,7 +42,10 @@ log. To run the same checks on your machine, run
    `tools/ci/changes.py`, a case in its test, and an output in `Changes`.
 3. Add the job to the `needs` of `all-checks`. `All checks passed` fails
    if a job is missing from its `needs`.
-4. If `tools/check/check.sh` can run the check in a few minutes on a
+4. Put `python3 tools/ci/run_tests.py` in front of a test command, so that a
+   [flaky test](testing.md#flaky-tests) gets a second try and a report. Add
+   `--retry` if the command is not Bazel or colcon.
+5. If `tools/check/check.sh` can run the check in a few minutes on a
    laptop, add it there too.
 
 Keep the names of the existing jobs. Rulesets and people refer to them.
@@ -72,6 +75,14 @@ run in. It pushes the image to GHCR from `main`, every week and by hand,
 and it gates no merge. A PR moves the digest that `ci.yml` pins
 ([tools/ci/autonomy_image](../tools/ci/autonomy_image/README.md),
 [ADR-039](architecture/039-autonomy-ci-image.md)).
+
+## Ready-made Lite FMU
+
+`ready-lite-fmu.yml` builds the Lite FMU of our car for Intel and ARM Linux
+when a build input changes on `main`. It gates no merge. It adds the files to
+the `lite-fmu` release, but only after a person makes that release. A PR run
+builds and checks the FMU and shares nothing
+([how it works](../simulation/docs/fmu.md#ready-made-lite-fmu)).
 
 ## Deployment releases
 

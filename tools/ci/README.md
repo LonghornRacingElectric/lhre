@@ -110,7 +110,7 @@ TestFlight.
 
 ## `init_bobsim.sh`: fetch BobSim in CI
 
-Simulation fast checks, FourPost and the autonomy jobs other than
+Simulation fast checks, FourPost, Lite FMU and the autonomy jobs other than
 Autonomy clang-tidy need the BobSim submodule, and BobLib inside it. So do
 the scheduled `simulation.yml` and `simulation-next.yml`. They
 fetch it with `init_bobsim.sh`, not with
@@ -178,8 +178,9 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 | `telemetry` | Telemetry, Telemetry stack tests, Telemetry stack tests (routing and recovery) | `apps/telemetry/`, `apps/BEVO/`, `boards/VCU/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, except viewer-only files |
 | `viewer` | Telemetry viewer | `apps/telemetry/`, `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, including viewer files |
 | `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules`, `tools/ci/init_bobsim.sh`. The BeamNG generator tests read `vehicle/autonomy.yml` through `vehicle/loader/`, so a change to either runs this job |
+| `fmu` | Lite FMU | `vehicle/` except `vehicle/autonomy.yml` and `vehicle/loader/`, the BobSim pin, `simulation/tools/build_fmu.py`, `simulation/tools/compare_fmu.py`, `simulation/tools/fmu_model.py`, `simulation/tools/invalidation.py`, `simulation/Makefile`, `simulation/docker-compose.yml`, `tools/ci/init_bobsim.sh` |
 | `car` | FourPost | `vehicle/` except `vehicle/autonomy.yml` and `vehicle/loader/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`, `tools/ci/init_bobsim.sh`; never on the weekly run |
-| `autonomy` | Autonomy (colcon), Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/` except `autonomy/ios/` and `autonomy/website/`, the BobSim pin, `simulation/tools/fmu_model.py`, `vehicle/`, all except `.md` files ([one page counts](#pages-that-autonomy-tests-read)). Also `tools/ci/autonomy_image/install_deps.sh`, `tools/ci/init_bobsim.sh` |
+| `autonomy` | Autonomy (colcon), Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/` except `autonomy/ios/` and `autonomy/website/`, the BobSim pin, `simulation/tools/fmu_model.py`, `simulation/tools/fmu_tires.py`, `simulation/tools/private_tire.py`, `vehicle/`, all except `.md` files ([one page counts](#pages-that-autonomy-tests-read)). Also `tools/ci/autonomy_image/install_deps.sh`, `tools/ci/init_bobsim.sh` |
 | `ios` | Phone e-stop app (iOS) | `autonomy/ios/` and `autonomy/ros2/src/lhr_phone_estop/`, except their `.md` files. Also `lhr_safety`'s `monitors.hpp`, which has the list of faults |
 | `bevo` | BEVO Pi binaries, BEVO dash frontend | `apps/BEVO/`, `apps/telemetry/schema_registry/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, `platforms/`, `toolchains/`, `MODULE.bazel(.lock)` |
 | `docs` | Docs | any `.md`, `docs/`, `tools/docs/`, `mkdocs.yml`, `pyproject.toml`, `uv.lock` |
@@ -190,10 +191,13 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 
 Every autonomy job runs `install_deps.sh`, so a change to it runs them.
 Every job that fetches BobSim runs `init_bobsim.sh`, so a change to it
-runs the sim, car and autonomy areas. `simulation-next.yml` also runs on
+runs the sim, car, fmu and autonomy areas. `simulation-next.yml` also runs on
 a PR that changes it.
 The image's other files change no job until a PR moves the pin in
-`ci.yml`, and that PR runs every area.
+`ci.yml`. That PR runs every area except `fmu`, because only the autonomy
+jobs use the image. The `Changes` job passes GitHub's patch of `ci.yml` to
+`changes.py` in `CI_PATCH`. If any other line of `ci.yml` changes, or GitHub
+gives no patch, `fmu` runs too.
 
 VCU changes also select the Telemetry jobs. The native integration test in
 Telemetry stack tests runs actual VCU firmware output through BEVO and the
@@ -371,6 +375,22 @@ Run by the Bazel job when a step fails: reads the test step's console log
 and writes each failed test with the last 80 lines of its `test.log` to the
 run's summary page, so a failure is readable without the full build output.
 
+## `run_tests.py`: report the flaky tests
+
+CI runs a failed test one more time
+([flaky tests](../../docs/testing.md#flaky-tests)). `run_tests.py` runs a
+test command, and keeps its output and its exit status. For each test that
+failed and then passed, it writes a warning and a line on the run's summary
+page. For Bazel, the page also has the end of the failed log.
+
+- For Bazel, colcon and the simulation tests, the runner does the second try. The script only reads
+  the output.
+- With `--retry`, the script does the second try: it runs the whole command
+  again. This is for `unittest`, `node --test`, Go and jest. The report then names the command and has the end of its first
+  output.
+- Vitest and Playwright do the second try and the report by themselves, so
+  they do not use the script.
+
 ## `retry_fetch.sh`: run again after a fetch error
 
 The first Bazel command of a job fetches the external repositories. Go
@@ -381,11 +401,11 @@ module removed #512 from the queue (Dec 2026).
 `retry_fetch.sh` runs a command and keeps its log. If the command fails and
 the log shows a fetch error, the script writes a warning, waits 15 s and runs
 the command one more time. A fetch error is a Bazel line that starts with
-`ERROR: ` and names a failed fetch. A `WARNING:` line for a download that
-Bazel retried does not count. Neither does the same text in a test's output. Any other failure is not run again, and keeps its
+`ERROR: ` and names a failed fetch. A failed download of Bazel itself also
+counts: a broken stream there removed #796 from the queue (Jan 2027).
+A `WARNING:` line for a download that Bazel retried does not count. Neither does the same text in a test's output. Any other failure is not run again, and keeps its
 exit status. Bazel does not keep a failed fetch, so the second run fetches
-again. A test that failed is not run again, so the retry cannot hide a test
-failure.
+again. This script does not run a failed test again. `run_tests.py` is for that.
 
 These steps use it:
 

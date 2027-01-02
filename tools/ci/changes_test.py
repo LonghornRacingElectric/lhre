@@ -16,7 +16,7 @@ except ImportError:  # python3 -m unittest from the repo root, without Bazel
     Runfiles = None
 
 VIEWER = "apps/telemetry/analysis/database/viewer_tool/"
-ALL_AREAS = {"bazel", "sim", "runner", "car", "autonomy", "ios", "bevo", "docs", "telemetry", "viewer", "kafka_plugin", "logsync", "website"}
+ALL_AREAS = {"bazel", "sim", "runner", "car", "fmu", "autonomy", "ios", "bevo", "docs", "telemetry", "viewer", "kafka_plugin", "logsync", "website"}
 # Triggers whose Changes run passes --everything, so they skip no job.
 EVERYTHING_EVENTS = {"schedule", "workflow_dispatch"}
 
@@ -103,6 +103,11 @@ class AreasTest(unittest.TestCase):
     def test_simulation_only_skips_bazel(self):
         self.assertEqual(on(["simulation/tools/car.py"]), {"sim", "car"})
 
+    def test_fmu_tools_run_the_fmu_comparison(self):
+        for tool in ("build_fmu.py", "compare_fmu.py", "invalidation.py"):
+            with self.subTest(tool=tool):
+                self.assertEqual(on([f"simulation/tools/{tool}"]), {"sim", "car", "fmu"})
+
     def test_autonomy_only_skips_bazel(self):
         self.assertEqual(on(["autonomy/ros2/src/x.py"]), {"autonomy"})
 
@@ -138,25 +143,30 @@ class AreasTest(unittest.TestCase):
         self.assertEqual(on([".github/workflows/autonomy-image.yml"]), {"bazel"})
 
     def test_the_fmu_model_file_runs_autonomy(self):
-        self.assertEqual(on(["simulation/tools/fmu_model.py"]), {"sim", "car", "autonomy"})
+        self.assertEqual(on(["simulation/tools/fmu_model.py"]), {"sim", "car", "fmu", "autonomy"})
+
+    def test_the_tire_files_that_the_fmu_plant_loads_run_autonomy(self):
+        for path in ("simulation/tools/fmu_tires.py", "simulation/tools/private_tire.py"):
+            with self.subTest(path=path):
+                self.assertEqual(on([path]), {"sim", "car", "autonomy"})
 
     def test_bobsim_fetch_script_runs_every_job_that_fetches_bobsim(self):
-        self.assertEqual(on(["tools/ci/init_bobsim.sh"]), {"bazel", "sim", "car", "autonomy"})
+        self.assertEqual(on(["tools/ci/init_bobsim.sh"]), {"bazel", "sim", "car", "fmu", "autonomy"})
 
     def test_vehicle_runs_sim_car_and_autonomy(self):
-        self.assertEqual(on(["vehicle/vehicle.yml"]), {"bazel", "sim", "car", "autonomy"})
+        self.assertEqual(on(["vehicle/vehicle.yml"]), {"bazel", "sim", "car", "fmu", "autonomy"})
 
     def test_autonomy_vehicle_file_runs_sim_but_not_four_post(self):
         # The BeamNG generator reads its steering. FourPost does not read it.
         # A file with a longer name runs FourPost too.
         self.assertEqual(on(["vehicle/autonomy.yml"]), {"bazel", "sim", "autonomy"})
-        self.assertEqual(on(["vehicle/autonomy.yml.bak"]), {"bazel", "sim", "car", "autonomy"})
+        self.assertEqual(on(["vehicle/autonomy.yml.bak"]), {"bazel", "sim", "car", "fmu", "autonomy"})
 
     def test_vehicle_loader_runs_sim_but_not_four_post(self):
         # The BeamNG generator loads the Python loader. A loader/ elsewhere runs FourPost too.
         self.assertEqual(on(["vehicle/loader/python/vehicle_loader/__init__.py"]), {"bazel", "sim", "autonomy"})
         self.assertEqual(on(["vehicle/loader/cpp/src/vehicle.cpp"]), {"bazel", "sim", "autonomy"})
-        self.assertEqual(on(["vehicle/loader.yml"]), {"bazel", "sim", "car", "autonomy"})
+        self.assertEqual(on(["vehicle/loader.yml"]), {"bazel", "sim", "car", "fmu", "autonomy"})
 
     def test_markdown_anywhere_runs_docs(self):
         self.assertEqual(on(["simulation/docs/tests.md"]), {"sim", "docs"})
@@ -196,7 +206,7 @@ class AreasTest(unittest.TestCase):
 
     def test_vehicle_page_skips_autonomy(self):
         # PR #803 ran the autonomy jobs four times for this page.
-        self.assertEqual(on(["vehicle/private/README.md"]), {"bazel", "sim", "car", "docs"})
+        self.assertEqual(on(["vehicle/private/README.md"]), {"bazel", "sim", "car", "fmu", "docs"})
 
     def test_the_page_that_an_autonomy_test_reads_runs_autonomy(self):
         # lhr_phone_estop's test_packets.py compares its tables with the code.
@@ -242,6 +252,50 @@ class AreasTest(unittest.TestCase):
 
     def test_other_workflow_runs_bazel_only(self):
         self.assertEqual(on([".github/workflows/docs.yml"]), {"bazel"})
+
+
+class AutonomyImageTest(unittest.TestCase):
+    """A PR that only moves the autonomy image's digest does not build the FMUs."""
+
+    CI = ".github/workflows/ci.yml"
+    OLD = "-      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:" + "a" * 64
+    NEW = "+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:" + "b" * 64
+    HUNK = "@@ -594,7 +594,7 @@ jobs:\n     container:\n"
+
+    def areas(self, patch, paths=(CI,), event="pull_request"):
+        return {a for a, v in changes.classify(list(paths), event, ci_patch=patch).items() if v}
+
+    def test_only_the_digest_skips_the_fmus_and_nothing_else(self):
+        patch = "\n".join([self.HUNK + self.OLD, self.NEW, "     steps:", self.HUNK + self.OLD, self.NEW])
+        for event in ("pull_request", "merge_group", "push"):
+            with self.subTest(event=event):
+                self.assertEqual(self.areas(patch, event=event), ALL_AREAS - {"fmu"})
+
+    def test_any_other_line_runs_the_fmus(self):
+        for line in ("+        run: make fmu-lite", "-    timeout-minutes: 60", "+", "+      image: ghcr.io/other/image@sha256:" + "b" * 64, self.NEW + " # note"):
+            with self.subTest(line=line):
+                self.assertEqual(self.areas("\n".join([self.OLD, self.NEW, line])), ALL_AREAS)
+
+    def test_no_patch_runs_the_fmus(self):
+        for patch in ("", self.HUNK):
+            with self.subTest(patch=patch):
+                self.assertEqual(self.areas(patch), ALL_AREAS)
+
+    def test_another_fmu_input_in_the_same_change_runs_the_fmus(self):
+        patch = "\n".join([self.OLD, self.NEW])
+        for path in ("vehicle/vehicle.yml", "tools/ci/changes.py", "simulation/tools/build_fmu.py"):
+            with self.subTest(path=path):
+                self.assertIn("fmu", self.areas(patch, [self.CI, path]))
+
+    def test_the_image_in_ci_yml_has_the_form_that_the_classifier_knows(self):
+        images = re.findall(r"^( +image: .*autonomy-ci@.*)$", ci_yml(), re.MULTILINE)
+        self.assertTrue(images)
+        self.assertTrue(changes.moves_only_the_autonomy_image("\n".join("+" + image for image in images)))
+
+    def test_changes_passes_the_patch_of_ci_yml(self):
+        step = jobs(ci_yml())["changes"]
+        self.assertIn('select(.filename == ".github/workflows/ci.yml") | .patch // empty', step)
+        self.assertIn("export CI_PATCH", step)
 
 
 class EventTest(unittest.TestCase):
@@ -585,6 +639,14 @@ class JobsTest(unittest.TestCase):
         left_out = whole.get("-LE", set())
         self.assertEqual(set().union(*labels), left_out)
         self.assertEqual(sum(map(len, labels)), len(left_out))
+
+    def test_sanitizers_and_clang_tidy_do_not_run_a_failed_test_again(self):
+        # A race that a sanitizer finds once is real (docs/testing.md).
+        for name in ("autonomy-sanitizers", "autonomy-clang-tidy"):
+            with self.subTest(name):
+                self.assertNotIn("run_tests.py", self.jobs[name])
+                self.assertNotIn("--retest-until-pass", self.jobs[name])
+        self.assertIn("--retest-until-pass 1", self.jobs["autonomy"])
 
 
 class ActionPinTest(unittest.TestCase):

@@ -60,6 +60,20 @@ py_test(
     ],
 )
 
+# ci.yml runs run_tests.py with the runner's Python, outside Bazel.
+py_library(
+    name = "run_tests",
+    srcs = ["run_tests.py"],
+    visibility = ["//visibility:private"],
+)
+
+py_test(
+    name = "run_tests_test",
+    size = "small",
+    srcs = ["run_tests_test.py"],
+    deps = [":run_tests"],
+)
+
 # Runs the script with bash, so it is Linux only. Windows builds are
 # shell-free (docs/build-system.md). CI's Windows job still runs the script
 # with the runner's own Git Bash, outside Bazel.

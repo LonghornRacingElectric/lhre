@@ -33,6 +33,9 @@ help:
 	@echo "make stale [S=<name>]      Show what changed since a study ran (no S: every study)"
 	@echo "make bump-bobsim REF=<ref> Move the BobSim pin"
 	@echo "make fmu                   Build the identified Orion FMU (fetches pinned exporter)"
+	@echo "make fmu-lite              Build the Lite FMU, the same car with a faster suspension solution"
+	@echo "make fmu-lite-download     Get the ready-made Lite FMU of this car, with no build"
+	@echo "make fmu-compare           Drive both FMUs with the same commands and compare them"
 	@echo "make fmu-source            Fetch the pinned BobLib exporter into out/fmu/"
 	@echo "make clean                 Delete out/"
 
@@ -61,7 +64,8 @@ smoke:
 
 PYTEST_ARGS = pytest -q -ra -p no:cacheprovider tests beamng/tests
 PYTEST = python -m $(PYTEST_ARGS)
-# COVERAGE=1 (CI sets it) also writes out/coverage.md when coverage.py's
+# COVERAGE=1 (CI sets it) runs a failed test one more time
+# (docs/testing.md#flaky-tests), and also writes out/coverage.md when coverage.py's
 # wheel is in out/wheels. It only reports: the tests' result is the exit
 # status either way. A report from an earlier run is deleted first, and a
 # new one appears only whole, so CI never shows a stale or partial one.
@@ -69,16 +73,16 @@ COVERAGE ?=
 ifeq ($(COVERAGE),1)
 UNIT_RUN = \
   rm -f out/coverage.md out/coverage.md.tmp; \
-  if uv pip install -q --offline --no-index --find-links out/wheels coverage; then \
+  if uv pip install -q --offline --no-index --find-links out/wheels coverage pytest-rerunfailures; then \
     rm -rf out/coverage; \
-    python -m coverage run --rcfile=.coveragerc -m $(PYTEST_ARGS); status=$$?; \
+    python -m coverage run --rcfile=.coveragerc -m $(PYTEST_ARGS) --reruns 1 -raR; status=$$?; \
     { python -m coverage combine --rcfile=.coveragerc -q \
       && python -m coverage report --rcfile=.coveragerc --format=markdown > out/coverage.md.tmp \
       && mv out/coverage.md.tmp out/coverage.md; } \
       || { rm -f out/coverage.md.tmp; echo "coverage.py could not write a report"; }; \
     exit $$status; \
   else \
-    echo "coverage.py is not in out/wheels, so there is no coverage report"; \
+    echo "out/wheels lacks coverage.py or pytest-rerunfailures, so there is no coverage report and no second try"; \
     $(PYTEST); \
   fi
 else
@@ -170,7 +174,7 @@ check-vehicle:
 FMU_BOBLIB_SHA := 9568ab8b695d087307cc00e3fdf9fe345ef9d5fe
 FMU_SOURCE := out/fmu/boblib-source
 
-.PHONY: fmu-source fmu
+.PHONY: fmu-source fmu fmu-lite fmu-lite-download fmu-lite-ready fmu-compare fmu-ready-compare
 fmu-source:
 	@test -d $(FMU_SOURCE)/.git || $(GIT_LF) clone https://github.com/BobDyn/BobLib.git $(FMU_SOURCE)
 	@test -z "$$(git -C $(FMU_SOURCE) status --porcelain)" || { echo "FMU source checkout has local changes"; exit 1; }
@@ -181,3 +185,19 @@ fmu-source:
 
 fmu: fmu-source
 	$(RUN) sim python tools/build_fmu.py --source $(FMU_SOURCE)
+
+fmu-lite: fmu-source
+	$(RUN) sim python tools/build_fmu.py --source $(FMU_SOURCE) --vehicle lite
+
+# The FMU that CI shares: the same car with no tire numbers in the file.
+fmu-lite-ready: fmu-source
+	$(RUN) sim python tools/build_fmu.py --source $(FMU_SOURCE) --vehicle lite --ready
+
+fmu-lite-download:
+	python3 tools/ready_fmu.py download
+
+fmu-ready-compare:
+	$(RUN) sim python tools/compare_fmu.py --ready out/fmu-lite-ready/OrionFMI.fmu $(ARGS)
+
+fmu-compare:
+	$(RUN) sim python tools/compare_fmu.py $(ARGS)

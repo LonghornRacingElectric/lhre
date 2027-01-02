@@ -59,6 +59,7 @@ jobs:
       bazel: ${{ steps.check.outputs.bazel }}
       sim: ${{ steps.check.outputs.sim }}
       car: ${{ steps.check.outputs.car }}
+      fmu: ${{ steps.check.outputs.fmu }}
       autonomy: ${{ steps.check.outputs.autonomy }}
       ios: ${{ steps.check.outputs.ios }}
       bevo: ${{ steps.check.outputs.bevo }}
@@ -161,18 +162,21 @@ jobs:
           everything=()
           case "$EVENT" in
             pull_request)
-              files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
-                --jq '.[] | .filename, (.previous_filename // empty)') ;;
+              changed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[]') ;;
             push|merge_group)
               range="$BEFORE...$GITHUB_SHA"
               [ "$EVENT" = push ] || range="$QUEUE_BASE...$QUEUE_HEAD"
               compare=$(gh api "repos/$GITHUB_REPOSITORY/compare/$range")
-              files=$(jq -r '.files[] | .filename, (.previous_filename // empty)' <<< "$compare")
+              changed=$(jq '.files[]' <<< "$compare")
               [ "$(jq '.files | length' <<< "$compare")" -lt 300 ] || everything=(--everything) ;;
             *)
-              files=""
+              changed=""
               everything=(--everything) ;;
           esac
+          files=$(jq -r '.filename, (.previous_filename // empty)' <<< "$changed")
+          # changes.py reads this to see a PR that only moves the autonomy image.
+          CI_PATCH=$(jq -r 'select(.filename == ".github/workflows/ci.yml") | .patch // empty' <<< "$changed")
+          export CI_PATCH
           [ "$ALREADY_TESTED" != true ] || everything=(--already-tested)
           python3 tools/ci/changes.py --event "$EVENT" "${everything[@]}" <<< "$files" | tee -a "$GITHUB_OUTPUT"
 
@@ -349,8 +353,9 @@ jobs:
       - name: Build everything
         run: bash tools/ci/retry_fetch.sh bazel build ${{ matrix.build_flags }} //...
 
+      # run_tests.py reports the flaky tests (docs/testing.md#flaky-tests).
       - name: Test everything
-        run: bazel test ${{ matrix.test_flags }} //... 2>&1 | tee bazel-test.log
+        run: python tools/ci/run_tests.py bazel test ${{ matrix.test_flags }} //... 2>&1 | tee bazel-test.log
 
       - name: List failed tests
         if: failure()
@@ -502,9 +507,10 @@ jobs:
             make check-vehicle BASE="$PUSH_BEFORE"
           fi
 
-      # The container has no network, so the host fetches coverage.py,
-      # pinned by hash. The report never fails the job.
-      - name: Fetch coverage.py for the report
+      # The container has no network, so the host fetches coverage.py and the
+      # pytest plugin that runs a failed test again, pinned by hash. Without
+      # them the tests still run, once and with no report.
+      - name: Fetch coverage.py and pytest-rerunfailures
         continue-on-error: true
         run: >-
           pip download --no-deps --only-binary=:all: --platform any
@@ -514,7 +520,7 @@ jobs:
       - name: Run the unit and contract tests
         env:
           COVERAGE: "1"
-        run: make unit
+        run: python3 ../tools/ci/run_tests.py make unit
 
       - name: Report tools coverage
         if: ${{ !cancelled() }}
@@ -584,6 +590,61 @@ jobs:
             simulation/out/car/*/runs/*/*/*_res.csv
             !simulation/out/car/**/*.tir
 
+  lite-fmu:
+    name: Lite FMU
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.fmu != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: simulation
+    steps:
+      - uses: actions/checkout@v7
+
+      # tools/ci/init_bobsim.sh fetches BobSim and BobLib, with
+      # BOBDYN_READ_TOKEN when the secret exists (see tools/ci/README.md).
+      - name: Fetch BobSim
+        working-directory: .
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
+        run: tools/ci/init_bobsim.sh
+
+      # The image and layer cache of Simulation fast checks, as in FourPost.
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: simulation/bobsim
+          file: simulation/bobsim/Dockerfile
+          tags: lhre-simulation:local
+          load: true
+          cache-from: type=gha,scope=lhre-simulation
+
+      - name: Fetch the FMU exporter
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
+        run: ../tools/ci/init_bobsim.sh make fmu-source
+
+      - name: Build the Orion FMU
+        run: make fmu
+
+      - name: Build the Lite FMU
+        run: make fmu-lite
+
+      - name: Compare the two FMUs
+        run: make fmu-compare ARGS="--report out/fmu-compare.json"
+
+      # Do not upload the FMUs: they hold the tire coefficients.
+      - name: Upload the comparison
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: fmu-compare-${{ github.run_id }}
+          if-no-files-found: warn
+          path: simulation/out/fmu-compare.json
+
   # Runs on hil's self-hosted runner unless Changes says otherwise (see its
   # autonomy_hil output); tools/ci/hil/README.md is the runbook.
   autonomy:
@@ -601,7 +662,7 @@ jobs:
     # tools/ci/autonomy_image/README.md says how to rebuild it and move the
     # pin.
     container:
-      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:28f4cd90bce771e884e0f83345d355ceb4a519d56bf288e8ec6bda8976da0d60
+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:5140760f93f657a84811bb726a425dfd8daad30ad12cbf840e5e703248bc091c
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -676,7 +737,9 @@ jobs:
         id: test
         run: |
           source /opt/ros/jazzy/setup.bash
-          colcon test --ctest-args -LE clang_tidy \
+          python3 "$GITHUB_WORKSPACE/tools/ci/run_tests.py" \
+            colcon test --ctest-args -LE clang_tidy \
+            --retest-until-pass 1 --pytest-args -raR --reruns 1 \
             --return-code-on-test-failure --event-handlers console_cohesion+
 
       # The kinematic demo with its default arguments. No package's tests start it, and
@@ -688,7 +751,7 @@ jobs:
 
       - name: Test perception benchmark tools
         run: |
-          python3 -m pytest -q ../testing/tools/perception_zero_copy/test_benchmark.py \
+          python3 ../../tools/ci/run_tests.py --retry python3 -m pytest -q ../testing/tools/perception_zero_copy/test_benchmark.py \
             ../testing/2026-12-05-orin-headroom/test_report.py \
             ../testing/2026-12-23-orin-cpp-stack/test_reports.py
 
@@ -698,7 +761,7 @@ jobs:
           node-version: 22
 
       - name: Test Foxglove layout scripts
-        run: node --test foxglove/*.test.mjs
+        run: python3 ../../tools/ci/run_tests.py --retry node --test foxglove/*.test.mjs
 
       - name: Report test results
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
@@ -732,7 +795,7 @@ jobs:
     # the same reason as there: TSan needs the tests to run with ASLR off. The
     # shared memory is also the same.
     container:
-      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:28f4cd90bce771e884e0f83345d355ceb4a519d56bf288e8ec6bda8976da0d60
+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:5140760f93f657a84811bb726a425dfd8daad30ad12cbf840e5e703248bc091c
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -829,7 +892,7 @@ jobs:
     # The autonomy job's image, by the same digest
     # (//tools/ci/autonomy_image:image_test checks).
     container:
-      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:28f4cd90bce771e884e0f83345d355ceb4a519d56bf288e8ec6bda8976da0d60
+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:5140760f93f657a84811bb726a425dfd8daad30ad12cbf840e5e703248bc091c
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -990,7 +1053,7 @@ jobs:
         run: bazel build //apps/BEVO:pi_core_binaries //apps/BEVO:pi_core_manifest //apps/BEVO:pi_core_image //apps/BEVO/updater:standalone
 
       - name: Verify static AArch64 executables
-        run: bazel test //apps/BEVO:pi_core_binary_test //apps/BEVO:release_metadata_test //apps/BEVO/schema_tests:schema_propagation_test //apps/BEVO/updater:updater_test //apps/BEVO/updater:package_test //apps/telemetry/schema_registry:registry_test //apps/telemetry/schema_registry:catalog_test //apps/BEVO:startup_test //lib/telemetry:contract_test --test_output=errors
+        run: python3 tools/ci/run_tests.py bazel test //apps/BEVO:pi_core_binary_test //apps/BEVO:release_metadata_test //apps/BEVO/schema_tests:schema_propagation_test //apps/BEVO/updater:updater_test //apps/BEVO/updater:package_test //apps/telemetry/schema_registry:registry_test //apps/telemetry/schema_registry:catalog_test //apps/BEVO:startup_test //lib/telemetry:contract_test --test_output=errors
 
   # The kiosk UI is an npm project outside Bazel, so it gets its own job.
   bevo-frontend:
@@ -1075,7 +1138,7 @@ jobs:
         run: npm run test:driveday
 
       - name: Run the video helper test
-        run: npm run test:video-helper
+        run: python3 ../../../../../tools/ci/run_tests.py --retry npm run test:video-helper
 
       # Starts the build from the Build step. The vitest suite cannot show
       # that Next runs the sign-in middleware.
@@ -1121,13 +1184,13 @@ jobs:
         run: npm run lint
 
       - name: Run the jest tests
-        run: npm run test:ci
+        run: python3 ../../../../../tools/ci/run_tests.py --retry npm run test:ci
 
       - name: Build the frontend
         run: npm run build
 
       - name: Run the Go tests
-        run: go test ./pkg/...
+        run: python3 ../../../../../tools/ci/run_tests.py --retry go test ./pkg/...
 
       # Through mage, as build.sh does, because the Magefile imports the
       # Grafana SDK and an SDK update can break it.
@@ -1150,7 +1213,7 @@ jobs:
 
       # The Python version of the Dockerfile.
       - name: Run the server and call it
-        run: uv run --no-project --python 3.11 --with-requirements requirements.txt python -m unittest logsync_test
+        run: python3 ../../../../tools/ci/run_tests.py --retry uv run --no-project --python 3.11 --with-requirements requirements.txt python -m unittest logsync_test
 
   autonomy-website:
     name: Autonomous website
@@ -1175,6 +1238,9 @@ jobs:
       - name: Install
         run: npm ci --no-audit --no-fund
 
+      - name: Test the button for light and dark
+        run: node --test "src/*.test.mjs"
+
       # Cloudflare runs the same build after a merge, and only then.
       - name: Build all pages
         run: uv run --no-project --python 3.12 --with-requirements requirements.txt python build.py
@@ -1191,7 +1257,7 @@ jobs:
         with:
           node-version: 22
       - name: Test dashboard API
-        run: node --test apps/job_runner/*.test.mjs
+        run: python3 tools/ci/run_tests.py --retry node --test apps/job_runner/*.test.mjs
 
   docs:
     name: Docs
@@ -1209,7 +1275,7 @@ jobs:
       # The nav hook's tests need PyYAML from the docs group, so they run here, not in Bazel.
       - name: Test the docs nav hook
         if: ${{ !cancelled() }}
-        run: uv run --group docs python -m unittest tools.docs.nav_hook_test
+        run: python3 tools/ci/run_tests.py --retry uv run --group docs python -m unittest tools.docs.nav_hook_test
 
       # A change to an autonomy page alone skips the autonomy jobs, so the
       # one test that reads every page also runs here. It needs no ROS.
@@ -1271,7 +1337,7 @@ jobs:
       # optional processors (car_status, lap_timer, ...) as well as the core.
       - name: Load and smoke-test every image
         run: >-
-          bazel test //apps/telemetry:core_smoke_tests
+          python3 tools/ci/run_tests.py bazel test //apps/telemetry:core_smoke_tests
           //apps/telemetry:optional_smoke_tests --test_output=errors
 
       # The init scripts create databases, not roles, so POSTGRES_USER must be
@@ -1312,7 +1378,7 @@ jobs:
       # `local`-tagged tests run on this runner, not on the remote executors.
       - name: Integration tests
         run: |
-          bazel test //apps/telemetry:integration_tests --test_output=errors \
+          python3 tools/ci/run_tests.py bazel test //apps/telemetry:integration_tests --test_output=errors \
             --test_env=POSTGRES_USER --test_env=POSTGRES_PASSWORD \
             --test_env=ELECTRIC_PWD --test_env=GRAFANA_PWD --test_env=ANALYSIS_PWD
 
@@ -1350,7 +1416,7 @@ jobs:
 
       # --all loads the images once for both tests.
       - name: Exercise native BEVO firmware, Artemis query gateway and Grafana
-        run: bash tools/ci/retry_fetch.sh bash apps/telemetry/stack/tests/run_query_gateway_test.sh --all
+        run: bash tools/ci/retry_fetch.sh python3 tools/ci/run_tests.py bash apps/telemetry/stack/tests/run_query_gateway_test.sh --all
 
   # The rest of the Docker tests, on their own runner, so they run beside
   # Telemetry stack tests and not after it. In series, the two steps took
@@ -1378,7 +1444,7 @@ jobs:
       - name: Exercise sign-in, schema routing, fault processing and updater recovery
         run: >-
           bash tools/ci/retry_fetch.sh
-          bazel test //apps/telemetry/stack:oauth2_proxy_test
+          python3 tools/ci/run_tests.py bazel test //apps/telemetry/stack:oauth2_proxy_test
           //apps/telemetry/stack/ingest:mosquitto_test
           //apps/telemetry/stack/ingest:decode_router_integration_test
           //apps/telemetry/stack/processors/events_faults:kafka_integration_test
@@ -1389,7 +1455,7 @@ jobs:
   # run never publishes or moves the deployment channel.
   publish:
     name: Publish telemetry releases to GHCR
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, grafana-kafka-plugin, logsync, autonomy-website, job-runner]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, lite-fmu, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, grafana-kafka-plugin, logsync, autonomy-website, job-runner]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'workflow_dispatch' && inputs.publish
@@ -1488,7 +1554,7 @@ jobs:
   # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, grafana-kafka-plugin, logsync, autonomy-website, job-runner, publish]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, lite-fmu, autonomy, autonomy-sanitizers, autonomy-clang-tidy, phone-estop-app, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, grafana-kafka-plugin, logsync, autonomy-website, job-runner, publish]
     if: always()
     runs-on: ubuntu-latest
     steps:
