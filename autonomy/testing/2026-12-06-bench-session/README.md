@@ -28,7 +28,7 @@ live and fused)? The lines are in the
 [Bench Prep pass criteria](../../docs/plans/bench-prep-pass-criteria.md#sensors-on-the-orin).
 `record.sh` is the first piece of
 [#362](https://github.com/LonghornRacingElectric/lhre/issues/362) (record
-bench sessions). The replay comparison that #362 asks for is not here yet.
+bench sessions). [Replay regression](#replay-regression) compares the outputs.
 
 ## Answer
 
@@ -47,6 +47,7 @@ detector tags which scan each cone map came from.
 | [`record.sh`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/record.sh) | Records the bench topics to MCAP, plus a sidecar: commit, launch arguments, the detector's parameters, `jetperf status`, `nvpmodel -q`, the layout, tegrastats |
 | [`measure.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/measure.py) | Scores a recording against the #358 and #359 lines and prints PASS, FAIL, UNSURE or SKIP for each |
 | [`replay.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/replay.py) | The replay mode's player: sensor topics only, restamped to the wall clock |
+| [`compare_replay.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/compare_replay.py) | Compares replay measurements with a reference report and exits with an error if a metric fails |
 | [`mid360_config.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/mid360_config.json) | livox_ros_driver2's network config: host 192.168.1.50, sensor 192.168.1.134 |
 | [`zed_params.yaml`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/zed_params.yaml) | ZED wrapper overrides: HD720, 15 Hz published, depth and tracking off |
 | [`layout.example.csv`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/layout.example.csv) | The layout file's format, with a suggested layout |
@@ -531,6 +532,47 @@ the first time every piece ran live on the Orin.
   `ros2 launch` process and wait. Killing it harder leaves its children
   (detector, transforms, the ZED container holding `/dev/video0`) running,
   and the next launch fails to open the camera.
+
+## Replay regression
+
+Use a recorded bench session as input to `bench.launch.py` in replay mode.
+Use the session's mount and detector settings. Record the replay with the
+same taped layout. Use the same input bag and window for every comparison.
+Generate an expected report from a reviewed reference replay. Generate a
+second report from the new replay with the same scorer options:
+
+```bash
+python3 measure.py /path/to/reference-replay --json expected.json
+python3 measure.py /path/to/new-replay --json replay.json
+python3 compare_replay.py expected.json replay.json tolerances.json
+```
+
+The tolerance file maps slash-separated metric keys to maximum absolute
+differences. Use the units of the measurement field. For example, a file for
+a LiDAR session with a taped cone named `blue.1` can contain:
+
+```json
+{
+  "processed": 0.02,
+  "cones/blue.1/rate": 0.05,
+  "cones/blue.1/median_error_m": 0.02,
+  "far_map_cones": 1
+}
+```
+
+These are example tolerances. Set the tolerances from repeat runs of the
+reference build and record the reason for each value. Include cone detection
+rate and position error for each taped cone in range. For a camera
+recording with valid fusion output, include `colour_correct` and
+`coloured_ghosts`. A missing or unscored metric stops the comparison.
+The tool returns 1 when any metric exceeds its tolerance. Invalid input
+returns 2.
+
+Keep the input recording, expected report, tolerance file and replay
+settings together in the session folder on SharePoint. Record the reference
+commit and replay command with the report. The report compares measured
+perception outputs over the recording. Timer-driven replay can select
+different scans, so the tool compares measurements within tolerances.
 
 ## Data
 
