@@ -293,6 +293,10 @@ class Watch:
                 + '\n'.join(log.read_text() for log in self.folder.glob('*.log')))
             self.executor.spin_once(timeout_sec=0.05)
 
+    def wait_for_emergency(self, fault):
+        """Wait for both, because safety_node stops the car before it publishes the fault."""
+        self.wait(lambda: self.state() == 'EMERGENCY' and self.faults[-1][1] == fault, 2)
+
     def operate(self):
         """Start the page of the operator. It sends 20 commands each second."""
         def send():
@@ -491,8 +495,7 @@ def test_a_person_drives_in_teleop_and_then_the_car_drives(watch):
     assert 'has 2 publishers' not in log.read_text()
 
     kill('teleop_bridge_cpp', log)
-    watch.wait(lambda: watch.state() == 'EMERGENCY', 2)
-    assert watch.faults[-1][1] == 'CMD_STALE'
+    watch.wait_for_emergency('CMD_STALE')
 
     # The same nodes drive the next mission, without teleop_bridge.
     watch.reset.publish(Bool(data=True))
@@ -602,9 +605,9 @@ def test_a_car_in_ready_does_not_start_after_a_node_dies(watch, executable, faul
     killed, _ = kill(executable, log)
     watch.wait(lambda: watch.state() != 'READY', 5)
     left = watch.states[-1][0] - killed
-    print(f'{executable}: {watch.faults[-1][1]}, {watch.state()} after {left:.2f} s')
     assert left < 2.0
-    assert (watch.faults[-1][1], watch.state()) == (fault, 'EMERGENCY')
+    watch.wait_for_emergency(fault)
+    print(f'{executable}: {fault}, EMERGENCY after {left:.2f} s')
     # A reset does not make the car READY again, and a go does not start it.
     watch.reset.publish(Bool(data=True))
     watch.wait(lambda: watch.state() == 'OFF', 5)

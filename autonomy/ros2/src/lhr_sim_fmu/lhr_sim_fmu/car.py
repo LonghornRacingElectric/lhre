@@ -16,6 +16,8 @@ class Car(NamedTuple):
     tracks_m: tuple[float, float]
     wheel_radii_m: tuple[float, float]
     rack_from_steering: Callable[[float], float]
+    tires: Path
+    parse_tir: Callable[[Path], dict]
 
 
 def dependency_paths():
@@ -25,9 +27,9 @@ def dependency_paths():
 
 
 def read_car(bobsim_root, vehicle_file):
-    """Return the vehicle file, its size and its road-wheel to rack function."""
+    """Return the vehicle file, its size, its road-wheel to rack function and the tire reader."""
     sys.path.insert(0, str(bobsim_root))
-    from bobsim.vehicle.vehicle_io import load_yaml
+    from bobsim.vehicle.vehicle_io import load_yaml, parse_tir, tire_templates_root
     from bobsim.vehicle.wishbone import CornerGeometry
     data = load_yaml(vehicle_file)
     axles = data['front'], data['rear']
@@ -37,7 +39,9 @@ def read_car(bobsim_root, vehicle_file):
         wheelbase_m=front[0]-rear[0],
         tracks_m=(2*abs(front[1]), 2*abs(rear[1])),
         wheel_radii_m=tuple(axle['wheel']['radius_m'] for axle in axles),
-        rack_from_steering=CornerGeometry.from_vehicle(data, 'front').rack_from_steering)
+        rack_from_steering=CornerGeometry.from_vehicle(data, 'front').rack_from_steering,
+        tires=tire_templates_root(data),
+        parse_tir=parse_tir)
 
 
 def boblib_commit(bobsim_root):
@@ -53,14 +57,28 @@ def boblib_commit(bobsim_root):
                          'use an initialized Git checkout and check BOBSIM_ROOT') from exc
 
 
-def current_build(bobsim_root, vehicle_file):
+def simulation_tool(bobsim_root, name):
+    """Load a module of simulation/tools. It is beside BobSim, and no package installs it."""
+    source = Path(os.path.abspath(bobsim_root)).parent/f'tools/{name}.py'
+    spec = spec_from_file_location(name, source)
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def private_tire_sources(bobsim_root, vehicle_file, data):
+    """Return the folder of the private tire, and the tire file and key of each FMU parameter."""
+    folder = Path(vehicle_file).parent/'private'
+    tire = simulation_tool(bobsim_root, 'private_tire').find_tire(folder)
+    sources = simulation_tool(bobsim_root, 'fmu_tires').start_values(data)
+    return folder, {parameter: [tire.name, key] for parameter, (_, key) in sources.items()}
+
+
+def current_build(bobsim_root, vehicle_file, model='assembled'):
     """Return the inputs and the compiler of an FMU that this checkout would build now."""
-    source = Path(os.path.abspath(bobsim_root)).parent/'tools/fmu_model.py'
     sys.path.insert(0, str(bobsim_root))
     try:
-        spec = spec_from_file_location('fmu_model', source)
-        fmu_model = module_from_spec(spec)
-        spec.loader.exec_module(fmu_model)
+        fmu_model = simulation_tool(bobsim_root, 'fmu_model')
         from bobsim.build.modelica_generator import plan_modelica_stack
     except (ImportError, OSError) as exc:
         raise ValueError(
@@ -72,7 +90,7 @@ def current_build(bobsim_root, vehicle_file):
         raise ValueError(
             f'BobSim has BobLib {boblib[:7]}, but make fmu builds {fmu_model.BOBLIB_SHA[:7]}. '
             'Update the submodules, or move the pin in fmu_model.py and the Makefile')
-    return fmu_model.identity(plan), fmu_model.OPENMODELICA
+    return fmu_model.identity(plan, model), fmu_model.OPENMODELICA
 
 
 def rack_table(rack_from_steering, limit_rad):

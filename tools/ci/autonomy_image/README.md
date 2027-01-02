@@ -32,6 +32,9 @@ the job again by hand.
   starts no simulator.
 - `ccache`, which every autonomy job compiles through
   ([how](../README.md#the-autonomy-compiler-cache)).
+- `python3-pytest-rerunfailures`, with which `colcon test` runs a failed
+  pytest test again ([why](../../../docs/testing.md#flaky-tests)). `rosdep`
+  has no key for it, so no `package.xml` can name it.
 - `rosdep`'s cache, in `/root/.ros/rosdep`. `ROS_HOME` points there,
   because GitHub sets `HOME` to `/github/home` in a job container.
 - The label `org.opencontainers.image.revision`, with the commit that the

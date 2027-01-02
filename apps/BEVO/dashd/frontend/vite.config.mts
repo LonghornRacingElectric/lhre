@@ -35,5 +35,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/setupTests.ts',
+    // CI runs a failed test one more time and reports the flake (docs/testing.md#flaky-tests).
+    retry: process.env.CI ? 1 : 0,
   },
 });

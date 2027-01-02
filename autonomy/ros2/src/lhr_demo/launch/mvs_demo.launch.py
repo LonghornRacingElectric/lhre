@@ -192,7 +192,9 @@ def _launch_sim(context):
     extra = {}
     if plant == 'fmu':
         extra = {'fmu_path': ParameterValue(value('fmu_path'), value_type=str),
-                 'pedal_gain': float(value('fmu_pedal_gain'))}
+                 'pedal_gain': float(value('fmu_pedal_gain')),
+                 'input_ramp': coerce_to_type(value('fmu_input_ramp'), bool),
+                 'private_tire': coerce_to_type(value('fmu_private_tire'), bool)}
     use_ekf = value('estimator') == 'ekf'
     if value('estimator') not in ('truth', 'ekf'):
         raise ValueError('estimator must be truth or ekf')
@@ -408,6 +410,9 @@ def generate_launch_description():
             'plant', default_value='kinematic', choices=['kinematic', 'fmu']),
         DeclareLaunchArgument('fmu_path', default_value=''),
         DeclareLaunchArgument('fmu_pedal_gain', default_value='0.1'),
+        DeclareLaunchArgument('fmu_input_ramp', default_value='false', choices=['true', 'false']),
+        DeclareLaunchArgument(
+            'fmu_private_tire', default_value='false', choices=['true', 'false']),
         perception_arg,
         gates_arg,
         stack_arg,
@@ -602,6 +607,8 @@ def generate_launch_description():
             'clutter_profile': _s('clutter_profile'),
             'plant': _s('plant'),
             'fmu_pedal_gain': _f('fmu_pedal_gain'),
+            'fmu_input_ramp': _b('fmu_input_ramp'),
+            'fmu_private_tire': _b('fmu_private_tire'),
             'fov_deg': _f('fov_deg'),
             'max_range_m': _f('max_range_m'),
             'noise_std_m': _f('noise_std_m'),
