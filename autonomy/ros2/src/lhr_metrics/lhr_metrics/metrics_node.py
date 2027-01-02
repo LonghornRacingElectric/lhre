@@ -43,6 +43,7 @@ RUN_PARAMS = (
     ('plant', 'kinematic'),
     ('fmu_pedal_gain', .1),
     ('fmu_input_ramp', False),
+    ('fmu_private_tire', False),
     ('estimator', 'truth'),
     ('gyro_bias', 0.0),
     ('imu_noise', False),
@@ -177,6 +178,7 @@ class MetricsNode(Node):
             # FMU settings mean nothing for another plant: leave them blank.
             self._run_params['fmu_pedal_gain'] = ''
             self._run_params['fmu_input_ramp'] = ''
+            self._run_params['fmu_private_tire'] = ''
 
         try:
             self._vehicle_sha = vehicle_sha256()

@@ -151,6 +151,26 @@ def test_only_the_two_models_of_one_car_can_be_compared(tmp_path):
         check_identity(orion, lite)
 
 
+@pytest.mark.parametrize('ci_mass, same', [(1, True), (2, False)])
+def test_a_downloaded_fmu_matches_our_car_on_a_windows_checkout(tmp_path, monkeypatch, ci_mass, same):
+    """Git for Windows can check out vehicle.yml with other line ends than CI hashed."""
+    def car(mass, end):
+        return f'paths: {{tire_templates: {tmp_path}}}{end}mass: {mass}{end}'.encode()
+    (tmp_path/'vehicle.yml').write_bytes(car(1, '\r\n'))
+    (tmp_path/'our.tir').write_text('tire')
+    monkeypatch.setattr(compare_fmu, 'VEHICLE', tmp_path)
+    tires = {'our.tir': hashlib.sha256(b'tire').hexdigest()}
+    orion = artifact(tmp_path/'orion', 'assembled', tires=tires,
+                     vehicle_sha256=hashlib.sha256(car(1, '\r\n')).hexdigest())
+    ready = artifact(tmp_path/'ready', 'lite', tires_at_start={'pTire': ['our.tir', 'KEY']},
+                     vehicle_sha256=hashlib.sha256(car(ci_mass, '\n')).hexdigest())
+    if same:
+        assert set(check_identity(orion, ready)) == {'assembled', 'lite'}
+    else:
+        with pytest.raises(ValueError, match='vehicle_sha256'):
+            check_identity(orion, ready)
+
+
 @pytest.fixture
 def fake_drive(monkeypatch, tmp_path):
     moving = run(rearU=100., imuAccelerationY=100., rearYawRate=100.)

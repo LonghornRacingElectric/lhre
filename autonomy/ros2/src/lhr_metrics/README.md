@@ -79,10 +79,11 @@ the launch file. **A new launch argument that changes a result belongs in
 that tuple too**, or rows quietly stop explaining themselves. Scoring
 settings live in `SCORING_PARAMS` and are also written on every row.
 
-`fmu_pedal_gain` and `fmu_input_ramp` are recorded only when `plant=fmu`;
+`fmu_pedal_gain`, `fmu_input_ramp` and `fmu_private_tire` are recorded only when `plant=fmu`;
 other plants leave the columns blank. Both launchers pass them to this node.
 A held run and a ramped run differ in pose, so compare rows only when
-`fmu_input_ramp` matches.
+`fmu_input_ramp` matches. Do not compare rows with another `fmu_private_tire`, and do
+not share a row in which it is true.
 
 A `data/metrics.csv` written under an older column set is moved aside to
 `data/metrics.csv.old` with a warning rather than having its extra fields
@@ -411,7 +412,8 @@ only the outcome columns.
 The `plant` field distinguishes `kinematic` and `fmu` runs. Old rows can hold
 `bobsim`, a 3 DOF plant that no longer exists.
 `fmu_pedal_gain` records the FMU driver gain, and `fmu_input_ramp` whether the
-FMU ramped its commands over each step. The FMU manifest and latched
+FMU ramped its commands over each step. `fmu_private_tire` records whether the car had
+the private tire. The FMU manifest and latched
 `/lhr/sim/provenance` message carry its artifact/vehicle/tire hashes and
 exporter commit; retain them with results because CSV alone lacks that identity. The existing `vehicle_sha256` column still hashes the autonomy YAML.
 
