@@ -55,5 +55,5 @@ graph TD
         *   Map Postgres types to Prisma types (e.g., `smallint` -> `Int`, `real` -> `Float`).
         *   Generate `common.prisma`.
 3.  **Integration:**
-    *   Update `sync_schema.sh` to orchestrate this generation and sync Orion viewer runtime proto from `drivers/longhorn-lib/protobuf/can_packets.proto`.
+    *   Update `sync_schema.sh` to orchestrate this generation and sync Orion viewer runtime proto from `apps/BEVO/schema/can_packets.proto`.
     *   Update `mqtt_handler.py` and Viewer Tool to use generated artifacts.

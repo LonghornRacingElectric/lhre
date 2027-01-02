@@ -28,4 +28,24 @@ an optional tire-set reference on each drive day, and nullable pre/post tire
 temperatures in Celsius for all four corners. Existing rows keep NULL for
 these new fields; referenced tire sets cannot be deleted. The script runs in
 one transaction and must not be reapplied. It is a manual migration and is
-not run by the ingest service or included in `common_schema.sql`.
+not run by the ingest service. Fresh Orion databases get the same schema from
+`common_schema.sql` through the generated `orion_db_init.sql`; do not run the
+migration on a fresh database.
+
+Update the common schema and run `bash apps/telemetry/scripts/sync_schema.sh`
+from the repository root, then commit the generated SQL and Prisma changes.
+This command targets Orion; it does not upgrade an existing database.
+
+Before deploying, run the disposable PostgreSQL regression check (requires
+`initdb`, `pg_ctl`, and `psql` on PATH):
+
+```bash
+python3 apps/telemetry/scripts/test_tire_set_migration.py
+```
+
+The check seeds a pre-migration drive day, applies the migration, verifies
+nullable legacy data and tire-set constraints, and compares the upgraded
+schema with a fresh database. It starts its own temporary cluster and never
+uses the repository `.env`. Coordinate the live Orion migration with the
+telemetry lead and Neelesh after review; apply it before enabling form writes
+to the new fields.

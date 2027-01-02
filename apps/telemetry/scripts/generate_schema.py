@@ -83,7 +83,8 @@ def parse_sql_schema(sql_content):
         lines = [l.strip() for l in columns_block.split('\n') if l.strip() and not l.strip().startswith('--')]
         
         for line in lines:
-            if line.upper().startswith('CONSTRAINT'):
+            if line.upper().startswith(('CONSTRAINT', 'REFERENCES', 'FOREIGN KEY',
+                                        'PRIMARY KEY', 'UNIQUE', 'CHECK', 'ON DELETE', 'ON UPDATE')):
                 continue
             
             # Match: column_name type [constraints]
@@ -93,7 +94,7 @@ def parse_sql_schema(sql_content):
                 full_type = col_match.group(2).strip().lower()
                 
                 is_pk = 'PRIMARY KEY' in line.upper()
-                is_nullable = 'NOT NULL' not in line.upper()
+                is_nullable = 'NOT NULL' not in line.upper() and not is_pk
                 is_autoincrement = 'SERIAL' in full_type.upper()
                 
                 is_array = '[]' in full_type
@@ -163,6 +164,8 @@ def generate_prisma_from_sql(tables):
             prisma_type = PG_TO_PRISMA_TYPES.get(col['type'], 'String')
             if col['is_array']: prisma_type += "[]"
             
+            if col['is_nullable'] and not col['is_pk'] and not col['is_array']:
+                prisma_type += "?"
             line = f"  {col['name']} {prisma_type}"
             if col['is_pk']: line += " @id"
             if col['is_autoincrement']: line += " @default(autoincrement())"
@@ -170,32 +173,43 @@ def generate_prisma_from_sql(tables):
             # Keep compatibility with existing Prisma expectations for common schema.
             if table['name'] == 'partitions' and col['name'] == 'partition_name':
                 line += " @id"
+            if table['name'] == 'tire_set':
+                if col['name'] == 'code':
+                    line += " @unique"
+                if col['name'] == 'retired':
+                    line += " @default(false)"
+                if col['name'] == 'tire_set_id':
+                    line += " @db.SmallInt"
+            if table['name'] == 'drive_day' and col['name'] == 'tire_set_id':
+                line += " @db.SmallInt"
             if table['name'] == 'track' and col['name'] == 'name':
                 line += " @unique"
             if table['name'] == 'track' and col['name'] == 'created_at':
                 line += " @default(now())"
 
-            # Prisma does not support optional scalar lists; keep arrays non-nullable in schema.
-            if col['is_nullable'] and not col['is_pk'] and not col['is_array']:
-                line += "?"
             model_lines.append(line)
 
         # Add relation fields and model-level attributes used by viewer tool schemas.
+        if table['name'] == 'tire_set':
+            model_lines.append("  drive_days drive_day[]")
+        if table['name'] == 'drive_day':
+            model_lines.append("  tire_set tire_set? @relation(fields: [tire_set_id], references: [tire_set_id], onDelete: Restrict, onUpdate: NoAction, map: \"drive_day_tire_set_fk\")")
+            model_attrs.append("  @@index([tire_set_id], map: \"drive_day_tire_set_id_idx\")")
         if table['name'] == 'lut_location':
             model_lines.append("")
             model_lines.append("  tracks track[]")
 
-        if table['name'] == 'event':
+        if table['name'] == 'drive_day':
             model_lines.append("")
             model_lines.append("  track_points track_point[]")
 
         if table['name'] == 'classifier':
-            model_attrs.append("  @@id([event_id, type, start_time])")
+            model_attrs.append("  @@id([day_id, type, start_time])")
 
         if table['name'] == 'track_point':
             model_lines.append("")
-            model_lines.append("  event event @relation(fields: [event_id], references: [event_id])")
-            model_attrs.append("  @@index([event_id])")
+            model_lines.append("  drive_day drive_day @relation(fields: [day_id], references: [day_id])")
+            model_attrs.append("  @@index([day_id])")
 
         if table['name'] == 'track':
             model_lines.append("")

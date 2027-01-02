@@ -22,7 +22,7 @@ This script runs the generator for the requested car (`Orion` by default) and au
 - `analysis/sql_utils/models.py` (ORM)
 
 When run for `Orion` (the default), it also syncs:
-- `analysis/database/viewer_tool/protobuf/orion.proto` from `drivers/longhorn-lib/protobuf/can_packets.proto`.
+- `analysis/database/viewer_tool/protobuf/orion.proto` from `apps/BEVO/schema/can_packets.proto`.
 
 ---
 
@@ -182,7 +182,7 @@ python3 scripts/generate_schema.py patch-models \
 ## 5. Key Files
 - `telemetry/scripts/generate_schema.py`: The transformation engine.
 - `telemetry/scripts/sync_schema.sh`: Convenience script for local developers.
-- `drivers/longhorn-lib/protobuf/can_packets.proto`: Orion source-of-truth protobuf.
+- `apps/BEVO/schema/can_packets.proto`: Orion source-of-truth protobuf.
 - `telemetry/stack/ingest/common_schema.sql`: Source of truth for static infrastructure.
 - `telemetry/analysis/sql_utils/models.py`: SQLAlchemy models (Shared + Car-specific).
 - `telemetry/scripts/gen_angelique/dataclasses.py`: Generated Python type stubs.

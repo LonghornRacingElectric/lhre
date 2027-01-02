@@ -1,3 +1,18 @@
+-- One record per physical tire set; code is the trackside label.
+CREATE TABLE public.tire_set (
+    tire_set_id   smallserial PRIMARY KEY,
+    code          text        NOT NULL UNIQUE,
+    nickname      text,
+    manufacturer  text,
+    compound      text,
+    size          text,
+    rim_set       text,
+    durometer_new real,       -- Shore A
+    acquired_date date,
+    retired       boolean     NOT NULL DEFAULT false,
+    notes         text
+);
+
 -- Drive Day Table
 CREATE TABLE public.drive_day (
     day_id                   smallserial NOT NULL,
@@ -36,6 +51,16 @@ CREATE TABLE public.drive_day (
     ackerman_adjustment      real,
     shock_dampening          smallint,
     torque_limit             smallint,
+    -- Optional physical set and pre/post temperatures (Celsius).
+    tire_set_id              smallint,
+    tire_temp_fl_pre_c        real,
+    tire_temp_fr_pre_c        real,
+    tire_temp_rl_pre_c        real,
+    tire_temp_rr_pre_c        real,
+    tire_temp_fl_post_c       real,
+    tire_temp_fr_post_c       real,
+    tire_temp_rl_post_c       real,
+    tire_temp_rr_post_c       real,
     -- Tire cold pressures
     frw_pressure             real,
     flw_pressure             real,
@@ -90,8 +115,11 @@ CREATE TABLE public.drive_day (
     -- ARB settings (free text: low|medium|stiff)
     front_arb_setting        text,
     rear_arb_setting         text,
-    CONSTRAINT drive_day_pk  PRIMARY KEY (day_id)
+    CONSTRAINT drive_day_pk  PRIMARY KEY (day_id),
+    CONSTRAINT drive_day_tire_set_fk FOREIGN KEY (tire_set_id)
+        REFERENCES public.tire_set (tire_set_id) ON DELETE RESTRICT
 );
+CREATE INDEX drive_day_tire_set_id_idx ON public.drive_day (tire_set_id);
 
 -- LUT for Driver IDs
 CREATE TABLE public.lut_driver (

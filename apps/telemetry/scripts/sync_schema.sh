@@ -2,11 +2,11 @@
 # Sync Schema Script
 # Runs the SDD pipeline and updates the source tree with generated artifacts.
 
-set -e
+set -euo pipefail
 
 SCRIPT_ROOT="$(cd "$(dirname "$0")" && pwd)"
 TELEMETRY_ROOT="$(cd "$SCRIPT_ROOT/.." && pwd)"
-REPO_ROOT="$(cd "$TELEMETRY_ROOT/.." && pwd)"
+REPO_ROOT="$(cd "$TELEMETRY_ROOT/../.." && pwd)"
 
 CAR_NAME="${1:-Orion}"
 CAR_LOWER="$(echo "$CAR_NAME" | tr '[:upper:]' '[:lower:]')"
@@ -22,7 +22,7 @@ COMMON_PRISMA="$SCRIPT_DIR/common.prisma"
 
 case "$CAR_NAME" in
   Orion)
-    PROTO_FILE="$REPO_ROOT/drivers/longhorn-lib/protobuf/can_packets.proto"
+    PROTO_FILE="$REPO_ROOT/apps/BEVO/schema/can_packets.proto"
     ROOT_MESSAGE="OrionSensorData"
     ;;
   Angelique)
@@ -30,7 +30,7 @@ case "$CAR_NAME" in
     ROOT_MESSAGE="AngeliqueSensorData"
     ;;
   *)
-    PROTO_FILE="$REPO_ROOT/drivers/longhorn-lib/protobuf/can_packets.proto"
+    PROTO_FILE="$REPO_ROOT/apps/BEVO/schema/can_packets.proto"
     ROOT_MESSAGE="auto"
     ;;
 esac
@@ -94,7 +94,7 @@ if [ "$CAR_NAME" = "Orion" ]; then
 fi
 
 echo "Step 4: Cleaning up..."
-rm "$COMMON_PRISMA"
+rm "$COMMON_PRISMA" "$GEN_DIR/sensors.sql"
 # We keep $GEN_DIR because it contains the generated 
 # Python dataclasses used by processors for type safety.
 

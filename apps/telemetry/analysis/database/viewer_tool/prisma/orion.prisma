@@ -8,6 +8,21 @@ datasource db {
   url      = env("TELEMETRY_DATABASE_URL")
 }
 
+model tire_set {
+  tire_set_id Int @id @default(autoincrement()) @db.SmallInt
+  code String @unique
+  nickname String?
+  manufacturer String?
+  compound String?
+  size String?
+  rim_set String?
+  durometer_new Float?
+  acquired_date DateTime?
+  retired Boolean @default(false)
+  notes String?
+  drive_days drive_day[]
+}
+
 model drive_day {
   day_id Int @id @default(autoincrement())
   date DateTime
@@ -40,6 +55,15 @@ model drive_day {
   ackerman_adjustment Float?
   shock_dampening Int?
   torque_limit Int?
+  tire_set_id Int? @db.SmallInt
+  tire_temp_fl_pre_c Float?
+  tire_temp_fr_pre_c Float?
+  tire_temp_rl_pre_c Float?
+  tire_temp_rr_pre_c Float?
+  tire_temp_fl_post_c Float?
+  tire_temp_fr_post_c Float?
+  tire_temp_rl_post_c Float?
+  tire_temp_rr_post_c Float?
   frw_pressure Float?
   flw_pressure Float?
   brw_pressure Float?
@@ -86,6 +110,11 @@ model drive_day {
   rear_corner_spring_rate Float?
   front_arb_setting String?
   rear_arb_setting String?
+  tire_set tire_set? @relation(fields: [tire_set_id], references: [tire_set_id], onDelete: Restrict, onUpdate: NoAction, map: "drive_day_tire_set_fk")
+
+  track_points track_point[]
+
+  @@index([tire_set_id], map: "drive_day_tire_set_id_idx")
 }
 
 model lut_driver {
@@ -131,7 +160,7 @@ model classifier {
   end_time BigInt?
   notes String?
 
-  @@id([event_id, type, start_time])
+  @@id([day_id, type, start_time])
 }
 
 model partitions {
@@ -187,9 +216,9 @@ model track_point {
   longitude Float
   timestamp_ms BigInt
 
-  event event @relation(fields: [event_id], references: [event_id])
+  drive_day drive_day @relation(fields: [day_id], references: [day_id])
 
-  @@index([event_id])
+  @@index([day_id])
 }
 
 model packet {
