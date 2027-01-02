@@ -96,7 +96,22 @@ class RunTestsTest(unittest.TestCase):
     def test_no_command_is_a_usage_error(self):
         for args in ([], ["--retry"], ["--rety", "true"]):
             with self.subTest(args):
-                self.assertEqual(run_tests.main(args), 2)
+                with self.assertRaises(SystemExit) as stop:
+                    run_tests.main(args)
+                self.assertEqual(stop.exception.code, 2)
+
+    def test_a_strict_flake_fails_and_another_flake_passes(self):
+        log = self.tmp / "colcon.log"
+        log.write_text("--- output: lhr_safety\nRERUN test/test_stop.py::test_latch\n---\n")
+        show = [sys.executable, "-c", f"print(open({str(log)!r}).read())"]
+        for pattern, status in (("lhr_safety:|estop", 1), ("lhr_gazebo:", 0)):
+            with self.subTest(pattern):
+                result = subprocess.run(
+                    [sys.executable, SCRIPT, "--strict", pattern, *show], capture_output=True, text=True, check=False
+                )
+                self.assertEqual(result.returncode, status)
+                self.assertEqual("::error" in result.stdout, status == 1)
+                self.assertIn("::warning title=Flaky test::lhr_safety: test/test_stop.py::test_latch", result.stdout)
 
     def test_colcon_flakes_are_the_tests_that_failed_only_once(self):
         # Two packages have a ctest test named pytest. One is a flake and the

@@ -239,7 +239,7 @@ class AreasTest(unittest.TestCase):
         self.assertEqual(on(["autonomy/website/package-lock.json"]), {"website"})
 
     def test_workflow_and_classifier_run_everything(self):
-        for path in (".github/workflows/ci.yml", "tools/ci/changes.py"):
+        for path in (".github/workflows/ci.yml", "tools/ci/changes.py", "tools/ci/run_tests.py"):
             with self.subTest(path=path):
                 self.assertEqual(on([path]), ALL_AREAS)
 
@@ -489,6 +489,8 @@ class JobsTest(unittest.TestCase):
         # A network error there is not the change, so retry_fetch.sh runs it
         # again once. See tools/ci/README.md.
         steps = {
+            "format": "- name: Check formatting\n",
+            "bevo": "- name: Cross-compile core daemons",
             "bazel": "- name: Build everything\n",
             "telemetry": "- name: Build all telemetry images\n",
             "telemetry-stack": "- name: Exercise native BEVO firmware",
@@ -600,6 +602,19 @@ class JobsTest(unittest.TestCase):
                 self.assertNotIn("run_tests.py", self.jobs[name])
                 self.assertNotIn("--retest-until-pass", self.jobs[name])
         self.assertIn("--retest-until-pass 1", self.jobs["autonomy"])
+
+    def test_a_flaky_estop_test_fails_the_autonomy_job(self):
+        pattern = re.search(r"run_tests\.py\" \\\n\s+--strict '([^']+)'", self.jobs["autonomy"]).group(1)
+        for name, strict in (
+            ("lhr_safety: test_safety_shell", True),
+            ("lhr_phone_estop: test/test_packets.py::test_a", True),
+            ("lhr_gazebo: test/test_phone_estop.py::test_a", True),
+            ("lhr_gazebo: test/test_heartbeat_stop.py::test_a", True),
+            ("lhr_gazebo: test/test_safety_launch.py::test_a", True),
+            ("lhr_gazebo: test/test_launch.py::test_a", False),
+        ):
+            with self.subTest(name):
+                self.assertEqual(bool(re.search(pattern, name)), strict)
 
 
 class BazelrcUserTest(unittest.TestCase):

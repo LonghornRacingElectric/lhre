@@ -72,9 +72,11 @@ code and not in the test:
   These tests use fakes for time and hardware, so they give the same result
   each time.
 - **Sanitizers**: UBSan, ASan and TSan, in Bazel and in autonomy. A data race
-  that shows once is real. So each autonomy gtest also runs once with no
-  second try.
-- **The iPhone e-stop app's logic tests.**
+  that shows once is real.
+- **The e-stop**: the iPhone app's logic tests, and in autonomy `lhr_safety`,
+  `lhr_phone_estop` and the safety and stop tests in `lhr_gazebo`. colcon has one setting
+  for all packages, so it does run these again, but `run_tests.py --strict`
+  fails the job if the first try failed.
 
 Your machine does not run a failed test again, so you see a flake when you
 write it. To look for one, run `bazel test --runs_per_test=50 <target>`.

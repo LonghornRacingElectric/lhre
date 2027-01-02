@@ -10,9 +10,10 @@ import os
 import re
 import sys
 
-# The workflow and this classifier decide what runs, so a change to either
+# The workflow and this classifier decide what runs, and run_tests.py gives the
+# exit status of most test steps. So a change to one of them
 # runs every path-gated job and shows the whole effect on its own PR.
-_SELF = r"\.github/workflows/ci\.yml$|tools/ci/changes\.py$"
+_SELF = r"\.github/workflows/ci\.yml$|tools/ci/(changes|run_tests)\.py$"
 
 # The image that only the autonomy jobs run in. A PR moves its digest in
 # ci.yml, and that alone cannot change the FMUs. Their job takes 9 minutes.

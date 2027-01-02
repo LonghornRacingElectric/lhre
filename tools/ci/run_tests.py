@@ -8,11 +8,16 @@ keeps the exit status of the command.
     run_tests.py bazel test //...            # Bazel runs a failed test again (.bazelrc)
     run_tests.py colcon test ...             # colcon does too (--retest-until-pass)
     run_tests.py --retry go test ./pkg/...   # this script runs the command again
+    run_tests.py --strict estop colcon test ...  # a flake named like this fails
+
+--strict takes a regular expression. A flaky test whose name matches it fails
+the command, as if it had one try. CI uses it for the e-stop tests.
 
 Use --retry only for a runner that cannot run a failed test again by itself.
 docs/testing.md says which tests CI does not run again.
 """
 
+import argparse
 import os
 import re
 import subprocess
@@ -106,11 +111,14 @@ def report(flakes):
 
 
 def main(args):
-    retry = args[:1] == ["--retry"]
-    command = args[1:] if retry else args
-    if not command or command[0].startswith("-"):
-        print("usage: run_tests.py [--retry] <command> [args...]", file=sys.stderr)
-        return 2
+    parser = argparse.ArgumentParser(prog="run_tests.py", allow_abbrev=False)
+    parser.add_argument("--retry", action="store_true")
+    parser.add_argument("--strict", type=re.compile, metavar="REGEX")
+    parser.add_argument("program")
+    parser.add_argument("args", nargs=argparse.REMAINDER)
+    options = parser.parse_args(args)
+    retry = options.retry
+    command = [options.program, *options.args]
     status, lines = run(command)
     flakes = {**bazel_flakes(lines), **test_flakes(lines)}
     if retry and status != 0:
@@ -120,6 +128,10 @@ def main(args):
             flakes[" ".join(command)] = lines[-LOG_LINES:]
     if flakes:
         report(flakes)
+    for name in flakes:
+        if options.strict and options.strict.search(name):
+            print(f"::error title=Flaky test::{name} gets one try, because a result that changes there is a bug.")
+            status = status or 1
     # A command that a signal ended has a negative status here.
     return status if status >= 0 else 128 - status
 
