@@ -157,7 +157,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS (\n  SELECT MIN(p.start_time) AS effective_start, MAX(p.end_time) AS effective_end\n  FROM partitions p\n  WHERE p.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n),\ngranularity AS (\n  SELECT GREATEST($__interval_ms::double precision, 1) AS step_ms\n)\nSELECT\n  to_timestamp(floor(packet.time / granularity.step_ms) * granularity.step_ms / 1000.0) AS time,\n  AVG(dynamics.fl_ride_height) AS \"FL Ride Height [mm]\",\n  AVG(dynamics.fr_ride_height) AS \"FR Ride Height [mm]\",\n  AVG(dynamics.bl_ride_height) AS \"BL Ride Height [mm]\",\n  AVG(dynamics.br_ride_height) AS \"BR Ride Height [mm]\"\nFROM dynamics\nJOIN packet ON packet.packet_id = dynamics.packet_id\nCROSS JOIN bounds\nCROSS JOIN granularity\nWHERE packet.time BETWEEN bounds.effective_start AND bounds.effective_end\nGROUP BY 1\nORDER BY time;",
+          "rawSql": "WITH bounds AS (\n  SELECT MIN(start_time) AS start_time, MAX(end_time) AS end_time\n  FROM partitions\n  WHERE partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n)\nSELECT\n  to_timestamp(packet.time / $__interval_ms * $__interval_ms / 1000::float8) AS time,\n  AVG(dynamics.fl_ride_height) AS \"FL Ride Height [mm]\",\n  AVG(dynamics.fr_ride_height) AS \"FR Ride Height [mm]\",\n  AVG(dynamics.bl_ride_height) AS \"BL Ride Height [mm]\",\n  AVG(dynamics.br_ride_height) AS \"BR Ride Height [mm]\"\nFROM dynamics\nJOIN packet USING (packet_id)\nJOIN bounds ON packet.time BETWEEN bounds.start_time AND bounds.end_time\nGROUP BY 1\nORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -251,7 +251,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS (\n  SELECT MIN(p.start_time) AS effective_start, MAX(p.end_time) AS effective_end\n  FROM partitions p\n  WHERE p.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n),\ngranularity AS (\n  SELECT GREATEST($__interval_ms::double precision, 1) AS step_ms\n)\nSELECT\n  to_timestamp(floor(packet.time / granularity.step_ms) * granularity.step_ms / 1000.0) AS time,\n  AVG((dynamics.fl_ride_height + dynamics.fr_ride_height)/2.0 - (dynamics.bl_ride_height + dynamics.br_ride_height)/2.0) AS \"Pitch (Front-Rear) [mm]\",\n  AVG((dynamics.fl_ride_height + dynamics.bl_ride_height)/2.0 - (dynamics.fr_ride_height + dynamics.br_ride_height)/2.0) AS \"Roll (Left-Right) [mm]\"\nFROM dynamics\nJOIN packet ON packet.packet_id = dynamics.packet_id\nCROSS JOIN bounds\nCROSS JOIN granularity\nWHERE packet.time BETWEEN bounds.effective_start AND bounds.effective_end\nGROUP BY 1\nORDER BY time;",
+          "rawSql": "WITH bounds AS (\n  SELECT MIN(start_time) AS start_time, MAX(end_time) AS end_time\n  FROM partitions\n  WHERE partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n)\nSELECT\n  to_timestamp(packet.time / $__interval_ms * $__interval_ms / 1000::float8) AS time,\n  AVG((dynamics.fl_ride_height + dynamics.fr_ride_height)/2.0 - (dynamics.bl_ride_height + dynamics.br_ride_height)/2.0) AS \"Pitch (Front-Rear) [mm]\",\n  AVG((dynamics.fl_ride_height + dynamics.bl_ride_height)/2.0 - (dynamics.fr_ride_height + dynamics.br_ride_height)/2.0) AS \"Roll (Left-Right) [mm]\"\nFROM dynamics\nJOIN packet USING (packet_id)\nJOIN bounds ON packet.time BETWEEN bounds.start_time AND bounds.end_time\nGROUP BY 1\nORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -345,7 +345,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS (\n  SELECT MIN(p.start_time) AS effective_start, MAX(p.end_time) AS effective_end\n  FROM partitions p\n  WHERE p.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n),\ngranularity AS (\n  SELECT GREATEST($__interval_ms::double precision, 1) AS step_ms\n)\nSELECT\n  to_timestamp(floor(packet.time / granularity.step_ms) * granularity.step_ms / 1000.0) AS time,\n  AVG(dynamics.fl_strain_gauge_v) AS \"FL Strain [V]\",\n  AVG(dynamics.fr_strain_gauge_v) AS \"FR Strain [V]\",\n  AVG(dynamics.bl_strain_gauge_v) AS \"BL Strain [V]\",\n  AVG(dynamics.br_strain_gauge_v) AS \"BR Strain [V]\"\nFROM dynamics\nJOIN packet ON packet.packet_id = dynamics.packet_id\nCROSS JOIN bounds\nCROSS JOIN granularity\nWHERE packet.time BETWEEN bounds.effective_start AND bounds.effective_end\nGROUP BY 1\nORDER BY time;",
+          "rawSql": "WITH bounds AS (\n  SELECT MIN(start_time) AS start_time, MAX(end_time) AS end_time\n  FROM partitions\n  WHERE partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n)\nSELECT\n  to_timestamp(packet.time / $__interval_ms * $__interval_ms / 1000::float8) AS time,\n  AVG(dynamics.fl_strain_gauge_v) AS \"FL Strain [V]\",\n  AVG(dynamics.fr_strain_gauge_v) AS \"FR Strain [V]\",\n  AVG(dynamics.bl_strain_gauge_v) AS \"BL Strain [V]\",\n  AVG(dynamics.br_strain_gauge_v) AS \"BR Strain [V]\"\nFROM dynamics\nJOIN packet USING (packet_id)\nJOIN bounds ON packet.time BETWEEN bounds.start_time AND bounds.end_time\nGROUP BY 1\nORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -532,7 +532,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS ( SELECT p.start_time AS effective_start, p.end_time AS effective_end FROM partitions p WHERE (COALESCE(array_length(ARRAY[${Zoom:singlequote}]::text[],1),0) = 0 OR p.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])) ), granularity AS (SELECT GREATEST($__interval_ms::double precision, 1) AS step_ms) SELECT to_timestamp(floor(packet.time / granularity.step_ms) * granularity.step_ms / 1000.0) AS time, AVG(dynamics.fl_wheel_speed - dynamics.bl_wheel_speed) AS \"Left Slip (FL-BL) [m/s]\", AVG(dynamics.fr_wheel_speed - dynamics.br_wheel_speed) AS \"Right Slip (FR-BR) [m/s]\", AVG((dynamics.fl_wheel_speed + dynamics.fr_wheel_speed)/2.0 - (dynamics.bl_wheel_speed + dynamics.br_wheel_speed)/2.0) AS \"Front-Rear Slip [m/s]\" FROM dynamics JOIN packet ON packet.packet_id = dynamics.packet_id JOIN bounds ON true JOIN granularity ON true WHERE packet.time BETWEEN bounds.effective_start AND bounds.effective_end GROUP BY 1 ORDER BY time;",
+          "rawSql": "SELECT\n  to_timestamp(packet.time / $__interval_ms * $__interval_ms / 1000::float8) AS time,\n  AVG(dynamics.fl_wheel_speed - dynamics.bl_wheel_speed) AS \"Left Slip (FL-BL) [m/s]\",\n  AVG(dynamics.fr_wheel_speed - dynamics.br_wheel_speed) AS \"Right Slip (FR-BR) [m/s]\",\n  AVG((dynamics.fl_wheel_speed + dynamics.fr_wheel_speed)/2.0 - (dynamics.bl_wheel_speed + dynamics.br_wheel_speed)/2.0) AS \"Front-Rear Slip [m/s]\"\nFROM dynamics\nJOIN packet USING (packet_id)\nJOIN partitions ON packet.time BETWEEN partitions.start_time AND partitions.end_time\nWHERE partitions.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\nGROUP BY 1\nORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -625,7 +625,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS (\n  SELECT MIN(p.start_time) AS effective_start, MAX(p.end_time) AS effective_end\n  FROM partitions p\n  WHERE p.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n),\ngranularity AS (\n  SELECT GREATEST($__interval_ms::double precision, 1) AS step_ms\n)\nSELECT\n  to_timestamp(floor(packet.time / granularity.step_ms) * granularity.step_ms / 1000.0) AS time,\n  AVG((dynamics.fl_sprung_accel)[3]) AS \"FL Sprung Z [m/s²]\",\n  AVG((dynamics.fr_sprung_accel)[3]) AS \"FR Sprung Z [m/s²]\",\n  AVG((dynamics.bl_sprung_accel)[3]) AS \"BL Sprung Z [m/s²]\",\n  AVG((dynamics.br_sprung_accel)[3]) AS \"BR Sprung Z [m/s²]\"\nFROM dynamics\nJOIN packet ON packet.packet_id = dynamics.packet_id\nCROSS JOIN bounds\nCROSS JOIN granularity\nWHERE packet.time BETWEEN bounds.effective_start AND bounds.effective_end\nGROUP BY 1\nORDER BY time;",
+          "rawSql": "WITH bounds AS (\n  SELECT MIN(start_time) AS start_time, MAX(end_time) AS end_time\n  FROM partitions\n  WHERE partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\n)\nSELECT\n  to_timestamp(packet.time / $__interval_ms * $__interval_ms / 1000::float8) AS time,\n  AVG((dynamics.fl_sprung_accel)[3]) AS \"FL Sprung Z [m/s²]\",\n  AVG((dynamics.fr_sprung_accel)[3]) AS \"FR Sprung Z [m/s²]\",\n  AVG((dynamics.bl_sprung_accel)[3]) AS \"BL Sprung Z [m/s²]\",\n  AVG((dynamics.br_sprung_accel)[3]) AS \"BR Sprung Z [m/s²]\"\nFROM dynamics\nJOIN packet USING (packet_id)\nJOIN bounds ON packet.time BETWEEN bounds.start_time AND bounds.end_time\nGROUP BY 1\nORDER BY 1;",
           "refId": "A"
         }
       ],

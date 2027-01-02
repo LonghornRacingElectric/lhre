@@ -107,7 +107,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH recent AS ( SELECT packet_id, time FROM packet ORDER BY packet_id DESC LIMIT 20000) SELECT to_timestamp(recent.time / 1000.0) AS time, thermal.module_a_temp, thermal.module_b_temp, thermal.module_c_temp, thermal.gate_driver_temp FROM recent LEFT JOIN thermal ON thermal.packet_id = recent.packet_id ORDER BY recent.time",
+          "rawSql": "WITH recent AS (\n  SELECT packet_id, time\n  FROM packet\n  WHERE time BETWEEN $__from AND $__to\n  ORDER BY time DESC\n  LIMIT 20000\n)\nSELECT\n  to_timestamp(recent.time / 1000.0) AS time,\n  thermal.module_a_temp,\n  thermal.module_b_temp,\n  thermal.module_c_temp,\n  thermal.gate_driver_temp\nFROM recent\nLEFT JOIN thermal USING (packet_id)\nORDER BY recent.time;",
           "refId": "A",
           "sql": {
             "columns": [
@@ -217,7 +217,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH recent AS ( SELECT packet_id, time FROM packet ORDER BY packet_id DESC LIMIT 20000) SELECT to_timestamp(recent.time / 1000.0) AS time, thermal.rtd4_temp, thermal.rtd5_temp, thermal.motor_temp, thermal.discharge_r_temp FROM recent LEFT JOIN thermal ON thermal.packet_id = recent.packet_id ORDER BY recent.time",
+          "rawSql": "WITH recent AS (\n  SELECT packet_id, time\n  FROM packet\n  WHERE time BETWEEN $__from AND $__to\n  ORDER BY time DESC\n  LIMIT 20000\n)\nSELECT\n  to_timestamp(recent.time / 1000.0) AS time,\n  thermal.motor_temp,\n  thermal.discharge_r_temp\nFROM recent\nLEFT JOIN thermal USING (packet_id)\nORDER BY recent.time;",
           "refId": "A",
           "sql": {
             "columns": [
@@ -238,7 +238,7 @@
           }
         }
       ],
-      "title": "Inverter Temps B (4 fields)",
+      "title": "Inverter Temps B (2 fields)",
       "type": "timeseries"
     },
     {
@@ -327,7 +327,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH recent AS ( SELECT packet_id, time FROM packet ORDER BY packet_id DESC LIMIT 20000) SELECT to_timestamp(recent.time / 1000.0) AS time, controls.motor_angle, controls.motor_speed, pack.inverter_freq, pack.delta_resolver_angle FROM recent LEFT JOIN controls ON controls.packet_id = recent.packet_id LEFT JOIN pack ON pack.packet_id = recent.packet_id ORDER BY recent.time",
+          "rawSql": "WITH recent AS (\n  SELECT packet_id, time\n  FROM packet\n  WHERE time BETWEEN $__from AND $__to\n  ORDER BY time DESC\n  LIMIT 20000\n)\nSELECT\n  to_timestamp(recent.time / 1000.0) AS time,\n  controls.motor_angle,\n  controls.motor_speed,\n  pack.inverter_freq,\n  pack.delta_resolver_angle\nFROM recent\nLEFT JOIN controls USING (packet_id)\nLEFT JOIN pack USING (packet_id)\nORDER BY recent.time;",
           "refId": "A",
           "sql": {
             "columns": [
@@ -437,7 +437,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH recent AS ( SELECT packet_id, time FROM packet ORDER BY packet_id DESC LIMIT 20000) SELECT to_timestamp(recent.time / 1000.0) AS time, pack.time_since_on, controls.torque_shudder, controls.torque_feedback, controls.commanded_torque FROM recent LEFT JOIN controls ON controls.packet_id = recent.packet_id LEFT JOIN pack ON pack.packet_id = recent.packet_id ORDER BY recent.time",
+          "rawSql": "WITH recent AS (\n  SELECT packet_id, time\n  FROM packet\n  WHERE time BETWEEN $__from AND $__to\n  ORDER BY time DESC\n  LIMIT 20000\n)\nSELECT\n  to_timestamp(recent.time / 1000.0) AS time,\n  pack.time_since_on,\n  controls.torque_shudder,\n  controls.torque_feedback,\n  controls.commanded_torque\nFROM recent\nLEFT JOIN controls USING (packet_id)\nLEFT JOIN pack USING (packet_id)\nORDER BY recent.time;",
           "refId": "A",
           "sql": {
             "columns": [
@@ -547,7 +547,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH recent AS ( SELECT packet_id, time FROM packet ORDER BY packet_id DESC LIMIT 20000) SELECT to_timestamp(recent.time / 1000.0) AS time, pack.phase_a_current, pack.phase_b_current, pack.phase_c_current, pack.dc_bus_current FROM recent LEFT JOIN pack ON pack.packet_id = recent.packet_id ORDER BY recent.time",
+          "rawSql": "WITH recent AS (\n  SELECT packet_id, time\n  FROM packet\n  WHERE time BETWEEN $__from AND $__to\n  ORDER BY time DESC\n  LIMIT 20000\n)\nSELECT\n  to_timestamp(recent.time / 1000.0) AS time,\n  pack.phase_a_current,\n  pack.phase_b_current,\n  pack.phase_c_current,\n  pack.dc_bus_current\nFROM recent\nLEFT JOIN pack USING (packet_id)\nORDER BY recent.time;",
           "refId": "A",
           "sql": {
             "columns": [
@@ -657,7 +657,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH recent AS ( SELECT packet_id, time FROM packet ORDER BY packet_id DESC LIMIT 20000) SELECT to_timestamp(recent.time / 1000.0) AS time, pack.dc_bus_v, pack.neutral_output_v, pack.vab_vq_v, pack.vbc_vd_v FROM recent LEFT JOIN pack ON pack.packet_id = recent.packet_id ORDER BY recent.time",
+          "rawSql": "WITH recent AS (\n  SELECT packet_id, time\n  FROM packet\n  WHERE time BETWEEN $__from AND $__to\n  ORDER BY time DESC\n  LIMIT 20000\n)\nSELECT\n  to_timestamp(recent.time / 1000.0) AS time,\n  pack.dc_bus_v,\n  pack.neutral_output_v,\n  pack.vab_vq_v,\n  pack.vbc_vd_v\nFROM recent\nLEFT JOIN pack USING (packet_id)\nORDER BY recent.time;",
           "refId": "A",
           "sql": {
             "columns": [
@@ -767,7 +767,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH recent AS ( SELECT packet_id, time FROM packet ORDER BY packet_id DESC LIMIT 20000) SELECT to_timestamp(recent.time / 1000.0) AS time, pack.bus_voltage, pack.hv_pack_v, pack.hv_c, pack.hv_soc FROM recent LEFT JOIN pack ON pack.packet_id = recent.packet_id ORDER BY recent.time",
+          "rawSql": "WITH recent AS (\n  SELECT packet_id, time\n  FROM packet\n  WHERE time BETWEEN $__from AND $__to\n  ORDER BY time DESC\n  LIMIT 20000\n)\nSELECT\n  to_timestamp(recent.time / 1000.0) AS time,\n  pack.bus_voltage,\n  pack.hv_pack_v,\n  pack.hv_c,\n  pack.hv_soc\nFROM recent\nLEFT JOIN pack USING (packet_id)\nORDER BY recent.time;",
           "refId": "A",
           "sql": {
             "columns": [
@@ -877,7 +877,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH recent AS ( SELECT packet_id, time FROM packet ORDER BY packet_id DESC LIMIT 20000) SELECT to_timestamp(recent.time / 1000.0) AS time, diagnostics_high.post_faults, diagnostics_high.run_faults, controls.torque_command, controls.torque_request FROM recent LEFT JOIN diagnostics_high ON diagnostics_high.packet_id = recent.packet_id LEFT JOIN controls ON controls.packet_id = recent.packet_id ORDER BY recent.time",
+          "rawSql": "WITH recent AS (\n  SELECT packet_id, time\n  FROM packet\n  WHERE time BETWEEN $__from AND $__to\n  ORDER BY time DESC\n  LIMIT 20000\n)\nSELECT\n  to_timestamp(recent.time / 1000.0) AS time,\n  diagnostics_high.post_faults,\n  diagnostics_high.run_faults,\n  controls.torque_command,\n  controls.torque_request\nFROM recent\nLEFT JOIN diagnostics_high USING (packet_id)\nLEFT JOIN controls USING (packet_id)\nORDER BY recent.time;",
           "refId": "A",
           "sql": {
             "columns": [
@@ -987,7 +987,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH recent AS ( SELECT packet_id, time FROM packet ORDER BY packet_id DESC LIMIT 20000) SELECT to_timestamp(recent.time / 1000.0) AS time, controls.rpm_request, controls.torque_limit, CASE WHEN controls.direction THEN 1 ELSE 0 END AS direction, CASE WHEN controls.enable THEN 1 ELSE 0 END AS enable FROM recent LEFT JOIN controls ON controls.packet_id = recent.packet_id ORDER BY recent.time",
+          "rawSql": "WITH recent AS (\n  SELECT packet_id, time\n  FROM packet\n  WHERE time BETWEEN $__from AND $__to\n  ORDER BY time DESC\n  LIMIT 20000\n)\nSELECT\n  to_timestamp(recent.time / 1000.0) AS time,\n  controls.rpm_request,\n  controls.torque_limit,\n  CASE WHEN controls.direction THEN 1 ELSE 0 END AS direction,\n  CASE WHEN controls.enable THEN 1 ELSE 0 END AS enable\nFROM recent\nLEFT JOIN controls USING (packet_id)\nORDER BY recent.time;",
           "refId": "A",
           "sql": {
             "columns": [

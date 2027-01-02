@@ -25,3 +25,17 @@ value is literal in each of the five panels; to go back to 5 Hz, replace
 1. Create a regular new dashboard.
 2. Select the adequate datasource (Angelique, Telemetry...).
 3. Write the corresponding SQL query (recommend asking an LLM to generate it based on your needs).
+
+Copy the SQL of a panel in `orion/retrospect`. Orion records 100 packets each
+second, so these habits decide if a panel takes 1 second or 15 seconds:
+
+- For a live panel, read only the visible time:
+  `packet.time BETWEEN $__from AND $__to`. The panel sends its query again at
+  each refresh.
+- For an array column such as `cells_v`, reduce each packet to one row in a
+  `CROSS JOIN LATERAL`, then group by time. `UNNEST` of 140 cells before the
+  `GROUP BY` makes 140 times the rows.
+- Put the `LIMIT` in front of a window function or a join, not after it.
+- Join only the tables whose columns you show.
+
+`//apps/telemetry/stack/tests:orion_dashboard_sql_test` runs each Orion query.
