@@ -175,6 +175,11 @@ class OrionDashboardSqlTest(unittest.TestCase):
         end = RUNS["third"] + (RUN_PACKETS - 1) * STEP_MS
         _, rows = self.rows("real-time/inverter", "Inverter Temps A (4 fields)", visible=(end - 200, end))
         self.assertEqual([row[1] for row in rows], list(range(280, 301)))
+        panels = [panel for dashboard, panel in self.queries if dashboard == "real-time/inverter"]
+        self.assertEqual(len(panels), 9)
+        for panel in panels:
+            with self.subTest(panel=panel):
+                self.assertEqual(len(self.rows("real-time/inverter", panel, visible=(end - 200, end))[1]), 21)
 
     def test_the_gps_plots_read_the_newest_packets(self):
         _, rows = self.rows("retrospect/gps", "GPS IMU Accel X vs Y")
