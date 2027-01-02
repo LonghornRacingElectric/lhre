@@ -181,6 +181,14 @@ build:offline --nofetch
 common:ci --bes_upload_mode=wait_for_upload_complete
 common:ci --noremote_cache_async
 
+# CI runs a failed test one more time (docs/testing.md#flaky-tests). Bazel
+# calls a test that then passes FLAKY, and tools/ci/run_tests.py reports it.
+# Firmware gets one try: its host tests have no clock, network or threads, so
+# a result that changes is a bug in the code. For one test the last line that
+# matches it counts, so keep this order.
+test:ci --flaky_test_attempts=2
+test:ci --flaky_test_attempts=^//(boards|drivers|lib/codegen/cpp)[/:]@1
+
 # Host tests under UBSan in trap mode: undefined behavior stops the test, and
 # no sanitizer runtime is needed (the hermetic LLVM ships none). Firmware
 # images can't take these flags, so their size tests are skipped. See
@@ -188,6 +196,7 @@ common:ci --noremote_cache_async
 build:ubsan --copt=-fsanitize=undefined
 build:ubsan --copt=-fsanitize-trap=undefined
 test:ubsan --build_tests_only
+test:ubsan --flaky_test_attempts=1
 test:ubsan --test_tag_filters=-firmware_size
 
 # Host tests under AddressSanitizer: out-of-bounds access, use after free and
@@ -198,6 +207,7 @@ test:ubsan --test_tag_filters=-firmware_size
 build:asan --@llvm//config:asan=true
 build:asan --copt=-fno-omit-frame-pointer
 test:asan --build_tests_only
+test:asan --flaky_test_attempts=1
 test:asan --test_tag_filters=-firmware_size
 
 # Line coverage of host C++ tests, with LLVM's source-based coverage (the

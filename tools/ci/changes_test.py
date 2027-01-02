@@ -593,6 +593,14 @@ class JobsTest(unittest.TestCase):
         self.assertEqual(set().union(*labels), left_out)
         self.assertEqual(sum(map(len, labels)), len(left_out))
 
+    def test_sanitizers_and_clang_tidy_do_not_run_a_failed_test_again(self):
+        # A race that a sanitizer finds once is real (docs/testing.md).
+        for name in ("autonomy-sanitizers", "autonomy-clang-tidy"):
+            with self.subTest(name):
+                self.assertNotIn("run_tests.py", self.jobs[name])
+                self.assertNotIn("--retest-until-pass", self.jobs[name])
+        self.assertIn("--retest-until-pass 1", self.jobs["autonomy"])
+
 
 class BazelrcUserTest(unittest.TestCase):
     """How ci.yml writes .bazelrc.user when a run has no BuildBuddy key.

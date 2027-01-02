@@ -47,6 +47,42 @@ no network. Concretely:
   (`MODULE.bazel.lock`, `requirements_lock.txt`, `uv.lock`), never from a
   fetch at test time.
 
+## Flaky tests
+
+A flaky test fails and then passes with no change to the code. CI runs a
+failed test one more time. If it passes, the job passes, and the summary page
+of the run lists the test under **Flaky tests**. If it fails again, the job
+fails.
+
+You get this with no change to your test, because each runner's shared config
+has it:
+
+| Runner | Where the second try is set |
+| ------ | --------------------------- |
+| Bazel | `test:ci` in `.bazelrc` |
+| `colcon test` (gtest and pytest) | `--retest-until-pass` in `ci.yml` |
+| Vitest, Playwright | `retry` or `retries` in the config file of the app |
+| Simulation pytest | `--reruns` in `simulation/Makefile`, with `COVERAGE=1` as in CI |
+| `unittest`, `node --test`, Go, jest | [`run_tests.py --retry`](../tools/ci/README.md#run_testspy-report-the-flaky-tests) in `ci.yml` |
+
+These tests get one try, because a result that changes there is a bug in the
+code and not in the test:
+
+- **Firmware**: everything in `boards/`, `drivers/` and `lib/codegen/cpp/`.
+  These tests use fakes for time and hardware, so they give the same result
+  each time.
+- **Sanitizers**: UBSan, ASan and TSan, in Bazel and in autonomy. A data race
+  that shows once is real. So each autonomy gtest also runs once with no
+  second try.
+- **The iPhone e-stop app's logic tests.**
+
+Your machine does not run a failed test again, so you see a flake when you
+write it. To look for one, run `bazel test --runs_per_test=50 <target>`.
+
+A second try keeps a flake from stopping other people. It does not fix the
+test. If your PR's summary page lists a flaky test, fix it or open an issue.
+Do not add a retry or `flaky = True` to a test.
+
 ## Gates
 
 `All checks passed` is the one required check; every gate below feeds it

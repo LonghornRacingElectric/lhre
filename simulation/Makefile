@@ -63,7 +63,8 @@ smoke:
 
 PYTEST_ARGS = pytest -q -ra -p no:cacheprovider tests beamng/tests
 PYTEST = python -m $(PYTEST_ARGS)
-# COVERAGE=1 (CI sets it) also writes out/coverage.md when coverage.py's
+# COVERAGE=1 (CI sets it) runs a failed test one more time
+# (docs/testing.md#flaky-tests), and also writes out/coverage.md when coverage.py's
 # wheel is in out/wheels. It only reports: the tests' result is the exit
 # status either way. A report from an earlier run is deleted first, and a
 # new one appears only whole, so CI never shows a stale or partial one.
@@ -71,16 +72,16 @@ COVERAGE ?=
 ifeq ($(COVERAGE),1)
 UNIT_RUN = \
   rm -f out/coverage.md out/coverage.md.tmp; \
-  if uv pip install -q --offline --no-index --find-links out/wheels coverage; then \
+  if uv pip install -q --offline --no-index --find-links out/wheels coverage pytest-rerunfailures; then \
     rm -rf out/coverage; \
-    python -m coverage run --rcfile=.coveragerc -m $(PYTEST_ARGS); status=$$?; \
+    python -m coverage run --rcfile=.coveragerc -m $(PYTEST_ARGS) --reruns 1 -raR; status=$$?; \
     { python -m coverage combine --rcfile=.coveragerc -q \
       && python -m coverage report --rcfile=.coveragerc --format=markdown > out/coverage.md.tmp \
       && mv out/coverage.md.tmp out/coverage.md; } \
       || { rm -f out/coverage.md.tmp; echo "coverage.py could not write a report"; }; \
     exit $$status; \
   else \
-    echo "coverage.py is not in out/wheels, so there is no coverage report"; \
+    echo "out/wheels lacks coverage.py or pytest-rerunfailures, so there is no coverage report and no second try"; \
     $(PYTEST); \
   fi
 else
