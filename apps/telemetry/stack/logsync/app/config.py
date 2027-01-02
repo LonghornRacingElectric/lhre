@@ -34,7 +34,8 @@ def _str(name: str, default: str) -> str:
 @dataclass(frozen=True)
 class Config:
     # --- HTTP server ---
-    host: str = _str("LOGSYNC_HOST", "0.0.0.0")
+    # Loopback: the worker has no sign-in. The viewer on the same host checks it.
+    host: str = _str("LOGSYNC_HOST", "127.0.0.1")
     port: int = _int("LOGSYNC_PORT", 8095)
 
     # --- Pi access (rsync over SSH over Tailscale) ---

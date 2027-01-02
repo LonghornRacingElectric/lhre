@@ -114,14 +114,20 @@ updates:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 
-  # Major versions stay in, because most workflows pin only a major tag.
+  # Major versions stay in. Each workflow pins an action to a commit, and this
+  # entry moves all of the pins in one PR (docs/ci.md).
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    # Time for somebody to find a bad release before it comes here.
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns: ["*"]
       github-actions-security:
         applies-to: security-updates
         patterns: ["*"]
+    commit-message:
+      prefix: CI

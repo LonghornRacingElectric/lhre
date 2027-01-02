@@ -19,6 +19,9 @@ if (!global.pool) {
 
   global.pool = new Pool({
     connectionString,
+    // Without this limit, a Postgres that accepts connections and does not answer holds every
+    // request with no end. It limits only the wait for a connection from the pool, not a long query.
+    connectionTimeoutMillis: 2000,
   });
 }
 

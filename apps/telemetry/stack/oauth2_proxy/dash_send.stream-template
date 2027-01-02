@@ -1,0 +1,10 @@
+# access_check sends the /mqtt WebSocket of the telemetry team through here to
+# the broker port that can send to the car's dash. See dash_send.js.
+js_import /etc/nginx/dash_send.js;
+
+server {
+    listen 127.0.0.1:4182;
+    proxy_pass 127.0.0.1:8080;
+    proxy_timeout 1d;
+    js_filter dash_send.until_sign_in_ends;
+}

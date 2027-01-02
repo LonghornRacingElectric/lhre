@@ -3,10 +3,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { gatewayJSON } from "../../src/lib/query/client";
 import { gatewayRequest } from "../../src/lib/query/gateway";
 
-// The route lets a request with the right bearer token through without a
-// viewer session, so these tests need no sign-in mock.
-vi.mock("next-auth/jwt", () => ({ getToken: vi.fn(async () => null) }));
-
 const TOKEN = "viewer-token";
 const URL = "http://gateway.test";
 const fetchMock = vi.fn<typeof fetch>();

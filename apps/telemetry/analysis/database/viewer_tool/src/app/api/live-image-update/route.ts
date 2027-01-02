@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { withPermission } from '@/lib/withPermission';
 
-export async function POST(req: NextRequest) {
+export const POST = withPermission("driveday.edit", async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { image } = body;
@@ -21,4 +22,4 @@ export async function POST(req: NextRequest) {
     console.error('Error updating live image:', error);
     return NextResponse.json({ error: 'Failed to update live image' }, { status: 500 });
   }
-}
+});

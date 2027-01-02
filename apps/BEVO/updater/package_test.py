@@ -7,8 +7,11 @@ import tempfile
 import threading
 import unittest
 import time
+from unittest.mock import patch
 
+from apps.BEVO.updater import signature
 from apps.BEVO.updater.oci import Registry
+from apps.BEVO.updater.testing import TEST_KEY, trust_test_key
 from apps.BEVO.updater.updater import EXECUTABLES, MAX_RELEASE_BYTES, METADATA_FILES, Updater, release_schema, unpack, validate_binaries
 from apps.BEVO.updater.updater import identity_release
 from lib.telemetry.contract import seal_manifest
@@ -61,11 +64,15 @@ class PackageTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("clear-override", result.stdout)
 
+    @patch.object(signature, "TRUSTED_KEYS", (TEST_KEY.public.hex(),))
     def test_actual_oci_image_can_be_selected_and_installed_without_docker(self):
         layout = Path(sys.argv[4])
         descriptor = json.loads((layout / "index.json").read_bytes())["manifests"][0]
         def read_blob(url, limit, headers):
             digest = url.rsplit("/", 1)[-1].removeprefix("sha256:")
+            if digest.startswith("sig-"):
+                return json.dumps({"schemaVersion": 2, "annotations": {
+                    signature.ANNOTATION: TEST_KEY.sign(metadata["pi_core_manifest.json"]).hex()}}).encode()
             return (layout / "blobs/sha256" / digest).read_bytes()
         registry = Registry("ghcr.io/org/bevo", reader=read_blob)
         reference = "ghcr.io/org/bevo@" + descriptor["digest"]
@@ -103,9 +110,19 @@ class PackageTest(unittest.TestCase):
             thread.start()
             try:
                 url = f"http://127.0.0.1:{authority.server_address[1]}/profile.json"
-                command = [sys.executable, "-I", "-S", str(Path(sys.argv[1]).resolve()), "update", "--root", directory, "--server-url", url]
+                trusting = str(trust_test_key(Path(sys.argv[1]), Path(directory) / "updater.pyz"))
+                command = [sys.executable, "-I", "-S", trusting, "update", "--root", directory, "--server-url", url]
                 next(field for field in server["fields"] if field["path"] == excluded_path)["unit"] += "_next"
                 (deployed / "schema_contract.json").write_text(json.dumps(seal_manifest(server)))
+                # The shipped archive does not trust the test key. Port 9 on
+                # loopback has no registry, so this never uses the network.
+                before = (Path(directory) / "current").resolve()
+                shipped = [sys.executable, "-I", "-S", str(Path(sys.argv[1]).resolve()), *command[4:],
+                           "--repository", "localhost:9/org/bevo"]
+                refused = subprocess.run(shipped, check=False, capture_output=True, text=True)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn("refused release", refused.stderr)
+                self.assertEqual((Path(directory) / "current").resolve(), before)
                 update = subprocess.run(command, check=False, capture_output=True, text=True)
                 self.assertEqual(update.returncode, 0, update.stderr)
                 self.assertEqual(json.loads(update.stdout)["action"], "reconcile")
@@ -118,7 +135,7 @@ class PackageTest(unittest.TestCase):
                 failed = subprocess.run(command, check=False, capture_output=True, text=True)
                 self.assertNotEqual(failed.returncode, 0)
                 self.assertEqual((Path(directory) / "current").resolve(), active)
-                offline = subprocess.run([sys.executable, "-I", "-S", str(Path(sys.argv[1]).resolve()),
+                offline = subprocess.run([sys.executable, "-I", "-S", trusting,
                                           "startup", "--root", directory, "--server-url", url, "--network-wait", "0"],
                                          check=False, capture_output=True, text=True)
                 self.assertEqual(offline.returncode, 0, offline.stderr)

@@ -37,6 +37,68 @@ The image packages the generated Artemis contract and descriptor under
 bridge uses matching generated Artemis bindings. Network defaults come from
 `net_configs.json`; `AWS_MQTT_IP` overrides the broker target.
 
+The broker has one port for each kind of client:
+
+| Port on the server | Who | What it can do |
+| ------------------ | --- | -------------- |
+| `1883`, open to the tailnet | The car, with a login | `car.acl` |
+| `127.0.0.1:1885`. Containers use `mosquitto:1883`. | This server's own programs | Everything |
+| `127.0.0.1:8080` | Browsers of the `telemetry` team | `dash_send.acl` |
+| `127.0.0.1:8081` | Browsers of other members | `dash_watch.acl` |
+
+The [sign-in](../oauth2_proxy/README.md#who-gets-in) picks the port of a browser.
+The broker does not start without the three `.acl` files, so mount them where you
+mount `mosquitto.conf`. `mosquitto_test` runs the real broker with the settings of
+the Compose file and checks each port.
+
+Do not give a client a fixed MQTT client ID. The broker disconnects a client when
+another client uses the same ID. With an empty ID, the broker makes one that
+nobody can guess.
+
+### The car's broker login
+
+`publishd` and `dashd` sign in as `car`, with one password
+([ADR-046](../../../../docs/architecture/046-car-broker-login.md)). At this time
+the broker also accepts a client with no login on port 1883, so that the car keeps
+its telemetry while you do these steps. The car gets data to the server only if
+its password is correct or empty. So set the password on the server first.
+
+1. Make a password with `openssl rand -hex 32`.
+2. On the server, set `MQTT_CAR_PASSWORD` in the root `.env`. Then recreate the
+   broker and look for an error in its log:
+
+   ```bash
+   ./server_devtool.sh build ingest
+   docker logs --tail 20 mosquitto
+   ```
+
+3. On the car, do the steps in
+   [Start to use signatures on a car](../../../BEVO/updater/README.md#start-to-use-signatures-on-a-car).
+   The updater installs the new `publishd`. The bundle installs the new `dashd`.
+4. On the car, add the password to `/etc/default/bevo-telemetry` as
+   `BEVO_MQTT_PASSWORD=<password>`. Let only root read the file:
+   `sudo chmod 600 /etc/default/bevo-telemetry`.
+5. Restart the car's telemetry service. On the server, look at the connections on
+   the car's port. Inside the container, that port is 1884:
+
+   ```bash
+   docker logs --since 1h mosquitto 2>&1 | grep -A1 'on port 1884'
+   ```
+
+   The line after each connection ends with `u'car')` if the client signed in. The
+   car has three connections. `not authorised` means that the password is wrong. A
+   client with no `u'car'` stops when the login becomes mandatory. Find its
+   program by the address, and move it to port 1885 first.
+
+To change the password, do steps 1, 2, 4 and 5 again when the car is parked. The
+car sends no live telemetry between steps 2 and 5. Its own log continues.
+
+The password stops other people on the tailnet. The MQTT connection itself has no
+encryption, because Tailscale encrypts it.
+
+If `AWS_MQTT_IP` in the root `.env` is not empty, ingest uses port 1883 of that
+address, not this broker. Keep it empty on the server.
+
 The [Kafka bridge](../kafka/README.md) acknowledges successful raw publication.
 The [database writer](../processors/db_writer/README.md) owns subsequent storage.
 Database/Grafana provisioning is described in the [stack guide](../README.md).
@@ -97,7 +159,7 @@ asserts that its bytes match the deployed schema.
 # inspect accepted and quarantined records on the running stack (read-only)
 bazel run --config=local //apps/telemetry/stack/ingest:decode_router_demo -- --from-kafka localhost:29092
 # publish one batch per case through MQTT -> ingest -> bridge
-bazel run --config=local //apps/telemetry/stack/ingest:decode_router_demo -- --send localhost:1883
+bazel run --config=local //apps/telemetry/stack/ingest:decode_router_demo -- --send localhost:1885
 # no stack: route the same cases plus malformed records in-process
 bazel run --config=local //apps/telemetry/stack/ingest:decode_router_demo -- --samples
 

@@ -127,8 +127,7 @@ Exports keep the selected car in their source name and session identifier.
   most of 80) this is the case.
 - A day is tens of MB of JSON; the route gzips it (about 0.3–0.6 MB) and
   takes 1–6 s.
-- Like every `/api` route in `viewer_tool`, it is outside the login
-  middleware. It only reads.
+- It needs a sign-in, like every route in `viewer_tool`. It only reads.
 
 ## Driver view
 

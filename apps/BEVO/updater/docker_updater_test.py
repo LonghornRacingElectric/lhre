@@ -22,7 +22,9 @@ from apps.telemetry.schema_registry.bundle import FILES
 from apps.telemetry.schema_registry.prepare import prepare
 from apps.telemetry.schema_registry.server import storage_ready
 
+from apps.BEVO.updater import signature
 from apps.BEVO.updater.oci import fetch
+from apps.BEVO.updater.testing import TEST_KEY, trust_test_key
 from apps.BEVO.updater.updater import EXECUTABLES, MAX_RELEASE_BYTES, METADATA_FILES, unpack
 from apps.telemetry.schema_registry.deployment import DockerDeployment
 from apps.telemetry.schema_registry.server import create_server
@@ -42,14 +44,14 @@ class DockerUpdaterTest(unittest.TestCase):
             self.docker("rm", "--force", "--volumes", name)
         self.docker("network", "rm", self.network)
 
-    def start(self, service, image, environment=None, extra=()):
+    def start(self, service, image, environment=None, extra=(), program=()):
         name = self.network + "-" + service
         self.containers.append(name)
         command = ["run", "--detach", "--platform", "linux/amd64", "--name", name,
                    "--network", self.network, "--network-alias", service]
         for key, value in (environment or {}).items():
             command.extend(["--env", key + "=" + value])
-        self.checked(*command, *extra, image)
+        self.checked(*command, *extra, image, *program)
         return name
 
     def ready(self, container, command=None, marker=None):
@@ -103,10 +105,8 @@ class DockerUpdaterTest(unittest.TestCase):
             "KAFKA_CONTROLLER_QUORUM_VOTERS": "1@kafka:9093", "KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR": "1",
         })
         self.ready(kafka, marker="Kafka Server started")
-        mqtt = self.start("mosquitto", "lhre/telemetry-mqtt:2.0.18", extra=(
-            "--mount", f"type=bind,src={ARTIFACTS['mosquitto_conf']},dst=/mosquitto/config/mosquitto.conf,readonly",
-            "--publish", "127.0.0.1::1883",
-        ))
+        mqtt = self.start("mosquitto", "lhre/telemetry-mqtt:2.0.18", extra=("--publish", "127.0.0.1::1883"),
+                          program=("mosquitto", "-c", "/mosquitto-no-auth.conf"))
         self.ready(mqtt, marker="running")
         bridge = self.start("kafka-bridge", "lhre/telemetry-kafka-bridge:dev", {
             "IN_DOCKER": "1", "KAFKA_BROKER": "kafka:9092", "BRIDGE_ADDR": ":50051",
@@ -188,8 +188,12 @@ class DockerUpdaterTest(unittest.TestCase):
                 for name, data in files.items():
                     (bootstrap / name).write_bytes(data)
                 (root / "current").symlink_to("releases/bootstrap")
+                manifest = files["pi_core_manifest.json"]
+                (root / "signatures").mkdir()
+                (root / "signatures" / signature.tag(manifest)).write_text(TEST_KEY.sign(manifest).hex())
+                updater = trust_test_key(ARTIFACTS["updater"], root / "updater.pyz")
                 url = f"http://127.0.0.1:{authority.server_address[1]}/profile.json"
-                command = [sys.executable, "-I", "-S", str(ARTIFACTS["updater"]), "update", "--root", str(root), "--server-url", url]
+                command = [sys.executable, "-I", "-S", str(updater), "update", "--root", str(root), "--server-url", url]
                 updated = subprocess.run(command, check=False, capture_output=True, text=True, timeout=120)
                 self.assertEqual(updated.returncode, 0, updated.stderr)
                 self.assertEqual(json.loads(updated.stdout)["action"], "reconcile")
@@ -234,6 +238,6 @@ class DockerUpdaterTest(unittest.TestCase):
 
 if __name__ == "__main__":
     ARTIFACTS = dict(zip(("ingest_load", "bridge_load", "kafka_load", "postgres_load", "mqtt_load", "metadata", "executables",
-                          "metadata_sql", "mosquitto_conf", "updater", "writer_load", "bundle", "storage", "pool_test"),
+                          "metadata_sql", "updater", "writer_load", "bundle", "storage", "pool_test"),
                          (Path(argument).resolve() for argument in sys.argv[1:]), strict=True))
     unittest.main(argv=[sys.argv[0]])

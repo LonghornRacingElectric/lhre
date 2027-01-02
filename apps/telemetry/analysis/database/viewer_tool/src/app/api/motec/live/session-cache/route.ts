@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { clearSessionCache, readSessionCache, writeSessionCache } from "@/lib/trackside/sessionCache";
+import { withPermission } from "@/lib/withPermission";
 
 // Native replacement for the reference backend's /api/live/session-cache. Persists
 // the most recent live session so a reload can resume in-progress laps. Each
@@ -13,7 +14,7 @@ export async function GET() {
   return NextResponse.json(saved);
 }
 
-export async function POST(req: NextRequest) {
+export const POST = withPermission("driveday.edit", async function POST(req: NextRequest) {
   let payload: Record<string, unknown>;
   try {
     payload = await req.json();
@@ -22,9 +23,9 @@ export async function POST(req: NextRequest) {
   }
   const savedAt = await writeSessionCache(payload);
   return NextResponse.json({ ok: true, savedAt });
-}
+});
 
-export async function DELETE() {
+export const DELETE = withPermission("driveday.edit", async function DELETE() {
   await clearSessionCache();
   return NextResponse.json({ ok: true });
-}
+});

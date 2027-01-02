@@ -11,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from '@/components/ui/button';
-import { signOut, useSession } from 'next-auth/react';
+import { signOut, useUser } from '@/lib/useUser';
 import { useKafkaJSON } from '@/hooks/useKafkaStream';
 import { LiveCar, liveCarLabel, SUPPORTED_LIVE_CARS } from '@/lib/car';
 import { useCarSelection } from '@/lib/carSelection';
@@ -19,7 +19,7 @@ import { NAV_ITEMS } from '@/components/navItems';
 
 
 const LiveViewerBanner = () => {
-  const { data: session } = useSession();
+  const user = useUser();
   const router = useRouter();
   const {
     selectedCar,
@@ -85,11 +85,6 @@ const LiveViewerBanner = () => {
     };
   }, []);
 
-  const handleSignOut = async () => {
-    await signOut({ redirect: false, callbackUrl: '/login' });
-    window.location.href = '/login'; // Force a hard reload to re-evaluate middleware
-  };
-
   return (
     <div className="bg-gray-800 text-white w-full min-h-14 h-auto md:h-14 flex flex-col md:flex-row items-center justify-between px-4 fixed top-0 left-0 right-0 z-[1000]">
       <div className="flex items-center justify-between w-full md:w-auto">
@@ -106,11 +101,11 @@ const LiveViewerBanner = () => {
               <DropdownMenuItem asChild><Link href="/tune">Texas Tune</Link></DropdownMenuItem>
               <DropdownMenuItem asChild><Link href="/live-viewer">Live Viewer</Link></DropdownMenuItem>
               <DropdownMenuItem asChild><Link href="/replay">Replay</Link></DropdownMenuItem>
-              <DropdownMenuItem onClick={handleSignOut}>Logout</DropdownMenuItem>
+              <DropdownMenuItem onClick={signOut}>Logout</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <Image src="/telem_logo.png" alt="Telemetry Logo" width={40} height={40} className="ml-2" />
-          <span className="ml-2">Welcome, {session?.user?.name || session?.user?.username || 'Guest'}</span>
+          <span className="ml-2">Welcome, {user?.name ?? '…'}</span>
           <span className="ml-4">|</span>
           <span className="ml-4 font-bold">Live Viewer</span>
         </div>

@@ -33,6 +33,13 @@ contributor's workflow runs at all (Settings > Actions > General, "Require
 approval for all external contributors"). Read a fork PR's changes to
 `.github/` before approving its run.
 
+`route.py` picks a runner. It does not guard one. A person with write access
+can push a branch whose workflow names the `hil` labels, and that job runs on
+hil. The unprivileged user, rootless Docker and the egress firewall
+([below](#whats-on-hil)) limit what it can reach. Only GitHub can refuse the
+job, with an organization runner group that accepts selected workflows. hil's
+runner is registered to this repo, so it is in no such group today.
+
 A merge queue run is different
 ([ADR-037](../../../docs/architecture/037-merge-queue.md)). It comes from a
 branch of this repo, and its PR has an approval, so it can run on hil. That

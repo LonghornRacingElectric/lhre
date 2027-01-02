@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { EventEmitter } from "events";
 import { AppState, DriveDayState } from "@/lib/types";
 import prisma from "@/lib/prisma/telemetry";
+import { withPermission } from "@/lib/withPermission";
 
 const emitter = new EventEmitter();
 emitter.setMaxListeners(100);
@@ -130,7 +131,7 @@ export async function GET() {
   });
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withPermission("driveday.edit", async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     appState = { ...appState, ...body };
@@ -139,4 +140,4 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
-}
+});

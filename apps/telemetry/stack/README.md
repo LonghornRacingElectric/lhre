@@ -33,6 +33,11 @@ schema deployment. The authority refuses mixed schemas during a rollout and
 observes matching replacements on its next request. Its approved GHCR list
 remains operator-owned; this command does not publish images or update BEVO.
 
+`./server_devtool.sh apps` builds and starts the apps tier: the viewer, logsync
+and the [GitHub sign-in proxy](oauth2_proxy/README.md). The proxy is the only way
+to the viewer, Grafana and the MQTT WebSocket from another computer. Without its
+settings in `.env`, `apps` starts the first two and then fails.
+
 For Bazel-managed components, `build` invokes each component's `_load` target
 and then `docker compose up --no-build`. Logsync and the PM2 viewer retain their
 existing non-Bazel workflows.
@@ -44,8 +49,7 @@ viewer loads its packages from the same folder, so it can fail until the build
 ends. The old packages and Prisma clients stay in `.node_modules.prev` and
 `.prisma.prev` during the build. If the install, a check or the build fails, or
 if a signal stops it, the devtool puts them back. After a `kill -9`, the next
-`build viewer` does that first. The install also runs the viewer's `postinstall`,
-which sets the password of the `VIEWER_USERNAME` login from `.env` again.
+`build viewer` does that first.
 
 Then `build viewer` runs `npm run lint` and `tsc --noEmit` before
 `npm run build`, because `next build` deletes the live build before its own

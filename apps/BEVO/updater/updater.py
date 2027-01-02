@@ -15,8 +15,10 @@ import sys
 import math
 import signal
 from contextlib import contextmanager
+import urllib.error
 import urllib.parse
 
+from apps.BEVO.updater import signature
 from apps.BEVO.updater.oci import Registry, fetch, verify
 from lib.telemetry.contract import Manifest, canonical_json, content_id, release_plan
 
@@ -166,7 +168,33 @@ class Updater:
             "files": dict(files, **{PLAN_FILE: canonical_json(plan).encode()}), "metadata": metadata,
         }
 
+    def require_signature(self, manifest):
+        """Raise unless a pinned key signed these exact pi_core_manifest.json bytes.
+
+        The manifest holds the sha256 of every other release file, and activate()
+        checks each of them. So this one signature covers all installed bytes.
+        """
+        stored = self.root / "signatures" / signature.tag(manifest)
+        if stored.exists() and signature.trusted(manifest, stored.read_text(errors="replace")):
+            return
+        try:
+            value = self.registry.signature(manifest)
+            reason = "its signature is not valid for a key that this updater trusts"
+        except OSError as error:
+            value = ""
+            missing = isinstance(error, urllib.error.HTTPError) and error.code == 404
+            reason = "it has no signature" if missing else f"the updater could not download its signature ({error})"
+        if not signature.trusted(manifest, value):
+            raise ValueError(f"refused release {signature.tag(manifest)[4:16]}: {reason}. The installed release did not change. "
+                             "Install a release that CI signed on main, or see \"Signed releases\" in the updater README")
+        # A later reconcile of this release must work without the registry.
+        stored.parent.mkdir(parents=True, exist_ok=True)
+        stored.write_text(value)
+
     def install(self, selection, confirm=None):
+        # Every automatic install and reconcile goes through here. Only the
+        # admin override calls activate() directly.
+        self.require_signature(selection["files"]["pi_core_manifest.json"])
         if selection["action"] == "reconcile":
             if confirm is not None:
                 confirm()
@@ -238,8 +266,17 @@ def synchronize(updater, args):
             raise ValueError("server schema/deployment or approved releases changed during update; retry")
     if args.command in ("update", "startup") and selection["action"] in ("install", "reconcile"):
         selection["release"] = str(updater.install(selection, confirm=confirm_server))
+        selection["signature"] = "valid"
         selection["restart_required"] = True
     else:
+        # A kept release is reported too, and its signature is stored now. Then a
+        # later reconcile at the track needs no registry. Startup does not wait for it.
+        if args.command != "startup":
+            try:
+                updater.require_signature(selection["files"]["pi_core_manifest.json"])
+                selection["signature"] = "valid"
+            except ValueError as error:
+                selection["signature"] = str(error)
         confirm_server()
     return {key: value for key, value in selection.items() if key not in ("files", "metadata", "image")}
 
@@ -279,6 +316,7 @@ def main():
                                              "release_id": content_id({"release_id": content_id(plan["metadata"]), "projection_id": plan["plan_id"]})}))
             os.replace(temporary, override)
             destination = updater.activate(files)
+            print("Warning: an override does not check the release signature", file=sys.stderr)
             print(json.dumps({"action": "admin-override", "release": str(destination), "restart_required": True}))
             return
         if override.exists():

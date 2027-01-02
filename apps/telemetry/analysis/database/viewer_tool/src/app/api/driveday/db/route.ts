@@ -2,7 +2,7 @@
 // Trackside session export (laps and flags from `classifier`, samples aligned from frequency pools), so the viewer
 // imports it the same way as a JSON file.
 import { NextRequest, NextResponse } from "next/server";
-import { getToken } from "next-auth/jwt";
+import { accessUser } from "@/lib/access";
 import { gzipSync } from "zlib";
 import pool from "@/lib/db-telemetry";
 import { readBuckets } from "@/lib/motec/artemisStorage";
@@ -69,8 +69,8 @@ const samplesSql = (binMs: number) => `
   limit 600000`;
 
 export async function GET(req: NextRequest) {
-  // Same sign-in as the pages: the middleware skips /api (see src/app/api/logsync).
-  if (!(await getToken({ req }))) return NextResponse.json({ error: "sign in required" }, { status: 401 });
+  // src/middleware.ts checks this too.
+  if (!accessUser(req.headers)) return NextResponse.json({ error: "sign in required" }, { status: 401 });
   const day = req.nextUrl.searchParams.get("day");
   try {
     if (day === null) {

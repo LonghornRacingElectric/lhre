@@ -18,9 +18,13 @@ fn mqtt_sender() -> SyncSender<Vec<u8>> {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(1883);
-    let id = std::env::var("PUBLISHD_MQTT_CLIENT_ID").unwrap_or_else(|_| "BEVO-ARTEMIS".into());
-    let mut options = MqttOptions::new(format!("{id}-{}", std::process::id()), host, port);
+    // With an empty ID, the broker makes one that nobody can guess. The broker
+    // disconnects a client when another client uses the same ID.
+    let mut options = MqttOptions::new("", host, port);
     options.set_keep_alive(Duration::from_secs(20));
+    if let Some(password) = std::env::var("BEVO_MQTT_PASSWORD").ok().filter(|p| !p.is_empty()) {
+        options.set_credentials("car", password);
+    }
     let (client, mut connection) = Client::new(options, 64);
     thread::spawn(move || {
         for event in connection.iter() {

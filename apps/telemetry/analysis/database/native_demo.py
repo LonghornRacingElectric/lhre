@@ -83,7 +83,7 @@ def publish(duration=60, rate_scale=1, seed=42, host=None, port=None, storage=No
     schedule = [(0., index, 0) for index in range(len(pools))]
     heapq.heapify(schedule)
     client = mqtt.Client(client_id="artemis-demo-" + str(os.getpid()))
-    client.connect(host or os.getenv("MQTT_HOST", "localhost"), int(port or os.getenv("MQTT_PORT", "1883")))
+    client.connect(host or os.getenv("MQTT_HOST", "localhost"), int(port or os.getenv("MQTT_PORT", "1885")))
     client.loop_start()
     start_ns, started = time.time_ns(), time.monotonic()
     counts = Counter()

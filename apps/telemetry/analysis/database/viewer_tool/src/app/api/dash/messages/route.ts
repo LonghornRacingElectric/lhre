@@ -7,6 +7,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { promises as fs } from "fs";
 import path from "path";
+import { withPermission } from "@/lib/withPermission";
 
 function libPath(): string {
   const dir = process.env.CACHE_DIR
@@ -24,7 +25,7 @@ export async function GET() {
   }
 }
 
-export async function PUT(req: NextRequest) {
+export const PUT = withPermission("car.send", async function PUT(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as { items?: unknown; activeIds?: unknown };
   const items = Array.isArray(body.items) ? body.items : [];
   const activeIds = Array.isArray(body.activeIds) ? body.activeIds : [];
@@ -34,4 +35,4 @@ export async function PUT(req: NextRequest) {
   await fs.writeFile(tmp, JSON.stringify({ items, activeIds, savedAt: Date.now() }));
   await fs.rename(tmp, p); // atomic
   return NextResponse.json({ ok: true, count: items.length });
-}
+});

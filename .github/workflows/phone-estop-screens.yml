@@ -37,7 +37,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       SIMULATOR: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # A failed test runs again, at most three times in total. A real fault of
       # the app fails each time. The log and the result bundle show the retries.
@@ -51,7 +51,7 @@ jobs:
       # Has a picture of the screen at each failure. Open it in Xcode.
       - name: Upload the results of a failed test
         if: ${{ failure() && steps.app.outcome == 'failure' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: phone-estop-screens-results
           path: ${{ runner.temp }}/PhoneEstop.xcresult

@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { promises as fs } from "fs";
 import path from "path";
+import { withPermission } from "@/lib/withPermission";
 
 // Per-screen library file. `lapCard` keeps the original library.json (so saved
 // lap cards survive this change); any other screen gets library.<screen>.json.
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function PUT(req: NextRequest) {
+export const PUT = withPermission("car.send", async function PUT(req: NextRequest) {
   const screen = req.nextUrl.searchParams.get("screen") ?? "lapCard";
   const body = (await req.json().catch(() => ({}))) as { items?: unknown; baseSavedAt?: unknown };
   const items = Array.isArray(body.items) ? body.items : [];
@@ -57,4 +58,4 @@ export async function PUT(req: NextRequest) {
   await fs.writeFile(tmp, JSON.stringify({ items, savedAt }));
   await fs.rename(tmp, p); // atomic
   return NextResponse.json({ ok: true, count: items.length, savedAt });
-}
+});

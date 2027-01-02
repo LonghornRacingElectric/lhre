@@ -25,6 +25,10 @@ if (POSTGRES_USER && POSTGRES_PASSWORD && POSTGRES_DB) {
 const nextConfig: NextConfig = {
   /* config options here */
   compress: false, // Disable compression to prevent buffering of SSE
+  // The optimizer reads the source image without the sign-in headers, so src/middleware.ts refuses it.
+  images: { unoptimized: true },
+  // Next cuts a body off at this size when middleware runs. The default is 10 MB, and a live session save can be larger.
+  experimental: { middlewareClientMaxBodySize: "100mb" },
 };
 
 export default nextConfig;

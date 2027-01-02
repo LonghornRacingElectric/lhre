@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db-telemetry';
+import { withPermission } from '@/lib/withPermission';
 
-export async function POST(req: NextRequest) {
+export const POST = withPermission("driveday.edit", async function POST(req: NextRequest) {
   if (!pool) {
     return NextResponse.json({ error: 'Database connection not configured' }, { status: 500 });
   }
@@ -48,4 +49,4 @@ export async function POST(req: NextRequest) {
   } finally {
     client.release();
   }
-}
+});

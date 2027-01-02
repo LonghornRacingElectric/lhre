@@ -17,8 +17,10 @@ const BROKER_STORAGE_KEY = 'dash-signal-broker';
 // blocks an insecure ws:// connection (mixed content) — which silently fails as
 // "connecting → disconnecting" — so default to a same-origin wss path that the
 // reverse proxy forwards to the mosquitto ws listener. Plain-http (local dev)
-// keeps the direct ws:// default. Override-able via the Dash tab field.
-const DEV_BROKER_URL = 'ws://18.191.225.118:8080';
+// uses the broker of the local stack. Do not put a public IP here: its next
+// owner would receive the dash commands. To use a different broker, set the
+// localStorage key below.
+const DEV_BROKER_URL = 'ws://localhost:8080';
 function defaultBrokerUrl(): string {
     if (typeof window === 'undefined') return DEV_BROKER_URL;
     return window.location.protocol === 'https:'
@@ -82,6 +84,8 @@ export interface DashSignals {
     publishEnergyDelta: (wh: number | null) => void;
     publishEnergyDeltaStatic: (wh: number | null) => void;
     publishLapsRemaining: (laps: number | null) => void;
+    /** Stop the keepalive of the target power and the deltas, until the next publish of each. */
+    stopKeepalive: () => void;
     /** Command the VCU's params table by event_mode (1=accel 2=skid 3=autox 4=endur).
      *  Relayed by dashd onto CAN as the 0x029 VCU Mode Command (byte0=mode). */
     publishEventMode: (mode: number) => void;
@@ -294,6 +298,10 @@ export function useDashSignals(): DashSignals {
         if (laps !== null) publish('lapsRemaining', laps);
     }, [publish]);
 
+    const stopKeepalive = useCallback(() => {
+        for (const value of [targetPowerRef, lapDeltaRef, energyDeltaRef, energyDeltaStaticRef, lapsRemainingRef]) value.current = null;
+    }, []);
+
     const sendLap = useCallback((value?: number) => {
         // Caller passes an ABSOLUTE lap number (the website's authoritative
         // count). dashd adopts this directly so the dash displays the same
@@ -460,6 +468,7 @@ export function useDashSignals(): DashSignals {
         publishEnergyDelta,
         publishEnergyDeltaStatic,
         publishLapsRemaining,
+        stopKeepalive,
         publishEventMode,
         sendLap,
         republishLap,

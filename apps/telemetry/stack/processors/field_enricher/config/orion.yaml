@@ -3,8 +3,9 @@
 #
 # Rules:
 #   - name:  field name that appears in Grafana
-#   - expr:  Python math expression; can reference any scalar/list field in the source message
-#             and all math.* functions (sqrt, log, sin, ...), abs, min, max, round, len
+#   - expr:  a small subset of Python. It can use any scalar or list field of the source message.
+#             README.md lists what is allowed. One expression that is not allowed makes the
+#             enricher refuse the whole file.
 #   - Earlier fields are available to later expressions in the same message.
 #
 # Examples of what's available in source message (scalars): hv_pack_v, hv_c, hv_soc,

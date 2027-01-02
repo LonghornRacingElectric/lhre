@@ -221,16 +221,27 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
     REPO_ROOT="$env_repo"
     # A release config in the caller's shell would change what `build` runs.
     unset TELEMETRY_RELEASE_CONFIG TELEMETRY_RELEASE_REFERENCE
-    up_component() { [[ "$1" != ingest ]]; }
-    for command in up build; do
+    up_component() { [[ "$1" != ingest && "$1" != oauth2_proxy ]]; }
+    for command in up build apps; do
         if output="$(run_command "$command" 2>&1)"; then
             echo "$command must fail when a component fails" >&2
             exit 1
         fi
-        [[ "$output" != *"✓ Built"* && "$output" != *"✓ Core stack up"* ]]
+        [[ "$output" != *"✓ Built"* && "$output" != *"✓ Core stack up"* && "$output" != *"✓ Apps"* ]]
     done
     up_component() { :; }
     [[ "$(run_command build 2>&1)" == *"Built + started"* ]]
+)
+
+# Compose cannot read the sign-in proxy's file without its settings. `stop` must
+# not call Compose for a component that has no containers on this computer.
+(
+    comp_reldir() { echo "$fixture/$1"; }
+    compose_in() { echo "compose $*"; }
+    dk() { echo "${containers:-}"; return "${ps_status:-0}"; }
+    [[ "$(down_component oauth2_proxy)" != *compose* ]]
+    [[ "$(containers=abc down_component oauth2_proxy)" == *"compose $fixture/oauth2_proxy down"* ]]
+    [[ "$(ps_status=1 down_component oauth2_proxy)" == *"compose $fixture/oauth2_proxy down"* ]]
 )
 
 # If .env cannot be prepared, `up` and `build` start nothing and fail.

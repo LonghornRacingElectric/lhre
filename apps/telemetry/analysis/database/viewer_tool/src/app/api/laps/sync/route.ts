@@ -8,10 +8,11 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma/telemetry";
+import { withPermission } from "@/lib/withPermission";
 
 interface LapIn { start_time?: unknown; end_time?: unknown; notes?: unknown }
 
-export async function POST(req: NextRequest) {
+export const POST = withPermission("driveday.edit", async function POST(req: NextRequest) {
   try {
     const body = (await req.json().catch(() => ({}))) as { day_id?: unknown; laps?: unknown };
     const dayId = Number(body.day_id);
@@ -38,4 +39,4 @@ export async function POST(req: NextRequest) {
     console.error("laps sync error:", error);
     return NextResponse.json({ error: "failed to sync laps" }, { status: 500 });
   }
-}
+});

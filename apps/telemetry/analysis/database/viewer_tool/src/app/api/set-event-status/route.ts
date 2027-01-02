@@ -5,6 +5,7 @@ import {
   normalizeCar,
   resolveCarFromCarId,
 } from '@/lib/prisma/carPrisma';
+import { withPermission } from '@/lib/withPermission';
 
 function toBigInt(value: unknown): bigint | null {
   if (value === null || value === undefined || value === '') return null;
@@ -15,7 +16,7 @@ function toBigInt(value: unknown): bigint | null {
   }
 }
 
-export async function POST(req: NextRequest) {
+export const POST = withPermission("driveday.edit", async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { day_id, status, start_time } = body;
@@ -81,4 +82,4 @@ export async function POST(req: NextRequest) {
     console.error('Error updating drive day status:', error);
     return NextResponse.json({ error: 'Failed to update drive day status' }, { status: 500 });
   }
-}
+});

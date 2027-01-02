@@ -8,9 +8,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from apps.BEVO.updater import signature
+
 
 REFERENCE = re.compile(r"([a-z0-9.-]+(?::[0-9]+)?)/([a-z0-9_./-]+)@sha256:([a-f0-9]{64})\Z")
-ACCEPT = "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
+ACCEPT = "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json"
 
 
 class SafeRedirect(urllib.request.HTTPRedirectHandler):
@@ -108,6 +110,11 @@ class Registry:
         if configuration.get("os") != "linux" or configuration.get("architecture") != "arm64":
             raise ValueError("release is not linux/arm64")
         return manifest
+
+    def signature(self, manifest):
+        """Read the signature for these pi_core_manifest.json bytes. The caller verifies it."""
+        _, index = self.document(self.repository + ":" + signature.tag(manifest))
+        return (index.get("annotations") or {}).get(signature.ANNOTATION, "")
 
     def blob(self, descriptor, limit):
         digest = descriptor["digest"]

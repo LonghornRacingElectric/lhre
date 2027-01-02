@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
 import { publishJson } from "@/lib/kafka/producer";
+import { withPermission } from "@/lib/withPermission";
 
 const CONFIG_TOPIC = process.env.KAFKA_CAR_STATUS_CONFIG_TOPIC || "car_status_config";
 
@@ -15,7 +16,7 @@ const KEYS = ["hv_live_v", "move_rpm", "move_wheel", "move_mps", "min_state_ms",
  * topic. The always-on processor consumes this and re-tunes classification for
  * every car immediately. Body: a partial map of threshold keys -> numbers.
  */
-export async function POST(req: NextRequest) {
+export const POST = withPermission("classifier.edit", async function POST(req: NextRequest) {
   let body: Record<string, unknown>;
   try {
     body = await req.json();
@@ -43,4 +44,4 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: String(e instanceof Error ? e.message : e) }, { status: 503 });
   }
   return NextResponse.json({ ok: true, applied: overrides });
-}
+});

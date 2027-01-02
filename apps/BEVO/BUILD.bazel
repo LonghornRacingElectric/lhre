@@ -167,6 +167,26 @@ platform_transition_filegroup(
     target_platform = "//platforms:pi",
 )
 
+py_test(
+    name = "mqtt_login_test",
+    size = "small",
+    srcs = ["mqtt_login_test.py"],
+    args = [
+        "$(rootpath //apps/BEVO/publishd)",
+        "$(rootpath //apps/BEVO/dashd)",
+        "$(rootpath //lib/codegen/telemetry:artemis_schema_contract)",
+    ],
+    data = [
+        "//apps/BEVO/dashd",
+        "//apps/BEVO/publishd",
+        "//lib/codegen/telemetry:artemis_schema_contract",
+    ],
+    # dashd always uses port 8001, so the test needs a network of its own.
+    tags = ["block-network"],
+    target_compatible_with = NOT_WINDOWS,
+    deps = ["//lib/telemetry:contract"],
+)
+
 _BUNDLE_SCRIPTS = [
     "nonhermetic/run_real_stack.sh",
     "nonhermetic/start_telemetry.sh",

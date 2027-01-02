@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Pool } from 'pg';
+import { withPermission } from '@/lib/withPermission';
 
 const pool = new Pool({
   host: process.env.DB_HOST || 'localhost',
@@ -9,7 +10,7 @@ const pool = new Pool({
   password: process.env.DB_PASSWORD || '',
 });
 
-export async function POST(request: NextRequest) {
+export const POST = withPermission("driveday.edit", async function POST(request: NextRequest) {
   let client;
 
   try {
@@ -78,4 +79,4 @@ export async function POST(request: NextRequest) {
       client.release();
     }
   }
-}
+});

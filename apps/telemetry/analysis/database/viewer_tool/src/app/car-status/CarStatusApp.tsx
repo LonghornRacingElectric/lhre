@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, AlertTriangle, BatteryCharging, Clock, Gauge, Power, Radio, SlidersHorizontal, Zap } from "lucide-react";
+import { can, useUser } from "@/lib/useUser";
 import "./car-status.css";
 
 // Mirrors the processor's car_status message shape.
@@ -97,6 +98,7 @@ export default function CarStatusApp() {
   const [thresholds, setThresholds] = useState<Record<string, number>>({});
   const [sliderDraft, setSliderDraft] = useState<Record<string, number>>({});
   const [dirty, setDirty] = useState(false);
+  const canTune = can(useUser(), "classifier.edit");
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const sourceRef = useRef<EventSource | null>(null);
 
@@ -268,7 +270,7 @@ export default function CarStatusApp() {
         <div className="csTuneHead">
           <SlidersHorizontal size={16} />
           <h2>Classification thresholds</h2>
-          <small>Live-tunable — changes apply to the processor immediately.</small>
+          <small>{canTune ? "Live-tunable — changes apply to the processor immediately." : "Read only. Changes need the classifier.edit permission."}</small>
         </div>
         <div className="csSliders">
           {SLIDERS.map((s) => {
@@ -285,6 +287,7 @@ export default function CarStatusApp() {
                   max={s.max}
                   step={s.step}
                   value={val}
+                  disabled={!canTune}
                   onChange={(e) => setSlider(s.key, Number(e.target.value))}
                 />
               </label>
@@ -292,7 +295,7 @@ export default function CarStatusApp() {
           })}
         </div>
         <div className="csTuneActions">
-          <button className="csPrimary" disabled={!dirty} onClick={applyThresholds}>Apply live</button>
+          <button className="csPrimary" disabled={!dirty || !canTune} onClick={applyThresholds}>Apply live</button>
           <button className="csTool" disabled={!dirty} onClick={resetSliders}>Reset</button>
           {savedAt ? <small className="csSaved">Applied</small> : null}
         </div>

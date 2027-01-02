@@ -14,7 +14,7 @@ def iso(ms):
     return datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat(timespec="milliseconds")
 
 
-def validate(duration=5, host="localhost", port=1883, url=None, token=None):
+def validate(duration=5, host="localhost", port=1885, url=None, token=None):
     with GatewayClient(url, token) as client, ThreadPoolExecutor(max_workers=1) as worker:
         catalog = client.discover()
         signals = ["controls.apps1_travel", "pack.hv_pack_v", "thermal.ambient_temp"]
@@ -62,7 +62,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--duration", type=float, default=5)
     parser.add_argument("--mqtt-host", default="localhost")
-    parser.add_argument("--mqtt-port", type=int, default=1883)
+    parser.add_argument("--mqtt-port", type=int, default=1885)
     parser.add_argument("--url")
     args = parser.parse_args()
     print(json.dumps(validate(args.duration, args.mqtt_host, args.mqtt_port, args.url)))

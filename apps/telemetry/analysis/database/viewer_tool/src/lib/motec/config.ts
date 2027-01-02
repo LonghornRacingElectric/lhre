@@ -12,6 +12,7 @@ export type Settings = {
   dbUser: string;
   dbPassword: string;
   dbSslmode: string;
+  dbSslrootcert: string;
   dbConnectTimeout: number;
   exportDir: string;
   trackDir: string;
@@ -37,12 +38,14 @@ function baseSettings(): Settings {
   return {
     car: "orion",
     telemetrySource,
-    dbHost: process.env.ORION_DB_HOST || "192.168.1.109",
+    // Postgres binds only to loopback on the server. 127.0.0.1, not localhost, because it is not on ::1.
+    dbHost: process.env.ORION_DB_HOST || "127.0.0.1",
     dbPort: envNum("ORION_DB_PORT", 5432),
     dbName: process.env.ORION_DB_NAME || "orion",
     dbUser: process.env.ORION_DB_USER || "analysis",
     dbPassword: process.env.ORION_DB_PASSWORD || "",
     dbSslmode: process.env.ORION_DB_SSLMODE || "disable",
+    dbSslrootcert: process.env.ORION_DB_SSLROOTCERT || "",
     dbConnectTimeout: envNum("ORION_DB_CONNECT_TIMEOUT", 5),
     exportDir: process.env.EXPORT_DIR || path.join(ROOT, "exports"),
     trackDir: process.env.TRACK_DIR || path.join(ROOT, "tracks"),
@@ -65,13 +68,15 @@ export function getSettings(source?: string | null): Settings {
     dbPort: envNum(`${prefix}_DB_PORT`, base.dbPort), dbName: process.env[`${prefix}_DB_NAME`] || car,
     dbUser: process.env[`${prefix}_DB_USER`] || base.dbUser,
     dbPassword: process.env[`${prefix}_DB_PASSWORD`] || base.dbPassword,
-    dbSslmode: process.env[`${prefix}_DB_SSLMODE`] || base.dbSslmode };
+    dbSslmode: process.env[`${prefix}_DB_SSLMODE`] || base.dbSslmode,
+    dbSslrootcert: process.env[`${prefix}_DB_SSLROOTCERT`] || base.dbSslrootcert };
   const connection = process.env[`${prefix}_DATABASE_URL`];
   if (connection) {
     const url = new URL(connection);
     return { ...settings, dbHost: url.hostname, dbPort: Number(url.port || 5432),
       dbName: decodeURIComponent(url.pathname.slice(1)), dbUser: decodeURIComponent(url.username),
-      dbPassword: decodeURIComponent(url.password), dbSslmode: url.searchParams.get("sslmode") || settings.dbSslmode };
+      dbPassword: decodeURIComponent(url.password), dbSslmode: url.searchParams.get("sslmode") || settings.dbSslmode,
+      dbSslrootcert: url.searchParams.get("sslrootcert") || settings.dbSslrootcert };
   }
   return settings;
 }
