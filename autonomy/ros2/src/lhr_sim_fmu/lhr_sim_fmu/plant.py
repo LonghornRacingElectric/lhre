@@ -10,7 +10,8 @@ from xml.etree import ElementTree
 import zipfile
 
 from lhr_sim_fmu.brakes import brake_parameters, equivalent_mass_kg, FmuBrakes
-from lhr_sim_fmu.car import current_build, dependency_paths, rack_table, read_car
+from lhr_sim_fmu.car import (
+    current_build, dependency_paths, private_tire_sources, rack_table, read_car)
 from lhr_sim_fmu.sensors import imu_mount_m
 
 INPUTS = ('steeringAngleCommand', 'acceleratorPedalCommand', 'brakePedalCommand')
@@ -53,6 +54,10 @@ class SensorState(NamedTuple):
 def load_provenance(path, vehicle_file, bobsim_root):
     """Refuse an artifact with other bytes, or one that this checkout would build differently."""
     path = Path(path)
+    if not path.with_name('provenance.json').is_file():
+        raise ValueError(f'There is no FMU at {path}. Get the ready-made Lite FMU with '
+                         'make -C simulation fmu-lite-download and set fmu_path, '
+                         'or build one with make -C simulation fmu or fmu-lite.')
     manifest = json.loads(path.with_name('provenance.json').read_text())
     if manifest.get('schema') != 'lhre.fmu.v1':
         raise ValueError('Unsupported FMU provenance schema; rebuild with make -C simulation fmu')
@@ -70,6 +75,28 @@ def load_provenance(path, vehicle_file, bobsim_root):
         raise ValueError(f'The FMU is from {tool or "an unknown tool"}, not {openmodelica}. '
                          'Rebuild it with make -C simulation build fmu, or build fmu-lite')
     return manifest
+
+
+def tires_at_start(sources, folder, parse_tir):
+    """
+    Return the FMU's start values, and the hash of each tire file that they come from.
+
+    A source is the file and the key of one tire number. A ready-made FMU needs them, because
+    it holds placeholders (simulation/docs/fmu.md). So does a run on the private tire.
+    """
+    tires, hashes = {}, {}
+    for name in sorted({name for name, _ in sources.values()}):
+        if Path(name).name != name:
+            raise ValueError(f'The tire {name} in provenance.json is not a file name')
+        tires[name] = parse_tir(folder/name)
+        hashes[name] = hashlib.sha256((folder/name).read_bytes()).hexdigest()
+    values = {}
+    for parameter, (name, key) in sources.items():
+        value = tires[name].get(key)
+        if not isinstance(value, float) or not math.isfinite(value):
+            raise ValueError(f'{name} has no number for {key}')
+        values[parameter] = value
+    return values, hashes
 
 
 def interface_references(description):
@@ -95,6 +122,17 @@ def interface_references(description):
                                  'Rebuild it with make -C simulation fmu or fmu-lite.')
             references[name] = variable.valueReference
     return references
+
+
+def start_references(description, names):
+    """Return the references of the parameters to set before the FMU initializes."""
+    variables = {v.name: v for v in description.modelVariables}
+    for name in names:
+        variable = variables.get(name)
+        if variable is None or variable.type != 'Real' or variable.causality != 'parameter':
+            raise ValueError(f'The FMU cannot take {name} at the start. '
+                             'Build it with make -C simulation fmu-lite.')
+    return [variables[name].valueReference for name in names]
 
 
 def applies_input_derivatives(directory):
@@ -126,11 +164,13 @@ class FmiSession:
     # Defaults: a session holds each command over its step, from rest.
     input_ramp, applied = False, (0., 0., 0.)
 
-    def __init__(self, path, *, imu_mount=(0., 0.), input_ramp=False):
+    def __init__(self, path, *, imu_mount=(0., 0.), input_ramp=False, start=None):
         from fmpy import extract, read_model_description
         from fmpy.fmi2 import FMU2Slave
         description = read_model_description(str(path))
         references = interface_references(description)
+        start = start or {}
+        start_values = start_references(description, start) if start else []
         self.brake_torque_limit, self.front_brake_bias = brake_parameters(description)
         self.inputs = [references[name] for name in INPUTS]
         self.outputs = [references[name] for name in OUTPUTS]
@@ -154,6 +194,8 @@ class FmiSession:
             self.instantiated = True
             self.slave.setupExperiment(startTime=0., tolerance=1e-6)
             self.slave.setReal([references[name] for name in IMU_MOUNT], imu_mount)
+            if start:
+                self.slave.setReal(start_values, list(start.values()))
             self.slave.enterInitializationMode()
             self.slave.setReal(self.inputs, [0., 0., 0.])
             self.slave.exitInitializationMode()
@@ -237,7 +279,8 @@ class FmuPlant:
     # Defaults: at rest, with the EBS armed.
     controls, ebs_was_engaged = (0., 0., 0.), False
 
-    def __init__(self, geometry, pose, path, *, pedal_gain=.1, input_ramp=False):
+    def __init__(self, geometry, pose, path, *, pedal_gain=.1, input_ramp=False,
+                 private_tire=False):
         root, vehicle_file = dependency_paths()
         self.provenance = load_provenance(path, vehicle_file, root)
         car = read_car(root, vehicle_file)
@@ -252,6 +295,15 @@ class FmuPlant:
         if not math.isfinite(pedal_gain) or pedal_gain <= 0:
             raise ValueError('pedal_gain must be finite and positive')
         self.rack_from_steering = rack_table(car.rack_from_steering, geometry.max_steer_rad)
+        folder, sources = car.tires, self.provenance.get('tires_at_start') or {}
+        if private_tire:
+            # Every tire number is an FMU parameter, also in an FMU with the public tire inside.
+            folder, sources = private_tire_sources(root, vehicle_file, car.data)
+        start, tires = tires_at_start(sources, folder, car.parse_tir)
+        if start:
+            # Each run records this, so give the tire files and not the 276 sources.
+            self.provenance = {**self.provenance, 'tires': tires, 'tires_at_start': True}
+        self.provenance = {**self.provenance, 'private_tire': bool(private_tire)}
         data = car.data
         self.rack_travel = data['front']['steering']['rack_travel_per_rev_m']
         self.geometry, self.pose, self.gain = geometry, pose, pedal_gain
@@ -260,7 +312,7 @@ class FmuPlant:
         # base_link is the rear axle on the ground.
         forward, up = imu_mount_m(geometry)
         self.session = FmiSession(path, imu_mount=(forward, up - geometry.wheel_radius_m),
-                                  input_ramp=input_ramp)
+                                  input_ramp=input_ramp, start=start)
         rear = data['rear']['suspension']['wheel_center_m']
         expected = (rear[0], 0., rear[2])
         if not all(math.isclose(a, b, abs_tol=1e-8)

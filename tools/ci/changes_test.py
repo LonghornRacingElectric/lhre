@@ -143,6 +143,11 @@ class AreasTest(unittest.TestCase):
     def test_the_fmu_model_file_runs_autonomy(self):
         self.assertEqual(on(["simulation/tools/fmu_model.py"]), {"sim", "car", "fmu", "autonomy"})
 
+    def test_the_tire_files_that_the_fmu_plant_loads_run_autonomy(self):
+        for path in ("simulation/tools/fmu_tires.py", "simulation/tools/private_tire.py"):
+            with self.subTest(path=path):
+                self.assertEqual(on([path]), {"sim", "car", "autonomy"})
+
     def test_bobsim_fetch_script_runs_every_job_that_fetches_bobsim(self):
         self.assertEqual(on(["tools/ci/init_bobsim.sh"]), {"bazel", "sim", "car", "fmu", "autonomy"})
 

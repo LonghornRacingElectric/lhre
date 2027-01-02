@@ -170,7 +170,7 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 | `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules`, `tools/ci/init_bobsim.sh`. The BeamNG generator tests read `vehicle/autonomy.yml` through `vehicle/loader/`, so a change to either runs this job |
 | `fmu` | Lite FMU | `vehicle/` except `vehicle/autonomy.yml` and `vehicle/loader/`, the BobSim pin, `simulation/tools/build_fmu.py`, `simulation/tools/compare_fmu.py`, `simulation/tools/fmu_model.py`, `simulation/tools/invalidation.py`, `simulation/Makefile`, `simulation/docker-compose.yml`, `tools/ci/init_bobsim.sh` |
 | `car` | FourPost | `vehicle/` except `vehicle/autonomy.yml` and `vehicle/loader/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`, `tools/ci/init_bobsim.sh`; never on the weekly run |
-| `autonomy` | Autonomy (colcon), Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/` except `autonomy/ios/` and `autonomy/website/`, the BobSim pin, `simulation/tools/fmu_model.py`, `vehicle/`, all except `.md` files ([one page counts](#pages-that-autonomy-tests-read)). Also `tools/ci/autonomy_image/install_deps.sh`, `tools/ci/init_bobsim.sh` |
+| `autonomy` | Autonomy (colcon), Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/` except `autonomy/ios/` and `autonomy/website/`, the BobSim pin, `simulation/tools/fmu_model.py`, `simulation/tools/fmu_tires.py`, `simulation/tools/private_tire.py`, `vehicle/`, all except `.md` files ([one page counts](#pages-that-autonomy-tests-read)). Also `tools/ci/autonomy_image/install_deps.sh`, `tools/ci/init_bobsim.sh` |
 | `ios` | Phone e-stop app (iOS) | `autonomy/ios/` and `autonomy/ros2/src/lhr_phone_estop/`, except their `.md` files. Also `lhr_safety`'s `monitors.hpp`, which has the list of faults |
 | `bevo` | BEVO Pi binaries, BEVO dash frontend | `apps/BEVO/`, `apps/telemetry/schema_registry/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, `platforms/`, `toolchains/`, `MODULE.bazel(.lock)` |
 | `docs` | Docs | any `.md`, `docs/`, `tools/docs/`, `mkdocs.yml`, `pyproject.toml`, `uv.lock` |
@@ -391,8 +391,9 @@ module removed #512 from the queue (Dec 2026).
 `retry_fetch.sh` runs a command and keeps its log. If the command fails and
 the log shows a fetch error, the script writes a warning, waits 15 s and runs
 the command one more time. A fetch error is a Bazel line that starts with
-`ERROR: ` and names a failed fetch. A `WARNING:` line for a download that
-Bazel retried does not count. Neither does the same text in a test's output. Any other failure is not run again, and keeps its
+`ERROR: ` and names a failed fetch. A failed download of Bazel itself also
+counts: a broken stream there removed #796 from the queue (Jan 2027).
+A `WARNING:` line for a download that Bazel retried does not count. Neither does the same text in a test's output. Any other failure is not run again, and keeps its
 exit status. Bazel does not keep a failed fetch, so the second run fetches
 again. This script does not run a failed test again. `run_tests.py` is for that.
 

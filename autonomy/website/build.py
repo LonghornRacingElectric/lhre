@@ -306,6 +306,10 @@ def share(key):
     return dict(share=f'media/share/{key}.jpg?{tag}', share_alt=html.escape(f'LHR Autonomous: {head(key)["share"]["title"]}'))
 
 
+def template():
+    return (SRC / 'template.html').read_text(encoding='utf-8').replace('{{theme}}', (SRC / 'theme.js').read_text(encoding='utf-8'))
+
+
 def write(key, up):
     folder = SRC / 'pages' / key
     meta = head(key)
@@ -340,7 +344,7 @@ def write(key, up):
     for name in set(re.findall(r'data-chart="([^"]+)"', body)):
         if not charts.exists() or not re.search(r"chart\(\s*'%s'" % re.escape(name), charts.read_text(encoding='utf-8')):
             problems.append(f'{key}: no chart {name} in charts.js')
-    t = (SRC / 'template.html').read_text(encoding='utf-8')
+    t = template()
     title = 'LHR Autonomous' if key == 'home' else f'{meta["title"]} | LHR Autonomous'
     fill = dict(title=title, summary=html.escape(meta['summary']), url=SITE + ('' if key == 'home' else key + '/'), root=SITE, up=up, home=up or './', menu=menu(key, up), body=body,
                 page_script=script, footer=SEASONS[0]['footer'], kind='home' if key == 'home' else 'doc', **share(key))
@@ -357,7 +361,7 @@ def write(key, up):
 
 def not_found():
     """404.html answers at any depth, so its links start at the root."""
-    t = (SRC / 'template.html').read_text(encoding='utf-8')
+    t = template()
     body = '<section class="band"><div class="wrap"><h2>This page is not here.</h2><p style="margin-top:18px">The address may be old. ' \
         'Start again from <a href="/">the main page</a>.</p></div></section>'
     for k, v in dict(title='Page not found | LHR Autonomous', summary='', url=SITE, root=SITE, up='/', home='/', menu=menu('', '/'),

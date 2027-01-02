@@ -207,10 +207,11 @@ def test_compiled_brake_bias_is_canonical(monkeypatch):
 
 def test_a_ramped_step_moves_its_inputs_inside_the_step():
     """Prove the runtime applies the ramp, not only that the plant asks for it."""
-    from lhr_sim_fmu.plant import FmiSession
     gained = {}
     for ramp in (False, True):
-        session = FmiSession(Path(ARTIFACT), input_ramp=ramp)
+        # The plant also sets the tires of a ready-made FMU.
+        plant = FmuPlant(load_vehicle(), (0., 0., 0.), Path(ARTIFACT), input_ramp=ramp)
+        session = plant.session
         try:
             for _ in range(50):
                 rest = session.step(.02, (0., 0., 0.))
@@ -219,7 +220,7 @@ def test_a_ramped_step_moves_its_inputs_inside_the_step():
             assert session.slave.getReal(session.inputs) == pytest.approx([0., .5, 0.])
             gained[ramp] = moved[3] - rest[3]
         finally:
-            session.close()
+            plant.close()
     held, ramped = gained[False], gained[True]
     assert held > 0.
     # The ramp gives part of the drive over the step: 0.25 of the held gain
