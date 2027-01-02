@@ -107,7 +107,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS ( SELECT p.start_time AS effective_start, p.end_time AS effective_end FROM partitions p WHERE (COALESCE(array_length(ARRAY[${Zoom:singlequote}]::text[],1),0) = 0 OR p.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])) ), granularity AS ( SELECT GREATEST($__interval_ms::double precision, 1) AS step_ms ) SELECT to_timestamp(floor(packet.time / granularity.step_ms) * granularity.step_ms / 1000.0) AS time, AVG(pack.lv_batt_v) AS \"pdu/lv_batt_v [V]\", AVG(pack.lv_batt_c) AS \"pdu/lv_batt_c [A]\", AVG(pack.lv_batt_t) AS \"pdu/lv_batt_t [C]\" FROM pack JOIN packet ON packet.packet_id = pack.packet_id JOIN bounds ON true JOIN granularity ON true WHERE packet.time BETWEEN bounds.effective_start AND bounds.effective_end GROUP BY 1 ORDER BY time;",
+          "rawSql": "SELECT\n  to_timestamp(packet.time / $__interval_ms * $__interval_ms / 1000::float8) AS time,\n  AVG(pack.lv_batt_v) AS \"pdu/lv_batt_v [V]\",\n  AVG(pack.lv_batt_c) AS \"pdu/lv_batt_c [A]\",\n  AVG(pack.lv_batt_t) AS \"pdu/lv_batt_t [C]\"\nFROM pack\nJOIN packet USING (packet_id)\nJOIN partitions ON packet.time BETWEEN partitions.start_time AND partitions.end_time\nWHERE partitions.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\nGROUP BY 1\nORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -200,7 +200,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS ( SELECT p.start_time AS effective_start, p.end_time AS effective_end FROM partitions p WHERE (COALESCE(array_length(ARRAY[${Zoom:singlequote}]::text[],1),0) = 0 OR p.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])) ), granularity AS ( SELECT GREATEST($__interval_ms::double precision, 1) AS step_ms ) SELECT to_timestamp(floor(packet.time / granularity.step_ms) * granularity.step_ms / 1000.0) AS time, AVG(pack.lv_boards_current) AS \"vcu/lv_boards_current [A]\", AVG(diagnostics_high.shutdown_current) AS \"vcu/shutdown_current [A]\", AVG(thermal.batt_cooling_current) AS \"vcu/batt_cooling_current [A]\", AVG(thermal.motor_cooling_current) AS \"vcu/motor_cooling_current [A]\", AVG(controls.lights_current) AS \"vcu/lights_current [A]\" FROM packet JOIN bounds ON true JOIN granularity ON true LEFT JOIN pack ON pack.packet_id = packet.packet_id LEFT JOIN diagnostics_high ON diagnostics_high.packet_id = packet.packet_id LEFT JOIN thermal ON thermal.packet_id = packet.packet_id LEFT JOIN controls ON controls.packet_id = packet.packet_id WHERE packet.time BETWEEN bounds.effective_start AND bounds.effective_end GROUP BY 1 ORDER BY time;",
+          "rawSql": "SELECT\n  to_timestamp(packet.time / $__interval_ms * $__interval_ms / 1000::float8) AS time,\n  AVG(pack.lv_boards_current) AS \"vcu/lv_boards_current [A]\",\n  AVG(diagnostics_high.shutdown_current) AS \"vcu/shutdown_current [A]\",\n  AVG(thermal.batt_cooling_current) AS \"vcu/batt_cooling_current [A]\",\n  AVG(thermal.motor_cooling_current) AS \"vcu/motor_cooling_current [A]\",\n  AVG(controls.lights_current) AS \"vcu/lights_current [A]\"\nFROM packet\nLEFT JOIN pack USING (packet_id)\nLEFT JOIN diagnostics_high USING (packet_id)\nLEFT JOIN thermal USING (packet_id)\nLEFT JOIN controls USING (packet_id)\nJOIN partitions ON packet.time BETWEEN partitions.start_time AND partitions.end_time\nWHERE partitions.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\nGROUP BY 1\nORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -293,7 +293,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS ( SELECT p.start_time AS effective_start, p.end_time AS effective_end FROM partitions p WHERE (COALESCE(array_length(ARRAY[${Zoom:singlequote}]::text[],1),0) = 0 OR p.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])) ), granularity AS ( SELECT GREATEST($__interval_ms::double precision, 1) AS step_ms ) SELECT to_timestamp(floor(packet.time / granularity.step_ms) * granularity.step_ms / 1000.0) AS time, AVG(thermal.ambient_temp) AS \"pdu/ambient_temp [C]\", AVG(thermal.discharge_r_temp) AS \"pdu/discharge_r_temp [C]\", AVG(thermal.batt_loop_batt_temp) AS \"pdu/batt_loop_batt_temp [C]\", AVG(thermal.batt_loop_rad_temp) AS \"pdu/batt_loop_rad_temp [C]\", AVG(thermal.inverter_temp) AS \"pdu/inverter_temp [C]\" FROM thermal JOIN packet ON packet.packet_id = thermal.packet_id JOIN bounds ON true JOIN granularity ON true WHERE packet.time BETWEEN bounds.effective_start AND bounds.effective_end GROUP BY 1 ORDER BY time;",
+          "rawSql": "SELECT\n  to_timestamp(packet.time / $__interval_ms * $__interval_ms / 1000::float8) AS time,\n  AVG(thermal.ambient_temp) AS \"pdu/ambient_temp [C]\",\n  AVG(thermal.discharge_r_temp) AS \"pdu/discharge_r_temp [C]\",\n  AVG(thermal.batt_loop_batt_temp) AS \"pdu/batt_loop_batt_temp [C]\",\n  AVG(thermal.batt_loop_rad_temp) AS \"pdu/batt_loop_rad_temp [C]\",\n  AVG(thermal.inverter_temp) AS \"pdu/inverter_temp [C]\"\nFROM thermal\nJOIN packet USING (packet_id)\nJOIN partitions ON packet.time BETWEEN partitions.start_time AND partitions.end_time\nWHERE partitions.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\nGROUP BY 1\nORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -386,7 +386,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS ( SELECT p.start_time AS effective_start, p.end_time AS effective_end FROM partitions p WHERE (COALESCE(array_length(ARRAY[${Zoom:singlequote}]::text[],1),0) = 0 OR p.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])) ), granularity AS ( SELECT GREATEST($__interval_ms::double precision, 1) AS step_ms ) SELECT to_timestamp(floor(packet.time / granularity.step_ms) * granularity.step_ms / 1000.0) AS time, AVG(thermal.motor_loop_motor_temp) AS \"tsm/motor_loop_motor_temp [C]\", AVG(thermal.motor_loop_inverter_temp) AS \"tsm/motor_loop_inverter_temp [C]\", AVG(thermal.motor_loop_rad_temp) AS \"tsm/motor_loop_rad_temp [C]\" FROM thermal JOIN packet ON packet.packet_id = thermal.packet_id JOIN bounds ON true JOIN granularity ON true WHERE packet.time BETWEEN bounds.effective_start AND bounds.effective_end GROUP BY 1 ORDER BY time;",
+          "rawSql": "SELECT\n  to_timestamp(packet.time / $__interval_ms * $__interval_ms / 1000::float8) AS time,\n  AVG(thermal.motor_loop_motor_temp) AS \"tsm/motor_loop_motor_temp [C]\",\n  AVG(thermal.motor_loop_inverter_temp) AS \"tsm/motor_loop_inverter_temp [C]\",\n  AVG(thermal.motor_loop_rad_temp) AS \"tsm/motor_loop_rad_temp [C]\"\nFROM thermal\nJOIN packet USING (packet_id)\nJOIN partitions ON packet.time BETWEEN partitions.start_time AND partitions.end_time\nWHERE partitions.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\nGROUP BY 1\nORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -479,7 +479,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS ( SELECT p.start_time AS effective_start, p.end_time AS effective_end FROM partitions p WHERE (COALESCE(array_length(ARRAY[${Zoom:singlequote}]::text[],1),0) = 0 OR p.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])) ), granularity AS ( SELECT GREATEST($__interval_ms::double precision, 1) AS step_ms ) SELECT to_timestamp(floor(packet.time / granularity.step_ms) * granularity.step_ms / 1000.0) AS time, AVG(thermal.battery_fan_rpm) AS \"Battery Loop Fan [RPM]\", AVG(thermal.fan_rpm) AS \"Motor Loop Fan [RPM]\" FROM thermal JOIN packet ON packet.packet_id = thermal.packet_id JOIN bounds ON true JOIN granularity ON true WHERE packet.time BETWEEN bounds.effective_start AND bounds.effective_end GROUP BY 1 ORDER BY time;",
+          "rawSql": "SELECT\n  to_timestamp(packet.time / $__interval_ms * $__interval_ms / 1000::float8) AS time,\n  AVG(thermal.battery_fan_rpm) AS \"Battery Loop Fan [RPM]\",\n  AVG(thermal.fan_rpm) AS \"Motor Loop Fan [RPM]\"\nFROM thermal\nJOIN packet USING (packet_id)\nJOIN partitions ON packet.time BETWEEN partitions.start_time AND partitions.end_time\nWHERE partitions.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\nGROUP BY 1\nORDER BY 1;",
           "refId": "A"
         }
       ],

@@ -123,6 +123,23 @@ py_test(
     target_compatible_with = NOT_WINDOWS,
 )
 
+# Runs the SQL of every Orion Grafana panel on the generated Orion schema
+py_test(
+    name = "orion_dashboard_sql_test",
+    srcs = ["test_orion_dashboard_sql.py"],
+    main = "test_orion_dashboard_sql.py",
+    data = [
+        "//apps/telemetry:current_schema_sql",
+        "//apps/telemetry/analysis:orion_dashboards",
+    ],
+    deps = [
+        requirement("psycopg2-binary"),
+        "@lhre_pypi//bazel_runfiles",
+    ],
+    tags = ["manual", "integration", "docker", "local"],
+    target_compatible_with = NOT_WINDOWS,
+)
+
 # Artemis database model query integration test
 py_test(
     name = "bevo_db_integration_test",
@@ -201,6 +218,7 @@ test_suite(
         ":kafka_bridge_seed_test",
         ":kafka_connectivity_test",
         ":mqtt_connectivity_test",
+        ":orion_dashboard_sql_test",
     ],
     target_compatible_with = NOT_WINDOWS,
 )

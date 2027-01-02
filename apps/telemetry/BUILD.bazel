@@ -436,6 +436,7 @@ test_suite(
         "//apps/telemetry/stack/tests:kafka_bridge_seed_test",
         "//apps/telemetry/stack/tests:kafka_connectivity_test",
         "//apps/telemetry/stack/tests:mqtt_connectivity_test",
+        "//apps/telemetry/stack/tests:orion_dashboard_sql_test",
     ],
     target_compatible_with = NOT_WINDOWS,
     visibility = ["//visibility:public"],

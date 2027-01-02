@@ -31,6 +31,10 @@ images, Docker, the server credentials and a running core stack. See the
 CI provisions Artemis and shared metadata; the integration suite requires no
 Orion database and publishes only Artemis telemetry to Kafka.
 
+`orion_dashboard_sql_test` runs the SQL of every Orion Grafana panel. It makes
+its own database from the generated Orion schema, and drops it at the end. It
+fails when a panel reads a column that the schema does not have.
+
 ```bash
 bazel test --config=local //apps/telemetry/stack/tests:integration_tests
 ```

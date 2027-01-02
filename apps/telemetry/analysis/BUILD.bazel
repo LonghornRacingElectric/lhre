@@ -12,6 +12,13 @@ exports_files(
     visibility = ["//apps/telemetry:__subpackages__"],
 )
 
+# //apps/telemetry/stack/tests:orion_dashboard_sql_test runs the SQL in these.
+filegroup(
+    name = "orion_dashboards",
+    srcs = glob(["database/dashboards/orion/**/*.json"]),
+    visibility = ["//apps/telemetry/stack/tests:__pkg__"],
+)
+
 # The viewer files that name the logsync port, for
 # //apps/telemetry/stack:host_ports_test.
 filegroup(
