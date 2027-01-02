@@ -67,7 +67,8 @@ too. The bot has its own file `/etc/lhre/bot.toml`
 ([example](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/machines/testdata/bot.toml))
 and its own Linux user. It runs only if that file and `/etc/lhre/slack-token` exist.
 It writes in `#beam-machine` only with `beam_posts = true`, and only then does it end a
-claim that nobody uses.
+claim that nobody uses. Set `beam_account` to the Slack account that the computer
+has. An answer such as `on again` from it counts for the person of the claim.
 
 ## Remove it
 

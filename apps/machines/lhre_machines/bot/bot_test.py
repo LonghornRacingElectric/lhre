@@ -263,6 +263,34 @@ class Beam(unittest.TestCase):
         self.assertIsNone(beam.claim_of([story]))
         self.assertEqual(beam.last_word([says(6, "off"), says(5, "ETA 11 AM"), new, old]), {"users": [], "at": 6.0})
 
+    def test_a_short_answer_in_the_thread_counts_for_the_person_of_the_claim(self):
+        """`on again` from the account of the computer did not count once, and the site said that it was free."""
+        def says(at, text, user="BEAM", **more):
+            return {"ts": str(at), "text": text, "user": user, "thread_ts": "1", **more}
+        claim = says(1, "<@U1> on", reply_count=3)
+        last = lambda *answers, first=claim: beam.last_word([*reversed(answers), first], "BEAM", first)["users"]  # noqa: E731
+        for text in ("on again", "On", "back on!", "on  again."):
+            with self.subTest(text):
+                self.assertEqual(last(says(2, "off"), says(3, text)), ["U1"])
+        for text in ("off", "done", "Out.", "off but running a sim on 60 cores"):
+            with self.subTest(text):
+                self.assertEqual(last(says(2, text)), [])
+        for text in ("on christmas eve is crazy", "u still on?", "done with the mesh?", "not done", "out of paper"):
+            with self.subTest(text):
+                self.assertEqual(last(says(2, "off"), says(3, text)), [])
+                self.assertEqual(last(says(3, text)), ["U1"])
+        self.assertEqual(last(says(2, "off"), says(3, "on again", user="U1")), ["U1"])
+        self.assertEqual(last(says(2, "off"), says(3, "on", user="U2")), ["U2"])  # Somebody else, from their own account.
+        self.assertEqual(last(says(2, "off"), says(3, "<@U2> on")), ["U2"])
+        ours = says(1, "<@U3> on", bot_id="B1", user="BOT")  # a claim from the card, which we wrote
+        self.assertEqual(last(says(2, "off"), says(3, "on again"), first=ours), ["U3"])
+
+    def test_on_without_a_name_counts_from_an_own_account_only(self):
+        own, shared = {"ts": "5", "text": "on", "user": "U1"}, {"ts": "6", "text": "on", "user": "BEAM"}
+        self.assertEqual(beam.claim_of([shared, own], "BEAM"), own)
+        self.assertEqual(beam.last_word([shared, own], "BEAM", own), {"users": ["U1"], "at": 5.0})
+        self.assertIsNone(beam.last_word([{"ts": "7", "text": "done", "user": "U1"}], "BEAM"))  # not in the thread of a claim
+
     def test_no_claim_ends_in_silence(self):
         """It did once, and the person did not know it. Somebody else then took the computer with their work open."""
         machine = {"name": "beam-machine", "sample": None, "mark": {"state": "reserved", "person": "Dee Ito", "from_at": 500, "via": "slack", "job": None}}
