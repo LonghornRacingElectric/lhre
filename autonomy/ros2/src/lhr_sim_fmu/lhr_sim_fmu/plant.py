@@ -58,16 +58,17 @@ def load_provenance(path, vehicle_file, bobsim_root):
         raise ValueError('Unsupported FMU provenance schema; rebuild with make -C simulation fmu')
     if hashlib.sha256(path.read_bytes()).hexdigest() != manifest['fmu_sha256']:
         raise ValueError(f'{path} is not the FMU that provenance.json names; rebuild the FMU')
-    inputs, openmodelica = current_build(bobsim_root, vehicle_file)
+    inputs, openmodelica = current_build(
+        bobsim_root, vehicle_file, manifest.get('vehicle_model', 'assembled'))
     changed = [BUILD_INPUTS[key] for key in inputs if manifest.get(key) != inputs[key]]
     if changed:
         raise ValueError(f'The FMU was built from another {" and another ".join(changed)}. '
-                         'Rebuild it with make -C simulation fmu')
+                         'Rebuild it with make -C simulation fmu, or fmu-lite for the Lite FMU')
     with zipfile.ZipFile(path) as fmu:
         tool = ElementTree.fromstring(fmu.read('modelDescription.xml')).get('generationTool', '')
     if not tool.endswith(openmodelica):
         raise ValueError(f'The FMU is from {tool or "an unknown tool"}, not {openmodelica}. '
-                         'Rebuild it with make -C simulation build fmu')
+                         'Rebuild it with make -C simulation build fmu, or build fmu-lite')
     return manifest
 
 
@@ -91,7 +92,7 @@ def interface_references(description):
             if (variable is None or variable.type != 'Real' or variable.causality != causality
                     or variable.unit != unit):
                 raise ValueError(f'FMU interface mismatch for {name}. '
-                                 'Run make -C simulation fmu to rebuild the FMU.')
+                                 'Rebuild it with make -C simulation fmu or fmu-lite.')
             references[name] = variable.valueReference
     return references
 
@@ -112,7 +113,7 @@ def visual_references(description):
             continue
         if variable.type != 'Real' or variable.causality != 'output' or variable.unit != unit:
             raise ValueError(f'FMU interface mismatch for {name}. '
-                             'Run make -C simulation fmu to rebuild the FMU.')
+                             'Rebuild it with make -C simulation fmu or fmu-lite.')
         references[name] = variable.valueReference
     return references
 
