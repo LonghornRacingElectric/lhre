@@ -51,8 +51,4 @@ Two settings decide if a live dashboard keeps up with the car:
 
 `//apps/telemetry/stack/tests:live_dashboards_test` checks both for Orion.
 
-The dashboards in `orion/retrospect` open on the latest run, because **All**
-reads the whole database. Keep `includeAll` off in the `Zoom` variable: if it is
-on, Grafana opens on **All**. The **All** entry is a static option instead.
-
 `//apps/telemetry/stack/tests:orion_dashboard_sql_test` runs each Orion query.
