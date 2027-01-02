@@ -108,3 +108,19 @@ sender running for 60 seconds; open `http://localhost:33000/d/artemis-demo`
 
 The [viewer](viewer_tool/README.md) defaults to Artemis and reads the same API.
 Event/track configuration writes retain their existing control interfaces.
+
+## Rebuild the Orion run list
+
+The run dropdown of the Orion history dashboards reads the `partitions` table.
+`csv_processing/rebuild_partitions.py` makes that table again from the packets.
+It starts a new run after a gap of 5 minutes, ends each run at its last packet
+and leaves out a run of one packet. A CSV import does the same.
+
+Stop the database writer first, because a run that it adds during the rebuild
+is lost. Look at the new list with `--dry-run` before you write it. The tool
+deletes the old list, so save the table if you may need it. Set
+`ORION_DATABASE_URL`, because Bazel does not read `.env`.
+
+```bash
+bazel run //apps/telemetry/analysis:rebuild_partitions -- --dry-run
+```
