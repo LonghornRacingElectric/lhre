@@ -155,6 +155,10 @@ class InstallTest(unittest.TestCase):
     def test_the_image_has_ccache(self):
         self.assertIn("ccache", apt_packages(self.dockerfile))
 
+    def test_the_image_has_the_plugin_that_reruns_a_failed_pytest(self):
+        # colcon's --retest-until-pass only logs a warning without it.
+        self.assertIn("python3-pytest-rerunfailures", apt_packages(self.dockerfile))
+
     def test_a_jobs_rosdep_finds_the_images_cache(self):
         # GitHub sets HOME to /github/home in a job container, and rosdep
         # looks for its cache under $ROS_HOME, or else ~/.ros.
