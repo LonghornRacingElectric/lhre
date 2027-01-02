@@ -16,6 +16,8 @@ class Car(NamedTuple):
     tracks_m: tuple[float, float]
     wheel_radii_m: tuple[float, float]
     rack_from_steering: Callable[[float], float]
+    tires: Path
+    parse_tir: Callable[[Path], dict]
 
 
 def dependency_paths():
@@ -25,9 +27,9 @@ def dependency_paths():
 
 
 def read_car(bobsim_root, vehicle_file):
-    """Return the vehicle file, its size and its road-wheel to rack function."""
+    """Return the vehicle file, its size, its road-wheel to rack function and the tire reader."""
     sys.path.insert(0, str(bobsim_root))
-    from bobsim.vehicle.vehicle_io import load_yaml
+    from bobsim.vehicle.vehicle_io import load_yaml, parse_tir, tire_templates_root
     from bobsim.vehicle.wishbone import CornerGeometry
     data = load_yaml(vehicle_file)
     axles = data['front'], data['rear']
@@ -37,7 +39,9 @@ def read_car(bobsim_root, vehicle_file):
         wheelbase_m=front[0]-rear[0],
         tracks_m=(2*abs(front[1]), 2*abs(rear[1])),
         wheel_radii_m=tuple(axle['wheel']['radius_m'] for axle in axles),
-        rack_from_steering=CornerGeometry.from_vehicle(data, 'front').rack_from_steering)
+        rack_from_steering=CornerGeometry.from_vehicle(data, 'front').rack_from_steering,
+        tires=tire_templates_root(data),
+        parse_tir=parse_tir)
 
 
 def boblib_commit(bobsim_root):
