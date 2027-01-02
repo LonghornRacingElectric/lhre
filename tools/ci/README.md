@@ -223,7 +223,7 @@ So an ADR or a repo-wide page alone runs only Docs, not the two Bazel
 jobs. A `BUILD` or `.bzl` file there still runs Bazel, because it would
 make a package. A `docs/` folder deeper in the tree is not affected.
 
-A change to `ci.yml` or `changes.py` itself runs every area, so the PR
+A change to `ci.yml`, `changes.py` or `run_tests.py` runs every area, so the PR
 that changes what runs shows the full result. So do weekly and manual
 runs (`--everything`, except FourPost on the weekly run, which
 `simulation.yml` covers), pushes and queue runs too large for the compare
@@ -399,6 +399,8 @@ again. This script does not run a failed test again. `run_tests.py` is for that.
 
 These steps use it:
 
+- Format: **Check formatting**.
+- BEVO Pi binaries: **Cross-compile core daemons for Raspberry Pi OS**.
 - Bazel: **Build everything**, on Linux and Windows.
 - Telemetry: **Build all telemetry images**.
 - Both Telemetry stack tests jobs: the step that runs their tests.

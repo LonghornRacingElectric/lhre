@@ -80,8 +80,19 @@ Your machine does not run a failed test again, so you see a flake when you
 write it. To look for one, run `bazel test --runs_per_test=50 <target>`.
 
 A second try keeps a flake from stopping other people. It does not fix the
-test. If your PR's summary page lists a flaky test, fix it or open an issue.
-Do not add a retry or `flaky = True` to a test.
+test. A flake is a sign that the test needs work, so make the test better:
+
+- Find what changes between two runs. It is usually the wall clock, the order
+  of threads or processes, a shared port or topic, or a random number. Control
+  it in the test, or wait for the event and not for a time.
+- If the product gives the wrong result, and not the test, fix the product. Do
+  not loosen the test.
+- Do not add a special rule for the test. That is a retry or `flaky = True` on
+  it, a skip, a longer sleep, or a CI rule for its name. Do not add to the list
+  of tests with one try.
+
+If your PR's summary page lists a flaky test that you cannot fix now, open an
+issue.
 
 ## Gates
 
