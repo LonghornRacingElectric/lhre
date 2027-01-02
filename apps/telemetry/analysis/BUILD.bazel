@@ -78,6 +78,24 @@ py_library(
 )
 
 py_binary(
+    name = "rebuild_partitions",
+    srcs = ["database/csv_processing/rebuild_partitions.py"],
+    main = "database/csv_processing/rebuild_partitions.py",
+    imports = [".."],
+    data = ["//apps/telemetry:config_files"],
+    deps = [
+        ":analysis_lib",
+        "//apps/telemetry/stack/ingest:partition_manager",
+        requirement("numpy"),
+        requirement("pandas"),
+        requirement("psycopg2-binary"),
+        requirement("python-dotenv"),
+        requirement("SQLAlchemy"),
+    ],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+py_binary(
     name = "publish_demo",
     srcs = ["database/paho_testing.py"],
     main = "database/paho_testing.py",

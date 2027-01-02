@@ -25,9 +25,9 @@ from analysis.sql_utils.db_session import get_db  # noqa: E402 pre-existing when
 from analysis.sql_utils.models import (  # noqa: E402 pre-existing when the lint gate went on
     Event,
     DriveDay,
-    Partitions,
 )
 from analysis.sql_utils.query_builder import QueryBuilder  # noqa: E402 pre-existing when the lint gate went on
+from stack.ingest.partition_manager import PartitionManager  # noqa: E402 sys.path is set above
 from stack.ingest.mqtt_handler import MQTTHandler, MQTTTarget  # noqa: E402 pre-existing when the lint gate went on
 from analysis.database.csv_processing.proto_builders import (  # noqa: E402 pre-existing when the lint gate went on
     build_orion_sensor_data_proto,
@@ -502,70 +502,17 @@ class CSVToDB():
         logging.info(config)
         self.mqtt.publish('config/event_update_sync', json.dumps(config, indent=4))
 
-    def _rebuild_partitions_in_session(self, session, time_threshold = 300, min_partition_duration_ms = 120000):
-        """
-        Rebuilds partition windows from packet timestamp gaps.
-        """
-
-        query = f"""
-            WITH packet_with_prev_time AS (
-            SELECT 
-                time,
-                LAG(time) OVER (ORDER BY time) AS prev_time
-            FROM packet
-            ),
-            event_starts AS (
-                SELECT 
-                    time AS start_time
-                FROM packet_with_prev_time
-                WHERE prev_time IS NULL 
-                OR time - prev_time > {time_threshold * 1000}
-            ),
-            event_intervals AS (
-                SELECT 
-                    start_time,
-                    LEAD(start_time) OVER (ORDER BY start_time) AS next_start_time
-                FROM event_starts
-            )
-            SELECT 
-                e.start_time,
-                COALESCE(e.next_start_time - 1, p.max_time) AS end_time
-            FROM event_intervals e
-            CROSS JOIN (SELECT MAX(time) AS max_time FROM packet) p;
-            """
-
-        events = QueryBuilder.manual_query(query, car=self.car, return_type=list)
-        if not events:
-            logging.info("No events found in the database.")
-            return
-
-        session.query(Partitions).delete()
-
-        inserted = 0
-        for start, end in events:
-            if end - start > min_partition_duration_ms:
-                event = {
-                    'start_time' : start,
-                    'end_time' : end,
-                    'partition_name' : datetime.datetime.fromtimestamp(start / 1000).strftime('%Y-%m-%d %H:%M:%S')
-                }
-                session.add(Partitions(**event))
-                inserted += 1
-
-        session.commit()
-        logging.info(f"Inserted {inserted} partitions into the database.")
-
     def csv_event_injection(self, time_threshold = 300):
         """
-        Find start and end times for an event and records into the database. Assumes csv files already input into database. 
+        Rebuild the partitions from the gaps between packets. The packets must already be in the database.
         """
-
+        manager = PartitionManager(time_threshold)
         if self.db_session is not None:
-            self._rebuild_partitions_in_session(self.db_session, time_threshold=time_threshold)
-            return
-
-        with get_db(self.car) as session:
-            self._rebuild_partitions_in_session(session, time_threshold=time_threshold)
+            count = manager.rebuild(self.db_session)
+        else:
+            with get_db(self.car) as session:
+                count = manager.rebuild(session)
+        logging.info("The database has %d partitions.", count)
 
 
 def is_csv_valid_for_insert(csv_path, df, table_desc, car):
