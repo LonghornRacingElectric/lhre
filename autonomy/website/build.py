@@ -262,20 +262,35 @@ def index():
 
 
 SEASONS = json.loads((SRC / 'seasons.json').read_text(encoding='utf-8'))  # newest first, the first one is the current season
+TEAM = json.loads((SRC / 'team.json').read_text(encoding='utf-8'))
+TERMS = TEAM['terms']  # semesters, newest first. The first one is on the page, and the others fold below it
 
 
-def links(p):
-    return ''.join(f'<a href="{url}" aria-label="{site}, {p["name"]}">{site}</a>' for site, url in (
-        ('GitHub', p['github'] and f'https://github.com/{p["github"]}'), ('LinkedIn', p['linkedin']), ('Website', p['website'])) if url)
+def person(key, role, small=False):
+    p = TEAM['people'][key]
+    github = f'https://github.com/{p["github"]}' if p.get('github') else ''
+    photo = p.get('photo') or (github and f'{github}.png?size={96 if small else 144}')
+    size = 48 if small else 72
+    face = f'<img src="{"" if photo.startswith("https:") else "{{site}}"}{photo}" referrerpolicy="no-referrer" alt="" width="{size}" height="{size}" loading="lazy">' if photo else \
+        f'<i aria-hidden="true">{"".join(p["name"].split()[i][0] for i in (0, -1))}</i>'
+    sites = [(site, url) for site, url in (('GitHub', github), ('LinkedIn', p.get('linkedin')), ('Website', p.get('website'))) if url]
+    if small:  # one link, the best one
+        url = (sites[-1:] or [('', '')])[0][1]
+        name = f'<a href="{url}">{p["name"]}</a>' if url else p['name']
+        return f'<li>{face}<div><b>{name}</b><span>{role}</span></div></li>'
+    links = ''.join(f'<a href="{url}" aria-label="{site}, {p["name"]}">{site}</a>' for site, url in sites)
+    return f'<li>{face}<div><b>{p["name"]}</b><span>{role}</span><p>{links}</p></div></li>'
 
 
-def team():
-    out = ''
-    for p in SEASONS[0]['people']:
-        face = f'<img src="{"" if p["photo"].startswith("https:") else "{{site}}"}{p["photo"]}" referrerpolicy="no-referrer" alt="" width="144" height="144" loading="lazy">' if p['photo'] else \
-            f'<i aria-hidden="true">{"".join(p["name"].split()[i][0] for i in (0, -1))}</i>'
-        out += f'<li>{face}<div><b>{p["name"]}</b><span>{p["title"]}</span><p>{links(p)}</p></div></li>'
-    return f'<ul class="people">{out}</ul>'
+def team(term):
+    return f'<ul class="people">{"".join(person(*p) for p in term["people"])}</ul>'
+
+
+def crew(term):
+    """The groups that autonomous works with, as the left and the right part of a row."""
+    more = term['with']
+    groups = ''.join(f'<div><h4>{name}</h4><ul class="people small">{"".join(person(*p, small=True) for p in people)}</ul></div>' for name, people in more['groups'])
+    return f'<div class="lead"><h3>{more["title"]}</h3><p>{more["text"]}</p><ul class="people small">{person(*more["lead"], small=True)}</ul></div><div class="groups">{groups}</div>'
 
 
 def road():
@@ -284,13 +299,10 @@ def road():
 
 
 def past():
-    """Teams of earlier seasons, and a link to the site of that season when archive/<season>/ has it."""
-    out = ''
-    for s in SEASONS[1:]:
-        names = ''.join(f'<li><b>{p["name"]}</b><span>{p["title"]}</span><p>{links(p)}</p></li>' for p in s['people'])
-        site = f'<p><a href="{s["season"]}/">The site of {s["season"]}</a></p>' if (HERE / 'archive' / s['season']).exists() else ''
-        out += f'<details class="data"><summary>{s["season"]}, {s["car"]}</summary><ul class="people">{names}</ul>{site}</details>'
-    return f'<div class="past"><h3>Earlier seasons</h3>{out}</div>' if out else ''
+    """The teams of earlier semesters, and a link to the site of each earlier season that archive/<season>/ has."""
+    out = ''.join(f'<details class="data"><summary>{t["term"]}</summary>{team(t)}<div class="crew">{crew(t)}</div></details>' for t in TERMS[1:])
+    sites = ''.join(f'<p><a href="{s["season"]}/">The site of {s["season"]}, {s["car"]}</a></p>' for s in SEASONS[1:] if (HERE / 'archive' / s['season']).exists())
+    return f'<div class="past"><h3>Earlier semesters</h3>{out}{sites}</div>' if out or sites else ''
 
 
 def share(key):
@@ -317,7 +329,8 @@ def write(key, up):
         body = (folder / 'page.html').read_text(encoding='utf-8')
         check_words(key, body)
         body = re.sub(r'\{\{svg:(\w+)\}\}', lambda m: (folder / 'figs' / f'{m[1]}.svg').read_text(encoding='utf-8'), body)
-        body = body.replace('{{reports}}', index()).replace('{{team}}', team()).replace('{{road}}', road()).replace('{{past}}', past())
+        body = body.replace('{{reports}}', index()).replace('{{team}}', team(TERMS[0])).replace('{{crew}}', crew(TERMS[0])).replace('{{road}}', road()).replace('{{past}}', past())
+        body = re.sub(r'\{\{term:(\w+)\}\}', lambda m: TERMS[0][m[1]], body)
         body = re.sub(r'\{\{season:(\w+)\}\}', lambda m: SEASONS[0][m[1]], body)
     else:
         body = report(key, meta)
