@@ -244,7 +244,7 @@ class AreasTest(unittest.TestCase):
         self.assertEqual(on(["autonomy/website/package-lock.json"]), {"website"})
 
     def test_workflow_and_classifier_run_everything(self):
-        for path in (".github/workflows/ci.yml", "tools/ci/changes.py"):
+        for path in (".github/workflows/ci.yml", "tools/ci/changes.py", "tools/ci/run_tests.py"):
             with self.subTest(path=path):
                 self.assertEqual(on([path]), ALL_AREAS)
 
@@ -494,6 +494,8 @@ class JobsTest(unittest.TestCase):
         # A network error there is not the change, so retry_fetch.sh runs it
         # again once. See tools/ci/README.md.
         steps = {
+            "format": "- name: Check formatting\n",
+            "bevo": "- name: Cross-compile core daemons",
             "bazel": "- name: Build everything\n",
             "telemetry": "- name: Build all telemetry images\n",
             "telemetry-stack": "- name: Exercise native BEVO firmware",
