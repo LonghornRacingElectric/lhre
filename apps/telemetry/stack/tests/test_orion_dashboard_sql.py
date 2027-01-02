@@ -191,6 +191,20 @@ class OrionDashboardSqlTest(unittest.TestCase):
         self.assertEqual([row[3] for row in rows], list(range(300, 0, -10)))
         self.assertEqual(rows[0][0], RUNS["third"] + (RUN_PACKETS - 1) * STEP_MS)
 
+    def test_the_gps_plots_keep_their_row_limits(self):
+        first, last = 1001, 101_010
+        with self.db.cursor() as cursor:
+            self.addCleanup(self.db.rollback)
+            cursor.execute("INSERT INTO packet SELECT id, id FROM generate_series(%s, %s) id", (first, last))
+            cursor.execute("INSERT INTO dynamics (packet_id, gps, gps_imu) SELECT id, ARRAY[30, -97], ARRAY[id, id, 9.8] "
+                           "FROM generate_series(%s, %s) id", (first, last))
+            cursor.execute(self.queries["retrospect/gps", "Panel Title"])
+            self.assertEqual(len(cursor.fetchall()), 10_000)
+            cursor.execute(self.queries["retrospect/gps", "GPS IMU Accel X vs Y"])
+            rows = cursor.fetchall()
+        # The oldest point is also the mean of 11 packets, so its mean is 5 less than its own value.
+        self.assertEqual((len(rows), rows[-1][0]), (50_000, last - 49_999 - 5))
+
 
 if __name__ == "__main__":
     unittest.main()
