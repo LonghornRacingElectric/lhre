@@ -604,11 +604,17 @@ measured where that time goes and what makes it faster:
   the rate limit is ASSUMED. That decision is open.
 - The speed comes from BobLib's FMU exporter, which edits OpenModelica's
   runtime sources inside the FMU. `FMU_BOBLIB_SHA` in `simulation/Makefile`
-  is BobLib `7870671`, which has the edits (BobLib #89). Run `make fmu` again
+  is BobLib `9568ab8`, which has the edits (BobLib #89). Run `make fmu` again
   to get them. See the study for the measured speedups and their accuracy
-  cost. The study measured them on BobLib `2935955`. BobLib `7870671` also
+  cost. The study measured them on BobLib `2935955`. BobLib `9568ab8` also
   has #71 and later driving-solver changes, so measure again on this model
-  before you rely on the ratios.
+  before you rely on the ratios. BobLib `9568ab8` also applies input
+  derivatives inside each CVODE call (BobLib #125). An importer that sets no
+  derivatives, as `FmuPlant` does, holds each command for the step. The FMU
+  starts its solver again at each jump of a held command (BobLib #129), which
+  changes a run by solver error. The FMU's physics also changed
+  ([what this BobLib changes](../../../../simulation/docs/bobsim.md)), so a run
+  does not match one on an older FMU.
 - The solver tolerance stays at 1e-6 (`FmiSession`). Tolerance 1e-5 is
   faster, but it costs wheel speed and acceleration accuracy, and the team
   closed [#364](https://github.com/LonghornRacingElectric/lhre/pull/364),
