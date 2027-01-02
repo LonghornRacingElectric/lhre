@@ -87,6 +87,11 @@ Act on what you see:
   go to the next break.
 - **You cannot find a break that a test catches.** Delete that test.
 
+If the test fails only sometimes, it is not done. Find what changes between two
+runs and control it, as
+[Flaky tests](../../testing.md#flaky-tests) says. Do not add a retry or a
+special rule for it.
+
 Put the breaks, and the test that caught each one, in "How it's tested" in the
 PR. [#626](https://github.com/LonghornRacingElectric/lhre/pull/626) is an
 example.

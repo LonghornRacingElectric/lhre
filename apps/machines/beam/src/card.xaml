@@ -1,0 +1,33 @@
+<!-- "The computer is yours" and the names. Names and times come from Card.cs. -->
+<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Style="{DynamicResource Card}" Width="640">
+  <StackPanel>
+    <DockPanel Margin="0,0,0,6">
+      <Button x:Name="Board" DockPanel.Dock="Right" VerticalAlignment="Top" Style="{DynamicResource Link}" Height="39" Margin="12,0,-8,0" Content="Jobs board"/>
+      <TextBlock x:Name="Title" Style="{DynamicResource CardHead}"/>
+    </DockPanel>
+    <TextBlock x:Name="Text" Style="{DynamicResource CardText}"/>
+    <Grid x:Name="Time" Height="9" Margin="0,18,0,0">
+      <Border Background="#E3EAED" CornerRadius="2"/>
+      <Border x:Name="Part" Background="#00709E" CornerRadius="2" HorizontalAlignment="Left"/>
+    </Grid>
+
+    <StackPanel x:Name="Names" Margin="0,20,0,0">
+      <TextBlock Style="{DynamicResource CardText}" Foreground="{DynamicResource Ink}" Margin="0,0,0,10" Text="Who is using it? We post it in #beam-machine."/>
+      <WrapPanel x:Name="People" Margin="0,0,-10,0"/>
+    </StackPanel>
+
+    <StackPanel x:Name="Search" Margin="0,20,0,0">
+      <TextBlock Style="{DynamicResource CardText}" Foreground="{DynamicResource Ink}" Margin="0,0,0,10" Text="Type your name, then press Enter."/>
+      <Border x:Name="BoxEdge" BorderBrush="{DynamicResource Brand}" BorderThickness="2" CornerRadius="6" Height="50" Padding="12,0">
+        <TextBox x:Name="Box" FontFamily="{DynamicResource Body}" FontSize="24" Foreground="{DynamicResource Ink}" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" MaxLength="60"/>
+      </Border>
+      <StackPanel x:Name="Found" Margin="0,8,0,0"/>
+    </StackPanel>
+
+    <DockPanel x:Name="Foot" Margin="0,10,0,-12">
+      <Button x:Name="Bumped" Style="{DynamicResource Link}" Margin="-8,0,0,0" Content="I only bumped the mouse"/>
+      <Button x:Name="Back" Style="{DynamicResource Link}" Margin="-8,0,0,0" Content="Back"/>
+      <Button x:Name="Keep" Style="{DynamicResource Link}" Margin="0,0,-8,0" HorizontalAlignment="Right" Content="Keep it free until tomorrow"/>
+    </DockPanel>
+  </StackPanel>
+</Border>

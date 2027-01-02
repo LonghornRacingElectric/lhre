@@ -1,25 +1,28 @@
 import argparse
-import logging
-from pathlib import Path
 import sys
 
-sys.path.append(str(Path(__file__).parents[3]))
-
 from analysis.sql_utils.db_session import get_db
-from analysis.database.csv_processing.CSV_to_DB import CSVToDB
+from stack.ingest.partition_manager import PartitionManager
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Rebuild telemetry partitions from packet timestamp gaps.")
-    parser.add_argument("--car", default="Orion", help="Car database to target (Orion)")
-    parser.add_argument("--gap-seconds", type=int, default=300, help="Gap threshold in seconds used to start a new partition")
+    parser = argparse.ArgumentParser(description="Rebuild the Orion partitions from the gaps between packets.")
+    parser.add_argument("--gap-seconds", type=int, default=300, help="A longer gap than this starts a new partition")
+    parser.add_argument("--dry-run", action="store_true", help="Print the new partitions and write nothing")
     args = parser.parse_args()
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-
-    with get_db(args.car) as session:
-        worker = CSVToDB(db_session=session, car=args.car)
-        worker.csv_event_injection(time_threshold=args.gap_seconds)
+    manager = PartitionManager(args.gap_seconds)
+    with get_db("Orion") as session:
+        if args.dry_run:
+            runs = manager.find_runs(session)
+            for run in runs:
+                print(f"{run.partition_name}  {(run.end_time - run.start_time) / 60_000:8.1f} min")
+            print(f"{len(runs)} partitions. Nothing was written.")
+            return
+        count = manager.rebuild(session)
+    if count == 0:
+        sys.exit("No runs were found, so the partitions did not change.")
+    print(f"Wrote {count} partitions.")
 
 
 if __name__ == "__main__":

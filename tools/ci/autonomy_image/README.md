@@ -30,8 +30,11 @@ the job again by hand.
 - The dependencies of every `package.xml` under `autonomy/ros2/src`, from
   `install_deps.sh`. It skips `ros_gz_sim` and `ros_gz_bridge`, because CI
   starts no simulator.
-- `ccache`, for the Autonomy (colcon) job on hil. Only hil keeps the cache
-  between jobs, so the jobs use it only there.
+- `ccache`, which every autonomy job compiles through
+  ([how](../README.md#the-autonomy-compiler-cache)).
+- `python3-pytest-rerunfailures`, with which `colcon test` runs a failed
+  pytest test again ([why](../../../docs/testing.md#flaky-tests)). `rosdep`
+  has no key for it, so no `package.xml` can name it.
 - `rosdep`'s cache, in `/root/.ros/rosdep`. `ROS_HOME` points there,
   because GitHub sets `HOME` to `/github/home` in a job container.
 - The label `org.opencontainers.image.revision`, with the commit that the

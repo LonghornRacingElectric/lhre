@@ -6,12 +6,19 @@ GitHub's $GITHUB_OUTPUT takes. See README.md for what each area gates.
 """
 
 import argparse
+import os
 import re
 import sys
 
-# The workflow and this classifier decide what runs, so a change to either
+# The workflow and this classifier decide what runs, and run_tests.py gives the
+# exit status of most test steps. So a change to one of them
 # runs every path-gated job and shows the whole effect on its own PR.
-_SELF = r"\.github/workflows/ci\.yml$|tools/ci/changes\.py$"
+_SELF = r"\.github/workflows/ci\.yml$|tools/ci/(changes|run_tests)\.py$"
+
+# The image that only the autonomy jobs run in. A PR moves its digest in
+# ci.yml, and that alone cannot change the FMUs. Their job takes 9 minutes.
+_AUTONOMY_IMAGE = re.compile(r"[+-] +image: ghcr\.io/longhornracingelectric/autonomy-ci@sha256:[0-9a-f]{64}")
+_CI_YML = ".github/workflows/ci.yml"
 
 # Events whose file list can skip a job. Any other event runs every area,
 # even with a list, so a new trigger in ci.yml must be added here with a
@@ -26,12 +33,17 @@ AREAS = {
     # The BeamNG generator reads vehicle/autonomy.yml through vehicle/loader/,
     # so both run the sim job. FourPost reads neither.
     "sim": r"simulation/|vehicle/|\.gitmodules$|tools/ci/init_bobsim\.sh$",
-    "runner": r"apps/job_runner/",
+    "machines": r"apps/machines/",
     "car": r"vehicle/(?!autonomy\.yml$|loader/)|simulation/bobsim$|simulation/tools/|simulation/Makefile$|simulation/docker-compose\.yml$|tools/ci/init_bobsim\.sh$",
-    # The FMU plant loads fmu_model.py when it starts.
+    # The two FMUs of our car. The builds take minutes, so not all of simulation/.
+    "fmu": r"vehicle/(?!autonomy\.yml$|loader/)|simulation/bobsim$|simulation/tools/(build_fmu|compare_fmu|fmu_model|invalidation)\.py$|simulation/Makefile$|simulation/docker-compose\.yml$|tools/ci/init_bobsim\.sh$",
+    # The FMU plant loads three files of simulation/tools/ when it starts.
     # Every autonomy job runs the image's install script. No autonomy job reads
-    # the iPhone app or the website.
-    "autonomy": r"autonomy/(?!ios/|website/)|simulation/bobsim$|simulation/tools/fmu_model\.py$|vehicle/|tools/ci/autonomy_image/install_deps\.sh$|tools/ci/init_bobsim\.sh$",
+    # the iPhone app or the website. A Markdown page alone skips them, because
+    # they take about 25 min. Two tests read pages: lhr_phone_estop's reads the
+    # protocol page, which still counts, and lhr_mission_manager's
+    # test_mission_docs.py also runs in the Docs job.
+    "autonomy": r"autonomy/docs/plans/phone-estop-protocol\.md$|autonomy/(?!ios/|website/|.*\.md$)|simulation/bobsim$|simulation/tools/(fmu_model|fmu_tires|private_tire)\.py$|vehicle/(?!.*\.md$)|tools/ci/autonomy_image/install_deps\.sh$|tools/ci/init_bobsim\.sh$",
     # The app's tests also run the Python reference checker and its vectors, and
     # compare the fault names with the list in lhr_safety. The Mac job is slow,
     # and no test reads a page, so a page skips it.
@@ -76,8 +88,19 @@ def docs_only(path):
     return path.startswith(_DOCS) and not _BAZEL_FILE.match(path)
 
 
-def classify(paths, event, everything=False, already_tested=False):
+def moves_only_the_autonomy_image(patch):
+    """True if every changed line in ci.yml's patch is the autonomy image's digest.
+
+    GitHub leaves the patch out when it is too large. An empty patch is False.
+    """
+    changed = [line for line in patch.splitlines() if line[:1] in ("+", "-")]
+    return bool(changed) and all(_AUTONOMY_IMAGE.fullmatch(line) for line in changed)
+
+
+def classify(paths, event, everything=False, already_tested=False, ci_patch=""):
     """Returns {area: bool}. `event` is the GitHub event name.
+
+    `ci_patch` is GitHub's patch of ci.yml, if the change has one.
 
     `already_tested` is for a queue run whose exact tree passed a PR run
     (tested_tree.py). That run checked every area that this one would, on
@@ -93,6 +116,8 @@ def classify(paths, event, everything=False, already_tested=False):
     for area, pattern in AREAS.items():
         regex = re.compile(f"(?:{pattern}|{_SELF})")
         candidates = bazel_paths if area in _BAZEL_AREAS else paths
+        if area == "fmu" and moves_only_the_autonomy_image(ci_patch):
+            candidates = [p for p in candidates if p != _CI_YML]
         out[area] = everything or any(regex.match(p) for p in candidates)
     # The weekly run leaves FourPost to simulation.yml's full regeneration.
     if event == "schedule":
@@ -115,7 +140,8 @@ def main(argv=None):
     if args.already_tested and args.event != "merge_group":
         parser.error("--already-tested is only for --event merge_group")
     paths = sys.stdin.read().splitlines()
-    for area, on in classify(paths, args.event, args.everything, args.already_tested).items():
+    areas = classify(paths, args.event, args.everything, args.already_tested, os.environ.get("CI_PATCH", ""))
+    for area, on in areas.items():
         print(f"{area}={'true' if on else 'false'}")
 
 

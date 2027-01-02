@@ -36,7 +36,16 @@
     "from": "now-15m",
     "to": "now"
   },
-  "timepicker": {},
+  "timepicker": {
+    "refresh_intervals": [
+      "500ms",
+      "1s",
+      "5s",
+      "10s",
+      "30s",
+      "1m"
+    ]
+  },
   "timezone": "browser",
   "title": "Orion Fault & Shutdown Status (Real-Time)",
   "uid": "orion_fault_status_rt_v1",

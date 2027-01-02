@@ -61,15 +61,17 @@ car:
       it TEAM_CAMBER_DEG and gave no source. The nominal camber comes from the vehicle file.
 
 tire:
-  grip_scale:
-    value: 0.623
+  road_friction:
+    value: 1.50
     status: unvalidated
     source: >-
-      LMUY = LMUX. 0.6225 correlated by Abishek Rathnakumar (unreviewed), rounded. Not validated.
-  grip_scale_sensitivity:
-    value: 0.75
+      Peak lateral friction at the nominal wheel load. run.py sets LMUY = LMUX so that the loaded tire has it, because
+      a grip scale fits only one tire. Correlated by Abishek Rathnakumar (unreviewed) as a grip scale of 0.6225 on the
+      tire of the recorded run. Not validated.
+  road_friction_sensitivity:
+    value: 1.80
     status: assumed
-    source: The second grip scale for the operating map and the lap.
+    source: The second friction for the operating map and the lap. It was a grip scale of 0.75 on the same tire.
 
 brakes:
   front_bias_nominal:

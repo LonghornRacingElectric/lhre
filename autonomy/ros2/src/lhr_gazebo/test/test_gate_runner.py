@@ -475,6 +475,21 @@ def test_runners_run_every_planned_row_in_order(tmp_path, runner):
         assert (tmp_path / 'expected.txt').read_text().split() == ['first_r1', 'second_r1']
 
 
+@pytest.mark.parametrize('runner, runs', [
+    ('gate', 'one_run() { [ "$1" = bad_r1 ] && return; mkdir -p "$OUT/runs/$1";'
+             ' touch "$OUT/runs/$1/args.txt"; }\n'),
+    ('faults', 'one_run() { [ "$1" != bad_r1 ] || failed="$failed $1"; }\n')])
+def test_runners_print_the_progress_that_lhr_reads(tmp_path, runner, runs):
+    """One line when a run starts and one when it ends, with 1 for a run that did not finish."""
+    plan = 'plan() { echo "good_r1 x:=1"; echo "bad_r1 x:=2"; echo "last_r1 x:=3"; }\n'
+    result = subprocess.run(['bash', '-c', campaign(runner, plan + runs)],
+                            env=runner_env(tmp_path), text=True, capture_output=True, check=False)
+    assert [line for line in result.stdout.splitlines() if line.startswith('===')] == [
+        '=== [1/3] good_r1', '=== [1/3] good_r1 exit 0',
+        '=== [2/3] bad_r1', '=== [2/3] bad_r1 exit 1',
+        '=== [3/3] last_r1', '=== [3/3] last_r1 exit 0']
+
+
 ISOLATION_PLAN = 'plan() { echo "first_r1 x:=1"; echo "second_r1 x:=2"; }\n'
 ISOLATION_PROBE = r"""
 cleanup() { echo cleanup >> "$OUT/cleanup.txt"; }

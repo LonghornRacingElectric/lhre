@@ -75,7 +75,7 @@ def test_orion_reads_only_chassis_fields_that_any_vehicle_fmi_chassis_declares()
 
 def test_orion_measures_the_rear_point_and_imu_from_the_sprung_cg():
     """The chassis frame sits at the sprung CG. chassisReferencePosition only places the start,
-    and BobLib's default for it is 41 mm off the centerline."""
+    below the design position by the static tire deflection."""
     frame = (BOBLIB/'BobLib/Chassis/Body/FrameBase.mo').read_text()
     assert re.search(r'connect\(midToCG\.frame_b, cgFrame\)', frame)
     assert 'r = pFrame.mass.rCM - (pFrame.frontReference + pFrame.rearReference)/2' in frame
@@ -118,6 +118,24 @@ def test_orion_reports_forward_and_left_speed_in_the_heading_of_the_car(heading_
     yaw = math.radians(heading_deg)
     velocity = (10*math.cos(yaw) - 2*math.sin(yaw), 10*math.sin(yaw) + 2*math.cos(yaw))
     assert _rear_axle_state((3., 4., .2), yaw, velocity) == pytest.approx((3., 4., yaw, 10., 2.))
+
+
+def test_lite_changes_only_the_vehicle_behind_the_same_wrapper():
+    """FmuPlant can then load either artifact."""
+    reference = model_text('FixtureVehicle', .5)
+    lite = model_text('FixtureVehicle', .5, 'lite')
+    assert lite != reference
+    assert lite == reference.replace('Standards.VehicleFMI(', 'Standards.VehicleFMICompact(')
+
+
+def test_lite_starts_at_the_design_position_of_our_car():
+    """A start pose with numbers in it would belong to BobLib's default car."""
+    entry = (BOBLIB/'BobLib/Experiments/Standards/VehicleFMICompact.mo').read_text()
+    assert re.search(r'extends VehicleFMI\(redeclare model ChassisModel = BobLib\.Chassis\.Compact\);', entry)
+    for chassis in ('Compact', 'DoubleWishbone'):
+        text = (BOBLIB/f'BobLib/Chassis/{chassis}.mo').read_text()
+        assert re.search(r'chassisReferencePosition = BobLib\.Chassis\.Internal\.startPosition\(\s*'
+                         r'pChassis\.frame\.mass\.rCM', text), chassis
 
 
 def repository(path, content):
@@ -242,6 +260,9 @@ def export_fmu(stage, output, *, timeout_s, name, model):
     manifest = json.loads((output/'provenance.json').read_text())
     for key, name in (('record_sha256', 'record.mo'), ('model_sha256', 'model.mo'), ('fmu_sha256', 'OrionFMI.fmu')):
         assert manifest[key] == hashlib.sha256((output/name).read_bytes()).hexdigest()
-    assert {key: manifest[key] for key in identity(plan)} == identity(plan)
+    assert manifest['vehicle_model'] == 'lite'
+    assert {key: manifest[key] for key in identity(plan)} == identity(plan, 'lite')
+    tire = SIM/'bobsim/bobsim/vehicle/tires/16x7p5_10_12psi.tir'
+    assert manifest['tires'] == {tire.name: hashlib.sha256(tire.read_bytes()).hexdigest()}
     front_bias = yaml.safe_load((SIM.parent/'vehicle/vehicle.yml').read_text())['brake']['front_bias']
     assert f'frontBrakeBias = {front_bias:.17g})' in (output/'model.mo').read_text()

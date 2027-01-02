@@ -1,7 +1,7 @@
 # <!-- out:readme.json#question -->Which Ackermann is best for the 2027 car: pro, parallel or anti?<!-- /out -->
 
 - **Answer:** <!-- out:readme.json#answer -->Pro-Ackermann. These laws stay good: +50%, +75%, Front V34<!-- /out -->
-- **Can it decide?** No, screening only. It gives the front hardpoints a direction and a range to aim for, not a percentage to build. The grip scale is not validated. The roll stiffness split (LLTD), the brake bias and the differential are assumptions. The rear suspension, the wheelbase and the tire are from Orion. See [what to settle first](#what-to-settle-first).
+- **Can it decide?** No, screening only. It gives the front hardpoints a direction and a range to aim for, not a percentage to build. The grip scale is not validated. The roll stiffness split (LLTD), the brake bias and the differential are assumptions. The tire file is a fit of another compound than the R20 that the car runs. The rear suspension and the wheelbase are from Orion. See [what to settle first](#what-to-settle-first).
 - **Date:** <!-- out:provenance.json#utc|.10 -->2026-10-11<!-- /out -->
 - **Ran on:** Orion with the Front V34 front and the 2027 mass estimate (`vehicle.yml` <!-- out:provenance.json#vehicle/sha256|.12 -->3ab02bbf3e57<!-- /out -->), BobSim <!-- out:provenance.json#bobsim/sha|.12 -->4da577af1b04<!-- /out -->, BobLib <!-- out:provenance.json#boblib/sha|.12 -->2777aa57be4c<!-- /out --> (the pin of that BobSim)
 - **Checks passed:** <!-- out:readme.json#checks -->no envelope has a gap at a design radius; every lap converges; a lap on an 8 m circle takes the time of a hand calculation<!-- /out -->
@@ -15,6 +15,16 @@ the corner solver and other modules that it uses
 ([the changes](../../docs/bobsim.md#what-changed-in-bobsim-from-4da577a-to-fe03bab)).
 `run.py` works on BobSim `c3af773`. Its lap inputs are now in `study.yml`, with
 the values of this run, because BobSim removed one of them.
+
+**This run used a tire of the wrong compound.** The car runs Hoosier R20
+tires. The earlier tire file, at a grip scale of 0.623, was a fit of another
+compound in the same size. Do not use the percentages on this page, or the
+list of laws in the answer, for the car until the study runs again on an R20
+tire. The committed car now loads a synthetic placeholder tire, so do not replace this record
+with a run on it. `study.yml` now holds the peak friction of the road, and
+`run.py` calculates the grip scale of the tire that it loads. To run again
+on a team tire, use a [private tire](../../../vehicle/private/README.md)
+and a variant (`V=<name>`).
 
 ## Why
 

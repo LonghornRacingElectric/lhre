@@ -12,6 +12,13 @@ exports_files(
     visibility = ["//apps/telemetry:__subpackages__"],
 )
 
+# //apps/telemetry/stack/tests:orion_dashboard_sql_test runs the SQL in these.
+filegroup(
+    name = "orion_dashboards",
+    srcs = glob(["database/dashboards/orion/**/*.json"]),
+    visibility = ["//apps/telemetry/stack/tests:__pkg__"],
+)
+
 # The viewer files that name the logsync port, for
 # //apps/telemetry/stack:host_ports_test.
 filegroup(
@@ -67,6 +74,24 @@ py_library(
     data = ["//apps/telemetry/stack/ingest:artemis_pb2", "//lib/codegen/telemetry:storage_contract", "//lib/codegen/telemetry:artemis_schema_contract"],
     deps = [requirement("paho-mqtt"), requirement("protobuf"), "@lhre_pypi//bazel_runfiles"],
     visibility = ["//apps/telemetry:__subpackages__"],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+py_binary(
+    name = "rebuild_partitions",
+    srcs = ["database/csv_processing/rebuild_partitions.py"],
+    main = "database/csv_processing/rebuild_partitions.py",
+    imports = [".."],
+    data = ["//apps/telemetry:config_files"],
+    deps = [
+        ":analysis_lib",
+        "//apps/telemetry/stack/ingest:partition_manager",
+        requirement("numpy"),
+        requirement("pandas"),
+        requirement("psycopg2-binary"),
+        requirement("python-dotenv"),
+        requirement("SQLAlchemy"),
+    ],
     target_compatible_with = NOT_WINDOWS,
 )
 

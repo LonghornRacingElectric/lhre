@@ -31,6 +31,10 @@ images, Docker, the server credentials and a running core stack. See the
 CI provisions Artemis and shared metadata; the integration suite requires no
 Orion database and publishes only Artemis telemetry to Kafka.
 
+`orion_dashboard_sql_test` runs the SQL of every Orion Grafana panel. It makes
+its own database from the generated Orion schema, and drops it at the end. It
+fails when a panel reads a column that the schema does not have.
+
 ```bash
 bazel test --config=local //apps/telemetry/stack/tests:integration_tests
 ```
@@ -123,6 +127,8 @@ and executes a maximum query through Grafana's actual backend datasource.
 It provisions the shipped Artemis board-health dashboard and executes its
 targets through Grafana, checking that current-age tiles recover while the
 plot retains the maximum dropout age within a bucket.
+It compares the running Grafana version with the image tag, and loads every
+dashboard file in the repo through Grafana.
 It also restarts the gateway over retained JSON feed messages and verifies that
 new live events are served without replay. An undecodable native record reports
 a coverage gap; later records remain consumed, and the real writer recovers

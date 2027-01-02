@@ -16,7 +16,7 @@ except ImportError:  # python3 -m unittest from the repo root, without Bazel
     Runfiles = None
 
 VIEWER = "apps/telemetry/analysis/database/viewer_tool/"
-ALL_AREAS = {"bazel", "sim", "runner", "car", "autonomy", "ios", "bevo", "docs", "telemetry", "viewer", "kafka_plugin", "logsync", "website"}
+ALL_AREAS = {"bazel", "sim", "machines", "car", "fmu", "autonomy", "ios", "bevo", "docs", "telemetry", "viewer", "kafka_plugin", "logsync", "website"}
 # Triggers whose Changes run passes --everything, so they skip no job.
 EVERYTHING_EVENTS = {"schedule", "workflow_dispatch"}
 
@@ -101,6 +101,11 @@ class AreasTest(unittest.TestCase):
     def test_simulation_only_skips_bazel(self):
         self.assertEqual(on(["simulation/tools/car.py"]), {"sim", "car"})
 
+    def test_fmu_tools_run_the_fmu_comparison(self):
+        for tool in ("build_fmu.py", "compare_fmu.py", "invalidation.py"):
+            with self.subTest(tool=tool):
+                self.assertEqual(on([f"simulation/tools/{tool}"]), {"sim", "car", "fmu"})
+
     def test_autonomy_only_skips_bazel(self):
         self.assertEqual(on(["autonomy/ros2/src/x.py"]), {"autonomy"})
 
@@ -118,7 +123,7 @@ class AreasTest(unittest.TestCase):
         for path in ("vectors/v1.json", "lhr_phone_estop/checker.py", "test/test_random_streams.py"):
             with self.subTest(path=path):
                 self.assertEqual(on([package + path]), {"autonomy", "ios"})
-        self.assertEqual(on([package + "README.md"]), {"autonomy", "docs"})
+        self.assertEqual(on([package + "README.md"]), {"docs"})
         self.assertEqual(on(["autonomy/ros2/src/lhr_phone_estop_old/x.py"]), {"autonomy"})
 
     def test_fault_list_also_runs_the_phone_app(self):
@@ -136,25 +141,30 @@ class AreasTest(unittest.TestCase):
         self.assertEqual(on([".github/workflows/autonomy-image.yml"]), {"bazel"})
 
     def test_the_fmu_model_file_runs_autonomy(self):
-        self.assertEqual(on(["simulation/tools/fmu_model.py"]), {"sim", "car", "autonomy"})
+        self.assertEqual(on(["simulation/tools/fmu_model.py"]), {"sim", "car", "fmu", "autonomy"})
+
+    def test_the_tire_files_that_the_fmu_plant_loads_run_autonomy(self):
+        for path in ("simulation/tools/fmu_tires.py", "simulation/tools/private_tire.py"):
+            with self.subTest(path=path):
+                self.assertEqual(on([path]), {"sim", "car", "autonomy"})
 
     def test_bobsim_fetch_script_runs_every_job_that_fetches_bobsim(self):
-        self.assertEqual(on(["tools/ci/init_bobsim.sh"]), {"bazel", "sim", "car", "autonomy"})
+        self.assertEqual(on(["tools/ci/init_bobsim.sh"]), {"bazel", "sim", "car", "fmu", "autonomy"})
 
     def test_vehicle_runs_sim_car_and_autonomy(self):
-        self.assertEqual(on(["vehicle/vehicle.yml"]), {"bazel", "sim", "car", "autonomy"})
+        self.assertEqual(on(["vehicle/vehicle.yml"]), {"bazel", "sim", "car", "fmu", "autonomy"})
 
     def test_autonomy_vehicle_file_runs_sim_but_not_four_post(self):
         # The BeamNG generator reads its steering. FourPost does not read it.
         # A file with a longer name runs FourPost too.
         self.assertEqual(on(["vehicle/autonomy.yml"]), {"bazel", "sim", "autonomy"})
-        self.assertEqual(on(["vehicle/autonomy.yml.bak"]), {"bazel", "sim", "car", "autonomy"})
+        self.assertEqual(on(["vehicle/autonomy.yml.bak"]), {"bazel", "sim", "car", "fmu", "autonomy"})
 
     def test_vehicle_loader_runs_sim_but_not_four_post(self):
         # The BeamNG generator loads the Python loader. A loader/ elsewhere runs FourPost too.
         self.assertEqual(on(["vehicle/loader/python/vehicle_loader/__init__.py"]), {"bazel", "sim", "autonomy"})
         self.assertEqual(on(["vehicle/loader/cpp/src/vehicle.cpp"]), {"bazel", "sim", "autonomy"})
-        self.assertEqual(on(["vehicle/loader.yml"]), {"bazel", "sim", "car", "autonomy"})
+        self.assertEqual(on(["vehicle/loader.yml"]), {"bazel", "sim", "car", "fmu", "autonomy"})
 
     def test_markdown_anywhere_runs_docs(self):
         self.assertEqual(on(["simulation/docs/tests.md"]), {"sim", "docs"})
@@ -185,9 +195,21 @@ class AreasTest(unittest.TestCase):
     def test_docs_folder_below_root_still_runs_bazel(self):
         self.assertIn("bazel", on(["apps/BEVO/docs/notes.md"]))
 
-    def test_new_autonomy_page_skips_bazel(self):
-        paths = ["autonomy/testing/2026-12-02-x/README.md", "mkdocs.yml"]
-        self.assertEqual(on(paths), {"autonomy", "docs"})
+    def test_autonomy_page_runs_docs_only(self):
+        # The autonomy jobs take about 25 min and compile no page.
+        paths = ["autonomy/testing/2026-12-02-x/README.md", "autonomy/AGENTS.md", "mkdocs.yml"]
+        self.assertEqual(on(paths), {"docs"})
+        self.assertEqual(on([*paths, "autonomy/ros2/src/x.py"]), {"autonomy", "docs"})
+        self.assertEqual(on(["autonomy/ros2/src/x.md.py"]), {"autonomy"})
+
+    def test_vehicle_page_skips_autonomy(self):
+        # PR #803 ran the autonomy jobs four times for this page.
+        self.assertEqual(on(["vehicle/private/README.md"]), {"bazel", "sim", "car", "fmu", "docs"})
+
+    def test_the_page_that_an_autonomy_test_reads_runs_autonomy(self):
+        # lhr_phone_estop's test_packets.py compares its tables with the code.
+        self.assertEqual(on(["autonomy/docs/plans/phone-estop-protocol.md"]), {"autonomy", "docs"})
+        self.assertEqual(on(["autonomy/docs/plans/cpp-port.md"]), {"docs"})
 
     def test_mkdocs_yml_below_root_still_runs_bazel(self):
         self.assertIn("bazel", on(["apps/site/mkdocs.yml"]))
@@ -206,8 +228,8 @@ class AreasTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(on([path]), {"bazel", "bevo", "telemetry", "viewer"})
 
-    def test_job_runner(self):
-        self.assertEqual(on(["apps/job_runner/server.mjs"]), {"bazel", "runner"})
+    def test_team_machines(self):
+        self.assertEqual(on(["apps/machines/lhre_machines/web/now.js"]), {"bazel", "machines"})
 
     def test_kafka_plugin_and_logsync_run_their_own_jobs(self):
         for path, area in (
@@ -222,12 +244,56 @@ class AreasTest(unittest.TestCase):
         self.assertEqual(on(["autonomy/website/package-lock.json"]), {"website"})
 
     def test_workflow_and_classifier_run_everything(self):
-        for path in (".github/workflows/ci.yml", "tools/ci/changes.py"):
+        for path in (".github/workflows/ci.yml", "tools/ci/changes.py", "tools/ci/run_tests.py"):
             with self.subTest(path=path):
                 self.assertEqual(on([path]), ALL_AREAS)
 
     def test_other_workflow_runs_bazel_only(self):
         self.assertEqual(on([".github/workflows/docs.yml"]), {"bazel"})
+
+
+class AutonomyImageTest(unittest.TestCase):
+    """A PR that only moves the autonomy image's digest does not build the FMUs."""
+
+    CI = ".github/workflows/ci.yml"
+    OLD = "-      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:" + "a" * 64
+    NEW = "+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:" + "b" * 64
+    HUNK = "@@ -594,7 +594,7 @@ jobs:\n     container:\n"
+
+    def areas(self, patch, paths=(CI,), event="pull_request"):
+        return {a for a, v in changes.classify(list(paths), event, ci_patch=patch).items() if v}
+
+    def test_only_the_digest_skips_the_fmus_and_nothing_else(self):
+        patch = "\n".join([self.HUNK + self.OLD, self.NEW, "     steps:", self.HUNK + self.OLD, self.NEW])
+        for event in ("pull_request", "merge_group", "push"):
+            with self.subTest(event=event):
+                self.assertEqual(self.areas(patch, event=event), ALL_AREAS - {"fmu"})
+
+    def test_any_other_line_runs_the_fmus(self):
+        for line in ("+        run: make fmu-lite", "-    timeout-minutes: 60", "+", "+      image: ghcr.io/other/image@sha256:" + "b" * 64, self.NEW + " # note"):
+            with self.subTest(line=line):
+                self.assertEqual(self.areas("\n".join([self.OLD, self.NEW, line])), ALL_AREAS)
+
+    def test_no_patch_runs_the_fmus(self):
+        for patch in ("", self.HUNK):
+            with self.subTest(patch=patch):
+                self.assertEqual(self.areas(patch), ALL_AREAS)
+
+    def test_another_fmu_input_in_the_same_change_runs_the_fmus(self):
+        patch = "\n".join([self.OLD, self.NEW])
+        for path in ("vehicle/vehicle.yml", "tools/ci/changes.py", "simulation/tools/build_fmu.py"):
+            with self.subTest(path=path):
+                self.assertIn("fmu", self.areas(patch, [self.CI, path]))
+
+    def test_the_image_in_ci_yml_has_the_form_that_the_classifier_knows(self):
+        images = re.findall(r"^( +image: .*autonomy-ci@.*)$", ci_yml(), re.MULTILINE)
+        self.assertTrue(images)
+        self.assertTrue(changes.moves_only_the_autonomy_image("\n".join("+" + image for image in images)))
+
+    def test_changes_passes_the_patch_of_ci_yml(self):
+        step = jobs(ci_yml())["changes"]
+        self.assertIn('select(.filename == ".github/workflows/ci.yml") | .patch // empty', step)
+        self.assertIn("export CI_PATCH", step)
 
 
 class EventTest(unittest.TestCase):
@@ -363,6 +429,12 @@ class JobsTest(unittest.TestCase):
                 self.assertEqual(gate.search(split).group(1), gate.search(autonomy).group(1))
                 self.assertIn("needs.changes.outputs.autonomy != 'false'", gate.search(split).group(1))
 
+    def test_docs_job_tests_the_commands_in_the_autonomy_pages(self):
+        # An autonomy page alone skips the autonomy jobs, which also run it.
+        self.assertIn(
+            "run: python3 autonomy/ros2/src/lhr_mission_manager/test/test_mission_docs.py\n", self.jobs["docs"]
+        )
+
     def test_phone_app_job_runs_the_reference_tests(self):
         # Without ESTOP_PYTHON, swift test skips the comparison with the
         # reference checker and still passes.
@@ -422,6 +494,8 @@ class JobsTest(unittest.TestCase):
         # A network error there is not the change, so retry_fetch.sh runs it
         # again once. See tools/ci/README.md.
         steps = {
+            "format": "- name: Check formatting\n",
+            "bevo": "- name: Cross-compile core daemons",
             "bazel": "- name: Build everything\n",
             "telemetry": "- name: Build all telemetry images\n",
             "telemetry-stack": "- name: Exercise native BEVO firmware",
@@ -442,6 +516,53 @@ class JobsTest(unittest.TestCase):
         self.assertEqual(root, cache)
         self.assertTrue(root.startswith("D:/"), root)
         self.assertIn(f"tars {root};", bazel)
+
+    def autonomy_caches(self, action):
+        """Each autonomy job's `actions/cache/<action>` steps, as text."""
+        return {
+            name: re.findall(
+                rf"^      - name: [^\n]+\n(?:(?!      - ).*\n)*?        uses: actions/cache/{action}@(?:(?!      - ).*\n)*",
+                self.jobs[name],
+                re.MULTILINE,
+            )
+            for name in ("autonomy", "autonomy-sanitizers", "autonomy-clang-tidy")
+        }
+
+    def test_every_autonomy_job_compiles_through_a_restored_ccache(self):
+        # A job that misses one of these parts compiles everything again, and
+        # stays green.
+        for name, found in self.autonomy_caches("restore").items():
+            with self.subTest(name):
+                (restore,) = found
+                block = self.jobs[name]
+                store = re.search(r"^      CCACHE_DIR: (\S+)$", block, re.MULTILINE).group(1)
+                self.assertIn(f"          path: {store}\n", restore)
+                for language in ("C", "CXX"):
+                    self.assertIn(f"      CMAKE_{language}_COMPILER_LAUNCHER: ccache\n", block)
+                self.assertLess(block.index(restore), block.index("colcon build"))
+                # The key ends in the hash, and the fallback is all before it.
+                prefix, _ = re.search(r"key: (.+-)(\$\{\{ hashFiles\(.+\) \}\})\n", restore).groups()
+                self.assertIn(f"restore-keys: |\n            {prefix}\n", restore)
+                # GitHub refuses a key with a comma, as in the mode's name.
+                self.assertNotIn("matrix.mode }}", prefix)
+
+    def test_each_ccache_has_one_writer_that_never_runs_on_hil(self):
+        # A store that no job saves stays empty. hil keeps its own store and
+        # uploads none, so the autonomy job cannot be the writer.
+        saves = self.autonomy_caches("save")
+        self.assertEqual({name: len(found) for name, found in saves.items()}, {"autonomy": 0, "autonomy-sanitizers": 1, "autonomy-clang-tidy": 1})
+        restores = {name: re.search(r"key: (.+)", found[0]).group(1) for name, found in self.autonomy_caches("restore").items()}
+        self.assertEqual(restores["autonomy"], restores["autonomy-clang-tidy"])
+        self.assertNotEqual(restores["autonomy"], restores["autonomy-sanitizers"])
+
+    def test_only_runs_outside_prs_save_the_ccache(self):
+        # No other PR can read a PR's or a queue run's cache, and each one
+        # would push main's out of the repo's 10 GB.
+        for name, found in self.autonomy_caches("save").items():
+            for save in found:
+                with self.subTest(name):
+                    self.assertIn("steps.ccache.outputs.cache-hit != 'true'", save)
+                    self.assertIn("github.event_name != 'pull_request' && github.event_name != 'merge_group'", save)
 
     def test_clang_tidy_runs_in_its_own_job(self):
         # ament_clang_tidy labels its test clang_tidy (lhr_cpp's lint_labels
@@ -478,6 +599,14 @@ class JobsTest(unittest.TestCase):
         left_out = whole.get("-LE", set())
         self.assertEqual(set().union(*labels), left_out)
         self.assertEqual(sum(map(len, labels)), len(left_out))
+
+    def test_sanitizers_and_clang_tidy_do_not_run_a_failed_test_again(self):
+        # A race that a sanitizer finds once is real (docs/testing.md).
+        for name in ("autonomy-sanitizers", "autonomy-clang-tidy"):
+            with self.subTest(name):
+                self.assertNotIn("run_tests.py", self.jobs[name])
+                self.assertNotIn("--retest-until-pass", self.jobs[name])
+        self.assertIn("--retest-until-pass 1", self.jobs["autonomy"])
 
 
 class BazelrcUserTest(unittest.TestCase):

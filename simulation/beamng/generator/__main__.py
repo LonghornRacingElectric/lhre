@@ -70,7 +70,7 @@ def main(argv=None):
     parser.add_argument("--no-meshes", action="store_true", help="write no flexbodies (physics only)")
     parser.add_argument("--mu-scale", type=float, default=b.GRIP_SCALE,
                         help=f"scale on the PAC2002 peak friction (default: {b.GRIP_SCALE:g}, the grip of the BobSim "
-                             f"comparison; {b.ROAD_GRIP_SCALE:g} is the team's unreviewed road scale)")
+                             "comparison)")
     parser.add_argument("--report", type=Path, help="write the derived numbers as JSON")
     parser.add_argument("--mesh-spec", type=Path, default=b.MESH_SPEC,
                         help="mesh spec whose entries become flexbodies (default: mesh/meshes.json)")

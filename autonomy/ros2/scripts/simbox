@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Run a command in the simulation container, with the code of a checkout.
+#
+#   simbox TREE OUT COMMAND [ARGUMENT...]
+#   simbox ~/lhre ~/out/build ./scripts/build.sh
+#   simbox ~/lhre ~/out/ekf env CASES=ekf_kill CLEAN_SEEDS= ../testing/tools/fault_injection/run_faults.sh
+#
+# TREE is a checkout of lhre. OUT is a folder for the results: /out in the container,
+# where the gate and the fault tools write by themselves. The command starts in
+# autonomy/ros2 of TREE, with ROS and the build of TREE ready, and its exit code comes back.
+# Each container has its own processes, network and shared memory, so many can run at once.
+# IMAGE (lhr-autonomy-dev) selects another image.
+set -euo pipefail
+if [ $# -lt 3 ] || [ ! -d "$1/autonomy/ros2" ]; then
+    echo 'Usage: simbox TREE OUT COMMAND [ARGUMENT...]. TREE is a checkout of lhre.' >&2
+    exit 2
+fi
+tree=$(cd "$1" && pwd)
+mkdir -p "$2"
+out=$(cd "$2" && pwd)
+shift 2
+
+gpu=(--gpus all -e NVIDIA_DRIVER_CAPABILITIES=all)
+if ! nvidia-smi > /dev/null 2>&1; then
+    echo 'simbox: no NVIDIA GPU here, so the CPU renders. That is much slower.' >&2
+    gpu=()
+fi
+
+# `exec`: a stop signal must reach the command itself, which then closes its bags.
+# shellcheck disable=SC2016  # the container expands these
+exec docker run --rm --init "${gpu[@]}" --shm-size 2g --network none \
+    -e HOME=/home/ubuntu -e OUT=/out -e ROS_LOG_DIR=/tmp/roslog \
+    -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e GZ_IP=127.0.0.1 \
+    -v "$tree/autonomy:/home/ubuntu/autonomy" -v "$tree:/opt/lhr:ro" -v "$out:/out" \
+    -u ubuntu --entrypoint bash "${IMAGE:-lhr-autonomy-dev}" -lc '
+        cd ~/autonomy/ros2
+        source scripts/_ros_env.sh
+        [ ! -f install/setup.bash ] || source install/setup.bash
+        exec "$@"' simbox "$@"

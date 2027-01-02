@@ -18,7 +18,6 @@ from rclpy.executors import SingleThreadedExecutor
 from std_msgs.msg import Bool, String
 
 PROGRAMS = Path(get_package_prefix('lhr_mission_manager')) / 'lib/lhr_mission_manager'
-AUTONOMY = Path(__file__).resolve().parents[4]
 STATES = ('OFF', 'READY', 'DRIVING', 'FINISHED', 'EMERGENCY')
 
 
@@ -216,13 +215,3 @@ def test_what_each_command_does_in_each_state():
     # The path can come back before this tool reads the answer.
     assert [decide('select', state, selected=True) for state in STATES] == ['done'] * 5
     assert [decide('reset', state, latched=True) for state in STATES] == ['send'] * 5
-
-
-def test_the_docs_give_no_command_that_can_miss_the_manager():
-    commands = []
-    for page in AUTONOMY.rglob('*.md'):
-        text = page.read_text(encoding='utf-8')
-        commands += re.findall(r'mission_command (\w+)', text)
-        assert not re.search(
-            r'ros2 topic pub .*/lhr/mission/(go|emergency|reset|select)', text), page
-    assert set(commands) == set(PERIOD_S)

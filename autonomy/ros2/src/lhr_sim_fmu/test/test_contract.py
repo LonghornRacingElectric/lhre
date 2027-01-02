@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -12,10 +13,13 @@ from types import SimpleNamespace
 import zipfile
 
 from lhr_sim_fmu.brakes import FmuBrakes
-from lhr_sim_fmu.car import boblib_commit, Car, current_build, dependency_paths
+from lhr_sim_fmu.car import (
+    boblib_commit, Car, current_build, dependency_paths, private_tire_sources, read_car)
 from lhr_sim_fmu.plant import (
-    ACCELERATION, ANGULAR_RATE, FmiSession, FmuPlant, IMU_MOUNT, INPUTS,
-    interface_references, load_provenance, OUTPUTS, REFERENCE, SensorState, WHEEL_SPEED)
+    ACCELERATION, ANGULAR_RATE, applies_input_derivatives, CVODE_SOURCE, default_artifact,
+    FmiSession, FmuPlant, IMU_MOUNT, INPUT_RAMP_HOOK, INPUTS, interface_references,
+    load_provenance, OUTPUTS, PEDALS, REFERENCE, SensorState, start_references, tires_at_start,
+    WHEEL_SPEED)
 from lhr_sim_fmu.sim_node import SimFmu
 from lhr_vehicle import load_vehicle
 from lhr_vehicle.articulation import JOINTS, TRAVEL
@@ -61,6 +65,87 @@ def test_nonfinite_outputs_do_not_commit_a_successful_native_step():
     assert session.slave is None
 
 
+def _recording_session(ramp, status=0):
+    calls = []
+    session = FmiSession.__new__(FmiSession)
+    session.time, session.initialized, session.instantiated = 0., True, True
+    session.directory, session.input_ramp = None, ramp
+    session.inputs = [7, 8, 9]
+    session.outputs, session.sensor_outputs = list(range(6)), list(range(6, 16))
+    session.slave = SimpleNamespace(
+        setReal=lambda refs, values: calls.append(('set', list(refs), list(values))),
+        setRealInputDerivatives=lambda refs, order, values: calls.append(
+            ('der', list(refs), list(order), list(values))),
+        doStep=lambda **_: status, getReal=lambda refs: [0.]*len(refs),
+        terminate=lambda: None, freeInstance=lambda: None)
+    return session, calls
+
+
+def test_input_ramp_starts_each_step_at_the_last_command():
+    session, calls = _recording_session(True)
+    session.step(.02, (.2, .5, 0.))
+    session.step(.02, (.2, 0., .3))
+    # From rest, then from the first step's commands, to each new one over 20 ms.
+    assert calls == [
+        ('set', [7, 8, 9], [0., 0., 0.]),
+        ('der', [7, 8, 9], [1, 1, 1], pytest.approx([10., 25., 0.])),
+        ('set', [7, 8, 9], [.2, .5, 0.]),
+        ('der', [7, 8, 9], [1, 1, 1], pytest.approx([0., -25., 15.])),
+    ]
+    assert session.applied == (.2, 0., .3)
+
+
+def test_without_input_ramp_each_command_holds_over_its_step():
+    session, calls = _recording_session(False)
+    session.step(.02, (.2, .5, 0.))
+    session.step(.02, (.2, 0., .3))
+    assert calls == [('set', [7, 8, 9], [.2, .5, 0.]), ('set', [7, 8, 9], [.2, 0., .3])]
+
+
+def test_held_inputs_jump_to_their_command_while_the_others_ramp():
+    session, calls = _recording_session(True)
+    session.step(.02, (.2, .5, 0.))
+    session.step(.02, (.4, 0., .3), hold=PEDALS)
+    # Every derivative is set, the held ones to zero: the FMU keeps the last ones.
+    assert calls[2:] == [
+        ('set', [7, 8, 9], [.2, 0., .3]),
+        ('der', [7, 8, 9], [1, 1, 1], pytest.approx([10., 0., 0.])),
+    ]
+
+
+def test_input_ramp_needs_the_runtime_that_applies_input_derivatives(tmp_path):
+    assert not applies_input_derivatives(tmp_path)
+    source = tmp_path/CVODE_SOURCE
+    source.parent.mkdir(parents=True)
+    source.write_text('int cvodeRightHandSideODEFunction(void) { return 0; }\n')
+    assert not applies_input_derivatives(tmp_path)
+    source.write_text(f'  if (cvodeData->{INPUT_RAMP_HOOK})\n')
+    assert applies_input_derivatives(tmp_path)
+
+
+def test_a_session_refuses_input_ramp_on_a_runtime_that_holds_inputs(tmp_path, monkeypatch):
+    """An old FMU would apply a ramped command a whole step late, so it never starts."""
+    import sys
+    import types
+    extracted = tmp_path/'extract'
+    fmpy = types.ModuleType('fmpy')
+    fmpy.read_model_description = lambda _: SimpleNamespace()
+    fmpy.extract = lambda _: (extracted.mkdir(), str(extracted))[1]
+    fmi2 = types.ModuleType('fmpy.fmi2')
+    fmi2.FMU2Slave = lambda **_: pytest.fail('instantiated an FMU that holds its inputs')
+    monkeypatch.setitem(sys.modules, 'fmpy', fmpy)
+    monkeypatch.setitem(sys.modules, 'fmpy.fmi2', fmi2)
+    monkeypatch.setattr('lhr_sim_fmu.plant.interface_references',
+                        lambda _: dict.fromkeys((*INPUTS, *OUTPUTS, *ACCELERATION, *ANGULAR_RATE,
+                                                 *WHEEL_SPEED, *IMU_MOUNT, *REFERENCE), 0))
+    monkeypatch.setattr('lhr_sim_fmu.plant.brake_parameters', lambda _: (1., .5))
+    monkeypatch.setattr('lhr_sim_fmu.plant.visual_references', lambda _: {})
+    with pytest.raises(ValueError, match='holds its inputs over a step'):
+        FmiSession(tmp_path/'OrionFMI.fmu', input_ramp=True)
+    # The extracted copy is removed with the refused session.
+    assert not extracted.exists()
+
+
 def test_fmi_sample_keeps_odometry_and_four_modeled_wheel_rates_distinct():
     session = FmiSession.__new__(FmiSession)
     session.outputs, session.sensor_outputs = list(range(6)), list(range(6, 16))
@@ -89,12 +174,60 @@ def test_driver_pedals_are_bounded_exclusive_and_do_not_set_vehicle_speed(
     plant.brakes = FmuBrakes(plant.geometry.brakes, .15)
     requested = []
     plant.session = SimpleNamespace(
-        time=.02, step=lambda dt, values: requested.append(values) or plant.native)
+        time=.02,
+        step=lambda dt, values, hold: requested.append((values, hold)) or plant.native)
     state = plant.step(.02, speed, 100.)
     assert plant.controls[1:] == pytest.approx((accelerator, brake))
     assert plant.steering <= plant.geometry.max_steer_rate_rad_s*.02
     assert state[3] == 4.
-    assert requested == [plant.controls]
+    # With the EBS armed, every command may ramp.
+    assert requested == [(plant.controls, ())]
+
+
+def test_the_pedals_jump_while_the_ebs_acts_and_on_the_step_that_rearms_it():
+    """The open loop drops torque enable at once, so its pedals never ramp."""
+    plant = FmuPlant.__new__(FmuPlant)
+    plant.geometry, plant.pose = load_vehicle(), (0., 0., 0.)
+    plant.origin, plant.native = (0., 0., 0.), (0., 0., 0., 4., 0., 0.)
+    plant.steering, plant.time, plant.gain, plant.rack_travel = 0., 0., .1, .1
+    plant.rack_from_steering = lambda steer: steer*.01
+    plant.brakes = FmuBrakes(plant.geometry.brakes, .15)
+    holds = []
+    plant.session = SimpleNamespace(
+        time=0., step=lambda dt, values, hold: holds.append(hold) or plant.native)
+    plant.step(.02, 5., 0.)
+    plant.engage_ebs()
+    plant.step(.02, 5., 0.)
+    plant.step(.02, 5., 0.)
+    plant.release_ebs()
+    plant.step(.02, 5., 0.)
+    plant.step(.02, 5., 0.)
+    assert holds == [(), PEDALS, PEDALS, PEDALS, ()]
+    assert [INPUTS[i] for i in PEDALS] == ['acceleratorPedalCommand', 'brakePedalCommand']
+
+
+def test_the_pedals_jump_on_a_switch_between_drive_and_brake():
+    """A ramp there would press the accelerator and the brake together for a step."""
+    plant = FmuPlant.__new__(FmuPlant)
+    plant.geometry, plant.pose = load_vehicle(), (0., 0., 0.)
+    plant.origin, plant.native = (0., 0., 0.), (0., 0., 0., 4., 0., 0.)
+    plant.steering, plant.time, plant.gain, plant.rack_travel = 0., 0., .1, .1
+    plant.rack_from_steering = lambda steer: steer*.01
+    plant.brakes = FmuBrakes(plant.geometry.brakes, .15)
+    plant.controls = (0., 0., 0.)
+    holds, pedals = [], []
+
+    def step(dt, values, hold):
+        holds.append(hold)
+        pedals.append(values[1:])
+        return plant.native
+
+    plant.session = SimpleNamespace(time=0., step=step)
+    for target in (6., 6., 2., 2., 6.):  # drive, drive, brake, brake, drive
+        plant.step(.02, target, 0.)
+    assert [a > 0 for a, _ in pedals] == [True, True, False, False, True]
+    assert [b > 0 for _, b in pedals] == [False, False, True, True, False]
+    assert holds == [(), (), PEDALS, (), PEDALS]
 
 
 @pytest.fixture
@@ -107,11 +240,11 @@ def built(tmp_path):
     """
     bobsim, source = dependency_paths()
     (tmp_path/'tires').mkdir()
-    for tire in (source.parent/'tires').glob('*.tir'):
+    for tire in (bobsim/'bobsim/vehicle/tires').glob('*.tir'):
         shutil.copy(tire, tmp_path/'tires')
     vehicle = tmp_path/'vehicle.yml'
     vehicle.write_text(source.read_text().replace(
-        'tire_templates: ../../vehicle/tires', f'tire_templates: {tmp_path/"tires"}'))
+        'tire_templates: bobsim/vehicle/tires', f'tire_templates: {tmp_path/"tires"}'))
     inputs, openmodelica = current_build(bobsim, source)
     artifact = tmp_path/'OrionFMI.fmu'
     write_fmu(artifact, f'OpenModelica Compiler {openmodelica}', bobsim_sha='d89184e',
@@ -133,6 +266,38 @@ def test_a_bobsim_commit_that_leaves_the_car_alone_needs_no_rebuild(built):
     assert {key: manifest[key] for key in built.inputs} == built.inputs
 
 
+def test_the_lite_fmu_is_checked_as_the_lite_model(built):
+    """Both FMUs come from one car, so only the model that they extend tells them apart."""
+    inputs, openmodelica = current_build(built.bobsim, built.vehicle, 'lite')
+    assert inputs['record_sha256'] == built.inputs['record_sha256']
+    assert inputs['model_sha256'] != built.inputs['model_sha256']
+    tool = f'OpenModelica Compiler {openmodelica}'
+    write_fmu(built.artifact, tool, vehicle_model='lite', **inputs)
+    assert load_provenance(built.artifact, built.vehicle, built.bobsim)['vehicle_model'] == 'lite'
+    write_fmu(built.artifact, tool, vehicle_model='lite', **built.inputs)
+    with pytest.raises(ValueError, match='another wrapper.*make -C simulation fmu,'):
+        load_provenance(built.artifact, built.vehicle, built.bobsim)
+
+
+@pytest.mark.parametrize('manifest', [{'vehicle_model': 'assembled'}, {}])
+def test_the_default_path_refuses_the_legacy_fmu(tmp_path, manifest):
+    """An old `make fmu` left the legacy FMU there. Its provenance can lack the model's name."""
+    folder = tmp_path/'out/fmu'
+    folder.mkdir(parents=True)
+    (folder/'provenance.json').write_text(json.dumps({'schema': 'lhre.fmu.v1', **manifest}))
+    with pytest.raises(ValueError, match='is the legacy FMU.*fmu-legacy/OrionFMI.fmu'):
+        default_artifact(tmp_path/'bobsim')
+    (folder/'provenance.json').write_text(json.dumps({'vehicle_model': 'lite'}))
+    assert default_artifact(tmp_path/'bobsim') == folder/'OrionFMI.fmu'
+
+
+def test_an_unknown_vehicle_model_names_the_ones_that_this_checkout_has(built):
+    path = built.artifact.with_name('provenance.json')
+    path.write_text(json.dumps({**json.loads(path.read_text()), 'vehicle_model': 'other'}))
+    with pytest.raises(ValueError, match='no other vehicle model, only assembled and lite'):
+        load_provenance(built.artifact, built.vehicle, built.bobsim)
+
+
 def test_a_comment_in_the_vehicle_file_needs_no_rebuild(built):
     built.vehicle.write_text('# A note\n' + built.vehicle.read_text())
     load_provenance(built.artifact, built.vehicle, built.bobsim)
@@ -142,7 +307,7 @@ def test_a_comment_in_the_vehicle_file_needs_no_rebuild(built):
     ('vehicle.yml', 'mass_kg: 160.64', 'mass_kg: 160.65', 'car'),
     ('vehicle.yml', 'front_bias: 0.84', 'front_bias: 0.85', 'wrapper'),
     ('vehicle.yml', 'low_speed_clicks_from_closed: 6', 'low_speed_clicks_from_closed: 7', 'car'),
-    ('tires/16x7p5_10_12psi.tir', '=  650 ', '=  651 ', 'car'),
+    ('tires/16x7p5_10_12psi.tir', '= 650\n', '= 651\n', 'car'),
 ])
 def test_a_changed_car_needs_a_rebuild(built, file, old, new, name):
     path = built.vehicle.parent/file
@@ -289,6 +454,118 @@ def test_incompatible_fmi_interface_is_rejected_before_instantiation(defect):
         variables[0].type = 'Integer'
     with pytest.raises(ValueError):
         interface_references(description)
+
+
+def test_a_missing_fmu_says_how_to_get_one(tmp_path):
+    with pytest.raises(ValueError, match='Build it with make -C simulation fmu,.*fmu-download'):
+        load_provenance(tmp_path/'OrionFMI.fmu', tmp_path/'vehicle.yml', tmp_path)
+
+
+TIRE_SOURCES = {'front.PDY1': ['a.tir', 'PDY1'], 'rear.PDY1': ['b.tir', 'PDY1'],
+                'rear.Vref': ['b.tir', 'LONGVL']}
+
+
+def tire_folder(root):
+    for name in 'ab':
+        (root/f'{name}.tir').write_text(name)
+    values = {'a.tir': {'PDY1': -2.4}, 'b.tir': {'PDY1': -2.1, 'LONGVL': 12.}}
+    return lambda path: values[path.name]
+
+
+def test_a_ready_made_fmu_takes_each_tire_number_from_the_local_file(tmp_path):
+    parse_tir = tire_folder(tmp_path)
+    values, hashes = tires_at_start(TIRE_SOURCES, tmp_path, parse_tir)
+    assert values == {'front.PDY1': -2.4, 'rear.PDY1': -2.1, 'rear.Vref': 12.}
+    assert hashes == {f'{name}.tir': hashlib.sha256(name.encode()).hexdigest()
+                      for name in 'ab'}
+    # A normal FMU has its tires inside.
+    assert tires_at_start({}, tmp_path, parse_tir) == ({}, {})
+
+
+@pytest.mark.parametrize('source, message', [
+    (['a.tir', 'PDY9'], 'no number for PDY9'),
+    (['a.tir', 'TEXT'], 'no number for TEXT'),
+    (['a.tir', 'NAN'], 'no number for NAN'),
+    (['../a.tir', 'PDY1'], 'not a file name'),
+])
+def test_a_bad_tire_number_never_reaches_the_fmu(tmp_path, source, message):
+    tire_folder(tmp_path)
+    with pytest.raises(ValueError, match=message):
+        tires_at_start({'front.PDY1': source}, tmp_path,
+                       lambda _: {'PDY1': 1., 'TEXT': 'none', 'NAN': math.nan})
+
+
+def test_the_private_tire_gives_every_tire_number_of_both_axles(tmp_path):
+    """One that stays public would mix two tires in one car."""
+    bobsim, source = dependency_paths()
+    car = read_car(bobsim, source)
+    public, = car.tires.glob('*.tir')
+    private = tmp_path/'private'
+    private.mkdir()
+    text, changed = re.subn(r'(?m)^(PDY1\s*=\s*)\S+', r'\g<1>-2.75', public.read_text())
+    assert changed == 1
+    (private/'Team Fit v2.tir').write_text(text)
+    folder, sources = private_tire_sources(bobsim, tmp_path/'vehicle.yml', car.data)
+    values, hashes = tires_at_start(sources, folder, car.parse_tir)
+    assert list(hashes) == ['Team Fit v2.tir']
+    assert {name.split('.')[2] for name in values} == {'frontAxle', 'rearAxle'}
+    grip = [value for name, value in values.items() if name.endswith('.PDY1')]
+    assert grip == [-2.75, -2.75]
+
+
+@pytest.mark.parametrize('names', [(), ('a.tir', 'b.tir')])
+def test_a_private_run_needs_exactly_one_private_tire(tmp_path, names):
+    bobsim, source = dependency_paths()
+    (tmp_path/'private').mkdir()
+    for name in names:
+        (tmp_path/'private'/name).write_text('PDY1 = -2.75')
+    with pytest.raises(ValueError, match='must hold one .tir file'):
+        private_tire_sources(bobsim, tmp_path/'vehicle.yml', read_car(bobsim, source).data)
+
+
+def test_only_a_real_parameter_can_be_set_at_the_start():
+    description = SimpleNamespace(modelVariables=[
+        SimpleNamespace(name='PDY1', type='Real', causality='parameter', valueReference=5),
+        SimpleNamespace(name='speed', type='Real', causality='output', valueReference=6)])
+    assert start_references(description, ['PDY1']) == [5]
+    for name in ('speed', 'PDY2'):
+        with pytest.raises(ValueError, match=f'cannot take {name}'):
+            start_references(description, [name])
+
+
+def test_a_session_sets_the_start_values_before_the_fmu_initializes(tmp_path, monkeypatch):
+    """After initialization the FMU ignores them, so the car would drive on placeholders."""
+    import sys
+    import types
+    calls = []
+
+    class Slave:
+        def __init__(self, **_):
+            pass
+
+        def __getattr__(self, name):
+            return lambda *args, **_: calls.append((name, *args))
+
+        def getReal(self, references):
+            return [0.]*len(references)
+
+    fmpy, fmi2 = types.ModuleType('fmpy'), types.ModuleType('fmpy.fmi2')
+    fmpy.read_model_description = lambda _: SimpleNamespace(
+        guid='g', coSimulation=SimpleNamespace(modelIdentifier='OrionFMI'), modelVariables=[
+            SimpleNamespace(name='PDY1', type='Real', causality='parameter', valueReference=5)])
+    fmpy.extract = lambda _: str(tmp_path/'extract')
+    fmi2.FMU2Slave = Slave
+    monkeypatch.setitem(sys.modules, 'fmpy', fmpy)
+    monkeypatch.setitem(sys.modules, 'fmpy.fmi2', fmi2)
+    monkeypatch.setattr('lhr_sim_fmu.plant.interface_references',
+                        lambda _: dict.fromkeys((*INPUTS, *OUTPUTS, *ACCELERATION, *ANGULAR_RATE,
+                                                 *WHEEL_SPEED, *IMU_MOUNT, *REFERENCE), 0))
+    monkeypatch.setattr('lhr_sim_fmu.plant.brake_parameters', lambda _: (1., .5))
+    monkeypatch.setattr('lhr_sim_fmu.plant.visual_references', lambda _: {})
+    FmiSession(tmp_path/'OrionFMI.fmu', start={'PDY1': -2.4}).close()
+    names = [call[0] for call in calls]
+    assert names.index('setupExperiment') < calls.index(('setReal', [5], [-2.4]))
+    assert calls.index(('setReal', [5], [-2.4])) < names.index('enterInitializationMode')
 
 
 def test_external_clock_steps_only_accepted_intervals(monkeypatch):
@@ -589,23 +866,57 @@ def test_wheel_noise_reaches_the_published_speeds_from_imu_seed(monkeypatch):
 def test_plant_sets_the_fmu_imu_mount_from_the_rear_wheel_center(monkeypatch, tmp_path):
     """The wrapper's mount parameters are measured from the rear wheel center."""
     vehicle = load_vehicle()
-    car = Car({'front': {'steering': {'rack_travel_per_rev_m': .1}}}, vehicle.wheelbase_m,
-              (vehicle.track_m,)*2, (vehicle.wheel_radius_m,)*2, float)
+    data = {'front': {'steering': {'rack_travel_per_rev_m': .1}},
+            'rear': {'suspension': {'wheel_center_m': [0., .6, .2045]}},
+            'brake': {'front_bias': .6}}
+    car = Car(data, vehicle.wheelbase_m, (vehicle.track_m,)*2, (vehicle.wheel_radius_m,)*2,
+              float, tmp_path, tire_folder(tmp_path))
     monkeypatch.setattr('lhr_sim_fmu.plant.read_car', lambda *_: car)
     monkeypatch.setattr('lhr_sim_fmu.plant.dependency_paths',
                         lambda: (tmp_path, tmp_path/'vehicle.yml'))
-    monkeypatch.setattr('lhr_sim_fmu.plant.load_provenance', lambda *a: {})
-    mounts = []
+    manifest = {}
+    monkeypatch.setattr('lhr_sim_fmu.plant.load_provenance', lambda *a: manifest)
+    monkeypatch.setattr('lhr_sim_fmu.plant.equivalent_mass_kg', lambda *a: 300.)
+    monkeypatch.setattr('lhr_sim_fmu.plant.FmuBrakes', lambda *a: SimpleNamespace(
+        EBS_SIZING_MARGIN=1., service_pedal=1., ebs_pedal=1.))
+    mounts, starts = [], []
 
-    def session(path, *, imu_mount):
+    def session(path, *, imu_mount, input_ramp, start):
         mounts.append(imu_mount)
-        raise RuntimeError('stop after the mount')
+        starts.append(start)
+        return SimpleNamespace(reference=(0., 0., .2045), front_brake_bias=.6,
+                               brake_torque_limit=1000., input_ramp=input_ramp,
+                               initial=(0.,)*6, close=lambda: None)
 
     monkeypatch.setattr('lhr_sim_fmu.plant.FmiSession', session)
-    with pytest.raises(RuntimeError, match='stop after the mount'):
-        FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu')
+    held = FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu')
     # 0.7747 m forward and 0.35 m up in base_link; the wheel center is 0.2045 m up.
     assert mounts == [pytest.approx((.7747, .35-.2045))]
+    # The plant holds its commands unless asked to ramp them, and its
+    # provenance says which, so a recorded run shows how it was fed.
+    assert held.provenance['input_ramp'] is False
+    ramped = FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu', input_ramp=True)
+    assert ramped.provenance['input_ramp'] is True
+    # A ready-made FMU gets the local tires, and the run records which ones.
+    manifest.update(tires={}, tires_at_start=TIRE_SOURCES)
+    ready = FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu')
+    assert starts == [{}, {}, {'front.PDY1': -2.4, 'rear.PDY1': -2.1, 'rear.Vref': 12.}]
+    assert set(ready.provenance['tires']) == {'a.tir', 'b.tir'}
+    assert ready.provenance['tires_at_start'] is True
+    # The private tire replaces the tires of each FMU, and the run records that it is private.
+    private = tmp_path/'private'
+    private.mkdir()
+    (private/'team.tir').write_text('team')
+    monkeypatch.setattr('lhr_sim_fmu.plant.private_tire_sources', lambda root, file, data: (
+        private, {'front.PDY1': ['team.tir', 'PDY1'], 'rear.PDY1': ['team.tir', 'PDY1']}))
+    car = car._replace(parse_tir=lambda path: {'PDY1': -2.75} if path.parent == private else {})
+    for sources in (TIRE_SOURCES, None):
+        manifest['tires_at_start'] = sources
+        team = FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu', private_tire=True)
+        assert starts[-1] == {'front.PDY1': -2.75, 'rear.PDY1': -2.75}
+        assert set(team.provenance['tires']) == {'team.tir'}
+        assert team.provenance['private_tire'] is True
+    assert [plant.provenance['private_tire'] for plant in (held, ramped, ready)] == [False]*3
 
 
 @pytest.mark.parametrize('pitch, speed, warned', [

@@ -1,6 +1,7 @@
 # Force LF line endings for files that will run in Linux/WSL
 *.sh text eol=lf
 *.bash text eol=lf
+ros2/scripts/simbox text eol=lf
 *.py text eol=lf
 *.yaml text eol=lf
 *.yml text eol=lf

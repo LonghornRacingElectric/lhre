@@ -65,9 +65,8 @@ and `Autonomy clang-tidy` always run on `ubuntu-latest`, whatever
 - On GitHub's runner these jobs start at once, beside the autonomy job.
   They need no fork rule, since they never run on hil.
 
-The cost is hil's ccache. Each of these jobs builds from nothing. On 12/7
-the Sanitizers step, both modes, took 356 s on GitHub's runner and 183 s on
-hil with a warm ccache.
+These jobs cannot use hil's ccache. They restore
+[their own](../README.md#the-autonomy-compiler-cache) from GitHub's cache.
 
 ## How long it takes
 
@@ -135,6 +134,11 @@ hil-mode quiet      # only NUMA node 1 (CPUs 12-23, 36-47), for official gate ca
 The setting lasts until the next `hil-mode` or reboot (back to idle). Use
 `quiet` for official gate campaigns and anything whose timing you'll report,
 and go back to `idle` after. Ordinary campaigns need no switch.
+
+Start the campaign itself with
+[`lhre`](../../../docs/skills/run-on-team-machines/SKILL.md). `lhre run --exclusive`
+keeps other jobs away from a timing run. It does not move CI yet, so `quiet` is
+still needed.
 
 What the share costs, measured 12/6 with the 8-run parallel gate batch
 from the [FMU speed study](../../../autonomy/testing/2026-12-02-fmu-speed-hil/README.md)

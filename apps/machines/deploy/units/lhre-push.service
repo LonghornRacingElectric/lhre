@@ -1,0 +1,29 @@
+[Unit]
+Description=LHRe machines: send the records of this machine to the server
+After=network-online.target tailscaled.service
+Wants=network-online.target
+PartOf=lhre-machines.target
+
+[Service]
+ExecStart=/usr/bin/python3 -m lhre_machines.push /etc/lhre/machine.toml
+Environment=PYTHONPATH=/opt/lhre/current PYTHONDONTWRITEBYTECODE=1
+Restart=always
+RestartSec=5
+# It has the network, so it has no rights. install.sh adds the address of the server to the list.
+User=lhre-push
+IPAddressDeny=any
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/lhre/outbox /var/lib/lhre/inbox
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6
+CPUQuota=10%
+MemoryMax=96M
+TasksMax=16
+
+[Install]
+WantedBy=lhre-machines.target

@@ -107,7 +107,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS ( SELECT p.start_time AS effective_start, p.end_time AS effective_end FROM partitions p WHERE (COALESCE(array_length(ARRAY[${Zoom:singlequote}]::text[],1),0) = 0 OR p.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])) ), granularity AS ( SELECT GREATEST($__interval_ms::double precision, 1) AS step_ms ) SELECT to_timestamp(floor(packet.time / granularity.step_ms) * granularity.step_ms / 1000.0) AS time, AVG(controls.apps1_v) AS \"vcu/apps1_v [V]\", AVG(controls.apps2_v) AS \"vcu/apps2_v [V]\", AVG(controls.bpps1_v) AS \"vcu/bpps1_v [V]\", AVG(controls.bpps2_v) AS \"vcu/bpps2_v [V]\", AVG(controls.bse1_v) AS \"vcu/bse1_v [V]\", AVG(controls.bse2_v) AS \"vcu/bse2_v [V]\", AVG(controls.bse3_v) AS \"vcu/bse3_v [V]\" FROM controls JOIN packet ON packet.packet_id = controls.packet_id JOIN bounds ON true JOIN granularity ON true WHERE packet.time BETWEEN bounds.effective_start AND bounds.effective_end GROUP BY 1 ORDER BY time;",
+          "rawSql": "SELECT\n  to_timestamp(packet.time / $__interval_ms * $__interval_ms / 1000::float8) AS time,\n  AVG(controls.apps1_v) AS \"vcu/apps1_v [V]\",\n  AVG(controls.apps2_v) AS \"vcu/apps2_v [V]\",\n  AVG(controls.bpps1_v) AS \"vcu/bpps1_v [V]\",\n  AVG(controls.bpps2_v) AS \"vcu/bpps2_v [V]\",\n  AVG(controls.bse1_v) AS \"vcu/bse1_v [V]\",\n  AVG(controls.bse2_v) AS \"vcu/bse2_v [V]\",\n  AVG(controls.bse3_v) AS \"vcu/bse3_v [V]\"\nFROM controls\nJOIN packet USING (packet_id)\nJOIN partitions ON packet.time BETWEEN partitions.start_time AND partitions.end_time\nWHERE partitions.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\nGROUP BY 1\nORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -200,7 +200,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS ( SELECT p.start_time AS effective_start, p.end_time AS effective_end FROM partitions p WHERE (COALESCE(array_length(ARRAY[${Zoom:singlequote}]::text[],1),0) = 0 OR p.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])) ), granularity AS ( SELECT GREATEST($__interval_ms::double precision, 1) AS step_ms ) SELECT to_timestamp(floor(packet.time / granularity.step_ms) * granularity.step_ms / 1000.0) AS time, AVG(controls.apps1_travel) AS \"vcu/apps1_travel [%]\", AVG(controls.apps2_travel) AS \"vcu/apps2_travel [%]\", AVG(controls.bpps1_travel) AS \"vcu/bpps1_travel [%]\", AVG(controls.bpps2_travel) AS \"vcu/bpps2_travel [%]\", AVG(controls.brake_light_pct) AS \"vcu/brake_light_pct [%]\", AVG(controls.brake_bias) AS \"vcu/brake_bias [%]\" FROM controls JOIN packet ON packet.packet_id = controls.packet_id JOIN bounds ON true JOIN granularity ON true WHERE packet.time BETWEEN bounds.effective_start AND bounds.effective_end GROUP BY 1 ORDER BY time;",
+          "rawSql": "SELECT\n  to_timestamp(packet.time / $__interval_ms * $__interval_ms / 1000::float8) AS time,\n  AVG(controls.apps1_travel) AS \"vcu/apps1_travel [%]\",\n  AVG(controls.apps2_travel) AS \"vcu/apps2_travel [%]\",\n  AVG(controls.bpps1_travel) AS \"vcu/bpps1_travel [%]\",\n  AVG(controls.bpps2_travel) AS \"vcu/bpps2_travel [%]\",\n  AVG(controls.brake_light_pct) AS \"vcu/brake_light_pct [%]\",\n  AVG(controls.brake_bias) AS \"vcu/brake_bias [%]\"\nFROM controls\nJOIN packet USING (packet_id)\nJOIN partitions ON packet.time BETWEEN partitions.start_time AND partitions.end_time\nWHERE partitions.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\nGROUP BY 1\nORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -293,7 +293,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS ( SELECT p.start_time AS effective_start, p.end_time AS effective_end FROM partitions p WHERE (COALESCE(array_length(ARRAY[${Zoom:singlequote}]::text[],1),0) = 0 OR p.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])) ), granularity AS ( SELECT GREATEST($__interval_ms::double precision, 1) AS step_ms ) SELECT to_timestamp(floor(packet.time / granularity.step_ms) * granularity.step_ms / 1000.0) AS time, AVG(controls.brake_pressure_f) AS \"vcu/brake_pressure_f [psi]\", AVG(controls.brake_pressure_rbll) AS \"vcu/brake_pressure_rbll [psi]\", AVG(controls.brake_pressure_rall) AS \"vcu/brake_pressure_rall [psi]\" FROM controls JOIN packet ON packet.packet_id = controls.packet_id JOIN bounds ON true JOIN granularity ON true WHERE packet.time BETWEEN bounds.effective_start AND bounds.effective_end GROUP BY 1 ORDER BY time;",
+          "rawSql": "SELECT\n  to_timestamp(packet.time / $__interval_ms * $__interval_ms / 1000::float8) AS time,\n  AVG(controls.brake_pressure_f) AS \"vcu/brake_pressure_f [psi]\",\n  AVG(controls.brake_pressure_rbll) AS \"vcu/brake_pressure_rbll [psi]\",\n  AVG(controls.brake_pressure_rall) AS \"vcu/brake_pressure_rall [psi]\"\nFROM controls\nJOIN packet USING (packet_id)\nJOIN partitions ON packet.time BETWEEN partitions.start_time AND partitions.end_time\nWHERE partitions.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\nGROUP BY 1\nORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -386,7 +386,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS ( SELECT p.start_time AS effective_start, p.end_time AS effective_end FROM partitions p WHERE (COALESCE(array_length(ARRAY[${Zoom:singlequote}]::text[],1),0) = 0 OR p.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])) ), granularity AS ( SELECT GREATEST($__interval_ms::double precision, 1) AS step_ms ) SELECT to_timestamp(floor(packet.time / granularity.step_ms) * granularity.step_ms / 1000.0) AS time, AVG(dynamics.steer_col_angle) AS \"vcu/steer_col_angle [deg]\" FROM dynamics JOIN packet ON packet.packet_id = dynamics.packet_id JOIN bounds ON true JOIN granularity ON true WHERE packet.time BETWEEN bounds.effective_start AND bounds.effective_end GROUP BY 1 ORDER BY time;",
+          "rawSql": "SELECT\n  to_timestamp(packet.time / $__interval_ms * $__interval_ms / 1000::float8) AS time,\n  AVG(dynamics.steer_col_angle) AS \"vcu/steer_col_angle [deg]\"\nFROM dynamics\nJOIN packet USING (packet_id)\nJOIN partitions ON packet.time BETWEEN partitions.start_time AND partitions.end_time\nWHERE partitions.partition_name = ANY(ARRAY[${Zoom:singlequote}]::text[])\nGROUP BY 1\nORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -417,14 +417,14 @@
           "type": "grafana-postgresql-datasource",
           "uid": "orion"
         },
-        "definition": "SELECT partition_name FROM partitions ORDER BY start_time;",
+        "definition": "SELECT partition_name FROM partitions WHERE end_time > start_time ORDER BY start_time;",
         "description": "Select partition generated from packet gaps",
         "includeAll": true,
         "label": "Zoom to partition",
         "multi": true,
         "name": "Zoom",
         "options": [],
-        "query": "SELECT partition_name FROM partitions ORDER BY start_time;",
+        "query": "SELECT partition_name FROM partitions WHERE end_time > start_time ORDER BY start_time;",
         "refresh": 1,
         "regex": "",
         "type": "query"

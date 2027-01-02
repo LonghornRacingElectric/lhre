@@ -234,7 +234,7 @@ vehicle numbers through ([its README](src/lhr_vehicle/README.md#c)).
 CI runs the same build and test (the `Autonomy (colcon)` job in
 [`.github/workflows/ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml))
 for every PR that touches `autonomy/`, `vehicle/`, the BobSim pin or
-`simulation/tools/fmu_model.py`. It is
+`simulation/tools/fmu_model.py`, unless it changes only Markdown pages. It is
 part of the required `All checks passed` check. Dependencies come from each
 package's `package.xml` through `rosdep`, so declare new ones there. Gazebo
 (`ros_gz_*`) is skipped in CI since nothing there launches a simulator.
@@ -312,6 +312,7 @@ All scripts live in `scripts/` and should be run from the `autonomy/ros2` direct
 | `run_sensor.sh` | Runs only the sensor simulation (`lhr_sensor_sim`). |
 | `run_metrics.sh` | Runs only the metrics node (`lhr_metrics`). Prints summary on Ctrl+C and appends to `data/metrics.csv`. |
 | `run_plotjuggler.sh` | Opens PlotJuggler for plotting debug signals (curvature, speed, steering). |
+| `simbox` | Runs a command in the simulation container with the code of a checkout: `simbox TREE OUT COMMAND`. It runs on the host, and its first lines say what the container gets. Use it in the scripts that you start on a [team machine](../../AGENTS.md#team-machines). Many can run at once. |
 | `run_headless.sh` | Runs the kinematic stack with no display and exits non-zero unless the run finished cleanly. Use it for any scripted kinematic run. The MVP gate is not one: it runs the Gazebo stack through `testing/tools/gate/run_gate.sh` (see [gate tools](../testing/tools/gate/README.md)). |
 | `check_stability.sh` | Repeats one run `RUNS` times at one `SEED` and fails if the gated metrics drift outside their per-metric bands. Answers whether the gate is trustworthy before you trust a result from it. |
 | `check_layout.sh` | Checks the master Foxglove layout against a recorded bag. It marks each topic and frame that the bag lacks, and fails when a panel on the tabs you name has no topic in the bag. A renamed topic otherwise shows up as empty panels, which reads as a broken sim. See [Record and check the layout](foxglove/README.md#record-and-check-the-layout). |

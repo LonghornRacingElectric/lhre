@@ -1,0 +1,28 @@
+[Unit]
+Description=LHRe machines: the jobs log in Slack, and who has the Beam machine
+After=lhre-machines-server.service
+Wants=lhre-machines-server.service
+
+[Service]
+ExecStart=/usr/bin/python3 -m lhre_machines.bot /etc/lhre/bot.toml
+Environment=PYTHONPATH=/opt/lhre/current PYTHONDONTWRITEBYTECODE=1
+Restart=always
+RestartSec=30
+# Another user than the server, so that the server cannot read the token of Slack.
+User=lhre-bot
+# bot.toml names the token as /run/credentials/lhre-machines-bot.service/slack-token.
+LoadCredential=slack-token:/etc/lhre/slack-token
+StateDirectory=lhre-machines-bot
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CPUQuota=10%
+MemoryMax=96M
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

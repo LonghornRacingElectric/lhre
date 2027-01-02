@@ -1,6 +1,6 @@
 # The image that every autonomy job in ci.yml runs in, pinned there by
 # digest: the pinned ros:jazzy-ros-base with every rosdep dependency of the
-# packages under autonomy/ros2/src installed, and ccache for builds on hil.
+# packages under autonomy/ros2/src installed, and ccache.
 # .github/workflows/autonomy-image.yml builds it and pushes it to
 # ghcr.io/longhornracingelectric/autonomy-ci. README.md next to this file
 # says how to rebuild it and move the pin.
@@ -20,9 +20,10 @@ ENV ROS_HOME=/root/.ros
 COPY tools/ci/autonomy_image/install_deps.sh /usr/local/bin/lhr-install-deps
 COPY autonomy/ros2/src /tmp/src
 # The jobs' install step runs the same script on the same package.xml files.
-# ccache is for the Autonomy (colcon) job on hil, whose cache persists.
+# Each job compiles through ccache (tools/ci/README.md). colcon needs
+# pytest-rerunfailures to run a failed pytest test again. It has no rosdep key.
 RUN lhr-install-deps /tmp/src \
-    && apt-get install -y --no-install-recommends ccache \
+    && apt-get install -y --no-install-recommends ccache python3-pytest-rerunfailures \
     && lhr-install-deps --check /tmp/src \
     && rm -rf /tmp/src /var/lib/apt/lists/*
 

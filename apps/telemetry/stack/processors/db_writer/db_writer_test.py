@@ -6,11 +6,12 @@ import contextlib
 import os
 import signal
 import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from analysis.sql_utils.models import Partitions
@@ -189,6 +190,43 @@ class PartitionTest(unittest.TestCase):
             partitions.record_packet_time(self.session, stamp)
             self.session.flush()
         self.assertEqual(self.windows(), [(start, start + 10 + self.GAP), (start + 11 + 2 * self.GAP,) * 2])
+
+    def add_packets(self, *stamps):
+        self.session.execute(text("CREATE TABLE packet (packet_id INTEGER PRIMARY KEY, time BIGINT)"))
+        for stamp in stamps:
+            self.session.execute(text("INSERT INTO packet (time) VALUES (:time)"), {"time": stamp})
+
+    def test_a_rebuild_ends_each_recording_at_its_last_packet(self):
+        start, stray, last = 1_700_000_000_000, 1_700_001_000_000, 1_700_002_000_000
+        self.add_packets(last + 30, start + self.GAP, None, start, stray, last)
+        self.session.add(Partitions(partition_name="old", start_time=1, end_time=2))
+        self.session.flush()
+        self.assertEqual(PartitionManager().rebuild(self.session), 2)
+        # A gap of exactly 5 minutes does not split. The stray packet is not a recording.
+        self.assertEqual(self.windows(), [(start, start + self.GAP), (last, last + 30)])
+
+    def test_finding_the_recordings_writes_nothing(self):
+        self.add_packets(1000, 2000)
+        self.session.add(Partitions(partition_name="old", start_time=1, end_time=2))
+        self.session.flush()
+        runs = PartitionManager().find_runs(self.session)
+        self.assertEqual([(run.partition_name, run.start_time, run.end_time) for run in runs],
+                         [("1970-01-01 00:00:01", 1000, 2000)])
+        self.assertEqual(self.windows(), [(1, 2)])
+
+    def test_a_rebuild_with_no_recordings_keeps_the_old_ones(self):
+        self.add_packets(1000)
+        self.session.add(Partitions(partition_name="old", start_time=1, end_time=2))
+        self.session.flush()
+        self.assertEqual(PartitionManager().rebuild(self.session), 0)
+        self.assertEqual(self.windows(), [(1, 2)])
+
+    def test_a_name_does_not_depend_on_the_time_zone_of_the_computer(self):
+        self.addCleanup(time.tzset)
+        with mock.patch.dict(os.environ, TZ="America/Chicago"):
+            time.tzset()
+            PartitionManager().record_batch(self.session, [1_700_000_000_000])
+        self.assertEqual(self.session.scalar(select(Partitions.partition_name)), "2023-11-14 22:13:20")
 
 
 if __name__ == "__main__":

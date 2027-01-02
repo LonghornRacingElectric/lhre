@@ -278,8 +278,8 @@ oci.pull(
 )
 oci.pull(
     name = "telemetry_grafana",
-    digest = "sha256:a0f881232a6fb71a0554a47d0fe2203b6888fe77f4cefb7ea62bed7eb54e13c3",
-    image = "docker.io/grafana/grafana-oss",
+    digest = "sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7",
+    image = "docker.io/grafana/grafana",
     platforms = ["linux/amd64"],
 )
 use_repo(

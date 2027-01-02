@@ -1,0 +1,3 @@
+# What build.ps1 makes, and the settings with the token.
+out/
+beam.conf

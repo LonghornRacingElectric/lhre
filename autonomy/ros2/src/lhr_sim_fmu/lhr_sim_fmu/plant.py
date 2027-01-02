@@ -10,10 +10,12 @@ from xml.etree import ElementTree
 import zipfile
 
 from lhr_sim_fmu.brakes import brake_parameters, equivalent_mass_kg, FmuBrakes
-from lhr_sim_fmu.car import current_build, dependency_paths, rack_table, read_car
+from lhr_sim_fmu.car import (
+    current_build, dependency_paths, private_tire_sources, rack_table, read_car)
 from lhr_sim_fmu.sensors import imu_mount_m
 
 INPUTS = ('steeringAngleCommand', 'acceleratorPedalCommand', 'brakePedalCommand')
+PEDALS = (1, 2)  # their places in INPUTS
 OUTPUTS = ('rearX', 'rearY', 'rearYaw', 'rearU', 'rearV', 'rearYawRate')
 REFERENCE = ('rearReferenceX', 'rearReferenceY', 'rearReferenceZ')
 IMU_MOUNT = ('imuForwardOfRear', 'imuHeightAboveRear')
@@ -36,6 +38,11 @@ BUILD_INPUTS = {
     'model_sha256': 'wrapper (simulation/tools/fmu_model.py)',
     'record_sha256': 'car (vehicle.yml, tires, dampers or how BobSim reads them)',
 }
+# BobLib #125 puts this hook in the FMU's CVODE runtime source. Without it the
+# runtime holds each input over the step, so a ramp would arrive a whole step
+# late instead of half a step.
+INPUT_RAMP_HOOK = 'boblibSetInputs'
+CVODE_SOURCE = 'sources/simulation/solver/cvode_solver.c'
 
 
 class SensorState(NamedTuple):
@@ -44,25 +51,71 @@ class SensorState(NamedTuple):
     wheel_speed: tuple[float, float, float, float]
 
 
+def default_artifact(bobsim_root):
+    """
+    Return the FMU that a run without fmu_path loads. It must be the Lite FMU.
+
+    `make fmu` built the legacy FMU in this folder before it built the Lite FMU. Without
+    this check, such a checkout would keep driving the legacy FMU and not say so.
+    """
+    path = Path(bobsim_root).parent/'out/fmu/OrionFMI.fmu'
+    provenance = path.with_name('provenance.json')
+    if provenance.is_file() and json.loads(
+            provenance.read_text()).get('vehicle_model', 'assembled') != 'lite':
+        raise ValueError(f'{path} is the legacy FMU. The default is now the Lite FMU: get it with '
+                         'make -C simulation fmu. To drive the legacy FMU, run '
+                         'make -C simulation fmu-legacy and set fmu_path to '
+                         f'{path.parents[1]/"fmu-legacy/OrionFMI.fmu"}')
+    return path
+
+
 def load_provenance(path, vehicle_file, bobsim_root):
     """Refuse an artifact with other bytes, or one that this checkout would build differently."""
     path = Path(path)
+    if not path.with_name('provenance.json').is_file():
+        raise ValueError(f'There is no FMU at {path}. Build it with '
+                         'make -C simulation fmu, or get the ready-made one with '
+                         'make -C simulation fmu-download.')
     manifest = json.loads(path.with_name('provenance.json').read_text())
     if manifest.get('schema') != 'lhre.fmu.v1':
         raise ValueError('Unsupported FMU provenance schema; rebuild with make -C simulation fmu')
     if hashlib.sha256(path.read_bytes()).hexdigest() != manifest['fmu_sha256']:
         raise ValueError(f'{path} is not the FMU that provenance.json names; rebuild the FMU')
-    inputs, openmodelica = current_build(bobsim_root, vehicle_file)
+    inputs, openmodelica = current_build(
+        bobsim_root, vehicle_file, manifest.get('vehicle_model', 'assembled'))
     changed = [BUILD_INPUTS[key] for key in inputs if manifest.get(key) != inputs[key]]
     if changed:
         raise ValueError(f'The FMU was built from another {" and another ".join(changed)}. '
-                         'Rebuild it with make -C simulation fmu')
+                         'Rebuild it with make -C simulation fmu, '
+                         'or fmu-legacy for the legacy FMU')
     with zipfile.ZipFile(path) as fmu:
         tool = ElementTree.fromstring(fmu.read('modelDescription.xml')).get('generationTool', '')
     if not tool.endswith(openmodelica):
         raise ValueError(f'The FMU is from {tool or "an unknown tool"}, not {openmodelica}. '
-                         'Rebuild it with make -C simulation build fmu')
+                         'Rebuild it with make -C simulation build fmu, or build fmu-legacy')
     return manifest
+
+
+def tires_at_start(sources, folder, parse_tir):
+    """
+    Return the FMU's start values, and the hash of each tire file that they come from.
+
+    A source is the file and the key of one tire number. A ready-made FMU needs them, because
+    it holds placeholders (simulation/docs/fmu.md). So does a run on the private tire.
+    """
+    tires, hashes = {}, {}
+    for name in sorted({name for name, _ in sources.values()}):
+        if Path(name).name != name:
+            raise ValueError(f'The tire {name} in provenance.json is not a file name')
+        tires[name] = parse_tir(folder/name)
+        hashes[name] = hashlib.sha256((folder/name).read_bytes()).hexdigest()
+    values = {}
+    for parameter, (name, key) in sources.items():
+        value = tires[name].get(key)
+        if not isinstance(value, float) or not math.isfinite(value):
+            raise ValueError(f'{name} has no number for {key}')
+        values[parameter] = value
+    return values, hashes
 
 
 def interface_references(description):
@@ -85,9 +138,26 @@ def interface_references(description):
             if (variable is None or variable.type != 'Real' or variable.causality != causality
                     or variable.unit != unit):
                 raise ValueError(f'FMU interface mismatch for {name}. '
-                                 'Run make -C simulation fmu to rebuild the FMU.')
+                                 'Rebuild it with make -C simulation fmu or fmu-legacy.')
             references[name] = variable.valueReference
     return references
+
+
+def start_references(description, names):
+    """Return the references of the parameters to set before the FMU initializes."""
+    variables = {v.name: v for v in description.modelVariables}
+    for name in names:
+        variable = variables.get(name)
+        if variable is None or variable.type != 'Real' or variable.causality != 'parameter':
+            raise ValueError(f'The FMU cannot take {name} at the start. '
+                             'Build it with make -C simulation fmu.')
+    return [variables[name].valueReference for name in names]
+
+
+def applies_input_derivatives(directory):
+    """Return whether the extracted FMU's CVODE runtime ramps its inputs."""
+    source = Path(directory)/CVODE_SOURCE
+    return source.is_file() and INPUT_RAMP_HOOK in source.read_text(errors='replace')
 
 
 def visual_references(description):
@@ -100,7 +170,7 @@ def visual_references(description):
             continue
         if variable.type != 'Real' or variable.causality != 'output' or variable.unit != unit:
             raise ValueError(f'FMU interface mismatch for {name}. '
-                             'Run make -C simulation fmu to rebuild the FMU.')
+                             'Rebuild it with make -C simulation fmu or fmu-legacy.')
         references[name] = variable.valueReference
     return references
 
@@ -110,12 +180,16 @@ class FmiSession:
 
     # Defaults, so a session without viewer outputs reads as it did before #454.
     visual_names, visual_outputs, visual = (), (), {}
+    # Defaults: a session holds each command over its step, from rest.
+    input_ramp, applied = False, (0., 0., 0.)
 
-    def __init__(self, path, *, imu_mount=(0., 0.)):
+    def __init__(self, path, *, imu_mount=(0., 0.), input_ramp=False, start=None):
         from fmpy import extract, read_model_description
         from fmpy.fmi2 import FMU2Slave
         description = read_model_description(str(path))
         references = interface_references(description)
+        start = start or {}
+        start_values = start_references(description, start) if start else []
         self.brake_torque_limit, self.front_brake_bias = brake_parameters(description)
         self.inputs = [references[name] for name in INPUTS]
         self.outputs = [references[name] for name in OUTPUTS]
@@ -125,8 +199,13 @@ class FmiSession:
         self.visual_names, self.visual_outputs = tuple(visual), tuple(visual.values())
         self.directory, self.slave, self.initialized = None, None, False
         self.time, self.instantiated = 0., False
+        self.input_ramp, self.applied = bool(input_ramp), (0., 0., 0.)
         try:
             self.directory = extract(str(path))
+            if self.input_ramp and not applies_input_derivatives(self.directory):
+                raise ValueError('This FMU holds its inputs over a step, so input_ramp would '
+                                 'delay the commands by a whole step. Rebuild it with '
+                                 'make -C simulation fmu, or turn input_ramp off.')
             self.slave = FMU2Slave(
                 guid=description.guid, unzipDirectory=self.directory,
                 modelIdentifier=description.coSimulation.modelIdentifier, instanceName='orion')
@@ -134,6 +213,8 @@ class FmiSession:
             self.instantiated = True
             self.slave.setupExperiment(startTime=0., tolerance=1e-6)
             self.slave.setReal([references[name] for name in IMU_MOUNT], imu_mount)
+            if start:
+                self.slave.setReal(start_values, list(start.values()))
             self.slave.enterInitializationMode()
             self.slave.setReal(self.inputs, [0., 0., 0.])
             self.slave.exitInitializationMode()
@@ -158,16 +239,34 @@ class FmiSession:
         self.visual = dict(zip(self.visual_names, readings[16:]))
         return tuple(readings[:6])
 
-    def step(self, dt, controls):
-        """Commit time only after the FMU accepts the step and returns finite outputs."""
+    def step(self, dt, controls, hold=()):
+        """
+        Commit time only after the FMU accepts the step and returns finite outputs.
+
+        With input_ramp, each input starts the step at the last step's command
+        and moves linearly to the new one, through FMI input derivatives. The
+        solver then never sees a jump, which makes the step about twice as
+        cheap, but a command takes full effect half a step later on average.
+        The inputs at the places in hold jump to their new commands instead.
+        """
         try:
-            self.slave.setReal(self.inputs, controls)
+            if self.input_ramp:
+                start = [new if i in hold else old
+                         for i, (new, old) in enumerate(zip(controls, self.applied))]
+                self.slave.setReal(self.inputs, start)
+                # Set every derivative, also zero: the FMU keeps the last ones.
+                self.slave.setRealInputDerivatives(
+                    self.inputs, [1]*len(self.inputs),
+                    [(new-old)/dt for new, old in zip(controls, start)])
+            else:
+                self.slave.setReal(self.inputs, controls)
             status = self.slave.doStep(
                 currentCommunicationPoint=self.time, communicationStepSize=dt)
             if status not in (None, 0, 1):
                 raise RuntimeError(f'FMU rejected step with status {status}')
             state = self.state()
             self.time += dt
+            self.applied = tuple(controls)
             return state
         except Exception as error:
             try:
@@ -196,7 +295,11 @@ class FmiSession:
 class FmuPlant:
     """Convert speed/road-wheel requests to the public driver interface."""
 
-    def __init__(self, geometry, pose, path, *, pedal_gain=.1):
+    # Defaults: at rest, with the EBS armed.
+    controls, ebs_was_engaged = (0., 0., 0.), False
+
+    def __init__(self, geometry, pose, path, *, pedal_gain=.1, input_ramp=False,
+                 private_tire=False):
         root, vehicle_file = dependency_paths()
         self.provenance = load_provenance(path, vehicle_file, root)
         car = read_car(root, vehicle_file)
@@ -211,6 +314,15 @@ class FmuPlant:
         if not math.isfinite(pedal_gain) or pedal_gain <= 0:
             raise ValueError('pedal_gain must be finite and positive')
         self.rack_from_steering = rack_table(car.rack_from_steering, geometry.max_steer_rad)
+        folder, sources = car.tires, self.provenance.get('tires_at_start') or {}
+        if private_tire:
+            # Every tire number is an FMU parameter, also in an FMU with the public tire inside.
+            folder, sources = private_tire_sources(root, vehicle_file, car.data)
+        start, tires = tires_at_start(sources, folder, car.parse_tir)
+        if start:
+            # Each run records this, so give the tire files and not the 276 sources.
+            self.provenance = {**self.provenance, 'tires': tires, 'tires_at_start': True}
+        self.provenance = {**self.provenance, 'private_tire': bool(private_tire)}
         data = car.data
         self.rack_travel = data['front']['steering']['rack_travel_per_rev_m']
         self.geometry, self.pose, self.gain = geometry, pose, pedal_gain
@@ -218,7 +330,8 @@ class FmuPlant:
         # The wrapper measures the mount from the rear wheel center, and
         # base_link is the rear axle on the ground.
         forward, up = imu_mount_m(geometry)
-        self.session = FmiSession(path, imu_mount=(forward, up - geometry.wheel_radius_m))
+        self.session = FmiSession(path, imu_mount=(forward, up - geometry.wheel_radius_m),
+                                  input_ramp=input_ramp, start=start)
         rear = data['rear']['suspension']['wheel_center_m']
         expected = (rear[0], 0., rear[2])
         if not all(math.isclose(a, b, abs_tol=1e-8)
@@ -240,7 +353,8 @@ class FmuPlant:
             'brake_torque_limit_nm': self.session.brake_torque_limit,
             'front_bias': self.session.front_brake_bias,
             'ebs_sizing_margin': self.brakes.EBS_SIZING_MARGIN,
-            'service_pedal': self.brakes.service_pedal, 'ebs_pedal': self.brakes.ebs_pedal}}
+            'service_pedal': self.brakes.service_pedal, 'ebs_pedal': self.brakes.ebs_pedal},
+            'input_ramp': self.session.input_ramp}
         self.native = self.session.initial
         self.origin = self.native[:3]
         self.controls = (0., 0., 0.)
@@ -265,8 +379,19 @@ class FmuPlant:
         rack = self.rack_from_steering(self.steering)
         handwheel = 2*math.pi*rack/self.rack_travel
         error = self.gain*(target_speed-self.native[3])
+        _, accelerator, brake = self.controls
         self.controls = (handwheel, *self.brakes.pedals(self.session.time, error))
-        self.native = self.session.step(dt, self.controls)
+        # The EBS removes torque enable at once and its spring torque arrives
+        # as a step, so the pedals jump while it is engaged and on the step
+        # that re-arms it. A ramp there would add half a step of drive and
+        # stop distance. The pedals also jump on a switch between drive and
+        # brake, which the held commands never press together.
+        engaged = self.brakes.engaged
+        switch = (accelerator > 0 and self.controls[2] > 0
+                  or brake > 0 and self.controls[1] > 0)
+        hold = PEDALS if engaged or self.ebs_was_engaged or switch else ()
+        self.native = self.session.step(dt, self.controls, hold=hold)
+        self.ebs_was_engaged = engaged
         self.time = self.session.time
         return self.rear_state()
 

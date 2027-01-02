@@ -18,9 +18,9 @@ The rest of lhre is MIT
   keeps the notices of its source.
 - Do not import `beamng` from MIT code outside this folder.
   `test_mit_code_does_not_import_the_gpl_folder` checks this.
-- The generator writes friction numbers derived from the tire `.tir` files
-  into the mod. The owners of the tire data must settle its repo-wide
-  licence. This folder does not settle it.
+- The generator writes friction numbers derived from the tire `.tir` file
+  into the mod. The committed car loads the GPL-3.0 example tire in
+  BobSim. Do not share a mod that you build with a private tire.
 - `course/data/cota_lot_e_2026_12_08.yaml` is MIT, not GPL-3.0. It is
   team data from our own GNSS logs, and the MIT autonomy stack may use it.
 - The driver model is not in the repo. Its meshes and textures go into
@@ -158,8 +158,8 @@ every config.
 | Quick test | `quick.pc` | As the default | Off | Armed at spawn, no RTD sequence |
 | Plain carbon | `plain_carbon.pc` | Plain carbon | Off | Livery build |
 | Unveiling | `unveiling.pc` | Competition livery | On | Livery build |
-| Realistic (team CFD aero, road grip) | `realistic.pc` | As the default | Off | Team CFD aero balance, tire grip scale 62.3%, damper scale 119.5% |
-| Drive day 12/08 | `drive_day_1208.pc` | As the default | Off | The team's GoPro, aero 25% to team CFD, tire grip scale 45%, damper scale 100% |
+| Realistic (team CFD aero, road grip) | `realistic.pc` | As the default | Off | Team CFD aero balance, peak tire friction 1.50, damper scale 119.5% |
+| Drive day 12/08 | `drive_day_1208.pc` | As the default | Off | The team's GoPro, aero 25% to team CFD, peak tire friction 1.08, damper scale 100% |
 
 The generator writes the default, Quick test, Realistic and Drive day
 12/08. The livery build writes Plain carbon and Unveiling. Only Drive day 12/08 has the GoPro. The comp photos have none,
@@ -209,7 +209,7 @@ design pose. Only the split between the axles differs:
   node is 75% of its `vehicle.yml` lift and 25% of its CFD lift. That
   puts 10.4% of the downforce on the front axle. The replay of the 12/08
   drive matched the real car best with this part. The Drive day 12/08
-  config uses it, on a grip scale of 0.45. See
+  config uses it, at a peak tire friction of 1.08. See
   [Session 93 on 2026-12-08](#session-93-on-2026-12-08).
 
 The team CFD balance changes the car in these checks on BeamNG.tech
@@ -253,8 +253,8 @@ The team CFD balance changes the car in these checks on BeamNG.tech
 
 The Realistic config puts the CFD balance, the road grip and
 `CFD_DAMPER_SCALE_AIR` together, for a drive against the 12/08 day. It
-sets the CFD part in the Aero Balance slot, `lhr_grip` to 0.623 and
-`lhr_damper` to 119.5%. The tuning menu's "Damper scale" (Suspension,
+sets the CFD part in the Aero Balance slot, `lhr_grip` to the scale that gives the loaded tire the road friction
+and `lhr_damper` to 119.5%. The tuning menu's "Damper scale" (Suspension,
 80% to 160%, 100% by default) multiplies the damping of the four
 dampers on the air tires. 100% is `DAMPER_SCALE_AIR`. The default stays
 the `vehicle.yml` balance.
@@ -262,7 +262,8 @@ the `vehicle.yml` balance.
 The Drive day 12/08 config is the best match of the replay of the 12/08
 drive (see [Session 93 on 2026-12-08](#session-93-on-2026-12-08)). It
 puts the `lhr_orion_aero_cfd25` part in the Aero Balance slot, sets
-`lhr_grip` to 0.45 and `lhr_damper` to 100%, and adds the team's GoPro.
+`lhr_grip` to the scale that gives the loaded tire a peak friction of 1.08,
+sets `lhr_damper` to 100%, and adds the team's GoPro.
 Use it to drive against the 12/08 video. Do not read the 25% part as the
 car's real aero balance. It probably stands in for something else that
 the model gets wrong: the tire model or the open-loop replay method.
@@ -453,20 +454,33 @@ the loader needs no install and no ROS. The loader also checks the
   0.1 kg and the hub nodes 0.055 kg, so a wheel is 4.96 kg with a spin
   inertia of 0.16 kg m^2. With 0.03 kg hub nodes the car exploded under
   full-throttle wheelspin, so the hub mass stays.
-- **Grip level.** The default is the raw TTC fit: the `.tir` has
+- **Grip level.** The default is the `.tir` file as it is: it has
   `LMUY = LMUX = 1`, and `--mu-scale` is 1.0. The BobSim comparison runs
   at the same grip. BobSim copies `LMUY` and `LMUX` from the `.tir`, and
   no comparison config, `vehicle.yml` or `bundle.yml` scales them. The
   generator also multiplies the friction by the `.tir`'s `LMUY`, so the
   two stay equal if the file changes.
     - In the game, the tuning menu has a "Tire grip scale" under Wheels,
-      100% by default, from 40% to 120%. It multiplies the tire friction
-      without a rebuild. The Drive day 12/08 config sets 45%.
-    - The Realistic config sets it to 62.3%. That is the
-      team's road scale. Abishek Rathnakumar correlated 0.6225 to the
+      100% by default, from 40% to 160%. It multiplies the tire friction
+      without a rebuild.
+    - A grip scale fits only the tire that it was set for. So the configs
+      hold a peak friction at the nominal load, and the generator
+      calculates the scale for the tire that the car loads
+      (`tire.grip_scale`).
+    - The Realistic config sets a friction of 1.50 (`ROAD_FRICTION`), the
+      team's road friction. Abishek Rathnakumar correlated it to the
       skidpad lap time, and `simulation/studies/front-ackermann/study.yml`
       records it. It is unreviewed and not validated.
+    - The Drive day 12/08 config sets 1.08 (`DRIVE_DAY_1208_FRICTION`).
     - Use 100% for any comparison with BobSim.
+    - The grip scales in the results below (0.45, 0.5, 0.623 and the "raw
+      TTC grip" of 1.0) are for the earlier tire. Do not set them on
+      another tire. On the default grip, the car now has less grip than in
+      those results.
+- **Private tire.** To build the mod with the tire in `vehicle/private/`,
+  run `make private-tire`, then add
+  `--vehicle out/private-tire/vehicle.yml` to the generator. Do not share
+  that mod. See [vehicle/private](../../vehicle/private/README.md).
 - **Powertrain.** An electric motor, a limited-slip differential and two
   half shafts. A controller, `lua/vehicle/controller/lhr_orion/vcu_pedal.lua`,
   stands in for the VCU pedal path (see **Pedal** below). The motor limits are those of competition Orion, not the
@@ -894,10 +908,10 @@ change, the same run gave 39 g mean, 55 g peak and 82%.
 | ---- | ----- | --- |
 | Spring and damper | One equivalent beam per corner, no pushrod or bellcrank | Pushrod, bellcrank and coilover |
 | Tire vertical stiffness | 94 kN/m from 300 to 650 N and 120 kN/m from 650 to 1100 N, rolling on the tire rig, with air at 8.9 psi | 98.9 kN/m |
-| Tire cornering stiffness | 7% high at 300 N, 28% low at 650 N, 36% low at 1100 N (tire rig, air at 8.9 psi) | PAC2002 |
-| Rear tire sliding friction | 1.4 times the peak friction, so a sliding rear tire keeps its force (see [Rear sliding friction](#rear-sliding-friction)) | Falls past the peak, 18% to a slip ratio of 0.5 at 660 N in the `.tir` fit |
+| Tire cornering stiffness | 7% high at 300 N, 28% low at 650 N, 36% low at 1100 N (tire rig, air at 8.9 psi) | The tire of that round |
+| Rear tire sliding friction | 1.4 times the peak friction, so a sliding rear tire keeps its force (see [Rear sliding friction](#rear-sliding-friction)) | Falls past the peak |
 | Differential lock and preload | Drexler ramp option 1 from the manual's theoretical table, and 16.5 N m read as the breakaway torque of one wheel with the other held (see [Drexler differential](#drexler-differential)) | Bias not measured. The ramp option is from memory, and the preload method is not known |
-| Tire pneumatic trail | 37 mm at 300 N, 43 mm at 650 N, 45 mm at 1100 N (tire rig, air at 8.9 psi) | 16 mm, 31 mm and 44 mm (PAC2002) |
+| Tire pneumatic trail | 37 mm at 300 N, 43 mm at 650 N, 45 mm at 1100 N (tire rig, air at 8.9 psi) | Shorter at 300 N and 650 N |
 | Wheel spin inertia | 0.16 kg m^2 from the tire and hub nodes | 0.02 kg m^2 in `vehicle.yml`, which looks too low |
 | Chassis torsional stiffness | 184 kN m/rad with the `core` chassis, 61 kN m/rad with the `frame` chassis (linear statics of the beams) | 300 kN m/rad |
 | Steering compliance | 53.5 mdeg/(N m) at the front wheel, 15.7 mdeg/(N m) at the rear with the rear toe bar (linear statics, `core` chassis). The test allows 53.6 mdeg/(N m) at the front: the 100 mm brake arm adds 1.3% front steer compliance, approved by Gray on 2026-12-11. | Much stiffer |
@@ -908,7 +922,7 @@ change, the same run gave 39 g mean, 55 g peak and 82%.
 | Crash | The frame yields, the corners and the bodywork break off, and an impact attenuator crushes, at limits 2 times above the loads of normal driving (see [Crash behaviour](#crash-behaviour)) | No crash or IA test data |
 | Pedal | The competition VCU filter, deadzone and curve, in a Lua controller at physics rate | The VCU at a 3 ms loop |
 | Frame | 40 nodes and 83 axial beams, with beams across the joints for bending | Welded steel tubes |
-| Tire aligning moment | About 6 N m per m/s^2 of lateral acceleration on each front wheel, measured from the tie-rod force | About 3 N m from the PAC2002 trail of 31 mm plus the 12 mm mechanical trail |
+| Tire aligning moment | About 6 N m per m/s^2 of lateral acceleration on each front wheel, measured from the tie-rod force | About 3 N m from the pneumatic trail and the 12 mm mechanical trail |
 | Aero | Constant coefficients at the design pose | Map against ride height and pitch |
 | Brake torque | BobLib's 1500 N m limit, split by the brake bias: 630 N m front, 120 N m rear, per wheel | Not in `vehicle.yml` |
 | Battery | 6 kWh, an assumption | Not in `vehicle.yml` |
@@ -2618,7 +2632,7 @@ PAC2002 values and the errors.
 - `generate --set KEY=VALUE` changes one pressure-wheel option of the rig
   only, for a fit. The key must be an option that the generator writes.
 - `run --load`, `--speed` and `--alpha` change the sweep. The defaults are
-  300, 650 and 1100 N, the `.tir` test speed of 12 m/s, and 0 to 12 deg.
+  300, 650 and 1100 N, the `.tir` test speed, and 0 to 12 deg.
   The static load on Orion is about 620 N for each front wheel and 660 N
   for each rear wheel.
 - `run --control KEY=VALUE` changes one controller parameter.
@@ -2682,53 +2696,49 @@ for the game:
 - **Fy peak and Mz peak:** the largest value, refined with a parabola
   through the three points around it.
 - **Cornering stiffness:** the slope at zero slip of a cubic fit to the
-  points from 0 to 2 deg. On the PAC2002 curves it is up to 0.5% above the
+  points from 0 to 2 deg. On the PAC2002 curves it is up to 2% above the
   derivative.
 - **Pneumatic trail at small slip:** minus the Mz slope over the Fy slope
   at zero slip, from the same fits. An offset in Mz does not change it.
-  PAC2002 has a residual torque of -0.8 N m at zero slip and 650 N.
 
 The fit targets at each load are in `TOLERANCE_PCT`: 10% for the Fy peak
 and the cornering stiffness, and 15% for the Mz peak and the trail.
 
 ### PAC2002 reference
 
-The tire is `vehicle/tires/16x7p5_10_12psi.tir` at 12 m/s, with zero
-camber and zero longitudinal slip. BobSim computes it with
+The reference is the `.tir` file that the car loads, at the file's test
+speed, with zero camber and zero longitudinal slip. BobSim computes it with
 `bobsim/vehicle/mf52.py`. The cornering stiffness and the trail are the
-derivatives at zero slip.
+derivatives at zero slip. Run `python -m beamng.tirerig reference` to print
+the values.
 
-| Load (N) | Fy peak (N) | Cornering stiffness (N/deg) | Mz peak (N m) | Trail at zero slip (mm) |
-| -------- | ----------- | --------------------------- | ------------- | ----------------------- |
-| 300 | 776 at 8.9 deg | 226 | 9.1 at 4.3 deg | 16.2 |
-| 650 | 1562 at 9.2 deg | 431 | 29.3 at 3.8 deg | 31.0 |
-| 1100 | 2381 at 10.3 deg | 570 | 57.4 at 4.0 deg | 43.4 |
-
-The PAC2002 curve is not odd at 300 N and 1100 N. At 1100 N, Fy at
--4 deg is 1.7% larger than at +4 deg. The node tire is symmetric, so the
-rig sweeps only positive slip angles.
+The committed car loads BobSim's synthetic example tire. **Every rig and
+fit result in this README is from an earlier tire.** The earlier file was
+also a fit of another compound, not of the Hoosier R20 that the car runs.
+So a match to it is not a match to the car's tire. The node tire's
+friction and load curve follow the new file, but its beams were fitted to
+the earlier tire. Its cornering stiffness and trail were not fitted again.
 
 ### Fit results
 
 The rig ran in BeamNG.drive 0.40.6 on `smallgrid`. The tread nodes were
 0.1 kg, the hub nodes 0.055 kg and the axle nodes 0.65 kg. "Before" is the
-tire before the fit. The percentages are errors against PAC2002, from the
-same metrics.
+tire before the fit.
 
-| Load (N) | Metric | Before | After | PAC2002 |
-| -------- | ------ | ------ | ----- | ------- |
-| 300 | Fy peak (N) | 651 (-16%) | 778 (+0.2%) | 776 |
-| 300 | Cornering stiffness (N/rad) | 12121 (-7%) | 12554 (-3%) | 12999 |
-| 300 | Mz peak (N m) | 13.4 (+47%) | 14.3 (+57%) | 9.1 |
-| 300 | Trail (mm) | 33.1 (+104%) | 35.4 (+118%) | 16.3 |
-| 650 | Fy peak (N) | 1132 (-28%) | 1583 (+1.4%) | 1562 |
-| 650 | Cornering stiffness (N/rad) | 16444 (-34%) | 16483 (-34%) | 24814 |
-| 650 | Mz peak (N m) | 30.7 (+5%) | 44.4 (+52%) | 29.3 |
-| 650 | Trail (mm) | 45.4 (+46%) | 45.6 (+46%) | 31.2 |
-| 1100 | Fy peak (N) | 1456 (-39%) | 2450 (+2.9%) | 2381 |
-| 1100 | Cornering stiffness (N/rad) | 16865 (-49%) | 16852 (-49%) | 32760 |
-| 1100 | Mz peak (N m) | 56.3 (-2%) | 81.4 (+42%) | 57.4 |
-| 1100 | Trail (mm) | 58.6 (+34%) | 58.7 (+35%) | 43.6 |
+| Load (N) | Metric | Before | After |
+| -------- | ------ | ------ | ----- |
+| 300 | Fy peak (N) | 651 | 778 |
+| 300 | Cornering stiffness (N/rad) | 12121 | 12554 |
+| 300 | Mz peak (N m) | 13.4 | 14.3 |
+| 300 | Trail (mm) | 33.1 | 35.4 |
+| 650 | Fy peak (N) | 1132 | 1583 |
+| 650 | Cornering stiffness (N/rad) | 16444 | 16483 |
+| 650 | Mz peak (N m) | 30.7 | 44.4 |
+| 650 | Trail (mm) | 45.4 | 45.6 |
+| 1100 | Fy peak (N) | 1456 | 2450 |
+| 1100 | Cornering stiffness (N/rad) | 16865 | 16852 |
+| 1100 | Mz peak (N m) | 56.3 | 81.4 |
+| 1100 | Trail (mm) | 58.6 | 58.7 |
 
 The fit changed only the friction. Two constants in `generator/tire.py`
 replace two assumptions:
@@ -2763,8 +2773,8 @@ outside the tolerances. These did not work:
   stiffness and the trail less, or made one of them worse. A pressure of
   16 psi did nothing, because the tire had no air pressure (see
   [Tire air pressure](#tire-air-pressure)).
-- **The trail at 300 N.** No setting gave less than 23 mm. PAC2002 gives
-  16 mm. The tread nodes are about 80 mm apart, so few of them touch the
+- **The trail at 300 N.** No setting gave less than 23 mm, which is too
+  long. The tread nodes are about 80 mm apart, so few of them touch the
   ground at 300 N.
 
 The Mz peak is now 42% to 57% high. The trail is too long, and Fy is now
@@ -4655,7 +4665,7 @@ model of an FSAE corner.
    times stiffer. The front steer compliance is still 58 mdeg/(N m).
 4. **The node tire makes too much aligning moment.** The tie-rod force
    gives about 6 to 7 N m on each front wheel at 1.1 m/s^2. The PAC2002
-   trail of 31 mm plus the 12 mm mechanical trail give about 3 N m. More
+   trail and the 12 mm mechanical trail give about 3 N m. More
    rays would make the tire contact smoother, but the lighter tread nodes
    went unstable at once.
 
@@ -5117,7 +5127,7 @@ them.
 
 ### Grip level
 
-BeamNG and the BobSim comparison run at the same grip, the raw TTC fit.
+BeamNG and the BobSim comparison run at the same grip, the `.tir` file as it is.
 See **Grip level** above. The ramp-steer row of 16.4 against 12.2 m/s^2
 in round 3 is not a grip difference. BobSim's 15 m/s ramp calls
 `terminate()` 7 s into the ramp, from its linearity check (20%
@@ -5331,24 +5341,24 @@ change, and stiffer L-beams against the PAC2002 `.tir` file, which BobSim
 uses. The stiffer L-beams
 need heavier hub nodes, so these runs have 0.07 kg hub nodes (was
 0.055 kg). The hub nodes are then at 88% to 94% of their budget. The
-percentages are errors against PAC2002.
+tables give the values of the node tires only.
 
-| Load (N) | Metric | Round 6 tire | L-beams x2 | L-beams x3 | L-beams x3, damping x1.7 | L-beams x6 | PAC2002 |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 300 | Cornering stiffness (N/rad) | 12576 (-3%) | - | 16580 (+28%) | - | 17790 (+37%) | 12999 |
-| 300 | Fy peak (N) | 779 (+0%) | - | 788 (+2%) | - | 788 (+2%) | 776 |
-| 300 | Mz peak (N m) | 14.1 (+54%) | - | 12.9 (+41%) | - | 11.9 (+30%) | 9.1 |
-| 300 | Trail (mm) | 35.6 (+119%) | - | 29.2 (+80%) | - | 27.6 (+70%) | 16.3 |
-| 650 | Cornering stiffness (N/rad) | 17444 (-30%) | - | 22057 (-11%) | - | 24057 (-3%) | 24814 |
-| 650 | Fy peak (N) | 1584 (+1%) | - | 1588 (+2%) | - | 1584 (+1%) | 1562 |
-| 650 | Mz peak (N m) | 43.2 (+47%) | - | 31.6 (+8%) | - | 27.8 (-5%) | 29.3 |
-| 650 | Trail (mm) | 44.1 (+42%) | - | 38.1 (+22%) | - | 32.8 (+5%) | 31.2 |
-| 650 | Steady to (deg) | 12, the last point | - | 10 | - | 8 | - |
-| 1100 | Cornering stiffness (N/rad) | 16494 (-50%) | 22804 (-30%) | - | 25928 (-21%) | - | 32760 |
-| 1100 | Fy peak (N) | 2446 (+3%) | 2411 (+1%) | - | 2396 (+1%) | - | 2381 |
-| 1100 | Mz peak (N m) | 82.0 (+43%) | 76.4 (+33%) | - | 71.1 (+24%) | - | 57.4 |
-| 1100 | Trail (mm) | 57.9 (+33%) | 46.4 (+6%) | - | 41.5 (-5%) | - | 43.6 |
-| 1100 | Steady to (deg) | 12, the last point | 11 | - | 10 | - | - |
+| Load (N) | Metric | Round 6 tire | L-beams x2 | L-beams x3 | L-beams x3, damping x1.7 | L-beams x6 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 300 | Cornering stiffness (N/rad) | 12576 | - | 16580 | - | 17790 |
+| 300 | Fy peak (N) | 779 | - | 788 | - | 788 |
+| 300 | Mz peak (N m) | 14.1 | - | 12.9 | - | 11.9 |
+| 300 | Trail (mm) | 35.6 | - | 29.2 | - | 27.6 |
+| 650 | Cornering stiffness (N/rad) | 17444 | - | 22057 | - | 24057 |
+| 650 | Fy peak (N) | 1584 | - | 1588 | - | 1584 |
+| 650 | Mz peak (N m) | 43.2 | - | 31.6 | - | 27.8 |
+| 650 | Trail (mm) | 44.1 | - | 38.1 | - | 32.8 |
+| 650 | Steady to (deg) | 12, the last point | - | 10 | - | 8 |
+| 1100 | Cornering stiffness (N/rad) | 16494 | 22804 | - | 25928 | - |
+| 1100 | Fy peak (N) | 2446 | 2411 | - | 2396 | - |
+| 1100 | Mz peak (N m) | 82.0 | 76.4 | - | 71.1 | - |
+| 1100 | Trail (mm) | 57.9 | 46.4 | - | 41.5 | - |
+| 1100 | Steady to (deg) | 12, the last point | 11 | - | 10 | - |
 
 "Steady to" is the largest slip angle at which the rig held the slip
 angle within 0.2 deg (one standard deviation). Past it, the standard
@@ -5358,15 +5368,13 @@ the rig stops at the first failed load.
 - Stiffer L-beams fit the cornering stiffness, the Mz peak and the trail
   at small slip. L-beams 6 times stiffer are within 5% at 650 N.
 - But each stiffer tire became unsteady 1 to 2 deg past its Fy peak. The
-  PAC2002 curve is flat there: it falls by only 1.5% from the peak to
-  12 deg at 650 N. The round 6 tire peaks later and stays steady to the
+  PAC2002 curve is almost flat there. The round 6 tire peaks later and stays steady to the
   last point. A tire that loses grip or shakes just past its peak can
   make the car snap at the limit, so the model keeps the round 6 tire.
 - More L-beam damping, 1.7 times the round 6 value so that the damping
   ratio stays the same, did not make the tire steady past its peak.
 - At 300 N every stiffer tire is too stiff. The node tire's cornering
-  stiffness hardly grows with load, and PAC2002's grows by 2.5 times from
-  300 N to 1100 N. No L-beam rate fits all loads.
+  stiffness hardly grows with load, and PAC2002's does. No L-beam rate fits all loads.
 - The `.tir` file has no relaxation length (PTY1 and PTY2 are 0), so the
   reference has none. In the rig, Fy follows the measured slip angle within
   one 20 ms sample, so the node tire's relaxation length is less than
@@ -5531,11 +5539,10 @@ angle loop (11 deg). So the rig controller is not the cause.
 
 | Change | Fy peak at 650 N (N) | Peak slip angle at 650 N (deg) | Unsteady from, 650 N / 1100 N (deg) |
 | --- | ---: | ---: | --- |
-| None | 1588 (+2%) | 8.8 | 11 / 11 |
-| Stribeck velocity 3 times longer (`stribeckVelMult` 3) | 1637 (+5%) | 11.0 | 12 / 12 |
-| Tire sliding friction 1.4 times higher, which cancels the asphalt drop from 0.98 to 0.70 | 1644 (+5%) | 11.0 | 12 / 12 |
-| `softnessCoef` 0.5 | 1588 (+2%) | 8.8 | 11 / 11 |
-| PAC2002 | 1562 | 9.2 | - |
+| None | 1588 | 8.8 | 11 / 11 |
+| Stribeck velocity 3 times longer (`stribeckVelMult` 3) | 1637 | 11.0 | 12 / 12 |
+| Tire sliding friction 1.4 times higher, which cancels the asphalt drop from 0.98 to 0.70 | 1644 | 11.0 | 12 / 12 |
+| `softnessCoef` 0.5 | 1588 | 8.8 | 11 / 11 |
 
 A smoother friction transition moves the peak and the onset by 1 deg.
 The cornering stiffness does not change.
@@ -5560,17 +5567,17 @@ tread nodes one and two rays along, on the same side. They ran at
 50 kN/m in both directions with 25 N s/m of damping, on 0.07 kg hub
 nodes:
 
-| Load (N) | Metric | L-beams x2 | x3 | x4 | x5 | PAC2002 |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 650 | Cornering stiffness | -29% | -23% | -18% | -16% | 24814 N/rad |
-| 650 | Trail | +22% | +16% | +8% | +8% | 31.2 mm |
-| 650 | Mz peak | -15% | -22% | -26% | -29% | 29.3 N m |
-| 650 | Fy drop from the peak to 12 deg | 1.0% | 1.2% | 1.1% | 2.2% | 1.5% |
-| 1100 | Cornering stiffness | - | -26% | -20% | -16% | 32760 N/rad |
-| 1100 | Trail | - | +6% | +1% | -2% | 43.6 mm |
-| 1100 | Mz peak | - | -3% | -7% | -10% | 57.4 N m |
-| 1100 | Fy drop from the peak to 12 deg | - | 0.3% | 0.9% | 1.7% | 0.5% |
-| - | Hub node budget used | 101% | 102% | 103% | 104% | - |
+| Load (N) | Metric | L-beams x2 | x3 | x4 | x5 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 650 | Cornering stiffness | -29% | -23% | -18% | -16% |
+| 650 | Trail | +22% | +16% | +8% | +8% |
+| 650 | Mz peak | -15% | -22% | -26% | -29% |
+| 650 | Fy drop from the peak to 12 deg | 1.0% | 1.2% | 1.1% | 2.2% |
+| 1100 | Cornering stiffness | - | -26% | -20% | -16% |
+| 1100 | Trail | - | +6% | +1% | -2% |
+| 1100 | Mz peak | - | -3% | -7% | -10% |
+| 1100 | Fy drop from the peak to 12 deg | - | 0.3% | 0.9% | 1.7% |
+| - | Hub node budget used | 101% | 102% | 103% | 104% |
 
 Each of these tires was steady to 14 deg at every load that it ran. The
 x2 tire did not run at 1100 N, because the game crashed (see
@@ -5604,19 +5611,19 @@ compliance and the rear toe equal the base car, on the `core` and the
 rear compliance of the `frame` variant 24.6 mdeg/(N m) instead of 22.8.
 The test allows 23. S4r is not in the generator.
 
-| Load (N) | Metric | Base tire | S4r | PAC2002 |
-| --- | --- | ---: | ---: | ---: |
-| 300 | Cornering stiffness (N/rad) | 12483 (-4%) | 15486 (+19%) | 12999 |
-| 300 | Trail | +122% | +137% | 16.3 mm |
-| 650 | Cornering stiffness (N/rad) | 16494 (-34%) | 17596 (-29%) | 24814 |
-| 650 | Trail | +40% | +25% | 31.2 mm |
-| 650 | Mz peak | +46% | -29% | 29.3 N m |
-| 650 | Peak slip angle (deg) | 10.2 | 8.3 | 9.2 |
-| 650 | Fy drop from the peak to 12 deg | 0.4% | 2.4% | 1.5% |
-| 1100 | Cornering stiffness (N/rad) | 16981 (-48%) | 24571 (-25%) | 32760 |
-| 1100 | Trail | +33% | -1% | 43.6 mm |
-| 1100 | Mz peak | +43% | +7% | 57.4 N m |
-| 1100 | Peak slip angle (deg) | 12.0 | 11.2 | 10.3 |
+| Load (N) | Metric | Base tire | S4r |
+| --- | --- | ---: | ---: |
+| 300 | Cornering stiffness (N/rad) | 12483 | 15486 |
+| 300 | Trail | +122% | +137% |
+| 650 | Cornering stiffness (N/rad) | 16494 | 17596 |
+| 650 | Trail | +40% | +25% |
+| 650 | Mz peak | +46% | -29% |
+| 650 | Peak slip angle (deg) | 10.2 | 8.3 |
+| 650 | Fy drop from the peak to 12 deg | 0.4% | 2.4% |
+| 1100 | Cornering stiffness (N/rad) | 16981 | 24571 |
+| 1100 | Trail | +33% | -1% |
+| 1100 | Mz peak | +43% | +7% |
+| 1100 | Peak slip angle (deg) | 12.0 | 11.2 |
 
 The Fy peak of both tires is within 3% of PAC2002 at every load. S4r is
 steady to 14 deg at all three loads. Two sweeps in two game sessions gave
@@ -5918,21 +5925,21 @@ wrote 0 until we removed it on 2026-12-12.
 Round 8 measured air at 12 psi (`dragCoef` 0.01) against the model on
 the [tire rig](#tire-rig), at 12 m/s:
 
-| Load (N) | Metric | No air (model) | Air, 12 psi | PAC2002 |
-| --- | --- | ---: | ---: | ---: |
-| 300 | Cornering stiffness (N/rad) | 12515 (-4%) | 14591 (+12%) | 12999 |
-| 300 | Trail (mm) | 36.0 (+121%) | 37.0 (+127%) | 16.3 |
-| 650 | Cornering stiffness (N/rad) | 16315 (-34%) | 16967 (-32%) | 24814 |
-| 650 | Trail (mm) | 45.0 (+44%) | 44.0 (+41%) | 31.2 |
-| 650 | Mz peak (N m) | 40.6 (+38%) | 24.1 (-18%) | 29.3 |
-| 650 | Fy drop from the peak to 12 deg | 0.4% | 1.2% | 1.5% |
-| 1100 | Cornering stiffness (N/rad) | 16820 (-49%) | 21801 (-33%) | 32760 |
-| 1100 | Trail (mm) | 59.4 (+36%) | 45.9 (+5%) | 43.6 |
-| 1100 | Mz peak (N m) | 80.4 (+40%) | 74.5 (+30%) | 57.4 |
-| 300 to 650 | Vertical stiffness, rolling (kN/m) | 96 | 113 | 98.9 |
-| 650 to 1100 | Vertical stiffness, rolling (kN/m) | 115 | 138 | 98.9 |
-| 650 | Wheel centre height (mm) | 194.9 | 199.4 | - |
-| 650 | Wheel centre rise from 5 to 30 m/s (mm) | 6.8 | 6.3 | - |
+| Load (N) | Metric | No air (model) | Air, 12 psi |
+| --- | --- | ---: | ---: |
+| 300 | Cornering stiffness (N/rad) | 12515 | 14591 |
+| 300 | Trail (mm) | 36.0 | 37.0 |
+| 650 | Cornering stiffness (N/rad) | 16315 | 16967 |
+| 650 | Trail (mm) | 45.0 | 44.0 |
+| 650 | Mz peak (N m) | 40.6 | 24.1 |
+| 650 | Fy drop from the peak to 12 deg | 0.4% | 1.2% |
+| 1100 | Cornering stiffness (N/rad) | 16820 | 21801 |
+| 1100 | Trail (mm) | 59.4 | 45.9 |
+| 1100 | Mz peak (N m) | 80.4 | 74.5 |
+| 300 to 650 | Vertical stiffness, rolling (kN/m) | 96 | 113 |
+| 650 to 1100 | Vertical stiffness, rolling (kN/m) | 115 | 138 |
+| 650 | Wheel centre height (mm) | 194.9 | 199.4 |
+| 650 | Wheel centre rise from 5 to 30 m/s (mm) | 6.8 | 6.3 |
 
 - The Fy peak of both tires is within 3% of PAC2002 at every load. Both
   are steady to 14 deg, except the tire with no air at 14 deg and 1100 N.
@@ -6191,22 +6198,22 @@ the air tire:
 
 Tire rig, 12 m/s, against PAC2002:
 
-| Load (N) | Metric | Airless (r10) | Air, round 8 (no refit) | Air, expansion x0.25 | Air, x0.25 and reinforcement 50 kN/m | Air, x0.25 and reinforcement 1 kN/m (r11) | PAC2002 |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 300 | Cornering stiffness (N/rad) | 12515 (-4%) | 14591 (+12%) | 14371 (+11%) | 13826 (+6%) | 14081 (+8%) | 12999 |
-| 300 | Trail (mm) | 36.0 | 37.0 | 37.9 | 40.0 | 38.0 | 16.3 |
-| 650 | Cornering stiffness (N/rad) | 16315 (-34%) | 16967 (-32%) | 20126 (-19%) | 15976 (-36%) | 18140 (-27%) | 24814 |
-| 650 | Trail (mm) | 45.0 (+44%) | 44.0 (+41%) | 39.8 (+28%) | 44.4 (+42%) | 46.5 (+49%) | 31.2 |
-| 650 | Mz peak (N m) | 40.6 (+38%) | 24.1 (-18%) | 37.1 (+27%) | 25.2 (-14%) | 32.0 (+9%) | 29.3 |
-| 1100 | Cornering stiffness (N/rad) | 16820 (-49%) | 21801 (-33%) | 21269 (-35%) | 20100 (-39%) | 20859 (-36%) | 32760 |
-| 1100 | Trail (mm) | 59.4 (+36%) | 45.9 (+5%) | 48.7 (+12%) | 52.2 (+20%) | 48.1 (+10%) | 43.6 |
-| 1100 | Mz peak (N m) | 80.4 (+40%) | 74.5 (+30%) | 79.5 (+38%) | 65.0 (+13%) | 74.7 (+30%) | 57.4 |
-| 300 | Steady to (deg) | 14 | 14 | 13 | 14 | 13 | - |
-| 1100 | Steady to (deg) | 13 | 14 | 11 | 14 | 14 | - |
-| 300 to 650 | Vertical stiffness, rolling (kN/m) | 96 | 113 | 95 | 111 | 94 | 98.9 |
-| 650 to 1100 | Vertical stiffness, rolling (kN/m) | 115 | 138 | 119 | 148 | 120 | 98.9 |
-| 650 | Wheel centre height (mm) | 194.9 | 199.4 | 199.1 | 198.4 | 199.2 | - |
-| 650 | Wheel centre rise from 5 to 30 m/s (mm) | 6.8 | 6.3 | 6.2 | - | 7.3 | - |
+| Load (N) | Metric | Airless (r10) | Air, round 8 (no refit) | Air, expansion x0.25 | Air, x0.25 and reinforcement 50 kN/m | Air, x0.25 and reinforcement 1 kN/m (r11) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 300 | Cornering stiffness (N/rad) | 12515 | 14591 | 14371 | 13826 | 14081 |
+| 300 | Trail (mm) | 36.0 | 37.0 | 37.9 | 40.0 | 38.0 |
+| 650 | Cornering stiffness (N/rad) | 16315 | 16967 | 20126 | 15976 | 18140 |
+| 650 | Trail (mm) | 45.0 | 44.0 | 39.8 | 44.4 | 46.5 |
+| 650 | Mz peak (N m) | 40.6 | 24.1 | 37.1 | 25.2 | 32.0 |
+| 1100 | Cornering stiffness (N/rad) | 16820 | 21801 | 21269 | 20100 | 20859 |
+| 1100 | Trail (mm) | 59.4 | 45.9 | 48.7 | 52.2 | 48.1 |
+| 1100 | Mz peak (N m) | 80.4 | 74.5 | 79.5 | 65.0 | 74.7 |
+| 300 | Steady to (deg) | 14 | 14 | 13 | 14 | 13 |
+| 1100 | Steady to (deg) | 13 | 14 | 11 | 14 | 14 |
+| 300 to 650 | Vertical stiffness, rolling (kN/m) | 96 | 113 | 95 | 111 | 94 |
+| 650 to 1100 | Vertical stiffness, rolling (kN/m) | 115 | 138 | 119 | 148 | 120 |
+| 650 | Wheel centre height (mm) | 194.9 | 199.4 | 199.1 | 198.4 | 199.2 |
+| 650 | Wheel centre rise from 5 to 30 m/s (mm) | 6.8 | 6.3 | 6.2 | - | 7.3 |
 
 "Steady to" is the last slip angle where the slip angle on the rig
 varies by less than 0.2 deg. Every tire is steady to 14 deg at 650 N, and
@@ -6529,9 +6536,9 @@ The finer sweep above gives the model at pedal 0.9.
   round tried both.
 
 The locked-front deceleration comes from the tire's sliding friction.
-The tire sets `slidingFrictionCoef` equal to `frictionCoef`, 2.53: the
-`.tir` file's lateral peak friction at 650 N (`PDY1`, 2.403, times
-`LMUY` 1) divided by the 0.95 peak ground friction. The load curve then
+The tire sets `slidingFrictionCoef` equal to `frictionCoef`: the
+`.tir` file's lateral peak friction at 650 N (`PDY1` times `LMUY`)
+divided by the 0.95 peak ground friction. The load curve then
 lowers it with the wheel load. The `.tir` fit is valid only from -0.15
 to 0.15 slip ratio (`KPUMIN` and `KPUMAX`), so no test data gives the
 friction of a locked tire. When the brake spring holds, the locked
@@ -6638,18 +6645,18 @@ the round 9 results are at 10.8 psi. The gauge pressure at rest rises
 
 Tire rig at 13.4 psi set (11.9 psi at rest), 12 m/s:
 
-| Load (N) | Metric | r11, 10.8 psi | 11.9 psi | PAC2002 |
-| --- | --- | ---: | ---: | ---: |
-| 300 | Cornering stiffness (N/rad) | 14081 (+8%) | 14113 (+9%) | 12999 |
-| 300 | Trail (mm) | 38.0 | 38.3 | 16.3 |
-| 650 | Cornering stiffness (N/rad) | 18140 (-27%) | 18418 (-26%) | 24814 |
-| 650 | Trail (mm) | 46.5 (+49%) | 41.6 (+33%) | 31.2 |
-| 650 | Mz peak (N m) | 32.0 (+9%) | 37.1 (+27%) | 29.3 |
-| 1100 | Cornering stiffness (N/rad) | 20859 (-36%) | 21876 (-33%) | 32760 |
-| 1100 | Trail (mm) | 48.1 (+10%) | 43.3 (-1%) | 43.6 |
-| 1100 | Mz peak (N m) | 74.7 (+30%) | 82.9 (+44%) | 57.4 |
-| 300 to 650 | Vertical stiffness, rolling (kN/m) | 94 | 93 | 98.9 |
-| 650 to 1100 | Vertical stiffness, rolling (kN/m) | 120 | 119 | 98.9 |
+| Load (N) | Metric | r11, 10.8 psi | 11.9 psi |
+| --- | --- | ---: | ---: |
+| 300 | Cornering stiffness (N/rad) | 14081 | 14113 |
+| 300 | Trail (mm) | 38.0 | 38.3 |
+| 650 | Cornering stiffness (N/rad) | 18140 | 18418 |
+| 650 | Trail (mm) | 46.5 | 41.6 |
+| 650 | Mz peak (N m) | 32.0 | 37.1 |
+| 1100 | Cornering stiffness (N/rad) | 20859 | 21876 |
+| 1100 | Trail (mm) | 48.1 | 43.3 |
+| 1100 | Mz peak (N m) | 74.7 | 82.9 |
+| 300 to 650 | Vertical stiffness, rolling (kN/m) | 94 | 93 |
+| 650 to 1100 | Vertical stiffness, rolling (kN/m) | 120 | 119 |
 
 The higher pressure shortens the trail and raises the Mz peak. The
 vertical stiffness stays the same, and every Fy peak is within 2.4% of
@@ -6691,15 +6698,15 @@ on 2026-12-11 compared it with r11 (10.8 psi) and a true 12 psi
 In the game the pressure hardly changes the tire. The carcass beams
 carry the load, and the pressure groups add little. Tire rig, 12 m/s:
 
-| Load (N) | Metric | 8.9 psi | r11, 10.8 psi | 11.9 psi | PAC2002 |
-| --- | --- | ---: | ---: | ---: | ---: |
-| 300 | Cornering stiffness (N/rad) | 13908 | 14081 | 14113 | 12999 |
-| 650 | Cornering stiffness (N/rad) | 17847 | 18140 | 18418 | 24814 |
-| 650 | Trail (mm) | 42.5 | 46.5 | 41.6 | 31.2 |
-| 1100 | Cornering stiffness (N/rad) | 21104 | 20859 | 21876 | 32760 |
-| 1100 | Trail (mm) | 45.3 | 48.1 | 43.3 | 43.6 |
-| 300 to 650 | Vertical stiffness, rolling (kN/m) | 94 | 94 | 93 | 98.9 |
-| 650 to 1100 | Vertical stiffness, rolling (kN/m) | 120 | 120 | 119 | 98.9 |
+| Load (N) | Metric | 8.9 psi | r11, 10.8 psi | 11.9 psi |
+| --- | --- | ---: | ---: | ---: |
+| 300 | Cornering stiffness (N/rad) | 13908 | 14081 | 14113 |
+| 650 | Cornering stiffness (N/rad) | 17847 | 18140 | 18418 |
+| 650 | Trail (mm) | 42.5 | 46.5 | 41.6 |
+| 1100 | Cornering stiffness (N/rad) | 21104 | 20859 | 21876 |
+| 1100 | Trail (mm) | 45.3 | 48.1 | 43.3 |
+| 300 to 650 | Vertical stiffness, rolling (kN/m) | 94 | 94 | 93 |
+| 650 to 1100 | Vertical stiffness, rolling (kN/m) | 120 | 120 | 119 |
 
 The Fy peaks at the three pressures are within 0.2% of each other. At
 8.9 psi no load became unsteady to 14 deg. A real tire at 9 psi is about 25% softer than at 12 psi. The
@@ -6813,9 +6820,8 @@ real car held a slide. Gray approved it on 2026-12-12.
   to a slip ratio of 0.5. At slip angles of 4 to 8 deg, the total force
   at a slip ratio of 0.5 is 0.89 to 0.90 times the free-rolling side
   force. With 1.4 it is 1.02 to 1.04 times.
-- **The cost.** The `.tir` fit also loses drive force past its peak:
-  18% at 660 N from a slip ratio of 0.1 to 0.5, but the fit holds only
-  to 0.15. So the rear of the model now keeps more force in deep
+- **The cost.** The `.tir` fit also loses drive force past its peak, but
+  the fit holds only to a slip ratio of 0.15. So the rear of the model now keeps more force in deep
   wheelspin than the fit says. That is the compromise: the replay
   matches the car better with it.
 - **Why 1.4.** It about cancels the ground's 0.70 against 0.98. In the
@@ -6827,19 +6833,17 @@ real car held a slide. Gray approved it on 2026-12-12.
   wheel from the shared tire options, so it shows the front tire.
 - **The combined slip is not the cause.** On the rig at grip 0.5 the
   node tire loses side force with slip ratio about as the `.tir`
-  combined-slip terms say (RBY1 14.6, RBY2 10.4, RCY1 1.04, all RVY
-  zero). The `.tir` fit holds only to a slip ratio of 0.15:
+  combined-slip terms say. The `.tir` fit holds only to a slip ratio of 0.15:
 
   | Slip angle | Slip ratio 0.05 | Slip ratio 0.10 | Slip ratio 0.15 |
   | --- | --- | --- | --- |
-  | 2 deg | 0.85 (`.tir` 0.82) | 0.55 (0.57) | 0.38 (0.41) |
-  | 4 deg | 0.85 (0.87) | 0.61 (0.64) | 0.46 (0.47) |
-  | 8 deg | 0.95 (0.92) | 0.83 (0.76) | 0.70 (0.61) |
+  | 2 deg | 0.85 | 0.55 | 0.38 |
+  | 4 deg | 0.85 | 0.61 | 0.46 |
+  | 8 deg | 0.95 | 0.83 | 0.70 |
 
   Each cell is the side force over the free-rolling side force at the
   same slip angle. On the raw grip the node tire keeps more side force
-  than the `.tir` does: 0.96 against 0.65 at 4 deg and a slip ratio
-  of 0.10.
+  than the `.tir` does.
 
 Runs `d_*` on BeamNG.tech on 2026-12-12, with the steer stops 3.0 deg
 past the lock, ran the 15 cold windows of session 93 (inputs of the

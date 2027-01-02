@@ -1,0 +1,17 @@
+# /etc/lhre/bot.toml, with invented values. Only the bot can read it, so the server never sees the token of Slack.
+server = "http://192.0.2.10:8092"
+token = "invented"  # the one that server.toml has for `bot`
+
+[slack]
+token_file = "/run/credentials/lhre-machines-bot.service/slack-token"
+memory = "/var/lib/lhre-machines-bot/memory.json"
+site = "https://machines.example.org"
+channel = "#jobs-log"
+beam_channel = "#beam-machine"
+# Repeat claims from the computer and from the site in `beam_channel`.
+beam_posts = true
+beam_account = "U0EXAMPLE1"   # the Slack account of the computer itself, which everybody there writes from
+
+# Names in jobs that differ from the names in Slack: the person, and the Slack user id.
+[slack.people]
+"Ada Park" = "U0AB"

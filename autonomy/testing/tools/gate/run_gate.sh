@@ -136,7 +136,6 @@ one_run() {  # id [launch args...]
     local id=$1
     shift
     local dir="$OUT/runs/$id"
-    echo "=== $id $(date +%T)"
     local world=''
     if [[ "$id" == *rules_autocross* ]]; then
         local seed
@@ -261,13 +260,19 @@ printf '%s\n' "$AUDIT" > "$OUT/course_audits.json"
 PLAN=$(checked_plan) || exit 2
 printf '%s\n' "$PLAN" | cut -d' ' -f1 > "$OUT/expected.txt"
 first_run=1
+n=0 total=$(wc -l <<< "$PLAN")
 while read -r id args <&3; do
     reserve_run_domain || exit 2
     if [ "$first_run" = 1 ]; then
         cleanup
         first_run=0
     fi
+    # lhr shows these lines as the progress of a job. The score says if a run passed.
+    n=$((n + 1))
+    echo "=== [$n/$total] $id"
     one_run "$id" $args
+    [ -e "$OUT/runs/$id/args.txt" ]  # the run finished
+    echo "=== [$n/$total] $id exit $?"
     release_run_domain
 done 3<<< "$PLAN"
 python3 "$HERE/score_gate.py" "$OUT"

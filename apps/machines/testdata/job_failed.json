@@ -1,0 +1,301 @@
+{
+ "schema": 1,
+ "id": "hil-423",
+ "machine": "hil",
+ "rev": 7,
+ "boot_id": "b1",
+ "title": "Synthetic tire on our car: gate and faults",
+ "person": "Ada Park",
+ "agent": "tire",
+ "tool": "Claude Code",
+ "refs": [
+  "#577"
+ ],
+ "personal": false,
+ "login": {
+  "at": 1798438800,
+  "from": "ada-pc",
+  "person": "Ada Park",
+  "key": "ada (lhre)"
+ },
+ "command": "bash tire.sh",
+ "folder": "~/agents/tire",
+ "commit": "5e168e64",
+ "image": "lhr-autonomy-dev:carviz",
+ "needs": {
+  "threads": 48,
+  "memory": 40000000000,
+  "gpu": true,
+  "exclusive": false,
+  "spare": false
+ },
+ "after": [],
+ "state": "failed",
+ "reason": "step scoring exited 125",
+ "notes": [],
+ "filed_at": 1798439160,
+ "started_at": 1798439160,
+ "ended_at": 1798446780,
+ "exit_code": 0,
+ "actions": [],
+ "steps": [
+  {
+   "name": "build",
+   "started_at": 1798439160,
+   "ended_at": 1798439622,
+   "exit_code": 0
+  },
+  {
+   "name": "runs",
+   "started_at": 1798439622,
+   "ended_at": 1798446780,
+   "exit_code": 0
+  },
+  {
+   "name": "scoring",
+   "started_at": 1798446780,
+   "ended_at": 1798446780,
+   "exit_code": 125
+  }
+ ],
+ "units": {
+  "total": 36,
+  "done": 36,
+  "failed": 23,
+  "parallel": 8,
+  "items": [
+   {
+    "name": "syn gate gate-phone",
+    "started_at": 1798439621,
+    "ended_at": 1798440704,
+    "exit_code": 0
+   },
+   {
+    "name": "syn gate gate-accel",
+    "started_at": 1798439621,
+    "ended_at": 1798441203,
+    "exit_code": 0
+   },
+   {
+    "name": "syn faults faults-clean1",
+    "started_at": 1798439621,
+    "ended_at": 1798441549,
+    "exit_code": 0
+   },
+   {
+    "name": "syn gate gate-s4",
+    "started_at": 1798439621,
+    "ended_at": 1798441725,
+    "exit_code": 0
+   },
+   {
+    "name": "syn gate gate-s3",
+    "started_at": 1798439621,
+    "ended_at": 1798441730,
+    "exit_code": 0
+   },
+   {
+    "name": "syn gate gate-s1",
+    "started_at": 1798439621,
+    "ended_at": 1798441730,
+    "exit_code": 0
+   },
+   {
+    "name": "syn gate gate-s2",
+    "started_at": 1798439621,
+    "ended_at": 1798441739,
+    "exit_code": 0
+   },
+   {
+    "name": "syn gate gate-s5",
+    "started_at": 1798439621,
+    "ended_at": 1798441786,
+    "exit_code": 0
+   },
+   {
+    "name": "syn gate gate-skidpad",
+    "started_at": 1798440704,
+    "ended_at": 1798441955,
+    "exit_code": 0
+   },
+   {
+    "name": "syn faults faults-clean4",
+    "started_at": 1798441203,
+    "ended_at": 1798442521,
+    "exit_code": 0
+   },
+   {
+    "name": "syn faults faults-clean2",
+    "started_at": 1798441549,
+    "ended_at": 1798442586,
+    "exit_code": 0
+   },
+   {
+    "name": "syn faults faults-clean5",
+    "started_at": 1798441725,
+    "ended_at": 1798442856,
+    "exit_code": 0
+   },
+   {
+    "name": "syn faults faults-clean3",
+    "started_at": 1798441730,
+    "ended_at": 1798442917,
+    "exit_code": 0
+   },
+   {
+    "name": "syn faults faults-ekf_kill",
+    "started_at": 1798441730,
+    "ended_at": 1798443080,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-controller_kill",
+    "started_at": 1798441739,
+    "ended_at": 1798443141,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-controller_pause",
+    "started_at": 1798441786,
+    "ended_at": 1798443197,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-odom_nan",
+    "started_at": 1798441955,
+    "ended_at": 1798443362,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-odom_spike",
+    "started_at": 1798442521,
+    "ended_at": 1798443979,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-lidar_drop",
+    "started_at": 1798442586,
+    "ended_at": 1798444004,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-cmd_nan",
+    "started_at": 1798442856,
+    "ended_at": 1798444349,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-steer_freeze",
+    "started_at": 1798442917,
+    "ended_at": 1798444415,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-imu_drop",
+    "started_at": 1798443080,
+    "ended_at": 1798444581,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-wheel_drop",
+    "started_at": 1798443141,
+    "ended_at": 1798444649,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-mission_kill",
+    "started_at": 1798443197,
+    "ended_at": 1798444694,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-planner_kill",
+    "started_at": 1798443362,
+    "ended_at": 1798444879,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-lidar_blind",
+    "started_at": 1798443979,
+    "ended_at": 1798445450,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-lidar_old",
+    "started_at": 1798444004,
+    "ended_at": 1798445458,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-detector_kill_corner",
+    "started_at": 1798444349,
+    "ended_at": 1798445596,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-fusion_kill_corner",
+    "started_at": 1798444415,
+    "ended_at": 1798445652,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-planner_kill_corner",
+    "started_at": 1798444581,
+    "ended_at": 1798445718,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-detector_kill",
+    "started_at": 1798444649,
+    "ended_at": 1798445789,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-fusion_kill",
+    "started_at": 1798444694,
+    "ended_at": 1798445830,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-geofence",
+    "started_at": 1798444879,
+    "ended_at": 1798446165,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-phone_lost",
+    "started_at": 1798445450,
+    "ended_at": 1798446692,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-phone_stop",
+    "started_at": 1798445458,
+    "ended_at": 1798446697,
+    "exit_code": 1
+   },
+   {
+    "name": "syn faults faults-remote_stop",
+    "started_at": 1798445596,
+    "ended_at": 1798446786,
+    "exit_code": 1
+   }
+  ]
+ },
+ "end": {
+  "kind": "unknown",
+  "low": null,
+  "high": null,
+  "basis": null
+ },
+ "used": {
+  "cpu_seconds": 327600,
+  "memory_peak": 38000000000,
+  "disk_written": 21000000000
+ },
+ "other_load": null,
+ "result": null,
+ "out": "~/lhre-jobs/423",
+ "log_tail": "02:22:45 syn faults tire-syn-faults-geofence exit 1\n02:31:32 syn faults tire-syn-faults-phone_lost exit 1\n02:31:37 syn faults tire-syn-faults-phone_stop exit 1\n02:33:06 syn faults tire-syn-faults-remote_stop exit 1\n02:33:06 python3 ../testing/tools/gate/score_gate.py /w/res//gate-all gate score exit 125:\n02:33:06 python3 ../testing/tools/gate/score_gate.py /w/res//gate-all faults exit 1 7 rows\n02:33:06 ALLDONE\n",
+ "kind": "bash tire.sh"
+}

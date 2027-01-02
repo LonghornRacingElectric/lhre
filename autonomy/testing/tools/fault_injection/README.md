@@ -93,6 +93,10 @@ container:
 ../testing/tools/fault_injection/run_faults.sh
 ```
 
+It prints the same progress lines as the
+[gate runner](../gate/README.md#running). Here, `exit 1` means that a run had no
+world, or that its bag could not be analyzed.
+
 The fault runner uses the same ROS domain reservations and Gazebo isolation
 as the gate runner. See [concurrent runs](../gate/README.md#concurrent-runs)
 for overrides and namespace requirements.

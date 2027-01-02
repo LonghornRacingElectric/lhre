@@ -7,26 +7,30 @@ standard library here.
 import hashlib
 
 
-BOBLIB_SHA = '6152838d47bce58acd94093f0e190f0102f82d97'
+BOBLIB_SHA = '9568ab8b695d087307cc00e3fdf9fe345ef9d5fe'
 OPENMODELICA = 'OpenModelica 1.27.1'  # in BobSim's image, and the name that it writes in the FMU
+VEHICLES = {'assembled': 'VehicleFMI', 'lite': 'VehicleFMICompact'}
 
 
-def identity(plan):
+def identity(plan, vehicle='assembled'):
     """Name what a build of this plan puts in the FMU. FMUs with the same names are the same model.
 
     The record holds every number that the FMU takes from vehicle.yml, the tires and the dampers. The
     other files that BobSim generates are for VehicleSim and FourPostSim, and VehicleFMI does not use them.
     """
     (_, record), *_ = plan.contents
-    text = model_text(plan.result.record_name, plan.front_brake_bias)
+    text = model_text(plan.result.record_name, plan.front_brake_bias, vehicle)
     return {'boblib_sha': BOBLIB_SHA,
             'model_sha256': hashlib.sha256(text.encode()).hexdigest(),
             'record_sha256': hashlib.sha256(record.encode()).hexdigest()}
 
 
-def model_text(record, front_brake_bias):
+def model_text(record, front_brake_bias, vehicle='assembled'):
+    if vehicle not in VEHICLES:
+        raise ValueError(f'This checkout has no {vehicle} vehicle model, only {" and ".join(VEHICLES)}. '
+                         'Rebuild the FMU with make -C simulation fmu or fmu-legacy')
     return f'''model OrionFMI
-  extends BobLib.Experiments.Standards.VehicleFMI(
+  extends BobLib.Experiments.Standards.{VEHICLES[vehicle]}(
     redeclare record VehicleRecord = BobLib.Records.VehicleDefn.{record},
     pVehicle(brakes(frontBrakeBias = {front_brake_bias:.17g})),
     headless = true);

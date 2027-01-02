@@ -29,12 +29,50 @@ The standard Docker mount resolves the artifact at
 `BOBSIM_ROOT` to the absolute `simulation/bobsim` checkout and
 `BOBSIM_VEHICLE` to the absolute `vehicle/vehicle.yml`. An empty `fmu_path`
 resolves from `BOBSIM_ROOT` to the adjacent `out/fmu/OrionFMI.fmu`.
+The plant refuses a legacy FMU at that default path.
+
+The default is the [Lite FMU](../../../../simulation/docs/fmu.md#lite-fmu). To
+skip the build, get the
+[ready-made one](../../../../simulation/docs/fmu.md#ready-made-lite-fmu) with
+`make -C simulation fmu-download`.
+
+The [legacy FMU](../../../../simulation/docs/fmu.md#legacy-fmu) is the same car
+with every suspension joint solved, and it is slower. Build it with
+`make -C simulation fmu-legacy` and select it with `fmu_path`. To run the gate
+on it, put the argument in `EXTRA`:
+
+```bash
+EXTRA="fmu_path:=/opt/lhr/simulation/out/fmu-legacy/OrionFMI.fmu" ../testing/tools/gate/run_gate.sh
+```
+
+`run_faults.sh` marks every run with `EXTRA` as diagnostic, so it cannot pass
+acceptance. For an accepted fault matrix, add the argument as a line of
+[`stack.args`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/tools/gate/stack.args)
+instead.
+
+With BobLib `b4a4621`, the Lite FMU passed the same gate as the legacy FMU on
+`hil`: 22 of 22 default runs and 71 of 71 fault runs with each FMU
+([results](https://github.com/LonghornRacingElectric/lhre/pull/589#issuecomment-8161301719)).
+A 20 ms step took a mean of 20 ms with the Lite FMU and 59 ms with the legacy FMU.
+The gate drives at 5 m/s, so it does not compare them near the grip limit.
+These results are from the tire that the car had before #799. Run the gate again on the
+synthetic tire, which has less than half of that grip. On it, the spring brake reaches
+4.61 m/s² with each FMU, below its 6 m/s² floor. So the native brake test fails with both,
+and the stop distances of the fault runs can fail too.
+With BobLib `c0ec9bd`, both FMUs gave the same outputs as the FMUs of that gate, in the
+five maneuvers of `make fmu-compare`
+([check](https://github.com/LonghornRacingElectric/lhre/pull/589#issuecomment-8142425333)).
+BobLib `9568ab8` adds the faster event check (BobLib #138). On a cloud machine, a mean
+step of each FMU then takes about a third less time. In the five maneuvers, each FMU
+stays within 0.8 mm of the same FMU at `c0ec9bd`.
 
 | Node parameter | Default | Meaning |
 | --- | --- | --- |
 | `external_clock` | false | Subscribe to Gazebo time instead of using the MVS timer |
 | `fmu_path` | empty | Artifact path; adjacent `provenance.json` is required |
 | `pedal_gain` | 0.1 | Pedal demand per m/s of speed error |
+| `input_ramp` | `false` | Ramp each command over its step; see [Input ramp](#input-ramp) |
+| `private_tire` | `false` | Drive on the tire in `vehicle/private/`; see [Private tire](#private-tire) |
 | `command_timeout_sec` | 0.5 | Brake toward zero speed after commands expire |
 | `ebs_heartbeat_timeout_s` | 0.25 | Heartbeat silence, once armed, that fires the spring brake; see [Brakes](#brakes) |
 | `shutdown_open_at_start` | `false` | Start with an open shutdown circuit and the brake on; see [the shutdown circuit](#the-shutdown-circuit). Gazebo sets it with `safety:=true` |
@@ -46,10 +84,36 @@ resolves from `BOBSIM_ROOT` to the adjacent `out/fmu/OrionFMI.fmu`.
 | `wheel_scale_error` | `1.0` | Multiply the four modeled wheel speeds by this value |
 | `wheel_speed_noise_std` | `0.05` | White noise on each wheel speed in rad/s, `inertial_sim`'s default |
 
-The MVS launcher exposes `fmu_path` and `fmu_pedal_gain` with typed startup
-checks in both perception and estimator modes. It records `fmu_pedal_gain`
-in metrics. Shared initial pose, clock, odometry and EKF remappings match the
+The MVS launcher exposes `fmu_path`, `fmu_pedal_gain`, `fmu_input_ramp` and
+`fmu_private_tire` with typed startup checks in both perception and estimator
+modes. It records all but `fmu_path` in metrics. Shared initial pose, clock, odometry and EKF remappings match the
 other plants. Changing parameters is a startup operation, not live tuning.
+
+### Private tire
+
+The FMU has the synthetic tire of BobSim, which has less than half of the grip of
+a race tire. To drive the car on the team's tire, put its file in
+[`vehicle/private/`](../../../../vehicle/private/README.md) and add
+`fmu_private_tire:=true` to the Gazebo or MVS launch:
+
+```bash
+scripts/run_headless.sh plant:=fmu fmu_private_tire:=true
+```
+
+It needs no other FMU. Each tire number is a parameter of the FMU, and `FmuPlant`
+sets all of them before the FMU initializes. This works for the Lite FMU, the
+ready-made Lite FMU and the legacy FMU. Each one then gives the same outputs, bit for
+bit, as an FMU that was built with that tire.
+
+The run uses the grip in the file as it is. It does not scale the tire to the
+friction of a road, as the front Ackermann study and BeamNG do. A tire fit holds
+the grip of its test rig, which can be higher than the grip of our pavement. So do
+not use these runs for limit speeds or braking distances.
+
+The switch is off by default, so that the gate and a shared result never use a
+private tire. The metrics CSV records it in the `fmu_private_tire` column, and the
+provenance in its `private_tire` entry. Do not share the bags, metrics or logs of a
+private run.
 
 ## Gazebo clock mode
 
@@ -562,7 +626,7 @@ fails a run with an episode
 
 ## Verify wheel slip and sensor routing
 
-Build the Orion FMU and source the ROS workspace. From `autonomy/ros2`, run:
+Build the FMU and source the ROS workspace. From `autonomy/ros2`, run:
 
 ```bash
 slip_dir="$(mktemp -d)"
@@ -585,34 +649,148 @@ Check for `IMU_STALE` and `WHEEL_STALE`, respectively.
 
 ## Solve speed
 
-On hil, the FMU solve takes about 177 ms of each 20 ms step, about 0.1x
+The numbers in this section are from the [legacy FMU](../../../../simulation/docs/fmu.md#legacy-fmu).
+On hil, its solve took about 177 ms of each 20 ms step, about 0.1x
 real time
 ([hil speed test](../../../testing/2026-12-02-fmu-speed-hil/README.md)).
 The [FMU real-time test](../../../testing/2026-12-03-fmu-realtime/README.md)
 measured where that time goes and what makes it faster:
 
-- `FmuPlant` sends each step's commands as a zero-order hold, as the VCU
-  sends them. The jumps cost about 60% of the model evaluations, and the
-  steering carries most of that cost. A ramp over the whole step removes
-  it, but it delays the commands by 10 ms on average and moves the pose by
-  more than 200 mm on a 30 s slalom. So the plant keeps the zero-order
-  hold.
+- Command jumps cost about 60% of the model evaluations, and the steering
+  carries most of that cost. `FmuPlant` holds the commands by default. With
+  `input_ramp:=true` it ramps them over each step, which removes the jumps
+  and makes a step 1.8 to 2.3 times as cheap. See [Input ramp](#input-ramp)
+  for what it costs in fidelity.
 - A causal steering ramp at the rate limit gives no speed, but it is more
   faithful where the rate limit binds. On a 0.3 rad steering step, the
   zero-order hold ends 119 mm from a 1 ms reference, and the ramp 0.064 mm.
-  The ramp needs a runtime edit that BobLib's exporter does not have, and
-  the rate limit is ASSUMED. That decision is open.
+  The rate limit is ASSUMED. That decision is open.
 - The speed comes from BobLib's FMU exporter, which edits OpenModelica's
   runtime sources inside the FMU. `FMU_BOBLIB_SHA` in `simulation/Makefile`
-  is BobLib `7870671`, which has the edits (BobLib #89). Run `make fmu` again
+  is BobLib `9568ab8`, which has the edits (BobLib #89). Run `make fmu` again
   to get them. See the study for the measured speedups and their accuracy
-  cost. The study measured them on BobLib `2935955`. BobLib `7870671` also
+  cost. The study measured them on BobLib `2935955`. BobLib `9568ab8` also
   has #71 and later driving-solver changes, so measure again on this model
-  before you rely on the ratios.
+  before you rely on the ratios. BobLib `9568ab8` also applies input
+  derivatives inside each CVODE call (BobLib #125), which the
+  [input ramp](#input-ramp) needs. It starts the solver again at each jump of a
+  held command (BobLib #129), which changes a held run by solver error. The
+  FMU's physics also changed
+  ([what this BobLib changes](../../../../simulation/docs/bobsim.md)), so a run
+  does not match one on an older FMU.
 - The solver tolerance stays at 1e-6 (`FmiSession`). Tolerance 1e-5 is
   faster, but it costs wheel speed and acceleration accuracy, and the team
   closed [#364](https://github.com/LonghornRacingElectric/lhre/pull/364),
   which proposed it.
+
+### Input ramp
+
+The ramp is off by default. On 2026-12-22 the default gate and its fault
+runs passed with both held and ramped commands (see
+[Gate run](#gate-run-2026-12-22)), but in the gate the ramp is only about
+1.2 times faster. Turn the default on in a separate change.
+
+With `input_ramp:=true`, each step starts at the last step's handwheel and
+pedal commands and moves in a straight line to the new ones. `FmiSession`
+sets the start values and passes the change as FMI input derivatives.
+BobLib's exporter applies those derivatives inside each CVODE call
+([BobLib #125](https://github.com/BobDyn/BobLib/pull/125)). CVODE then never
+sees a jump at the step boundary.
+
+The [FMU real-time test](../../../testing/2026-12-03-fmu-realtime/README.md)
+of 2026-12-03 concluded "No ramp for speed", because a ramp over the whole
+step acts like 10 ms of extra command delay. That result still stands. The
+measurements below give the same delay. What changed is that BobLib now
+applies the derivatives with no lab switch, so the ramp is an option for
+runs that need the speed more than they need the timing of each command.
+
+Measured on 2026-12-22 on a cloud x86 machine, one CPU, with
+`realtime_bench.py` from that test, at BobLib `218d021` and tolerance 1e-6.
+Its `held` and `ramp` feeds run `FmuPlant` and `FmiSession.step` as they
+ship, with the pedal holds below. Its `slalom` and `brake` profiles give the
+two rows. CPU time is per 20 ms step, two runs each for the slalom:
+
+| Profile | Held commands | Ramp | Speedup | Pose vs held, worst |
+| --- | --- | --- | --- | --- |
+| 30 s slalom | 35.4, 35.1 ms | 15.5, 14.9 ms | 2.3x | 210 mm |
+| 30 s stops, relaunches and a 0.3 rad steering step | 30.9 ms | 17.2 ms | 1.8x | 206 mm |
+
+- A command takes full effect at the end of its step, so the ramp acts
+  like a command delay of 10 ms on average. The pose difference comes from
+  that delay. It is not solver error.
+- On the slalom, the steering ramp causes most of it. The 2026-12-03 data
+  gives 261 mm for the steering ramp alone and 51 mm for the pedal ramp
+  alone. On the stops profile, the steering ramp alone gives 170 mm. The
+  pedal ramp alone, without the holds, gives 427 mm. The drive and brake
+  hold below brings the shipped ramp down to 206 mm.
+- The wheel speeds differ most on a pull-away from rest. There, the rear
+  wheel speed of the held run swings from -14 to 43 rad/s in 0.3 s, and
+  the ramp's swings less. Compare wheel speeds there only as a trend.
+- With the ramp, the solve takes about 16 ms of each 20 ms step on this
+  machine, about 1.3 times faster than real time. Held, it takes about
+  33 ms. In closed-loop driving the gain is much smaller (see
+  [Gate run](#gate-run-2026-12-22)).
+- The EBS does not ramp. While it is engaged, and on the step that re-arms
+  it, the pedals jump to their new values and only the handwheel ramps. The
+  open loop removes torque enable at once ([Brakes](#brakes)), and a ramp
+  there would add drive and stop distance.
+- The pedals also jump on a switch between drive and brake. A ramp there
+  would press the accelerator and the brake together for one step, which
+  held commands never do.
+- `fmu_input_ramp:=true` on the Gazebo and MVS launches (or `input_ramp:=true`
+  on the node) turns the ramp on. The metrics CSV records it in the
+  `fmu_input_ramp` column, and the provenance in its `input_ramp` entry.
+  Compare a ramped run only with another ramped run.
+- The session refuses `input_ramp` on an FMU whose CVODE runtime does not
+  apply input derivatives. On such an FMU each command would arrive a whole
+  step late. Rebuild with `make -C simulation fmu`.
+
+#### Gate run (2026-12-22)
+
+Gray ran the gate on hil and jet-sone at lhre `fbd9bc0`, BobLib `218d021`,
+with the same seeds in both modes
+([#578](https://github.com/LonghornRacingElectric/lhre/pull/578)). That
+commit ramped by default. Later commits changed the default, the metrics,
+the bench, the tests and the docs, but not the ramp. The car model and the
+tire changed after that (BobLib `9568ab8`, synthetic tire), so these results
+and the bench numbers above are not for the current FMU. Every run passed on
+its first attempt:
+
+| Stage, hil | Held | Ramp |
+| --- | --- | --- |
+| Default gate | 21/21 | 21/21 |
+| Faults at 3, 5 and 8 m/s | 48/48 | 48/48 |
+
+| Worst value, hil | Held | Ramp | Limit |
+| --- | --- | --- | --- |
+| Cross-track error | 0.354 m | 0.346 m | 1.0 m |
+| EKF error | 0.110 m | 0.109 m | 0.5 m |
+| Stop distance, `mission_kill` at 8 m/s | 9.97 m | 10.13 m | 11.96 m held, 11.97 m ramp |
+| Autocross lap | 36.18 s | 36.16 s | 52.3 s |
+
+- The mean stop distance differs by 0.03 m, which is inside the scatter
+  between runs.
+- The EKF error was higher with the ramp in all 15 autocross runs, by 1 mm
+  to 13 mm. The cause was not found.
+
+Speed, one autocross run of seed 1 alone on each machine, jet-sone at
+stock clocks:
+
+| Machine | Held, plant step | Ramp, plant step | Held, real-time factor | Ramp, real-time factor |
+| --- | --- | --- | --- | --- |
+| hil | 65 ms | 53 ms | 0.205 | 0.233 |
+| jet-sone | 59 ms | 48 ms | 0.21 | 0.24 |
+
+- In the gate the ramp is about 1.23 times faster, not 2 times. On both
+  machines the slalom bench still gives 2.3x, at about 31 ms of CPU for
+  each 20 ms step with the ramp.
+- The cause was not measured. In closed-loop driving, sensor noise and the
+  EKF change the slope of the commands at each step, so the solver still
+  sees a kink at each step boundary. That is a probable cause.
+- Neither machine runs in real time in either mode.
+- Not covered: the Sim v2 courses (rules, extreme, FSG and FSI), a dead
+  `safety_node`, and the full gate on jet-sone. The default gate drives at
+  5 m/s. Tighter courses leave less margin for a 10 ms command delay.
 
 ## Tests and limitations
 

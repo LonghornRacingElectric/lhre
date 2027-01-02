@@ -50,11 +50,7 @@
         },
         "overrides": [
           { "matcher": { "id": "byName", "options": "apps1_v" },  "properties": [{ "id": "custom.axisPlacement", "value": "left" }] },
-          { "matcher": { "id": "byName", "options": "apps2_v" },  "properties": [{ "id": "custom.axisPlacement", "value": "left" }] },
-          { "matcher": { "id": "byName", "options": "time" }, "properties": [{ "id": "custom.hideFrom", "value": { "legend": true, "tooltip": true, "viz": true } }] },
-          { "matcher": { "id": "byName", "options": "packet_id" }, "properties": [{ "id": "custom.hideFrom", "value": { "legend": true, "tooltip": true, "viz": true } }] },
-          { "matcher": { "id": "byName", "options": "car_type" }, "properties": [{ "id": "custom.hideFrom", "value": { "legend": true, "tooltip": true, "viz": true } }] },
-          { "matcher": { "id": "byRegexp", "options": "/^(?!apps[12]_v$).*$/" }, "properties": [{ "id": "custom.hideFrom", "value": { "legend": true, "tooltip": true, "viz": true } }] }
+          { "matcher": { "id": "byName", "options": "apps2_v" },  "properties": [{ "id": "custom.axisPlacement", "value": "left" }] }
         ]
       },
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
@@ -64,7 +60,7 @@
         "tooltip": { "mode": "single", "sort": "none" }
       },
       "pluginVersion": "11.3.0",
-      "targets": [{ "autoOffsetReset": "latest", "avroSchemaSource": "schemaRegistry", "datasource": { "type": "hamedkarbasi93-kafka-datasource", "uid": "real-time-data" }, "lastN": 100, "messageFormat": "json", "partition": "all", "refId": "A", "timestampMode": "message", "topicName": "grafana_data_orion" }],
+      "targets": [{ "autoOffsetReset": "latest", "avroSchemaSource": "schemaRegistry", "datasource": { "type": "hamedkarbasi93-kafka-datasource", "uid": "real-time-data" }, "lastN": 100, "messageFormat": "json", "partition": "all", "refId": "A", "timestampMode": "message", "selectedFields": ["apps1_v", "apps2_v"], "topicName": "grafana_data_orion" }],
       "title": "APPS - Pedals Voltage",
       "type": "timeseries"
     },
@@ -86,18 +82,14 @@
         "overrides": [
           { "matcher": { "id": "byName", "options": "bpps1_v" }, "properties": [{ "id": "custom.axisPlacement", "value": "left" }] },
           { "matcher": { "id": "byName", "options": "bpps2_v" },"properties": [{ "id": "custom.axisPlacement", "value": "left" }] },
-          { "matcher": { "id": "byName", "options": "brake_pressure_f" },"properties": [{ "id": "custom.axisPlacement", "value": "right" }] },
-          { "matcher": { "id": "byName", "options": "time" }, "properties": [{ "id": "custom.hideFrom", "value": { "legend": true, "tooltip": true, "viz": true } }] },
-          { "matcher": { "id": "byName", "options": "packet_id" }, "properties": [{ "id": "custom.hideFrom", "value": { "legend": true, "tooltip": true, "viz": true } }] },
-          { "matcher": { "id": "byName", "options": "car_type" }, "properties": [{ "id": "custom.hideFrom", "value": { "legend": true, "tooltip": true, "viz": true } }] },
-          { "matcher": { "id": "byRegexp", "options": "/^(?!(bpps[12]_v|brake_pressure_f)$).*$/" }, "properties": [{ "id": "custom.hideFrom", "value": { "legend": true, "tooltip": true, "viz": true } }] }
+          { "matcher": { "id": "byName", "options": "brake_pressure_f" },"properties": [{ "id": "custom.axisPlacement", "value": "right" }] }
         ]
       },
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
       "id": 2,
       "options": { "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "single", "sort": "none" } },
       "pluginVersion": "11.3.0",
-      "targets": [{ "autoOffsetReset": "latest", "avroSchemaSource": "schemaRegistry", "datasource": { "type": "hamedkarbasi93-kafka-datasource", "uid": "real-time-data" }, "lastN": 100, "messageFormat": "json", "partition": "all", "refId": "A", "timestampMode": "message", "topicName": "grafana_data_orion" }],
+      "targets": [{ "autoOffsetReset": "latest", "avroSchemaSource": "schemaRegistry", "datasource": { "type": "hamedkarbasi93-kafka-datasource", "uid": "real-time-data" }, "lastN": 100, "messageFormat": "json", "partition": "all", "refId": "A", "timestampMode": "message", "selectedFields": ["bpps1_v", "bpps2_v", "brake_pressure_f"], "topicName": "grafana_data_orion" }],
       "title": "Brake Pressure Sensors",
       "type": "timeseries"
     },
@@ -119,18 +111,14 @@
         "overrides": [
           { "matcher": { "id": "byName", "options": "steer_col_angle" }, "properties": [{ "id": "custom.axisPlacement", "value": "left" }, { "id": "displayName", "value": "Steer Column Angle" }] },
           { "matcher": { "id": "byName", "options": "torque_request" }, "properties": [{ "id": "custom.axisPlacement", "value": "right" }] },
-          { "matcher": { "id": "byName", "options": "torque_command" }, "properties": [{ "id": "custom.axisPlacement", "value": "right" }] },
-          { "matcher": { "id": "byName", "options": "time" }, "properties": [{ "id": "custom.hideFrom", "value": { "legend": true, "tooltip": true, "viz": true } }] },
-          { "matcher": { "id": "byName", "options": "packet_id" }, "properties": [{ "id": "custom.hideFrom", "value": { "legend": true, "tooltip": true, "viz": true } }] },
-          { "matcher": { "id": "byName", "options": "car_type" }, "properties": [{ "id": "custom.hideFrom", "value": { "legend": true, "tooltip": true, "viz": true } }] },
-          { "matcher": { "id": "byRegexp", "options": "/^(?!(steer_col_angle|torque_request|torque_command)$).*$/" }, "properties": [{ "id": "custom.hideFrom", "value": { "legend": true, "tooltip": true, "viz": true } }] }
+          { "matcher": { "id": "byName", "options": "torque_command" }, "properties": [{ "id": "custom.axisPlacement", "value": "right" }] }
         ]
       },
       "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
       "id": 3,
       "options": { "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "single", "sort": "none" } },
       "pluginVersion": "11.3.0",
-      "targets": [{ "autoOffsetReset": "latest", "avroSchemaSource": "schemaRegistry", "datasource": { "type": "hamedkarbasi93-kafka-datasource", "uid": "real-time-data" }, "lastN": 100, "messageFormat": "json", "partition": "all", "refId": "A", "timestampMode": "message", "topicName": "grafana_data_orion" }],
+      "targets": [{ "autoOffsetReset": "latest", "avroSchemaSource": "schemaRegistry", "datasource": { "type": "hamedkarbasi93-kafka-datasource", "uid": "real-time-data" }, "lastN": 100, "messageFormat": "json", "partition": "all", "refId": "A", "timestampMode": "message", "selectedFields": ["steer_col_angle", "torque_command", "torque_request"], "topicName": "grafana_data_orion" }],
       "title": "Steering & Torque",
       "type": "timeseries"
     }

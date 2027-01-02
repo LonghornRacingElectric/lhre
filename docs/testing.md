@@ -47,6 +47,53 @@ no network. Concretely:
   (`MODULE.bazel.lock`, `requirements_lock.txt`, `uv.lock`), never from a
   fetch at test time.
 
+## Flaky tests
+
+A flaky test fails and then passes with no change to the code. CI runs a
+failed test one more time. If it passes, the job passes, and the summary page
+of the run lists the test under **Flaky tests**. If it fails again, the job
+fails.
+
+You get this with no change to your test, because each runner's shared config
+has it:
+
+| Runner | Where the second try is set |
+| ------ | --------------------------- |
+| Bazel | `test:ci` in `.bazelrc` |
+| `colcon test` (gtest and pytest) | `--retest-until-pass` in `ci.yml` |
+| Vitest, Playwright | `retry` or `retries` in the config file of the app |
+| Simulation pytest | `--reruns` in `simulation/Makefile`, with `COVERAGE=1` as in CI |
+| `unittest`, `node --test`, Go, jest | [`run_tests.py --retry`](../tools/ci/README.md#run_testspy-report-the-flaky-tests) in `ci.yml` |
+
+These tests get one try, because a result that changes there is a bug in the
+code and not in the test:
+
+- **Firmware**: everything in `boards/`, `drivers/` and `lib/codegen/cpp/`.
+  These tests use fakes for time and hardware, so they give the same result
+  each time.
+- **Sanitizers**: UBSan, ASan and TSan, in Bazel and in autonomy. A data race
+  that shows once is real. So each autonomy gtest also runs once with no
+  second try.
+- **The iPhone e-stop app's logic tests.**
+
+Your machine does not run a failed test again, so you see a flake when you
+write it. To look for one, run `bazel test --runs_per_test=50 <target>`.
+
+A second try keeps a flake from stopping other people. It does not fix the
+test. A flake is a sign that the test needs work, so make the test better:
+
+- Find what changes between two runs. It is usually the wall clock, the order
+  of threads or processes, a shared port or topic, or a random number. Control
+  it in the test, or wait for the event and not for a time.
+- If the product gives the wrong result, and not the test, fix the product. Do
+  not loosen the test.
+- Do not add a special rule for the test. That is a retry or `flaky = True` on
+  it, a skip, a longer sleep, or a CI rule for its name. Do not add to the list
+  of tests with one try.
+
+If your PR's summary page lists a flaky test that you cannot fix now, open an
+issue.
+
 ## Gates
 
 `All checks passed` is the one required check; every gate below feeds it
@@ -71,13 +118,15 @@ except coverage, which is reported, not enforced.
 | Skill stubs | Agent skill stubs in `.claude/skills` and `.agents/skills` that differ from the skills they point to | `python3 tools/skills/sync.py --check` |
 | Lint: workflows (actionlint) | Broken expressions and job references in CI, shellcheck on `run:` blocks | `uv run --group lint actionlint` |
 | Simulation fast checks | lhre's simulation tools and vehicle bundle (BobSim itself is tested in BobDyn), and a study with no rule, no source for an assumption, or a record that does not match its run ([the study gate](../simulation/docs/tests.md#the-study-gate)) | `make -C simulation test`. A PR also runs `make -C simulation check-vehicle BASE=origin/<base>`. The merge queue runs it with `BASE=<merge group parent SHA>`. |
+| Lite FMU | A Lite FMU of our car that differs from the legacy FMU, or that comes close to the end of its suspension travel | `make -C simulation fmu fmu-legacy fmu-compare` ([how](../simulation/docs/fmu.md#comparison)) |
 | Simulation coverage (report only) | How much of `simulation/tools/` the unit tests run, on the run's summary page | `make -C simulation unit COVERAGE=1` ([how](../simulation/docs/tests.md#coverage)) |
 | BEVO dash frontend | The kiosk UI's Vitest tests (driver messages from the trackside site, first render, the built page), a type-check and the build | `cd apps/BEVO/dashd/frontend && npm ci --ignore-scripts && npm test && npm run build` |
 | Telemetry viewer | A type-check of the app, the drive-day viewer's vitest suite (session conversion, timeline, laps, sectors) and the video helper | see the [viewer README](../apps/telemetry/analysis/database/viewer_tool/README.md#tests) |
 | Grafana Kafka plugin | Type and lint errors, failing jest and Go tests, and a frontend or backend that does not build | in `apps/telemetry/stack/ingest/grafana-kafka-datasource`: `npm ci --ignore-scripts`, `npm run test:ci`, `npm run build`, `go test ./pkg/...` |
 | logsync | A server that does not start or answer correctly over HTTP, and a transfer that loses bytes when the link drops. The SSH connection to the car is not tested. | see the [logsync README](../apps/telemetry/stack/logsync/README.md#test) |
 | Autonomous website | A page that does not build | see the [website README](../autonomy/website/README.md#build-it) |
-| HIL dashboard | API, SSH transport, browser state and resource bounds; Python worker/workload tests run in Linux Bazel | `node --test apps/job_runner/*.test.mjs`; `bazel test //apps/job_runner:runner_test` |
+| Team machines | The load and its owner, the queue and its rules with a real systemd where one is there, the server with its sign-in, the bot, the `lhre` command, and the pages of the site | `cd apps/machines && python3 -m unittest discover -p "*_test.py"`; `node --test lhre_machines/web/*.test.mjs` |
+| Team machines (Windows) | The program for the Beam machine: who has the computer, its records and its config. Real windows and input are not tested | `apps/machines/beam/build.ps1 -Test`, then `out\beam-test.exe` |
 | Docs | Broken links and nav entries to missing files. The [nav hook](../tools/docs/README.md) and its tests catch a shared ADR number, a broken ADR or campaign format, and a missing placeholder. A page in no nav entry is only logged. | `uv run --group docs mkdocs build --strict`; `uv run --group docs python -m unittest tools.docs.nav_hook_test` |
 
 ## No baselines

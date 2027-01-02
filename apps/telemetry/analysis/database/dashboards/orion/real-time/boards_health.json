@@ -537,7 +537,16 @@
   "tags": ["orion", "real-time", "use-case", "boards-health"],
   "templating": { "list": [] },
   "time": { "from": "now-15m", "to": "now" },
-  "timepicker": {},
+  "timepicker": {
+    "refresh_intervals": [
+      "500ms",
+      "1s",
+      "5s",
+      "10s",
+      "30s",
+      "1m"
+    ]
+  },
   "timezone": "browser",
   "title": "Boards Health - Orion (Real-Time)",
   "uid": "orion_boards_health_rt_v1",

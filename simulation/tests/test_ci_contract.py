@@ -12,6 +12,8 @@ WORKFLOWS = SIM.parent / ".github" / "workflows"
 CI = WORKFLOWS / "ci.yml"
 WORKFLOW = WORKFLOWS / "simulation.yml"
 FAST_JOB = "sim-fast"
+# run_tests.py reports a test that passed only on its second try.
+UNIT_COMMAND = "python3 ../tools/ci/run_tests.py make unit"
 SMOKE_STEP = "Check that BobSim loads the vehicle"
 FAST_MAKE_TARGETS = {"build", "smoke", "unit", "check-vehicle"}
 CAR_JOBS = ("four-post", "full-regeneration")
@@ -24,6 +26,8 @@ STANDARD_EVALS = {
     "standard-eval-all",
 }
 CAR_INPUTS = ["vehicle/vehicle.yml", "simulation/bobsim", "simulation/tools/car.py", ".github/workflows/ci.yml"]
+FMU_INPUTS = ["vehicle/vehicle.yml", "simulation/bobsim", "simulation/tools/build_fmu.py", "simulation/tools/compare_fmu.py",
+              "simulation/tools/fmu_model.py", "simulation/tools/invalidation.py", ".github/workflows/ci.yml"]
 NOT_CAR_INPUTS = ["simulation/docs/bobsim.md", "simulation/studies/front-ackermann/README.md", "simulation/bobsim.md"]
 
 
@@ -159,6 +163,11 @@ def test_make_unit_without_coverage_runs_plain_pytest():
     script = _unit_run("")
     assert "pytest" in script
     assert "coverage" not in script
+    assert "--reruns" not in script, "A local run must show a flake, not run it again."
+
+
+def test_make_unit_with_coverage_runs_a_failed_test_once_more():
+    assert "--reruns 1 -raR;" in _unit_run(1), "run_tests.py finds a flake only in the list that -rR prints."
 
 
 def test_make_unit_with_coverage_writes_a_whole_report_and_keeps_the_tests_status(tmp_path):
@@ -182,7 +191,7 @@ def test_make_unit_without_the_wheel_drops_the_old_report(tmp_path):
 
 
 def test_fast_job_runs_make_unit_with_coverage_and_publishes_the_report(fast_job):
-    steps = [step for step in fast_job["steps"] if step.get("run", "").strip() == "make unit"]
+    steps = [step for step in fast_job["steps"] if step.get("run", "").strip() == UNIT_COMMAND]
     assert len(steps) == 1
     assert str(steps[0].get("env", {}).get("COVERAGE")) == "1", "CI runs make unit without coverage."
     unit = fast_job["steps"].index(steps[0])
@@ -206,7 +215,7 @@ def test_make_test_runs_smoke_then_unit():
 def test_fast_job_runs_smoke_and_unit_as_separate_steps(fast_job):
     runs = {step.get("name"): step.get("run", "").strip() for step in fast_job["steps"]}
     assert runs.get(SMOKE_STEP) == "make smoke"
-    unit_steps = [name for name, run in runs.items() if run == "make unit"]
+    unit_steps = [name for name, run in runs.items() if run == UNIT_COMMAND]
     assert len(unit_steps) == 1 and unit_steps[0] != SMOKE_STEP
 
 
@@ -323,6 +332,25 @@ def test_four_post_job_runs_only_when_the_car_inputs_change(jobs):
         assert classify([path], "pull_request")["car"], f"The four-post job does not run when {path} changes."
     for path in NOT_CAR_INPUTS:
         assert not classify([path], "pull_request")["car"], f"The four-post job runs when only {path} changes."
+
+
+def test_lite_fmu_job_builds_both_fmus_then_compares_them(jobs):
+    job = jobs["lite-fmu"]
+    assert [target for target, _ in _make_calls(job)] == ["fmu-source", "fmu", "fmu-legacy", "fmu-compare"]
+    assert "--vehicle" not in _dry_run("fmu")
+    assert "--vehicle assembled" in _dry_run("fmu-legacy")
+    assert "tools/compare_fmu.py" in _dry_run("fmu-compare")
+    assert job["needs"] == "changes"
+    assert "needs.changes.outputs.fmu != 'false'" in job["if"]
+    classify = _changes_classifier().classify
+    for path in FMU_INPUTS:
+        assert classify([path], "pull_request")["fmu"], f"The lite-fmu job does not run when {path} changes."
+
+
+def test_lite_fmu_job_uploads_only_the_comparison(jobs):
+    # An FMU holds the restricted tire coefficients.
+    uploads = [step for step in jobs["lite-fmu"]["steps"] if "upload-artifact" in step.get("uses", "")]
+    assert [step["with"]["path"] for step in uploads] == ["simulation/out/fmu-compare.json"]
 
 
 @pytest.mark.parametrize("name", CAR_JOBS)
