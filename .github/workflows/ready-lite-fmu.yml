@@ -105,12 +105,12 @@ jobs:
           fi
           echo "there=$there" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
         if: steps.fmu.outputs.there != 'true'
 
       - name: Build the image
         if: steps.fmu.outputs.there != 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: simulation/bobsim
           file: simulation/bobsim/Dockerfile
