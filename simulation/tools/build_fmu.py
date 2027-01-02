@@ -8,7 +8,7 @@ import tempfile
 
 from bobsim.build.modelica_generator import plan_modelica_stack
 from bobsim.vehicle.vehicle_io import load_yaml
-from tools.fmu_model import BOBLIB_SHA, identity, model_text
+from tools.fmu_model import BOBLIB_SHA, identity, model_text, VEHICLES
 from tools.invalidation import Layout, git, sha256_file, tire_files
 
 
@@ -25,6 +25,9 @@ def require_matching_models(source, bobsim_root):
         raise ValueError('BobSim has local changes; restore it before building the FMU')
 
 
+FOLDERS = {'assembled': 'fmu', 'lite': 'fmu-lite'}
+
+
 def stage_records(plan, stage, original):
     for path, content in plan.contents:
         target = stage/path.relative_to(original)
@@ -37,7 +40,7 @@ def stage_records(plan, stage, original):
             target.write_text('\n'.join([*entries, name])+'\n')
 
 
-def build(source, output, vehicle_path, bobsim_root):
+def build(source, output, vehicle_path, bobsim_root, fmu_vehicle='assembled'):
     if git_sha(source) != BOBLIB_SHA:
         raise ValueError('FMU source does not match the reviewed BobLib export pin')
     if git(source, 'status', '--porcelain'):
@@ -55,7 +58,7 @@ def build(source, output, vehicle_path, bobsim_root):
     exporter = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = exporter
     spec.loader.exec_module(exporter)
-    text = model_text(plan.result.record_name, plan.front_brake_bias)
+    text = model_text(plan.result.record_name, plan.front_brake_bias, fmu_vehicle)
     with tempfile.TemporaryDirectory(prefix='orion-', dir=output) as raw:
         stage = Path(raw)/'BobLib'
         shutil.copytree(source/'BobLib', stage)
@@ -63,7 +66,8 @@ def build(source, output, vehicle_path, bobsim_root):
         artifact = exporter.export_fmu(stage, output, timeout_s=3600, name='OrionFMI', model=text)
     manifest = {
         'schema': 'lhre.fmu.v1', 'fmu_sha256': sha256_file(artifact),
-        **identity(plan), 'bobsim_sha': git_sha(bobsim_root),
+        'vehicle_model': fmu_vehicle,
+        **identity(plan, fmu_vehicle), 'bobsim_sha': git_sha(bobsim_root),
         'vehicle_sha256': sha256_file(vehicle_path),
         'tires': {path.name: sha256_file(path) for path in tire_files(vehicle, Layout.default()).values()},
     }
@@ -74,7 +78,8 @@ def build(source, output, vehicle_path, bobsim_root):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--source', type=Path, default=Path('out/fmu/boblib-source'))
+    parser.add_argument('--vehicle', choices=VEHICLES, default='assembled')
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[2]
-    build(args.source.resolve(), repo/'simulation/out/fmu', repo/'vehicle/vehicle.yml',
-          repo/'simulation/bobsim')
+    build(args.source.resolve(), repo/'simulation/out'/FOLDERS[args.vehicle], repo/'vehicle/vehicle.yml',
+          repo/'simulation/bobsim', args.vehicle)

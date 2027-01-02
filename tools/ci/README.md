@@ -110,7 +110,7 @@ TestFlight.
 
 ## `init_bobsim.sh`: fetch BobSim in CI
 
-Simulation fast checks, FourPost and the autonomy jobs other than
+Simulation fast checks, FourPost, Lite FMU and the autonomy jobs other than
 Autonomy clang-tidy need the BobSim submodule, and BobLib inside it. So do
 the scheduled `simulation.yml` and `simulation-next.yml`. They
 fetch it with `init_bobsim.sh`, not with
@@ -168,6 +168,7 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 | `telemetry` | Telemetry, Telemetry stack tests, Telemetry stack tests (routing and recovery) | `apps/telemetry/`, `apps/BEVO/`, `boards/VCU/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, except viewer-only files |
 | `viewer` | Telemetry viewer | `apps/telemetry/`, `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, including viewer files |
 | `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules`, `tools/ci/init_bobsim.sh`. The BeamNG generator tests read `vehicle/autonomy.yml` through `vehicle/loader/`, so a change to either runs this job |
+| `fmu` | Lite FMU | `vehicle/` except `vehicle/autonomy.yml` and `vehicle/loader/`, the BobSim pin, `simulation/tools/build_fmu.py`, `simulation/tools/compare_fmu.py`, `simulation/tools/fmu_model.py`, `simulation/tools/invalidation.py`, `simulation/Makefile`, `simulation/docker-compose.yml`, `tools/ci/init_bobsim.sh` |
 | `car` | FourPost | `vehicle/` except `vehicle/autonomy.yml` and `vehicle/loader/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`, `tools/ci/init_bobsim.sh`; never on the weekly run |
 | `autonomy` | Autonomy (colcon), Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/` except `autonomy/ios/` and `autonomy/website/`, the BobSim pin, `simulation/tools/fmu_model.py`, `vehicle/`, all except `.md` files ([one page counts](#pages-that-autonomy-tests-read)). Also `tools/ci/autonomy_image/install_deps.sh`, `tools/ci/init_bobsim.sh` |
 | `ios` | Phone e-stop app (iOS) | `autonomy/ios/` and `autonomy/ros2/src/lhr_phone_estop/`, except their `.md` files. Also `lhr_safety`'s `monitors.hpp`, which has the list of faults |
@@ -180,10 +181,13 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 
 Every autonomy job runs `install_deps.sh`, so a change to it runs them.
 Every job that fetches BobSim runs `init_bobsim.sh`, so a change to it
-runs the sim, car and autonomy areas. `simulation-next.yml` also runs on
+runs the sim, car, fmu and autonomy areas. `simulation-next.yml` also runs on
 a PR that changes it.
 The image's other files change no job until a PR moves the pin in
-`ci.yml`, and that PR runs every area.
+`ci.yml`. That PR runs every area except `fmu`, because only the autonomy
+jobs use the image. The `Changes` job passes GitHub's patch of `ci.yml` to
+`changes.py` in `CI_PATCH`. If any other line of `ci.yml` changes, or GitHub
+gives no patch, `fmu` runs too.
 
 VCU changes also select the Telemetry jobs. The native integration test in
 Telemetry stack tests runs actual VCU firmware output through BEVO and the
