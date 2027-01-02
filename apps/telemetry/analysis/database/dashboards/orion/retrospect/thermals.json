@@ -404,26 +404,26 @@
   "templating": {
     "list": [
       {
-        "current": {},
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
         "datasource": {
           "type": "grafana-postgresql-datasource",
           "uid": "orion"
         },
-        "definition": "SELECT partition_name FROM partitions ORDER BY start_time DESC;",
+        "definition": "SELECT partition_name FROM partitions ORDER BY start_time;",
         "description": "Select partition generated from packet gaps",
-        "includeAll": false,
-        "staticOptions": [
-          {
-            "text": "All",
-            "value": "$__all"
-          }
-        ],
-        "staticOptionsOrder": "after",
+        "includeAll": true,
         "label": "Zoom to partition",
         "multi": true,
         "name": "Zoom",
         "options": [],
-        "query": "SELECT partition_name FROM partitions ORDER BY start_time DESC;",
+        "query": "SELECT partition_name FROM partitions ORDER BY start_time;",
         "refresh": 1,
         "regex": "",
         "type": "query"

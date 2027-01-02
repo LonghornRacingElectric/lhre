@@ -38,8 +38,4 @@ second, so these habits decide if a panel takes 1 second or 15 seconds:
 - Put the `LIMIT` in front of a window function or a join, not after it.
 - Join only the tables whose columns you show.
 
-The dashboards in `orion/retrospect` open on the latest run, because **All**
-reads the whole database. Keep `includeAll` off in the `Zoom` variable: if it is
-on, Grafana opens on **All**. The **All** entry is a static option instead.
-
 `//apps/telemetry/stack/tests:orion_dashboard_sql_test` runs each Orion query.

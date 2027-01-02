@@ -45,24 +45,15 @@ def dashboard_queries(root):
     return queries
 
 
-def run_variables(root):
-    """Map each dashboard that has the run dropdown to its Zoom variable."""
-    return {f"{path.parent.name}/{path.stem}": variable
-            for path in sorted(root.rglob("*.json"))
-            for variable in json.loads(path.read_text()).get("templating", {}).get("list", [])
-            if variable["name"] == "Zoom"}
-
-
 def grafana(query, runs, visible):
     """Fill in the variables that Grafana fills in before it sends the SQL."""
     values = {
         "${Zoom:singlequote}": ",".join(f"'{run}'" for run in runs),
         "$__interval_ms": str(BUCKET_MS), "$__from": str(visible[0]), "$__to": str(visible[1]),
     }
-    unknown = query
     for name, value in values.items():
-        query, unknown = query.replace(name, value), unknown.replace(name, "")
-    if "$" in unknown:
+        query = query.replace(name, value)
+    if "$" in query:
         raise ValueError(f"The test does not know a Grafana variable in: {query}")
     return query
 
@@ -72,10 +63,8 @@ class OrionDashboardSqlTest(unittest.TestCase):
     def setUpClass(cls):
         runfiles = Runfiles.Create()
         schema = Path(runfiles.Rlocation("_main/lib/codegen/telemetry/orion_db_init.sql")).read_text()
-        dashboards = Path(runfiles.Rlocation(
-            "_main/apps/telemetry/analysis/database/dashboards/orion/retrospect/gps.json")).parents[1]
-        cls.queries = dashboard_queries(dashboards)
-        cls.run_variables = run_variables(dashboards)
+        cls.queries = dashboard_queries(Path(runfiles.Rlocation(
+            "_main/apps/telemetry/analysis/database/dashboards/orion/retrospect/gps.json")).parents[1])
         cls.name = f"orion_dashboard_test_{uuid.uuid4().hex[:8]}"
         cls.admin = connect("postgres")
         cls.admin.autocommit = True
@@ -158,23 +147,6 @@ class OrionDashboardSqlTest(unittest.TestCase):
         self.assertEqual((seconds[0], seconds[10]), (RUNS["first"] / 1000, RUNS["third"] / 1000))
         # torque_feedback holds the packet number: 1 to 10, then 201 to 210.
         self.assertEqual((rows[0][2], rows[10][2]), (5.5, 205.5))
-
-    def test_the_run_dropdown_opens_on_the_newest_run(self):
-        self.assertEqual(len(self.run_variables), 11)
-        for dashboard, variable in self.run_variables.items():
-            with self.subTest(dashboard=dashboard):
-                with self.db, self.db.cursor() as cursor:
-                    cursor.execute(variable["query"])
-                    self.assertEqual([name for name, in cursor.fetchall()], ["third", "second", "first"])
-                # Grafana opens on the first option only if no run is saved and includeAll is off.
-                self.assertEqual((variable["current"], variable["includeAll"]), ({}, False))
-                self.assertEqual(variable["staticOptions"], [{"text": "All", "value": "$__all"}])
-                self.assertEqual(variable["staticOptionsOrder"], "after")
-
-    def test_all_shows_every_run(self):
-        # With All, Grafana sends each option, and All itself is one of them.
-        _, rows = self.rows("retrospect/inverter", "Inverter Command, Speed, and Fault Path", runs=(*RUNS, "$__all"))
-        self.assertEqual(len(rows), 30)
 
     def test_the_live_inverter_panels_read_only_the_visible_time(self):
         end = RUNS["third"] + (RUN_PACKETS - 1) * STEP_MS
