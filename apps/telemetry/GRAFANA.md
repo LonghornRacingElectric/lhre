@@ -38,6 +38,19 @@ second, so these habits decide if a panel takes 1 second or 15 seconds:
 - Put the `LIMIT` in front of a window function or a join, not after it.
 - Join only the tables whose columns you show.
 
+Two settings decide if a live dashboard keeps up with the car:
+
+- In a **Real Time Data** (Kafka) panel, set **Fields** to the fields that the
+  panel shows. With no fields set, each panel gets every field of every message.
+  Eight such panels draw about 1 frame each second.
+  Do not hide the other fields with an override. It compares display names, so
+  it also hides a field that the panel renames.
+- For a refresh faster than 5 seconds, add the interval to
+  `timepicker.refresh_intervals` in the dashboard JSON. Grafana ignores an
+  interval that is not in the list, and then the dashboard never refreshes.
+
+`//apps/telemetry/stack/tests:live_dashboards_test` checks both for Orion.
+
 The dashboards in `orion/retrospect` open on the latest run, because **All**
 reads the whole database. Keep `includeAll` off in the `Zoom` variable: if it is
 on, Grafana opens on **All**. The **All** entry is a static option instead.

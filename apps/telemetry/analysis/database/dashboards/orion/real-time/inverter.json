@@ -1023,7 +1023,16 @@
     "from": "now-10s",
     "to": "now"
   },
-  "timepicker": {},
+  "timepicker": {
+    "refresh_intervals": [
+      "500ms",
+      "1s",
+      "5s",
+      "10s",
+      "30s",
+      "1m"
+    ]
+  },
   "timezone": "browser",
   "title": "Inverter - Orion (Real-time)",
   "uid": "orion_inverter_rt",

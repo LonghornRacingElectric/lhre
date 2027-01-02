@@ -35,17 +35,7 @@
           },
           "unit": "s"
         },
-        "overrides": [
-          {
-            "matcher": { "id": "byRegexp", "options": "/^(?!(csm_last_seen_s)$).*$/" },
-            "properties": [
-              {
-                "id": "custom.hideFrom",
-                "value": { "legend": true, "tooltip": true, "viz": true }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
       "id": 1,
@@ -69,6 +59,9 @@
           "partition": "all",
           "refId": "A",
           "timestampMode": "message",
+          "selectedFields": [
+            "csm_last_seen_s"
+          ],
           "topicName": "grafana_data_orion"
         }
       ],
@@ -92,17 +85,7 @@
           },
           "unit": "s"
         },
-        "overrides": [
-          {
-            "matcher": { "id": "byRegexp", "options": "/^(?!(dui_last_seen_s)$).*$/" },
-            "properties": [
-              {
-                "id": "custom.hideFrom",
-                "value": { "legend": true, "tooltip": true, "viz": true }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
       "id": 2,
@@ -126,6 +109,9 @@
           "partition": "all",
           "refId": "A",
           "timestampMode": "message",
+          "selectedFields": [
+            "dui_last_seen_s"
+          ],
           "topicName": "grafana_data_orion"
         }
       ],
@@ -149,17 +135,7 @@
           },
           "unit": "s"
         },
-        "overrides": [
-          {
-            "matcher": { "id": "byRegexp", "options": "/^(?!(hvc_last_seen_s)$).*$/" },
-            "properties": [
-              {
-                "id": "custom.hideFrom",
-                "value": { "legend": true, "tooltip": true, "viz": true }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "gridPos": { "h": 6, "w": 6, "x": 12, "y": 0 },
       "id": 3,
@@ -183,6 +159,9 @@
           "partition": "all",
           "refId": "A",
           "timestampMode": "message",
+          "selectedFields": [
+            "hvc_last_seen_s"
+          ],
           "topicName": "grafana_data_orion"
         }
       ],
@@ -206,17 +185,7 @@
           },
           "unit": "s"
         },
-        "overrides": [
-          {
-            "matcher": { "id": "byRegexp", "options": "/^(?!(inverter_last_seen_s)$).*$/" },
-            "properties": [
-              {
-                "id": "custom.hideFrom",
-                "value": { "legend": true, "tooltip": true, "viz": true }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "gridPos": { "h": 6, "w": 6, "x": 18, "y": 0 },
       "id": 4,
@@ -240,6 +209,9 @@
           "partition": "all",
           "refId": "A",
           "timestampMode": "message",
+          "selectedFields": [
+            "inverter_last_seen_s"
+          ],
           "topicName": "grafana_data_orion"
         }
       ],
@@ -263,17 +235,7 @@
           },
           "unit": "s"
         },
-        "overrides": [
-          {
-            "matcher": { "id": "byRegexp", "options": "/^(?!(pdu_last_seen_s)$).*$/" },
-            "properties": [
-              {
-                "id": "custom.hideFrom",
-                "value": { "legend": true, "tooltip": true, "viz": true }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "gridPos": { "h": 6, "w": 6, "x": 0, "y": 6 },
       "id": 5,
@@ -297,6 +259,9 @@
           "partition": "all",
           "refId": "A",
           "timestampMode": "message",
+          "selectedFields": [
+            "pdu_last_seen_s"
+          ],
           "topicName": "grafana_data_orion"
         }
       ],
@@ -320,17 +285,7 @@
           },
           "unit": "s"
         },
-        "overrides": [
-          {
-            "matcher": { "id": "byRegexp", "options": "/^(?!(tsm_last_seen_s)$).*$/" },
-            "properties": [
-              {
-                "id": "custom.hideFrom",
-                "value": { "legend": true, "tooltip": true, "viz": true }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "gridPos": { "h": 6, "w": 6, "x": 6, "y": 6 },
       "id": 6,
@@ -354,6 +309,9 @@
           "partition": "all",
           "refId": "A",
           "timestampMode": "message",
+          "selectedFields": [
+            "tsm_last_seen_s"
+          ],
           "topicName": "grafana_data_orion"
         }
       ],
@@ -377,17 +335,7 @@
           },
           "unit": "s"
         },
-        "overrides": [
-          {
-            "matcher": { "id": "byRegexp", "options": "/^(?!(usm_last_seen_s)$).*$/" },
-            "properties": [
-              {
-                "id": "custom.hideFrom",
-                "value": { "legend": true, "tooltip": true, "viz": true }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "gridPos": { "h": 6, "w": 6, "x": 12, "y": 6 },
       "id": 7,
@@ -411,6 +359,9 @@
           "partition": "all",
           "refId": "A",
           "timestampMode": "message",
+          "selectedFields": [
+            "usm_last_seen_s"
+          ],
           "topicName": "grafana_data_orion"
         }
       ],
@@ -434,17 +385,7 @@
           },
           "unit": "s"
         },
-        "overrides": [
-          {
-            "matcher": { "id": "byRegexp", "options": "/^(?!(vcu_last_seen_s)$).*$/" },
-            "properties": [
-              {
-                "id": "custom.hideFrom",
-                "value": { "legend": true, "tooltip": true, "viz": true }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "gridPos": { "h": 6, "w": 6, "x": 18, "y": 6 },
       "id": 8,
@@ -468,6 +409,9 @@
           "partition": "all",
           "refId": "A",
           "timestampMode": "message",
+          "selectedFields": [
+            "vcu_last_seen_s"
+          ],
           "topicName": "grafana_data_orion"
         }
       ],
