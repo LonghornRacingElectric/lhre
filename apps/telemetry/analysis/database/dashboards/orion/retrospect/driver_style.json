@@ -164,6 +164,7 @@
           "refId": "A"
         }
       ],
+      "description": "A dot with no logged GPS speed is blue, the same as 0 m/s.",
       "title": "GG Diagram (colored by GPS Speed)",
       "type": "xychart"
     },
@@ -261,6 +262,7 @@
           "refId": "A"
         }
       ],
+      "description": "A dot with no logged throttle is blue, the same as no throttle.",
       "title": "GG Diagram (colored by Throttle %)",
       "type": "xychart"
     },
