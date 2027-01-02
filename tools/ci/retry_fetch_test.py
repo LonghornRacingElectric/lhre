@@ -18,6 +18,13 @@ NO_SUCH_PACKAGE = (
     'x@v1.0.0: Get "https://proxy.golang.org/x/@v/v1.0.0.info": net/http: TLS handshake timeout'
 )
 
+# Bazelisk's line from the run that took #796 out of the merge queue.
+NO_BAZEL = (
+    "2027/01/02 00:47:28 could not download Bazel: failed to download bazel: failed to download bazel: "
+    "could not copy from https://releases.bazel.build/9.2.0/release/bazel-9.2.0-linux-x86_64 to /tmp/download1: "
+    "stream error: stream ID 1; INTERNAL_ERROR; received from peer"
+)
+
 
 class RetryFetchTest(unittest.TestCase):
     def setUp(self):
@@ -72,6 +79,7 @@ class RetryFetchTest(unittest.TestCase):
     def test_other_fetch_messages_are_retried(self):
         for text in (
             NO_SUCH_PACKAGE,
+            NO_BAZEL,
             "ERROR: An error occurred during the fetch of repository 'x':\n"
             "Error downloading [https://example.invalid/a.tar.gz] to /tmp/a",
             "ERROR: java.io.IOException: Error downloading [https://example.invalid/a.tar.gz] to /tmp/a",
@@ -91,6 +99,7 @@ class RetryFetchTest(unittest.TestCase):
             "FAIL: //lib:some_test",
             "go_deps+x: fetch_repo: Get https://proxy.golang.org/x: TLS handshake timeout\n"
             "FAIL: //lib:some_test",
+            "AssertionError: could not download Bazel: x\nFAIL: //lib:some_test",
             "  An error occurred during the fetch of repository 'x'\nFAIL: //lib:some_test",
         ):
             with self.subTest(text):

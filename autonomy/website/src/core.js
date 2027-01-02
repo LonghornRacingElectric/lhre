@@ -4,7 +4,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const NS = 'http://www.w3.org/2000/svg';
 const redraws = []; // everything that reads theme colours or the width of its box
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => redraws.forEach(f => f()));
+theme.watch(() => redraws.forEach(f => f()));
 document.fonts?.ready.then(() => redraws.forEach(f => f()));
 
 function h(tag, attrs = {}, ...kids) {
@@ -28,6 +28,15 @@ const fmt = (v, d = 0) => v == null || v === '' ? '\u2013' : Number(v).toLocaleS
   menu.addEventListener('click', () => set(sheet.hidden));
   addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) { set(false); menu.focus(); } });
   addEventListener('click', e => { if (!sheet.hidden && !e.target.closest('.top')) set(false); });
+}
+
+/* ---------- light or dark ---------- */
+{
+  const button = $('.theme');
+  const say = () => { button.title = `Use ${theme.isDark() ? 'light' : 'dark'} colors`; button.setAttribute('aria-label', button.title); };
+  button.addEventListener('click', theme.change);
+  theme.watch(say);
+  say();
 }
 
 /* ---------- contents list: mark the section on screen ---------- */

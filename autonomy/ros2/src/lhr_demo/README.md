@@ -408,9 +408,13 @@ truth/EKF remappings and command topics, and metrics record the selected
 artifact). `fmu_pedal_gain` is a typed double (0.1), recorded in metrics.
 It maps speed error to driver pedals. The planner's `max_accel` and
 `max_decel` do not limit it. The handwheel command follows the rack travel
-that BobSim gives for the car. Build the artifact before launching. A
-missing, stale or failed FMU stops the plant and shuts down the launch.
-Gazebo remains a separate plant.
+that BobSim gives for the car. `fmu_input_ramp` (false) ramps each command
+over its step when true. See
+[Input ramp](../lhr_sim_fmu/README.md#input-ramp). `fmu_private_tire` (false)
+drives on the tire in `vehicle/private/` when true. See
+[Private tire](../lhr_sim_fmu/README.md#private-tire). Build the artifact before
+launching. A missing, stale or failed FMU stops the plant and shuts down the
+launch. Gazebo remains a separate plant.
 
 The study matrix accepts `--plants fmu` after building the standard artifact.
 Its default plant list is `kinematic`. Each FMU case retains the FMU

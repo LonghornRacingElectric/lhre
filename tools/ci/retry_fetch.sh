@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs a command. If the command fails while Bazel fetches an external
-# repository, waits and runs the command one more time. Any other failure
-# keeps its exit status and is not run again.
+# repository, or while Bazelisk downloads Bazel, waits and runs the command
+# one more time. Any other failure keeps its exit status and is not run again.
 #
 # A network error on a fetch (for example a proxy.golang.org TLS timeout) is
 # not a defect in the change, but it fails the job, and in the merge queue it
@@ -25,6 +25,8 @@ delay=${RETRY_FETCH_DELAY:-15}
 # codes are optional, for runs with --color=yes.
 esc=$'\e'
 pattern="^(${esc}\\[[0-9;]*m)*ERROR: .*(An error occurred during the fetch of repository|Error downloading \\[|fetch_repo: )"
+# Bazelisk downloads Bazel itself, and its log line starts with the time.
+pattern="$pattern|^[0-9/]+ [0-9:]+ could not download Bazel: "
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 
@@ -34,6 +36,6 @@ for attempt in 1 2; do
   if [ "$status" -eq 0 ] || [ "$attempt" -eq 2 ] || ! grep -Eq "$pattern" "$log"; then
     exit "$status"
   fi
-  echo "::warning::A fetch of an external repository failed. The command runs again in ${delay} s."
+  echo "::warning::A fetch of Bazel or of an external repository failed. The command runs again in ${delay} s."
   sleep "$delay"
 done
