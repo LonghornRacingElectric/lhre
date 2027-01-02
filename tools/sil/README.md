@@ -28,6 +28,7 @@ The package builds these targets:
 | `:can_codec_test` | Unit tests for CAN bit packing, scaling, enums, bitfields, and bus isolation. |
 | `:orchestrator` | Python `SilHarness` test controller. |
 | `:integration_test` | Multi-board tests against `//boards/VCU:vcu_sil_node`, `//boards/VCU:vcu_bringup_sil_node`, and `:test_peer_node`. |
+| `:vcu_pdu_integration_test` | Multi-board tests with real `//boards/VCU:vcu_sil_node`, real `//boards/PDU:pdu_sil_node`, and `:test_peer_node`. |
 
 ## Wire protocol
 
@@ -67,7 +68,8 @@ the microcontroller image and coverage excludes it as a simulation file.
 
 Use `SilHarness` with `CanCodec` inside a `py_test` that passes binary paths
 through `$(rlocationpath ...)` and spec files through
-`$(rlocationpaths //lib/spec:files)`.
+`$(rlocationpaths //lib/spec:files)` in `env` (so `--test_arg` flags pass
+through to `unittest`).
 
 ```python
 with SilHarness(codec) as sim:

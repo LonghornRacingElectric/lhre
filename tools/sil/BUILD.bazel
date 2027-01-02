@@ -75,8 +75,8 @@ py_test(
     name = "can_codec_test",
     size = "small",
     srcs = ["can_codec_test.py"],
-    args = ["$(rlocationpaths //lib/spec:files)"],
     data = ["//lib/spec:files"],
+    env = {"SIL_SPEC_FILES": "$(rlocationpaths //lib/spec:files)"},
     deps = [
         ":can_codec",
         "//lib/spec:ir",
@@ -96,18 +96,40 @@ py_test(
     name = "integration_test",
     size = "small",
     srcs = ["integration_test.py"],
-    args = [
-        "$(rlocationpath //boards/VCU:vcu_sil_node)",
-        "$(rlocationpath //boards/VCU:vcu_bringup_sil_node)",
-        "$(rlocationpath :test_peer_node)",
-        "$(rlocationpaths //lib/spec:files)",
-    ],
     data = [
         ":test_peer_node",
         "//boards/VCU:vcu_bringup_sil_node",
         "//boards/VCU:vcu_sil_node",
         "//lib/spec:files",
     ],
+    env = {
+        "SIL_PEER_BIN": "$(rlocationpath :test_peer_node)",
+        "SIL_SPEC_FILES": "$(rlocationpaths //lib/spec:files)",
+        "SIL_VCU_BIN": "$(rlocationpath //boards/VCU:vcu_sil_node)",
+        "SIL_VCU_BRINGUP_BIN": "$(rlocationpath //boards/VCU:vcu_bringup_sil_node)",
+    },
+    deps = [
+        ":can_codec",
+        ":orchestrator",
+    ],
+)
+
+py_test(
+    name = "vcu_pdu_integration_test",
+    size = "small",
+    srcs = ["vcu_pdu_integration_test.py"],
+    data = [
+        ":test_peer_node",
+        "//boards/PDU:pdu_sil_node",
+        "//boards/VCU:vcu_sil_node",
+        "//lib/spec:files",
+    ],
+    env = {
+        "SIL_PDU_BIN": "$(rlocationpath //boards/PDU:pdu_sil_node)",
+        "SIL_PEER_BIN": "$(rlocationpath :test_peer_node)",
+        "SIL_SPEC_FILES": "$(rlocationpaths //lib/spec:files)",
+        "SIL_VCU_BIN": "$(rlocationpath //boards/VCU:vcu_sil_node)",
+    },
     deps = [
         ":can_codec",
         ":orchestrator",

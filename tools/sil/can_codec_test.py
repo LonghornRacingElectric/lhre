@@ -1,6 +1,6 @@
 """Unit tests for tools.sil.can_codec against the real CAN spec."""
 
-import sys
+import os
 import unittest
 
 from lib.spec.ir import loader
@@ -13,9 +13,9 @@ class CanCodecTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        paths = sys.argv[1:]
+        paths = os.environ.get("SIL_SPEC_FILES", "").split()
         if not paths:
-            raise SystemExit("usage: can_codec_test.py <spec files...>")
+            raise SystemExit("SIL_SPEC_FILES environment variable is required")
         cls.codec = CanCodec.from_runfiles(paths)
 
     def test_inverter_torque_command_round_trip(self) -> None:
@@ -167,4 +167,4 @@ class CanCodecTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(argv=[sys.argv[0]])
+    unittest.main()

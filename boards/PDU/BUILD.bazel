@@ -1,3 +1,4 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("//tools/firmware:firmware_project.bzl", "firmware_project")
 
 # The whole board: firmware image, flash targets, and — synthesized
@@ -20,4 +21,15 @@ firmware_project(
     enable_printf_float = True,
     enable_usb = True,
     mcu = "stm32g474xx",
+)
+
+cc_binary(
+    name = "pdu_sil_node",
+    srcs = ["sil/pdu_node_sim.cpp"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":pdu_app",
+        "//drivers/lhal:host",
+        "//tools/sil:node",
+    ],
 )
