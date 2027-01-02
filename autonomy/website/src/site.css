@@ -21,6 +21,8 @@
 }
 
 *,::before,::after{box-sizing:border-box}
+/* Two versions of one picture */
+:root[data-scheme=dark] .on-light,:root:not([data-scheme=dark]) .on-dark{display:none}
 html{scroll-behavior:smooth;scroll-padding-top:92px;-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:500 17px/1.62 var(--sans)}
 img,video,svg,canvas{display:block;max-width:100%}
