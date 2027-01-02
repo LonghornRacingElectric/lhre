@@ -140,6 +140,19 @@ py_test(
     target_compatible_with = NOT_WINDOWS,
 )
 
+# Needs no Docker, so it runs with the unit tests
+py_test(
+    name = "live_dashboards_test",
+    srcs = ["test_live_dashboards.py"],
+    main = "test_live_dashboards.py",
+    data = [
+        "//apps/telemetry:current_schema_sql",
+        "//apps/telemetry/analysis:orion_dashboards",
+    ],
+    deps = ["@lhre_pypi//bazel_runfiles"],
+    target_compatible_with = NOT_WINDOWS,
+)
+
 # Artemis database model query integration test
 py_test(
     name = "bevo_db_integration_test",

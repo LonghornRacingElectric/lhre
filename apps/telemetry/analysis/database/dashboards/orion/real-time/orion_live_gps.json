@@ -14,7 +14,7 @@
   "timezone": "browser",
   "fiscalYearStartMonth": 0,
   "liveNow": true,
-  "refresh": "1s",
+  "refresh": "",
   "schemaVersion": 40,
   "version": 1,
   "time": {

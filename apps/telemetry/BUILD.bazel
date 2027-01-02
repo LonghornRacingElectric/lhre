@@ -420,6 +420,7 @@ test_suite(
         "//apps/telemetry/analysis/tests:analysis_tests",
         "//apps/telemetry/stack/processors/events_faults:faults_test",
         "//apps/telemetry/stack/processors/events_faults:main_test",
+        "//apps/telemetry/stack/tests:live_dashboards_test",
     ],
     target_compatible_with = NOT_WINDOWS,
     visibility = ["//visibility:public"],
