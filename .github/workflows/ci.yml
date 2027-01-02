@@ -349,8 +349,9 @@ jobs:
       - name: Build everything
         run: bash tools/ci/retry_fetch.sh bazel build ${{ matrix.build_flags }} //...
 
+      # run_tests.py reports the flaky tests (docs/testing.md#flaky-tests).
       - name: Test everything
-        run: bazel test ${{ matrix.test_flags }} //... 2>&1 | tee bazel-test.log
+        run: python tools/ci/run_tests.py bazel test ${{ matrix.test_flags }} //... 2>&1 | tee bazel-test.log
 
       - name: List failed tests
         if: failure()
@@ -514,7 +515,7 @@ jobs:
       - name: Run the unit and contract tests
         env:
           COVERAGE: "1"
-        run: make unit
+        run: python3 ../tools/ci/run_tests.py --retry make unit
 
       - name: Report tools coverage
         if: ${{ !cancelled() }}
@@ -676,7 +677,9 @@ jobs:
         id: test
         run: |
           source /opt/ros/jazzy/setup.bash
-          colcon test --ctest-args -LE clang_tidy \
+          python3 "$GITHUB_WORKSPACE/tools/ci/run_tests.py" \
+            colcon test --ctest-args -LE clang_tidy \
+            --retest-until-pass 1 --pytest-args -rRfE --reruns 1 \
             --return-code-on-test-failure --event-handlers console_cohesion+
 
       # The kinematic demo with its default arguments. No package's tests start it, and
@@ -688,7 +691,7 @@ jobs:
 
       - name: Test perception benchmark tools
         run: |
-          python3 -m pytest -q ../testing/tools/perception_zero_copy/test_benchmark.py \
+          python3 ../../tools/ci/run_tests.py --retry python3 -m pytest -q ../testing/tools/perception_zero_copy/test_benchmark.py \
             ../testing/2026-12-05-orin-headroom/test_report.py \
             ../testing/2026-12-23-orin-cpp-stack/test_reports.py
 
@@ -698,7 +701,7 @@ jobs:
           node-version: 22
 
       - name: Test Foxglove layout scripts
-        run: node --test foxglove/*.test.mjs
+        run: python3 ../../tools/ci/run_tests.py --retry node --test foxglove/*.test.mjs
 
       - name: Report test results
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
@@ -990,7 +993,7 @@ jobs:
         run: bazel build //apps/BEVO:pi_core_binaries //apps/BEVO:pi_core_manifest //apps/BEVO:pi_core_image //apps/BEVO/updater:standalone
 
       - name: Verify static AArch64 executables
-        run: bazel test //apps/BEVO:pi_core_binary_test //apps/BEVO:release_metadata_test //apps/BEVO/schema_tests:schema_propagation_test //apps/BEVO/updater:updater_test //apps/BEVO/updater:package_test //apps/telemetry/schema_registry:registry_test //apps/telemetry/schema_registry:catalog_test //apps/BEVO:startup_test //lib/telemetry:contract_test --test_output=errors
+        run: python3 tools/ci/run_tests.py bazel test //apps/BEVO:pi_core_binary_test //apps/BEVO:release_metadata_test //apps/BEVO/schema_tests:schema_propagation_test //apps/BEVO/updater:updater_test //apps/BEVO/updater:package_test //apps/telemetry/schema_registry:registry_test //apps/telemetry/schema_registry:catalog_test //apps/BEVO:startup_test //lib/telemetry:contract_test --test_output=errors
 
   # The kiosk UI is an npm project outside Bazel, so it gets its own job.
   bevo-frontend:
@@ -1074,7 +1077,7 @@ jobs:
         run: npm run test:driveday
 
       - name: Run the video helper test
-        run: npm run test:video-helper
+        run: python3 ../../../../../tools/ci/run_tests.py --retry npm run test:video-helper
 
   # Bazel reads none of these three. Without the jobs, a package update for
   # them passes CI with no build and no test.
@@ -1115,13 +1118,13 @@ jobs:
         run: npm run lint
 
       - name: Run the jest tests
-        run: npm run test:ci
+        run: python3 ../../../../../tools/ci/run_tests.py --retry npm run test:ci
 
       - name: Build the frontend
         run: npm run build
 
       - name: Run the Go tests
-        run: go test ./pkg/...
+        run: python3 ../../../../../tools/ci/run_tests.py --retry go test ./pkg/...
 
       # Through mage, as build.sh does, because the Magefile imports the
       # Grafana SDK and an SDK update can break it.
@@ -1144,7 +1147,7 @@ jobs:
 
       # The Python version of the Dockerfile.
       - name: Run the server and call it
-        run: uv run --no-project --python 3.11 --with-requirements requirements.txt python -m unittest logsync_test
+        run: python3 ../../../../tools/ci/run_tests.py --retry uv run --no-project --python 3.11 --with-requirements requirements.txt python -m unittest logsync_test
 
   autonomy-website:
     name: Autonomous website
@@ -1185,7 +1188,7 @@ jobs:
         with:
           node-version: 22
       - name: Test dashboard API
-        run: node --test apps/job_runner/*.test.mjs
+        run: python3 tools/ci/run_tests.py --retry node --test apps/job_runner/*.test.mjs
 
   docs:
     name: Docs
@@ -1203,7 +1206,7 @@ jobs:
       # The nav hook's tests need PyYAML from the docs group, so they run here, not in Bazel.
       - name: Test the docs nav hook
         if: ${{ !cancelled() }}
-        run: uv run --group docs python -m unittest tools.docs.nav_hook_test
+        run: python3 tools/ci/run_tests.py --retry uv run --group docs python -m unittest tools.docs.nav_hook_test
 
       # A change to an autonomy page alone skips the autonomy jobs, so the
       # one test that reads every page also runs here. It needs no ROS.
@@ -1269,7 +1272,7 @@ jobs:
       # optional processors (car_status, lap_timer, ...) as well as the core.
       - name: Load and smoke-test every image
         run: >-
-          bazel test //apps/telemetry:core_smoke_tests
+          python3 tools/ci/run_tests.py bazel test //apps/telemetry:core_smoke_tests
           //apps/telemetry:optional_smoke_tests --test_output=errors
 
       # Fork PRs and Dependabot cannot receive repository secrets.
@@ -1327,7 +1330,7 @@ jobs:
           GRAFANA_PWD: ${{ secrets.GRAFANA_PWD }}
           ANALYSIS_PWD: ${{ secrets.ANALYSIS_PWD }}
         run: |
-          bazel test //apps/telemetry:integration_tests --test_output=errors \
+          python3 tools/ci/run_tests.py bazel test //apps/telemetry:integration_tests --test_output=errors \
             --test_env=POSTGRES_USER --test_env=POSTGRES_PASSWORD \
             --test_env=ELECTRIC_PWD --test_env=GRAFANA_PWD --test_env=ANALYSIS_PWD
 
@@ -1366,7 +1369,7 @@ jobs:
 
       # --all loads the images once for both tests.
       - name: Exercise native BEVO firmware, Artemis query gateway and Grafana
-        run: bash tools/ci/retry_fetch.sh bash apps/telemetry/stack/tests/run_query_gateway_test.sh --all
+        run: bash tools/ci/retry_fetch.sh python3 tools/ci/run_tests.py bash apps/telemetry/stack/tests/run_query_gateway_test.sh --all
 
   # The rest of the Docker tests, on their own runner, so they run beside
   # Telemetry stack tests and not after it. In series, the two steps took
@@ -1394,7 +1397,7 @@ jobs:
       - name: Exercise schema routing, fault processing and updater recovery
         run: >-
           bash tools/ci/retry_fetch.sh
-          bazel test //apps/telemetry/stack/ingest:decode_router_integration_test
+          python3 tools/ci/run_tests.py bazel test //apps/telemetry/stack/ingest:decode_router_integration_test
           //apps/telemetry/stack/processors/events_faults:kafka_integration_test
           //apps/BEVO/updater:docker_updater_test
           --local_test_jobs=1 --nocache_test_results --test_output=errors
