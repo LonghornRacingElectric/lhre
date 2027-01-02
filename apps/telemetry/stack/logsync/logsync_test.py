@@ -408,16 +408,20 @@ class MotionQueryTest(unittest.TestCase):
         """asyncpg takes $1, $2 and so on. SQLAlchemy writes them."""
         from app import motion
 
+        # read() takes the time before it calls fetch(). With the real clock, a
+        # sample from fetch() can be 1 ms in the future, and read() ignores it.
+        now_s = 1_700_000_000.0
         calls = []
 
         class Pool:
             async def fetch(self, query, *args):
                 calls.append((query, args))
-                return [{"time_ms": time.time() * 1000, "speed": 20.0, "gps": True}]
+                return [{"time_ms": now_s * 1000, "speed": 20.0, "gps": True}]
 
         monitor = motion.MotionMonitor()
         monitor._pool = Pool()
-        reading = asyncio.run(monitor.read())
+        with unittest.mock.patch.object(motion.time, "time", return_value=now_s):
+            reading = asyncio.run(monitor.read())
         self.assertIsNone(reading.error)
         self.assertTrue(reading.moving)
         [(query, args)] = calls
