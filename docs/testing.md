@@ -62,7 +62,8 @@ has it:
 | Bazel | `test:ci` in `.bazelrc` |
 | `colcon test` (gtest and pytest) | `--retest-until-pass` in `ci.yml` |
 | Vitest, Playwright | `retry` or `retries` in the config file of the app |
-| `unittest`, `node --test`, Go, jest, simulation pytest | [`run_tests.py --retry`](../tools/ci/README.md#run_testspy-report-the-flaky-tests) in `ci.yml` |
+| Simulation pytest | `--reruns` in `simulation/Makefile`, with `COVERAGE=1` as in CI |
+| `unittest`, `node --test`, Go, jest | [`run_tests.py --retry`](../tools/ci/README.md#run_testspy-report-the-flaky-tests) in `ci.yml` |
 
 These tests get one try, because a result that changes there is a bug in the
 code and not in the test:

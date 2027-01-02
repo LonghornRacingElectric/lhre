@@ -62,30 +62,28 @@ def bazel_flakes(lines):
     return flakes
 
 
-def colcon_flakes(lines):
-    """Each test that failed in one try of its package and not in the next one.
+def test_flakes(lines):
+    """Each ctest or pytest test that failed in one try and not in the next one.
 
-    Needs --event-handlers console_cohesion+, which prints one block for each
-    package, and --pytest-args -rRfE, which lists pytest's reruns."""
-    package = None
+    colcon needs --event-handlers console_cohesion+, which prints one block for each
+    package. pytest needs -raR to list its reruns."""
+    package = ""
     in_failures = False
     ctest = Counter()
     pytest = {"RERUN": set(), "FAILED": set(), "ERROR": set()}
     for line in lines:
         if match := COLCON_PACKAGE.match(line):
-            package = match[1]
+            package = f"{match[1]}: "
         elif line == "---":
-            package = None
-        elif package is None:
-            continue
+            package = ""
         elif line == "The following tests FAILED:":
             in_failures = True
             continue
         elif in_failures and (match := CTEST_FAILURE.match(line)):
-            ctest[f"{package}: {match[1]}"] += 1
+            ctest[package + match[1]] += 1
             continue
         elif match := PYTEST_RESULT.match(line):
-            pytest[match[1]].add(f"{package}: {match[2]}")
+            pytest[match[1]].add(package + match[2])
         in_failures = False
     # ctest lists a test once for each try that failed, and CI gives it two.
     once = [name for name, failures in ctest.items() if failures == 1]
@@ -114,7 +112,7 @@ def main(args):
         print("usage: run_tests.py [--retry] <command> [args...]", file=sys.stderr)
         return 2
     status, lines = run(command)
-    flakes = {**bazel_flakes(lines), **colcon_flakes(lines)}
+    flakes = {**bazel_flakes(lines), **test_flakes(lines)}
     if retry and status != 0:
         print("run_tests.py: the command failed. It runs one more time.", flush=True)
         status, _ = run(command)

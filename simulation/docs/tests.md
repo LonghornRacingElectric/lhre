@@ -121,7 +121,7 @@ studies.
 CI runs `make unit COVERAGE=1` and puts the line coverage of `tools/` on
 the run's summary page. It's a report, not a gate: aim high on the code you
 change, and say why in the PR if a new tool goes untested. To get the same
-report locally, download the wheel the container can't fetch itself:
+report locally, download the wheels the container can't fetch itself:
 
 ```bash
 pip download --no-deps --only-binary=:all: --platform any --python-version 3.11 \
@@ -131,6 +131,10 @@ make unit COVERAGE=1   # writes out/coverage.md
 
 `car.py` and `car_identity.py` are left out: `test_car_wrapper.py` runs
 them from a copy, which coverage can't tie back to the files.
+
+CI also runs a failed test one more time
+([flaky tests](../../docs/testing.md#flaky-tests)). `COVERAGE=1` turns that
+on too, because its plugin comes with the same wheels.
 
 ## Add a test
 

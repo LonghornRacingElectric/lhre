@@ -102,9 +102,18 @@ class RunTestsTest(unittest.TestCase):
         # Two packages have a ctest test named pytest. One is a flake and the
         # other fails both tries.
         self.assertEqual(
-            set(run_tests.colcon_flakes(COLCON.splitlines())),
+            set(run_tests.test_flakes(COLCON.splitlines())),
             {"lhr_safety: test_latch", "lhr_control: pytest", "lhr_gazebo: test/test_launch.py::test_car[a - b]"},
         )
+
+    def test_a_plain_pytest_run_reports_its_reruns(self):
+        # The simulation tests, which run with no colcon.
+        lines = [
+            "RERUN tests/test_car.py::test_a",
+            "RERUN tests/test_car.py::test_b",
+            "FAILED tests/test_car.py::test_b - AssertionError",
+        ]
+        self.assertEqual(set(run_tests.test_flakes(lines)), {"tests/test_car.py::test_a"})
 
     def test_bazel_flakes_have_the_log_of_the_failed_try(self):
         log = self.tmp / "attempt_1.log"

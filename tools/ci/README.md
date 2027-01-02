@@ -373,11 +373,10 @@ test command, and keeps its output and its exit status. For each test that
 failed and then passed, it writes a warning and a line on the run's summary
 page. For Bazel, the page also has the end of the failed log.
 
-- For Bazel and colcon, the runner does the second try. The script only reads
+- For Bazel, colcon and the simulation tests, the runner does the second try. The script only reads
   the output.
 - With `--retry`, the script does the second try: it runs the whole command
-  again. This is for `unittest`, `node --test`, Go, jest and the simulation
-  tests. The report then names the command and has the end of its first
+  again. This is for `unittest`, `node --test`, Go and jest. The report then names the command and has the end of its first
   output.
 - Vitest and Playwright do the second try and the report by themselves, so
   they do not use the script.
