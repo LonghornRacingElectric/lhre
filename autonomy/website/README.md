@@ -24,6 +24,8 @@ python -m http.server --directory dist 8000
 
 Then open <http://localhost:8000>.
 
+`node --test "src/*.test.mjs"` tests the button for light and dark.
+
 The build stops with a list of problems when a page has an unknown
 reference, a figure that the text never names, a missing file, a dead link
 or a word from the `BANNED` list. Fix the list to zero.
@@ -52,6 +54,7 @@ and on a phone before you merge.
 | `build.py` | The build. `PIN` is the commit that all code links and code excerpts use |
 | `videos.py`, `videos.json` | The clips and their hashes |
 | `src/template.html`, `src/site.css` | The frame and the look of all pages |
+| `src/theme.js` | Light or dark: the system decides until a person clicks the button. The styles ask for `data-scheme` on `<html>`, never for `prefers-color-scheme` |
 | `src/core.js`, `src/chart.js` | The menu, the clips and the charts |
 | `src/seasons.json` | The team and the timeline of each season |
 | `src/pages/<key>/` | One page: `page.json`, `page.html`, `charts.js`, `data/`, `media/`, `share.html`, `share.jpg` |

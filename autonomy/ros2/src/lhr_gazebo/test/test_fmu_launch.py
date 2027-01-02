@@ -50,6 +50,8 @@ def test_fmu_launch_owns_truth_and_sensor_model(
                                              wheel_speed_noise_std='1',
                                              imu_startup_bias='false', safety='true',
                                              fmu_body_motion='false',
+                                             fmu_input_ramp='true',
+                                             fmu_private_tire='true',
                                              fmu_stuck_tilt_deg='1',
                                              fmu_stuck_tilt_speed_mps='0.2',
                                              fmu_stuck_tilt_hold_s='3')
@@ -91,6 +93,10 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     assert plant['fmu_path'] == ('/tmp/a.fmu' if override else '')
     # The rig rides the body unless asked not to (#460), as the node's own bool.
     assert plant['body_motion'] is (not override)
+    # Commands hold over each step unless asked to ramp, as the node's own bool.
+    assert plant['input_ramp'] is override
+    # The public tire unless asked: the outputs of a private run must not be shared.
+    assert plant['private_tire'] is override
     # The stuck-tilt watch's limits, whole numbers too, as the node's doubles.
     watch = ('stuck_tilt_deg', 'stuck_tilt_speed_mps', 'stuck_tilt_hold_s')
     assert tuple(plant[name] for name in watch) == ((1., .2, 3.) if override else (.25, .1, 2.))
@@ -100,8 +106,9 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     from types import SimpleNamespace
     from lhr_sim_fmu.sim_node import SimFmu
     import rclpy
-    monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', lambda *a, **k: SimpleNamespace(
-        provenance={}, time=0., close=lambda: None))
+    built = {}
+    monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', lambda *a, **k: built.update(k) or
+                        SimpleNamespace(provenance={}, time=0., close=lambda: None))
     args = ['--ros-args']
     for name, value in plant.items():
         args.extend(['-p', f'{name}:={json.dumps(value)}'])
@@ -111,10 +118,13 @@ def test_fmu_launch_owns_truth_and_sensor_model(
         for name in ('pedal_gain', 'command_timeout_sec', 'fmu_path', 'external_clock',
                      'ebs_heartbeat_timeout_s', 'publish_sensors', 'wheel_scale_error',
                      'imu_noise', 'imu_seed', 'gyro_bias', 'wheel_speed_noise_std',
-                     'imu_startup_bias', 'body_motion', 'stuck_tilt_deg',
-                     'stuck_tilt_speed_mps', 'stuck_tilt_hold_s', 'shutdown_open_at_start'):
+                     'imu_startup_bias', 'body_motion', 'input_ramp', 'private_tire',
+                     'stuck_tilt_deg', 'stuck_tilt_speed_mps', 'stuck_tilt_hold_s',
+                     'shutdown_open_at_start'):
             assert node.get_parameter(name).value == plant[name]
         assert node._body_motion is plant['body_motion']
+        assert built['input_ramp'] is plant['input_ramp']
+        assert built['private_tire'] is plant['private_tire']
         watch = node._stuck_tilt
         assert (watch.tilt_deg, watch.speed_mps, watch.hold_s) == (
             plant['stuck_tilt_deg'], plant['stuck_tilt_speed_mps'], plant['stuck_tilt_hold_s'])
@@ -166,6 +176,8 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     assert pose['truth_topic'] == '/lhr/sim/body_pose'
     metrics = evaluate_parameters(context, nodes['metrics_node']._Node__parameters)[0]
     assert metrics['plant'] == 'fmu' and metrics['fmu_pedal_gain'] == plant['pedal_gain']
+    assert metrics['fmu_input_ramp'] is plant['input_ramp']
+    assert metrics['fmu_private_tire'] is plant['private_tire']
     assert metrics['imu_noise'] is (override and estimator == 'ekf')
     assert metrics['imu_seed'] == plant['imu_seed']
     assert metrics['gyro_bias'] == (plant['gyro_bias'] if estimator == 'ekf' else 0.)
