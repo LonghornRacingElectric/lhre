@@ -5,7 +5,8 @@ import { NextRequest } from "next/server";
 import { bus } from "@/lib/kafka/bus";
 import { ensureSubscribe, startKafkaConsumer } from "@/lib/kafka/kafkaConsumer";
 import { getSettings } from "@/lib/motec/config";
-import { enrichOrionLiveSample, kafkaTransportFor, normalizeLivePayload } from "@/lib/motec/live";
+import { kafkaTransportFor, normalizeLivePayload } from "@/lib/motec/live";
+import { createOrionSnapshot } from "@/lib/motec/orionSnapshot";
 import type { LiveStreamEvent } from "@/lib/motec/types";
 import { gatewayLive } from "@/lib/query/live";
 
@@ -109,30 +110,7 @@ export async function GET(req: NextRequest) {
       let lastSampleEmit = 0;
       let lastActivity = Date.now();
 
-      // Our sensor_data feed is SPARSE: each Kafka message typically carries only
-      // ONE populated subsystem table (mostly `dynamics`, with `pack`/`thermal`/
-      // `controls` arriving ~1-in-60). To present a complete car state we merge
-      // every message's non-empty tables into a running snapshot, then normalize
-      // from the merge — so the last-known HV voltage/temps persist between their
-      // (infrequent) updates instead of flashing back to zero on dynamics frames.
-      const merged: Record<string, unknown> = {};
-      const SUBSYSTEM_TABLES = ["dynamics", "controls", "pack", "diagnostics", "thermal"];
-      const hasLiveValue = (v: unknown) =>
-        v !== null && v !== undefined && v !== 0 && !(Array.isArray(v) && v.length === 0) && v !== "";
-      const mergeSnapshot = (decoded: Record<string, unknown>) => {
-        for (const [k, v] of Object.entries(decoded)) {
-          if (SUBSYSTEM_TABLES.includes(k) && v && typeof v === "object" && !Array.isArray(v)) {
-            const prev = (merged[k] as Record<string, unknown> | undefined) ?? {};
-            const next: Record<string, unknown> = { ...prev };
-            for (const [field, val] of Object.entries(v as Record<string, unknown>)) {
-              if (hasLiveValue(val)) next[field] = val; // keep last-known on empty frames
-            }
-            merged[k] = next;
-          } else {
-            merged[k] = v; // scalars like time / packetId
-          }
-        }
-      };
+      const snapshot = createOrionSnapshot();
 
       const onMessage = (msg: { topic?: string; payload?: unknown }) => {
         if (closed) return;
@@ -143,21 +121,16 @@ export async function GET(req: NextRequest) {
         if (isRawProtobuf) {
           // sensor_data: sparse nested frames — fold each (even inside a throttle
           // window) into the running snapshot, then normalize + Orion-enrich.
-          let decoded: Record<string, unknown> | null = null;
           try {
-            const obj = JSON.parse(raw) as Record<string, unknown>;
-            if (obj && typeof obj === "object") {
-              decoded = obj;
-              mergeSnapshot(obj);
-            }
+            const decoded = JSON.parse(raw) as Record<string, unknown>;
+            if (!decoded || typeof decoded !== "object") return;
+            snapshot.merge(decoded);
           } catch {
-            // raw wasn't JSON (already-flat) — fall through to base-only normalize.
+            return; // not JSON
           }
           if (minSampleMs !== null && now - lastSampleEmit < minSampleMs) return;
-          const snapshotRaw = decoded ? JSON.stringify(merged) : raw;
-          const base = normalizeLivePayload(snapshotRaw, source);
-          if (!base) return;
-          const sample = decoded ? enrichOrionLiveSample(merged, base) : base;
+          const sample = snapshot.sample(source);
+          if (!sample) return;
           lastSampleEmit = now;
           lastActivity = now;
           emit({ type: "sample", topic: reportedTopic, transport, sample });
