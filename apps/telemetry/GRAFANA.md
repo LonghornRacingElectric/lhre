@@ -7,13 +7,7 @@ Dashboards in `analysis/database/dashboards/<car>/<mode>/*.json` are auto-provis
 1. Create a regular new dashboard
 2. Select "Real Time Data" as Data Source
 3. Set the Topic to "grafana_data_<car_name>" (e.g. "grafana_data_angelique")
-4. If all the fields appear on the dashboard:
-- Time Series / If there are no default options to select only one value:
-    1. Add an Override in the dashboard settings.
-    2. Select "Fields with name matching regex".
-    3. Type `^(?!name_of_property$).+` (i.e. `^(?!gps_heading$).+`). This essentially selects all the fields but the one you are looking for.
-    4. Add an Override Property
-    5. "Series > Hide in Area". This enables us to hide all the datapoints that we don't need.
+4. Set **Fields** to the fields that the panel shows. The reason is below.
 
 `orion/real-time/orion_live_gps.json` (Live GPS) samples the stream at
 `sampleIntervalMs: 20` for the 50 Hz GPS experiment (the receiver does 10/50/100
