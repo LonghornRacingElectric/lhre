@@ -625,11 +625,11 @@ jobs:
           BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
         run: ../tools/ci/init_bobsim.sh make fmu-source
 
-      - name: Build the Orion FMU
+      - name: Build the Lite FMU
         run: make fmu
 
-      - name: Build the Lite FMU
-        run: make fmu-lite
+      - name: Build the legacy FMU
+        run: make fmu-legacy
 
       - name: Compare the two FMUs
         run: make fmu-compare ARGS="--report out/fmu-compare.json"

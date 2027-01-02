@@ -111,7 +111,7 @@ def commit(bobsim):
 
 def built(simulation, **changed):
     """Write a ready-made FMU as the build does."""
-    source = simulation/'out/fmu-lite-ready'
+    source = simulation/'out/fmu-ready'
     source.mkdir(parents=True, exist_ok=True)
     (source/'OrionFMI.fmu').write_bytes(b'compiled')
     manifest = {**ready_fmu.identity(simulation, 'x86_64'), 'fmu_sha256': ready_fmu.sha256(b'compiled'), 'tires': {},
@@ -176,7 +176,7 @@ def test_a_packed_fmu_downloads_into_the_folder_of_a_local_build(checkout):
     expected = ready_fmu.identity(checkout, 'x86_64')
     packed = ready_fmu.pack(checkout, expected)
     target = ready_fmu.download(checkout, expected, packed.parent.as_uri()+'/')
-    assert target == checkout/'out/fmu-lite/OrionFMI.fmu'
+    assert target == checkout/'out/fmu/OrionFMI.fmu'
     assert target.read_bytes() == b'compiled'
     assert sorted(path.name for path in target.parent.iterdir()) == ['OrionFMI.fmu', 'provenance.json']
 
@@ -209,17 +209,17 @@ def test_a_wrong_fmu_is_neither_packed_nor_put_in_place(checkout, changed, messa
         ready_fmu.pack(checkout, expected)
     with zipfile.ZipFile(checkout/'out'/ready_fmu.file_name(expected), 'w') as archive:
         for name in ready_fmu.FILES:
-            archive.write(checkout/'out/fmu-lite-ready'/name, name)
+            archive.write(checkout/'out/fmu-ready'/name, name)
     with pytest.raises(ValueError, match=message):
         ready_fmu.download(checkout, expected, (checkout/'out').as_uri()+'/')
-    assert not (checkout/'out/fmu-lite').exists()
+    assert not (checkout/'out/fmu').exists()
 
 
 def test_a_missing_fmu_says_how_to_build_one(checkout, monkeypatch):
     def missing(url, timeout):
         raise urllib.error.HTTPError(url, 404, 'Not Found', None, io.BytesIO())
     monkeypatch.setattr(ready_fmu.urllib.request, 'urlopen', missing)
-    with pytest.raises(ValueError, match='make fmu-lite'):
+    with pytest.raises(ValueError, match='make fmu'):
         ready_fmu.download(checkout, ready_fmu.identity(checkout, 'x86_64'))
 
 

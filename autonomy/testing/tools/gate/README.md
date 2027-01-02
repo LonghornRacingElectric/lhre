@@ -167,8 +167,9 @@ times real time never offers the Go
 Orion's FMU. Without these the plant exits at startup and every run fails:
 
 - The artifact `simulation/out/fmu/OrionFMI.fmu` and its `provenance.json`,
-  built by `make -C simulation fmu` (see the
-  [FMU artifact](../../../../simulation/docs/fmu.md)). It is ignored by git,
+  the Lite FMU from `make -C simulation fmu` (see the
+  [FMU artifact](../../../../simulation/docs/fmu.md)). The plant refuses a
+  legacy FMU there. It is ignored by git,
   so each machine builds its own. The loader refuses one that this checkout
   would build differently, and says what changed
   ([when to rebuild](../../../../simulation/docs/fmu.md#when-to-rebuild)).

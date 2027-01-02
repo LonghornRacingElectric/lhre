@@ -1,8 +1,8 @@
 """Name, pack and download the ready-made Lite FMU of this checkout's car.
 
-    python3 tools/ready_fmu.py download    put the matching FMU in out/fmu-lite/
+    python3 tools/ready_fmu.py download    put the matching FMU in out/fmu/
     python3 tools/ready_fmu.py name        print the file name for this checkout
-    python3 tools/ready_fmu.py pack        write out/<name> from out/fmu-lite-ready/
+    python3 tools/ready_fmu.py pack        write out/<name> from out/fmu-ready/
 
 It runs on the host, so it uses only the Python standard library. The file
 name holds a hash of every input of the build. So a file for another car,
@@ -89,7 +89,7 @@ def check(files, expected):
 
 
 def pack(simulation, expected):
-    source = simulation/'out/fmu-lite-ready'
+    source = simulation/'out/fmu-ready'
     files = {name: (source/name).read_bytes() for name in FILES}
     check(files, expected)
     target = simulation/'out'/file_name(expected)
@@ -100,7 +100,7 @@ def pack(simulation, expected):
 
 
 def download(simulation, expected, release=RELEASE):
-    """Put the ready-made FMU in out/fmu-lite/, in place of an FMU that is there."""
+    """Put the ready-made FMU in out/fmu/, in place of an FMU that is there."""
     url = release + file_name(expected)
     try:
         with urllib.request.urlopen(url, timeout=TIMEOUT_S) as response:
@@ -109,13 +109,13 @@ def download(simulation, expected, release=RELEASE):
         if error.code != 404:
             raise
         raise ValueError('There is no ready-made FMU for this car, BobSim and CPU. CI builds one after a '
-                         'change is on main. For your own change, run make fmu-lite') from error
+                         'change is on main. For your own change, run make fmu') from error
     if len(data) > LARGEST_BYTES:
         raise ValueError('The download is too large to be the FMU')
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         files = {name: archive.read(name) for name in FILES}
     check(files, expected)
-    target = simulation/'out/fmu-lite'
+    target = simulation/'out/fmu'
     try:
         target.mkdir(parents=True, exist_ok=True)
         # FmuPlant refuses an FMU and a provenance.json that do not match, so a
@@ -124,7 +124,7 @@ def download(simulation, expected, release=RELEASE):
             partial = target/f'{name}.{os.getpid()}.partial'
             partial.write_bytes(content)
             partial.replace(target/name)
-    except PermissionError as error:  # On Linux, make fmu-lite writes as root in its container.
+    except PermissionError as error:  # On Linux, make fmu writes as root in its container.
         raise ValueError(f'You cannot write in {target}. A build in the container can make root its owner. '
                          f'Run sudo chown -R "$(id -u)" {simulation/"out"}') from error
     return target/'OrionFMI.fmu'

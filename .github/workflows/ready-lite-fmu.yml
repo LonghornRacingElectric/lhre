@@ -127,11 +127,11 @@ jobs:
       # The build fails when a tire number of the FMU is not a placeholder.
       - name: Build the ready-made FMU
         if: steps.fmu.outputs.there != 'true'
-        run: make fmu-lite-ready
+        run: make fmu-ready
 
       - name: Build the FMU with our tires inside
         if: steps.fmu.outputs.there != 'true'
-        run: make fmu-lite
+        run: make fmu
 
       - name: Check that both drive exactly the same
         if: steps.fmu.outputs.there != 'true'

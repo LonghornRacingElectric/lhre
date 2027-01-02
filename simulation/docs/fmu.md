@@ -1,7 +1,9 @@
 # Orion FMU artifact
 
 `make fmu` builds Orion's driver-input-only full vehicle for the
-[autonomy FMU plant](../../autonomy/ros2/src/lhr_sim_fmu/README.md).
+[autonomy FMU plant](../../autonomy/ros2/src/lhr_sim_fmu/README.md). It is the
+[Lite FMU](#lite-fmu). `make fmu-legacy` builds the slower
+[legacy FMU](#legacy-fmu).
 Run it from `simulation/`. Use `make build` first if the image is missing.
 The output stays in ignored `out/fmu/`.
 
@@ -64,7 +66,7 @@ lifts that point.
 
 The exporter uses OpenModelica 1.27.1, CMake and the container's C compiler.
 It produces FMI 2.0 co-simulation with CVODE, not fixed-step Euler. Each build
-stage has the upstream 3600 s timeout. On a 4-vCPU x86 cloud VM, `make fmu`
+stage has the upstream 3600 s timeout. On a 4-vCPU x86 cloud VM, the legacy FMU
 took 576 s after the image was built
 ([FMU real-time test](../../autonomy/testing/2026-12-03-fmu-realtime/README.md)).
 Output includes:
@@ -94,16 +96,30 @@ record.
 
 ### Lite FMU
 
-`make fmu-lite` builds the same car with BobLib's compact chassis
-(`VehicleFMICompact`) and writes it to `out/fmu-lite/`. `out/fmu/` does not
-change. The Lite FMU has the same file name, inputs, outputs, units and
-provenance as the Orion FMU, so `FmuPlant` loads either one from its path.
-`provenance.json` records the choice in `vehicle_model`: `assembled` or `lite`.
+`make fmu` builds the car with BobLib's compact chassis
+(`VehicleFMICompact`) and writes it to `out/fmu/`. Every FMU run uses it, unless
+`fmu_path` names another one. It computes the suspension from four arm angles
+and the frame twist.
 
-Both FMUs have the same masses, geometry, tires, aero, driveline and controls,
-from `vehicle/vehicle.yml`. The Orion FMU solves every suspension joint. The
-Lite FMU computes the suspension from four arm angles and the frame twist. The
-Orion FMU stays the default and the reference.
+### Legacy FMU
+
+`make fmu-legacy` builds the same car with BobLib's assembled chassis
+(`VehicleFMI`), which solves every suspension joint, and writes it to
+`out/fmu-legacy/`. It was the default before the Lite FMU. Keep it for two uses:
+it is the reference that CI checks the Lite FMU against, and it has no limit on
+the travel of the arms. To drive it, set `fmu_path` to
+`out/fmu-legacy/OrionFMI.fmu`.
+
+Both FMUs have the same file name, inputs, outputs, units and provenance, so
+`FmuPlant` loads either one. They also have the same masses, geometry, tires, aero,
+driveline and controls, from `vehicle/vehicle.yml`. `provenance.json` records
+the choice in `vehicle_model`: `lite`, or `assembled` for the legacy FMU.
+
+Until January 2027, `make fmu` put the legacy FMU in `out/fmu/`. The plant
+refuses it there, and tells you to run `make fmu`. An FMU in `out/fmu-lite/` is
+from the same time. Nothing uses that folder now, so you can delete it.
+
+### Comparison
 
 `make fmu-compare` drives both FMUs with the same commands and fails when any
 output differs by more than the limits in `tools/compare_fmu.py`. The maneuvers are a
@@ -121,9 +137,8 @@ both FMUs is flat, so no curb or bump adds to the travel.
 
 ### Ready-made Lite FMU
 
-`make fmu-lite-download` puts the Lite FMU of our car in `out/fmu-lite/`, with
-no build and no image. Then set `fmu_path` as for a local build. The Orion FMU
-stays the default.
+`make fmu-download` puts the Lite FMU of our car in `out/fmu/`, with
+no build and no image. It replaces the FMU that is there.
 
 The workflow
 [`ready-lite-fmu.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ready-lite-fmu.yml)
@@ -139,7 +154,7 @@ shares nothing.
 BobLib commits, the wrapper, the build tools and the CPU. A checkout
 asks only for its own name, so it never gets the FMU of another car. With a
 local change to one of them there is no file, and the command tells you to run
-`make fmu-lite`. The command also checks the FMU against its
+`make fmu`. The command also checks the FMU against its
 `provenance.json`. `FmuPlant` then checks it [as it checks a local
 build](#when-to-rebuild).
 
@@ -157,7 +172,7 @@ FMU and drives both through the maneuvers of `make fmu-compare`. Every output
 must be equal, bit for bit. To do the same on your machine:
 
 ```bash
-make fmu-lite fmu-lite-ready fmu-ready-compare
+make fmu fmu-ready fmu-ready-compare
 ```
 
 The FMU holds C code that OpenModelica generates from BobLib, which is
@@ -212,7 +227,7 @@ file /tmp/OrionFMI.so   # "ARM aarch64" on the Orin, "x86-64" on a PC
 
 A library for the wrong CPU fails when the plant opens it.
 
-The first aarch64 build was on 12/2 at main `1bda4219` (BobSim `999dc84`,
+The first aarch64 build, of the legacy FMU, was on 12/2 at main `1bda4219` (BobSim `999dc84`,
 BobLib `2935955`). It passed 109 of 110 `lhr_sim_fmu` tests. The one failure
 is the known pull-away failure, the same as on x86. The gate with
 `plant:=fmu` passed 21 of 21 runs on the Orin at MAXN, at 0.10x real time
