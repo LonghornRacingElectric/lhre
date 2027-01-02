@@ -3,6 +3,18 @@ telemetry.lhre.org/grafana/ (dm any of the Telemetry members for password access
 
 Dashboards in `analysis/database/dashboards/<car>/<mode>/*.json` are auto-provisioned by Grafana when `stack/server_devtool.sh` starts ingest (options 1/2/3/4/Q/W/Z).
 
+## Change a dashboard from this repo
+Grafana does not save changes over a dashboard from this repo. The JSON file is
+the only source. You can still edit the panels on the site to try a change.
+
+- To keep the change for the team, edit the dashboard on the site and click
+  **Save**. Under **Advanced options**, select the **Classic** model, which is
+  the format of the files here. Copy the JSON into the file in
+  `analysis/database/dashboards`, and open a PR.
+- To keep the change for yourself, open the menu next to **Save**, select
+  **Save as copy** and give a new name. Grafana keeps copies when it restarts or a file changes.
+  Copies exist only on that server.
+
 ## Realtime Dashboards
 1. Create a regular new dashboard
 2. Select "Real Time Data" as Data Source

@@ -22,6 +22,6 @@ signal schema. Use the Artemis builder to select generated channels when
 creating new dashboards; history has Live disabled, and rolling windows have
 Live enabled.
 
-Grafana permits editing provisioned dashboards, but UI changes are not written
-back here. Export the dashboard JSON and commit it to retain changes across
-deployments.
+Grafana does not save changes over these dashboards, because the next file
+change or restart would discard them. To keep a change, see
+[Change a dashboard from this repo](../../../GRAFANA.md#change-a-dashboard-from-this-repo).

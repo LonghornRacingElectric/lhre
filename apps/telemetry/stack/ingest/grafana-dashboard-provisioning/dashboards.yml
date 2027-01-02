@@ -6,7 +6,9 @@ providers:
     type: file
     disableDeletion: false
     updateIntervalSeconds: 10
-    allowUiUpdates: true
+    # Keep this false. With true, Grafana 13 accepts a save on the site, then
+    # discards it when a dashboard file changes or Grafana restarts.
+    allowUiUpdates: false
     options:
       path: /var/lib/grafana/dashboards
       foldersFromFilesStructure: true

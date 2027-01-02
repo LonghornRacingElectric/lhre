@@ -105,6 +105,11 @@ class QueryGatewayTest(unittest.TestCase):
             with self.subTest(dashboard=name):
                 loaded = self.wait_for(lambda uid=uid: call(f"/api/dashboards/uid/{uid}", grafana=True))
                 self.assertTrue(loaded["dashboard"]["panels"])
+                # Grafana discards a site edit at the next file change or restart, so it must refuse the save.
+                with self.assertRaises(urllib.error.HTTPError) as refused:
+                    call("/api/dashboards/db", {"dashboard": loaded["dashboard"], "folderUid": loaded["meta"]["folderUid"], "overwrite": True}, grafana=True)
+                self.assertEqual(refused.exception.code, 400)
+                self.assertIn("provisioned", refused.exception.read().decode())
 
     def wait_for(self, operation, predicate=lambda value: bool(value), timeout=45):
         deadline = time.monotonic() + timeout
