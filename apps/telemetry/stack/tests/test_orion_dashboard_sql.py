@@ -45,6 +45,16 @@ def dashboard_queries(root):
     return queries
 
 
+def run_lists(root):
+    """Map each dashboard to the SQL that fills its run dropdown."""
+    return {
+        f"{path.parent.name}/{path.stem}": variable["query"]
+        for path in sorted(root.rglob("*.json"))
+        for variable in json.loads(path.read_text())["templating"]["list"]
+        if variable["name"] == "Zoom"
+    }
+
+
 def grafana(query, runs, visible):
     """Fill in the variables that Grafana fills in before it sends the SQL."""
     values = {
@@ -63,8 +73,9 @@ class OrionDashboardSqlTest(unittest.TestCase):
     def setUpClass(cls):
         runfiles = Runfiles.Create()
         schema = Path(runfiles.Rlocation("_main/lib/codegen/telemetry/orion_db_init.sql")).read_text()
-        cls.queries = dashboard_queries(Path(runfiles.Rlocation(
-            "_main/apps/telemetry/analysis/database/dashboards/orion/retrospect/gps.json")).parents[1])
+        root = Path(runfiles.Rlocation(
+            "_main/apps/telemetry/analysis/database/dashboards/orion/retrospect/gps.json")).parents[1]
+        cls.queries, cls.run_lists = dashboard_queries(root), run_lists(root)
         cls.name = f"orion_dashboard_test_{uuid.uuid4().hex[:8]}"
         cls.admin = connect("postgres")
         cls.admin.autocommit = True
@@ -118,6 +129,18 @@ class OrionDashboardSqlTest(unittest.TestCase):
         for dashboard, panel in self.queries:
             with self.subTest(dashboard=dashboard, panel=panel):
                 self.assertTrue(self.rows(dashboard, panel)[1])
+
+    def test_the_run_list_leaves_out_a_run_of_one_packet(self):
+        stray = RUNS["third"] + 600_000
+        self.assertEqual(len(self.run_lists), 11)
+        with self.db.cursor() as cursor:
+            self.addCleanup(self.db.rollback)
+            cursor.execute("INSERT INTO partitions VALUES ('stray', %s, %s), ('short', %s, %s)",
+                           (stray, stray, stray + 600_000, stray + 600_000 + STEP_MS))
+            for dashboard, query in self.run_lists.items():
+                with self.subTest(dashboard=dashboard):
+                    cursor.execute(query)
+                    self.assertEqual([name for name, in cursor.fetchall()], [*RUNS, "short"])
 
     def test_cell_voltages_ignore_a_cell_with_no_sensor(self):
         _, rows = self.rows("retrospect/high_voltage_battery", "Cell Voltages [V]")
