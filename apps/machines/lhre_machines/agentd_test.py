@@ -576,5 +576,12 @@ class Ci(Case):
             self.assertEqual(self.ask("ci_start"), {"go": False})
 
 
+class Unit(unittest.TestCase):
+    def test_linux_never_moves_it_to_the_disk(self):
+        """On a busy disk, a program that is partly on the disk does not answer for 30 s."""
+        unit = pathlib.Path(__file__).parents[1] / "deploy/units/lhre-agentd.service"
+        self.assertIn("\nMemorySwapMax=0\n", unit.read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

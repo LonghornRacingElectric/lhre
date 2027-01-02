@@ -51,6 +51,14 @@ class Batches(unittest.TestCase):
         machine = running.get("/api/v1/machines/hil")[1]
         self.assertEqual([machine[k] for k in ("role", "os", "takes_jobs")], ["Simulation and CI", "Old", True])
 
+    def test_the_config_gives_the_caps_that_a_machine_does_not_say(self):
+        config = {"machine": [{"name": "hil", "caps": {"max_threads": 64, "ask": "production"}, "tailscale": "x"}]}
+        for said, threads in (({}, 64), (None, 64), ({"max_threads": None}, 64), ({"max_threads": 12}, 12)):
+            running = Running(self, config=config)
+            running.post({"machine": "hil", "about": {**ABOUT, "caps": said}, "records": []})
+            caps = running.get("/api/v1/machines/hil")[1]["caps"]
+            self.assertEqual((caps["max_threads"], caps["ask"], caps["max_memory"]), (threads, "production", None), said)
+
     def test_the_bot_sends_plain_json_and_is_no_machine(self):
         status, answer = self.post({"machine": "bot", "records": []}, "token-of-bot", pack=bytes)
         self.assertEqual((status, [m["name"] for m in answer["status"]["machines"]]), (200, ["red-mesa", "bevo-orion"]))

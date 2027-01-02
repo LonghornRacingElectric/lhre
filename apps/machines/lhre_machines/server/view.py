@@ -156,8 +156,14 @@ class View:
             "takes_jobs": bool(facts.get("takes_jobs")), "yields": name in self.yields,
             "only_by_name": facts.get("only_by_name"),  # Null if its tool is too old to say it.
             "mark": marks.current(self.store.marks(name, 1), name, now, self.store.ended_at),
-            "sample": sample, "caps": {**NO_CAPS, **{k: v for k, v in (facts.get("caps") or {}).items() if v is not None}},
+            "sample": sample, "caps": self._caps(config, about),
         }
+
+    @staticmethod
+    def _caps(config, about):
+        """On the Beam machine, Windows describes the computer and does not know the limits of the queue."""
+        known = [(caps or {}).items() for caps in (config.get("caps"), about.get("caps"))]
+        return {**NO_CAPS, **{k: v for items in known for k, v in items if v is not None}}
 
     def _spark(self, name, now):
         first = (int(now) // SPARK_STEP - SPARK_POINTS + 1) * SPARK_STEP
