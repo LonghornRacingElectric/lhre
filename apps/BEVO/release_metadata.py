@@ -19,6 +19,7 @@ def metadata(binaries, can_json, contract, descriptor):
     schema = Schema(contract.read_bytes(), descriptor.read_bytes())
     return {
         "format_version": 1, "platform": "linux/arm64",
+        "target_schema_fingerprint": True,
         "projection_version": 2 if schema.manifest["root"].startswith("artemis.") else 1,
         "wire_format": "artemis_updates_v1" if schema.manifest["root"].startswith("artemis.") else "snapshot_v1",
         "schema_id": schema.schema_id,

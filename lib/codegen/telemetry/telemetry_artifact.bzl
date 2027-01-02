@@ -12,6 +12,9 @@ def _telemetry_artifact_impl(ctx):
     inputs = list(ctx.files.spec)
     if ctx.file.common_sql:
         inputs.append(ctx.file.common_sql)
+    if ctx.file.server_union:
+        args.add("--server-union", ctx.file.server_union)
+        inputs.append(ctx.file.server_union)
     ctx.actions.run(
         executable = ctx.executable._generator,
         arguments = [args],
@@ -30,6 +33,7 @@ telemetry_artifact = rule(
         "common_sql": attr.label(allow_single_file = [".sql"]),
         "kind": attr.string(mandatory = True, values = ["json", "can_json", "signals_json", "proto", "sql", "contract", "orm", "prisma", "storage", "storage_sql", "native_policy"]),
         "out": attr.output(mandatory = True),
+        "server_union": attr.label(allow_single_file = [".json"]),
         "spec": attr.label(
             mandatory = True,
             allow_files = [".textproto"],

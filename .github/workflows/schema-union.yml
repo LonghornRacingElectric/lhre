@@ -1,0 +1,120 @@
+name: Artemis schema union
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified union to GHCR
+        type: boolean
+        default: false
+      initialize:
+        description: Initialize an empty union repository
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: artemis-schema-union
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: oras-project/setup-oras@v2
+        with:
+          version: 1.3.6
+
+      - name: Read the last promoted union
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INITIALIZE: ${{ inputs.initialize }}
+        run: |
+          printf '%s' "$GH_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trap 'oras logout ghcr.io' EXIT
+          options=()
+          if [[ "$INITIALIZE" == true ]]; then options+=(--initialize); fi
+          python3 -m apps.telemetry.schema_registry.read_union \
+            "$RUNNER_TEMP/previous-union.json" "${options[@]}"
+
+      - name: Test the union resolver and startup cutover
+        run: |
+          bazel test --config=local --config=ci --test_output=errors \
+            //apps/telemetry/schema_registry:union_test \
+            //apps/telemetry/schema_registry:union_release_test \
+            //apps/telemetry/schema_registry:build_union_test \
+            //apps/telemetry/schema_registry:read_union_test
+
+      - name: Build the verified producer and server images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m apps.telemetry.schema_registry.build_union build \
+            "$RUNNER_TEMP/schema-union" --previous "$RUNNER_TEMP/previous-union.json"
+
+      - name: Upload the union report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: artemis-union-report
+          path: ${{ runner.temp }}/schema-union/union-report.json
+          if-no-files-found: ignore
+
+      - name: Upload the proposed union and OCI layouts
+        if: inputs.publish
+        uses: actions/upload-artifact@v7
+        with:
+          name: artemis-union-build
+          path: ${{ runner.temp }}/schema-union
+          retention-days: 4
+          compression-level: 0
+
+  publish:
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: oras-project/setup-oras@v2
+        with:
+          version: 1.3.6
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: artemis-union-build
+          path: ${{ runner.temp }}/schema-union
+
+      - name: Promote the verified union
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          python3 -m apps.telemetry.schema_registry.build_union publish "$RUNNER_TEMP/schema-union"
+          oras logout ghcr.io
+
+      - name: Upload the union report
+        uses: actions/upload-artifact@v7
+        with:
+          name: artemis-union-publication
+          path: ${{ runner.temp }}/schema-union/union-report.json

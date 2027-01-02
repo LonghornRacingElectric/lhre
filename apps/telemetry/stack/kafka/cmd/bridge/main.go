@@ -37,6 +37,7 @@ type bridgeServer struct {
 	producer sarama.SyncProducer
 	// schema_id of the contract this bridge was built with.
 	deployedSchema string
+	previous       *previousSchema
 }
 
 const fingerprintHeader = "schema_fingerprint"
@@ -77,19 +78,33 @@ func (s *bridgeServer) SendSensorData(ctx context.Context, req *pb.SensorDataReq
 	fingerprint := req.SchemaFingerprint
 	if fingerprint == "" {
 		fingerprint = s.deployedSchema
+		if s.previous != nil {
+			fingerprint = s.previous.ID
+		}
+	}
+	sourceFingerprint := fingerprint
+	topic, reason := "sensor_data", ""
+	if s.previous != nil && fingerprint != s.deployedSchema && fingerprint == s.previous.ID {
+		if err := s.previous.validate(req.Payload); err != nil {
+			topic, reason = quarantineTopic, "invalid_previous_schema_payload"
+		} else {
+			fingerprint = s.deployedSchema
+		}
 	}
 	headers := []sarama.RecordHeader{{Key: []byte("car_type"), Value: []byte(msg.CarType)}, {Key: []byte("payload_format"), Value: []byte(msg.Format)}}
 	if fingerprint != "" {
 		headers = append(headers, sarama.RecordHeader{Key: []byte(fingerprintHeader), Value: []byte(fingerprint)})
 	}
-	topic, reason := "sensor_data", ""
-	if fingerprint != s.deployedSchema {
-		// Unknown bytes must not reach a deployed-schema decoder or consumer.
-		topic, reason = quarantineTopic, "schema_mismatch"
-	} else if _, err := nativeSnapshot(req.Payload, &artemis.ArtemisSensorData{}, map[string]int64{}); err != nil {
-		// A malformed batch must not block every later MQTT batch on retries.
-		topic, reason = quarantineTopic, "invalid_payload"
-		log.Printf("Invalid Artemis batch: %v", err)
+	if sourceFingerprint != fingerprint {
+		headers = append(headers, sarama.RecordHeader{Key: []byte("source_schema_fingerprint"), Value: []byte(sourceFingerprint)})
+	}
+	if reason == "" {
+		if fingerprint != s.deployedSchema {
+			topic, reason = quarantineTopic, "schema_mismatch"
+		} else if _, err := nativeSnapshot(req.Payload, &artemis.ArtemisSensorData{}, map[string]int64{}); err != nil {
+			topic, reason = quarantineTopic, "invalid_payload"
+			log.Printf("Invalid Artemis batch: %v", err)
+		}
 	}
 	if reason != "" {
 		headers = append(headers, sarama.RecordHeader{Key: []byte("quarantine_reason"), Value: []byte(reason)})
@@ -527,7 +542,11 @@ func main() {
 		MinTime:             10 * time.Second,
 		PermitWithoutStream: true,
 	}))
-	pb.RegisterBridgeServiceServer(grpcServer, &bridgeServer{producer: producer, deployedSchema: schemaID})
+	previous, err := loadPreviousSchema(os.Getenv("TELEMETRY_PREVIOUS_SCHEMA"))
+	if err != nil {
+		log.Fatalf("Invalid previous Artemis schema: %v", err)
+	}
+	pb.RegisterBridgeServiceServer(grpcServer, &bridgeServer{producer: producer, deployedSchema: schemaID, previous: previous})
 
 	// Graceful shutdown
 	sigChan := make(chan os.Signal, 1)

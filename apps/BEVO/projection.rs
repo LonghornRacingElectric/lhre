@@ -6,6 +6,8 @@ include!(concat!(env!("OUT_DIR"), "/generated_projection.rs"));
 
 pub struct Projection {
     accepted: BTreeMap<Vec<u32>, Vec<i32>>,
+    #[cfg(artemis_native)]
+    server_schema_id: String,
 }
 
 impl Projection {
@@ -28,13 +30,15 @@ impl Projection {
         {
             return Err("reconciliation plan belongs to another executable release".to_string());
         }
-        if plan["server"]["schema_id"]
+        let _server_schema_id = plan["server"]["schema_id"]
             .as_str()
-            .filter(|id| id.len() == 64)
-            .is_none()
-        {
-            return Err("missing deployed server schema identity".to_string());
-        }
+            .filter(|id| {
+                id.len() == 64
+                    && id
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            })
+            .ok_or("invalid deployed server schema identity")?;
         let mut accepted = BTreeMap::new();
         for field in plan["accepted"]
             .as_array()
@@ -73,7 +77,16 @@ impl Projection {
         if !accepted.contains_key(&vec![1]) || accepted.len() <= 1 {
             return Err("projection requires time and shared Artemis telemetry".to_string());
         }
-        Ok(Self { accepted })
+        Ok(Self {
+            accepted,
+            #[cfg(artemis_native)]
+            server_schema_id: _server_schema_id.to_owned(),
+        })
+    }
+
+    #[cfg(artemis_native)]
+    pub fn server_schema_id(&self) -> &str {
+        &self.server_schema_id
     }
 
     #[cfg(not(artemis_native))]

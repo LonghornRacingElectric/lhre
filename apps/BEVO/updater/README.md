@@ -76,8 +76,16 @@ The server profile is authoritative and orders approved releases
 preferred-first. Automatic catalog profiles request a build matching the deployed
 protobuf and CAN definitions. Identical executable metadata is kept; a changed
 plan alone is reconciled without a binary download. Manual profiles retain the
-compatible-installed-release policy. `--upgrade` selects the first compatible approved release even when
-the installed one suffices. Shared numeric paths must preserve names, types,
+compatible-installed-release policy. For these profiles, `--upgrade` selects the
+first compatible approved release even when the installed one suffices.
+
+A server union profile identifies one approved producer. Set `BEVO_CAN_SHA256` to the SHA-256
+digest of the approved producer's `can.json`. Use the release for the car's
+flashed board firmware. The updater verifies both values against the approved
+producer and matches the verified core metadata to `producer_release_id`.
+A change to the server union can reuse the same verified executables.
+
+Shared numeric paths must preserve names, types,
 cardinality, units, enum meanings and array layouts. Additive protobuf fields
 may be absent on either side; equal schema hashes are not required.
 Incompatible shared definitions are excluded from the uplink while other
@@ -119,6 +127,7 @@ separately installed dashboard still uses `BEVO_BIN_DIR`.
 coordinate a telemetry restart whenever the authoritative server schema
 changes; an already-running publisher does not poll it. CAN acquisition,
 IPC consumers and local logging retain the complete producer snapshot.
+The publisher includes the target schema ID in its MQTT topic.
 Only pit-bound publishing projects fields. Missing/invalid plans fail
 startup; malformed snapshots are dropped without publishing original bytes.
 
@@ -130,16 +139,31 @@ that flashed board firmware matches those definitions.
 ## Startup synchronization
 
 The bootstrap service powers GPS and the cellular modem through the existing
-GPIO scripts and configures CAN first. It then runs `startup`, allowing up to
-60 seconds for the complete synchronization attempt before resolving the core release and
-starting daemons. Configure `/etc/default/bevo-telemetry`:
+GPIO scripts and configures CAN first. It runs `startup` before starting the
+core daemons. Configure `/etc/default/bevo-telemetry`:
 
 ```bash
 BEVO_CORE_ROOT=/opt/bevo/core
 BEVO_UPDATER=/absolute/bevo_updater.pyz
 BEVO_SERVER_URL=https://telemetry.example/schema/profile.json
 BEVO_NETWORK_WAIT_S=60
+BEVO_ACTIVATION_WAIT_S=300
 ```
+
+For coordinated server activation, configure `BEVO_CAN_SHA256` and
+`BEVO_SERVER_TOKEN` in the same file. Optionally pin `BEVO_CORE_REFERENCE`
+to one approved immutable release. Only `startup`
+requests pending activation. It verifies the pending server descriptor and
+the approved producer release before staging executable changes. It then
+requests server activation and verifies that the active profile matches the
+pending deployment. The local activation changes only after both checks pass.
+
+The startup network limit defaults to 60 seconds. Server activation and its
+confirmation have a separate 300-second limit. When the server returns
+HTTP 404 for the pending profile, startup checks the current deployment.
+`check` reads the active profile. `update` can install against the active
+profile. `startup --active-only` keeps the startup limit and uses the active
+deployment, as the virtual CAN demo does.
 
 The Pi bundle includes the standalone updater. Keep it and GPIO bootstrap
 scripts outside managed executable releases. On network, registry or validation
@@ -166,7 +190,8 @@ server or registry until cleared. Local digests/platform are verified, but
 server compatibility selection is explicitly bypassed; the admin owns that
 decision. For a projection-capable release the override creates an explicit
 identity plan against its own schema, preserving all its defined fields.
-This deliberately bypasses the server comparison. Clearing does not change
+This bypasses the updater's server comparison. The server can quarantine
+messages from an override with an unsupported target schema. Clearing does not change
 installed/running executables. The next
 update checks compatibility. A retained previous release can be the manual
 rollback source.

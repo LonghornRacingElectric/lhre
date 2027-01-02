@@ -105,9 +105,10 @@ The generator reads its `can.json`: Critical frames use `vcan0`, Data Acq frames
 use `vcan1`, at generated native rates. Publishd retains its normal reconciliation
 and uplink limits. Five minutes is the default; Ctrl+C stops children and flushes logs.
 
-`BEVO_NETWORK_WAIT_S` defaults to 60 seconds for the **entire** startup sync,
-including download. Failed first installs stop startup; fix connectivity and
-retry. A verified installation can return `offline-keep`. Admin overrides are
+The demo uses the active deployment. Its startup limit, including downloads,
+defaults to 60 seconds through `BEVO_NETWORK_WAIT_S`. Failed first installs
+stop startup. Restore connectivity and retry. A verified installation can
+return `offline-keep`. Admin overrides are
 rejected by this demo launcher. It also refuses existing BEVO IPC sockets;
 stop other BEVO processes first. After a crash, confirm no daemon remains
 before removing stale `/tmp/BEVO_*.sock` files.
