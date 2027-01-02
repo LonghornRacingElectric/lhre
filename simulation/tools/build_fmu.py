@@ -29,7 +29,7 @@ def require_matching_models(source, bobsim_root):
         raise ValueError('BobSim has local changes; restore it before building the FMU')
 
 
-FOLDERS = {'assembled': 'fmu', 'lite': 'fmu-lite'}
+FOLDERS = {'lite': 'fmu', 'assembled': 'fmu-legacy'}
 
 
 def stage_records(plan, stage, original):
@@ -68,7 +68,7 @@ def require_shareable(artifact, placeholders):
         raise
 
 
-def build(source, output, vehicle_path, bobsim_root, fmu_vehicle='assembled', *, ready=False):
+def build(source, output, vehicle_path, bobsim_root, fmu_vehicle='lite', *, ready=False):
     if git_sha(source) != BOBLIB_SHA:
         raise ValueError('FMU source does not match the reviewed BobLib export pin')
     if git(source, 'status', '--porcelain'):
@@ -118,7 +118,7 @@ def build(source, output, vehicle_path, bobsim_root, fmu_vehicle='assembled', *,
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--source', type=Path, default=Path('out/fmu/boblib-source'))
-    parser.add_argument('--vehicle', choices=VEHICLES, default='assembled')
+    parser.add_argument('--vehicle', choices=VEHICLES, default='lite')
     parser.add_argument('--ready', action='store_true',
                         help='Leave the tire numbers out, so that the FMU can be shared')
     args = parser.parse_args()

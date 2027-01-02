@@ -300,8 +300,8 @@ def compare(name, reference, candidate, tolerance):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Drive both FMUs with the same commands and compare the cars.')
-    parser.add_argument('--reference', type=Path, default=Path('out/fmu/OrionFMI.fmu'))
-    parser.add_argument('--candidate', type=Path, default=Path('out/fmu-lite/OrionFMI.fmu'))
+    parser.add_argument('--reference', type=Path, default=Path('out/fmu-legacy/OrionFMI.fmu'))
+    parser.add_argument('--candidate', type=Path, default=Path('out/fmu/OrionFMI.fmu'))
     parser.add_argument('--maneuver', nargs='+', choices=MANEUVERS, default=list(MANEUVERS))
     parser.add_argument('--tolerance', type=float, default=1e-8)
     parser.add_argument('--report', type=Path)

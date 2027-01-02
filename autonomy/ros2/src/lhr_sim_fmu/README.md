@@ -29,17 +29,20 @@ The standard Docker mount resolves the artifact at
 `BOBSIM_ROOT` to the absolute `simulation/bobsim` checkout and
 `BOBSIM_VEHICLE` to the absolute `vehicle/vehicle.yml`. An empty `fmu_path`
 resolves from `BOBSIM_ROOT` to the adjacent `out/fmu/OrionFMI.fmu`.
+The plant refuses a legacy FMU at that default path.
 
-The [Lite FMU](../../../../simulation/docs/fmu.md#lite-fmu) is the same car
-with a faster suspension solution. Get the
+The default is the [Lite FMU](../../../../simulation/docs/fmu.md#lite-fmu). To
+skip the build, get the
 [ready-made one](../../../../simulation/docs/fmu.md#ready-made-lite-fmu) with
-`make -C simulation fmu-lite-download`, or build it with
-`make -C simulation fmu-lite`. Select it with
-`fmu_path:=/opt/lhr/simulation/out/fmu-lite/OrionFMI.fmu`. The Orion FMU stays
-the default. To run the gate on the Lite FMU, put the same argument in `EXTRA`:
+`make -C simulation fmu-download`.
+
+The [legacy FMU](../../../../simulation/docs/fmu.md#legacy-fmu) is the same car
+with every suspension joint solved, and it is slower. Build it with
+`make -C simulation fmu-legacy` and select it with `fmu_path`. To run the gate
+on it, put the argument in `EXTRA`:
 
 ```bash
-EXTRA="fmu_path:=/opt/lhr/simulation/out/fmu-lite/OrionFMI.fmu" ../testing/tools/gate/run_gate.sh
+EXTRA="fmu_path:=/opt/lhr/simulation/out/fmu-legacy/OrionFMI.fmu" ../testing/tools/gate/run_gate.sh
 ```
 
 `run_faults.sh` marks every run with `EXTRA` as diagnostic, so it cannot pass
@@ -47,13 +50,15 @@ acceptance. For an accepted fault matrix, add the argument as a line of
 [`stack.args`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/tools/gate/stack.args)
 instead.
 
-With BobLib `b4a4621`, the Lite FMU passed the same gate as the Orion FMU on
+With BobLib `b4a4621`, the Lite FMU passed the same gate as the legacy FMU on
 `hil`: 22 of 22 default runs and 71 of 71 fault runs with each FMU
 ([results](https://github.com/LonghornRacingElectric/lhre/pull/589#issuecomment-8161301719)).
-A 20 ms step took a mean of 20 ms with the Lite FMU and 59 ms with the Orion FMU.
+A 20 ms step took a mean of 20 ms with the Lite FMU and 59 ms with the legacy FMU.
 The gate drives at 5 m/s, so it does not compare them near the grip limit.
 These results are from the tire that the car had before #799. Run the gate again on the
-synthetic tire, which has less than half of that grip.
+synthetic tire, which has less than half of that grip. On it, the spring brake reaches
+4.61 m/s² with each FMU, below its 6 m/s² floor. So the native brake test fails with both,
+and the stop distances of the fault runs can fail too.
 With BobLib `c0ec9bd`, both FMUs gave the same outputs as the FMUs of that gate, in the
 five maneuvers of `make fmu-compare`
 ([check](https://github.com/LonghornRacingElectric/lhre/pull/589#issuecomment-8142425333)).
@@ -92,13 +97,12 @@ a race tire. To drive the car on the team's tire, put its file in
 `fmu_private_tire:=true` to the Gazebo or MVS launch:
 
 ```bash
-scripts/run_headless.sh plant:=fmu fmu_private_tire:=true \
-  fmu_path:=/opt/lhr/simulation/out/fmu-lite/OrionFMI.fmu
+scripts/run_headless.sh plant:=fmu fmu_private_tire:=true
 ```
 
 It needs no other FMU. Each tire number is a parameter of the FMU, and `FmuPlant`
 sets all of them before the FMU initializes. This works for the Lite FMU, the
-ready-made Lite FMU and the Orion FMU. Each one then gives the same outputs, bit for
+ready-made Lite FMU and the legacy FMU. Each one then gives the same outputs, bit for
 bit, as an FMU that was built with that tire.
 
 The run uses the grip in the file as it is. It does not scale the tire to the
@@ -622,7 +626,7 @@ fails a run with an episode
 
 ## Verify wheel slip and sensor routing
 
-Build the Orion FMU and source the ROS workspace. From `autonomy/ros2`, run:
+Build the FMU and source the ROS workspace. From `autonomy/ros2`, run:
 
 ```bash
 slip_dir="$(mktemp -d)"
@@ -645,7 +649,8 @@ Check for `IMU_STALE` and `WHEEL_STALE`, respectively.
 
 ## Solve speed
 
-On hil, the FMU solve takes about 177 ms of each 20 ms step, about 0.1x
+The numbers in this section are from the [legacy FMU](../../../../simulation/docs/fmu.md#legacy-fmu).
+On hil, its solve took about 177 ms of each 20 ms step, about 0.1x
 real time
 ([hil speed test](../../../testing/2026-12-02-fmu-speed-hil/README.md)).
 The [FMU real-time test](../../../testing/2026-12-03-fmu-realtime/README.md)

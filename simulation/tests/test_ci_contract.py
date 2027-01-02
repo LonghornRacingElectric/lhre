@@ -336,8 +336,9 @@ def test_four_post_job_runs_only_when_the_car_inputs_change(jobs):
 
 def test_lite_fmu_job_builds_both_fmus_then_compares_them(jobs):
     job = jobs["lite-fmu"]
-    assert [target for target, _ in _make_calls(job)] == ["fmu-source", "fmu", "fmu-lite", "fmu-compare"]
-    assert "tools/build_fmu.py" in _dry_run("fmu-lite")
+    assert [target for target, _ in _make_calls(job)] == ["fmu-source", "fmu", "fmu-legacy", "fmu-compare"]
+    assert "--vehicle" not in _dry_run("fmu")
+    assert "--vehicle assembled" in _dry_run("fmu-legacy")
     assert "tools/compare_fmu.py" in _dry_run("fmu-compare")
     assert job["needs"] == "changes"
     assert "needs.changes.outputs.fmu != 'false'" in job["if"]

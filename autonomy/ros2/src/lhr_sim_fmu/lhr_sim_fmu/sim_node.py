@@ -11,7 +11,7 @@ from lhr_sim_fmu.body_pose import body_motion, BODY_OUTPUTS, body_pose
 from lhr_sim_fmu.brakes import POWER_ON, ShutdownLoop
 from lhr_sim_fmu.car import dependency_paths
 from lhr_sim_fmu.joints import JointTracker
-from lhr_sim_fmu.plant import FmuPlant, VISUAL
+from lhr_sim_fmu.plant import default_artifact, FmuPlant, VISUAL
 from lhr_sim_fmu.sensors import IMU_FRAME, imu_mount_m, SensorModel
 from lhr_sim_fmu.stuck_tilt import HOLD_S, SPEED_MPS, StuckTilt, TILT_DEG
 from lhr_sim_kinematic.sim_node import SimKinematic
@@ -131,7 +131,7 @@ class SimFmu(SimKinematic):
         # is at its wheel centre height.
         self._body_pivot_z = vehicle.wheel_radius_m
         root, _ = dependency_paths()
-        artifact = self.get_parameter('fmu_path').value or root.parent/'out/fmu/OrionFMI.fmu'
+        artifact = self.get_parameter('fmu_path').value or default_artifact(root)
         self._plant = FmuPlant(vehicle, (self._x, self._y, self._yaw), Path(artifact),
                                pedal_gain=self.get_parameter('pedal_gain').value,
                                input_ramp=self.get_parameter('input_ramp').value,

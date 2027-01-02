@@ -32,9 +32,9 @@ help:
 	@echo "make study S=<name>        Run a study, update its record, and say if the answer changed"
 	@echo "make stale [S=<name>]      Show what changed since a study ran (no S: every study)"
 	@echo "make bump-bobsim REF=<ref> Move the BobSim pin"
-	@echo "make fmu                   Build the identified Orion FMU (fetches pinned exporter)"
-	@echo "make fmu-lite              Build the Lite FMU, the same car with a faster suspension solution"
-	@echo "make fmu-lite-download     Get the ready-made Lite FMU of this car, with no build"
+	@echo "make fmu                   Build the Lite FMU of Orion, the default (fetches pinned exporter)"
+	@echo "make fmu-download          Get the ready-made Lite FMU of this car, with no build"
+	@echo "make fmu-legacy            Build the legacy FMU, which solves every suspension joint and is slower"
 	@echo "make fmu-compare           Drive both FMUs with the same commands and compare them"
 	@echo "make fmu-source            Fetch the pinned BobLib exporter into out/fmu/"
 	@echo "make clean                 Delete out/"
@@ -174,7 +174,7 @@ check-vehicle:
 FMU_BOBLIB_SHA := 9568ab8b695d087307cc00e3fdf9fe345ef9d5fe
 FMU_SOURCE := out/fmu/boblib-source
 
-.PHONY: fmu-source fmu fmu-lite fmu-lite-download fmu-lite-ready fmu-compare fmu-ready-compare
+.PHONY: fmu-source fmu fmu-legacy fmu-download fmu-ready fmu-compare fmu-ready-compare
 fmu-source:
 	@test -d $(FMU_SOURCE)/.git || $(GIT_LF) clone https://github.com/BobDyn/BobLib.git $(FMU_SOURCE)
 	@test -z "$$(git -C $(FMU_SOURCE) status --porcelain)" || { echo "FMU source checkout has local changes"; exit 1; }
@@ -186,18 +186,18 @@ fmu-source:
 fmu: fmu-source
 	$(RUN) sim python tools/build_fmu.py --source $(FMU_SOURCE)
 
-fmu-lite: fmu-source
-	$(RUN) sim python tools/build_fmu.py --source $(FMU_SOURCE) --vehicle lite
+fmu-legacy: fmu-source
+	$(RUN) sim python tools/build_fmu.py --source $(FMU_SOURCE) --vehicle assembled
 
 # The FMU that CI shares: the same car with no tire numbers in the file.
-fmu-lite-ready: fmu-source
-	$(RUN) sim python tools/build_fmu.py --source $(FMU_SOURCE) --vehicle lite --ready
+fmu-ready: fmu-source
+	$(RUN) sim python tools/build_fmu.py --source $(FMU_SOURCE) --ready
 
-fmu-lite-download:
+fmu-download:
 	python3 tools/ready_fmu.py download
 
 fmu-ready-compare:
-	$(RUN) sim python tools/compare_fmu.py --ready out/fmu-lite-ready/OrionFMI.fmu $(ARGS)
+	$(RUN) sim python tools/compare_fmu.py --ready out/fmu-ready/OrionFMI.fmu $(ARGS)
 
 fmu-compare:
 	$(RUN) sim python tools/compare_fmu.py $(ARGS)

@@ -16,9 +16,10 @@ from lhr_sim_fmu.brakes import FmuBrakes
 from lhr_sim_fmu.car import (
     boblib_commit, Car, current_build, dependency_paths, private_tire_sources, read_car)
 from lhr_sim_fmu.plant import (
-    ACCELERATION, ANGULAR_RATE, applies_input_derivatives, CVODE_SOURCE, FmiSession, FmuPlant,
-    IMU_MOUNT, INPUT_RAMP_HOOK, INPUTS, interface_references, load_provenance, OUTPUTS,
-    PEDALS, REFERENCE, SensorState, start_references, tires_at_start, WHEEL_SPEED)
+    ACCELERATION, ANGULAR_RATE, applies_input_derivatives, CVODE_SOURCE, default_artifact,
+    FmiSession, FmuPlant, IMU_MOUNT, INPUT_RAMP_HOOK, INPUTS, interface_references,
+    load_provenance, OUTPUTS, PEDALS, REFERENCE, SensorState, start_references, tires_at_start,
+    WHEEL_SPEED)
 from lhr_sim_fmu.sim_node import SimFmu
 from lhr_vehicle import load_vehicle
 from lhr_vehicle.articulation import JOINTS, TRAVEL
@@ -274,8 +275,20 @@ def test_the_lite_fmu_is_checked_as_the_lite_model(built):
     write_fmu(built.artifact, tool, vehicle_model='lite', **inputs)
     assert load_provenance(built.artifact, built.vehicle, built.bobsim)['vehicle_model'] == 'lite'
     write_fmu(built.artifact, tool, vehicle_model='lite', **built.inputs)
-    with pytest.raises(ValueError, match='another wrapper.*fmu-lite'):
+    with pytest.raises(ValueError, match='another wrapper.*make -C simulation fmu,'):
         load_provenance(built.artifact, built.vehicle, built.bobsim)
+
+
+@pytest.mark.parametrize('manifest', [{'vehicle_model': 'assembled'}, {}])
+def test_the_default_path_refuses_the_legacy_fmu(tmp_path, manifest):
+    """An old `make fmu` left the legacy FMU there. Its provenance can lack the model's name."""
+    folder = tmp_path/'out/fmu'
+    folder.mkdir(parents=True)
+    (folder/'provenance.json').write_text(json.dumps({'schema': 'lhre.fmu.v1', **manifest}))
+    with pytest.raises(ValueError, match='is the legacy FMU.*fmu-legacy/OrionFMI.fmu'):
+        default_artifact(tmp_path/'bobsim')
+    (folder/'provenance.json').write_text(json.dumps({'vehicle_model': 'lite'}))
+    assert default_artifact(tmp_path/'bobsim') == folder/'OrionFMI.fmu'
 
 
 def test_an_unknown_vehicle_model_names_the_ones_that_this_checkout_has(built):
@@ -444,7 +457,7 @@ def test_incompatible_fmi_interface_is_rejected_before_instantiation(defect):
 
 
 def test_a_missing_fmu_says_how_to_get_one(tmp_path):
-    with pytest.raises(ValueError, match='fmu-lite-download.*or build one'):
+    with pytest.raises(ValueError, match='Build it with make -C simulation fmu,.*fmu-download'):
         load_provenance(tmp_path/'OrionFMI.fmu', tmp_path/'vehicle.yml', tmp_path)
 
 

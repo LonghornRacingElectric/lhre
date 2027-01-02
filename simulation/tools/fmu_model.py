@@ -28,7 +28,7 @@ def identity(plan, vehicle='assembled'):
 def model_text(record, front_brake_bias, vehicle='assembled'):
     if vehicle not in VEHICLES:
         raise ValueError(f'This checkout has no {vehicle} vehicle model, only {" and ".join(VEHICLES)}. '
-                         'Rebuild the FMU with make -C simulation fmu or fmu-lite')
+                         'Rebuild the FMU with make -C simulation fmu or fmu-legacy')
     return f'''model OrionFMI
   extends BobLib.Experiments.Standards.{VEHICLES[vehicle]}(
     redeclare record VehicleRecord = BobLib.Records.VehicleDefn.{record},

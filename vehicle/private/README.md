@@ -17,7 +17,7 @@ simulation runs. Do not use it for lap time, grip limits or setup choices.
 | `make car T=<target>` | The private tire when this folder has one, or else the synthetic tire |
 | `make study S=<name> V=<variant>` | The same |
 | `make study S=<name>` | The synthetic tire, because you commit the record |
-| `make fmu`, `make fmu-lite`, `make test`, CI | The synthetic tire |
+| `make fmu`, `make fmu-legacy`, `make test`, CI | The synthetic tire |
 | An autonomy run on an FMU | The synthetic tire. Add `fmu_private_tire:=true` for the [private tire](../../autonomy/ros2/src/lhr_sim_fmu/README.md#private-tire) |
 | `python -m beamng.generator` | The synthetic tire. Add `--vehicle out/private-tire/vehicle.yml` for the private tire |
 

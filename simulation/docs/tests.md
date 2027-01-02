@@ -215,9 +215,9 @@ spring tables and anti-roll bar rates. See
 ### lite-fmu
 
 The `Lite FMU` job builds the image from the same cache. It runs
-`make fmu-source`, `make fmu`, `make fmu-lite` and `make fmu-compare`. The
+`make fmu-source`, `make fmu`, `make fmu-legacy` and `make fmu-compare`. The
 comparison drives both FMUs with the same commands and fails above the limits
-in `tools/compare_fmu.py`. See [fmu.md](fmu.md#lite-fmu).
+in `tools/compare_fmu.py`. See [fmu.md](fmu.md#comparison).
 
 It runs when a change touches `vehicle/`, the BobSim pin, `build_fmu.py`,
 `compare_fmu.py`, `fmu_model.py`, `invalidation.py`, `simulation/Makefile`,
