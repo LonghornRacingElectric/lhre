@@ -602,7 +602,7 @@ jobs:
     # tools/ci/autonomy_image/README.md says how to rebuild it and move the
     # pin.
     container:
-      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:28f4cd90bce771e884e0f83345d355ceb4a519d56bf288e8ec6bda8976da0d60
+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:5140760f93f657a84811bb726a425dfd8daad30ad12cbf840e5e703248bc091c
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -735,7 +735,7 @@ jobs:
     # the same reason as there: TSan needs the tests to run with ASLR off. The
     # shared memory is also the same.
     container:
-      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:28f4cd90bce771e884e0f83345d355ceb4a519d56bf288e8ec6bda8976da0d60
+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:5140760f93f657a84811bb726a425dfd8daad30ad12cbf840e5e703248bc091c
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -832,7 +832,7 @@ jobs:
     # The autonomy job's image, by the same digest
     # (//tools/ci/autonomy_image:image_test checks).
     container:
-      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:28f4cd90bce771e884e0f83345d355ceb4a519d56bf288e8ec6bda8976da0d60
+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:5140760f93f657a84811bb726a425dfd8daad30ad12cbf840e5e703248bc091c
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
