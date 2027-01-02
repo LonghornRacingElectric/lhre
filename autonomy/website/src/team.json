@@ -1,0 +1,50 @@
+{
+  "people": {
+    "gray": {"name": "Gray Marshall", "github": "GrayM8", "linkedin": "https://www.linkedin.com/in/graymarshall/", "website": "https://www.graymarshall.dev/"},
+    "celina": {"name": "Celina Yang", "github": "celinayang13", "linkedin": "https://www.linkedin.com/in/cyang07"},
+    "koa": {"name": "Koa Asagami", "github": "kokoa-beans"},
+    "sol": {"name": "Sol Oberoi Mahajan", "github": "in-sol-ence"},
+    "tanush": {"name": "Tanush Chauhan", "github": "tanushchauhan", "linkedin": "https://www.linkedin.com/in/tanushchauhan/", "website": "https://tanushchauhan.com/"},
+    "samuel": {"name": "Samuel Li", "github": "samuelLi05"},
+    "arnav": {"name": "Arnav Batra", "github": "ABatraCS"},
+    "arjun": {"name": "Arjun Rao", "github": "raorjun", "website": "https://arjun-rao.com"},
+    "sudeep": {"name": "Sudeep Senivarapu", "github": "sudeeps1", "website": "https://sudeeps1.github.io"},
+    "yiming": {"name": "Yiming Peng", "github": "Y-i-m-i-n-g"},
+    "neelesh": {"name": "Neelesh Chevuri", "github": "cyberneel"},
+    "terence": {"name": "Terence Dumas", "github": "dumast"},
+    "sriram": {"name": "Sriram Mupparapu", "github": "sriramup"},
+    "dillan": {"name": "Dillan Vu", "github": "Dillan0820"}
+  },
+  "terms": [
+    {
+      "term": "Fall 2026",
+      "text": "This is the first year of driverless racing at Longhorn Racing Electric, and this is the team behind it.",
+      "people": [
+        ["gray", "Autonomous lead, safety"],
+        ["celina", "Perception"],
+        ["koa", "State estimation"],
+        ["sol", "Planning and control"],
+        ["tanush", "Simulation and infrastructure"]
+      ],
+      "with": {
+        "title": "With vehicle modeling and telemetry",
+        "text": "Autonomous is one of three groups in Vehicle Modeling and Software. The other two build the model of the car that we simulate on, and the system that carries its data.",
+        "lead": ["samuel", "System lead, Vehicle Modeling and Software"],
+        "groups": [
+          ["Vehicle modeling", [
+            ["arnav", "Vehicle modeling lead"],
+            ["arjun", "Car model, tires and simulation tools"],
+            ["sudeep", "Full car model and firmware in the loop"],
+            ["yiming", "Suspension data"]
+          ]],
+          ["Telemetry", [
+            ["neelesh", "Telemetry lead"],
+            ["terence", "Data queries"],
+            ["sriram", "Health of the electronics"],
+            ["dillan", "Fault events and storage"]
+          ]]
+        ]
+      }
+    }
+  ]
+}

@@ -310,9 +310,17 @@ details.data summary::-webkit-details-marker{display:none}
 .people p a{padding:4px 0}
 #team .lead p{margin-top:18px;max-width:40ch}
 .with{margin:34px 0 0;color:var(--ink-2)}
+.crew{margin-top:clamp(44px,6vw,76px)}
+.crew .lead p{margin:14px 0 24px;max-width:40ch;color:var(--ink-2)}
+.crew .groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:30px 32px}
+.crew h4{font-size:1.05rem;margin-bottom:16px}
+.people.small{grid-template-columns:1fr;gap:16px}
+.people.small img,.people.small i{width:48px;height:48px}
+.people.small i{font-size:1rem}
+.people.small li{gap:14px}
+.people.small b a{color:inherit;text-decoration-color:var(--rule)}
 .past{margin-top:40px;border-top:1px solid var(--rule);padding-top:26px}
 .past .people{margin:14px 0 18px}
-.past .people li{display:block}
 @media (max-width:860px){
   .hero .wrap{min-height:0;display:block}
   .hero picture img{position:static;width:100%;height:auto;aspect-ratio:1/.92;object-fit:cover}

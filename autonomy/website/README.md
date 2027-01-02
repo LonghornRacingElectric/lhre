@@ -56,7 +56,8 @@ and on a phone before you merge.
 | `src/template.html`, `src/site.css` | The frame and the look of all pages |
 | `src/theme.js` | Light or dark: the system decides until a person clicks the button. The styles ask for `data-scheme` on `<html>`, never for `prefers-color-scheme`. `on-light` and `on-dark` show one of two pictures |
 | `src/core.js`, `src/chart.js` | The menu, the clips and the charts |
-| `src/seasons.json` | The team and the timeline of each season |
+| `src/seasons.json` | The timeline of each season |
+| `src/team.json` | The people, and the team of each semester |
 | `src/pages/<key>/` | One page: `page.json`, `page.html`, `charts.js`, `data/`, `media/`, `share.html`, `share.jpg` |
 | `share.py`, `src/share.css` | Make the link preview of each page |
 | `src/pages/_example/` | Each component once. Copy from it. The site does not show it |
@@ -139,19 +140,31 @@ The charts are `xy`, `hbars`, `hist`, `strip` and `plot`. The top of
 `PIN` to a newer commit of `main`, then check each excerpt on all pages,
 because its lines may have moved.
 
+## Start a new semester
+
+`src/team.json` has two parts. `people` holds the name and the links of each
+person, one time. `terms` holds the team of each semester, newest first. The
+main page shows the first one, and folds the others below "Earlier semesters".
+
+1. Copy the first entry of `terms` to the top, and change `term` and `text`.
+2. Change the people, as `[key, role]`. The groups in `with` can have other
+   names, and there can be more or fewer of them.
+3. Do not change an old semester, because people keep the credit for it.
+
+Ask each new person before their name goes into this file, because the repo is
+public. The picture comes from GitHub, or from `photo` if the person has one.
+
 ## Start a new season
 
 The first entry of `src/seasons.json` is the current season. The main page
-shows its people and its timeline. The entries after it become the "Earlier
-seasons" list.
+shows its timeline. A season is two semesters, so also add the semester.
 
 1. Copy the last `dist/` of the old season to `archive/<season>/`, for
    example `archive/2026-27/`. The build serves it at `/<season>/`, so links
    in resumes and emails still have a target. Then run `python videos.py add`
    with the clips in that copy.
 2. Put a new entry at the top of `src/seasons.json`. Each `road` step is
-   `[state, date, text]`, and the state is `done`, `now` or `next`. An empty
-   text for a person leaves that link out.
+   `[state, date, text]`, and the state is `done`, `now` or `next`.
 3. Change the two sentences that say "first year": the opening in
    `src/pages/home/page.html` and `summary` in its `page.json`.
 4. Update the reports and `PIN`. Build, and look at each page.
