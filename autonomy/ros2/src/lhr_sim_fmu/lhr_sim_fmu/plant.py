@@ -10,7 +10,8 @@ from xml.etree import ElementTree
 import zipfile
 
 from lhr_sim_fmu.brakes import brake_parameters, equivalent_mass_kg, FmuBrakes
-from lhr_sim_fmu.car import current_build, dependency_paths, rack_table, read_car
+from lhr_sim_fmu.car import (
+    current_build, dependency_paths, private_tire_sources, rack_table, read_car)
 from lhr_sim_fmu.sensors import imu_mount_m
 
 INPUTS = ('steeringAngleCommand', 'acceleratorPedalCommand', 'brakePedalCommand')
@@ -76,14 +77,13 @@ def load_provenance(path, vehicle_file, bobsim_root):
     return manifest
 
 
-def tires_at_start(manifest, folder, parse_tir):
+def tires_at_start(sources, folder, parse_tir):
     """
-    Return the start values and the tire hashes of a ready-made FMU.
+    Return the FMU's start values, and the hash of each tire file that they come from.
 
-    That FMU holds placeholders, so that it never shares a tire
-    (simulation/docs/fmu.md). A normal FMU has its tires inside and needs none.
+    A source is the file and the key of one tire number. A ready-made FMU needs them, because
+    it holds placeholders (simulation/docs/fmu.md). So does a run on the private tire.
     """
-    sources = manifest.get('tires_at_start') or {}
     tires, hashes = {}, {}
     for name in sorted({name for name, _ in sources.values()}):
         if Path(name).name != name:
@@ -279,7 +279,8 @@ class FmuPlant:
     # Defaults: at rest, with the EBS armed.
     controls, ebs_was_engaged = (0., 0., 0.), False
 
-    def __init__(self, geometry, pose, path, *, pedal_gain=.1, input_ramp=False):
+    def __init__(self, geometry, pose, path, *, pedal_gain=.1, input_ramp=False,
+                 private_tire=False):
         root, vehicle_file = dependency_paths()
         self.provenance = load_provenance(path, vehicle_file, root)
         car = read_car(root, vehicle_file)
@@ -294,10 +295,15 @@ class FmuPlant:
         if not math.isfinite(pedal_gain) or pedal_gain <= 0:
             raise ValueError('pedal_gain must be finite and positive')
         self.rack_from_steering = rack_table(car.rack_from_steering, geometry.max_steer_rad)
-        start, tires = tires_at_start(self.provenance, car.tires, car.parse_tir)
+        folder, sources = car.tires, self.provenance.get('tires_at_start') or {}
+        if private_tire:
+            # Every tire number is an FMU parameter, also in an FMU with the public tire inside.
+            folder, sources = private_tire_sources(root, vehicle_file, car.data)
+        start, tires = tires_at_start(sources, folder, car.parse_tir)
         if start:
             # Each run records this, so give the tire files and not the 276 sources.
             self.provenance = {**self.provenance, 'tires': tires, 'tires_at_start': True}
+        self.provenance = {**self.provenance, 'private_tire': bool(private_tire)}
         data = car.data
         self.rack_travel = data['front']['steering']['rack_travel_per_rev_m']
         self.geometry, self.pose, self.gain = geometry, pose, pedal_gain

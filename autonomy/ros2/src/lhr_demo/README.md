@@ -410,7 +410,9 @@ It maps speed error to driver pedals. The planner's `max_accel` and
 `max_decel` do not limit it. The handwheel command follows the rack travel
 that BobSim gives for the car. `fmu_input_ramp` (false) ramps each command
 over its step when true. See
-[Input ramp](../lhr_sim_fmu/README.md#input-ramp). Build the artifact before
+[Input ramp](../lhr_sim_fmu/README.md#input-ramp). `fmu_private_tire` (false)
+drives on the tire in `vehicle/private/` when true. See
+[Private tire](../lhr_sim_fmu/README.md#private-tire). Build the artifact before
 launching. A missing, stale or failed FMU stops the plant and shuts down the
 launch. Gazebo remains a separate plant.
 
