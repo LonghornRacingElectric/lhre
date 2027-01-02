@@ -16,6 +16,7 @@ nav:
       - Cookbook: docs/cookbook.md
       - Writing (STE): docs/skills/simple-technical-english/SKILL.md
       - Orchestrate Subagents: docs/skills/orchestrate-subagents/SKILL.md
+      - Run Work on a Team Machine: docs/skills/run-on-team-machines/SKILL.md
       - Verify a Change: docs/skills/verify/SKILL.md
       - Write a Test: docs/skills/write-tests/SKILL.md
   - Boards:
@@ -162,7 +163,16 @@ nav:
       - Agent Instructions: simulation/AGENTS.md
   - Apps:
       - Overview: apps/README.md
-      - HIL Jobs: apps/job_runner/README.md
+      - Team Machines:
+          - Overview: apps/machines/README.md
+          - Contract: apps/machines/CONTRACT.md
+          - Install: apps/machines/deploy/README.md
+          - Collector: apps/machines/lhre_machines/sample/README.md
+          - Queue: apps/machines/lhre_machines/jobs/README.md
+          - lhre Command: apps/machines/lhre_machines/cli/README.md
+          - Server: apps/machines/lhre_machines/server/README.md
+          - Site: apps/machines/lhre_machines/web/README.md
+          - Beam Machine: apps/machines/beam/README.md
       - BEVO:
           - Overview: apps/BEVO/README.md
           - cand: apps/BEVO/cand/README.md

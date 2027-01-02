@@ -130,10 +130,11 @@ in the ROS runtime.
 
 ## Headless GPU runs on HIL
 
-Use the HIL operator account with Docker access and coordinate GPU time
-before starting a campaign. Use a fresh checkout at the intended revision
-and a separate results directory. Initialize the pinned BobSim checkout
-and stage the matching x86-64 FMU and `provenance.json` in
+Start each campaign on hil with
+[`lhre`](../../../docs/skills/run-on-team-machines/SKILL.md). It puts the work in
+line beside the work of others, and it goes on when your SSH connection ends. Use
+a fresh checkout at the intended revision and a separate results directory.
+Initialize the pinned BobSim checkout and stage the matching x86-64 FMU and `provenance.json` in
 `simulation/out/fmu/`: every gate and fault run uses the FMU plant.
 
 The #204 preflight built all 16 ROS packages with the Jazzy container and
@@ -225,8 +226,8 @@ docker run -d --name "sv2-$i" --gpus all -e NVIDIA_DRIVER_CAPABILITIES=all \
 ```
 
 Build once, in one container, before starting the others; they share
-`autonomy/ros2/install`. Start each campaign with `docker exec -d` so an SSH
-drop does not stop it, and write `OUT` under `/home/ubuntu/autonomy/ros2/data`
+`autonomy/ros2/install`. Start the containers from a script that `lhre run`
+starts, so that an SSH drop does not stop them. Write `OUT` under `/home/ubuntu/autonomy/ros2/data`
 (the read-only `/opt/lhr` mount keeps the rest of the checkout as tested).
 Use a full clone for `$checkout`, or clone BobSim standalone into
 `simulation/bobsim`: a submodule in a Git worktree keeps its Git directory

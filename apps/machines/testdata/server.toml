@@ -1,0 +1,32 @@
+# /etc/lhre/server.toml, with invented values.
+web = "127.0.0.1:8091"
+ingest = "127.0.0.1:8092"
+database = "/mnt/data/lhre-machines/machines.sqlite"
+# The address that people open. Claims from another address are refused.
+site = "https://machines.example.org"
+
+[access]
+team = "example"
+audience = "0123456789abcdef"
+
+# The token of the bot, of a computer that people sit at, and of machines from before `deploy.py NAME --join`.
+# `python3 -m lhre_machines.server token NAME` makes one. A machine that joins has the SHA-256 of its token in the database.
+[tokens]
+hil = "invented"
+
+[people]
+"ada@example.org" = "Ada Park"
+
+# Machines without a collector. `tailscale` is the name that `tailscale status` shows.
+[[machine]]
+name = "bevo-orion"
+role = "On a car"
+os = "Linux"
+tailscale = "raspberrypi"
+takes_jobs = false
+
+# People sit at this computer, so our jobs give way there. Only this file can say so.
+[[machine]]
+name = "beam-machine"
+role = "FEA and CFD"
+yields = true

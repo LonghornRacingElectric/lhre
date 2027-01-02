@@ -63,15 +63,15 @@ nothing here. Do not add `BUILD.bazel` files.
 - Without a ROS install (any Windows machine, most agents) you can edit and
   reason about the code but cannot build or run it. Say so instead of
   claiming a change was verified.
-- jet-sone is the Jetson AGX Orin that goes on Orion, and the team shares
-  it, so its runs are measurements. Before running anything heavy there,
-  check nobody else is (`who`, and `pgrep -af` for `gz sim`, `ros2 launch`,
-  `run_gate` and `colcon`); never stop someone else's run. Its clocks stay
-  at stock. To pin them for one run, wrap it in `jetperf run -- <cmd>`, or
-  set `CLOCKS=full` for a gate campaign
-  ([lhr_jetson](ros2/src/lhr_jetson/README.md)). Never run `jetson_clocks`
-  by hand, and report `jetperf status` with any timing result: pinned and
-  stock numbers are not comparable.
+- jet-sone is the Jetson AGX Orin that goes on Orion. The team shares it,
+  and its runs are measurements. Start all heavy work there with `lhre`
+  ([Team machines](../AGENTS.md#team-machines)). Start a timing run with
+  `lhre run --exclusive --ends +1h`, so that nothing else runs at the same
+  time. Its clocks stay at stock. To pin them for one run, put
+  `jetperf run --` before the command, or set `CLOCKS=full` for a gate
+  campaign ([lhr_jetson](ros2/src/lhr_jetson/README.md)). Never run
+  `jetson_clocks` by hand. Report `jetperf status` with each timing result,
+  because pinned and stock numbers are not comparable.
 
 ## Rules that bite
 

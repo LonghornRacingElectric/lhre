@@ -33,7 +33,7 @@ AREAS = {
     # The BeamNG generator reads vehicle/autonomy.yml through vehicle/loader/,
     # so both run the sim job. FourPost reads neither.
     "sim": r"simulation/|vehicle/|\.gitmodules$|tools/ci/init_bobsim\.sh$",
-    "runner": r"apps/job_runner/",
+    "machines": r"apps/machines/",
     "car": r"vehicle/(?!autonomy\.yml$|loader/)|simulation/bobsim$|simulation/tools/|simulation/Makefile$|simulation/docker-compose\.yml$|tools/ci/init_bobsim\.sh$",
     # The two FMUs of our car. The builds take minutes, so not all of simulation/.
     "fmu": r"vehicle/(?!autonomy\.yml$|loader/)|simulation/bobsim$|simulation/tools/(build_fmu|compare_fmu|fmu_model|invalidation)\.py$|simulation/Makefile$|simulation/docker-compose\.yml$|tools/ci/init_bobsim\.sh$",

@@ -1,0 +1,32 @@
+# The settings of the program on the screens of the Beam machine. One `name = value` in each line.
+# After a change, run:  Stop-ScheduledTask "LHRe Beam"    It starts again within a minute.
+# Everybody at this computer can read this file, because they share one account.
+
+# The name of the computer on the jobs board.
+name = beam-machine
+role = Office workstation
+
+# true: show nothing, start nothing in Linux, send only the load, and write to beam.log what it would do.
+watch_only = true
+
+# The address of the server for records, and the token of this computer. Without them, it sends nothing.
+server =
+token =
+
+# The jobs board. The notice shows this address and a QR code to its page /how. Without it, there is no link.
+board = https://jobs.example.org
+
+# The command that talks to the Linux environment with the jobs. Without it, no job runs here.
+# link = wsl.exe -d NAME -u root --exec python3 -m lhre_machines.beam_link
+link =
+
+# What all jobs together may use, in GB. Windows gives less if the open programs need it.
+max_memory_gb = 220
+
+# The question comes after this time without use. Then it waits this time for an answer.
+quiet_minutes = 30
+ask_minutes = 5
+
+# Programs that never count as use, with commas, for example: OneDrive.exe, Dropbox.exe
+# The services of Windows itself never count. They are in src/Load.cs.
+never_counts =

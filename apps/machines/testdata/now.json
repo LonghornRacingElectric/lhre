@@ -1,0 +1,4761 @@
+{
+ "schema": 1,
+ "at": 1798483440,
+ "machines": [
+  {
+   "name": "hil",
+   "role": "Simulation and CI",
+   "os": "Ubuntu 26.04",
+   "cpu": "2x Xeon E5-2650 v4",
+   "threads": 48,
+   "memory": 60000000000,
+   "gpu": "Quadro M4000",
+   "online": true,
+   "last_seen_at": 1798483436,
+   "collector": "ok",
+   "takes_jobs": true,
+   "only_by_name": false,
+   "mark": {
+    "machine": "hil",
+    "state": "open",
+    "person": null,
+    "reason": null,
+    "from_at": null,
+    "until_at": null,
+    "until_kind": null,
+    "job": null,
+    "via": null
+   },
+   "measured": "full",
+   "sample": {
+    "schema": 1,
+    "kind": "sample",
+    "machine": "hil",
+    "at": 1798483436,
+    "boot_id": "b1",
+    "interval": 10,
+    "cpu": {
+     "threads": 48,
+     "busy": 39.5,
+     "by_owner": {
+      "filed": 38.9,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     "by_job": {
+      "hil-430": 26.1,
+      "hil-429": 12.8
+     },
+     "pressure": 31.0,
+     "load1": 75.0
+    },
+    "memory": {
+     "total": 60000000000,
+     "used": 34000000000,
+     "by_owner": {
+      "filed": 30600000000,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 3400000000
+     }
+    },
+    "gpu": [
+     {
+      "name": "Quadro M4000",
+      "util": 41,
+      "mem_used": 5100000000,
+      "mem_total": 8000000000,
+      "temp": 61
+     }
+    ],
+    "disks": [
+     {
+      "mount": "/",
+      "total": 1800000000000,
+      "used": 511000000000,
+      "device": "sdb2"
+     }
+    ],
+    "temps": {
+     "cpu": 78,
+     "gpu": 61
+    },
+    "power": null
+   },
+   "free": {
+    "low": 1798484340,
+    "high": 1798485480,
+    "text": "then hil-431"
+   },
+   "spark": {
+    "from_at": 1798440240,
+    "step": 300,
+    "points": [
+     {
+      "filed": 37.5,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 37.5,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 41.2,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 41.2,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 34.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 34.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 38.9,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 38.9,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 37.3,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 37.3,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.6,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.6,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.2,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.2,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 33.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 33.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 21.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 21.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 4.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 4.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.3,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.3,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 0.7,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 0.7,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 3.5,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 3.5,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 9.9,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 9.9,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 41.6,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 41.6,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 41.1,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 41.1,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 32.5,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 32.5,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 38.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 38.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 39.3,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 39.3,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.1,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.1,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.3,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.3,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.1,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.1,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.9,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.9,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 41.5,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 41.5,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 35.7,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 35.7,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 37.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 37.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 35.7,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 35.7,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.1,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.1,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.6,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.6,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.2,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.2,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.1,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.1,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 37.6,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 37.6,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 23.9,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 23.9,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 13.5,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 13.5,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 24.0,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 24.0,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 17.5,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 17.5,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 20.2,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 20.2,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 30.0,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 30.0,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 29.1,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 29.1,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 17.6,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 17.6,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 22.2,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 22.2,
+      "system": 0.6
+     },
+     {
+      "filed": 29.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 29.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 39.6,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 39.6,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.2,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.2,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 41.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 41.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.3,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.3,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 38.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 38.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 38.2,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 38.2,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 25.3,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 25.3,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 5.9,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 5.9,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 14.8,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 14.8,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 14.6,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 14.6,
+      "system": 0.6
+     },
+     {
+      "filed": 8.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 8.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 7.1,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 7.1,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.2,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.2,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 39.3,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 39.3,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 35.7,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 35.7,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 8.8,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 8.8,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 3.7,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 3.7,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 5.1,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 5.1,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 1.0,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 1.0,
+      "system": 0.6
+     },
+     {
+      "filed": 22.5,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 22.5,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 23.7,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 23.7,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 26.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 26.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 25.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 25.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 40.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     }
+    ]
+   },
+   "caps": {
+    "max_threads": null,
+    "max_memory": null,
+    "allow_exclusive": true,
+    "low_priority": false,
+    "ask": null
+   },
+   "yields": false
+  },
+  {
+   "name": "jet-sone",
+   "role": "Orion's computer",
+   "os": "Ubuntu 24.04 (L4T)",
+   "cpu": "Jetson AGX Orin 64 GB",
+   "threads": 12,
+   "memory": 61000000000,
+   "gpu": "Orin",
+   "online": true,
+   "last_seen_at": 1798483436,
+   "collector": "ok",
+   "takes_jobs": true,
+   "only_by_name": true,
+   "mark": {
+    "machine": "jet-sone",
+    "state": "open",
+    "person": null,
+    "reason": null,
+    "from_at": null,
+    "until_at": null,
+    "until_kind": null,
+    "job": null,
+    "via": null
+   },
+   "measured": "idle",
+   "sample": {
+    "schema": 1,
+    "kind": "sample",
+    "machine": "jet-sone",
+    "at": 1798483436,
+    "boot_id": "b1",
+    "interval": 10,
+    "cpu": {
+     "threads": 12,
+     "busy": 0.1,
+     "by_owner": {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     "by_job": {},
+     "pressure": null,
+     "load1": 0.2
+    },
+    "memory": {
+     "total": 61000000000,
+     "used": 3000000000,
+     "by_owner": {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 3000000000
+     }
+    },
+    "gpu": [
+     {
+      "name": "Orin",
+      "util": 0,
+      "mem_used": null,
+      "mem_total": null,
+      "temp": 44
+     }
+    ],
+    "disks": [
+     {
+      "mount": "/",
+      "total": 467000000000,
+      "used": 191000000000,
+      "device": "nvme0n1p1"
+     }
+    ],
+    "temps": {
+     "cpu": 45,
+     "gpu": 44
+    },
+    "power": {
+     "watts": 8.1,
+     "mode": "MAXN",
+     "clocks": "stock"
+    }
+   },
+   "free": {
+    "low": 1798483440,
+    "high": 1798483440,
+    "text": "now"
+   },
+   "spark": {
+    "from_at": 1798440240,
+    "step": 300,
+    "points": [
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 9.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 9.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 9.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 9.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 9.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 9.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 9.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 9.8,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.1
+     }
+    ]
+   },
+   "caps": {
+    "max_threads": null,
+    "max_memory": null,
+    "allow_exclusive": true,
+    "low_priority": false,
+    "ask": null
+   },
+   "yields": false
+  },
+  {
+   "name": "telem-server",
+   "role": "Telemetry and SVN",
+   "os": "Ubuntu 24.04",
+   "cpu": "2x Xeon E5-2650 v4",
+   "threads": 48,
+   "memory": 62000000000,
+   "gpu": null,
+   "online": true,
+   "last_seen_at": 1798483436,
+   "collector": "ok",
+   "takes_jobs": true,
+   "only_by_name": false,
+   "mark": {
+    "machine": "telem-server",
+    "state": "open",
+    "person": null,
+    "reason": null,
+    "from_at": null,
+    "until_at": null,
+    "until_kind": null,
+    "job": null,
+    "via": null
+   },
+   "measured": "idle",
+   "sample": {
+    "schema": 1,
+    "kind": "sample",
+    "machine": "telem-server",
+    "at": 1798483436,
+    "boot_id": "b1",
+    "interval": 10,
+    "cpu": {
+     "threads": 48,
+     "busy": 0.5,
+     "by_owner": {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     "by_job": {},
+     "pressure": 0.0,
+     "load1": 0.9
+    },
+    "memory": {
+     "total": 62000000000,
+     "used": 5000000000,
+     "by_owner": {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 5000000000
+     }
+    },
+    "gpu": [],
+    "disks": [
+     {
+      "mount": "/",
+      "total": 98000000000,
+      "used": 71000000000,
+      "device": "sda3"
+     },
+     {
+      "mount": "/home/electric/svn",
+      "total": 98000000000,
+      "used": 94000000000,
+      "device": "svn_lv"
+     },
+     {
+      "mount": "/mnt/server_ssd",
+      "total": 1800000000000,
+      "used": 221000000000,
+      "device": "nvme0n1p1"
+     }
+    ],
+    "temps": {
+     "cpu": 51
+    },
+    "power": null
+   },
+   "free": {
+    "low": 1798483440,
+    "high": 1798483440,
+    "text": "now"
+   },
+   "spark": {
+    "from_at": 1798440240,
+    "step": 300,
+    "points": [
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     },
+     {
+      "filed": 0.0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.5
+     }
+    ]
+   },
+   "caps": {
+    "max_threads": 12,
+    "max_memory": 16000000000,
+    "allow_exclusive": false,
+    "low_priority": true,
+    "ask": "--production"
+   },
+   "yields": false
+  },
+  {
+   "name": "beam-machine",
+   "role": "FEA and CFD",
+   "os": "Windows 11",
+   "cpu": "Threadripper PRO 5995WX",
+   "threads": 128,
+   "memory": 256000000000,
+   "gpu": "Quadro P4000",
+   "online": true,
+   "last_seen_at": 1798483436,
+   "collector": "ok",
+   "takes_jobs": true,
+   "only_by_name": null,
+   "mark": {
+    "machine": "beam-machine",
+    "state": "reserved",
+    "person": "Dee Ito",
+    "reason": "claimed in Slack",
+    "from_at": 1798479600,
+    "until_at": null,
+    "until_kind": "unknown",
+    "job": null,
+    "via": "slack"
+   },
+   "measured": "busy",
+   "sample": {
+    "schema": 1,
+    "kind": "sample",
+    "machine": "beam-machine",
+    "at": 1798483436,
+    "boot_id": "b1",
+    "interval": 10,
+    "cpu": {
+     "threads": 128,
+     "busy": 41.0,
+     "by_owner": {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 40.0,
+      "system": 1.0
+     },
+     "by_job": {},
+     "pressure": null,
+     "load1": 77.9
+    },
+    "memory": {
+     "total": 256000000000,
+     "used": 96000000000,
+     "by_owner": {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 96000000000
+     }
+    },
+    "gpu": [
+     {
+      "name": "Quadro P4000",
+      "util": 12,
+      "mem_used": 2000000000,
+      "mem_total": 8000000000,
+      "temp": 52
+     }
+    ],
+    "disks": [
+     {
+      "mount": "C:",
+      "total": 4000000000000,
+      "used": 3400000000000,
+      "device": "nvme"
+     }
+    ],
+    "temps": {},
+    "power": null
+   },
+   "free": {
+    "low": null,
+    "high": null,
+    "text": "when Dee Ito is off"
+   },
+   "spark": {
+    "from_at": 1798440240,
+    "step": 300,
+    "points": [
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 1.4,
+      "ci": 0,
+      "unfiled": 0,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 40.4,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 40.4,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 40.4,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 40.4,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 40.4,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 40.4,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 40.4,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 40.4,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 40.4,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 40.4,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 40.4,
+      "system": 0.6
+     },
+     {
+      "filed": 0,
+      "ci": 0,
+      "unfiled": 40.4,
+      "system": 0.6
+     }
+    ]
+   },
+   "caps": {
+    "max_threads": null,
+    "max_memory": null,
+    "allow_exclusive": true,
+    "low_priority": false,
+    "ask": null
+   },
+   "yields": true
+  },
+  {
+   "name": "red-mesa",
+   "role": "Simulation",
+   "os": "Ubuntu 24.04",
+   "cpu": "Ryzen 7 5800HS",
+   "threads": 16,
+   "memory": 16000000000,
+   "gpu": "RTX 3060",
+   "online": true,
+   "last_seen_at": 1798483380,
+   "collector": "none",
+   "takes_jobs": true,
+   "only_by_name": null,
+   "mark": {
+    "machine": "red-mesa",
+    "state": "exclusive",
+    "person": "Cam Reyes",
+    "reason": "Game server, personal",
+    "from_at": 1798221600,
+    "until_at": null,
+    "until_kind": "indefinite",
+    "job": null,
+    "via": "lhre"
+   },
+   "measured": null,
+   "sample": null,
+   "free": {
+    "low": null,
+    "high": null,
+    "text": "no end given"
+   },
+   "spark": null,
+   "caps": {
+    "max_threads": null,
+    "max_memory": null,
+    "allow_exclusive": true,
+    "low_priority": false,
+    "ask": null
+   },
+   "yields": false
+  },
+  {
+   "name": "bevo-orion",
+   "role": "On a car",
+   "os": "Linux",
+   "cpu": null,
+   "threads": null,
+   "memory": null,
+   "gpu": null,
+   "online": false,
+   "last_seen_at": 1796757600,
+   "collector": "none",
+   "takes_jobs": false,
+   "only_by_name": null,
+   "mark": {
+    "machine": "bevo-orion",
+    "state": "open",
+    "person": null,
+    "reason": null,
+    "from_at": null,
+    "until_at": null,
+    "until_kind": null,
+    "job": null,
+    "via": null
+   },
+   "measured": null,
+   "sample": null,
+   "free": {
+    "low": null,
+    "high": null,
+    "text": "takes no jobs"
+   },
+   "spark": null,
+   "caps": {
+    "max_threads": null,
+    "max_memory": null,
+    "allow_exclusive": true,
+    "low_priority": false,
+    "ask": null
+   },
+   "yields": false
+  },
+  {
+   "name": "bevo-old",
+   "role": "On a car",
+   "os": "Linux",
+   "cpu": null,
+   "threads": null,
+   "memory": null,
+   "gpu": null,
+   "online": false,
+   "last_seen_at": 1796757600,
+   "collector": "none",
+   "takes_jobs": false,
+   "only_by_name": null,
+   "mark": {
+    "machine": "bevo-old",
+    "state": "open",
+    "person": null,
+    "reason": null,
+    "from_at": null,
+    "until_at": null,
+    "until_kind": null,
+    "job": null,
+    "via": null
+   },
+   "measured": null,
+   "sample": null,
+   "free": {
+    "low": null,
+    "high": null,
+    "text": "takes no jobs"
+   },
+   "spark": null,
+   "caps": {
+    "max_threads": null,
+    "max_memory": null,
+    "allow_exclusive": true,
+    "low_priority": false,
+    "ask": null
+   },
+   "yields": false
+  },
+  {
+   "name": "locuslock-base",
+   "role": "GNSS",
+   "os": "Linux",
+   "cpu": null,
+   "threads": null,
+   "memory": null,
+   "gpu": null,
+   "online": false,
+   "last_seen_at": 1796757600,
+   "collector": "none",
+   "takes_jobs": false,
+   "only_by_name": null,
+   "mark": {
+    "machine": "locuslock-base",
+    "state": "open",
+    "person": null,
+    "reason": null,
+    "from_at": null,
+    "until_at": null,
+    "until_kind": null,
+    "job": null,
+    "via": null
+   },
+   "measured": null,
+   "sample": null,
+   "free": {
+    "low": null,
+    "high": null,
+    "text": "takes no jobs"
+   },
+   "spark": null,
+   "caps": {
+    "max_threads": null,
+    "max_memory": null,
+    "allow_exclusive": true,
+    "low_priority": false,
+    "ask": null
+   },
+   "yields": false
+  }
+ ],
+ "jobs": [
+  {
+   "schema": 1,
+   "id": "hil-430",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Crash and pause cases with the new repair, #793",
+   "person": "Ada Park",
+   "agent": "dds",
+   "tool": "Claude Code",
+   "refs": [
+    "#793"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798481760,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhre)"
+   },
+   "command": "bash again2.sh",
+   "folder": "~/agents/tire/again",
+   "commit": "3e79a24b",
+   "image": "lhr-autonomy-dev:carviz",
+   "needs": {
+    "threads": 34,
+    "memory": 40000000000,
+    "gpu": true,
+    "exclusive": false,
+    "spare": false
+   },
+   "after": [],
+   "state": "running",
+   "reason": null,
+   "notes": [],
+   "filed_at": 1798481820,
+   "started_at": 1798481820,
+   "ended_at": null,
+   "exit_code": null,
+   "actions": [],
+   "steps": [
+    {
+     "name": "build",
+     "started_at": 1798481820,
+     "ended_at": 1798481910,
+     "exit_code": 0
+    }
+   ],
+   "units": {
+    "total": 20,
+    "done": 8,
+    "failed": 0,
+    "parallel": 8,
+    "items": []
+   },
+   "end": {
+    "kind": "estimate",
+    "low": 1798484340,
+    "high": 1798485480,
+    "basis": "hil-427 and 8 of 20 runs"
+   },
+   "used": {
+    "cpu_seconds": 40680.0,
+    "memory_peak": 36000000000,
+    "disk_written": 1000000000
+   },
+   "other_load": {
+    "mean": 12.8,
+    "max": 13.4,
+    "jobs": [
+     "hil-429"
+    ]
+   },
+   "result": null,
+   "out": "~/lhre-jobs/430",
+   "log_tail": "",
+   "kind": "bash again#.sh"
+  },
+  {
+   "schema": 1,
+   "id": "hil-429",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "colcon test, 4 packages, for #793",
+   "person": "Ada Park",
+   "agent": "dds",
+   "tool": "Claude Code",
+   "refs": [
+    "#793"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798481640,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhre)"
+   },
+   "command": "bash hiltest.sh lhr_vehicle lhr_jetson lhr_gazebo lhr_demo",
+   "folder": "~/agents/ddsfull/repo",
+   "commit": null,
+   "image": "lhr-autonomy-dev:carviz",
+   "needs": {
+    "threads": 14,
+    "memory": 8000000000,
+    "gpu": false,
+    "exclusive": false,
+    "spare": false
+   },
+   "after": [],
+   "state": "running",
+   "reason": null,
+   "notes": [],
+   "filed_at": 1798481700,
+   "started_at": 1798481700,
+   "ended_at": null,
+   "exit_code": null,
+   "actions": [],
+   "steps": [],
+   "units": null,
+   "end": {
+    "kind": "estimate",
+    "low": 1798483560,
+    "high": 1798484040,
+    "basis": "12 earlier runs of this kind"
+   },
+   "used": {
+    "cpu_seconds": 22320.0,
+    "memory_peak": 8000000000,
+    "disk_written": 2000000000
+   },
+   "other_load": null,
+   "result": null,
+   "out": "~/lhre-jobs/429",
+   "log_tail": "",
+   "kind": "bash hiltest.sh lhr_vehicle lhr_jetson lhr_gazebo lhr_demo"
+  },
+  {
+   "schema": 1,
+   "id": "hil-431",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Gate laps for the Lite model, #589",
+   "person": "Ben Ortiz",
+   "agent": null,
+   "tool": "Codex",
+   "refs": [
+    "#589"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798482120,
+    "from": "ben-laptop",
+    "person": "Ben Ortiz",
+    "key": "ben (lhre)"
+   },
+   "command": "bash gate.sh lite",
+   "folder": "~/ben/gate",
+   "commit": null,
+   "image": "lhr-autonomy-dev:carviz",
+   "needs": {
+    "threads": 48,
+    "memory": 40000000000,
+    "gpu": true,
+    "exclusive": false,
+    "spare": false
+   },
+   "after": [
+    "hil-430"
+   ],
+   "state": "queued",
+   "reason": "after hil-430",
+   "notes": [],
+   "filed_at": 1798482180,
+   "started_at": null,
+   "ended_at": null,
+   "exit_code": null,
+   "actions": [],
+   "steps": [],
+   "units": null,
+   "end": {
+    "kind": "estimate",
+    "low": 1798487760,
+    "high": 1798488900,
+    "basis": "3 earlier runs of this kind"
+   },
+   "used": {
+    "cpu_seconds": null,
+    "memory_peak": null,
+    "disk_written": null
+   },
+   "other_load": null,
+   "result": null,
+   "out": "~/lhre-jobs/431",
+   "log_tail": "",
+   "kind": "bash gate.sh lite"
+  },
+  {
+   "schema": 1,
+   "id": "jet-sone-87",
+   "machine": "jet-sone",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Kill test on the Orin",
+   "person": "Ada Park",
+   "agent": "dds",
+   "tool": "Claude Code",
+   "refs": [
+    "#715"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798479660,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhre)"
+   },
+   "command": "bash jet2.sh",
+   "folder": "~/agents/ddslock2",
+   "commit": null,
+   "image": null,
+   "needs": {
+    "threads": 10,
+    "memory": 8000000000,
+    "gpu": false,
+    "exclusive": true,
+    "spare": false
+   },
+   "after": [],
+   "state": "finished",
+   "reason": null,
+   "notes": [],
+   "filed_at": 1798479720,
+   "started_at": 1798479720,
+   "ended_at": 1798481520,
+   "exit_code": 0,
+   "actions": [],
+   "steps": [],
+   "units": {
+    "total": 4,
+    "done": 4,
+    "failed": 0,
+    "parallel": 1,
+    "items": []
+   },
+   "end": {
+    "kind": "declared",
+    "low": 1798481700,
+    "high": 1798481700,
+    "basis": null
+   },
+   "used": {
+    "cpu_seconds": 18000,
+    "memory_peak": 6000000000,
+    "disk_written": 1000000000
+   },
+   "other_load": null,
+   "result": null,
+   "out": "~/lhre-jobs/87",
+   "log_tail": "",
+   "kind": "bash jet#.sh"
+  },
+  {
+   "schema": 1,
+   "id": "hil-428",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Kill test: old and new port lock repair",
+   "person": "Ada Park",
+   "agent": "dds",
+   "tool": "Claude Code",
+   "refs": [
+    "#715"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798479540,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhre)"
+   },
+   "command": "bash dead.sh",
+   "folder": "~/agents/tire/kb",
+   "commit": null,
+   "image": "lhr-autonomy-dev:carviz",
+   "needs": {
+    "threads": 48,
+    "memory": 40000000000,
+    "gpu": true,
+    "exclusive": false,
+    "spare": false
+   },
+   "after": [],
+   "state": "finished",
+   "reason": null,
+   "notes": [],
+   "filed_at": 1798479600,
+   "started_at": 1798479600,
+   "ended_at": 1798481820,
+   "exit_code": 0,
+   "actions": [],
+   "steps": [],
+   "units": {
+    "total": 6,
+    "done": 6,
+    "failed": 0,
+    "parallel": 1,
+    "items": []
+   },
+   "end": {
+    "kind": "unknown",
+    "low": null,
+    "high": null,
+    "basis": null
+   },
+   "used": {
+    "cpu_seconds": 57600,
+    "memory_peak": 12000000000,
+    "disk_written": 1000000000
+   },
+   "other_load": null,
+   "result": null,
+   "out": "~/lhre-jobs/428",
+   "log_tail": "",
+   "kind": "bash dead.sh"
+  },
+  {
+   "schema": 1,
+   "id": "hil-427",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Crash and pause cases, Orion and Lite, #577 #589",
+   "person": "Ada Park",
+   "agent": "dds",
+   "tool": "Claude Code",
+   "refs": [
+    "#577",
+    "#589"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798473600,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhre)"
+   },
+   "command": "bash again.sh",
+   "folder": "~/agents/tire/again",
+   "commit": "3e79a24b",
+   "image": "lhr-autonomy-dev:carviz",
+   "needs": {
+    "threads": 48,
+    "memory": 40000000000,
+    "gpu": true,
+    "exclusive": false,
+    "spare": false
+   },
+   "after": [],
+   "state": "finished",
+   "reason": null,
+   "notes": [],
+   "filed_at": 1798473840,
+   "started_at": 1798473840,
+   "ended_at": 1798477440,
+   "exit_code": 0,
+   "actions": [],
+   "steps": [],
+   "units": {
+    "total": 20,
+    "done": 20,
+    "failed": 1,
+    "parallel": 8,
+    "items": []
+   },
+   "end": {
+    "kind": "unknown",
+    "low": null,
+    "high": null,
+    "basis": null
+   },
+   "used": {
+    "cpu_seconds": 118800,
+    "memory_peak": 36000000000,
+    "disk_written": 3000000000
+   },
+   "other_load": null,
+   "result": null,
+   "out": "~/lhre-jobs/427",
+   "log_tail": "",
+   "kind": "bash again.sh"
+  },
+  {
+   "schema": 1,
+   "id": "hil-426",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Port lock repair: crash cases",
+   "person": "Ada Park",
+   "agent": "dds",
+   "tool": "Claude Code",
+   "refs": [
+    "#715"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798466400,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhre)"
+   },
+   "command": "bash ddsfix.sh",
+   "folder": "~/agents/tire/ddsfix",
+   "commit": null,
+   "image": "lhr-autonomy-dev:carviz",
+   "needs": {
+    "threads": 48,
+    "memory": 40000000000,
+    "gpu": true,
+    "exclusive": false,
+    "spare": false
+   },
+   "after": [],
+   "state": "finished",
+   "reason": null,
+   "notes": [],
+   "filed_at": 1798466580,
+   "started_at": 1798466580,
+   "ended_at": 1798471860,
+   "exit_code": 0,
+   "actions": [],
+   "steps": [],
+   "units": {
+    "total": 30,
+    "done": 30,
+    "failed": 0,
+    "parallel": 8,
+    "items": []
+   },
+   "end": {
+    "kind": "unknown",
+    "low": null,
+    "high": null,
+    "basis": null
+   },
+   "used": {
+    "cpu_seconds": 208800,
+    "memory_peak": 36000000000,
+    "disk_written": 18000000000
+   },
+   "other_load": null,
+   "result": "81 of 81 rows pass",
+   "out": "~/lhre-jobs/426",
+   "log_tail": "",
+   "kind": "bash ddsfix.sh"
+  },
+  {
+   "schema": 1,
+   "id": "hil-425",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Low-speed relaxation: gate and faults, both tires",
+   "person": "Ada Park",
+   "agent": "tire",
+   "tool": "Claude Code",
+   "refs": [
+    "#577"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798449000,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhre)"
+   },
+   "command": "bash relaxgate.sh",
+   "folder": "~/agents/tire",
+   "commit": "5e168e64",
+   "image": "lhr-autonomy-dev:carviz",
+   "needs": {
+    "threads": 48,
+    "memory": 40000000000,
+    "gpu": true,
+    "exclusive": false,
+    "spare": false
+   },
+   "after": [],
+   "state": "finished",
+   "reason": null,
+   "notes": [],
+   "filed_at": 1798449180,
+   "started_at": 1798449180,
+   "ended_at": 1798461900,
+   "exit_code": 0,
+   "actions": [],
+   "steps": [],
+   "units": {
+    "total": 72,
+    "done": 72,
+    "failed": 1,
+    "parallel": 8,
+    "items": []
+   },
+   "end": {
+    "kind": "unknown",
+    "low": null,
+    "high": null,
+    "basis": null
+   },
+   "used": {
+    "cpu_seconds": 540000,
+    "memory_peak": 37000000000,
+    "disk_written": 44000000000
+   },
+   "other_load": null,
+   "result": "71 of 72 runs pass",
+   "out": "~/lhre-jobs/425",
+   "log_tail": "",
+   "kind": "bash relaxgate.sh"
+  },
+  {
+   "schema": 1,
+   "id": "hil-423",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Synthetic tire on our car: gate and faults",
+   "person": "Ada Park",
+   "agent": "tire",
+   "tool": "Claude Code",
+   "refs": [
+    "#577"
+   ],
+   "personal": false,
+   "login": {
+    "at": 1798438800,
+    "from": "ada-pc",
+    "person": "Ada Park",
+    "key": "ada (lhre)"
+   },
+   "command": "bash tire.sh",
+   "folder": "~/agents/tire",
+   "commit": "5e168e64",
+   "image": "lhr-autonomy-dev:carviz",
+   "needs": {
+    "threads": 48,
+    "memory": 40000000000,
+    "gpu": true,
+    "exclusive": false,
+    "spare": false
+   },
+   "after": [],
+   "state": "failed",
+   "reason": "step scoring exited 125",
+   "notes": [],
+   "filed_at": 1798439160,
+   "started_at": 1798439160,
+   "ended_at": 1798446780,
+   "exit_code": 0,
+   "actions": [],
+   "steps": [
+    {
+     "name": "build",
+     "started_at": 1798439160,
+     "ended_at": 1798439622,
+     "exit_code": 0
+    },
+    {
+     "name": "runs",
+     "started_at": 1798439622,
+     "ended_at": 1798446780,
+     "exit_code": 0
+    },
+    {
+     "name": "scoring",
+     "started_at": 1798446780,
+     "ended_at": 1798446780,
+     "exit_code": 125
+    }
+   ],
+   "units": {
+    "total": 36,
+    "done": 36,
+    "failed": 23,
+    "parallel": 8,
+    "items": []
+   },
+   "end": {
+    "kind": "unknown",
+    "low": null,
+    "high": null,
+    "basis": null
+   },
+   "used": {
+    "cpu_seconds": 327600,
+    "memory_peak": 38000000000,
+    "disk_written": 21000000000
+   },
+   "other_load": null,
+   "result": null,
+   "out": "~/lhre-jobs/423",
+   "log_tail": "",
+   "kind": "bash tire.sh"
+  },
+  {
+   "schema": 1,
+   "id": "hil-422",
+   "machine": "hil",
+   "rev": 7,
+   "boot_id": "b1",
+   "title": "Motion study for a small robot",
+   "person": "Cam Reyes",
+   "agent": null,
+   "tool": null,
+   "refs": [],
+   "personal": true,
+   "login": {
+    "at": 1798197600,
+    "from": "cam-pc",
+    "person": "Cam Reyes",
+    "key": "cam (lhre)"
+   },
+   "command": "python many_hands2.py --out out",
+   "folder": "~/motion-study",
+   "commit": null,
+   "image": null,
+   "needs": {
+    "threads": 24,
+    "memory": 36000000000,
+    "gpu": false,
+    "exclusive": false,
+    "spare": true
+   },
+   "after": [],
+   "state": "stopped",
+   "reason": "stopped by Ada Park: needs hil for the tire campaign",
+   "notes": [],
+   "filed_at": 1798198200,
+   "started_at": 1798198200,
+   "ended_at": 1798438500,
+   "exit_code": null,
+   "actions": [
+    {
+     "at": 1798438500,
+     "what": "stop",
+     "person": "Ada Park",
+     "reason": "needs hil for the tire campaign"
+    }
+   ],
+   "steps": [],
+   "units": null,
+   "end": {
+    "kind": "approximate",
+    "low": 1798502400,
+    "high": 1798502400,
+    "basis": null
+   },
+   "used": {
+    "cpu_seconds": 1116000,
+    "memory_peak": 26000000000,
+    "disk_written": 11000000000
+   },
+   "other_load": null,
+   "result": null,
+   "out": "~/lhre-jobs/422",
+   "log_tail": "",
+   "kind": "python many_hands#.py --out out"
+  }
+ ],
+ "attention": [
+  {
+   "level": "bad",
+   "machine": "hil",
+   "job": "hil-423",
+   "text": "Failed: step scoring exited 125",
+   "detail": "23 of 36 runs failed",
+   "at": 1798446780
+  },
+  {
+   "level": "look",
+   "machine": "hil",
+   "job": "hil-427",
+   "text": "1 of 20 runs failed",
+   "detail": "lite ekf_kill, exit 1",
+   "at": 1798477440
+  },
+  {
+   "level": "look",
+   "machine": "hil",
+   "job": "hil-425",
+   "text": "1 of 72 runs failed",
+   "detail": "ours faults cmd_nan, exit 1",
+   "at": 1798461900
+  },
+  {
+   "level": "look",
+   "machine": "telem-server",
+   "job": null,
+   "text": "Disk /home/electric/svn is 96% full",
+   "detail": "4 GB left",
+   "at": 1797777600
+  },
+  {
+   "level": "look",
+   "machine": "hil",
+   "job": null,
+   "text": "Disk /data failed to mount",
+   "detail": null,
+   "at": 1796397600
+  }
+ ],
+ "ci": {
+  "at": 1798483370,
+  "running": [
+   {
+    "name": "CI",
+    "title": "Repair the locks inside a Fast DDS port",
+    "ref": "#793",
+    "actor": "ada",
+    "started_at": 1798482720,
+    "url": "https://github.com/LonghornRacingElectric/lhre/actions/runs/1"
+   }
+  ],
+  "waiting": 0,
+  "last": {
+   "conclusion": "success",
+   "at": 1798482000,
+   "title": "main"
+  },
+  "queued": []
+ }
+}

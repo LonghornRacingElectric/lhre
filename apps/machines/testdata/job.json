@@ -1,0 +1,175 @@
+{
+ "schema": 1,
+ "id": "hil-430",
+ "machine": "hil",
+ "rev": 7,
+ "boot_id": "b1",
+ "title": "Crash and pause cases with the new repair, #793",
+ "person": "Ada Park",
+ "agent": "dds",
+ "tool": "Claude Code",
+ "refs": [
+  "#793"
+ ],
+ "personal": false,
+ "login": {
+  "at": 1798481760,
+  "from": "ada-pc",
+  "person": "Ada Park",
+  "key": "ada (lhre)"
+ },
+ "command": "bash again2.sh",
+ "folder": "~/agents/tire/again",
+ "commit": "3e79a24b",
+ "image": "lhr-autonomy-dev:carviz",
+ "needs": {
+  "threads": 34,
+  "memory": 40000000000,
+  "gpu": true,
+  "exclusive": false,
+  "spare": false
+ },
+ "after": [],
+ "state": "running",
+ "reason": null,
+ "notes": [],
+ "filed_at": 1798481820,
+ "started_at": 1798481820,
+ "ended_at": null,
+ "exit_code": null,
+ "actions": [],
+ "steps": [
+  {
+   "name": "build",
+   "started_at": 1798481820,
+   "ended_at": 1798481910,
+   "exit_code": 0
+  }
+ ],
+ "units": {
+  "total": 20,
+  "done": 8,
+  "failed": 0,
+  "parallel": 8,
+  "items": [
+   {
+    "name": "orion detector_kill_corner",
+    "started_at": 1798481913,
+    "ended_at": 1798482948,
+    "exit_code": 0
+   },
+   {
+    "name": "orion ekf_kill",
+    "started_at": 1798481913,
+    "ended_at": 1798483320,
+    "exit_code": 0
+   },
+   {
+    "name": "orion fusion_kill",
+    "started_at": 1798481913,
+    "ended_at": 1798483331,
+    "exit_code": 0
+   },
+   {
+    "name": "orion detector_kill",
+    "started_at": 1798481913,
+    "ended_at": 1798483353,
+    "exit_code": 0
+   },
+   {
+    "name": "orion mission_kill",
+    "started_at": 1798481913,
+    "ended_at": 1798483354,
+    "exit_code": 0
+   },
+   {
+    "name": "orion planner_kill",
+    "started_at": 1798481913,
+    "ended_at": 1798483355,
+    "exit_code": 0
+   },
+   {
+    "name": "orion controller_kill",
+    "started_at": 1798481913,
+    "ended_at": 1798483355,
+    "exit_code": 0
+   },
+   {
+    "name": "orion controller_pause",
+    "started_at": 1798481913,
+    "ended_at": 1798483401,
+    "exit_code": 0
+   },
+   {
+    "name": "orion planner_kill_corner",
+    "started_at": 1798482948,
+    "ended_at": null,
+    "exit_code": null
+   },
+   {
+    "name": "orion fusion_kill_corner",
+    "started_at": 1798483320,
+    "ended_at": null,
+    "exit_code": null
+   },
+   {
+    "name": "lite ekf_kill",
+    "started_at": 1798483331,
+    "ended_at": null,
+    "exit_code": null
+   },
+   {
+    "name": "lite controller_kill",
+    "started_at": 1798483353,
+    "ended_at": null,
+    "exit_code": null
+   },
+   {
+    "name": "lite controller_pause",
+    "started_at": 1798483354,
+    "ended_at": null,
+    "exit_code": null
+   },
+   {
+    "name": "lite mission_kill",
+    "started_at": 1798483355,
+    "ended_at": null,
+    "exit_code": null
+   },
+   {
+    "name": "lite planner_kill",
+    "started_at": 1798483355,
+    "ended_at": null,
+    "exit_code": null
+   },
+   {
+    "name": "lite detector_kill",
+    "started_at": 1798483401,
+    "ended_at": null,
+    "exit_code": null
+   }
+  ]
+ },
+ "end": {
+  "kind": "estimate",
+  "low": 1798484340,
+  "high": 1798485480,
+  "basis": "hil-427 and 8 of 20 runs"
+ },
+ "used": {
+  "cpu_seconds": 40680.0,
+  "memory_peak": 36000000000,
+  "disk_written": 1000000000
+ },
+ "other_load": {
+  "mean": 12.8,
+  "max": 13.4,
+  "jobs": [
+   "hil-429"
+  ]
+ },
+ "result": null,
+ "out": "~/lhre-jobs/430",
+ "log_tail": "12:42:34 orion mission_kill exit 0\n12:42:35 orion planner_kill exit 0\n12:42:35 orion controller_kill exit 0\n12:43:21 orion controller_pause exit 0\n",
+ "kind": "bash again#.sh"
+}
