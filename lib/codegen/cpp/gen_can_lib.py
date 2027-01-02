@@ -87,9 +87,28 @@ class Generator:
             out.append(f"struct {camel(board.upper())}{camel(bus_id)}Rx {{")
             for m in members:
                 out.append(f"  longhorn::RxSlot<lhre::can::{source_of[m.name]}::{camel(m.name)}> {m.name.lower()};")
+            out.append("  static constexpr bool Accepts(uint32_t frame_id) {")
+            out.append("    switch (frame_id) {")
+            for m in members:
+                for offset in range(validator.effective_quantity(m)):
+                    out.append(f"      case 0x{m.can_id + offset:03X}:")
+            out.append("        return true;")
+            out.append("      default:")
+            out.append("        return false;")
+            out.append("    }")
+            out.append("  }")
             out.append("  bool Dispatch(const lhal::CanFrame& frame, uint32_t now_ms) {")
-            out.append("    return " + " ||\n           ".join(
-                f"{m.name.lower()}.TryDecode(frame, now_ms)" for m in members) + ";")
+            out.append("    if (frame.extended_id) {")
+            out.append("      return false;")
+            out.append("    }")
+            out.append("    switch (frame.id) {")
+            for m in members:
+                for offset in range(validator.effective_quantity(m)):
+                    out.append(f"      case 0x{m.can_id + offset:03X}:")
+                out.append(f"        return {m.name.lower()}.TryDecode(frame, now_ms);")
+            out.append("      default:")
+            out.append("        return false;")
+            out.append("    }")
             out += ["  }", "};", ""]
         out.append("}  // namespace lhre::can::rx")
         return "\n".join(out) + "\n"
