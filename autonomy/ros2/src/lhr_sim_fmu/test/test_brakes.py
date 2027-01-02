@@ -25,7 +25,7 @@ class PointMass:
     def __init__(self, speed, mass=MASS):
         self.time, self.x, self.u, self.mass = 0., 0., speed, mass
 
-    def step(self, dt, controls):
+    def step(self, dt, controls, hold=()):
         _, accelerator, brake = controls
         accel = 2.*accelerator - brake*TORQUE/(self.mass*RADIUS)
         self.u = max(0., self.u+accel*dt)
